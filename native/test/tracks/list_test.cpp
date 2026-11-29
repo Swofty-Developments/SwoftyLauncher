@@ -151,9 +151,10 @@ int main()
             int career_left = 0;
             for (auto &o : c.left_out)
                 career_left += (o.track == "game/melbourne" || o.track == "mod.okayama/okayama") && o.reason == "career only";
-            expect(!listed_anywhere && career_left == 2,
-                   std::string("a career-only track is in neither the calendar nor More tracks, and is left out as career only: ") +
-                       trk::mode_name(mode));
+            expect(
+                !listed_anywhere && career_left == 2,
+                std::string("a career-only track is in neither the calendar nor More tracks, and is left out as career only: ") +
+                    trk::mode_name(mode));
         }
         trk::List c = trk::build_list(career, &facts, box, trk::Mode::grand_prix, {}, none);
         expect(trk::list_line(box.package, trk::Mode::grand_prix, c).find("2 tracks (career only)") != std::string::npos,

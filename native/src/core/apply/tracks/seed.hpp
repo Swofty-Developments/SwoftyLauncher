@@ -255,8 +255,7 @@ inline const Older *older_of(const std::vector<Older> &older, std::string_view c
 }
 
 inline Value track_value(const std::string &code, const std::string &name, const std::string &base, const std::string &slot,
-                         const std::vector<std::string> &provides, bool time_trial, int64_t stat_id,
-                         bool career_only = false)
+                         const std::vector<std::string> &provides, bool time_trial, int64_t stat_id, bool career_only = false)
 {
     Value list = Value::array();
     for (auto &p : provides)
@@ -322,8 +321,7 @@ inline Seeds seeds(const Scan &s, const std::vector<Older> &older)
         out.older.push_back(
             {o.addon,
              {"track", o.code,
-              track_value(o.code, o.name.empty() ? o.code : o.name, o.base, o.slot, provides, false, o.stat_id,
-                          o.career_only)}});
+              track_value(o.code, o.name.empty() ? o.code : o.name, o.base, o.slot, provides, false, o.stat_id, o.career_only)}});
     }
     return out;
 }
