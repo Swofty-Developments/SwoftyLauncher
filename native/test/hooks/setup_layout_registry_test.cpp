@@ -76,6 +76,21 @@ int main()
         expect((c::pick_layout(modes, &f) == 0) == want,
                std::string("the setup_mode scope ") + (want ? "takes " : "skips ") + mode);
     }
+    for (const char *mode : {"f1", "f1_26", "swofty_f1", "classic"}) {
+        h::Facts f;
+        f.game_setup_mode = mode;
+        bool want = std::string(mode) == "f1" || std::string(mode) == "f1_26";
+        expect((c::pick_layout(modes, &f) == 0) == want,
+               std::string("the game's setup mode, with no content package, ") + (want ? "takes " : "skips ") + mode);
+    }
+    {
+        h::Facts f;
+        f.session.emplace();
+        f.session->setup_mode = "swofty.f1-1990/f1_1990";
+        f.game_setup_mode = "f1_26";
+        expect(c::pick_layout(modes, &f) < 0 && h::setup_mode_of(f) == "swofty.f1-1990/f1_1990",
+               "a content package's own setup mode wins over the game's");
+    }
     auto untitled = swofty::json::parse(R"({"sections":[{"tab":1,"rows":[{"slider":"front_wing","name":"F"}]}]})");
     c::ParsedLayout u;
     expect(!c::parse_setup_layout("u", untitled, u, &why), "replace mode needs a section title");
