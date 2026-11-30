@@ -597,8 +597,9 @@ typedef struct SwoftyUi {
    flags: clips is NULL or clip_count (at most SWOFTY_RADIO_CLIPS) relative paths of 16-bit PCM .wavs of one rate and
    channel count inside the addon's folder, which the core joins into one clip (a crossfade of SWOFTY_RADIO_CROSSFADE_MS
    between two) and plays as the line's audio; audio must then be NULL. gain (above 0 up to SWOFTY_RADIO_GAIN_MAX; 0,
-   below 0 and NaN play at the clip's own level) scales the samples of the clips, or of audio, which must then be 16-bit
-   PCM too when gain is not 1. flags SWOFTY_RADIO_TRANSCRIPT makes a transcript line (what a driver said, no audio and no
+   below 0 and NaN play at the clip's own level) multiplies the samples of the clips, or of audio, which must then be
+   16-bit PCM too when gain is not 1, before the line enters the radio; a result over full scale is soft-limited
+   (a ceiling of SWOFTY_RADIO_LIMIT_MILLIDB thousandths of a dBFS, a short look-ahead) instead of clipped. flags SWOFTY_RADIO_TRANSCRIPT makes a transcript line (what a driver said, no audio and no
    clips): it fires the three events like any line but never takes the radio channel, so it neither waits for nor holds
    up other lines and the game's radio does not stop it; it starts on the next flow tick and ends after its duration.
    A version 1 core ignores the four fields: it plays audio only, at its own level, and queues a transcript as a normal
@@ -631,7 +632,8 @@ typedef struct SwoftyUi {
 #define SWOFTY_RADIO_WAIT_MS 30000
 #define SWOFTY_RADIO_CLIPS 24
 #define SWOFTY_RADIO_CROSSFADE_MS 6
-#define SWOFTY_RADIO_GAIN_MAX 2
+#define SWOFTY_RADIO_GAIN_MAX 4
+#define SWOFTY_RADIO_LIMIT_MILLIDB -100
 #define SWOFTY_RADIO_TRANSCRIPT 0x1
 enum {
     SWOFTY_RADIO_ENGINEER = 0,

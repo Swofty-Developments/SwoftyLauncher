@@ -14,7 +14,8 @@ pub const RADIO_QUEUE_LINES: u32 = 16;
 pub const RADIO_WAIT_MS: u32 = 30000;
 pub const RADIO_CLIPS: u32 = 24;
 pub const RADIO_CROSSFADE_MS: u32 = 6;
-pub const RADIO_GAIN_MAX: u32 = 2;
+pub const RADIO_GAIN_MAX: u32 = 4;
+pub const RADIO_LIMIT_MILLIDB: i32 = -100;
 pub const RADIO_TRANSCRIPT: u32 = 0x1;
 
 pub const RADIO_ENGINEER: u8 = 0;

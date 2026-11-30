@@ -18,7 +18,7 @@
 // post() answers Result::off and no event fires, so an addon built against this header also loads there.
 //
 // Version 2 of the core's table adds three things to a message: clips (up to CLIPS .wavs played back to back as one
-// line, with a short crossfade), gain (0 to 2 times the clips' level) and transcript (a driver's words shown in
+// line, with a short crossfade), gain (0 to 4 times the clips' level) and transcript (a driver's words shown in
 // subtitles and overlays without taking the radio channel). clips_supported() and transcripts_supported() say whether
 // the core has them.
 
@@ -233,8 +233,9 @@ inline const SwoftyRadio *table()
 // clip's length, else a length from the text.
 // clips (version 2) are up to CLIPS paths of 16-bit PCM .wavs of one rate and channel count in the addon's folder,
 // played back to back as the line's one clip; audio stays empty then. A version 1 core ignores them and shows the
-// text only. gain (version 2) scales the clips, or audio (16-bit PCM then), from just above 0 to GAIN_MAX; 0 plays
-// them as recorded, so mute by posting without audio. transcript (version 2) marks what a driver said: no audio and
+// text only. gain (version 2) multiplies the clips, or audio (16-bit PCM then), from just above 0 to GAIN_MAX before
+// the line enters the radio, soft-limited rather than clipped at full scale; 0 plays them as recorded, so mute by
+// posting without audio. transcript (version 2) marks what a driver said: no audio and
 // no clips, shown for its duration without waiting for or holding up the radio channel; post() answers off for it on
 // a version 1 core, where it would queue as a normal line.
 struct Message {

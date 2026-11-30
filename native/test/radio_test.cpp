@@ -531,11 +531,30 @@ static void mix_checks()
         auto p = m ? reread(*m) : std::nullopt;
         return p ? int(p->samples[100]) : -1;
     };
-    expect(level(0.5f, 1000) == 500 && level(2.0f, 1000) == 2000, "gain scales the samples");
-    expect(level(3.0f, 1000) == 2000 && level(0.0f, 1000) == 1000 && level(-1.0f, 1000) == 1000 &&
+    expect(level(0.5f, 1000) == 500 && level(2.3f, 1000) == 2300 && level(4.0f, 1000) == 4000, "gain scales the samples");
+    expect(level(5.0f, 1000) == 4000 && level(0.0f, 1000) == 1000 && level(-1.0f, 1000) == 1000 &&
                level(std::nanf(""), 1000) == 1000,
-           "gain is capped at 2, and 0, below 0 and NaN play as recorded");
-    expect(level(2.0f, 20000) == 32767 && level(2.0f, -20000) == -32768, "a loud clip clips at full scale");
+           "gain is capped at 4, and 0, below 0 and NaN play as recorded");
+    const int ceiling = int(std::lround(32767.0 * std::pow(10.0, SWOFTY_RADIO_LIMIT_MILLIDB / 20000.0))) + 1;
+    expect(level(4.0f, 20000) <= ceiling && level(4.0f, 20000) >= ceiling - 2 && level(4.0f, -20000) >= -ceiling &&
+               level(4.0f, -20000) <= -ceiling + 2,
+           "a gained clip over full scale is held at the limiter's ceiling");
+    expect(level(1.0f, 32767) == 32767, "a mix that stays within full scale is not limited");
+
+    rl::Pcm burst = tone(22050, 1000);
+    for (size_t i = 11025; i < 11025 + 220; i++)
+        burst.samples[i] = int16_t(i % 2 ? 20000 : -20000);
+    auto limited = rl::mix_clips({burst}, 2.3f);
+    auto lp = limited ? reread(*limited) : std::nullopt;
+    int peak = 0;
+    bool falls = true;
+    for (size_t i = 0; lp && i < lp->samples.size(); i++)
+        peak = std::max(peak, std::abs(int(lp->samples[i])));
+    for (size_t i = 11025 - 40; lp && i < 11025; i++)
+        falls = falls && lp->samples[i] <= lp->samples[i - 1] && lp->samples[i] > 0;
+    expect(lp && peak <= ceiling && peak >= ceiling - 2, "a burst over full scale is held at the ceiling, not clipped");
+    expect(lp && lp->samples[10000] == 2300 && lp->samples[22000] == 2300, "the limiter leaves the rest of the line alone");
+    expect(lp && falls && lp->samples[11024] < 2300, "the gain ramps down ahead of the burst");
     expect(!rl::mix_clips({tone(100, 1), tone(100, 1, 44100)}, 1.0f) &&
                !rl::mix_clips({tone(100, 1), tone(100, 1, 22050, 2)}, 1.0f),
            "clips of different rates or channel counts are refused");

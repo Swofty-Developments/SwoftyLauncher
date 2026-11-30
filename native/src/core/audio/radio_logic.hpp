@@ -30,8 +30,8 @@
 // dropped), a session change ends every line as lost.
 //
 // Radio v2 (SWOFTY_RADIO_VERSION 2): a line may carry up to SWOFTY_RADIO_CLIPS 16-bit PCM clips of one format, which the
-// core joins into one in-memory WAV with a short crossfade and plays as one clip, and a gain of up to 2 applied to the
-// samples (mix_clips). A transcript line (what a driver said, no audio) is shown, never queued: it gets radio.line and
+// core joins into one in-memory WAV with a short crossfade and plays as one clip, and a gain of up to 4 applied to the
+// samples, soft-limited below full scale (mix_clips). A transcript line (what a driver said, no audio) is shown, never queued: it gets radio.line and
 // radio.line.start on the next tick and radio.line.end after its duration, whatever the channel or the game's radio do.
 
 namespace swofty_core::radio {
@@ -274,9 +274,60 @@ struct Mixed {
     uint32_t ms = 0;
 };
 
+inline constexpr uint32_t LIMIT_LOOKAHEAD_US = 1500;
+inline constexpr uint32_t LIMIT_RELEASE_MS = 60;
+
+// Holds the peaks of interleaved samples at ceiling with a look-ahead limiter: the gain each frame needs is taken as the
+// least over the next look-ahead frames, released exponentially, then averaged over the look-ahead so it ramps down
+// before a peak and is never above what any frame needs. Untouched when nothing is over full scale.
+inline void soft_limit(std::vector<float> &x, uint16_t ch, uint32_t rate, float ceiling)
+{
+    const size_t frames = x.size() / ch;
+    bool over = false;
+    std::vector<float> need(frames, 1.0f);
+    for (size_t f = 0; f < frames; f++)
+        for (uint16_t k = 0; k < ch; k++) {
+            float a = std::fabs(x[f * ch + k]);
+            over = over || a > 32767.0f;
+            if (a > ceiling)
+                need[f] = std::min(need[f], ceiling / a);
+        }
+    if (!over)
+        return;
+    const size_t ahead = std::max<size_t>(1, size_t(uint64_t(rate) * LIMIT_LOOKAHEAD_US / 1000000));
+    std::vector<float> least(frames);
+    std::deque<size_t> window;
+    for (size_t f = frames + ahead; f-- > 0;) {
+        if (f < frames) {
+            while (!window.empty() && need[window.back()] >= need[f])
+                window.pop_back();
+            window.push_back(f);
+        }
+        while (!window.empty() && window.front() > f + ahead)
+            window.pop_front();
+        if (f < frames)
+            least[f] = need[window.front()];
+    }
+    const float release = std::exp(-1.0f / (float(rate) * float(LIMIT_RELEASE_MS) / 1000.0f));
+    float g = 1.0f;
+    for (size_t f = 0; f < frames; f++) {
+        g = least[f] < g ? least[f] : release * g + (1.0f - release) * least[f];
+        least[f] = g;
+    }
+    double sum = 0.0;
+    for (size_t f = 0; f < frames; f++) {
+        sum += least[f];
+        if (f > ahead)
+            sum -= least[f - ahead - 1];
+        float smooth = float(sum / double(std::min(f, ahead) + 1));
+        for (uint16_t k = 0; k < ch; k++)
+            x[f * ch + k] *= smooth;
+    }
+}
+
 // Joins the clips end to end into one WAV: each clip after the first overlaps the one before by crossfade_ms (or a
-// third of the shorter clip, whichever is less) with a linear fade, every sample is scaled by gain, and the result is
-// cut at max_ms. All clips must share the first one's rate and channel count; nullopt otherwise or with no clips.
+// third of the shorter clip, whichever is less) with a linear fade, every sample is multiplied by gain (soft_limit
+// keeps a mix that would pass full scale under it), and the result is cut at max_ms. All clips must share the first one's rate and channel count; nullopt otherwise or with no clips.
 inline std::optional<Mixed> mix_clips(const std::vector<Pcm> &clips, float gain, uint32_t crossfade_ms = CROSSFADE_MS,
                                       uint32_t max_ms = SWOFTY_RADIO_MAX_MS)
 {
@@ -309,9 +360,13 @@ inline std::optional<Mixed> mix_clips(const std::vector<Pcm> &clips, float gain,
     out.rate = rate;
     out.channels = ch;
     out.samples.resize(frames * ch);
-    float g = clamp_gain(gain);
+    acc.resize(out.samples.size());
+    const float g = clamp_gain(gain);
+    for (float &s : acc)
+        s *= g;
+    soft_limit(acc, ch, rate, 32767.0f * std::pow(10.0f, float(SWOFTY_RADIO_LIMIT_MILLIDB) / 20000.0f));
     for (size_t i = 0; i < out.samples.size(); i++)
-        out.samples[i] = int16_t(std::clamp(std::lround(acc[i] * g), -32768L, 32767L));
+        out.samples[i] = int16_t(std::clamp(std::lround(acc[i]), -32768L, 32767L));
     Mixed m;
     m.ms = uint32_t(uint64_t(frames) * 1000 / rate);
     m.wav = std::make_shared<const std::vector<uint8_t>>(wav_bytes(out));

@@ -465,6 +465,7 @@ fn radio_constants_match_header() {
     assert_eq!(define("SWOFTY_RADIO_CLIPS"), RADIO_CLIPS as i64);
     assert_eq!(define("SWOFTY_RADIO_CROSSFADE_MS"), RADIO_CROSSFADE_MS as i64);
     assert_eq!(define("SWOFTY_RADIO_GAIN_MAX"), RADIO_GAIN_MAX as i64);
+    assert_eq!(define("SWOFTY_RADIO_LIMIT_MILLIDB"), RADIO_LIMIT_MILLIDB as i64);
     assert_eq!(define("SWOFTY_RADIO_TRANSCRIPT"), RADIO_TRANSCRIPT as i64);
     for (name, value) in [
         ("SWOFTY_RADIO_OK = 0", RADIO_OK),

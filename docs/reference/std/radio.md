@@ -113,7 +113,7 @@ struct Message {
     uint32_t duration_ms = 0;          // 0: the clip's length, else from the text
     std::string audio;                 // a .wav of your own folder, "" for no sound
     std::vector<std::string> clips;    // version 2: up to 24 .wavs played back to back as the line's clip
-    float gain = 1.0f;                 // version 2: 0 to 2 times the clip's level; 0 plays it as recorded
+    float gain = 1.0f;                 // version 2: 0 to 4 times the clip's level; 0 plays it as recorded
     bool transcript = false;           // version 2: what a driver said, shown off the channel, no audio
 };
 
@@ -230,7 +230,7 @@ No std or core call played an addon's own audio before this one (the game's soun
 
 ## Clips and gain
 
-On a version 2 core (`clips_supported()`), `clips` builds a line out of parts: up to `SWOFTY_RADIO_CLIPS` (24) relative paths of 16-bit PCM `.wav` files in your folder, all of one rate and channel count. At `post` the core reads them, joins them end to end with a crossfade of `SWOFTY_RADIO_CROSSFADE_MS` (6 ms, or a third of a shorter clip) between two, scales the samples by `gain`, and plays the result from memory as the line's one clip. `audio` stays empty. The line's length is the joined length, and the 30 s cap cuts a longer mix.
+On a version 2 core (`clips_supported()`), `clips` builds a line out of parts: up to `SWOFTY_RADIO_CLIPS` (24) relative paths of 16-bit PCM `.wav` files in your folder, all of one rate and channel count. At `post` the core reads them, joins them end to end with a crossfade of `SWOFTY_RADIO_CROSSFADE_MS` (6 ms, or a third of a shorter clip) between two, multiplies the samples by `gain`, and plays the result from memory as the line's one clip: the gain applies before the line enters the radio. `audio` stays empty. The line's length is the joined length, and the 30 s cap cuts a longer mix.
 
 ```cpp
 rd::Message m;
@@ -241,7 +241,7 @@ m.gain = 0.8f;
 rd::post(m);
 ```
 
-`gain` works on `audio` too, which must then be 16-bit PCM; it is ignored for a text-only line. It is capped at `SWOFTY_RADIO_GAIN_MAX` (2), and 0, below 0 or NaN plays the clips as recorded, so a zeroed C struct sounds as it should. To mute your lines, post them without audio. A loud clip with a gain over 1 clips at full scale.
+`gain` works on `audio` too, which must then be 16-bit PCM; it is ignored for a text-only line. It is capped at `SWOFTY_RADIO_GAIN_MAX` (4), and 0, below 0 or NaN plays the clips as recorded, so a zeroed C struct sounds as it should. To mute your lines, post them without audio. A mix that would go over full scale is not clipped: a look-ahead limiter (1.5 ms ahead, 60 ms release) holds its peaks at `SWOFTY_RADIO_LIMIT_MILLIDB` (-0.1 dBFS). A mix that stays under full scale is not touched. Use gain to match a quiet clip to the game's engineer (his lines sit near -14.5 LUFS with peaks at 0 dBFS); a clip at -21.8 LUFS takes about 2.3.
 
 The reads and the mix happen on the thread that calls `post`, so post a clip line from a worker thread or a flow event rather than the render thread. Every clip is read whole, at most 16 MB each.
 
