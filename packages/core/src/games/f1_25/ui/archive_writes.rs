@@ -14,8 +14,8 @@ use super::{
     ANCHOR, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS, FRONTEND_TRANSITION,
     GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
     PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
-    career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch, rows,
-    tile_image, ui_file,
+    career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch,
+    pit_info, rows, tile_image, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
 use crate::{Error, Result, io_err};
@@ -494,19 +494,30 @@ pub(super) fn write_mfd_templates(
     out: &Path,
     mfd_rows: &[MfdRow],
     page_rows: &[PageRow],
+    pit: bool,
     build: &mut MenuBuild,
     archives: &ArchiveWriter,
 ) -> Result<()> {
     let rows = mfd_page_rows(mfd_rows);
     for rel in mfd::TEMPLATE_ERPS {
         let (src, dst) = (input(&ui_file(rel)), out.join(ui_file(rel)));
-        write_erp(
-            &src,
-            &dst,
-            vec![(mfd::TEMPLATES, Box::new(|d| mfd_templates(d, &rows, page_rows)))],
-            archives,
-        )?;
+        let mut patches: Vec<(&str, Patch)> = vec![(
+            mfd::TEMPLATES,
+            Box::new(|d| mfd_templates(d, &rows, page_rows, pit)),
+        )];
+        if pit {
+            for g in &pit_info::GRAPHICS {
+                patches.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+            }
+        }
+        write_erp(&src, &dst, patches, archives)?;
         build.erps.insert(ui_file(rel), dst);
+    }
+    if pit {
+        build.lines.push(format!(
+            "pit graphics: an info line on {}",
+            pit_info::GRAPHICS.map(|g| g.template).join(", ")
+        ));
     }
     if !mfd_rows.is_empty() {
         build.lines.push(format!(

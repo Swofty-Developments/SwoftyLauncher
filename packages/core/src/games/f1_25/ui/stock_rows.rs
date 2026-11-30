@@ -627,9 +627,9 @@ mod real {
             label: "PIT LANE".into(),
             value: None,
         }];
-        let both = mfd_templates(&stock, &page, &rows).unwrap();
+        let both = mfd_templates(&stock, &page, &rows, false).unwrap();
         assert!(
-            mfd_templates(&both, &page, &rows).unwrap() == both,
+            mfd_templates(&both, &page, &rows, false).unwrap() == both,
             "not idempotent"
         );
         let t = Pkg::parse(&both).unwrap();
@@ -642,8 +642,8 @@ mod real {
             .is_ok()
         );
         passes_the_ui_checks(&stock, &both);
-        assert!(mfd_templates(&stock, &page, &[]).unwrap() == mfd::templates(&stock, &page).unwrap());
-        assert!(mfd_templates(&stock, &[], &rows).unwrap() == out);
+        assert!(mfd_templates(&stock, &page, &[], false).unwrap() == mfd::templates(&stock, &page).unwrap());
+        assert!(mfd_templates(&stock, &[], &rows, false).unwrap() == out);
     }
 
     #[test]

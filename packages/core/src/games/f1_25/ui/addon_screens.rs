@@ -338,6 +338,7 @@ pub(super) fn ui_state(
     flow: &[Entry],
     mfd_rows: &[MfdRow],
     page_rows: &[PageRow],
+    pit: bool,
 ) -> Result<Vec<(String, Node)>> {
     let mut state = pages::state_entries(flow)?;
     if !mfd_rows.is_empty() {
@@ -357,6 +358,9 @@ pub(super) fn ui_state(
         ));
     }
     state.extend(page_rows.iter().map(stock_rows::state));
+    if pit {
+        state.push(super::pit_info::state());
+    }
     Ok(state)
 }
 

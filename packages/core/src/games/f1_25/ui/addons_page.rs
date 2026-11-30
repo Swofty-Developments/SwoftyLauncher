@@ -90,6 +90,11 @@ pub fn page_rows(settings: &SessionSettings) -> Vec<PageRow> {
     out
 }
 
+/// True when an enabled addon fills the pit graphics' info line.
+pub fn pit_info_on(settings: &SessionSettings) -> bool {
+    settings.addons.iter().any(|a| a.enabled && a.pit_info)
+}
+
 /// The rows of the ADDONS MFD page: a heading per addon, then its rows.
 pub fn mfd_page_rows(mfd_rows: &[MfdRow]) -> Vec<mfd::Row> {
     let mut rows: Vec<mfd::Row> = Vec::new();
