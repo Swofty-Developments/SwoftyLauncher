@@ -230,7 +230,7 @@ const PARTICLE_HEAP: &str = "\
 fn a_full_particle_heap_is_not_the_game_heap() {
     let d = diagnose(&ev(PARTICLE_HEAP, &[])).unwrap();
     assert_eq!(d.id, "particle_heap");
-    assert!(d.what.contains("52 MiB"), "{}", d.what);
+    assert!(d.what.contains("smoke, spray and spark effects"), "{}", d.what);
     assert!(d.steps[0].contains("main menu"), "{:?}", d.steps);
 }
 

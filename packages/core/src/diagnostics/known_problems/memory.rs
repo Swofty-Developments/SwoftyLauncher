@@ -258,9 +258,9 @@ fn particle_heap() -> Diagnosis {
     Diagnosis {
         id: "particle_heap",
         title: "F1 25 ran out of memory for smoke, spray and sparks".to_owned(),
-        what: "F1 25 keeps a fixed 52 MiB for the smoke, spray and spark effects of the cars, and it filled up as a \
-               race was starting, so the game closed. The screen goes black first. It is a limit in the game, not \
-               your PC's memory, and more RAM or fewer mods won't change it."
+        what: "F1 25 keeps a fixed amount of memory for the smoke, spray and spark effects of the cars, and it \
+               filled up as a race was starting, so the game closed. The screen goes black first. It is a limit \
+               in the game, not your PC's memory."
             .to_owned(),
         steps: vec![
             "Instead of Restart Session or a red flag restart, leave to the main menu and start the session again."
