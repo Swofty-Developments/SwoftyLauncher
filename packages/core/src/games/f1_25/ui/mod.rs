@@ -184,6 +184,7 @@ pub fn build(
         &setups,
         resume.as_ref(),
         &stock_rows::metadata_panels(!mfd_rows.is_empty(), &page_rows),
+        pit,
         archives,
     )?;
     check_setup_routes(&setups, &persistent.placed)?;

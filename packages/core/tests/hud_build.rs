@@ -388,6 +388,14 @@ fn the_pit_info_line_goes_into_the_pit_scenes_and_templates_with_and_without_hud
                 );
             }
         }
+        let persistent = &built.plan.data[&swofty_core::ui::ui_file("persistent.erp")];
+        for g in &swofty_core::ui::pit_info::GRAPHICS {
+            assert!(
+                scene_has_block(persistent, g.scene),
+                "persistent.erp (hud addon {with_hud}): {}",
+                g.scene
+            );
+        }
         assert!(
             built.lines.iter().any(|l| l.starts_with("pit graphics: ")),
             "{:#?}",

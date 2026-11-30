@@ -14,7 +14,6 @@ use crate::Result;
 pub const DATA: &str = "#ui_menu_data.swofty.pit_info";
 pub const STATE: &str = "pit_info";
 const BLOCK: &str = "swofty_pit_info";
-const BLOCK_BG: &str = "swofty_pit_info_bg";
 const BLOCK_LABEL: &str = "swofty_pit_info_label";
 const BLOCK_VALUE: &str = "swofty_pit_info_value";
 const IDENTITY: [f64; 4] = [-0.0, -0.0, 0.0, -1.0];
@@ -33,7 +32,6 @@ pub struct Graphic {
     text_from: &'static str,
     block_from: &'static str,
     at: [f64; 3],
-    bg: Placed,
     label: Placed,
     value: Placed,
 }
@@ -47,11 +45,6 @@ pub const GRAPHICS: [Graphic; 2] = [
         text_from: "content.title",
         block_from: "title",
         at: [0.0, -3.15, 0.0],
-        bg: Placed {
-            from: "info_bg",
-            at: [0.0, 0.0, 0.0],
-            scale: [1.0, 1.0, 0.58],
-        },
         label: Placed {
             from: "stop_text",
             at: [0.0, -0.27, 0.0],
@@ -71,11 +64,6 @@ pub const GRAPHICS: [Graphic; 2] = [
         text_from: "osd_visibility_option.pit_timer.pit_lane_title",
         block_from: "boundless",
         at: [0.0, -1.04, 0.0],
-        bg: Placed {
-            from: "secondary_bg",
-            at: [0.0, -0.35, 0.0],
-            scale: [1.0, 1.0, 1.0],
-        },
         label: Placed {
             from: "text_pit",
             at: [0.0, -0.2, 0.0],
@@ -214,8 +202,9 @@ fn placed(scene: &Node, p: &Placed, name: &str, k: usize) -> Result<Node> {
     Ok(e)
 }
 
-/// The graphic's scene with the info block appended to its root: a background, a label, a value and
-/// a value for each tone, copies of stock elements without their animations. A scene that has the block already is kept.
+/// The graphic's scene with the info block appended to its root: a label, a value and a value for each
+/// tone, copies of stock text elements without their animations. They carry no text of their own, so the
+/// block draws nothing where no template binds it. A scene that has the block already is kept.
 pub fn scene(data: &[u8], g: &Graphic) -> Result<Vec<u8>> {
     let mut doc = Pkg::parse(data)?;
     let entry = idf::scenes_mut(&mut doc)?
@@ -238,7 +227,6 @@ pub fn scene(data: &[u8], g: &Graphic) -> Result<Vec<u8>> {
     idf::set_param(&mut block, "guid", Val::str(guid(0)))?;
     idf::set_transform(&mut block, g.at, IDENTITY, [1.0, 1.0, 1.0])?;
     let mut kids = vec![
-        placed(root, &g.bg, BLOCK_BG, 1)?,
         placed(root, &g.label, BLOCK_LABEL, 2)?,
         placed(root, &g.value, BLOCK_VALUE, 3)?,
     ];
@@ -320,7 +308,7 @@ mod real {
             let pos = idf::position(block).unwrap();
             assert!(pos.iter().zip(g.at).all(|(a, b)| (a - b).abs() < 1e-5), "{pos:?}");
             let tones: Vec<String> = TONES.iter().map(|(t, _)| tone_element(t)).collect();
-            let kids = [BLOCK_BG, BLOCK_LABEL, BLOCK_VALUE]
+            let kids = [BLOCK_LABEL, BLOCK_VALUE]
                 .into_iter()
                 .chain(tones.iter().map(String::as_str));
             for kid in kids {
@@ -336,7 +324,7 @@ mod real {
                         .is_empty()
                 );
             }
-            assert_eq!(after.len(), before.len() + 4 + TONES.len());
+            assert_eq!(after.len(), before.len() + 3 + TONES.len());
         }
     }
 
