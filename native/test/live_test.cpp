@@ -1349,7 +1349,8 @@ static void test_steam_26566308()
             int32_t compound;
             char want;
         };
-        const Case cases[] = {{0, 3, -1, 'S'}, {1, 4, 0, 'M'}, {2, 5, 1, 'H'}, {3, 2, 7, 'I'}, {4, 6, 8, 'W'}, {7, 3, -1, 0}, {1, 16, 3, 'S'}};
+        const Case cases[] = {{0, 3, -1, 'S'}, {1, 4, 0, 'M'}, {2, 5, 1, 'H'}, {3, 2, 7, 'I'},
+                              {4, 6, 8, 'W'},  {7, 3, -1, 0},  {1, 16, 3, 'S'}};
         uintptr_t c = components[1], set = a.get<uintptr_t>(c + L::tyres::set_begin);
         uintptr_t visual = a.get<uintptr_t>(c + L::tyres::list + L::tyres::desc_visual);
         double now = 1.0;
