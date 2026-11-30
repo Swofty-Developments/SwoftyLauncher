@@ -228,6 +228,14 @@ The order for one line is always `radio.line`, then `radio.line.start` when it s
 
 No std or core call played an addon's own audio before this one (the game's sound is changed with [engine sounds](/std/systems/sounds) and the speech events only observe). The core plays a clip with winmm's `PlaySound`, which mixes beside the game's own audio. It supports PCM `.wav` only and one clip at a time, which the channel already guarantees; convert an `.ogg` or an `.mp3` to PCM `.wav` first (mono 22 or 44 kHz keeps a clip small).
 
+## Through the game's engineer
+
+On a core with speech control, a line with role `engineer` and audio or clips is not played beside the game: the core hands it to the game's speech system as one of the engineer's own lines and gives the audio engine the clip in place of his recording. It gets everything his lines get, in his order: the radio click when the channel opens, his 0.7 s delay, the radio effect, the speech volume slider, the ducking of the engine, music and commentary, the game's queue, and the game's subtitle with the line's text. Mutes on the engineer (see [Voice lines](./speech)) do not hold it back.
+
+- Render engineer clips clean, without a radio filter of your own, at his level (about -14.5 LUFS): the game adds its radio stage. Use `gain` to bring a quieter clip there.
+- `radio.line.start` fires when the line is handed over and `radio.line.end` when the game's line ends (`finished`). The core says one line through the game at a time, and asks again while the game will not play it yet (a line of higher priority is on); a line it has not played within 20 seconds ends `dropped`. `cancel` ends the line `cancelled`; before it plays the game never says it, once it plays the game says it to the end.
+- Other roles, and a core or game build that cannot hand a line over, play through `PlaySound` as below. The log says which (`[speech] radio through the game's engineer: ...`).
+
 ## Clips and gain
 
 On a version 2 core (`clips_supported()`), `clips` builds a line out of parts: up to `SWOFTY_RADIO_CLIPS` (24) relative paths of 16-bit PCM `.wav` files in your folder, all of one rate and channel count. At `post` the core reads them, joins them end to end with a crossfade of `SWOFTY_RADIO_CROSSFADE_MS` (6 ms, or a third of a shorter clip) between two, multiplies the samples by `gain`, and plays the result from memory as the line's one clip: the gain applies before the line enters the radio. `audio` stays empty. The line's length is the joined length, and the 30 s cap cuts a longer mix.
