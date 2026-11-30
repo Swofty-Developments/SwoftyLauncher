@@ -364,11 +364,11 @@ The page needs your addon on in the profile. An addon has at most one `hub_tab`.
 
 Each row shows the option's label and its current value. Launchers up to 1.5.26 reject a manifest with `hud`.
 
-Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the ADDONS page every `SWOFTY_MFD_TEST_EVERY` seconds (6 by default) through the game's own MFD open call, and `SWOFTY_MFD_TEST=next` also steps the first row's option each time, which saves the value as a change in ADDON SETTINGS does. `SWOFTY_MFD_TEST_PANEL` opens another page of the main group by name, such as `car_settings_panel`. The launcher builds the page into the game's UI files when the addon is on; the core updates a row whenever the option changes. Rows from every addon with `hud.mfd` share the one page, at most 8 in all, in load order. Changing a value from the MFD is not built yet: players change the options in ADDON SETTINGS or on the **Addons** page.
+Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the ADDONS page every `SWOFTY_MFD_TEST_EVERY` seconds (6 by default) through the game's own MFD open call, and `SWOFTY_MFD_TEST=next` also steps the first row's option each time, which saves the value as a change in ADDON SETTINGS does. `SWOFTY_MFD_TEST_PANEL` opens another page of the main group by name, such as `car_settings_panel`, or several in turn as a comma-separated list, and `SWOFTY_MFD_TEST_COUNT` stops after that many opens. The launcher builds the page into the game's UI files when the addon is on; the core updates a row whenever the option changes. Rows from every addon with `hud.mfd` share the one page, at most 8 in all, in load order. Changing a value from the MFD is not built yet: players change the options in ADDON SETTINGS or on the **Addons** page.
 
 ### hud.mfd_rows
 
-`hud.mfd_rows` adds rows to the race MFD that the player changes with the MFD's own left and right: on the pit page after the tyre row, on the car settings page after the ERS row, or on your addon's own page.
+`hud.mfd_rows` adds rows to the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on your addon's own page. The player changes rows on your page with the MFD's own up, down, left and right; rows on the pit and car settings pages show values your addon sets.
 
 ```json
 "hud": {
