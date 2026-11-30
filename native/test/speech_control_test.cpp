@@ -179,7 +179,7 @@ static void test_table()
     event(m, 1, "eng_time_s_12", {"eng_time_s_12"});
     event(m, 2, "eng_time_m_1", {"eng_time_m_1_01", "eng_time_m_1_02"});
     event(m, 3, "vc_pos01", {"eng_vc_pos1_01", "eng_vc_pos1_02"});
-    event(m, 4, "eng_quiet", {"eng_quiet_01"}, 0);
+    event(m, 4, "eng_quiet", {"eng_quiet_01", "eng_quiet_02"}, 0);
     auto rd = [&](uintptr_t at, auto &v) { return m.get(at, v); };
     auto str = [&](uintptr_t at, std::string &out, size_t max) {
         out.clear();
@@ -414,6 +414,14 @@ static void test_retarget()
     m.put<uint8_t>(VARIANTS + 0 * sc::VARIANT_STRIDE + sc::VARIANT_FLAGS, 0);
     expect(sc::next_variant(rd, RECORDS) == 1, "skipping a variant the game cannot say");
     expect(!sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", 0}, item, rec, var), "naming it");
+    m.put<uint8_t>(VARIANTS + 1 * sc::VARIANT_STRIDE + sc::VARIANT_FLAGS, 4);
+    m.put<uint8_t>(VARIANTS + 2 * sc::VARIANT_STRIDE + sc::VARIANT_FLAGS, 1);
+    expect(sc::next_variant(rd, RECORDS) == 1, "no variant of the first tier: the second");
+    m.put<uint8_t>(VARIANTS + 1 * sc::VARIANT_STRIDE + sc::VARIANT_FLAGS, 0);
+    expect(sc::next_variant(rd, RECORDS) == 2 && sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", 2}, item, rec, var),
+           "then the third");
+    m.put<uint64_t>(RECORDS + sc::RECORD_INDEX, UINT64_MAX);
+    expect(sc::next_variant(rd, RECORDS) == -1, "an index of -1 says nothing");
     expect(!sc::item_of(rd, SPEECH, sc::Part{"eng_nope", -1}, item, rec, var), "an unknown event");
 }
 

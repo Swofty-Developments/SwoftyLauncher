@@ -22,8 +22,9 @@
 // first qword is the key, fnv1a-64 of the lowercased event name), +0x6f8 the end of the slots and the start of their
 // probe-distance bytes, +0x708 the slot mask, +0x718 the distance step and +0x71c its shift. A record's variants are
 // 16-byte {u64 item, u8 flags} entries from +0x10 to +0x18; +0x30 is the index of the variant the event said last and
-// +0x38 a byte that walks the list backwards. The poster picks the next variant from that index (wrapping) whose
-// flags have bit 2. A variant's item indexes the speech system's 0x88-byte item table at speech+0x728 (count +0x7cc),
+// +0x38 a byte that walks the list backwards. The poster walks on from that index (wrapping) to the first variant
+// whose flags have 2, failing that 4, failing that 1, and takes a lone variant whatever its flags; an index of -1
+// says nothing. A variant's item indexes the speech system's 0x88-byte item table at speech+0x728 (count +0x7cc),
 // the table the line's +0x80 index reads its speaker from: item +0x18 is the line's subtitle stem (char *), +0x60 the
 // speaker record (+0x18 its name), +0x68 the category, +0x81 set for a clip in the speaker's startup bank.
 //
@@ -44,7 +45,7 @@ inline constexpr uintptr_t RECORD_VARIANTS = 0x10, RECORD_VARIANTS_END = 0x18, R
 inline constexpr uintptr_t VARIANT_STRIDE = 0x10, VARIANT_FLAGS = 8;
 inline constexpr uintptr_t ITEMS = 0x728, ITEM_COUNT = 0x7cc, ITEM_STRIDE = 0x88, ITEM_STEM = 0x18, ITEM_SPEAKER = 0x60,
                            ITEM_CATEGORY = 0x68, ITEM_FILE = 0x70, ITEM_ORDER = 0x78, ITEM_STARTUP = 0x81, SPEAKER_NAME = 0x18;
-inline constexpr uint8_t VARIANT_SAYABLE = 2;
+inline constexpr uint8_t VARIANT_TIERS[] = {2, 4, 1}, VARIANT_SAYABLE = 2 | 4 | 1;
 inline constexpr uint32_t MAX_PROBE = 256;
 inline constexpr size_t MAX_VARIANTS = 512;
 inline constexpr uint32_t STATE_PLAYING = 6, STATE_WWISE_ENDED = 8;
@@ -224,22 +225,25 @@ template <class Rd> Variants variants(Rd &&rd, uintptr_t record)
 }
 
 // The variant the game's poster would pick next: from the last-said index (+0x30) one step on (backwards when +0x38
-// is set), wrapping, the first whose flags let it be said; -1 when none can.
+// is set), wrapping, the first whose flags have the first tier any variant has; a lone variant; -1 when none can.
 template <class Rd> int next_variant(Rd &&rd, uintptr_t record)
 {
     Variants v = variants(rd, record);
     uint64_t last = 0;
     uint8_t backwards = 0;
-    if (!v.count || !rd(record + RECORD_INDEX, last))
+    if (!v.count || !rd(record + RECORD_INDEX, last) || last == UINT64_MAX)
         return -1;
+    if (v.count == 1)
+        return 0;
     rd(record + RECORD_BACKWARDS, backwards);
     size_t at = size_t(last % v.count);
-    for (size_t k = 1; k <= v.count; k++) {
-        size_t i = backwards ? (at + v.count * 2 - k) % v.count : (at + k) % v.count;
-        uint8_t flags = 0;
-        if (rd(v.begin + i * VARIANT_STRIDE + VARIANT_FLAGS, flags) && (flags & VARIANT_SAYABLE))
-            return int(i);
-    }
+    for (uint8_t tier : VARIANT_TIERS)
+        for (size_t k = 1; k <= v.count; k++) {
+            size_t i = backwards ? (at + v.count * 2 - k) % v.count : (at + k) % v.count;
+            uint8_t flags = 0;
+            if (rd(v.begin + i * VARIANT_STRIDE + VARIANT_FLAGS, flags) && (flags & tier))
+                return int(i);
+        }
     return -1;
 }
 
@@ -264,8 +268,8 @@ template <class Rd> bool sayable(Rd &&rd, uintptr_t record, int variant)
 {
     Variants v = variants(rd, record);
     uint8_t flags = 0;
-    return variant >= 0 && size_t(variant) < v.count && rd(v.begin + size_t(variant) * VARIANT_STRIDE + VARIANT_FLAGS, flags) &&
-           (flags & VARIANT_SAYABLE);
+    return variant >= 0 && size_t(variant) < v.count &&
+           (v.count == 1 || (rd(v.begin + size_t(variant) * VARIANT_STRIDE + VARIANT_FLAGS, flags) && (flags & VARIANT_SAYABLE)));
 }
 
 // The stem of the speech system's item `item` (a variant's u64), empty when it cannot be read.
