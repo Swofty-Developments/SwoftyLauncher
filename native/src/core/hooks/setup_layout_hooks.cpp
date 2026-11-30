@@ -380,9 +380,13 @@ void put_row_texts(void *vm)
             }
             swofty::game::Vm_Set_Bool(reg, parent, "range_localise", &no, 1);
             frontend::vm::set_string(reg, parent, "range_desc", range.c_str());
-            if (g_probe)
-                swofty::log("[setup-layout] slider %d step %d/%d text '%s' range '%s'", r.slider, step, steps, value.c_str(),
-                            range.c_str());
+            if (g_probe) {
+                uintptr_t holder = 0;
+                swofty::mem::read(slot, holder);
+                swofty::log("[setup-layout] slider %d step %d/%d text '%s' range '%s' (slot %p holder %p node %p)", r.slider,
+                            step, steps, value.c_str(), range.c_str(), reinterpret_cast<void *>(slot),
+                            reinterpret_cast<void *>(holder), reinterpret_cast<void *>(node));
+            }
         }
     std::lock_guard<std::mutex> g(g_text_lock);
     g_texts = std::move(rows);
@@ -421,17 +425,30 @@ uintptr_t scope_node(void *element)
     return swofty::mem::read(holder + HOLDER_NODE, node) ? node : 0;
 }
 
-void d_format(void *element)
+std::atomic<int> g_format_told{0};
+
+uintptr_t d_format(void *element)
 {
-    h_format.call<void>(element);
+    auto ret = h_format.call<uintptr_t>(element);
     if (!g_texts_live.load(std::memory_order_acquire))
-        return;
+        return ret;
     uintptr_t e = uintptr_t(element);
     uint64_t first = 0;
     uint8_t count = 0, absolute = 0;
-    if (!swofty::mem::read(e + FMT_OUTPUT, first) || !swofty::mem::read(e + FMT_OUTPUT + PATH_COUNT, count) ||
-        !swofty::mem::read(e + FMT_OUTPUT + PATH_ABSOLUTE, absolute) || !rt::writes_leaf(first, count, absolute, VALUE_STR))
-        return;
+    bool read = swofty::mem::read(e + FMT_OUTPUT, first) && swofty::mem::read(e + FMT_OUTPUT + PATH_COUNT, count) &&
+                swofty::mem::read(e + FMT_OUTPUT + PATH_ABSOLUTE, absolute);
+    bool leaf = read && rt::writes_leaf(first, count, absolute, VALUE_STR);
+    if (g_probe && (leaf || g_format_told.load() < 12) && g_format_told.fetch_add(1) < 60) {
+        uintptr_t scope = leaf ? uintptr_t(g_scope(element)) : 0, raw = 0;
+        if (scope)
+            swofty::mem::read(scope + SCOPE_HOLDER, raw);
+        swofty::log("[setup-layout] formatter %p: output %s count %u absolute %u first %08llx, scope %p holder %p node %p",
+                    element, read ? "read" : "unreadable", count, absolute, (unsigned long long)first,
+                    reinterpret_cast<void *>(scope), reinterpret_cast<void *>(raw),
+                    reinterpret_cast<void *>(leaf ? scope_node(element) : 0));
+    }
+    if (!leaf)
+        return ret;
     uintptr_t node = scope_node(element), slot = 0;
     std::string text;
     int slider = -1;
@@ -439,17 +456,18 @@ void d_format(void *element)
         std::lock_guard<std::mutex> g(g_text_lock);
         const rt::Row *r = rt::row_for(g_texts, node, slot_node);
         if (!r)
-            return;
+            return ret;
         slot = r->slot;
         text = r->text;
         slider = r->slider;
     }
     void *reg = *swofty::game::g_Vm_Registry, *parent = nullptr;
     if (!reg || !slot_parent(slot, parent))
-        return;
+        return ret;
     frontend::vm::set_string(reg, parent, "value_str", text.c_str());
     if (g_probe)
         swofty::log("[setup-layout] slider %d: the formatter wrote value_str, text '%s' written back", slider, text.c_str());
+    return ret;
 }
 
 ScopeFn scope_call(uintptr_t publish)
