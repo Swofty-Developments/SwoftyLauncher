@@ -3,7 +3,7 @@
 //! left and right raise the view-model commands `swofty_mfd_<slot>_left` and `_right`.
 
 use swofty_addon::manifest::MfdRowPage;
-use swofty_formats::pkg::Node;
+use swofty_formats::pkg::{Node, Val};
 
 use super::addons_page::PageRow;
 use super::mfd::{drop_signals_to_missing, node_paths, template_mut};
@@ -22,12 +22,19 @@ const DROPPED: &[&str] = &[
     "is_slider_max_unhighlighted",
     "repair_toggle",
 ];
+/// The tones a row's value takes besides white, each a copy of the value label in that colour that shows while the
+/// row's `tone_<name>` flag is set.
+pub const TONES: &[(&str, [u8; 4])] = &[
+    ("green", [0x3c, 0xd2, 0x5a, 0xff]),
+    ("amber", [0xff, 0xb4, 0x1e, 0xff]),
+    ("red", [0xff, 0x3c, 0x32, 0xff]),
+];
 
 pub fn row_name(slot: usize) -> String {
     format!("swofty_mfd_{slot}")
 }
 
-/// The ui data dictionary of a row: `text`, `visible`, `enabled` and `tone`.
+/// The ui data dictionary of a row: `text`, `visible`, `enabled` and a `tone_<name>` flag per tone.
 pub fn data_path(slot: usize) -> String {
     format!("ui_menu_data.swofty.mfd_r{slot}")
 }
@@ -40,15 +47,24 @@ pub fn command(slot: usize, right: bool) -> String {
 pub fn state(r: &PageRow) -> (String, Node) {
     let name = format!("mfd_r{}", r.slot);
     let text = r.values.get(r.default).cloned().unwrap_or_default();
-    let entries = vec![
+    let entries: Vec<(String, Node)> = vec![
         ("text".to_owned(), uidb_var("text", "uistring", s(&text))),
         ("visible".to_owned(), uidb_var("visible", "bool", boolv(true))),
         (
             "enabled".to_owned(),
             uidb_var("enabled", "bool", boolv(!r.read_only)),
         ),
-        ("tone".to_owned(), uidb_var("tone", "int32", i32v(0))),
-    ];
+        (
+            "tone_white".to_owned(),
+            uidb_var("tone_white", "bool", boolv(true)),
+        ),
+    ]
+    .into_iter()
+    .chain(TONES.iter().map(|(t, _)| {
+        let key = format!("tone_{t}");
+        (key.clone(), uidb_var(&key, "bool", boolv(false)))
+    }))
+    .collect();
     (name.clone(), uidb_dict(&name, entries))
 }
 
@@ -69,6 +85,33 @@ fn bind(n: &mut Node, key: &str, db: &str) -> Result<()> {
     match p.get_mut("dbentry").and_then(Node::as_val_mut) {
         Some(v) => v.set_str(db.to_owned()),
         None => p.set("dbentry", s(db)),
+    }
+    Ok(())
+}
+
+fn tone_labels(n: &mut Node, data: &str) -> Result<()> {
+    let value = n.child("value")?.clone();
+    n.child_mut("value")?
+        .props_mut()?
+        .set("visible", prop(boolv(true), Some(&format!("{data}.tone_white"))));
+    let kids = n.slot_mut(CHILDREN)?;
+    let at = kids
+        .iter()
+        .position(|c| c.is_node() && c.name() == "value")
+        .map_or(kids.len(), |i| i + 1);
+    for (k, (tone, colour)) in TONES.iter().enumerate() {
+        let mut v = value.clone();
+        rename(&mut v, &format!("value_{tone}"))?;
+        let p = v.props_mut()?;
+        p.set(
+            "colourOverride",
+            obj(vec![("value", Node::Val(Val::raw(*b"rgba", *colour)))]),
+        );
+        p.set(
+            "visible",
+            prop(boolv(false), Some(&format!("{data}.tone_{tone}"))),
+        );
+        kids.insert(at + k, v);
     }
     Ok(())
 }
@@ -105,6 +148,7 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
         .retain(|c| !c.is_node() || !DROPPED.contains(&c.name()));
     literal_label(n.child_mut("name")?, &r.label)?;
     bind(n.child_mut("value")?, "text", &format!("{data}.text"))?;
+    tone_labels(&mut n, &data)?;
     wire_input(&mut n, &path, r)?;
     for c in n.slot_mut(COMPONENT)? {
         set_str(c.o_mut()?, "name", &name)?;
@@ -436,6 +480,24 @@ mod real {
                 prop_str(value, "text", "dbentry"),
                 Some(format!("{data}.text").as_str())
             );
+            assert_eq!(
+                prop_str(value, "visible", "dbentry"),
+                Some(format!("{data}.tone_white").as_str())
+            );
+            for (tone, colour) in TONES {
+                let label = n.child(&format!("value_{tone}")).unwrap();
+                assert_eq!(
+                    prop_str(label, "text", "dbentry"),
+                    Some(format!("{data}.text").as_str())
+                );
+                assert_eq!(
+                    prop_str(label, "visible", "dbentry"),
+                    Some(format!("{data}.tone_{tone}").as_str())
+                );
+                let tint = label.props().unwrap().get("colourOverride").unwrap();
+                let tint = tint.as_obj().unwrap().get("value").unwrap().as_val().unwrap();
+                assert_eq!(tint.value, Val::raw(*b"rgba", *colour).value);
+            }
             let mut all = Vec::new();
             strings(n, &mut all);
             assert!(
@@ -521,5 +583,9 @@ mod real {
         assert_eq!(value("text").as_str(), Some("0"));
         assert_eq!(value("visible").value, Val::bool(true).value);
         assert_eq!(value("enabled").value, Val::bool(false).value);
+        assert_eq!(value("tone_white").value, Val::bool(true).value);
+        for (tone, _) in TONES {
+            assert_eq!(value(&format!("tone_{tone}")).value, Val::bool(false).value);
+        }
     }
 }
