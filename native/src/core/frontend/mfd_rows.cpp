@@ -5,14 +5,17 @@
 #include "core/hooks/core_events.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/json.hpp"
+#include "core/runtime/resolve.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
 
 #include <safetyhook.hpp>
+#include <swofty/game.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mfd.hpp>
 #include <swofty/mixin.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -30,8 +33,15 @@ namespace frontend::mfd_rows {
 
 namespace {
 
-const runtime::Sig S_DISPATCH{"Vm_Dispatch_BindingMessage",
-                              "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 8B 42 14 48 85 C0", 0x42c00e0};
+const runtime::Sig S_DISPATCH{"Vm_Dispatch_BindingMessage", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 8B 42 14 48 85 C0",
+                              0x42c00e0};
+
+const runtime::Sig S_CHILD{"Vm_GetOrCreate_ChildNode",
+                           "41 56 56 57 55 53 48 83 EC 30 48 89 CB 48 8B 0A 48 85 C9 74 59 4C 89 C6 48 89 D7 41 8B 28 48 8B "
+                           "01 FF 50 28 84 C0 74 0D",
+                           0x42b2bf0};
+
+using Child_t = void **(void *registry, void *parent, const uint32_t *hash);
 
 constexpr uint32_t MSG_COMMAND = 0x4c;
 constexpr size_t MSG_TYPE = 0x10, MSG_NAME = 0x20;
@@ -46,6 +56,7 @@ struct Host {
     std::mutex lock;
     std::vector<Row> rows;
     std::vector<Fired> fired;
+    std::vector<uint32_t> seen;
     Commands commands{0};
     safetyhook::InlineHook hook;
     bool trace = false;
@@ -54,6 +65,9 @@ struct Host {
     uintptr_t epoch = 0;
     uint64_t next_check = 0;
     int failed_told = 0;
+    uintptr_t child = 0, list_child = 0;
+    void *lists[3] = {};
+    bool list_told[3] = {};
 };
 
 Host &host()
@@ -101,11 +115,21 @@ std::string name_text(const uint8_t *name)
     return buf;
 }
 
+bool first_sight(uint32_t hash)
+{
+    std::lock_guard<std::mutex> g(host().lock);
+    auto &seen = host().seen;
+    if (seen.size() >= 400 || std::find(seen.begin(), seen.end(), hash) != seen.end())
+        return false;
+    seen.push_back(hash);
+    return true;
+}
+
 void on_command(uint32_t hash, const uint8_t *name)
 {
-    if (host().trace && host().traced.fetch_add(1) < 200)
-        swofty::log("[mfd] command 0x%08x '%s'", hash, name_text(name).c_str());
     auto press = host().commands.find(hash);
+    if (host().trace && (press || first_sight(hash)) && host().traced.fetch_add(1) < 600)
+        swofty::log("[mfd] command 0x%08x '%s'%s", hash, name_text(name).c_str(), press ? " (an addon row)" : "");
     if (!press)
         return;
     std::lock_guard<std::mutex> g(host().lock);
@@ -142,8 +166,8 @@ bool write_row(size_t slot, const Row &r)
 
 void fire(const Row &r, const Fired &f)
 {
-    std::string what = f.step.changed   ? std::to_string(f.step.old_value) + " -> " + std::to_string(f.step.new_value) + " '" +
-                                            shown(r) + "'"
+    std::string what = f.step.changed
+                           ? std::to_string(f.step.old_value) + " -> " + std::to_string(f.step.new_value) + " '" + shown(r) + "'"
                        : f.step.pressed ? "pressed"
                                         : "unchanged";
     swofty::log("[mfd] row %s/%s (slot %zu) %s: %s", r.addon.c_str(), r.id.c_str(), f.slot, f.right ? "right" : "left",
@@ -158,6 +182,81 @@ void fire(const Row &r, const Fired &f)
     std::snprintf(e.addon, sizeof e.addon, "%s", r.addon.c_str());
     std::snprintf(e.row, sizeof e.row, "%s", r.id.c_str());
     swofty_core::hooks::events::mfd_row(e);
+}
+
+void *registry() { return swofty::game::g_Vm_Registry.address() ? *swofty::game::g_Vm_Registry : nullptr; }
+
+void *page_list(Page p, std::string &path)
+{
+    if (p == Page::addon) {
+        uintptr_t data = frontend::ui_vm_node_token(PAGE_DATA);
+        void *reg = registry();
+        if (!data || !reg || !host().list_child)
+            return nullptr;
+        path = std::string(PAGE_DATA) + "." + PAGE_LIST;
+        uint64_t key = frontend::name_hash::djb2(PAGE_LIST);
+        void **h = reinterpret_cast<swofty::game::Vm_GetOrCreate_ListChild_t *>(host().list_child)(
+            reg, reinterpret_cast<uint8_t *>(data) + 8, reinterpret_cast<const uint32_t *>(&key));
+        return h ? *h : nullptr;
+    }
+    for (size_t k = 0; k < LIST_ROOT_COUNT; k++) {
+        path = list_path(k, p);
+        if (uintptr_t node = frontend::ui_vm_node_token(path))
+            return reinterpret_cast<void *>(node);
+    }
+    return nullptr;
+}
+
+void add_entries(Page p, void *list, const std::vector<Row> &rows)
+{
+    void *reg = registry();
+    if (!reg || !host().child)
+        return;
+    auto *parent = static_cast<uint8_t *>(list) + 8;
+    size_t added = 0;
+    for (size_t k = 0; k < rows.size(); k++) {
+        if (rows[k].page != p)
+            continue;
+        uint32_t hash = frontend::name_hash::djb2(entry_name(k).c_str());
+        void **h = reinterpret_cast<Child_t *>(host().child)(reg, parent, &hash);
+        if (!h || !*h)
+            continue;
+        auto *entry = static_cast<uint8_t *>(*h) + 8;
+        uint8_t on = 1, enabled = rows[k].read_only ? 0 : 1;
+        if (swofty::game::Vm_Set_Bool.address()) {
+            swofty::game::Vm_Set_Bool(reg, entry, "visible", &on, 1);
+            swofty::game::Vm_Set_Bool(reg, entry, "enabled", &enabled, 1);
+        }
+        added++;
+    }
+    swofty::log("[mfd] %s: %zu addon row(s) added to its settings list", p == Page::addon ? "addon page" : panel(p), added);
+}
+
+void tick_lists(const std::vector<Row> &rows)
+{
+    Host &h = host();
+    for (Page p : {Page::pit_settings, Page::car_settings, Page::addon}) {
+        bool any = false;
+        for (auto &r : rows)
+            any = any || r.page == p;
+        if (!any)
+            continue;
+        size_t i = size_t(p);
+        std::string path;
+        void *list = page_list(p, path);
+        if (!list) {
+            h.lists[i] = nullptr;
+            continue;
+        }
+        if (list == h.lists[i])
+            continue;
+        h.lists[i] = list;
+        if (!h.list_told[i]) {
+            h.list_told[i] = true;
+            swofty::log("[mfd] %s settings list at %s", p == Page::addon ? "addon page" : panel(p), path.c_str());
+        }
+        add_entries(p, list, rows);
+    }
 }
 
 void tick_rows()
@@ -175,6 +274,14 @@ void tick_rows()
             for (auto &r : h.rows)
                 r.dirty = true;
             h.pending.store(true, std::memory_order_release);
+        }
+        if (h.child) {
+            std::vector<Row> rows;
+            {
+                std::lock_guard<std::mutex> g(h.lock);
+                rows = h.rows;
+            }
+            tick_lists(rows);
         }
     }
     if (!h.pending.exchange(false, std::memory_order_acq_rel))
@@ -280,10 +387,21 @@ void setup()
     }
     auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&dispatch_hook));
     if (!r) {
-        swofty::log("[mfd] %zu addon row(s): the hook on the binding dispatcher failed; the player cannot change them", rows.size());
+        swofty::log("[mfd] %zu addon row(s): the hook on the binding dispatcher failed; the player cannot change them",
+                    rows.size());
         return;
     }
     host().hook = std::move(*r);
+    std::string missing;
+    host().list_child = runtime::resolve_or_note("Vm_GetOrCreate_ListChild", missing);
+    if (!missing.empty())
+        swofty::log("[mfd] the addon page's list cannot be built: %s did not resolve", missing.c_str());
+    uintptr_t child = runtime::find(S_CHILD, "MFD rows", "mfd");
+    if (child && swofty::mem::in_image(child))
+        host().child = child;
+    else
+        swofty::log("[mfd] Vm_GetOrCreate_ChildNode did not resolve: the rows show on the pit and car settings pages, "
+                    "but up and down cannot reach them");
     swofty::log("[mfd] %zu addon row(s); binding dispatcher at base+0x%llx%s", rows.size(),
                 (unsigned long long)(at - swofty::api->module_base()), host().trace ? ", tracing commands" : "");
 }

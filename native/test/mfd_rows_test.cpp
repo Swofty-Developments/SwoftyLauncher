@@ -59,6 +59,10 @@ static void commands_name_the_slot_and_the_side()
     CHECK(p && p->slot == 0 && !p->right);
     CHECK(!c.find(frontend::name_hash::djb2("swofty_mfd_3_left")));
     CHECK(!c.find(frontend::name_hash::djb2("mfd_left")));
+    CHECK(mr::entry_name(4) == "swofty_mfd_4");
+    CHECK(mr::list_path(0, mr::Page::car_settings) ==
+          "view_model_data.hud.content.mfd_complete.mfd.attacher.car_settings_panel.settings_list");
+    CHECK(!mr::panel(mr::Page::addon) && std::string(mr::panel(mr::Page::pit_settings)) == "pit_settings_panel");
 }
 
 static void a_step_moves_one_value_and_stops_at_the_ends()
