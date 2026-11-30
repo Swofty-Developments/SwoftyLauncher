@@ -21,6 +21,7 @@
 //   fake.press("engine_map", false);            // the player's left: 2 -> 1, fires hud.mfd.row
 //   my_addon_sets_traffic();                    // hud::mfd::set_value("traffic", 2), set_tone(...)
 //   fake.value("traffic"); fake.tone("traffic"); fake.shown("traffic");
+//   fake.pit_label(); fake.pit_value(); fake.pit_tone();   // the last set_pit_info
 //
 // The rows belong to the addon the fake names (addon(), "fake.addon" unless set_addon changes it); every call the
 // addon makes reaches them, as the core does for the calling addon's own rows.
@@ -55,6 +56,7 @@ public:
         table_.set_value = &t_set_value;
         table_.set_text = &t_set_text;
         table_.set_tone = &t_set_tone;
+        table_.set_pit_info = &t_set_pit_info;
         api_ = SwoftyApi{};
         api_.version = 9;
         api_.log = &f_log;
@@ -151,6 +153,13 @@ public:
     }
 
     size_t handlers() const { return handlers_.size(); }
+
+    // Whether the addon declares hud.pit_info (true unless a test turns it off), and the line it last set.
+    void set_pit_info_declared(bool on) { pit_declared_ = on; }
+    const std::string &pit_label() const { return pit_label_; }
+    const std::string &pit_value() const { return pit_value_; }
+    hud::mfd::Tone pit_tone() const { return pit_tone_; }
+    bool pit_shown() const { return !pit_label_.empty(); }
 
 private:
     struct Handler {
@@ -306,6 +315,29 @@ private:
         return SWOFTY_MFD_OK;
     }
 
+    static bool printable(const char *text, size_t max)
+    {
+        if (!text || std::strlen(text) > max)
+            return false;
+        for (const char *p = text; *p; p++)
+            if (static_cast<unsigned char>(*p) < 0x20 || *p == 0x7f)
+                return false;
+        return true;
+    }
+
+    static int t_set_pit_info(const char *label, const char *value, uint32_t tone)
+    {
+        Mfd *c = current();
+        if (!c || !c->pit_declared_)
+            return SWOFTY_MFD_NO_ROW;
+        if (!printable(label, hud::mfd::LABEL_BYTES) || !printable(value, hud::mfd::TEXT_BYTES) || tone > SWOFTY_MFD_TONE_RED)
+            return SWOFTY_MFD_BAD_VALUE;
+        c->pit_label_ = label;
+        c->pit_value_ = *label ? value : "";
+        c->pit_tone_ = hud::mfd::Tone(tone);
+        return SWOFTY_MFD_OK;
+    }
+
     SwoftyApi api_{};
     SwoftyHooks hooks_{};
     SwoftyMfd table_{};
@@ -313,6 +345,9 @@ private:
     std::vector<Handler> handlers_;
     std::vector<Row> rows_;
     std::string addon_ = "fake.addon";
+    std::string pit_label_, pit_value_;
+    hud::mfd::Tone pit_tone_ = hud::mfd::Tone::white;
+    bool pit_declared_ = true;
     uint32_t next_token_ = 0;
     bool table_on_ = true;
 };

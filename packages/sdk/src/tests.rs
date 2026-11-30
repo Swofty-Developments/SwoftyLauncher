@@ -457,6 +457,7 @@ fn mfd_constants_match_header() {
     assert_eq!(define("SWOFTY_MFD_ROW_BYTES"), MFD_ROW_BYTES as i64);
     assert_eq!(define("SWOFTY_MFD_ADDON_BYTES"), MFD_ADDON_BYTES as i64);
     assert_eq!(define("SWOFTY_MFD_TEXT_BYTES"), MFD_TEXT_BYTES as i64);
+    assert_eq!(define("SWOFTY_MFD_LABEL_BYTES"), MFD_LABEL_BYTES as i64);
     assert_eq!(define("SWOFTY_MFD_OK"), MFD_OK as i64);
     assert_eq!(define("SWOFTY_MFD_NO_ROW"), MFD_NO_ROW as i64);
     assert_eq!(define("SWOFTY_MFD_BAD_VALUE"), MFD_BAD_VALUE as i64);

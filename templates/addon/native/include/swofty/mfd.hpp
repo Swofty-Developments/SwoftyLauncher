@@ -27,12 +27,14 @@
 //   });
 //   swofty::hud::mfd::set_value("traffic", 2);
 //   swofty::hud::mfd::set_tone("traffic", swofty::hud::mfd::Tone::red);
+//   swofty::hud::mfd::set_pit_info("PITTING INTO TRAFFIC", "HIGH", swofty::hud::mfd::Tone::red);
 
 namespace swofty::hud::mfd {
 
 inline constexpr size_t ROW_CHARS = SWOFTY_MFD_ROW_BYTES;
 inline constexpr size_t ADDON_CHARS = SWOFTY_MFD_ADDON_BYTES;
 inline constexpr size_t TEXT_BYTES = SWOFTY_MFD_TEXT_BYTES - 1;
+inline constexpr size_t LABEL_BYTES = SWOFTY_MFD_LABEL_BYTES - 1;
 
 enum class Tone : uint32_t {
     white = SWOFTY_MFD_TONE_WHITE,
@@ -179,5 +181,18 @@ inline Result set_tone(std::string_view row_id, Tone tone)
     std::string id(row_id);
     return detail::result(t->set_tone(id.c_str(), uint32_t(tone)));
 }
+
+// The pit graphics' info line (manifest hud.pit_info): label over value, the value in tone, on the pit window graphic
+// and the pit lane timer. An empty label hides it.
+inline Result set_pit_info(std::string_view label, std::string_view value, Tone tone = Tone::white)
+{
+    auto *t = detail::table();
+    if (!t || !t->set_pit_info)
+        return Result::off;
+    std::string l(label), v(value);
+    return detail::result(t->set_pit_info(l.c_str(), v.c_str(), uint32_t(tone)));
+}
+
+inline Result clear_pit_info() { return set_pit_info({}, {}); }
 
 }

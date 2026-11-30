@@ -1152,6 +1152,15 @@ static void mfd_rows()
     CHECK(m::set_value("traffic", 1) == m::Result::ok && fake.shown("traffic") == "MEDIUM");
     CHECK(m::set_value("nope", 0) == m::Result::no_row);
     CHECK(!m::value("nope"));
+
+    CHECK(m::set_pit_info("PITTING INTO TRAFFIC", "HIGH", m::Tone::red) == m::Result::ok);
+    CHECK(fake.pit_shown() && fake.pit_label() == "PITTING INTO TRAFFIC" && fake.pit_value() == "HIGH" &&
+          fake.pit_tone() == m::Tone::red);
+    CHECK(m::set_pit_info("A LABEL LONGER THAN TWENTY FOUR", "X") == m::Result::bad_value);
+    CHECK(m::set_pit_info("TRAFFIC", "LOW", m::Tone(4)) == m::Result::bad_value);
+    CHECK(m::clear_pit_info() == m::Result::ok && !fake.pit_shown() && fake.pit_value().empty());
+    fake.set_pit_info_declared(false);
+    CHECK(m::set_pit_info("TRAFFIC", "LOW") == m::Result::no_row);
     fake.set_table_present(false);
     CHECK(!m::available());
     fake.uninstall();
