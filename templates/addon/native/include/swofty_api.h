@@ -587,25 +587,37 @@ typedef struct SwoftyUi {
 /* Radio lines (swofty/systems/radio.hpp), read through the SwoftyCoreRadio export, so an addon built against
    this header also loads on an older core (the export is missing there). An addon posts a line of team radio
    (text, an optional clip of its own) for a driver; the core queues it, plays the clip when there is one and fires
-   radio.line, radio.line.start and radio.line.end on the flow thread, which a receiver shows. Table version 1.
+   radio.line, radio.line.start and radio.line.end on the flow thread, which a receiver shows. Table version 2.
    post: line is a SwoftyRadioLine (size = sizeof it). The text is UTF-8 of 1 to SWOFTY_RADIO_TEXT_BYTES bytes with
    no control characters; audio is NULL or a relative path of a .wav (PCM) inside the calling addon's own folder
    (swofty/addons/<id>/), which must exist; vehicle is a vehicle id (0 to 21) or SWOFTY_RADIO_NO_CAR; driver is NULL
    or a driver reference ("game/<label>"), carried for receivers to match; at least one of the two is required.
    duration_ms 0 takes the clip's length, else a length from the text; any other value is clamped to
-   SWOFTY_RADIO_MIN_MS..SWOFTY_RADIO_MAX_MS. *id receives the line's id (bit 31 set, never an id of the game's own
+   SWOFTY_RADIO_MIN_MS..SWOFTY_RADIO_MAX_MS. Version 2 adds clips, clip_count, gain and flags, read when size covers
+   flags: clips is NULL or clip_count (at most SWOFTY_RADIO_CLIPS) relative paths of 16-bit PCM .wavs of one rate and
+   channel count inside the addon's folder, which the core joins into one clip (a crossfade of SWOFTY_RADIO_CROSSFADE_MS
+   between two) and plays as the line's audio; audio must then be NULL. gain (above 0 up to SWOFTY_RADIO_GAIN_MAX; 0,
+   below 0 and NaN play at the clip's own level) scales the samples of the clips, or of audio, which must then be 16-bit
+   PCM too when gain is not 1. flags SWOFTY_RADIO_TRANSCRIPT makes a transcript line (what a driver said, no audio and no
+   clips): it fires the three events like any line but never takes the radio channel, so it neither waits for nor holds
+   up other lines and the game's radio does not stop it; it starts on the next flow tick and ends after its duration.
+   A version 1 core ignores the four fields: it plays audio only, at its own level, and queues a transcript as a normal
+   line, so check the table version first. *id receives the line's id (bit 31 set, never an id of the game's own
    voice lines). Returns SWOFTY_RADIO_OK, or why the line was refused (nothing is queued): SWOFTY_RADIO_BAD_TEXT
    (empty, invalid UTF-8 or a control character), SWOFTY_RADIO_TOO_LONG, SWOFTY_RADIO_BAD_AUDIO (not a relative
-   path inside the addon's folder, missing, or not a PCM .wav), SWOFTY_RADIO_BAD_SPEAKER (an unknown role or
-   category, a vehicle past 21, neither a vehicle nor a driver, an invalid or over-long driver reference),
+   path inside the addon's folder, missing, or not a PCM .wav; for clips also more than SWOFTY_RADIO_CLIPS, audio
+   set beside them, a clip that is not 16-bit PCM, or clips of different formats; a transcript with audio or clips;
+   gain other than 1 on an audio that is not 16-bit PCM), SWOFTY_RADIO_BAD_SPEAKER (an unknown role or category, a
+   vehicle past 21, neither a vehicle nor a driver, an invalid or over-long driver reference),
    SWOFTY_RADIO_RATE_LIMITED (SWOFTY_RADIO_RATE_LINES calls inside SWOFTY_RADIO_RATE_WINDOW_MS for the addon, refused
-   ones included), SWOFTY_RADIO_FULL (the queue holds SWOFTY_RADIO_QUEUE_LINES lines and none ranks below this one),
+   ones included), SWOFTY_RADIO_FULL (the queue holds SWOFTY_RADIO_QUEUE_LINES lines and none ranks below this one, or
+   SWOFTY_RADIO_QUEUE_LINES transcripts are showing),
    SWOFTY_RADIO_NO_ADDON (the caller's DLL is in no addon's manifest) or SWOFTY_RADIO_OFF (the core does not run the
    module on this build, or its feature is off). Any thread.
    cancel: drops the line of that id the caller posted: a queued one never starts, the playing one stops;
    SWOFTY_RADIO_OK, or SWOFTY_RADIO_UNKNOWN for no such line of the caller (it ended, or is another addon's).
    pending: how many of the caller's lines are queued or playing. */
-#define SWOFTY_RADIO_VERSION 1
+#define SWOFTY_RADIO_VERSION 2
 #define SWOFTY_RADIO_TEXT_BYTES 240
 #define SWOFTY_RADIO_AUDIO_BYTES 120
 #define SWOFTY_RADIO_DRIVER_BYTES 64
@@ -617,6 +629,10 @@ typedef struct SwoftyUi {
 #define SWOFTY_RADIO_RATE_WINDOW_MS 10000
 #define SWOFTY_RADIO_QUEUE_LINES 16
 #define SWOFTY_RADIO_WAIT_MS 30000
+#define SWOFTY_RADIO_CLIPS 24
+#define SWOFTY_RADIO_CROSSFADE_MS 6
+#define SWOFTY_RADIO_GAIN_MAX 2
+#define SWOFTY_RADIO_TRANSCRIPT 0x1
 enum {
     SWOFTY_RADIO_ENGINEER = 0,
     SWOFTY_RADIO_DRIVER = 1,
@@ -648,6 +664,11 @@ typedef struct SwoftyRadioLine {
     const char *driver;
     const char *text;
     const char *audio;
+    const char *const *clips;
+    uint32_t clip_count;
+    float gain;
+    uint32_t flags;
+    uint32_t reserved2;
 } SwoftyRadioLine;
 
 typedef struct SwoftyRadio {

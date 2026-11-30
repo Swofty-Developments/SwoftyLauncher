@@ -37,7 +37,7 @@ fn every_c_type_keeps_its_size_alignment_and_field_offsets() {
     layout!(SwoftyCareer, 80, 8, [available: 0, state: 8, flow: 16, flow_status: 24, entity: 32, component: 40, component_by_desc: 48, post: 56, block: 64, unblock: 72]);
     layout!(SwoftyCareerStart, 80, 4, [mode: 0, kind: 4, blocked: 8, reserved: 12, route: 16]);
     layout!(SwoftyPopup, 16, 8, [available: 0, show: 8]);
-    layout!(SwoftyRadioLine, 40, 8, [size: 0, vehicle: 4, role: 5, category: 6, reserved: 7, duration_ms: 8, driver: 16, text: 24, audio: 32]);
+    layout!(SwoftyRadioLine, 64, 8, [size: 0, vehicle: 4, role: 5, category: 6, reserved: 7, duration_ms: 8, driver: 16, text: 24, audio: 32, clips: 40, clip_count: 48, gain: 52, flags: 56, reserved2: 60]);
     layout!(SwoftyRadio, 32, 8, [size: 0, version: 4, post: 8, cancel: 16, pending: 24]);
     layout!(SwoftyAddons, 16, 8, [size: 0, version: 4, on: 8]);
     layout!(SwoftyLang, 56, 8, [available: 0, override_set: 8, override_clear: 16, override_clear_all: 24, refresh: 32, text: 40, language: 48]);

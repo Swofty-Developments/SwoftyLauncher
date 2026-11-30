@@ -110,7 +110,7 @@ fn layout_matches_header() {
         "const SwoftyPopup *popup;",
         "const SwoftyLang *lang;",
         "} SwoftyLang;",
-        "#define SWOFTY_RADIO_VERSION 1",
+        "#define SWOFTY_RADIO_VERSION 2",
         "#define SWOFTY_RADIO_TEXT_BYTES 240",
         "} SwoftyRadioLine;",
         "SwoftyCoreRadio(void);",
@@ -462,6 +462,10 @@ fn radio_constants_match_header() {
     assert_eq!(define("SWOFTY_RADIO_RATE_WINDOW_MS"), RADIO_RATE_WINDOW_MS as i64);
     assert_eq!(define("SWOFTY_RADIO_QUEUE_LINES"), RADIO_QUEUE_LINES as i64);
     assert_eq!(define("SWOFTY_RADIO_WAIT_MS"), RADIO_WAIT_MS as i64);
+    assert_eq!(define("SWOFTY_RADIO_CLIPS"), RADIO_CLIPS as i64);
+    assert_eq!(define("SWOFTY_RADIO_CROSSFADE_MS"), RADIO_CROSSFADE_MS as i64);
+    assert_eq!(define("SWOFTY_RADIO_GAIN_MAX"), RADIO_GAIN_MAX as i64);
+    assert_eq!(define("SWOFTY_RADIO_TRANSCRIPT"), RADIO_TRANSCRIPT as i64);
     for (name, value) in [
         ("SWOFTY_RADIO_OK = 0", RADIO_OK),
         ("SWOFTY_RADIO_OFF = 1", RADIO_OFF),
