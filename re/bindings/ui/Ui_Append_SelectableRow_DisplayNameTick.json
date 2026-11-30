@@ -39,7 +39,18 @@
   "made_on_target": "0x142f79060",
   "twin": "made on steam-26566308; the target 0x142f79060 is KB 0x142f76ad0: Sess_VirtualSession_FinishVirtualising (0x2f76d60) and site_Ne_HwBool_GodRaysPost (0x2f83738) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-01",
+   "verifier": "mfdo-l3verify",
+   "kind": "func",
+   "item": "Ui_Append_SelectableRow_DisplayNameTick",
+   "claimed": "L2",
+   "verdict": "partial",
+   "evidence": "decomp:re/decomp/142f76ad0.c;decomp:re/decomp/142f77e00.c;decomp:re/decomp/142f76150.c;decomp:re/decomp/142f7d5b0.c;xref:0x142f7d758;xref:0x142f773cf",
+   "notes": "V188001 Blind re-derivation on the KB build (0x142f76ad0; Steam twin 0x142f79060 per the record). Holds: args (rcx self = the voice panel view model, voice commands+0x90 from Voice_Build_CommandList; edx u32 id; r8 char* display name); it writes the row list node at self+0xa8; the row count n is the list's child count; the child key is djb2 (0x1505, *33 + c) of sprintf('%d', n); the row fields are selected = false, number = n+1, id = edx, display_name = r8 (NeStr) and show_tick = false. Callers 0x142f7d758 (Voice_Build_CommandList) and 0x142f773cf (Ui_PitStint_BuildTyreStintRows, the kind 1 strategy rows). Fails: 'resets when it already has more than 9 rows'. When self+0xa8 is null it calls 0x142f77e00 then 0x142f76150(self, 0); when the list already holds 10 rows (n > 9) it calls 0x142f77e00 and restarts n at 0. 0x142f77e00 does not clear anything: it takes the page count p = child count of self+0x70, creates child List<p> there (djb2 key), re-points self+0xa8 at voice_commands.command_list.List<p> and sets self+0x1a0 = p+1. So rows are paged, 10 per page (numbers 1..10), earlier pages keep their rows and there is no total cap; OnCommand walks every page and 0x142f76150 / self+0x1c8 select one."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
