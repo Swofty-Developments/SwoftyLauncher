@@ -65,6 +65,16 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/140c11550.c;xref:0x140c12854",
    "notes": "V1683 claim 2; bits 17/18 together"
+  },
+  {
+   "date": "2026-11-30",
+   "verifier": "mfd-overhaul-l2verify",
+   "kind": "func",
+   "item": "Car_Setup_ApplyTuning",
+   "claimed": "L3",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/140c11550.c;xref:0x140c11593,0x140c11596,0x140c11773,0x140c11797,0x140c12433,0x140c12447,0x140c12468,0x140c124aa,0x140c13671,0x140c1372c,0x140c1375d",
+   "notes": "V180004 Args: rcx = setup entry (car = [rcx+0x28], tuning = [car+0x590], dword rcx+0x20 posted at the end), rdx = POINTER to the u64 mask (re-read from [rdx] after every block), r8 = setup block. Returns at once with no work if [rcx+0x28] or [car+0x590] is null. Polarity is uniform: a set bit skips, a clear bit applies, for every bit tested (bits 2-12 by a fall-through chain test al/eax,bit; je apply from 0x140c11773, bit 7 by test al,al; jns, bit 15 by test ax,ax; jns, bits 37-41 by bt rax,n; jae apply). Bit n guards slider n for 0-16 and 19-27; bits 17 and 18 are one test eax,0x60000 (0x140c12447) guarding sliders 17 (pressure, lerp to BrakeECU+0x21dc) and 18 (bias, +0x21d8) together, either bit skips both; bits 37-41 guard sliders 37-41. Bits 28-36 and 42-63 are never tested and sliders 28-36 are never read; no slider is applied without a bit. Order: 0-16, 17|18, 19, 20, 41, 27, 21-24 (helper 0x1446d8620 wheel 3,2,1,0), 37-40, 25, 26. Extra conditions: bits 0/1 also need F1Aero [car+0x570] and store the step clamped to the max step count as an integer, not a fraction; bits 13/14 call 0x1446d7c80/0x1446d8080 when [car+0x9f40] >= 7 and 0x1446d7980/0x1446d7b00 below; bit 26 (fuel) reads slider 26 from a second setup inside the entry (entry+0xb08: steps entry+0xbb8 or +0xb10 by byte entry+0xc60) when FuelTank [car+0x540] byte +0xf8 is set. Unconditional once car and tuning exist: 0x1446b1ba0(SuspensionSystem [car+0x580]) at 0x140c1372c and the bus post 0x1439876c0 (type 0x145689730, entry+0x20) at 0x140c1375d, whatever the mask. Steps: int32 slider i at r8+0xb0+4i when byte r8+0x158 != 0, else r8+0x08+4i; fraction = clamp(step / int [stepCountGlobal+8], 0, 1)."
   }
  ],
  "proofs": []
