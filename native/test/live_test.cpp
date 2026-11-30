@@ -561,15 +561,20 @@ static void test_helpers()
     CHECK(tyre_letter_of(16, 3, 0, TL::unknown) == 'S' && tyre_letter_of(17, 4, 1, TL::f2) == 'M' &&
           tyre_letter_of(18, 5, 2, TL::unknown) == 'H' && tyre_letter_of(7, 7, 3, TL::f2) == 'I' &&
           tyre_letter_of(8, 8, 4, TL::unknown) == 'W');
-    CHECK(tyre_letter_of(16, 4, 0, TL::f1) == 0 && tyre_letter_of(20, 3, 3, TL::f1) == 'S' && tyre_letter_of(15, 8, 4, TL::f1) == 'W');
+    CHECK(tyre_letter_of(16, 4, 0, TL::f1) == 0 && tyre_letter_of(20, 3, 3, TL::f1) == 'S' &&
+          tyre_letter_of(15, 8, 4, TL::f1) == 'W');
     CHECK(tyre_layout_of(true, 7) == TL::f1 && tyre_layout_of(true, 5) == TL::f2 && tyre_layout_of(true, 2) == TL::f2);
-    CHECK(tyre_layout_of(false, 7) == TL::unknown && tyre_layout_of(true, -1) == TL::unknown && tyre_layout_of(true, 8) == TL::unknown);
-    CHECK(tyre_letter_of(2, 2, 0, TL::f1) == 'S' && tyre_letter_of(3, 3, 1, TL::f1) == 'M' && tyre_letter_of(5, 5, 2, TL::f1) == 'H' &&
-          tyre_letter_of(9, 7, 3, TL::f1) == 'I' && tyre_letter_of(9, -1, 4, TL::f1) == 'W');
-    CHECK(tyre_letter_of(2, 2, 0, TL::f2) == 'U' && tyre_letter_of(3, 3, 1, TL::f2) == 'S' && tyre_letter_of(5, 5, 2, TL::f2) == 'M' &&
-          tyre_letter_of(9, 5, 3, TL::f2) == 'H' && tyre_letter_of(9, 8, 4, TL::f2) == 'W');
+    CHECK(tyre_layout_of(false, 7) == TL::unknown && tyre_layout_of(true, -1) == TL::unknown &&
+          tyre_layout_of(true, 8) == TL::unknown);
+    CHECK(tyre_letter_of(2, 2, 0, TL::f1) == 'S' && tyre_letter_of(3, 3, 1, TL::f1) == 'M' &&
+          tyre_letter_of(5, 5, 2, TL::f1) == 'H' && tyre_letter_of(9, 7, 3, TL::f1) == 'I' &&
+          tyre_letter_of(9, -1, 4, TL::f1) == 'W');
+    CHECK(tyre_letter_of(2, 2, 0, TL::f2) == 'U' && tyre_letter_of(3, 3, 1, TL::f2) == 'S' &&
+          tyre_letter_of(5, 5, 2, TL::f2) == 'M' && tyre_letter_of(9, 5, 3, TL::f2) == 'H' &&
+          tyre_letter_of(9, 8, 4, TL::f2) == 'W');
     CHECK(tyre_letter_of(2, 2, 0, TL::unknown) == 0 && tyre_letter_of(9, 5, 3, TL::unknown) == 0 &&
-          tyre_letter_of(9, 8, 4, TL::unknown) == 'W' && tyre_letter_of(3, 3, 5, TL::f1) == 0 && tyre_letter_of(3, 3, 9, TL::f2) == 0);
+          tyre_letter_of(9, 8, 4, TL::unknown) == 'W' && tyre_letter_of(3, 3, 5, TL::f1) == 0 &&
+          tyre_letter_of(3, 3, 9, TL::f2) == 0);
 }
 
 static void test_snapshot()
@@ -1356,9 +1361,9 @@ static void test_steam_26566308()
             char want;
         };
         constexpr int32_t none = -100;
-        const Case cases[] = {{0, 2, 2, 7, 'S'},  {1, 3, 3, 7, 'M'},   {2, 5, 5, 7, 'H'},   {3, 9, 7, 7, 'I'},  {4, 6, 8, 7, 'W'},
-                              {0, 2, 2, 5, 'U'},  {1, 3, 3, 5, 'S'},   {2, 5, 5, 5, 'M'},   {3, 9, 5, 5, 'H'},  {4, 6, 8, 5, 'W'},
-                              {0, 2, 2, none, 0}, {4, 6, 8, none, 'W'}, {7, 3, 3, 7, 0},     {1, 16, 3, 7, 'S'}};
+        const Case cases[] = {{0, 2, 2, 7, 'S'},  {1, 3, 3, 7, 'M'},    {2, 5, 5, 7, 'H'}, {3, 9, 7, 7, 'I'}, {4, 6, 8, 7, 'W'},
+                              {0, 2, 2, 5, 'U'},  {1, 3, 3, 5, 'S'},    {2, 5, 5, 5, 'M'}, {3, 9, 5, 5, 'H'}, {4, 6, 8, 5, 'W'},
+                              {0, 2, 2, none, 0}, {4, 6, 8, none, 'W'}, {7, 3, 3, 7, 0},   {1, 16, 3, 7, 'S'}};
         uintptr_t c = components[1], set = a.get<uintptr_t>(c + L::tyres::set_begin);
         uintptr_t visual = a.get<uintptr_t>(c + L::tyres::list + L::tyres::desc_visual);
         uintptr_t visual3 = a.alloc(0x58);

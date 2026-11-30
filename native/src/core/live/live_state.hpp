@@ -83,7 +83,9 @@ inline TyreLayout tyre_layout_of(bool has_slot3, int32_t slot3_compound)
 {
     if (!has_slot3)
         return TyreLayout::unknown;
-    return slot3_compound == 7 ? TyreLayout::f1 : slot3_compound >= 2 && slot3_compound <= 5 ? TyreLayout::f2 : TyreLayout::unknown;
+    return slot3_compound == 7                          ? TyreLayout::f1
+           : slot3_compound >= 2 && slot3_compound <= 5 ? TyreLayout::f2
+                                                        : TyreLayout::unknown;
 }
 
 inline char tyre_letter_of_slot(uint32_t option, TyreLayout layout)
