@@ -152,6 +152,8 @@ inline bool game_in_front()
 }
 void mfd_setup();
 void mfd_tick();
+void mfd_rows_setup();
+void mfd_rows_tick();
 int popup_show(const std::string &title, const std::string &body, const std::string &by);
 int popup_confirm(const std::string &title, const std::string &body, void *fn, void *ctx, void (*failed)(void *),
                   const std::string &by);

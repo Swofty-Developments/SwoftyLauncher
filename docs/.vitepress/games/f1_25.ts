@@ -350,6 +350,7 @@ export default {
                     { text: "Career", link: "/reference/std/career", icon: "file" },
                     { text: "Popup", link: "/reference/std/popup", icon: "file" },
                     { text: "Race HUD", link: "/reference/std/hud", icon: "file" },
+                    { text: "MFD rows", link: "/reference/std/mfd", icon: "file" },
                     { text: "HUD leaves", link: "/reference/std/hud-leaves", icon: "file" },
                     { text: "HUD formatting", link: "/reference/std/hud-format", icon: "file" },
                     { text: "Smoothing helpers", link: "/reference/std/ease", icon: "file" },

@@ -30,6 +30,13 @@ _Static_assert(SWOFTY_SPEECH_VERSION == 1 && offsetof(SwoftySpeech, mute) == 8 &
                    offsetof(SwoftySpeech, unmute_event) == 64 && sizeof(SwoftySpeech) == 72 && sizeof(SwoftySpeechValue) == 16 &&
                    offsetof(SwoftySpeechValue, value) == 8,
                "speech table version 1 layout");
+_Static_assert(SWOFTY_MFD_VERSION == 1 && offsetof(SwoftyMfd, version) == 4 && offsetof(SwoftyMfd, value) == 8 &&
+                   offsetof(SwoftyMfd, set_value) == 16 && offsetof(SwoftyMfd, set_text) == 24 &&
+                   offsetof(SwoftyMfd, set_tone) == 32 && offsetof(SwoftyMfd, set_pit_info) == 40 && sizeof(SwoftyMfd) == 48,
+               "mfd table version 1 layout");
+_Static_assert(SWOFTY_MFD_OK == 0 && SWOFTY_MFD_OFF == 3 && SWOFTY_MFD_TONE_WHITE == 0 && SWOFTY_MFD_TONE_RED == 3 &&
+                   SWOFTY_MFD_TEXT_BYTES == 17 && SWOFTY_MFD_LABEL_BYTES == 25,
+               "mfd codes");
 _Static_assert(SWOFTY_TOO_SMALL == 4 && SWOFTY_SCOPE_CAREER == 2 && SWOFTY_SCOPE_AUTOMATIC == 3 && SWOFTY_PHASE_AFTER == 2,
                "codes");
 

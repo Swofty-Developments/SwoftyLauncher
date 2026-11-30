@@ -121,6 +121,9 @@ fn layout_matches_header() {
         "} SwoftySpeechValue;",
         "} SwoftySpeech;",
         "SwoftyCoreSpeech(void);",
+        "#define SWOFTY_MFD_VERSION 1",
+        "} SwoftyMfd;",
+        "SwoftyCoreMfd(void);",
         "#define SWOFTY_EVENT_CAREER_STARTING \"career.starting\"",
         "SWOFTY_CAREER_START_CONTINUE = 2",
         "} SwoftyCareerStart;",
@@ -307,6 +310,10 @@ fn template_headers_match() {
         include_str!("../../../templates/addon/native/include/swofty/addons.hpp"),
         ADDONS_HEADER
     );
+    assert_eq!(
+        include_str!("../../../templates/addon/native/include/swofty/mfd.hpp"),
+        MFD_HEADER
+    );
 }
 
 #[test]
@@ -474,6 +481,31 @@ fn speech_constants_match_header() {
         assert!(HEADER.contains(name), "{name}");
         assert_eq!(name.rsplit("= ").next().unwrap().parse::<i32>().unwrap(), value);
     }
+}
+
+#[test]
+fn mfd_constants_match_header() {
+    let define = |name: &str| -> i64 {
+        let prefix = format!("#define {name} ");
+        let line = HEADER
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{name}"));
+        line[prefix.len()..].trim().parse().unwrap()
+    };
+    assert_eq!(define("SWOFTY_MFD_VERSION"), MFD_VERSION as i64);
+    assert_eq!(define("SWOFTY_MFD_ROW_BYTES"), MFD_ROW_BYTES as i64);
+    assert_eq!(define("SWOFTY_MFD_ADDON_BYTES"), MFD_ADDON_BYTES as i64);
+    assert_eq!(define("SWOFTY_MFD_TEXT_BYTES"), MFD_TEXT_BYTES as i64);
+    assert_eq!(define("SWOFTY_MFD_LABEL_BYTES"), MFD_LABEL_BYTES as i64);
+    assert_eq!(define("SWOFTY_MFD_OK"), MFD_OK as i64);
+    assert_eq!(define("SWOFTY_MFD_NO_ROW"), MFD_NO_ROW as i64);
+    assert_eq!(define("SWOFTY_MFD_BAD_VALUE"), MFD_BAD_VALUE as i64);
+    assert_eq!(define("SWOFTY_MFD_OFF"), MFD_OFF as i64);
+    assert_eq!(define("SWOFTY_MFD_TONE_WHITE"), MFD_TONE_WHITE as i64);
+    assert_eq!(define("SWOFTY_MFD_TONE_GREEN"), MFD_TONE_GREEN as i64);
+    assert_eq!(define("SWOFTY_MFD_TONE_AMBER"), MFD_TONE_AMBER as i64);
+    assert_eq!(define("SWOFTY_MFD_TONE_RED"), MFD_TONE_RED as i64);
 }
 
 #[test]

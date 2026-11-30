@@ -96,6 +96,7 @@ const Step STEPS[] = {
     {"main_menu::tick", [] { frontend::main_menu::tick(); }},
     {"tt_blocked::tick", [] { frontend::tt_blocked::tick(); }},
     {"mfd_tick", [] { runtime::mfd_tick(); }},
+    {"mfd_rows_tick", [] { runtime::mfd_rows_tick(); }},
     {"career_content_tick", [] { runtime::career_content_tick(); }},
     {"entitlements_tick", [] { runtime::entitlements_tick(); }},
     {"hub_tick", [] { runtime::hub_tick(); }},

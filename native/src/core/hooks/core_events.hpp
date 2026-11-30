@@ -57,6 +57,9 @@ struct Line;
 struct Started;
 struct Ended;
 }
+namespace swofty::hud::mfd::events {
+struct Row;
+}
 namespace swofty::career::events {
 struct AddActivity;
 struct StandingsRebuild;
@@ -123,6 +126,7 @@ bool speech_line_dropped(swofty::speech::events::Dropped &payload);
 bool radio_line(swofty::radio::events::Line &payload);
 bool radio_line_start(swofty::radio::events::Started &payload);
 bool radio_line_end(swofty::radio::events::Ended &payload);
+bool mfd_row(swofty::hud::mfd::events::Row &payload);
 bool laps_sealing(swofty::laps::events::Sealing &payload);
 bool weather_setup(swofty::weather::events::Setup &payload);
 bool laps_recorded(const char *path, int32_t time_ms, int32_t valid);

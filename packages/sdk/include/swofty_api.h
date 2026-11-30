@@ -768,6 +768,44 @@ typedef struct SwoftySpeech {
     int (*mute_event)(const char *event);
     int (*unmute_event)(const char *event);
 } SwoftySpeech;
+/* The calling addon's rows on the race MFD (swofty/mfd.hpp, manifest hud.mfd_rows), read through the SwoftyCoreMfd
+   export, so an addon built against this header also loads on an older core (the export is missing there). Table
+   version 1. A row is named by the id its addon's manifest gives it; the core finds the addon from the module that
+   calls. Every call is safe from any thread; a change shows on the MFD from the next frame.
+   value: *index receives the row's current value index.
+   set_value: moves the row to that value (a read-only row too) and drops a set_text text. It fires no hud.mfd.row.
+   set_text: shows text in place of the value's own until the value changes; "" goes back to the value's text.
+   UTF-8, 1 to SWOFTY_MFD_TEXT_BYTES - 1 bytes.
+   set_tone: colours the row's value, SWOFTY_MFD_TONE_*.
+   set_pit_info: the pit graphics' info line (manifest hud.pit_info): label over value, the value in tone, on the pit
+   window graphic and the pit lane timer. label 1 to SWOFTY_MFD_LABEL_BYTES - 1 bytes, value 0 to
+   SWOFTY_MFD_TEXT_BYTES - 1; label "" hides the line. The last call from any addon with hud.pit_info shows.
+   Each returns SWOFTY_MFD_OK, SWOFTY_MFD_NO_ROW (the calling addon has no such row on the MFD this launch: unknown
+   id, the addon is off, or the page was full; for set_pit_info, the addon has no hud.pit_info or is off),
+   SWOFTY_MFD_BAD_VALUE (index or tone out of range, text too long or with a control character) or SWOFTY_MFD_OFF
+   (the build's MFD input is not proven; rows show their first value). */
+#define SWOFTY_MFD_VERSION 1
+#define SWOFTY_MFD_ROW_BYTES 33
+#define SWOFTY_MFD_ADDON_BYTES 64
+#define SWOFTY_MFD_TEXT_BYTES 17
+#define SWOFTY_MFD_LABEL_BYTES 25
+#define SWOFTY_MFD_OK 0
+#define SWOFTY_MFD_NO_ROW 1
+#define SWOFTY_MFD_BAD_VALUE 2
+#define SWOFTY_MFD_OFF 3
+#define SWOFTY_MFD_TONE_WHITE 0
+#define SWOFTY_MFD_TONE_GREEN 1
+#define SWOFTY_MFD_TONE_AMBER 2
+#define SWOFTY_MFD_TONE_RED 3
+typedef struct SwoftyMfd {
+    uint32_t size;
+    uint32_t version;
+    int (*value)(const char *row, uint32_t *index);
+    int (*set_value)(const char *row, uint32_t index);
+    int (*set_text)(const char *row, const char *text);
+    int (*set_tone)(const char *row, uint32_t tone);
+    int (*set_pit_info)(const char *label, const char *value, uint32_t tone);
+} SwoftyMfd;
 
 /* The list a ui tile event (ui.home.tiles, ui.career_content.tiles, ui.car_category.tiles, ui.era.tiles) hands a
    handler, as a versioned table of C functions: payload version 2 carries `const SwoftyTileList *tiles` next to the
@@ -2356,6 +2394,7 @@ typedef const SwoftyUi *(*SwoftyCoreUiFn)(void);
 typedef const SwoftyRadio *(*SwoftyCoreRadioFn)(void);
 typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
 typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
+typedef const SwoftyMfd *(*SwoftyCoreMfdFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2388,6 +2427,7 @@ SWOFTY_EXPORT const SwoftyUi *SwoftyCoreUi(void);
 SWOFTY_EXPORT const SwoftyRadio *SwoftyCoreRadio(void);
 SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
 SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
+SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
 
 #ifdef __cplusplus
 }

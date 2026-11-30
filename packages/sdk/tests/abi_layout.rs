@@ -42,6 +42,7 @@ fn every_c_type_keeps_its_size_alignment_and_field_offsets() {
     layout!(SwoftyAddons, 16, 8, [size: 0, version: 4, on: 8]);
     layout!(SwoftySpeechValue, 16, 8, [kind: 0, reserved: 4, value: 8]);
     layout!(SwoftySpeech, 72, 8, [size: 0, version: 4, mute: 8, unmute: 16, say_event: 24, say_stems: 32, has_event: 40, has_stem: 48, mute_event: 56, unmute_event: 64]);
+    layout!(SwoftyMfd, 48, 8, [size: 0, version: 4, value: 8, set_value: 16, set_text: 24, set_tone: 32, set_pit_info: 40]);
     layout!(SwoftyLang, 56, 8, [available: 0, override_set: 8, override_clear: 16, override_clear_all: 24, refresh: 32, text: 40, language: 48]);
     layout!(SwoftyCareerContentDesc, 80, 8, [size: 0, model: 4, id: 8, title: 16, description: 24, data_group: 32, suffix: 40, mode: 48, entitlement: 56, car_group: 64, badge: 68, careers: 72]);
     layout!(SwoftyCareerContentInfo, 352, 8, [index: 0, state: 4, mode_stat_id: 8, data_group_index: 16, tiles: 24, presses: 28, id: 32, data_group: 96, why: 160]);
