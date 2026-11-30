@@ -1,0 +1,170 @@
+---
+title: MFD rows
+description: Read, hear and set your addon's own rows on the race MFD with swofty/mfd.hpp.
+---
+
+# MFD rows
+
+An addon lists rows in its manifest's [`hud.mfd_rows`](/reference/addons/manifest#hud-mfd-rows) and the launcher builds them into the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on the addon's own page. The player moves onto a row with the MFD's up and down and changes it with its left and right, as with the game's own rows. `swofty/mfd.hpp` reads the value a row is on, hears every change the player makes, and sets a row's value, text and colour from native code.
+
+```cpp [native/src/pit_traffic.cpp]
+#include <swofty/events.hpp>
+#include <swofty/mfd.hpp>
+#include <swofty/mixin.hpp>
+
+namespace ev = swofty::events;
+namespace mfd = swofty::hud::mfd;
+
+static void show_traffic(uint32_t level) // 0 LOW, 1 MEDIUM, 2 HIGH
+{
+    static const mfd::Tone tones[3] = {mfd::Tone::green, mfd::Tone::amber, mfd::Tone::red};
+    mfd::set_value("traffic", level);
+    mfd::set_tone("traffic", tones[level]);
+}
+
+SWOFTY_ON_LOAD
+{
+    if (!mfd::available()) // an older core
+        return;
+    ev::on<mfd::events::Row>().after([](const mfd::events::Row &e, const ev::Context &) {
+        if (mfd::addon(e) != "author.pit-traffic") // every addon's rows fire the one point
+            return;
+        if (mfd::row(e) == "stop_lap")
+            swofty::log("[pit-traffic] stop lap %u -> %u", e.old_index, e.new_index);
+        if (mfd::row(e) == "ask" && e.pressed)
+            show_traffic(2);
+    });
+}
+
+SWOFTY_ADDON()
+```
+
+```json [swofty.json]
+{
+  "schema_version": 1,
+  "id": "author.pit-traffic",
+  "name": "Pit Traffic",
+  "version": "1.0.0",
+  "author": "Your name",
+  "kind": ["native", "ui"],
+  "compat": { "game": "f1_25" },
+  "requires": [{ "id": "swofty.core", "version": ">=0.2.13" }],
+  "hud": {
+    "mfd_rows": [
+      { "id": "traffic", "page": "pit_settings", "label": "PITTING INTO TRAFFIC", "values": ["LOW", "MEDIUM", "HIGH"], "read_only": true },
+      { "id": "stop_lap", "page": "pit_settings", "label": "STOP LAP", "values": ["THIS LAP", "NEXT LAP", "LAP AFTER"] },
+      { "id": "ask", "page": "addon", "label": "ASK FOR TRAFFIC", "values": ["SEND"] }
+    ],
+    "mfd_page": { "title": "PIT TRAFFIC" }
+  },
+  "operations": { "native": [{ "dll": "native/pit_traffic.dll" }] }
+}
+```
+
+```text [swofty/loader.log]
+[mfd] row slot 0: author.pit-traffic/traffic on pit_settings, 3 value(s), read only
+[mfd] row slot 1: author.pit-traffic/stop_lap on pit_settings, 3 value(s)
+[mfd] row slot 4: author.pit-traffic/ask on addon, 1 value(s)
+[mfd] 3 addon row(s); binding dispatcher at base+0x42c26b0
+[mfd] row author.pit-traffic/stop_lap (slot 1) right: 0 -> 1 'NEXT LAP'
+[mfd] row author.pit-traffic/ask (slot 4) right: pressed
+```
+
+- **Header:** `swofty/mfd.hpp`, namespace `swofty::hud::mfd`
+- **Table:** `SwoftyMfd` version 1, from the core's `SwoftyCoreMfd` export, not a `SwoftyApi` member
+- **Event:** `hud.mfd.row`, payload `events::Row` version 1, notify
+- **Thread:** the event runs on the flow thread; the calls from any thread, written to the MFD on the next flow tick
+- **Builds:** the player's changes need the KB build or Steam 1.0.145; on another build the rows show but left and right do nothing, and the core log says so
+
+A call names the row by its `id` and reaches only the calling addon's own rows. A row that is not on the MFD this launch (the page was full, or the addon is off) answers `Result::no_row`. Every call returns `ok`, `no_row`, `bad_value` or `off` (an older core, or a core without the rows table), and `name(r)` turns one into text.
+
+## available
+
+```cpp
+bool available();
+```
+
+True when the running core exports the rows table. A plugin built against this header loads on an older core, and every call there answers `off`.
+
+## value
+
+```cpp
+std::optional<uint32_t> value(std::string_view row_id);
+```
+
+The index of the value the row is on: its `default` until the player or the addon moves it. Empty when the addon has no such row on the MFD.
+
+## hud.mfd.row
+
+```cpp
+struct Row {                       // hud.mfd.row, v1
+    uint32_t size, payload_version;
+    uint32_t old_index, new_index; // the value before and after
+    uint8_t pressed;               // 1 for an action row (one value); its index stays 0
+    uint8_t right;                 // 1 for the MFD's right, 0 for its left
+    uint8_t reserved[2];
+    char addon[64];                // the row's addon; mfd::addon(e)
+    char row[36];                  // the row's id; mfd::row(e)
+};
+```
+
+Fires after the player moves a row with the MFD's left or right. Left on the first value and right on the last do nothing, so the event always carries a change, or a press of an action row. A read-only row never fires. `set_value` does not fire it. Every addon's rows fire the one point, so a handler checks `addon(e)` before `row(e)`.
+
+## set_value
+
+```cpp
+Result set_value(std::string_view row_id, uint32_t index);
+```
+
+Moves the row to that value, as if the player had stepped to it, without an event. `bad_value` for an index past the row's values. It also ends a `set_text`.
+
+## set_text
+
+```cpp
+Result set_text(std::string_view row_id, std::string_view text);
+```
+
+Shows `text`, up to 16 printable characters, in place of the value's own text until the value changes, by the player or by `set_value`. Empty goes back to the value's text. Use it for a live reading the fixed values cannot list, such as `HIGH 3 CARS`.
+
+## set_tone
+
+```cpp
+enum class Tone : uint32_t { white, green, amber, red };
+Result set_tone(std::string_view row_id, Tone tone);
+```
+
+Colours the row's value: white, the game's own, or green, amber or red. The tone stays through value changes until the addon sets another.
+
+## Testing
+
+`swofty/fake_mfd.hpp` runs MFD code on the host. `fake::Mfd` holds the rows the test adds, answers the calls for them, and fires `hud.mfd.row` when the test presses one as the player would:
+
+```cpp [native/test/pit_traffic_test.cpp]
+#include <cassert>
+#include <swofty/fake_mfd.hpp>
+
+int main()
+{
+    swofty::fake::Mfd fake;
+    fake.set_addon("author.pit-traffic");
+    fake.row("traffic", {"LOW", "MEDIUM", "HIGH"}, 0, true);
+    fake.row("ask", {"SEND"});
+    fake.install();
+    my_addon_load();                  // subscribes to hud.mfd.row
+
+    fake.press("ask", true);          // fires hud.mfd.row with pressed = 1
+    assert(fake.value("traffic") == 2u);
+    assert(fake.tone("traffic") == swofty::hud::mfd::Tone::red);
+    assert(fake.shown("traffic") == "HIGH");
+}
+```
+
+`press` steps a row one value, stops at the ends and refuses a read-only row, as the MFD does. `set_table_present(false)` makes the calls answer `off`, as on an older core.
+
+Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs the first 200 commands the HUD raises, with their names, and whether each was a row's left or right.
+
+## How it works
+
+The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and colour flags from `#ui_menu_data.swofty.mfd_r<slot>`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. The value label is copied three times, each tinted green, amber or red and shown only while its colour flag is set. A read-only row is disabled, so the list skips it.
+
+The core reads the rows from `swofty/settings.json` at start, in the same slot order as the launcher. It hooks the game's binding message dispatcher, steps a row when its command arrives, and writes the row's text and flags into the UI data on the next flow tick, again whenever the HUD rebuilds its data, and after each addon call.

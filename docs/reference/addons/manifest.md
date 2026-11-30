@@ -392,7 +392,7 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
 | `mfd_rows[].read_only` | bool? | The player cannot select or change the row; your addon sets its value. Defaults to false. |
 | `mfd_page.title` | string | The header of your addon's own page, 1 to 24 characters. Required when a row is on `addon`, refused otherwise. |
 
-The pit and car settings pages each hold 4 addon rows and the addon page 12, from every addon that is on, in load order; rows past that are left out. The addon page belongs to the first addon that is on and has `mfd_page`. Your addon reads, hears and sets its rows through `swofty/mfd.hpp`, described in the [std HUD reference](/reference/std/hud). Launchers before 1.10.86 reject `hud.mfd_rows` and `hud.mfd_page`.
+The pit and car settings pages each hold 4 addon rows and the addon page 12, from every addon that is on, in load order; rows past that are left out. The addon page belongs to the first addon that is on and has `mfd_page`. Your addon reads, hears and sets its rows through `swofty/mfd.hpp`, described in [MFD rows](/reference/std/mfd). Launchers before 1.10.86 reject `hud.mfd_rows` and `hud.mfd_page`.
 
 ## operations
 
