@@ -161,10 +161,14 @@ int main()
 
 `press` steps a row one value, stops at the ends and refuses a read-only row, as the MFD does. `set_table_present(false)` makes the calls answer `off`, as on an older core.
 
-Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs the first 200 commands the HUD raises, with their names, and whether each was a row's left or right.
+Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs each command the HUD raises the first time it raises it, with its name, and every left and right of an addon row.
 
 ## How it works
 
 The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and colour flags from `#ui_menu_data.swofty.mfd_r<slot>`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. The value label is copied three times, each tinted green, amber or red and shown only while its colour flag is set. A read-only row is disabled, so the list skips it.
+
+The addon page is a copy of the pit page: the owner's `mfd_page.title` replaces the pit window, and the addon page rows replace the game's rows. The MFD shows it after the game's own pages while `#ui_menu_data.swofty.mfd_page_enabled` is set.
+
+The game's settings list moves only between the entries of its view model's list, not between the rows the template draws. The core adds an entry named `swofty_mfd_<slot>` for each addon row to the pit and car settings pages' lists whenever the HUD builds them, and builds the addon page's list, `ui_menu_data.swofty.mfd_list`, the same way.
 
 The core reads the rows from `swofty/settings.json` at start, in the same slot order as the launcher. It hooks the game's binding message dispatcher, steps a row when its command arrives, and writes the row's text and flags into the UI data on the next flow tick, again whenever the HUD rebuilds its data, and after each addon call.
