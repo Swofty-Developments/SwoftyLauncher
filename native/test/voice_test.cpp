@@ -242,6 +242,13 @@ static void panel()
     expect(rows.size() == 3 && rows[0].phrase.text == "is there space to pit" && rows[1].id == (vc::ID_BIT | 2),
            "every command is a row, in the order they were added");
 
+    expect(vl::row_key(vc::ID_BIT | 2) == "lng_swofty_voice_80000002" &&
+               vl::row_key(vc::ID_BIT | 2) != vl::row_key(vc::ID_BIT | 3),
+           "a row's string id is its own and starts lng_ like the game's");
+    expect(vl::row_label("can we undercut him") == "Can We Undercut Him" && vl::row_label("box  2 now") == "Box  2 Now" &&
+               vl::row_label("") == "" && vl::row_label("DRS on") == "DRS On",
+           "a row's label capitalises each word as the game's rows do");
+
     vl::Decision ours;
     ours.kind = vl::Decision::Kind::other;
     ours.id = vc::ID_BIT | 2;
