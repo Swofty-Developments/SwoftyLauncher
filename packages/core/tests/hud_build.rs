@@ -307,6 +307,14 @@ fn the_mfd_rows_go_into_the_menu_templates_and_the_composed_hud() {
     f.hud_addon("one.hud");
     f.mfd_addon();
     let built = build(&f.store, "default", &f.game).unwrap();
+    let tone = swofty_core::ui::stock_rows::tone_element("green");
+    for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
+        let archive = &built.plan.data[&swofty_core::ui::ui_file(rel)];
+        assert!(
+            scene_has(archive, swofty_core::ui::stock_rows::ROW_SCENE, &tone),
+            "{rel}: the row prefab's tone elements"
+        );
+    }
     let cached = f.store.addon_cache_dir("one.hud").join("hud/hud_template.erp");
     for (what, t) in [
         ("the composed overlay archive", template_of(&cached)),
@@ -319,6 +327,10 @@ fn the_mfd_rows_go_into_the_menu_templates_and_the_composed_hud() {
         assert!(has(&t, CAR_ROW), "{what}: the car settings row");
         assert!(has(&t, PANEL), "{what}: the MFD page");
         assert!(
+            has(&t, &format!("{PIT_ROW}.value_green")),
+            "{what}: the pit row's tone labels"
+        );
+        assert!(
             has(&t, &format!("{}.one_hud_ctl", dials::F126.race_parent)),
             "{what}: one.hud"
         );
@@ -329,6 +341,10 @@ const PIT_GROUP: &str = "hud_pit_window.content.swofty_pit_info";
 const PIT_LANE_GROUP: &str = "hud_pit_lane_timer.osd_visibility_option.pit_timer.swofty_pit_info";
 
 fn scene_has_block(archive: &Path, scene: &str) -> bool {
+    scene_has(archive, scene, "swofty_pit_info")
+}
+
+fn scene_has(archive: &Path, scene: &str, element: &str) -> bool {
     let file = ErpFile::open(archive).unwrap();
     let res = file.erp.find(scene).unwrap();
     let data = file.load(res).unwrap().fragments[0].data().unwrap();
@@ -339,7 +355,7 @@ fn scene_has_block(archive: &Path, scene: &str) -> bool {
         .get("scene")
         .unwrap()
         .clone();
-    swofty_core::ui::idf::find(&root, "swofty_pit_info").is_some()
+    swofty_core::ui::idf::find(&root, element).is_some()
 }
 
 #[test]

@@ -650,7 +650,7 @@ mod real {
                 let tint = label.props().unwrap().get("colourOverride").unwrap();
                 let tint = tint.as_obj().unwrap().get("value").unwrap().as_val().unwrap();
                 assert_eq!(tint.value, Val::raw(*b"rgba", *colour).value);
-                assert_eq!(layout_of(label), swofty_formats::hash::djb2(&tone_element(tone)));
+                assert_eq!(layout_of(label), swofty_formats::hash::djb2(tone_element(tone)));
                 layouts.push(layout_of(label));
             }
             layouts.sort_unstable();
