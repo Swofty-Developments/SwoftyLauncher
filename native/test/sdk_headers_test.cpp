@@ -1123,8 +1123,7 @@ static void mfd_rows()
     CHECK(!m::available());
     CHECK(!m::value("engine_map"));
     CHECK(m::set_value("engine_map", 1) == m::Result::off);
-    static_assert(sizeof(m::events::Row) == 120 && offsetof(m::events::Row, addon) == 20 &&
-                  offsetof(m::events::Row, row) == 84);
+    static_assert(sizeof(m::events::Row) == 120 && offsetof(m::events::Row, addon) == 20 && offsetof(m::events::Row, row) == 84);
 
     swofty::fake::Mfd fake;
     fake.row("engine_map", {"1 QUALI", "2 PUSH", "3 STANDARD"}, 2);

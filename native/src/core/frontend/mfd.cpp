@@ -118,8 +118,8 @@ void MfdTest::setup()
         return;
     }
     h_update = std::move(*r);
-    swofty::log("[mfd] SWOFTY_MFD_TEST=%s: update base+0x%llx, open base+0x%llx; opens %s every %us%s",
-                test_mode.c_str(), (unsigned long long)(update - base), (unsigned long long)(a_open - base),
+    swofty::log("[mfd] SWOFTY_MFD_TEST=%s: update base+0x%llx, open base+0x%llx; opens %s every %us%s", test_mode.c_str(),
+                (unsigned long long)(update - base), (unsigned long long)(a_open - base),
                 test_panels.size() == 1 ? test_panels[0].c_str() : "its pages in turn", test_every,
                 test_mode == "next" ? " and steps its first row" : "");
 }
