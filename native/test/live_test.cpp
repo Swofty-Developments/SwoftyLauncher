@@ -1360,6 +1360,14 @@ static void test_steam_26566308()
             a.put<int32_t>(visual + L::tyres::visual_compound, k.compound);
             live.update(now += 1.0);
             CHECK(live.cars[1].tyre_visual == k.stat && live.cars[1].tyre_letter == k.want);
+            auto notes = live.take_tyre_notes();
+            bool stock = k.stat == 16 || k.stat == 7 || k.stat == 8;
+            CHECK(stock ? notes.empty() : notes.size() == 1);
+            if (!stock && notes.size() == 1)
+                CHECK(notes[0].car == 1 && notes[0].option == k.option && notes[0].visual == k.stat &&
+                      notes[0].compound == k.compound && notes[0].letter == k.want);
+            live.update(now += 1.0);
+            CHECK(live.take_tyre_notes().empty());
         }
     }
     char name[128];
