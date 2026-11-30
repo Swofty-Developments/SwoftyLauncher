@@ -143,6 +143,7 @@ UNITS = [
     Unit('tyre_damage', 'Tyre damage events unit test', 'zig'),
     Unit('speech', 'Speech events unit test', 'zig'),
     Unit('radio', 'Radio module unit test', 'zig'),
+    Unit('voice', 'Voice commands unit test', 'zig'),
     Unit('race_retirement', 'Race retirement driver guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
     Unit('replay_grid', 'Replay recorder grid guard unit test'),
