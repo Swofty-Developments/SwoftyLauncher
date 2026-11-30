@@ -156,7 +156,7 @@ fn group(g: &Graphic, root: &Node) -> Result<Node> {
             stock,
             &path,
             &format!("value_{tone}"),
-            BLOCK_VALUE,
+            &tone_element(tone),
             &format!("{DATA}.text"),
         )?;
         let p = v.props_mut()?;
@@ -194,6 +194,10 @@ fn add_groups(root_list: &mut [Node]) -> Result<()> {
     Ok(())
 }
 
+fn tone_element(tone: &str) -> String {
+    format!("{BLOCK_VALUE}_{tone}")
+}
+
 fn guid(k: usize) -> String {
     format!("5f17a1f0-0000-4000-8000-{k:012x}")
 }
@@ -210,8 +214,8 @@ fn placed(scene: &Node, p: &Placed, name: &str, k: usize) -> Result<Node> {
     Ok(e)
 }
 
-/// The graphic's scene with the info block appended to its root: a background, a label and a value,
-/// copies of stock elements without their animations. A scene that has the block already is kept.
+/// The graphic's scene with the info block appended to its root: a background, a label, a value and
+/// a value for each tone, copies of stock elements without their animations. A scene that has the block already is kept.
 pub fn scene(data: &[u8], g: &Graphic) -> Result<Vec<u8>> {
     let mut doc = Pkg::parse(data)?;
     let entry = idf::scenes_mut(&mut doc)?
@@ -233,11 +237,14 @@ pub fn scene(data: &[u8], g: &Graphic) -> Result<Vec<u8>> {
     idf::clear_list(&mut block, "children")?;
     idf::set_param(&mut block, "guid", Val::str(guid(0)))?;
     idf::set_transform(&mut block, g.at, IDENTITY, [1.0, 1.0, 1.0])?;
-    let kids = [
+    let mut kids = vec![
         placed(root, &g.bg, BLOCK_BG, 1)?,
         placed(root, &g.label, BLOCK_LABEL, 2)?,
         placed(root, &g.value, BLOCK_VALUE, 3)?,
     ];
+    for (k, (tone, _)) in TONES.iter().enumerate() {
+        kids.push(placed(root, &g.value, &tone_element(tone), 4 + k)?);
+    }
     idf::children_mut(&mut block)?.extend(kids);
     idf::recompute_ids(&mut block, BLOCK)?;
     idf::children_mut(root)?.push(block);
@@ -312,7 +319,11 @@ mod real {
             let block = idf::find(root, BLOCK).unwrap();
             let pos = idf::position(block).unwrap();
             assert!(pos.iter().zip(g.at).all(|(a, b)| (a - b).abs() < 1e-5), "{pos:?}");
-            for kid in [BLOCK_BG, BLOCK_LABEL, BLOCK_VALUE] {
+            let tones: Vec<String> = TONES.iter().map(|(t, _)| tone_element(t)).collect();
+            let kids = [BLOCK_BG, BLOCK_LABEL, BLOCK_VALUE]
+                .into_iter()
+                .chain(tones.iter().map(String::as_str));
+            for kid in kids {
                 let e = idf::find(block, kid).unwrap();
                 assert!(
                     e.as_obj()
@@ -325,7 +336,7 @@ mod real {
                         .is_empty()
                 );
             }
-            assert_eq!(after.len(), before.len() + 4);
+            assert_eq!(after.len(), before.len() + 4 + TONES.len());
         }
     }
 
@@ -366,6 +377,7 @@ mod real {
             );
             for (tone, _) in TONES {
                 let v = n.child(&format!("value_{tone}")).unwrap();
+                assert_eq!(layout_id(v), swofty_formats::hash::djb2(&tone_element(tone)));
                 assert_eq!(
                     prop_entry(v, "visible"),
                     Some(format!("{DATA}.tone_{tone}").as_str())
