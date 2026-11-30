@@ -204,7 +204,8 @@ static void test_table()
     expect(sc::resolve(rd, str, SPEECH, "eng_gap_ahd_03", p) && p == sc::Part{"eng_gap_ahd", 2}, "a stem picks its variant");
     expect(sc::resolve(rd, str, SPEECH, "eng_time_s_12", p) && p == sc::Part{"eng_time_s_12", -1}, "a single-variant fragment");
     expect(sc::resolve(rd, str, SPEECH, "eng_time_m_1_02", p) && p == sc::Part{"eng_time_m_1", 1}, "eng_time_m_1_02");
-    expect(sc::resolve(rd, str, SPEECH, "eng_gap_ahd", p) && p == sc::Part{"eng_gap_ahd", -1}, "an event name lets the game pick");
+    expect(sc::resolve(rd, str, SPEECH, "eng_gap_ahd", p) && p == sc::Part{"eng_gap_ahd", -1},
+           "an event name lets the game pick");
     expect(sc::resolve(rd, str, SPEECH, "vc_pos01#1", p) && p == sc::Part{"vc_pos01", 1}, "event#index");
     expect(!sc::resolve(rd, str, SPEECH, "eng_vc_pos1_02", p), "a stem its name does not lead to needs event#index");
     expect(!sc::resolve(rd, str, SPEECH, "vc_pos01#2", p), "an index past the variants");
@@ -225,8 +226,7 @@ static void test_mutes()
            "any category");
     for (int i = 0; i < 7; i++)
         mutes.add("a", "s" + std::to_string(i), 2);
-    expect(mutes.add("a", "s9", 2) == SWOFTY_SPEECH_FULL && mutes.add("c", "s9", 2) == SWOFTY_SPEECH_OK,
-           "eight mutes an addon");
+    expect(mutes.add("a", "s9", 2) == SWOFTY_SPEECH_FULL && mutes.add("c", "s9", 2) == SWOFTY_SPEECH_OK, "eight mutes an addon");
     expect(mutes.remove("b", "engineer", 2) == SWOFTY_SPEECH_UNKNOWN, "another addon's mute is not lifted");
     expect(mutes.remove("a", "engineer", 2) == SWOFTY_SPEECH_OK && !mutes.muted("engineer1", 2), "unmute");
 
@@ -270,9 +270,10 @@ static void test_sdk()
     sp::Said s = sp::say("eng_gap_ahd", {sp::seconds(1.4)});
     expect(s.result == sp::Result::ok && s.id == 1 && fake.said().back() == "eng_gap_ahd 1:1.4", "say an event with a value");
     expect(sp::say("eng_nope").result == sp::Result::unknown, "an unknown event");
-    expect(sp::say(sp::Event{"eng_gap_ahd", {sp::number(1), sp::number(2), sp::number(3), sp::number(4), sp::number(5)}})
-                   .result == sp::Result::bad,
-           "too many values");
+    expect(
+        sp::say(sp::Event{"eng_gap_ahd", {sp::number(1), sp::number(2), sp::number(3), sp::number(4), sp::number(5)}}).result ==
+            sp::Result::bad,
+        "too many values");
     s = sp::say(sp::Stems{{"eng_gap_ahd", "eng_time_s_12"}});
     expect(s.result == sp::Result::ok && fake.said().back() == "eng_gap_ahd eng_time_s_12", "say stems");
     expect(sp::say(sp::Stems{}).result == sp::Result::bad, "no stems");

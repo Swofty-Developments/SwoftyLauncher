@@ -317,8 +317,8 @@ bool carry_clip(const rl::Moment &m)
         std::string detail;
         pcm = read_pcm(m.addon, m.audio, detail);
     }
-    if (!pcm || !runtime::speech_carry(m.payload.id, pcm->samples.data(), pcm->samples.size(), pcm->rate, pcm->channels,
-                                       m.payload.text))
+    if (!pcm ||
+        !runtime::speech_carry(m.payload.id, pcm->samples.data(), pcm->samples.size(), pcm->rate, pcm->channels, m.payload.text))
         return false;
     carried.insert(m.payload.id);
     channel().hand(m.payload.id);

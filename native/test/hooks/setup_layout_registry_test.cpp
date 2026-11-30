@@ -103,8 +103,8 @@ int main()
     expect(c::parse_setup_layout("u", untitled, u, &why) && c::title_overrides(u.layout).empty(),
            "an append section without a title keeps the game's");
 
-    for (const char *bad :
-         {"tab-out-of-range", "tab-misspelt", "rows-empty", "row-without-name", "steps-zero", "no-sections", "mode-unknown@1.1"}) {
+    for (const char *bad : {"tab-out-of-range", "tab-misspelt", "rows-empty", "row-without-name", "steps-zero", "no-sections",
+                            "mode-unknown@1.1"}) {
         auto rec = read(dir + "must-fail/" + bad + ".json");
         c::ParsedLayout q;
         std::string reason;
