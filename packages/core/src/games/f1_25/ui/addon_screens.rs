@@ -5,12 +5,13 @@ use std::path::PathBuf;
 
 use swofty_formats::pkg::Node;
 
-use super::career_row;
 use super::node::{NodeExt, ObjExt, boolv, err, s, uidb_var};
 use super::pages::{self, Entry, HomePage, Screens, Sources};
 use super::{
-    ANCHOR, FLOW, MfdRow, ROUTES, SETUP_BACK_ERP, SETUP_FLOW_ERP, catalog, check, patch, screen_flow, ui_file,
+    ANCHOR, FLOW, MfdRow, PageRow, ROUTES, SETUP_BACK_ERP, SETUP_FLOW_ERP, catalog, check, patch,
+    screen_flow, ui_file,
 };
+use super::{career_row, stock_rows};
 use crate::addons::settings::SessionSettings;
 use crate::manifest::CAREER_SETUP_BACK;
 use crate::{Error, Result};
@@ -332,7 +333,11 @@ impl Targets {
 
 /// The ADDON SETTINGS state ui_data.uidb holds: each page's values, then the MFD page's rows when an
 /// addon shows any.
-pub(super) fn ui_state(flow: &[Entry], mfd_rows: &[MfdRow]) -> Result<Vec<(String, Node)>> {
+pub(super) fn ui_state(
+    flow: &[Entry],
+    mfd_rows: &[MfdRow],
+    page_rows: &[PageRow],
+) -> Result<Vec<(String, Node)>> {
     let mut state = pages::state_entries(flow)?;
     if !mfd_rows.is_empty() {
         state.push((
@@ -344,6 +349,7 @@ pub(super) fn ui_state(flow: &[Entry], mfd_rows: &[MfdRow]) -> Result<Vec<(Strin
             state.push((name.clone(), uidb_var(&name, "uistring", s(&r.text))));
         }
     }
+    state.extend(page_rows.iter().map(stock_rows::state));
     Ok(state)
 }
 

@@ -48,72 +48,95 @@ fn hud_mfd_rows_name_toggle_or_choice_options() {
 }
 
 #[test]
-fn hud_pit_rows_take_one_or_two_rows_with_unique_ids_and_short_labels() {
+fn hud_mfd_rows_take_values_a_default_and_a_page() {
     let with = |hud: &str| GRID24.replace(r#""operations":"#, &format!(r#""hud": {hud}, "operations":"#));
     let m = AddonManifest::parse(&with(
-        r#"{ "pit_rows": [{ "id": "serve_penalty", "label": "SERVE PENALTY" }, { "id": "x2", "label": "X" }] }"#,
+        r#"{ "mfd_rows": [
+            { "id": "front", "page": "pit_settings", "label": "FRONT PRESSURE", "values": ["-1", "0", "+1"], "default": 1 },
+            { "id": "traffic", "page": "pit_settings", "label": "PITTING INTO TRAFFIC", "values": ["LOW", "MEDIUM", "HIGH"], "read_only": true },
+            { "id": "map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1", "2"] },
+            { "id": "gaps", "page": "addon", "label": "GAPS", "values": ["ASK"] }
+        ], "mfd_page": { "title": "RADIO" } }"#,
     ))
     .unwrap();
-    let rows = m.hud.unwrap().pit_rows.unwrap();
+    let hud = m.hud.unwrap();
+    let rows = hud.mfd_rows.unwrap();
     assert_eq!(
-        rows,
-        [
-            HudPitRow {
-                id: "serve_penalty".into(),
-                label: "SERVE PENALTY".into()
-            },
-            HudPitRow {
-                id: "x2".into(),
-                label: "X".into()
-            }
-        ]
+        rows[0],
+        HudMfdRow {
+            id: "front".into(),
+            page: MfdRowPage::PitSettings,
+            label: "FRONT PRESSURE".into(),
+            values: vec!["-1".into(), "0".into(), "+1".into()],
+            default: 1,
+            read_only: false,
+        }
     );
-    let long_id = "a".repeat(PIT_ROW_ID_MAX + 1);
-    let long_label = "A".repeat(PIT_ROW_LABEL_MAX + 1);
+    assert!(rows[1].read_only && rows[1].default == 0);
+    assert_eq!(rows[2].page, MfdRowPage::CarSettings);
+    assert_eq!(rows[3].values, ["ASK"]);
+    assert_eq!(hud.mfd_page.unwrap().title, "RADIO");
+}
+
+#[test]
+fn hud_mfd_rows_reject_bad_ids_texts_defaults_and_full_pages() {
+    let with = |hud: &str| GRID24.replace(r#""operations":"#, &format!(r#""hud": {hud}, "operations":"#));
+    let row = |id: &str, page: &str, label: &str, values: &str| {
+        format!(r#"{{ "id": "{id}", "page": "{page}", "label": "{label}", "values": {values} }}"#)
+    };
+    let rows = |list: Vec<String>| format!(r#"{{ "mfd_rows": [{}] }}"#, list.join(", "));
+    let pit = |id: &str| row(id, "pit_settings", "A", r#"["NO", "YES"]"#);
+    let long_id = "a".repeat(MFD_ROW_ID_MAX + 1);
+    let long_label = "A".repeat(MFD_ROW_LABEL_MAX + 1);
+    let long_value = "V".repeat(MFD_ROW_VALUE_MAX + 1);
+    let thirteen = format!("[{}]", vec![r#""x""#; MFD_ROW_VALUES_MAX + 1].join(", "));
     for (bad, why) in [
-        (r#"{ "pit_rows": [] }"#.to_owned(), "hud.pit_rows: list 1 to 2 rows"),
+        (r#"{ "mfd_rows": [] }"#.to_owned(), "hud.mfd_rows: list at least one row"),
+        (rows(vec![pit("Serve")]), "hud.mfd_rows: [0].id \"Serve\" must be"),
+        (rows(vec![pit(&long_id)]), "must be 1 to 32"),
+        (rows(vec![pit("a"), pit("a")]), "hud.mfd_rows: [1].id a is listed twice"),
+        (rows(vec![row("a", "pit_settings", " ", r#"["x"]"#)]), "[0].label must be 1 to 24"),
+        (rows(vec![row("a", "pit_settings", &long_label, r#"["x"]"#)]), "[0].label must be 1 to 24"),
+        (rows(vec![row("a", "pit_settings", "A", "[]")]), "[0].values must list 1 to 12"),
+        (rows(vec![row("a", "pit_settings", "A", &thirteen)]), "[0].values must list 1 to 12"),
         (
-            r#"{ "pit_rows": [{ "id": "a", "label": "A" }, { "id": "b", "label": "B" }, { "id": "c", "label": "C" }] }"#
+            rows(vec![row("a", "pit_settings", "A", &format!(r#"["{long_value}"]"#))]),
+            "[0].values[0] must be 1 to 16",
+        ),
+        (
+            r#"{ "mfd_rows": [{ "id": "a", "page": "pit_settings", "label": "A", "values": ["x"], "default": 1 }] }"#
                 .to_owned(),
-            "hud.pit_rows: list 1 to 2 rows",
+            "[0].default 1 is past the last value",
+        ),
+        (rows(vec![row("a", "garage", "A", r#"["x"]"#)]), "unknown variant"),
+        (
+            rows(vec![pit("a"), pit("b"), pit("c"), pit("d"), pit("e")]),
+            "the pit_settings page holds 4 rows, 5 listed",
         ),
         (
-            r#"{ "pit_rows": [{ "id": "Serve", "label": "A" }] }"#.to_owned(),
-            "hud.pit_rows: [0].id \"Serve\" must be",
+            rows(vec![row("a", "addon", "A", r#"["ASK"]"#)]),
+            "give it a hud.mfd_page title",
         ),
         (
-            r#"{ "pit_rows": [{ "id": "", "label": "A" }] }"#.to_owned(),
-            "hud.pit_rows: [0].id \"\" must be",
+            format!(r#"{{ "mfd_rows": [{}], "mfd_page": {{ "title": "RADIO" }} }}"#, pit("a")),
+            "hud.mfd_page names a page no row",
         ),
         (
-            format!(r#"{{ "pit_rows": [{{ "id": "{long_id}", "label": "A" }}] }}"#),
-            "must be 1 to 32",
+            format!(
+                r#"{{ "mfd_rows": [{}], "mfd_page": {{ "title": " " }} }}"#,
+                row("a", "addon", "A", r#"["ASK"]"#)
+            ),
+            "hud.mfd_page.title must be 1 to 24",
         ),
         (
-            r#"{ "pit_rows": [{ "id": "a", "label": "A" }, { "id": "a", "label": "B" }] }"#.to_owned(),
-            "hud.pit_rows: [1].id a is listed twice",
-        ),
-        (
-            r#"{ "pit_rows": [{ "id": "a", "label": " " }] }"#.to_owned(),
-            "hud.pit_rows: [0].label must be 1 to 24 characters",
-        ),
-        (
-            format!(r#"{{ "pit_rows": [{{ "id": "a", "label": "{long_label}" }}] }}"#),
-            "hud.pit_rows: [0].label must be 1 to 24 characters",
-        ),
-        (
-            r#"{ "pit_rows": [{ "id": "a", "label": "A", "default": true }] }"#.to_owned(),
+            r#"{ "mfd_rows": [{ "id": "a", "page": "pit_settings", "label": "A", "values": ["x"], "colour": 1 }] }"#
+                .to_owned(),
             "unknown field",
         ),
     ] {
         let e = AddonManifest::parse(&with(&bad)).unwrap_err().to_string();
         assert!(e.contains(why), "{bad}: {e}");
     }
-    let label = "Ä".repeat(PIT_ROW_LABEL_MAX);
-    assert!(
-        AddonManifest::parse(&with(&format!(
-            r#"{{ "pit_rows": [{{ "id": "a", "label": "{label}" }}] }}"#
-        )))
-        .is_ok()
-    );
+    let label = "Ä".repeat(MFD_ROW_LABEL_MAX);
+    assert!(AddonManifest::parse(&with(&rows(vec![row("a", "car_settings", &label, r#"["x"]"#)]))).is_ok());
 }

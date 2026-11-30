@@ -108,7 +108,7 @@ pub fn templates(data: &[u8], rows: &[Row]) -> Result<Vec<u8>> {
     })
 }
 
-fn node_paths(n: &Node, parent: &str, out: &mut Vec<String>) {
+pub(super) fn node_paths(n: &Node, parent: &str, out: &mut Vec<String>) {
     let path = format!("{parent}.{}", n.name());
     if let Ok(kids) = n.slot(CHILDREN) {
         for c in kids.iter().filter(|c| c.is_node()) {
@@ -118,7 +118,7 @@ fn node_paths(n: &Node, parent: &str, out: &mut Vec<String>) {
     out.push(path);
 }
 
-fn drop_signals_to_missing(n: &mut Node, inside: &str, paths: &[String]) -> Result<()> {
+pub(super) fn drop_signals_to_missing(n: &mut Node, inside: &str, paths: &[String]) -> Result<()> {
     for slot in [COMMANDS, EVENTS] {
         for entry in n.slot_mut(slot)? {
             let Some(sigs) = entry.as_obj_mut().and_then(|o| o.get_mut("signals")) else {

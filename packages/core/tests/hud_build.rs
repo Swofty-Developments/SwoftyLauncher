@@ -163,7 +163,10 @@ impl Fixture {
         self.install(
             "e.pit",
             serde_json::json!({
-                "hud": { "pit_rows": [{ "id": "serve_penalty", "label": "SERVE PENALTY" }] }
+                "hud": { "mfd_rows": [
+                    { "id": "serve_penalty", "page": "pit_settings", "label": "SERVE PENALTY", "values": ["NO", "YES"] },
+                    { "id": "map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1", "2", "3"] }
+                ] }
             }),
             vec![],
         );
@@ -266,10 +269,11 @@ fn two_hud_addons_the_mfd_page_and_a_replaced_template_compose_into_one() {
     assert!(scene.resources.iter().any(|r| r.name.contains("two_hud_base")));
 }
 
-const PIT_ROW: &str = "hud_mfd_dynamic.mfd.attacher.pit_settings_panel.settings_list.swofty_pit_0";
+const PIT_ROW: &str = "hud_mfd_dynamic.mfd.attacher.pit_settings_panel.settings_list.swofty_mfd_0";
+const CAR_ROW: &str = "hud_mfd_dynamic.mfd.attacher.car_settings_panel.settings_list.swofty_mfd_1";
 
 #[test]
-fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
+fn the_mfd_rows_go_into_the_menu_templates_and_the_composed_hud() {
     let Some(game) = real() else { return };
     let f = Fixture::new("pit", &game);
     f.pit_addon();
@@ -277,15 +281,19 @@ fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
     for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
         let t = template_of(&built.plan.data[&swofty_core::ui::ui_file(rel)]);
         assert!(has(&t, PIT_ROW), "{rel}: the pit row");
+        assert!(has(&t, CAR_ROW), "{rel}: the car settings row");
         assert!(!has(&t, PANEL), "{rel}: no ADDONS page without MFD rows");
     }
     assert_eq!(
         built
             .lines
             .iter()
-            .filter(|l| l.starts_with("MFD pit page:"))
+            .filter(|l| l.starts_with("MFD "))
             .collect::<Vec<_>>(),
-        ["MFD pit page: swofty_pit_0 is row serve_penalty of e.pit"]
+        [
+            "MFD pit_settings page: swofty_mfd_0 is row serve_penalty of e.pit",
+            "MFD car_settings page: swofty_mfd_1 is row map of e.pit"
+        ]
     );
 
     f.hud_addon("one.hud");
@@ -300,6 +308,7 @@ fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
         ),
     ] {
         assert!(has(&t, PIT_ROW), "{what}: the pit row");
+        assert!(has(&t, CAR_ROW), "{what}: the car settings row");
         assert!(has(&t, PANEL), "{what}: the MFD page");
         assert!(
             has(&t, &format!("{}.one_hud_ctl", dials::F126.race_parent)),

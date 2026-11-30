@@ -573,12 +573,18 @@ fn the_session_file_shows_an_option_off_and_hidden_while_an_addon_it_needs_is_of
 }
 
 #[test]
-fn the_session_file_copies_each_addons_pit_rows_enabled_or_not() {
+fn the_session_file_copies_each_addons_mfd_rows_and_page_enabled_or_not() {
     let pit = AddonManifest::parse(
         r#"{
           "schema_version": 1, "id": "a.pit", "name": "Pit", "version": "1.0.0", "author": "a",
           "compat": { "game": "f1_25" },
-          "hud": { "pit_rows": [{ "id": "serve_penalty", "label": "SERVE PENALTY" }, { "id": "b", "label": "B" }] }
+          "hud": {
+            "mfd_rows": [
+              { "id": "front", "page": "pit_settings", "label": "FRONT", "values": ["-1", "0", "+1"], "default": 1 },
+              { "id": "gaps", "page": "addon", "label": "GAPS", "values": ["ASK"] }
+            ],
+            "mfd_page": { "title": "RADIO" }
+          }
         }"#,
     )
     .unwrap();
@@ -588,32 +594,22 @@ fn the_session_file_copies_each_addons_pit_rows_enabled_or_not() {
     let a = s.addons.iter().find(|a| a.id == "a.pit").unwrap();
     assert!(!a.enabled);
     assert_eq!(
-        a.pit_rows,
-        [
-            SessionPitRow {
-                id: "serve_penalty".into(),
-                label: "SERVE PENALTY".into()
-            },
-            SessionPitRow {
-                id: "b".into(),
-                label: "B".into()
-            }
-        ]
+        a.mfd_rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["front", "gaps"]
     );
+    assert_eq!(a.mfd_page.as_ref().unwrap().title, "RADIO");
     let json = serde_json::to_value(&s).unwrap();
     let addons = json["addons"].as_array().unwrap();
     let ours = addons.iter().find(|a| a["id"] == "a.pit").unwrap();
     assert_eq!(
-        ours["pit_rows"],
-        serde_json::json!([{ "id": "serve_penalty", "label": "SERVE PENALTY" }, { "id": "b", "label": "B" }])
+        ours["mfd_rows"][0],
+        serde_json::json!({
+            "id": "front", "page": "pit_settings", "label": "FRONT", "values": ["-1", "0", "+1"],
+            "default": 1, "read_only": false
+        })
     );
-    assert!(
-        addons
-            .iter()
-            .find(|a| a["id"] == "a.grid")
-            .unwrap()
-            .get("pit_rows")
-            .is_none()
-    );
+    assert_eq!(ours["mfd_page"], serde_json::json!({ "title": "RADIO" }));
+    let grid = addons.iter().find(|a| a["id"] == "a.grid").unwrap();
+    assert!(grid.get("mfd_rows").is_none() && grid.get("mfd_page").is_none());
     assert_eq!(serde_json::from_value::<SessionSettings>(json).unwrap(), s);
 }

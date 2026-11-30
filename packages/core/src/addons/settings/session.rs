@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use crate::content::track_package::TrackPackage;
 use crate::game_db::owned::OwnedItem;
-use crate::manifest::{AddonManifest, Binds, CareerSetup, HubTab, OptionType, ScreenOp};
+use crate::manifest::{
+    AddonManifest, Binds, CareerSetup, HubTab, HudMfdPage, HudMfdRow, OptionType, ScreenOp,
+};
 use crate::profile::Profile;
 use crate::{Error, Result};
 
@@ -202,21 +204,17 @@ pub struct SessionAddon {
     pub hub_tab: Option<HubTab>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mfd: Option<SessionMfd>,
-    /// The addon's rows on the race MFD's pit page, in manifest order.
+    /// The addon's rows on the race MFD's pages, in manifest order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pit_rows: Vec<SessionPitRow>,
+    pub mfd_rows: Vec<HudMfdRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mfd_page: Option<HudMfdPage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionMfd {
     pub title: String,
     pub rows: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SessionPitRow {
-    pub id: String,
-    pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -368,15 +366,13 @@ impl SessionSettings {
                     title: f.title.clone().unwrap_or_else(|| m.name.clone()),
                     rows: f.rows.clone(),
                 }),
-                pit_rows: m
+                mfd_rows: m
                     .hud
                     .iter()
-                    .flat_map(|h| h.pit_rows.iter().flatten())
-                    .map(|r| SessionPitRow {
-                        id: r.id.clone(),
-                        label: r.label.clone(),
-                    })
+                    .flat_map(|h| h.mfd_rows.iter().flatten())
+                    .cloned()
                     .collect(),
+                mfd_page: m.hud.as_ref().and_then(|h| h.mfd_page.clone()),
             })
             .collect();
         let out = Self {

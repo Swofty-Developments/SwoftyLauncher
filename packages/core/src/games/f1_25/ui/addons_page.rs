@@ -1,6 +1,10 @@
 //! The rows of the ADDONS page of the in-car MFD: a heading per addon, then its rows.
 
-use super::{mfd, pit_page};
+use std::collections::BTreeMap;
+
+use swofty_addon::manifest::MfdRowPage;
+
+use super::{mfd, stock_rows};
 use crate::addons::settings::SessionSettings;
 
 pub struct MfdRow {
@@ -35,29 +39,54 @@ pub fn mfd_rows(settings: &SessionSettings) -> Vec<MfdRow> {
     out
 }
 
-pub struct PitRow {
+pub struct PageRow {
     pub addon: String,
     pub id: String,
+    pub page: MfdRowPage,
     pub label: String,
-    pub name: String,
+    pub values: Vec<String>,
+    pub default: usize,
+    pub read_only: bool,
+    /// The row's slot: its node is `swofty_mfd_<slot>` and its data `ui_menu_data.swofty.mfd_r<slot>`.
+    pub slot: usize,
 }
 
-/// The pit page rows of the enabled addons, in session order, each named `swofty_pit_<k>`.
-pub fn pit_rows(settings: &SessionSettings) -> Vec<PitRow> {
-    settings
+impl PageRow {
+    pub fn name(&self) -> String {
+        stock_rows::row_name(self.slot)
+    }
+}
+
+/// The MFD rows of the enabled addons, in load order, as many as each page holds. The addon page
+/// belongs to the first enabled addon with a `hud.mfd_page`; other addons' rows for it are left out.
+pub fn page_rows(settings: &SessionSettings) -> Vec<PageRow> {
+    let owner = settings
         .addons
         .iter()
-        .filter(|a| a.enabled)
-        .flat_map(|a| a.pit_rows.iter().map(move |r| (a, r)))
-        .take(swofty_addon::manifest::PIT_ROWS_MAX)
-        .enumerate()
-        .map(|(k, (a, r))| PitRow {
-            addon: a.id.clone(),
-            id: r.id.clone(),
-            label: r.label.clone(),
-            name: pit_page::row_name(k),
-        })
-        .collect()
+        .find(|a| a.enabled && a.mfd_page.is_some())
+        .map(|a| a.id.as_str());
+    let mut count: BTreeMap<MfdRowPage, usize> = BTreeMap::new();
+    let mut out = Vec::new();
+    for a in settings.addons.iter().filter(|a| a.enabled) {
+        for r in &a.mfd_rows {
+            let n = count.entry(r.page).or_default();
+            if *n >= r.page.capacity() || (r.page == MfdRowPage::Addon && owner != Some(a.id.as_str())) {
+                continue;
+            }
+            *n += 1;
+            out.push(PageRow {
+                addon: a.id.clone(),
+                id: r.id.clone(),
+                page: r.page,
+                label: r.label.clone(),
+                values: r.values.clone(),
+                default: r.default,
+                read_only: r.read_only,
+                slot: out.len(),
+            });
+        }
+    }
+    out
 }
 
 /// The rows of the ADDONS MFD page: a heading per addon, then its rows.

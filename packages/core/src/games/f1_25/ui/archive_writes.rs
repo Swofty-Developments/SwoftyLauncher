@@ -13,7 +13,7 @@ use super::pages::{ADJUST_TOOLTIP, Screens};
 use super::{
     ANCHOR, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS, FRONTEND_TRANSITION,
     GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
-    PERSISTENT_UI, Patch, PitRow, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
+    PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
     career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch, rows,
     tile_image, ui_file,
 };
@@ -487,13 +487,13 @@ pub(super) fn write_flags(
     Ok(())
 }
 
-/// Writes the ADDONS MFD page's rows and the pit page's addon rows into each archive that holds their
-/// templates, and logs which addons show rows there.
+/// Writes the ADDONS MFD page's rows and the addon rows of the game's own pages into each archive that
+/// holds their templates, and logs which addons show rows there.
 pub(super) fn write_mfd_templates(
     input: &dyn Fn(&str) -> PathBuf,
     out: &Path,
     mfd_rows: &[MfdRow],
-    pit_rows: &[PitRow],
+    page_rows: &[PageRow],
     build: &mut MenuBuild,
     archives: &ArchiveWriter,
 ) -> Result<()> {
@@ -503,7 +503,7 @@ pub(super) fn write_mfd_templates(
         write_erp(
             &src,
             &dst,
-            vec![(mfd::TEMPLATES, Box::new(|d| mfd_templates(d, &rows, pit_rows)))],
+            vec![(mfd::TEMPLATES, Box::new(|d| mfd_templates(d, &rows, page_rows)))],
             archives,
         )?;
         build.erps.insert(ui_file(rel), dst);
@@ -521,11 +521,15 @@ pub(super) fn write_mfd_templates(
                 .join(", ")
         ));
     }
-    build.lines.extend(
-        pit_rows
-            .iter()
-            .map(|r| format!("MFD pit page: {} is row {} of {}", r.name, r.id, r.addon)),
-    );
+    build.lines.extend(page_rows.iter().map(|r| {
+        format!(
+            "MFD {} page: {} is row {} of {}",
+            r.page.name(),
+            r.name(),
+            r.id,
+            r.addon
+        )
+    }));
     Ok(())
 }
 
