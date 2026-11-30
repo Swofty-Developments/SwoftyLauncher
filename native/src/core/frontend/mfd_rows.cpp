@@ -1,6 +1,7 @@
 #include "core/frontend/mfd_rows.hpp"
 
 #include "core/frontend/mfd_rows_logic.hpp"
+#include "core/frontend/node_calls.hpp"
 #include "core/frontend/ui_vm.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/runtime/build.hpp"
@@ -70,8 +71,9 @@ struct Host {
     uint64_t next_check = 0;
     int failed_told = 0;
     uintptr_t child = 0, list_child = 0;
-    void *list = nullptr;
-    bool list_told = false;
+    void *lists[3] = {};
+    bool list_told[3] = {};
+    frontend::node_calls::Calls calls;
 };
 
 Host &host()
@@ -205,6 +207,25 @@ void fire(const Row &r, const Fired &f)
 
 void *registry() { return swofty::game::g_Vm_Registry.address() ? *swofty::game::g_Vm_Registry : nullptr; }
 
+void *stock_list(Page p, std::string &path)
+{
+    void *reg = registry();
+    auto &c = host().calls;
+    if (!reg || !c.resolve || !c.empty)
+        return nullptr;
+    path = list_path(p);
+    static const uintptr_t no_base = 0;
+    void **h = static_cast<void **>(c.resolve(reg, path.c_str(), &no_base, nullptr));
+    if (!h || h == c.empty || !*h)
+        return nullptr;
+    auto *node = static_cast<uint8_t *>(*h);
+    if (!swofty::mem::readable(node + LIST_BEGIN, 2 * sizeof(uintptr_t)))
+        return nullptr;
+    uintptr_t begin = *reinterpret_cast<uintptr_t *>(node + LIST_BEGIN);
+    uintptr_t end = *reinterpret_cast<uintptr_t *>(node + LIST_END);
+    return list_count(begin, end) ? node : nullptr;
+}
+
 void *page_list(std::string &path)
 {
     uintptr_t data = frontend::ui_vm_node_token(PAGE_DATA);
@@ -240,29 +261,32 @@ void add_entries(Page p, void *list, const std::vector<Row> &rows)
         }
         added++;
     }
-    swofty::log("[mfd] addon page: %zu addon row(s) added to its settings list", added);
+    swofty::log("[mfd] %s: %zu addon row(s) added to its settings list", p == Page::addon ? "addon page" : panel(p), added);
 }
 
 void tick_lists(const std::vector<Row> &rows)
 {
     Host &h = host();
-    bool any = false;
-    for (auto &r : rows)
-        any = any || r.page == Page::addon;
-    if (!any)
-        return;
-    std::string path;
-    void *list = page_list(path);
-    if (!list || list == h.list) {
-        h.list = list;
-        return;
+    for (Page p : {Page::pit_settings, Page::car_settings, Page::addon}) {
+        bool any = false;
+        for (auto &r : rows)
+            any = any || r.page == p;
+        if (!any)
+            continue;
+        size_t i = size_t(p);
+        std::string path;
+        void *list = p == Page::addon ? page_list(path) : stock_list(p, path);
+        if (!list || list == h.lists[i]) {
+            h.lists[i] = list;
+            continue;
+        }
+        h.lists[i] = list;
+        if (!h.list_told[i]) {
+            h.list_told[i] = true;
+            swofty::log("[mfd] %s settings list at %s", p == Page::addon ? "addon page" : panel(p), path.c_str());
+        }
+        add_entries(p, list, rows);
     }
-    h.list = list;
-    if (!h.list_told) {
-        h.list_told = true;
-        swofty::log("[mfd] addon page settings list at %s", path.c_str());
-    }
-    add_entries(Page::addon, list, rows);
 }
 
 void tick_rows()
@@ -280,7 +304,7 @@ void tick_rows()
             for (auto &r : h.rows)
                 r.dirty = true;
             h.pit.dirty = h.pit_on;
-            h.list = nullptr;
+            h.lists[0] = h.lists[1] = h.lists[2] = nullptr;
             h.pending.store(true, std::memory_order_release);
         }
         if (h.child) {
@@ -443,6 +467,10 @@ void setup()
     host().list_child = runtime::resolve_or_note("Vm_GetOrCreate_ListChild", missing);
     if (!missing.empty())
         swofty::log("[mfd] the addon page's list cannot be built: %s did not resolve", missing.c_str());
+    host().calls = frontend::node_calls::load();
+    if (!host().calls.resolve || !host().calls.empty)
+        swofty::log("[mfd] Vm_Resolve_RegistryNode or k_Vm_EmptyNodeHandle did not resolve: the rows show on the pit and "
+                    "car settings pages, but up and down cannot reach them");
     uintptr_t child = runtime::find(S_CHILD, "MFD rows", "mfd");
     if (child && swofty::mem::in_image(child))
         host().child = child;

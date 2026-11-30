@@ -60,6 +60,11 @@ static void commands_name_the_slot_and_the_side()
     CHECK(!c.find(frontend::name_hash::djb2("swofty_mfd_3_left")));
     CHECK(!c.find(frontend::name_hash::djb2("mfd_left")));
     CHECK(mr::entry_name(4) == "swofty_mfd_4");
+    CHECK(mr::list_path(mr::Page::car_settings) ==
+          "view_model_data.hud.content.mfd_complete.mfd.attacher.car_settings_panel.settings_list");
+    CHECK(!mr::panel(mr::Page::addon) && std::string(mr::panel(mr::Page::pit_settings)) == "pit_settings_panel");
+    CHECK(mr::list_count(0x1000, 0x1018) == 3 && mr::list_count(0x1000, 0x1000) == 0);
+    CHECK(mr::list_count(0, 0x18) == 0 && mr::list_count(0x1018, 0x1000) == 0 && mr::list_count(0x1000, 0x1004) == 0);
 }
 
 static void a_step_moves_one_value_and_stops_at_the_ends()

@@ -97,6 +97,35 @@ inline std::string data_path(size_t slot) { return "ui_menu_data.swofty.mfd_r" +
 
 inline std::string entry_name(size_t slot) { return "swofty_mfd_" + std::to_string(slot); }
 
+inline const char *panel(Page p)
+{
+    switch (p) {
+    case Page::pit_settings:
+        return "pit_settings_panel";
+    case Page::car_settings:
+        return "car_settings_panel";
+    default:
+        return nullptr;
+    }
+}
+
+// The game's own list for a stock page: Hud_CarSettingsMfdVm_Init and the pit settings init make it with
+// Vm_GetOrCreate_ListChild(panel, "settings_list"), then one Vm_GetOrCreate_ChildNode entry per setting.
+inline std::string list_path(Page p)
+{
+    return std::string("view_model_data.hud.content.mfd_complete.mfd.attacher.") + panel(p) + ".settings_list";
+}
+
+// A list node's children sit in a pointer array at +0x40..+0x48 (Vm_Find_ChildNodeByNameHash).
+inline constexpr size_t LIST_BEGIN = 0x40, LIST_END = 0x48;
+
+inline size_t list_count(uintptr_t begin, uintptr_t end)
+{
+    if (!begin || end < begin || (end - begin) % sizeof(void *) || end - begin > 256 * sizeof(void *))
+        return 0;
+    return (end - begin) / sizeof(void *);
+}
+
 inline constexpr const char *PAGE_DATA = "ui_menu_data.swofty";
 inline constexpr const char *PAGE_LIST = "mfd_list";
 
