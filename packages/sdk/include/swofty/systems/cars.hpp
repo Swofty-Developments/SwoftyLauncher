@@ -1027,3 +1027,39 @@ struct PartsRegister {
 };
 
 }
+
+namespace swofty::cars::live {
+
+// A setup slider of a car: the step the car's setup holds (the setup it last applied), and the setup screen's step
+// count and range, the screen showing value() (psi for the tyre pressures).
+struct SetupSliderState {
+    int32_t step = 0, steps = 0;
+    float min = 0, max = 0;
+    float value() const { return steps > 0 ? min + (max - min) * float(step) / float(steps) : min; }
+};
+
+// std::nullopt until the car has applied a setup, on a core older than car ops version 5, or when the screen's cells
+// do not resolve on this build.
+inline std::optional<SetupSliderState> setup_slider(uint32_t car_index, events::SetupSlider slider)
+{
+    auto t = swofty::detail::live_car_ops();
+    SetupSliderState s;
+    if (!t || t->version < 5 || !t->setup_slider ||
+        t->setup_slider(car_index, uint32_t(slider), &s.step, &s.steps, &s.min, &s.max) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return s;
+}
+
+// The step a tyre pressure slider (tyre_pressure_0 to tyre_pressure_3) takes when the crew fits the car's tyres at its
+// next stop: the core writes it into the car's setup and re-applies the pressures alone, and car.setup.applied fires
+// with the new steps. -1 withdraws the request. Result::invalid for another slider or a step above its count,
+// Result::unavailable when the core cannot apply a setup on this build.
+inline Result queue_setup_step(uint32_t car_index, events::SetupSlider slider, int32_t step)
+{
+    auto t = swofty::detail::live_car_ops();
+    if (!t || t->version < 5 || !t->queue_setup_step)
+        return Result::unavailable;
+    return swofty::detail::result(t->queue_setup_step(car_index, uint32_t(slider), step));
+}
+
+}

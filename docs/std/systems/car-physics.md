@@ -591,6 +591,23 @@ events::on<cars::events::SetupApplied>().after([](const cars::events::SetupAppli
 
 `step()` answers `std::nullopt` on a handler built against payload version 1 headers, and when `steps_valid` is 0: the core could not read the block (the `Car_Setup_ApplyTuning` entry hook is not installed on this build). Mapped from the game's code; not tested in game yet.
 
+### A car's setup and tyre pressures at a stop
+
+`cars::live::setup_slider(car, slider)` (car ops version 5) reads one slider of a car outside the event: the step the setup it last applied holds, and the setup screen's step count and range (`car_setup.sliders`), so `value()` is the number the screen shows: psi for the tyre pressures `tyre_pressure_0` to `_3` (front right, front left, rear right, rear left). `std::nullopt` until the car has applied a setup.
+
+`cars::live::queue_setup_step(car, slider, step)` changes a tyre pressure at the car's next stop. When the crew has fitted the tyres (`session.pit_stop.tyres`), the core writes the queued steps into the setup the car last applied and calls `Car_Setup_ApplyTuning` with every other slider's skip bit set, so only the pressures change: the fitted tyres get the new pressure and `car.setup.applied` fires with the new steps. A step of -1 withdraws the request; the request is used by one stop. `Result::invalid` for another slider or a step above its count, `Result::unavailable` on a core without the setup apply call on this build.
+
+```cpp
+using namespace swofty;
+using cars::events::SetupSlider;
+
+if (auto fl = cars::live::setup_slider(car, SetupSlider::tyre_pressure_1))
+    for (SetupSlider s : {SetupSlider::tyre_pressure_0, SetupSlider::tyre_pressure_1})
+        cars::live::queue_setup_step(car, s, std::max(0, fl->step - 1));   // one click down on the front pair
+```
+
+The game applies a slider's step as a fraction of the screen's step count across the car's own `F1Tuning` range (the pressure psi comes from `FrontTyrePressureMin/Max` and `RearTyrePressureMin/Max`), so the screen's range and the physics range agree only where the car's handling matches the screen's table.
+
 ### Locked sliders per box
 
 A box can lock setup sliders its era did not have: `rules.setup_locked` in its `content.package` (1.8) lists `car_setup.sliders` labels. With `SWOFTY_BOX_SETUP=1` the core adds their bits to the game's own setup lock mask, the one parc ferme sets, after every setup apply while that box is pressed or one of its career seasons loads. The game's setters then refuse those sliders, as they refuse the parc ferme ones. A stock box press or leaving the boxes stops adding the bits.
@@ -639,6 +656,8 @@ engine.wear_*_rate     Car_Engine_UpdateWear (0x1446893c0) reads them, but the C
 tyres.*.grip_scale     the tyre solver (Car_Suspension_SolveWheels) never reads CarSuspTyreType.grip_multiplier;
                        only the AI snapshot (0x1405ee660) and force feedback do, so a write changes neither the car's grip nor the lap time
 refit_tyres            returns unavailable until a car-to-tyre-component lookup is bound
+queue_setup_step       returns unavailable until the Car_Setup_ApplyTuning row (its skip mask) has its independent
+                       agree verify row
 ```
 
 Credit: the front wing damage, suspension damage, fuel ECU and ERS layouts were cross-checked against findings shared by Will (william09leo), the author of Heavier Damage.

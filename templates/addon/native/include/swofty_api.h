@@ -1716,7 +1716,7 @@ typedef struct SwoftyLive {
    SWOFTY_CAR_CHASSIS_BALLAST_KG rebuilds the mass without fuel until the next fuel update.
    Virtual fields (engine.power_scale, engine.limiter_offset_rpm, ai.grip_scale) write nothing to game data: the
    core's handlers on site_Car_EngineDriveTorque and site_Ai_TableGripInput read them per car. */
-#define SWOFTY_CAR_OPS_VERSION 4
+#define SWOFTY_CAR_OPS_VERSION 5
 #define SWOFTY_CAR_ALL 0xffffffffu
 
 #define SWOFTY_CAR_STEERING_LOCK 1u
@@ -1849,7 +1849,7 @@ typedef struct SwoftyLive {
 #define SWOFTY_CAR_AI_BLOCKING_AVOIDANCE_DECREASE_RATE 126u
 #define SWOFTY_CAR_AI_BLOCKING_MERGE_BACK_TO_RACING_LINE 127u
 
-/* Version 5: the EnergyRecoverySystem and the power unit wear rates, read by the game on every step, so a write reaches
+/* Version 7: the EnergyRecoverySystem and the power unit wear rates, read by the game on every step, so a write reaches
    the car on the next one. ERS_MAX_DEPLOY_POWER W (2025 126.3e3, 2026 350e3); ERS_DEPLOY_LIMIT J deployed per lap
    (DeployLimitMGUK); ERS_HARVEST_LIMIT J the MGU-K may harvest per lap, the limit in force (the ERS reset copies
    HarvestLimitMGUK into it); the MGU-K and MGU-H harvest efficiencies; the MGU-K brake torque limit (Nm); the MGU-H
@@ -1912,6 +1912,18 @@ typedef struct SwoftyCarOps {
        MFD does not offer the car (unlock_fuel_mixes makes one offered); SWOFTY_ASSET_UNAVAILABLE when the core has
        no mode switch on this build. */
     int (*set_fuel_mix)(uint32_t index, uint32_t mode);
+    /* version 5. setup_slider: the step car_setup slider `slider` (0 to 41) holds in the setup the car last applied,
+       and the setup screen's step count and range of that slider (the car_setup.sliders cells; the screen shows
+       lerp(min, max, step / steps), psi for the tyre pressures 21 front right, 22 front left, 23 rear right, 24 rear
+       left). steps, min and max may be NULL. SWOFTY_ASSET_LATE until the car has applied a setup;
+       SWOFTY_ASSET_UNAVAILABLE, with *step set, when the screen's cells do not resolve on this build.
+       queue_setup_step: the step a tyre pressure slider (21 to 24) takes when the crew fits the car's tyres at its
+       next stop (session.pit_stop.tyres): the core writes it into the car's setup and re-applies the four pressure
+       sliders alone, which sets the fitted tyres' pressures and fires car.setup.applied with the new steps. A step of
+       -1 withdraws the request. SWOFTY_ASSET_INVALID for another slider or a step above the slider's count;
+       SWOFTY_ASSET_UNAVAILABLE when the core has no setup apply call on this build. */
+    int (*setup_slider)(uint32_t index, uint32_t slider, int32_t *step, int32_t *steps, float *min, float *max);
+    int (*queue_setup_step)(uint32_t index, uint32_t slider, int32_t step);
 } SwoftyCarOps;
 
 /* Memory checks (standard library, swofty/mem.hpp), from the core export SwoftyCoreMem; not a SwoftyApi field, so

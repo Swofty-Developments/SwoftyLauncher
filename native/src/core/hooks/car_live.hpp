@@ -12,6 +12,7 @@
 
 #include <swofty_api.h>
 
+#include "core/apply/content/setup_steps.hpp"
 #include "core/hooks/ai_racecraft.hpp"
 
 // The core's live car operations (SwoftyCoreCarOps, standard library 1.6): cars::live reads and writes a
@@ -442,6 +443,10 @@ struct Env {
     std::function<bool(bool lifted)> race_max_gate;
     std::function<uintptr_t(uint32_t index, uintptr_t car)> tyre_component;
     std::function<void(uintptr_t tyre_component)> tyre_refit;
+    // Car_Setup_ApplyTuning (setup entry, skip mask, setup block): applies every slider whose bit is clear in *skip.
+    std::function<void(uintptr_t entry, uint64_t *skip, uintptr_t block)> apply_tuning;
+    // The setup screen's cells of a slider (car_setup.sliders min, max and steps); false when they cannot be read.
+    std::function<bool(int slider, float &min, float &max, int &steps)> slider_cells;
     // Whether the KB row a field needs has its independent agree verify row; null means every row is ready.
     std::function<bool(const char *row)> row_ready;
     uintptr_t table = 0, count = 0;
@@ -1188,11 +1193,37 @@ template <class Tag> struct Ops {
         if (amount > 0 && rd(wing + SYSTEM_CAR, car))
             queue(car, What::damage, amount, part);
     }
-    static void setup_applied(uintptr_t f1_tuning, const int32_t *steps = nullptr)
+    // The setup a car last applied (Car_Setup_ApplyTuning's entry and block, read at its end site) and the tyre
+    // pressure steps an addon queued for its next stop (step + 1, 0 for none), sliders 21 to 24.
+    struct SetupSeen {
+        uintptr_t car = 0, entry = 0, block = 0;
+        bool has_steps = false;
+        int32_t steps[apply::content::SETUP_SLIDER_COUNT] = {};
+    };
+    static constexpr uint32_t PRESSURE_FIRST = 21, PRESSURES = 4;
+    static constexpr uintptr_t SETUP_ENTRY_CAR = 0x28;
+    static inline std::mutex setup_lock;
+    static inline SetupSeen setup_seen[MAX_CARS];
+    static inline int32_t stop_steps[MAX_CARS][PRESSURES] = {};
+
+    static void setup_applied(uintptr_t f1_tuning, const int32_t *steps = nullptr, uintptr_t entry = 0, uintptr_t block = 0)
     {
-        uintptr_t car = 0;
-        if (rd(f1_tuning + SYSTEM_CAR, car))
-            queue(car, What::setup, 0, 0, steps);
+        uintptr_t car = 0, entry_car = 0;
+        if (!rd(f1_tuning + SYSTEM_CAR, car))
+            return;
+        uint8_t id = 0;
+        if (car && entry && block && rd(car + CAR_VEHICLE_ID, id) && id < MAX_CARS && rd(entry + SETUP_ENTRY_CAR, entry_car) &&
+            entry_car == car) {
+            std::lock_guard<std::mutex> g(setup_lock);
+            SetupSeen &s = setup_seen[id];
+            s.car = car;
+            s.entry = entry;
+            s.block = block;
+            s.has_steps = steps != nullptr;
+            if (steps)
+                std::copy(steps, steps + apply::content::SETUP_SLIDER_COUNT, s.steps);
+        }
+        queue(car, What::setup, 0, 0, steps);
     }
 
     static std::vector<Pending> take()
@@ -1381,6 +1412,89 @@ template <class Tag> struct Ops {
         return SWOFTY_ASSET_OK;
     }
 
+    static int op_setup_slider(uint32_t index, uint32_t slider, int32_t *step, int32_t *steps, float *min, float *max)
+    {
+        if (slider >= uint32_t(apply::content::SETUP_SLIDER_COUNT) || !step)
+            return SWOFTY_ASSET_INVALID;
+        uintptr_t car = 0;
+        if (int r = car_at(index, nullptr, car); r != SWOFTY_ASSET_OK)
+            return r;
+        {
+            std::lock_guard<std::mutex> g(setup_lock);
+            const SetupSeen &s = setup_seen[index];
+            if (!s.has_steps || s.car != car)
+                return SWOFTY_ASSET_LATE;
+            *step = s.steps[slider];
+        }
+        float mn = 0, mx = 0;
+        int st = 0;
+        bool cells = env.slider_cells && env.slider_cells(int(slider), mn, mx, st);
+        if (steps)
+            *steps = cells ? st : 0;
+        if (min)
+            *min = cells ? mn : 0;
+        if (max)
+            *max = cells ? mx : 0;
+        return cells || (!steps && !min && !max) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
+    }
+
+    static int op_queue_setup_step(uint32_t index, uint32_t slider, int32_t step)
+    {
+        if (slider < PRESSURE_FIRST || slider >= PRESSURE_FIRST + PRESSURES || step < -1)
+            return SWOFTY_ASSET_INVALID;
+        if (!env.apply_tuning)
+            return SWOFTY_ASSET_UNAVAILABLE;
+        uintptr_t car = 0;
+        if (int r = car_at(index, nullptr, car); r != SWOFTY_ASSET_OK)
+            return r;
+        float mn = 0, mx = 0;
+        int st = 0;
+        if (step > 0 && env.slider_cells && env.slider_cells(int(slider), mn, mx, st) && step > st)
+            return SWOFTY_ASSET_INVALID;
+        std::lock_guard<std::mutex> g(setup_lock);
+        stop_steps[index][slider - PRESSURE_FIRST] = step + 1;
+        return SWOFTY_ASSET_OK;
+    }
+
+    // At a stop, once the crew has fitted the car's tyres: the queued pressure steps go into the block the car last
+    // applied, and Car_Setup_ApplyTuning re-applies those sliders alone (every other bit of the skip mask set), which
+    // sets the fitted tyres' pressures and fires car.setup.applied with the new steps. Returns the sliders applied.
+    static uint32_t stop_tyres_fitted(uint32_t index)
+    {
+        if (index >= MAX_CARS || !env.apply_tuning)
+            return 0;
+        SetupSeen s;
+        int32_t queued[PRESSURES] = {};
+        {
+            std::lock_guard<std::mutex> g(setup_lock);
+            s = setup_seen[index];
+            std::copy(stop_steps[index], stop_steps[index] + PRESSURES, queued);
+            std::fill(stop_steps[index], stop_steps[index] + PRESSURES, 0);
+        }
+        uint64_t skip = ~uint64_t(0);
+        for (uint32_t i = 0; i < PRESSURES; i++)
+            if (queued[i])
+                skip &= ~(uint64_t(1) << (PRESSURE_FIRST + i));
+        uintptr_t car = 0, entry_car = 0;
+        uint8_t select = 0;
+        if (skip == ~uint64_t(0) || car_at(index, nullptr, car) != SWOFTY_ASSET_OK || s.car != car || !s.entry || !s.block ||
+            !rd(s.entry + SETUP_ENTRY_CAR, entry_car) || entry_car != car ||
+            !rd(s.block + apply::content::SETUP_BLOCK_SELECT, select))
+            return 0;
+        uintptr_t at = s.block + (select ? apply::content::SETUP_BLOCK_STEPS_ALT : apply::content::SETUP_BLOCK_STEPS);
+        uint32_t applied = 0;
+        for (uint32_t i = 0; i < PRESSURES; i++) {
+            if (!queued[i])
+                continue;
+            int32_t v = queued[i] - 1;
+            if (!env.write || !env.write(at + (PRESSURE_FIRST + i) * 4, &v, sizeof v))
+                return 0;
+            applied |= 1u << i;
+        }
+        env.apply_tuning(s.entry, &skip, s.block);
+        return applied;
+    }
+
     static inline const SwoftyCarOps table = {
         SWOFTY_CAR_OPS_VERSION,
         op_available,
@@ -1395,6 +1509,8 @@ template <class Tag> struct Ops {
         op_unlock_fuel_mixes,
         op_fuel_mix,
         op_set_fuel_mix,
+        op_setup_slider,
+        op_queue_setup_step,
     };
 };
 

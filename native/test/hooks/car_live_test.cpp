@@ -1026,6 +1026,89 @@ static void car_builds()
            "the operations' log line names the build as it has since 1.9.74");
 }
 
+static void v5_setup_steps()
+{
+    build_world();
+    static uint64_t last_skip;
+    static uintptr_t last_entry, last_block;
+    static int applies;
+    applies = 0;
+    cl::Env e = make_env();
+    e.apply_tuning = [](uintptr_t entry, uint64_t *skip, uintptr_t block) {
+        applies++;
+        last_skip = *skip;
+        last_entry = entry;
+        last_block = block;
+    };
+    e.slider_cells = [](int slider, float &mn, float &mx, int &steps) {
+        if (slider < 21 || slider > 24)
+            return false;
+        mn = 21.0f;
+        mx = 25.0f;
+        steps = 8;
+        return true;
+    };
+    Ops::bind(std::move(e));
+    alignas(16) static uint8_t tuning[0x100], entry[0x100], block[0x160];
+    memset(tuning, 0, sizeof tuning);
+    memset(entry, 0, sizeof entry);
+    memset(block, 0, sizeof block);
+    at<void *>(tuning, cl::SYSTEM_CAR) = car_mem[0];
+    at<void *>(entry, 0x28) = car_mem[0];
+    block[0x158] = 1;
+    int32_t steps[42] = {};
+    steps[21] = steps[22] = 4;
+    steps[23] = steps[24] = 3;
+    steps[37] = 2;
+    memcpy(block + 0xb0, steps, sizeof steps);
+    auto p = [](uint8_t *b) { return reinterpret_cast<uintptr_t>(b); };
+    int32_t st = -1, n = 0;
+    float mn = 0, mx = 0;
+    expect(Ops::op_setup_slider(1, 21, &st, &n, &mn, &mx) == SWOFTY_ASSET_LATE,
+           "setup_slider is late before the car applied a setup");
+    Ops::setup_applied(p(tuning), steps, p(entry), p(block));
+    Ops::take();
+    expect(Ops::op_setup_slider(0, 21, &st, &n, &mn, &mx) == SWOFTY_ASSET_OK && st == 4 && n == 8 && mn == 21.0f && mx == 25.0f,
+           "setup_slider gives the applied step and the screen's psi range");
+    expect(Ops::op_setup_slider(0, 37, &st, nullptr, nullptr, nullptr) == SWOFTY_ASSET_OK && st == 2,
+           "a slider's step reads without its cells when no range is asked");
+    expect(Ops::op_setup_slider(0, 37, &st, &n, nullptr, nullptr) == SWOFTY_ASSET_UNAVAILABLE && st == 2 && n == 0,
+           "a range that cannot be read is unavailable, the step still set");
+    expect(Ops::op_setup_slider(0, 42, &st, &n, &mn, &mx) == SWOFTY_ASSET_INVALID, "slider 42 does not exist");
+    expect(Ops::op_queue_setup_step(0, 20, 1) == SWOFTY_ASSET_INVALID &&
+               Ops::op_queue_setup_step(0, 25, 1) == SWOFTY_ASSET_INVALID,
+           "only the four tyre pressures are queued");
+    expect(Ops::op_queue_setup_step(0, 21, 9) == SWOFTY_ASSET_INVALID, "a step above the slider's count is refused");
+    expect(Ops::op_queue_setup_step(0, 21, 6) == SWOFTY_ASSET_OK && Ops::op_queue_setup_step(0, 22, 6) == SWOFTY_ASSET_OK &&
+               Ops::op_queue_setup_step(0, 23, 1) == SWOFTY_ASSET_OK && Ops::op_queue_setup_step(0, 23, -1) == SWOFTY_ASSET_OK,
+           "the front pair is queued and a withdrawn rear request is dropped");
+    expect(Ops::stop_tyres_fitted(1) == 0 && applies == 0, "another car's stop applies nothing");
+    uint32_t got = Ops::stop_tyres_fitted(0);
+    expect(got == 0x3 && applies == 1 && last_entry == p(entry) && last_block == p(block),
+           "the stop applies the queued sliders through the entry and block the car last applied");
+    expect(last_skip == ~((uint64_t(1) << 21) | (uint64_t(1) << 22)), "the skip mask leaves only the queued sliders");
+    expect(at<int32_t>(block, 0xb0 + 21 * 4) == 6 && at<int32_t>(block, 0xb0 + 22 * 4) == 6 &&
+               at<int32_t>(block, 0xb0 + 23 * 4) == 3 && at<int32_t>(block, 0x08 + 21 * 4) == 0,
+           "the steps go into the block's active array (+0xb0 while byte +0x158 is set)");
+    expect(Ops::stop_tyres_fitted(0) == 0 && applies == 1, "a request is used once");
+    swofty::detail::set_car_ops_table(&Ops::table);
+    using SS = swofty::cars::events::SetupSlider;
+    auto fl = live::setup_slider(0, SS::tyre_pressure_0);
+    expect(fl && fl->step == 4 && fl->steps == 8 && fl->value() == 23.0f,
+           "the SDK reads the step the car last applied and its psi (the event of the stop's apply brings the new one)");
+    expect(live::queue_setup_step(0, SS::tyre_pressure_1, 9) == Result::invalid &&
+               live::queue_setup_step(0, SS::brake_cooling_front, 1) == Result::invalid,
+           "the SDK queue refuses a step above the count and a slider that is not a pressure");
+    swofty::detail::set_car_ops_table(nullptr);
+    expect(Ops::op_queue_setup_step(0, 24, 2) == SWOFTY_ASSET_OK, "a rear request is queued");
+    at<void *>(entry, 0x28) = car_mem[1];
+    expect(Ops::stop_tyres_fitted(0) == 0 && applies == 1 && at<int32_t>(block, 0xb0 + 24 * 4) == 3,
+           "an entry that no longer names the car is left alone");
+    Ops::bind(make_env());
+    expect(Ops::op_queue_setup_step(0, 21, 1) == SWOFTY_ASSET_UNAVAILABLE, "no setup apply call, no queue");
+    expect(!live::setup_slider(0, swofty::cars::events::SetupSlider::tyre_pressure_0), "the SDK wrapper needs the table");
+}
+
 int main()
 {
     car_builds();
@@ -1041,6 +1124,7 @@ int main()
     v2_refit();
     v3_fuel();
     v5_ers();
+    v5_setup_steps();
     replay_frames();
     replay_hold();
     player_facts_sync();
