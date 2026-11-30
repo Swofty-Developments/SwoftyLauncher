@@ -59,7 +59,13 @@ only once config+0x160 (the listen time) is above 2.0.
 - `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword with flags bit 2
   (enabled), not bit 0 (the default keyword) and a display name (`char *` at keyword+0x70) becomes
   `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display name)`. A `query_strategy` list
-  (the engineer's "Change Strategy" question: "confirm change", "keep current") builds the strategy rows instead.
+  (the engineer's "Change Strategy" question: "confirm change", "keep current") builds the strategy rows instead,
+  without resetting the rows. Same code and offsets on Steam 1.0.145 (0x142f7fb40).
+- `Ui_Append_SelectableRow_DisplayNameTick` writes a row node keyed by the djb2 hash of its decimal index with
+  `selected` false, `number` index+1, `id`, `display_name` and `show_tick` false, and keeps at most 10 rows: an 11th
+  clears the list and starts again at index 0. `Game_VoiceCommands_OnCommand` selects the row whose `id` matches.
+- The core's voice commands wrap `Voice_Build_CommandList` and append the addons' commands (ids with bit 31 set)
+  after the game's rows while fewer than 10 are shown, counting the game's rows with the builder's own test.
 - `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (select the panel row
   with that id, ignored while speech VO plays, then `Game_VoiceCommands_CommandRecognised`); kind 2 RecognisedHidden
   runs `CommandRecognised` directly. Both then stop listening (+0x18c = 0, slot 7) and report the interaction to

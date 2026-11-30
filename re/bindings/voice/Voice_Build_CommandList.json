@@ -1,0 +1,81 @@
+{
+ "schema": 1,
+ "name": "Voice_Build_CommandList",
+ "table": "functions",
+ "author": "mfd-voicecmd",
+ "row": {
+  "addr": "0x142f7d5b0",
+  "level": "L2",
+  "subsystem": "voice",
+  "proto": "void Voice_Build_CommandList(void *commands)",
+  "evidence": "decomp:re/decomp/142f7d5b0.c;xref:0x142f7c0dd;pat:disasm-both 0x142f7d5b0/0x142f7fb40",
+  "notes": "Fills the voice panel's rows (view model commands+0x90; title holder +0x1b0) from the speech module's active list (*(commands+0x38)+0x86ad0). A list whose +0 kind is not 1 (standard) first resets the rows; then every keyword from list+0xc8 (stride 0xbf0, index 0..0x22, a null name pointer +0 ends) with flags +0xbe8 bit 2 (enabled), not bit 0 (the default keyword) and a non-empty display name (char * +0x70) becomes Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (u32 +0xbe0), display name). Kind 1 (query_strategy) keeps the rows and builds the strategy rows instead. That append keeps at most 10 rows (an 11th starts the list again). Run from Game_VoiceCommands_UpdateState when flag +0x300 bit 2 (set by OnUiAction ChangeKeywordList) is set and the panel is idle. Same code and offsets on Steam 1.0.145 (0x142f7fb40). The core's voice commands wrap it to add the addons' commands as rows."
+ },
+ "signature": {
+  "id": "voice.build_command_list",
+  "section": ".xtls",
+  "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 01 00 00 48 89 CE 48 8B 41 38",
+  "match": "0x142f7d5b0",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f7d5b0",
+  "kind": "func_start",
+  "names": [
+   "Voice_Build_CommandList"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-01",
+    "by": "mfd-voicecmd",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/audio/voice.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "mfd-voicecmd",
+   "date": "2026-12-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f7d5b0",
+    "target": "0x142f7d5b0"
+   },
+   "sigcheck": "passed",
+   "digest": "c8e60fddb1612ec9c5e8f7331adee095602f0a17d50b33c9092b2f7c6fed0436"
+  },
+  {
+   "by": "mfd-voicecmd",
+   "date": "2026-12-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f7fb40",
+    "target": "0x142f7fb40"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "8ce24f5f5a0715091e9020668b59d5ae2e0f8d6c4ff67ceb73b2336114febebb"
+  }
+ ]
+}
