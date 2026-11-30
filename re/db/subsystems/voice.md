@@ -38,7 +38,8 @@ only once config+0x160 (the listen time) is above 2.0.
 ## Lists
 - Up to 5 KeywordLists of 0x1ae88 bytes from module+0x220 (count +0x86ac8): +0x8 the name's hash, +0x20 the name
   (UTF-8), +0x68 the list kind passed to OnUiAction 4, 36 keywords of 0xbf0 bytes from +0xc8 (`VoiceKeyword`).
-- A keyword: +0x0 its name (null ends the list), +0x18 its telemetry noun (passed to OnUiAction), +0x70 the display
+- A keyword: +0x0 its name as a hashed string (+0 the FNV hash, 0 for an empty keyword, which ends the panel
+  builder's loop; +0x18 the name's char *, the telemetry noun passed to OnUiAction), +0x70 the display
   text object the voice panel shows, 10 per-language hashed strings of 0x60 from +0xb8 (+0 hash, +0x20 text) indexed by
   module+0x1a8, 5 actions of 200 bytes from +0x7d8 (+0 type: 1 changeKeywordList, 2 playSpeechVO, 3 UICommand,
   4 GameCommand; +8 the value), +0xbe0 the command id, +0xbe4 the confidence threshold in percent, +0xbe8 flags
@@ -64,19 +65,24 @@ only once config+0x160 (the listen time) is above 2.0.
   text pointer at keyword+0xd0 with the same instructions (sigverify --disp and --dis of the slot 4 loop).
 
 ## Panel
-- `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword with flags bit 2
-  (enabled), not bit 0 (the default keyword) and a display name (`char *` at keyword+0x70) becomes
-  `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display name)`. A `query_strategy` list
-  (the engineer's "Change Strategy" question: "confirm change", "keep current") builds the strategy rows instead,
-  without resetting the rows. Same code and offsets on Steam 1.0.145 (0x142f7fb40).
+- `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword of the 36 (until
+  one whose name hash is 0) with flags bit 2 (enabled), not bit 0 (the default keyword) and a display name (`char *`
+  at keyword+0x70) becomes `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display
+  name)`. A `query_strategy` list (the engineer's "Change Strategy" question: "confirm change", "keep current") resets
+  the rows once and builds the strategy rows instead. Same code and offsets on Steam 1.0.145 (0x142f7fb40).
 - `Ui_Append_SelectableRow_DisplayNameTick` writes a row node keyed by the djb2 hash of its decimal index with
-  `selected` false, `number` index+1, `id`, `display_name` and `show_tick` false, and keeps at most 10 rows: an 11th
-  clears the list and starts again at index 0. `Game_VoiceCommands_OnCommand` selects the row whose `id` matches.
-- The core's voice commands wrap `Voice_Build_CommandList` and append the addons' commands (ids with bit 31 set)
-  after the game's rows while fewer than 10 are shown, counting the game's rows with the builder's own test.
-- `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (select the panel row
-  with that id, ignored while speech VO plays, then `Game_VoiceCommands_CommandRecognised`); kind 2 RecognisedHidden
-  runs `CommandRecognised` directly. Both then stop listening (+0x18c = 0, slot 7) and report the interaction to
+  `selected` false, `number` index+1, `id`, `display_name` and `show_tick` false. The rows are paged, 10 a page: at
+  10 rows 0x142f77e00 opens page `List<p>` under view model+0x70, points the row list (+0xa8) at it and sets the page
+  count (+0x1a0); earlier pages keep their rows and there is no total cap (V188001, V188000).
+  `Game_VoiceCommands_OnCommand` walks every page, selects the row whose `id` matches and moves the page index
+  (commands+0x258) to it.
+- The core's voice commands wrap `Voice_Build_CommandList` and append every addon command (ids with bit 31 set) after
+  the game's rows, so they fill the game's last page and go on to new ones. A question's list gets no addon rows.
+- `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (ignored while speech VO
+  plays or while a command is already recognised, then `Game_VoiceCommands_CommandRecognised`); kind 2
+  RecognisedHidden runs `CommandRecognised` directly. After both (tail 0x142f7a313) it stops listening (+0x18c = 0,
+  slot 7), sends set_voice_control_button_released when the status is above 3 and commands+0x300 bit 0x10 is set,
+  returns to the previous list when module+0x86ad8 is set (the list change callback), and reports the interaction to
   telemetry (verb from the flag, noun from the char * argument, tail jump to 0x1406d5c20).
 
 ## Run
