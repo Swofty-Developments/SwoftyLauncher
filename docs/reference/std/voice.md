@@ -58,7 +58,7 @@ SWOFTY_ADDON()
 [voice] the game gave the core's recogniser 5 keyword list(s)
 [voice] active list Race: 33 command(s)
 [voice] author.pit-questions added the command "is there space to pit" (80000001)
-[voice] voice panel: 6 game row(s), 1 addon row(s)
+[voice] voice panel: 6 game row(s), 1 addon row(s), 1 page(s)
 [voice] heard "Box this lap": the game's command "box this lap"
 [voice] heard "is there space to pit": handled by an addon
 [voice] author.strategy runs the game's command "box this lap" (Box)
@@ -133,7 +133,7 @@ Added vc::add(std::string_view phrase); // 1 to 63 bytes of UTF-8 with at least 
 
 `add` returns an id with bit 31 set (`ID_BIT`). The same phrase from the same addon gets the same id. `voice.command` carries the id and the adding addon when its text matches the phrase, and id 0 for free text. An addon command never takes the place of a game command: text that matches both runs the game's.
 
-The voice panel shows the phrase as given, after the game's commands, from the next time the game builds the panel (when its active list changes). The panel holds at most ten rows and the game's come first, so the commands added first take the room that is left; `loader.log` counts those that did not fit. When the core hands a handled command to the game, its row is selected as the game's own are. The rows show only while an addon is the recogniser: with the game's own recogniser nothing would hear them.
+The voice panel shows the phrase as given, after the game's commands, from the next time the game builds the panel (when its active list changes). The panel shows ten rows a page: the game's come first, then every addon command in the order added, which fill the game's last page and go on to new pages. `loader.log` counts the rows and pages. When the core hands a handled command to the game, its row is selected and the panel turns to its page, as with the game's own. The rows show only while an addon is the recogniser: with the game's own recogniser nothing would hear them.
 
 ## Running a game command
 
@@ -201,5 +201,5 @@ std::string_view vc::addon(const events::Command &c);
 
 - The game's Talk binding is the only binding: there is none of the library's own. It is in the game's controls settings.
 - The game creates a recogniser only when its `SpeechRecognition.enabled` is on.
-- The voice panel lists the game's commands of the moment, then as many addon commands as fit in its ten rows. A question the engineer asks (the strategy change) has its own rows and no addon rows.
+- The voice panel lists the game's commands of the moment, then the addon commands, ten rows a page. A question the engineer asks (the strategy change) has its own rows and no addon rows.
 - How the game reaches its recogniser, its keyword lists and its listening rule are in the reverse-engineering notes, `re/db/subsystems/voice.md`.
