@@ -5116,6 +5116,8 @@ pub type Trk_SettingsSelectTrackTabVm_OnCommandRaised_t =
     unsafe extern "C" fn(vm: *mut c_void, cmd: *mut *mut u32) -> *mut c_char;
 pub type Trk_TimeTrialTrackSelectVm_OnCommandRaised_t =
     unsafe extern "C" fn(vm: *mut c_void, cmd: *mut *mut u32) -> u64;
+pub type Ui_Append_SelectableRow_DisplayNameTick_t =
+    unsafe extern "C" fn(self_: *mut c_void, token: u32, display_name: *const c_char);
 pub type Ui_AssetHandleCache_FindOrCreate_t =
     unsafe extern "C" fn(cache: *mut c_void, key: *mut c_void, out_created: *mut c_char);
 pub type Ui_Build_DriverCustomisationWillThumb_t = unsafe extern "C" fn(
@@ -5245,6 +5247,7 @@ pub type Vm_TeamHqTimeline_AnyDayBoolB_t = unsafe extern "C" fn(vm: *mut c_void,
 pub type Vm_TeamHqTimeline_GetCurrentDayIndex_t = unsafe extern "C" fn(vm: *mut c_void) -> u64;
 pub type Vm_TitleSponsorsLoyalty_RefreshFlags_t = unsafe extern "C" fn(vm: *mut c_void);
 pub type Vm_WizardTitleSlice_DestroyRange_t = unsafe extern "C" fn(begin: *mut c_void, end: *mut c_void);
+pub type Voice_Build_CommandList_t = unsafe extern "C" fn(commands: *mut c_void);
 pub type Voice_Create_Recogniser_Thunk_t =
     unsafe extern "C" fn(config: *mut c_int, node: *mut c_void) -> *mut c_void;
 
@@ -20445,6 +20448,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ui_Append_SelectableRow_DisplayNameTick: Binding = Binding {
+        id: "Ui_Append_SelectableRow_DisplayNameTick",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ui_AssetHandleCache_FindOrCreate: Binding = Binding {
         id: "Ui_AssetHandleCache_FindOrCreate",
         kind: "func",
@@ -21567,6 +21575,11 @@ pub mod bindings {
     };
     pub const Vm_WizardTitleSlice_DestroyRange: Binding = Binding {
         id: "Vm_WizardTitleSlice_DestroyRange",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Voice_Build_CommandList: Binding = Binding {
+        id: "Voice_Build_CommandList",
         kind: "func",
         status: Status::Experimental,
     };
