@@ -63,6 +63,11 @@ int main()
     auto both = c::tab_rows(pu.layout, 7, ballast, 2);
     expect(both.size() == 3 && both[0] == 25 && both[1] == 37 && both[2] == 38,
            "append mode adds after the game's rows and never twice");
+    const auto &engine = pu.layout.sections[0].rows[0], &ers = pu.layout.sections[0].rows[1];
+    expect(c::controls_text(engine) && c::value_text(engine, 1, 3) == "Standard" && c::value_text(engine, 3, 3) == "Quali" &&
+               c::value_text(ers, 1, 6) == "Balanced" && c::value_text(ers, 6, 6) == "Custom 2" &&
+               c::range_text_of(engine, 3).empty(),
+           "the power unit rows show their labels at each step and no range text");
     auto titles = c::title_overrides(pu.layout);
     expect(titles.size() == 1 && titles[0].key == "lng_cs_weight_distribution_title" && titles[0].text == "Power unit",
            "the section title goes on the tab's title key");
