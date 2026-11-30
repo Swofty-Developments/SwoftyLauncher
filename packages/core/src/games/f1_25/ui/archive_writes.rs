@@ -15,7 +15,7 @@ use super::{
     GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
     PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
     career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch,
-    pit_info, rows, tile_image, ui_file,
+    pit_info, rows, stock_rows, tile_image, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
 use crate::{Error, Result, io_err};
@@ -509,6 +509,9 @@ pub(super) fn write_mfd_templates(
             for g in &pit_info::GRAPHICS {
                 patches.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
             }
+        }
+        if !page_rows.is_empty() {
+            patches.push((stock_rows::ROW_SCENE, Box::new(stock_rows::row_scene)));
         }
         write_erp(&src, &dst, patches, archives)?;
         build.erps.insert(ui_file(rel), dst);

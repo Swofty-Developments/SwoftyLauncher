@@ -32,6 +32,15 @@ const TITLE_GROUP: &str = "pit position";
 const TITLE_LABEL: &str = "Pit_window_title";
 /// The tones a row's value takes besides white, each a copy of the value label in that colour that shows while the
 /// row's `tone_<name>` flag is set.
+/// The prefab every MFD settings row is an instance of; a row's value label draws into its
+/// `toggle_text` element.
+pub const ROW_SCENE: &str = "eaid://ui_package/art/osd/components/dial/mfd_car_settings_row.idf";
+const ROW_VALUE: &str = "toggle_text";
+
+pub fn tone_element(tone: &str) -> String {
+    format!("swofty_{ROW_VALUE}_{tone}")
+}
+
 pub const TONES: &[(&str, [u8; 4])] = &[
     ("green", [0x3c, 0xd2, 0x5a, 0xff]),
     ("amber", [0xff, 0xb4, 0x1e, 0xff]),
@@ -97,6 +106,98 @@ fn bind(n: &mut Node, key: &str, db: &str) -> Result<()> {
     Ok(())
 }
 
+/// A copy of the value label for each tone, tinted and shown only while the row's tone flag is set.
+/// Each copy draws into its own element of the row prefab ([`row_scene`]).
+fn tone_labels(n: &mut Node, data: &str) -> Result<()> {
+    let value = n.child("value")?.clone();
+    n.child_mut("value")?
+        .props_mut()?
+        .set("visible", prop(boolv(true), Some(&format!("{data}.tone_white"))));
+    let kids = n.slot_mut(CHILDREN)?;
+    let at = kids
+        .iter()
+        .position(|c| c.is_node() && c.name() == "value")
+        .map_or(kids.len(), |i| i + 1);
+    for (k, (tone, colour)) in TONES.iter().enumerate() {
+        let mut v = value.clone();
+        rename(&mut v, &format!("value_{tone}"))?;
+        super::career_select::set_layout(&mut v, &tone_element(tone))?;
+        let p = v.props_mut()?;
+        p.set(
+            "colourOverride",
+            obj(vec![("value", Node::Val(Val::raw(*b"rgba", *colour)))]),
+        );
+        p.set(
+            "visible",
+            prop(boolv(false), Some(&format!("{data}.tone_{tone}"))),
+        );
+        kids.insert(at + k, v);
+    }
+    Ok(())
+}
+
+/// The row prefab with a text element for each tone beside `toggle_text`: copies without its
+/// animation and with no text of their own, so the game's rows, which bind none of them, draw
+/// nothing new. A prefab that has them already is kept.
+pub fn row_scene(data: &[u8]) -> Result<Vec<u8>> {
+    use super::idf;
+    let mut doc = swofty_formats::pkg::Pkg::parse(data)?;
+    let entry = idf::scenes_mut(&mut doc)?
+        .first_mut()
+        .ok_or_else(|| err(format!("{ROW_SCENE} has no scenes")))?;
+    if idf::scene_name(entry) != Some(idf::scene_id(ROW_SCENE)) {
+        return Err(err(format!("not {ROW_SCENE}")));
+    }
+    let root = entry.o_mut()?.at_mut("scene")?;
+    if idf::find(root, &tone_element(TONES[0].0)).is_some() {
+        return Ok(data.to_vec());
+    }
+    let path = idf::elements(root)
+        .into_iter()
+        .find(|(_, e)| idf::elem_name(e) == ROW_VALUE)
+        .map(|(p, _)| p)
+        .ok_or_else(|| err(format!("{ROW_SCENE} has no {ROW_VALUE}")))?;
+    let parent_path = path.rsplit_once('.').map_or("", |(p, _)| p).to_owned();
+    let parent_name = parent_path.rsplit('.').next().unwrap_or_default().to_owned();
+    let mut copies = Vec::new();
+    for (tone, _) in TONES {
+        let mut e = idf::detached(idf::expect(root, ROW_VALUE)?);
+        let name = tone_element(tone);
+        idf::rename(&mut e, &name)?;
+        idf::clear_list(&mut e, "anims")?;
+        idf::clear_list(&mut e, "children")?;
+        let at = if parent_path.is_empty() {
+            name.clone()
+        } else {
+            format!("{parent_path}.{name}")
+        };
+        idf::recompute_ids(&mut e, &at)?;
+        copies.push(e);
+    }
+    let parent =
+        idf::find_mut(root, &parent_name).ok_or_else(|| err(format!("{ROW_SCENE} has no {parent_name}")))?;
+    let kids = idf::children_mut(parent)?;
+    let after = kids
+        .iter()
+        .position(|c| idf::elem_name(c) == ROW_VALUE)
+        .map_or(kids.len(), |i| i + 1);
+    for (k, e) in copies.into_iter().enumerate() {
+        kids.insert(after + k, e);
+    }
+    idf::relookup(entry)?;
+    let out = doc.to_bytes()?;
+    let back = swofty_formats::pkg::Pkg::parse(&out)?;
+    if back.to_bytes()? != out {
+        return Err(err(format!("the patched {ROW_SCENE} does not round-trip")));
+    }
+    let mut bad = idf::xref_mismatches(&back)?;
+    bad.extend(idf::id_problems(&back)?);
+    if !bad.is_empty() {
+        return Err(err(format!("{ROW_SCENE}: {}", bad.join("; "))));
+    }
+    Ok(out)
+}
+
 fn wire_input(n: &mut Node, path: &str, r: &PageRow) -> Result<()> {
     let input = format!("{path}.input");
     let events = n.child_mut("input")?.slot_mut(EVENTS)?;
@@ -133,6 +234,7 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
     bind(value, "text", &format!("{data}.text"))?;
     value.props_mut()?.at_mut("text")?.o_mut()?.drop_key("isloctag");
     set_prop_value(value, "localise", Val::bool(false))?;
+    tone_labels(&mut n, &data)?;
     wire_input(&mut n, &path, r)?;
     for c in n.slot_mut(COMPONENT)? {
         set_str(c.o_mut()?, "name", &name)?;
@@ -530,9 +632,33 @@ mod real {
                 localise.get("value").unwrap().as_val().unwrap().value,
                 Val::bool(false).value
             );
-            assert!(
-                TONES.iter().all(|(t, _)| n.child(&format!("value_{t}")).is_err()),
-                "one value label: the row's scene has one value element"
+            assert_eq!(
+                prop_str(value, "visible", "dbentry"),
+                Some(format!("{data}.tone_white").as_str())
+            );
+            let mut layouts = vec![layout_of(value)];
+            for (tone, colour) in TONES {
+                let label = n.child(&format!("value_{tone}")).unwrap();
+                assert_eq!(
+                    prop_str(label, "text", "dbentry"),
+                    Some(format!("{data}.text").as_str())
+                );
+                assert_eq!(
+                    prop_str(label, "visible", "dbentry"),
+                    Some(format!("{data}.tone_{tone}").as_str())
+                );
+                let tint = label.props().unwrap().get("colourOverride").unwrap();
+                let tint = tint.as_obj().unwrap().get("value").unwrap().as_val().unwrap();
+                assert_eq!(tint.value, Val::raw(*b"rgba", *colour).value);
+                assert_eq!(layout_of(label), swofty_formats::hash::djb2(&tone_element(tone)));
+                layouts.push(layout_of(label));
+            }
+            layouts.sort_unstable();
+            layouts.dedup();
+            assert_eq!(
+                layouts.len(),
+                1 + TONES.len(),
+                "each value label draws into its own element"
             );
             let mut all = Vec::new();
             strings(n, &mut all);
@@ -602,6 +728,59 @@ mod real {
         passes_the_ui_checks(&stock, &both);
         assert!(mfd_templates(&stock, &page, &[], false).unwrap() == mfd::templates(&stock, &page).unwrap());
         assert!(mfd_templates(&stock, &[], &rows, false).unwrap() == out);
+    }
+
+    fn layout_of(n: &Node) -> u32 {
+        let group = n.slot(LAYOUT).unwrap().first().unwrap().as_arr().unwrap();
+        let step = group.items.last().unwrap().as_obj().unwrap();
+        step.get("nodeId").unwrap().as_val().unwrap().as_u32().unwrap()
+    }
+
+    #[test]
+    fn the_row_prefab_gets_an_element_per_tone_beside_its_value() {
+        let Ok(path) = std::env::var("SWOFTY_ROW_SCENE") else {
+            return;
+        };
+        use crate::ui::idf;
+        let stock = std::fs::read(path).unwrap();
+        let out = row_scene(&stock).unwrap();
+        assert_eq!(row_scene(&out).unwrap(), out, "a patched prefab is kept");
+        let before = swofty_formats::pkg::Pkg::parse(&stock).unwrap();
+        let after = swofty_formats::pkg::Pkg::parse(&out).unwrap();
+        let scene = |p: &swofty_formats::pkg::Pkg| {
+            idf::scenes(p).unwrap()[0]
+                .as_obj()
+                .unwrap()
+                .get("scene")
+                .unwrap()
+                .clone()
+        };
+        let (old, new) = (scene(&before), scene(&after));
+        let ids = |root: &Node| -> std::collections::BTreeMap<String, u32> { idf::id_map(root) };
+        let (old_ids, new_ids) = (ids(&old), ids(&new));
+        for (path, id) in &old_ids {
+            assert_eq!(new_ids.get(path), Some(id), "{path} kept");
+        }
+        assert_eq!(new_ids.len(), old_ids.len() + TONES.len());
+        let value = idf::find(&new, ROW_VALUE).unwrap();
+        for (tone, _) in TONES {
+            let e = idf::find(&new, &tone_element(tone)).unwrap();
+            assert_eq!(idf::position(e), idf::position(value));
+            assert_eq!(idf::param_str(e, "style"), idf::param_str(value, "style"));
+            let o = e.as_obj().unwrap();
+            assert!(o.get("anims").unwrap().as_arr().unwrap().items.is_empty());
+            let path = new_ids.keys().find(|p| p.ends_with(&tone_element(tone))).unwrap();
+            assert_eq!(
+                path.rsplit_once('.').unwrap().0,
+                old_ids
+                    .keys()
+                    .find(|p| p.ends_with(".toggle_text"))
+                    .unwrap()
+                    .rsplit_once('.')
+                    .unwrap()
+                    .0
+            );
+        }
     }
 
     #[test]
