@@ -431,13 +431,19 @@ inline std::string lowered(std::string_view s)
 // The line a speech event said: its request's event key (the request holds the line at +0xe8 and the key at +0xd0,
 // so the key sits 0x18 before the line) is the event's, or its stem is the event's name or the name and a variant
 // suffix.
-inline bool from_event(std::string_view event, std::string_view stem, uint64_t request_key)
-{
-    if (request_key && request_key == event_key(event))
-        return true;
-    std::string st = lowered(stem), ev = lowered(event);
-    return !st.empty() && (st == ev || stem_event(st) == ev);
-}
+// A line's stem lowered and its event name, worked out once for a check against every mute.
+struct LineEvent {
+    std::string stem;
+    std::string_view event;
+    uint64_t request_key = 0;
+
+    LineEvent(std::string_view s, uint64_t key) : stem(lowered(s)), event(stem_event(stem)), request_key(key) {}
+
+    bool of(std::string_view name, uint64_t key) const
+    {
+        return (request_key && request_key == key) || (!stem.empty() && (stem == name || event == name));
+    }
+};
 
 // The mutes the addons hold. A speaker mute holds a line whose speaker starts with the mute's speaker and whose
 // category matches; an event mute holds the lines of that speech event.
@@ -447,24 +453,26 @@ public:
     {
         if (!name_ok(speaker) || speaker.size() >= sp::SPEAKER_CHARS)
             return SWOFTY_SPEECH_BAD;
-        return put(Mute{std::string(addon), std::string(speaker), category, false});
+        return put(Mute{std::string(addon), std::string(speaker), category, false, 0});
     }
 
     int add_event(std::string_view addon, std::string_view event)
     {
         if (!name_ok(event))
             return SWOFTY_SPEECH_BAD;
-        return put(Mute{std::string(addon), lowered(event), 0, true});
+        std::string name = lowered(event);
+        uint64_t key = event_key(name);
+        return put(Mute{std::string(addon), std::move(name), 0, true, key});
     }
 
     int remove(std::string_view addon, std::string_view speaker, uint8_t category)
     {
-        return take(Mute{std::string(addon), std::string(speaker), category, false});
+        return take(Mute{std::string(addon), std::string(speaker), category, false, 0});
     }
 
     int remove_event(std::string_view addon, std::string_view event)
     {
-        return take(Mute{std::string(addon), lowered(event), 0, true});
+        return take(Mute{std::string(addon), lowered(event), 0, true, 0});
     }
 
     bool any() const { return on_.load(std::memory_order_acquire); }
@@ -473,9 +481,10 @@ public:
     {
         if (!any())
             return false;
+        LineEvent line(stem, request_key);
         std::lock_guard<std::mutex> g(lock_);
         for (const Mute &m : mutes_) {
-            if (m.event ? from_event(m.name, stem, request_key)
+            if (m.event ? line.of(m.name, m.key)
                         : !speaker.empty() && prefix(speaker, m.name) &&
                               (m.category == SWOFTY_SPEECH_ANY_CATEGORY || m.category == category))
                 return true;
@@ -494,6 +503,7 @@ private:
         std::string addon, name;
         uint8_t category;
         bool event;
+        uint64_t key = 0;
         bool same(const Mute &o) const
         {
             return addon == o.addon && name == o.name && category == o.category && event == o.event;

@@ -4,7 +4,7 @@ pub const SPEECH_VERSION: u32 = 1;
 pub const SPEECH_NAME_BYTES: usize = 96;
 pub const SPEECH_PARTS: u32 = 8;
 pub const SPEECH_VALUES: u32 = 4;
-pub const SPEECH_MUTES: u32 = 8;
+pub const SPEECH_MUTES: u32 = 32;
 pub const SPEECH_ANY_CATEGORY: u8 = 0xff;
 
 pub const SPEECH_SECONDS: u32 = 1;
