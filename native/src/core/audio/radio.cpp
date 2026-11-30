@@ -403,6 +403,9 @@ void emit(const rl::Moment &m)
     case rl::Moment::Kind::start: {
         if (p.has_audio)
             start_clip(m);
+        if (!carried.count(p.id))
+            runtime::speech_subtitle(p.id, std::string(p.text, strnlen(p.text, sizeof p.text)), p.duration_ms,
+                                     p.role == rd::Role::driver);
         if (talks(m, false))
             swofty::log("[radio] line %08x started%s", p.id, p.has_audio ? " (clip playing)" : "");
         re::Started out;
@@ -411,6 +414,7 @@ void emit(const rl::Moment &m)
         break;
     }
     case rl::Moment::Kind::end: {
+        runtime::speech_subtitle_end(p.id);
         if (p.has_audio)
             stop_clip(p.id, p.reason);
         if (talks(m, false))
