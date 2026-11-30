@@ -9,7 +9,7 @@
   "subsystem": "ui",
   "proto": "void Ui_Append_SelectableRow_DisplayNameTick(void *self, uint32_t token, const char *display_name)",
   "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x142f79060 (RacingPC lab re_groups/_decomp);xref:0x142f798b0",
-  "notes": "Appends a row to the Vm list at self+0xa8 (creates it via FUN_142f7a390/FUN_142f786e0 if missing, resets when it already has more than 9 rows): child key is djb2 hash of the decimal index, then sets selected=false, a token field = index+1 (name at 0x14571d07a), a token field = param_2 (name at 0x145614dac), display_name=param_3 and show_tick=false. Context from caller: Ui_PitStint_BuildTyreStintRows."
+  "notes": "Appends a row to the Vm list at self+0xa8 (with no list yet it calls 0x142f77e00 then 0x142f76150(self, 0); when the page already holds 10 rows it calls 0x142f77e00 and restarts the index at 0. 0x142f77e00 clears nothing: it takes the page count p = child count of self+0x70, creates child List<p> there (djb2 key), re-points self+0xa8 at voice_commands.command_list.List<p> and sets self+0x1a0 = p+1, so rows go 10 a page, earlier pages keep theirs and there is no total cap): child key is djb2 hash of the decimal index, then sets selected=false, a token field = index+1 (name at 0x14571d07a), a token field = param_2 (name at 0x145614dac), display_name=param_3 and show_tick=false. Callers: Voice_Build_CommandList (0x142f7d758) and Ui_PitStint_BuildTyreStintRows (0x142f773cf)."
  },
  "signature": {
   "id": "ui.append_selectable_row_display_name_tick",
