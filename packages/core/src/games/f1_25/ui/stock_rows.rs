@@ -29,6 +29,9 @@ const DROPPED: &[&str] = &[
 pub const PAGE_PANEL: &str = "swofty_mfd_page_panel";
 pub const PAGE_ENABLED: &str = "#ui_menu_data.swofty.mfd_page_enabled";
 pub const PAGE_LIST: &str = "#ui_menu_data.swofty.mfd_list";
+/// The addon page list's selected row, a reference to one of its entries that the core sets to the first
+/// selectable row, as the game sets `current_setting` for its pages. Without one the cursor cannot move.
+pub const PAGE_SELECTION: &str = "#ui_menu_data.swofty.mfd_page_current";
 const PAGE_HEIGHT: usize = 6;
 const TITLE_GROUP: &str = "pit position";
 const TITLE_LABEL: &str = "Pit_window_title";
@@ -323,7 +326,7 @@ fn page_panel(panels: &Node, title: &str, rows: &[&PageRow], stock_row: &Node) -
         .retain(|c| !c.is_node() || c.type_code() != "UILE");
     bind(list, "dataContext", PAGE_LIST)?;
     bind(list, "data", PAGE_LIST)?;
-    list.props_mut()?.drop_key("selection");
+    bind(list, "selection", PAGE_SELECTION)?;
     for r in rows {
         let n = row(stock_row, &list_at, r)?;
         list.slot_mut(CHILDREN)?.push(n);
@@ -841,7 +844,7 @@ mod real {
         assert_eq!(kids(list), ["swofty_mfd_3", "swofty_mfd_4"]);
         assert_eq!(prop_str(list, "data", "dbentry"), Some(PAGE_LIST));
         assert_eq!(prop_str(list, "dataContext", "dbentry"), Some(PAGE_LIST));
-        assert!(list.props().unwrap().get("selection").is_none());
+        assert_eq!(prop_str(list, "selection", "dbentry"), Some(PAGE_SELECTION));
         assert_eq!(height(list), Some(2));
         let gaps = node(
             &t.root,
