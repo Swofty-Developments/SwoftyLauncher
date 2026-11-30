@@ -378,7 +378,8 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
     { "id": "engine_map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1 QUALI", "2 PUSH", "3 STANDARD"], "default": 2 },
     { "id": "gaps", "page": "addon", "label": "GAPS", "values": ["ASK"] }
   ],
-  "mfd_page": { "title": "RADIO" }
+  "mfd_page": { "title": "RADIO" },
+  "pit_info": true
 }
 ```
 
@@ -391,8 +392,9 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
 | `mfd_rows[].default` | number? | The index of the value the row starts on. Defaults to 0. |
 | `mfd_rows[].read_only` | bool? | The player cannot select or change the row; your addon sets its value. Defaults to false. |
 | `mfd_page.title` | string | The header of your addon's own page, 1 to 24 characters. Required when a row is on `addon`, refused otherwise. |
+| `pit_info` | bool? | Adds an info line, a label over a value, under the pit window graphic and the pit lane timer. Your native code fills it with `set_pit_info`. Defaults to false. |
 
-The pit and car settings pages each hold 4 addon rows and the addon page 12, from every addon that is on, in load order; rows past that are left out. The addon page belongs to the first addon that is on and has `mfd_page`. Your addon reads, hears and sets its rows through `swofty/mfd.hpp`, described in [MFD rows](/reference/std/mfd). Launchers before 1.10.86 reject `hud.mfd_rows` and `hud.mfd_page`.
+The pit and car settings pages each hold 4 addon rows and the addon page 12, from every addon that is on, in load order; rows past that are left out. The addon page belongs to the first addon that is on and has `mfd_page`. Your addon reads, hears and sets its rows through `swofty/mfd.hpp`, described in [MFD rows](/reference/std/mfd). Launchers before 1.10.86 reject `hud.mfd_rows`, `hud.mfd_page` and `hud.pit_info`.
 
 ## operations
 

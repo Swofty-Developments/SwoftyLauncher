@@ -1,11 +1,11 @@
 ---
 title: MFD rows
-description: Read, hear and set your addon's own rows on the race MFD with swofty/mfd.hpp.
+description: Read, hear and set your addon's own rows on the race MFD, and the pit graphics' info line, with swofty/mfd.hpp.
 ---
 
 # MFD rows
 
-An addon lists rows in its manifest's [`hud.mfd_rows`](/reference/addons/manifest#hud-mfd-rows) and the launcher builds them into the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on the addon's own page. The player moves onto a row with the MFD's up and down and changes it with its left and right, as with the game's own rows. `swofty/mfd.hpp` reads the value a row is on, hears every change the player makes, and sets a row's value, text and colour from native code.
+An addon lists rows in its manifest's [`hud.mfd_rows`](/reference/addons/manifest#hud-mfd-rows) and the launcher builds them into the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on the addon's own page. The player moves onto a row with the MFD's up and down and changes it with its left and right, as with the game's own rows. `swofty/mfd.hpp` reads the value a row is on, hears every change the player makes, and sets a row's value, text and colour from native code. With `hud.pit_info` it also fills a line under the pit window graphic and the pit lane timer.
 
 ```cpp [native/src/pit_traffic.cpp]
 #include <swofty/events.hpp>
@@ -18,8 +18,10 @@ namespace mfd = swofty::hud::mfd;
 static void show_traffic(uint32_t level) // 0 LOW, 1 MEDIUM, 2 HIGH
 {
     static const mfd::Tone tones[3] = {mfd::Tone::green, mfd::Tone::amber, mfd::Tone::red};
+    static const char *names[3] = {"LOW", "MEDIUM", "HIGH"};
     mfd::set_value("traffic", level);
     mfd::set_tone("traffic", tones[level]);
+    mfd::set_pit_info("PITTING INTO TRAFFIC", names[level], tones[level]);
 }
 
 SWOFTY_ON_LOAD
@@ -55,7 +57,8 @@ SWOFTY_ADDON()
       { "id": "stop_lap", "page": "pit_settings", "label": "STOP LAP", "values": ["THIS LAP", "NEXT LAP", "LAP AFTER"] },
       { "id": "ask", "page": "addon", "label": "ASK FOR TRAFFIC", "values": ["SEND"] }
     ],
-    "mfd_page": { "title": "PIT TRAFFIC" }
+    "mfd_page": { "title": "PIT TRAFFIC" },
+    "pit_info": true
   },
   "operations": { "native": [{ "dll": "native/pit_traffic.dll" }] }
 }
@@ -135,6 +138,15 @@ Result set_tone(std::string_view row_id, Tone tone);
 
 Colours the row's value: white, the game's own, or green, amber or red. The tone stays through value changes until the addon sets another.
 
+## set_pit_info
+
+```cpp
+Result set_pit_info(std::string_view label, std::string_view value, Tone tone = Tone::white);
+Result clear_pit_info();
+```
+
+Shows `label` over `value`, the value in `tone`, in a box under the pit window graphic and under the pit lane timer, whenever the game shows them. Needs `"pit_info": true` in the manifest's `hud`; without it, or with the addon off, the call answers `no_row`. The label takes up to 24 printable characters and the value up to 16. An empty label hides the line, as `clear_pit_info()` does. The line belongs to no row: the last call from any addon with `hud.pit_info` shows.
+
 ## Testing
 
 `swofty/fake_mfd.hpp` runs MFD code on the host. `fake::Mfd` holds the rows the test adds, answers the calls for them, and fires `hud.mfd.row` when the test presses one as the player would:
@@ -159,7 +171,7 @@ int main()
 }
 ```
 
-`press` steps a row one value, stops at the ends and refuses a read-only row, as the MFD does. `set_table_present(false)` makes the calls answer `off`, as on an older core.
+`press` steps a row one value, stops at the ends and refuses a read-only row, as the MFD does. `pit_label()`, `pit_value()` and `pit_tone()` give the last `set_pit_info`, and `set_pit_info_declared(false)` makes it answer `no_row`. `set_table_present(false)` makes the calls answer `off`, as on an older core.
 
 Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs each command the HUD raises the first time it raises it, with its name, and every left and right of an addon row.
 
@@ -170,5 +182,7 @@ The launcher copies the pit page's repair row for each addon row: the copy reads
 The addon page is a copy of the pit page: the owner's `mfd_page.title` replaces the pit window, and the addon page rows replace the game's rows. The MFD shows it after the game's own pages while `#ui_menu_data.swofty.mfd_page_enabled` is set.
 
 The game's settings list moves only between the entries of its view model's list, not between the rows the template draws. The core adds an entry named `swofty_mfd_<slot>` for each addon row to the pit and car settings pages' lists whenever the HUD builds them, and builds the addon page's list, `ui_menu_data.swofty.mfd_list`, the same way.
+
+With `hud.pit_info`, the launcher adds a block to the pit window and pit lane timer scenes, below their own elements, with a background, a label and a value copied from the scene's own, and a group to each graphic's template that reads `#ui_menu_data.swofty.pit_info`. The value is tinted the same way as a row's.
 
 The core reads the rows from `swofty/settings.json` at start, in the same slot order as the launcher. It hooks the game's binding message dispatcher, steps a row when its command arrives, and writes the row's text and flags into the UI data on the next flow tick, again whenever the HUD rebuilds its data, and after each addon call.
