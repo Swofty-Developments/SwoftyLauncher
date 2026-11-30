@@ -377,6 +377,50 @@ static void game_radio_checks()
     expect(c.pending("x") == 1, "a preempted line is not played again");
 }
 
+static void handed_checks()
+{
+    rl::Channel c;
+    Sink s;
+    uint32_t a = 0, b = 0;
+    c.add("x", req("to the game", 0, 1, 2000), 0.0, a);
+    c.tick(0.1, 1, false, s);
+    expect(s.order() == "LS", "it starts");
+    expect(c.hand(a) && !c.hand(a + 1), "the playing line is handed to the game, no other");
+    s.clear();
+    c.tick(0.2, 1, true, s);
+    expect(s.order().empty(), "the game's radio does not preempt a handed line (it is the game's line)");
+    c.tick(5.0, 1, false, s);
+    expect(s.order().empty(), "its planned end does not end it");
+    c.handed_end(a, rd::End::finished);
+    c.tick(5.1, 1, false, s);
+    expect(s.order() == "E" && s.got[0].payload.reason == rd::End::finished, "the game's end ends it");
+    s.clear();
+    c.add("x", req("never played", 0, 1, 2000), 6.0, b);
+    c.tick(6.1, 1, false, s);
+    c.hand(b);
+    c.handed_end(b, rd::End::dropped);
+    c.handed_end(b, rd::End::finished);
+    c.tick(6.2, 1, false, s);
+    expect(s.order() == "LSE" && s.got[2].payload.reason == rd::End::dropped, "a carrier the game never played: dropped");
+    s.clear();
+    uint32_t d = 0;
+    c.add("x", req("slack", 0, 1, 2000), 7.0, d);
+    c.tick(7.1, 1, false, s);
+    c.hand(d);
+    c.tick(7.1 + 2.0 + rl::HAND_SLACK_SECONDS - 0.1, 1, false, s);
+    expect(s.order() == "LS", "the slack holds it");
+    c.tick(7.1 + 2.0 + rl::HAND_SLACK_SECONDS + 0.1, 1, false, s);
+    expect(s.order() == "LSE", "past the slack it finishes");
+    s.clear();
+    uint32_t e = 0;
+    c.add("x", req("cancel", 0, 1, 2000), 50.0, e);
+    c.tick(50.1, 1, false, s);
+    c.hand(e);
+    c.cancel("x", e);
+    c.tick(50.2, 1, false, s);
+    expect(s.order() == "LSE" && s.got[2].payload.reason == rd::End::cancelled, "a handed line is cancelled");
+}
+
 static void clip_tracker_checks()
 {
     rl::ClipTracker t;
@@ -731,6 +775,7 @@ int main()
     clip_checks();
     cancel_checks();
     game_radio_checks();
+    handed_checks();
     clip_tracker_checks();
     room_checks();
     limits_checks();

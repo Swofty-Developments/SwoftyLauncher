@@ -40,7 +40,7 @@ namespace rd = swofty::radio;
 
 inline constexpr size_t MAX_VEHICLE = 21;
 inline constexpr double GAP_SECONDS = 0.4, WAIT_SECONDS = SWOFTY_RADIO_WAIT_MS / 1000.0,
-                        RATE_SECONDS = SWOFTY_RADIO_RATE_WINDOW_MS / 1000.0;
+                        RATE_SECONDS = SWOFTY_RADIO_RATE_WINDOW_MS / 1000.0, HAND_SLACK_SECONDS = 30.0;
 inline constexpr size_t QUEUE_LINES = SWOFTY_RADIO_QUEUE_LINES;
 inline constexpr uint32_t TEXT_MS_BASE = 1200, TEXT_MS_PER_CHAR = 60, TEXT_MS_MAX = 15000;
 inline constexpr size_t NPOS = ~size_t(0);
@@ -499,6 +499,25 @@ public:
         return playing_.has_value();
     }
 
+    // The playing line went to the game's own engineer (its speech queue plays it): from now its end is the game's,
+    // through handed_end, and the game's own radio does not preempt it. HAND_SLACK_SECONDS past its planned end it
+    // finishes anyway.
+    bool hand(uint32_t id)
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        if (!playing_ || playing_->id != id)
+            return false;
+        playing_->handed = true;
+        return true;
+    }
+
+    void handed_end(uint32_t id, rd::End why)
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        if (playing_ && playing_->id == id && playing_->handed && !playing_->handed_end)
+            playing_->handed_end = why;
+    }
+
     // Once a frame on the flow thread. serial is the session's serial; game_busy says the game's own radio is on.
     template <class Emit> void tick(double now, uint64_t serial, bool game_busy, Emit &&emit)
     {
@@ -520,7 +539,8 @@ private:
         size_t chars = 0;
         uint32_t duration_ms = 0;
         double posted_at = 0, started_at = -1, until = 0;
-        bool announced = false, cancelled = false, dropped = false;
+        bool announced = false, cancelled = false, dropped = false, handed = false;
+        std::optional<rd::End> handed_end;
     };
 
     size_t waiting() const
@@ -556,7 +576,14 @@ private:
         for (Entry &e : queue_)
             announce(e, out);
         show(now, out);
-        if (playing_ && game_busy)
+        if (playing_ && playing_->handed) {
+            if (playing_->cancelled)
+                finish_playing(now, rd::End::cancelled, out);
+            else if (playing_->handed_end)
+                finish_playing(now, *playing_->handed_end, out);
+            else if (now >= playing_->until + HAND_SLACK_SECONDS)
+                finish_playing(now, rd::End::finished, out);
+        } else if (playing_ && game_busy)
             finish_playing(now, rd::End::preempted, out);
         else if (playing_ && playing_->cancelled)
             finish_playing(now, rd::End::cancelled, out);
