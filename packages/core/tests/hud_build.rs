@@ -172,6 +172,14 @@ impl Fixture {
         );
     }
 
+    fn pit_info_addon(&self) {
+        self.install(
+            "f.traffic",
+            serde_json::json!({ "hud": { "pit_info": true } }),
+            vec![],
+        );
+    }
+
     fn planked(&self, real: &Path) {
         let originals = GameStock::with_baseline(real, &Store::open_default().root).unwrap();
         let stock = ErpFile::open(&originals.original(FLOW_RACE)).unwrap();
@@ -313,6 +321,61 @@ fn the_mfd_rows_go_into_the_menu_templates_and_the_composed_hud() {
         assert!(
             has(&t, &format!("{}.one_hud_ctl", dials::F126.race_parent)),
             "{what}: one.hud"
+        );
+    }
+}
+
+const PIT_GROUP: &str = "hud_pit_window.content.swofty_pit_info";
+const PIT_LANE_GROUP: &str = "hud_pit_lane_timer.osd_visibility_option.pit_timer.swofty_pit_info";
+
+fn scene_has_block(archive: &Path, scene: &str) -> bool {
+    let file = ErpFile::open(archive).unwrap();
+    let res = file.erp.find(scene).unwrap();
+    let data = file.load(res).unwrap().fragments[0].data().unwrap();
+    let p = Pkg::parse(&data).unwrap();
+    let root = swofty_core::ui::idf::scenes(&p).unwrap()[0]
+        .as_obj()
+        .unwrap()
+        .get("scene")
+        .unwrap()
+        .clone();
+    swofty_core::ui::idf::find(&root, "swofty_pit_info").is_some()
+}
+
+#[test]
+fn the_pit_info_line_goes_into_the_pit_scenes_and_templates_with_and_without_hud_addons() {
+    let Some(game) = real() else { return };
+    let f = Fixture::new("pitinfo", &game);
+    f.pit_info_addon();
+    for with_hud in [false, true] {
+        if with_hud {
+            f.hud_addon("one.hud");
+        }
+        let built = build(&f.store, "default", &f.game).unwrap();
+        for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
+            let rel = swofty_core::ui::ui_file(rel);
+            let archive = &built.plan.data[&rel];
+            let t = template_of(archive);
+            assert!(
+                has(&t, PIT_GROUP),
+                "{rel} (hud addon {with_hud}): the pit window group"
+            );
+            assert!(
+                has(&t, PIT_LANE_GROUP),
+                "{rel} (hud addon {with_hud}): the pit lane group"
+            );
+            for g in &swofty_core::ui::pit_info::GRAPHICS {
+                assert!(
+                    scene_has_block(archive, g.scene),
+                    "{rel} (hud addon {with_hud}): {}",
+                    g.scene
+                );
+            }
+        }
+        assert!(
+            built.lines.iter().any(|l| l.starts_with("pit graphics: ")),
+            "{:#?}",
+            built.lines
         );
     }
 }
