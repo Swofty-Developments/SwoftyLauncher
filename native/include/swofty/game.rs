@@ -248,6 +248,21 @@ pub struct VehiclePackageRow {
 }
 
 #[repr(C)]
+pub struct VoiceRecogniserVtbl {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct VoiceRecognitionResult {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct VoiceSpeechModule {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct WeekendSession {
     _opaque: [u8; 0],
 }

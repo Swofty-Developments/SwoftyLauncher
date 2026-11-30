@@ -1,0 +1,68 @@
+# voice: the game's voice commands
+
+Owner: see `subsystems.tsv`.
+
+Static on d873a1c8 (2026-11-30, mfd-voicecmd). The voice commands are two modules: the speech recognition module
+(vtable 0x145a91d30, built by `Voice_Construct_SpeechModule`) owns the keyword lists and a recogniser object, and
+the voice commands system (`Game_VoiceCommands_*` in game.md; its +0x38 is the speech module) owns the Talk binding,
+the MFD voice panel and the commands. Behind the recogniser is the Microsoft Speech Platform 11 runtime
+(`x64_SpeechPlatformRuntime.msi`, recognisers SR_MS_<locale>_Kinect_11.0 / TELE under
+`HKLM\SOFTWARE\Microsoft\Speech Server\v11.0`), which the Steam install script puts into the Proton prefix too.
+
+## Setup
+- `Game_Read_SpeechRecognitionConfig` (called once from the audio post-load init 0x140a249f0, which then sets
+  module+0x86b81) reads `SpeechRecognition.enabled`; when on it zeroes the status module+0x38 and calls
+  `Voice_Create_Recogniser_Thunk(&module->config, node)` (call at 0x144494b49), storing the result at module+0x10
+  (null: recognition off). It parses `audio/2025/speech_recognition.xml` into the keyword lists (#lists), then calls
+  the recogniser's slot 2 once per list with the list name and the current language's phrase of each keyword, and
+  slot 3 once. It installs `Voice_Change_KeywordList` as the list change callback (+0x86b00, ctx +0x86b08).
+- `Voice_Init_SpeechModule_Thunk` (module vtable slot +0x18) sets the result callback +0x1a0 =
+  `Voice_Post_RecognitionResult`, the audio level callback +0x198 = `Voice_Post_AudioLevel` and the allocator +0x168.
+  The config passed to the factory is module+0x30, so these are config+0x170, +0x168 and +0x138.
+- The voice commands init 0x142f79650 sets module+0x86b20 = `Game_VoiceCommands_OnUiAction` and
+  module+0x86b30 = `Game_VoiceCommands_OnGameAction`, each with ctx (+0x86b28, +0x86b38) = the voice commands system
+  (instructions 0x142f79924-0x142f7994b).
+
+## Recogniser interface
+`vt_Voice_SpeechRecogniser` 0x145cfe350, struct `VoiceRecogniserVtbl`. The module calls slot 1 every frame, slot 2
+and 3 at setup, slot 4 on a list change, slot 7 to stop, slot 9 at shutdown; the voice commands call slot 5 and 6 to
+start listening and slot 7 to stop. Slot 9 must return a pointer p with p+0x138 an allocator whose vtable +0x38
+frees the recogniser after slot 0 ran (`Voice_Shutdown_SpeechModule`).
+
+A recogniser reports a result by calling the module's result callback (config+0x170) with a
+`VoiceRecognitionResult`: has_result 1, hash = FNV-1a 64 of the phrase's bytes with A-Z lowered (offset basis
+0xcbf29ce484222325, prime 0x100000001b3; the empty string hashes to 0), the text, confidence 0..1. Hash 0 means not
+recognised. The game's worker (`Voice_Run_RecogniserWorker`) posts SAPI's recognised phrase text this way, and posts
+only once config+0x160 (the listen time) is above 2.0.
+
+## Lists
+- Up to 5 KeywordLists of 0x1ae88 bytes from module+0x220 (count +0x86ac8): +0x8 the name's hash, +0x20 the name
+  (UTF-8), +0x68 the list kind passed to OnUiAction 4, 36 keywords of 0xbf0 bytes from +0xc8 (`VoiceKeyword`).
+- A keyword: +0x0 its name (null ends the list), +0x18 its telemetry noun (passed to OnUiAction), +0x70 the display
+  text object the voice panel shows, 10 per-language hashed strings of 0x60 from +0xb8 (+0 hash, +0x20 text) indexed by
+  module+0x1a8, 5 actions of 200 bytes from +0x7d8 (+0 type: 1 changeKeywordList, 2 playSpeechVO, 3 UICommand,
+  4 GameCommand; +8 the value), +0xbe0 the command id, +0xbe4 the confidence threshold in percent, +0xbe8 flags
+  (bit 0 the default keyword, bit 2 enabled).
+- The shipped grammar has Race, Race_F1W, Qualifying and Practice lists and "Change Strategy"; Race holds 34 keywords
+  (the default included), so 2 of its 36 slots are free.
+
+## Listening
+- `Game_VoiceCommands_UpdateState` polls the Talk action; with the panel idle and `Voice_Is_CommandsAllowed` it opens
+  the panel and `Voice_Start_Listening` sets module+0x18c, calls slot 5 and, when it is true, slot 6, and zeroes the
+  listen time. Listening ends (+0x18c = 0, slot 7, HUD event set_voice_control_button_released) on the listen timer,
+  when the panel closes, when OnUiAction gets Recognised or RecognisedHidden, and while the speech VO plays (state 4
+  Paused, resumed with `Voice_Start_Listening`). `Game_VoiceCommands_OnCommand` ignores a command while speech VO plays.
+- `Voice_Update_SpeechModule` consumes g_Voice_RecognitionResult on every frame, whether or not it is listening, and
+  runs the matched keyword's actions through the callbacks (see its row).
+
+## Panel
+- `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword with flags bit 2
+  (enabled), not bit 0 (the default keyword) and a display name (`char *` at keyword+0x70) becomes
+  `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display name)`. A `query_strategy` list
+  (the engineer's "Change Strategy" question: "confirm change", "keep current") builds the strategy rows instead.
+- `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (select the panel row
+  with that id, ignored while speech VO plays, then `Game_VoiceCommands_CommandRecognised`); kind 2 RecognisedHidden
+  runs `CommandRecognised` directly. Both then stop listening (+0x18c = 0, slot 7) and report the interaction to
+  telemetry (verb from the flag, noun from the char * argument, tail jump to 0x1406d5c20).
+
+## Inbox
