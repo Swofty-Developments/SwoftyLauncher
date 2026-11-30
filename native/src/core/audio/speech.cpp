@@ -651,21 +651,61 @@ bool runtime::speech_live() { return armed.load() || (wanted.load() && !gate.set
 bool runtime::speech_radio_active() { return armed.load() && tracker.radio_active(); }
 
 // The subtitles view model registers a thunk (mov rax,[rcx]; jmp [rax+0x130]) and itself on the speech system's
-// subtitle delegates (a vector of {fn, ctx} at speech+0x940+8..+0x10); its handler takes (vm, id, ms, stem, speaker key,
-// character key). With SWOFTY_SUBTITLE_SPY=1 the core gives that view model a copy of its vtable whose handler logs
-// each call and passes it on, to learn the keys the game passes.
-namespace subtitle_spy {
-constexpr uintptr_t SET = 0x940, SET_BEGIN = 8, SET_END = 0x10, SLOT = 0x130, VT_BYTES = 0x400;
-constexpr size_t MAX_ENTRIES = 32, VT_WORDS = VT_BYTES / 8 + 1;
-constexpr uint32_t LOG_CALLS = 60;
+// subtitle delegates (a vector of {fn, ctx} at speech+0x940+8..+0x10). Its vtable +0x130 shows a subtitle: (vm, id, ms,
+// stem, speaker key, character key), the keys being fnv1a-64 of names such as "engineer", "drivers" or "none"; its
+// +0x138 (vm, id) hides the subtitle of line id when that line ends. The core shows a std radio line that does not go
+// through the game's engineer (a driver line, a transcript, a line without audio) there the same way, under a stem whose
+// lng_subtitle_ text is the line's, and hides it when the line ends. With SWOFTY_SUBTITLE_SPY=1 the core gives the view
+// model a copy of its vtable whose +0x130 logs each call and passes it on.
+namespace subtitles {
+constexpr uintptr_t SET = 0x940, SET_BEGIN = 8, SET_END = 0x10, SHOW = 0x130, HIDE = 0x138, VT_BYTES = 0x400;
+constexpr size_t MAX_ENTRIES = 32, VT_WORDS = VT_BYTES / 8 + 1, SLOTS = 4;
+constexpr uint32_t LOG_CALLS = 60, LOG_SHOWN = 12, ID_BASE = 0x5f000000;
 constexpr double EVERY_SECONDS = 2;
 constexpr uint8_t THUNK[] = {0x48, 0x8b, 0x01, 0x48, 0x8b, 0x80, 0x30, 0x01, 0x00, 0x00, 0x48, 0xff, 0xe0};
-using Handler = void (*)(uintptr_t, uint32_t, int32_t, const char *, uint64_t, uint64_t);
+using Show = void (*)(uintptr_t, uint32_t, int32_t, const char *, uint64_t, uint64_t);
+using Hide = void (*)(uintptr_t, uint32_t);
 alignas(16) constinit uintptr_t vt_copy[VT_WORDS] = {};
-constinit std::atomic<Handler> original{nullptr};
-constinit std::atomic<uint32_t> calls{0};
-constinit std::atomic<int> on{-1};
+constinit std::atomic<Show> original{nullptr};
+constinit std::atomic<Hide> hide_fn{nullptr};
+constinit std::atomic<uintptr_t> model{0};
+constinit std::atomic<uint32_t> calls{0}, shown{0}, next_slot{0};
+constinit std::atomic<int> spy_on{-1}, show_on{-1};
 constinit double next_look = 0;
+std::mutex lock;
+uint32_t slot_radio[SLOTS] = {};
+
+uint64_t key(const char *name)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (const char *c = name; *c; c++)
+        h = (h ^ uint8_t(*c >= 'A' && *c <= 'Z' ? *c - 'A' + 'a' : *c)) * 0x100000001b3ull;
+    return h;
+}
+
+bool env_on(std::atomic<int> &flag, const char *name)
+{
+    if (flag.load() < 0) {
+        const char *e = std::getenv(name);
+        flag = e && e[0] == '1' ? 1 : 0;
+    }
+    return flag.load() == 1;
+}
+
+bool registered(uintptr_t vm)
+{
+    Vo v;
+    uintptr_t begin = 0, end = 0;
+    if (!vm || !vo(v) || !mem::read(v.speech + SET + SET_BEGIN, begin) || !mem::read(v.speech + SET + SET_END, end) || !begin ||
+        end < begin || (end - begin) / 16 > MAX_ENTRIES)
+        return false;
+    for (uintptr_t e = begin; e < end; e += 16) {
+        uintptr_t ctx = 0;
+        if (mem::read(e + 8, ctx) && ctx == vm)
+            return true;
+    }
+    return false;
+}
 
 void spy(uintptr_t vm, uint32_t id, int32_t ms, const char *stem, uint64_t speaker, uint64_t character)
 {
@@ -681,53 +721,109 @@ void spy(uintptr_t vm, uint32_t id, int32_t ms, const char *stem, uint64_t speak
 
 void watch()
 {
-    if (on.load() < 0) {
-        const char *e = std::getenv("SWOFTY_SUBTITLE_SPY");
-        on = e && e[0] == '1' ? 1 : 0;
-    }
-    if (!on.load() || now() < next_look)
+    bool spying = env_on(spy_on, "SWOFTY_SUBTITLE_SPY");
+    if ((!spying && !env_on(show_on, "SWOFTY_SUBTITLE_SHOW")) || now() < next_look)
         return;
     next_look = now() + EVERY_SECONDS;
     Vo v;
     uintptr_t begin = 0, end = 0;
     if (!vo(v) || !mem::read(v.speech + SET + SET_BEGIN, begin) || !mem::read(v.speech + SET + SET_END, end) || !begin ||
-        end < begin || (end - begin) / 16 > MAX_ENTRIES)
+        end < begin || (end - begin) / 16 > MAX_ENTRIES) {
+        model = 0;
         return;
+    }
     const uintptr_t ours = reinterpret_cast<uintptr_t>(&vt_copy[1]);
     for (uintptr_t e = begin; e < end; e += 16) {
-        uintptr_t fn = 0, vm = 0, vt = 0, handler = 0;
+        uintptr_t fn = 0, vm = 0, vt = 0, show = 0, hide = 0;
         uint8_t code[sizeof THUNK] = {};
         if (!mem::read(e, fn) || !mem::read(e + 8, vm) || !fn || !vm || !mem::in_image(fn) || !mem::read(fn, code) ||
             std::memcmp(code, THUNK, sizeof THUNK) != 0 || (vm & 7) || !mem::read(vm, vt) || !vt)
             continue;
-        if (vt == ours)
+        if (vt == ours) {
+            model = vm;
             return;
-        if (!mem::in_image(vt) || !mem::read(vt + SLOT, handler) || !mem::in_image(handler))
-            return;
-        Handler had = original.load();
-        if (had && reinterpret_cast<uintptr_t>(had) != handler)
-            return;
-        uintptr_t copy[VT_WORDS] = {};
-        for (size_t i = 0; i < VT_WORDS; i++)
-            if (!mem::read(vt - 8 + i * 8, copy[i]))
-                return;
-        copy[1 + SLOT / 8] = reinterpret_cast<uintptr_t>(&spy);
-        original = reinterpret_cast<Handler>(handler);
-        if (!had)
-            std::memcpy(vt_copy, copy, sizeof copy);
-        reinterpret_cast<std::atomic<uintptr_t> *>(vm)->store(ours);
-        swofty::log("[speech] watching the subtitles view model %p (vtable %p, handler %p)", reinterpret_cast<void *>(vm),
-                    reinterpret_cast<void *>(vt), reinterpret_cast<void *>(handler));
+        }
+        if (!mem::in_image(vt) || !mem::read(vt + SHOW, show) || !mem::in_image(show) || !mem::read(vt + HIDE, hide) ||
+            !mem::in_image(hide))
+            break;
+        Show had = original.load();
+        if (had && reinterpret_cast<uintptr_t>(had) != show)
+            break;
+        original = reinterpret_cast<Show>(show);
+        hide_fn = reinterpret_cast<Hide>(hide);
+        if (spying) {
+            uintptr_t copy[VT_WORDS] = {};
+            bool whole = true;
+            for (size_t i = 0; i < VT_WORDS && whole; i++)
+                whole = mem::read(vt - 8 + i * 8, copy[i]);
+            if (whole) {
+                copy[1 + SHOW / 8] = reinterpret_cast<uintptr_t>(&spy);
+                if (!had)
+                    std::memcpy(vt_copy, copy, sizeof copy);
+                reinterpret_cast<std::atomic<uintptr_t> *>(vm)->store(ours);
+            }
+        }
+        if (model.exchange(vm) != vm)
+            swofty::log("[speech] subtitles view model %p (vtable %p, show %p)%s", reinterpret_cast<void *>(vm),
+                        reinterpret_cast<void *>(vt), reinterpret_cast<void *>(show), spying ? ", its calls logged" : "");
         return;
     }
+    model = 0;
 }
+}
+
+bool runtime::speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver)
+{
+    namespace st = subtitles;
+    if (!armed.load() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW") || text.empty() || !ms)
+        return false;
+    uintptr_t vm = st::model.load();
+    st::Show show = st::original.load();
+    if (!vm || !show || !st::registered(vm))
+        return false;
+    uint32_t slot = st::next_slot.fetch_add(1) % st::SLOTS;
+    char stem[32];
+    snprintf(stem, sizeof stem, "swofty_subtitle_%u", slot);
+    std::string lng = std::string("lng_subtitle_") + stem;
+    if (runtime::lang_batch({runtime::LangOp{false, "*", lng, text.c_str()}}) != 0)
+        return false;
+    {
+        std::lock_guard<std::mutex> g(st::lock);
+        st::slot_radio[slot] = radio;
+    }
+    uint64_t speaker = st::key(driver ? "drivers" : "engineer");
+    show(vm, st::ID_BASE + slot, int32_t(ms), stem, speaker, 0);
+    if (st::shown.fetch_add(1) < st::LOG_SHOWN || log_all())
+        swofty::log("[speech] radio line %08x shown as subtitle %u (%s, %u ms)", radio, st::ID_BASE + slot,
+                    driver ? "drivers" : "engineer", ms);
+    return true;
+}
+
+void runtime::speech_subtitle_end(uint32_t radio)
+{
+    namespace st = subtitles;
+    uintptr_t vm = st::model.load();
+    st::Hide hide = st::hide_fn.load();
+    if (!vm || !hide || !radio || !st::registered(vm))
+        return;
+    for (uint32_t slot = 0; slot < st::SLOTS; slot++) {
+        bool ours = false;
+        {
+            std::lock_guard<std::mutex> g(st::lock);
+            ours = st::slot_radio[slot] == radio;
+            if (ours)
+                st::slot_radio[slot] = 0;
+        }
+        if (ours)
+            hide(vm, st::ID_BASE + slot);
+    }
 }
 
 void runtime::speech_tick()
 {
     if (!armed.load())
         return;
-    subtitle_spy::watch();
+    subtitles::watch();
     tracker.tick(now(), runtime::session_serial(), read_line, emit);
     retirer.tick(now(), retire_step, fire_dropped, retire_lost);
     if (!asks.any())

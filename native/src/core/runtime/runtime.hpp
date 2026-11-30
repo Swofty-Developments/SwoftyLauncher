@@ -298,6 +298,10 @@ bool speech_carry(uint32_t radio, const int16_t *samples, size_t count, uint32_t
                   const std::string &text);
 void speech_carry_stop(uint32_t radio);
 void speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out);
+// A std radio line's text in the game's subtitle box (SWOFTY_SUBTITLE_SHOW=1): shown for ms as the engineer's or the
+// driver's, hidden by speech_subtitle_end. False when the subtitles view model is not found.
+bool speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver);
+void speech_subtitle_end(uint32_t radio);
 bool radio_live();
 void radio_tick();
 // The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
