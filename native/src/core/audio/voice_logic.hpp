@@ -25,9 +25,18 @@ namespace vc = swofty::voice;
 inline constexpr size_t CONFIG_STATUS = 0x8, CONFIG_ALLOCATOR = 0x138, CONFIG_ON_RESULT = 0x170;
 inline constexpr size_t MODULE_CONFIG = 0x30, MODULE_ON_UI_ACTION = 0x86b20, MODULE_ON_UI_ACTION_CTX = 0x86b28;
 inline constexpr int32_t STATUS_READY = 4;
-inline constexpr uint32_t UI_RECOGNISED_HIDDEN = 2;
+inline constexpr uint32_t UI_RECOGNISED = 1, UI_RECOGNISED_HIDDEN = 2;
 inline constexpr size_t LIST_PHRASES = 36, LISTS = 5, RESULT_TEXT = 0x40;
 inline constexpr size_t NPOS = ~size_t(0);
+
+// The voice panel (Voice_Build_CommandList): the voice commands system's speech module and the panel's rows, the
+// module's active keyword list, and the keywords that become rows.
+inline constexpr size_t COMMANDS_MODULE = 0x38, COMMANDS_PANEL = 0x90, MODULE_ACTIVE_LIST = 0x86ad0;
+inline constexpr size_t LIST_KEYWORDS = 0xc8, KEYWORD_STRIDE = 0xbf0, LIST_KEYWORD_SLOTS = 35;
+inline constexpr size_t KEYWORD_DISPLAY = 0x70, KEYWORD_ID = 0xbe0, KEYWORD_FLAGS = 0xbe8;
+inline constexpr uint8_t KEYWORD_DEFAULT = 1, KEYWORD_ENABLED = 4;
+inline constexpr int32_t LIST_QUERY = 1;
+inline constexpr size_t PANEL_ROWS = 10;
 
 // VoiceRecognitionResult (re/db/structs/VoiceRecognitionResult.h).
 struct GameResult {
@@ -48,10 +57,7 @@ static_assert(offsetof(GameResult, hash) == 0x08);
 static_assert(offsetof(GameResult, text) == 0x28);
 static_assert(offsetof(GameResult, confidence) == 0x68);
 
-inline bool fires(std::string_view point)
-{
-    return point == vc::events::Listen::point || point == vc::events::Command::point;
-}
+inline bool fires(std::string_view point) { return point == vc::events::Listen::point || point == vc::events::Command::point; }
 
 inline char lower(char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; }
 
@@ -169,6 +175,28 @@ struct Command {
     Phrase phrase;
 };
 
+// The rows Voice_Build_CommandList made from the active list, as it picks them; NPOS for no list or a query list
+// (the engineer's question), whose rows are its answers.
+inline size_t panel_rows(const uint8_t *list)
+{
+    if (!list || *reinterpret_cast<const int32_t *>(list) == LIST_QUERY)
+        return NPOS;
+    size_t rows = 0;
+    for (size_t i = 0; i < LIST_KEYWORD_SLOTS; i++) {
+        const uint8_t *k = list + LIST_KEYWORDS + i * KEYWORD_STRIDE;
+        if (!*reinterpret_cast<const void *const *>(k))
+            break;
+        uint8_t flags = k[KEYWORD_FLAGS];
+        const char *display = *reinterpret_cast<const char *const *>(k + KEYWORD_DISPLAY);
+        if ((flags & KEYWORD_ENABLED) && !(flags & KEYWORD_DEFAULT) && display && *display)
+            rows++;
+    }
+    return rows;
+}
+
+// How many addon rows fit after the game's (the panel keeps at most PANEL_ROWS).
+inline size_t panel_room(size_t game_rows) { return game_rows == NPOS || game_rows >= PANEL_ROWS ? 0 : PANEL_ROWS - game_rows; }
+
 // The addons' own commands.
 class Commands {
 public:
@@ -205,6 +233,11 @@ public:
         for (const Command &c : list_)
             out += c.phrase.text + '\n';
     }
+
+    // The first `room` commands, as panel rows.
+    std::vector<Command> rows(size_t room) const { return {list_.begin(), list_.begin() + std::min(room, list_.size())}; }
+
+    size_t size() const { return list_.size(); }
 
 private:
     std::vector<Command> list_;
@@ -262,18 +295,21 @@ inline GameResult game_result(std::string_view text, float confidence)
 }
 
 // What the core's recogniser does on the game's next speech update.
+// A recognised addon command with a row on the panel selects it (UI_RECOGNISED with its id); other handled text shows
+// as recognised with no row (UI_RECOGNISED_HIDDEN).
 struct Action {
     enum class Kind : uint8_t { post, recognised, not_recognised } kind;
     std::string phrase;
     float confidence = 1.0f;
+    uint32_t row = 0;
 };
 
-inline Action action_for(const Decision &d, bool handled, float confidence)
+inline Action action_for(const Decision &d, bool handled, float confidence, bool on_panel = false)
 {
     if (d.kind == Decision::Kind::game)
         return {Action::Kind::post, d.phrase, confidence};
     if (d.kind == Decision::Kind::other && handled)
-        return {Action::Kind::recognised, {}, confidence};
+        return {Action::Kind::recognised, {}, confidence, on_panel ? d.id : 0};
     return {Action::Kind::not_recognised, {}, 0.0f};
 }
 

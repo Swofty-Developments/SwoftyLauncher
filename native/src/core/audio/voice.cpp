@@ -13,6 +13,8 @@
 
 #include <swofty/mixin.hpp>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <deque>
@@ -29,7 +31,8 @@
 // callback, so the game's own path runs (the panel, the command, the engineer's answer). Other text fires
 // voice.command; a handled one shows as recognised through the module's UI action callback (RecognisedHidden),
 // anything else as not recognised (the game's default keyword). Without a recogniser the game keeps its own.
-// SWOFTY_VOICE=0 turns it off.
+// A second wrap, on Voice_Build_CommandList, adds the addons' commands as rows after the game's while the panel has
+// room (it keeps at most ten), and a recognised addon command selects its row. SWOFTY_VOICE=0 turns it off.
 
 namespace {
 
@@ -44,16 +47,30 @@ constexpr bp::Proof LAYOUT{"the speech module layout (config +0x8 status, +0x138
                            "module +0x86b20 UI action callback, +0x86b28 its context; the 0x70-byte result)",
                            bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145)};
 constexpr bp::Gate GATE{"[voice] voice commands", &LAYOUT, BINDINGS};
+constexpr const char *PANEL_MIXIN = "swofty_core.dll (voice panel rows)";
+constexpr const char *BUILD_FN = "Voice_Build_CommandList";
+constexpr const char *APPEND_FN = "Ui_Append_SelectableRow_DisplayNameTick";
+constexpr const char *const PANEL_BINDINGS[] = {BUILD_FN, APPEND_FN};
+constexpr bp::Proof PANEL_LAYOUT{"the voice panel layout (voice commands +0x38 speech module, +0x90 rows; module +0x86ad0 "
+                                 "active list; list +0 kind, keywords from +0xc8 of 0xbf0 with +0x70 display name, "
+                                 "+0xbe0 id, +0xbe8 flags)",
+                                 bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145)};
+constexpr bp::Gate PANEL_GATE{"[voice] addon commands on the voice panel", &PANEL_LAYOUT, PANEL_BINDINGS};
 constexpr int32_t PRIORITY = 0;
-constexpr const char *NOUN = "swofty_voice_command";
+constexpr const char *NOUN = "";
 
 using Create = void *(int32_t *config, void *node);
 using PostResult = void(vl::GameResult *result);
 using UiAction = void(void *ctx, uint32_t kind, uint32_t id, const char *noun, char flag);
+using Build = void(void *commands);
+using Append = void(void *rows, uint32_t id, const char *display_name);
 
 Create *create_orig = nullptr;
+Build *build_orig = nullptr;
+Append *append_fn = nullptr;
 runtime::loader::MixinGate gate;
 std::atomic<bool> wanted{false}, armed{false}, installed{false}, game_kept{false}, listening{false};
+std::atomic<bool> panel_wanted{false}, panel_armed{false};
 
 struct Provider {
     std::string addon;
@@ -75,6 +92,8 @@ vl::Commands commands;
 std::deque<vl::Action> actions;
 std::deque<bool> listen_changes;
 std::optional<Heard> heard_text;
+std::vector<uint32_t> shown;
+std::array<std::array<char, vc::PHRASE_BYTES>, vc::COMMANDS> row_text{};
 
 bool switched_on()
 {
@@ -121,13 +140,13 @@ void post(const vl::Action &a)
     fn(&r);
 }
 
-void show_recognised()
+void show_recognised(uint32_t row)
 {
     uint8_t *module = config - vl::MODULE_CONFIG;
     auto fn = *reinterpret_cast<UiAction **>(module + vl::MODULE_ON_UI_ACTION);
     void *ctx = *reinterpret_cast<void **>(module + vl::MODULE_ON_UI_ACTION_CTX);
     if (fn && ctx)
-        fn(ctx, vl::UI_RECOGNISED_HIDDEN, 0, NOUN, 0);
+        fn(ctx, row ? vl::UI_RECOGNISED : vl::UI_RECOGNISED_HIDDEN, row, NOUN, 0);
 }
 
 void run(const vl::Action &a)
@@ -138,7 +157,7 @@ void run(const vl::Action &a)
         post(a);
         break;
     case vl::Action::Kind::recognised:
-        show_recognised();
+        show_recognised(a.row);
         break;
     }
 }
@@ -230,10 +249,9 @@ int r_kind(Recogniser *) { return 2; }
 
 ConfigShim *r_config(Recogniser *) { return &shim; }
 
-const void *const RECOGNISER_VTABLE[10] = {(void *)&r_destroy, (void *)&r_update,     (void *)&r_add_list,
-                                           (void *)&r_commit,  (void *)&r_set_active, (void *)&r_has_active,
-                                           (void *)&r_start,   (void *)&r_stop,       (void *)&r_kind,
-                                           (void *)&r_config};
+const void *const RECOGNISER_VTABLE[10] = {(void *)&r_destroy,    (void *)&r_update,     (void *)&r_add_list, (void *)&r_commit,
+                                           (void *)&r_set_active, (void *)&r_has_active, (void *)&r_start,    (void *)&r_stop,
+                                           (void *)&r_kind,       (void *)&r_config};
 Recogniser recogniser{RECOGNISER_VTABLE};
 
 void *create_entry(int32_t *cfg, void *node)
@@ -335,6 +353,45 @@ int v_state()
     return vl::state(on() && armed.load(), installed.load(), game_kept.load(), has, listening.load());
 }
 
+const char *row_text_of(const vl::Command &c)
+{
+    std::array<char, vc::PHRASE_BYTES> &slot = row_text[(c.id & ~vc::ID_BIT) - 1];
+    size_t n = std::min(c.phrase.text.size(), slot.size() - 1);
+    memcpy(slot.data(), c.phrase.text.data(), n);
+    slot[n] = '\0';
+    return slot.data();
+}
+
+void add_rows(uint8_t *self)
+{
+    const uint8_t *module = *reinterpret_cast<uint8_t *const *>(self + vl::COMMANDS_MODULE);
+    const uint8_t *list = module ? *reinterpret_cast<const uint8_t *const *>(module + vl::MODULE_ACTIVE_LIST) : nullptr;
+    size_t game_rows = vl::panel_rows(list);
+    std::vector<std::pair<uint32_t, const char *>> rows;
+    size_t all;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        shown.clear();
+        for (const vl::Command &c : commands.rows(vl::panel_room(game_rows))) {
+            shown.push_back(c.id);
+            rows.push_back({c.id, row_text_of(c)});
+        }
+        all = commands.size();
+    }
+    for (const auto &[id, text] : rows)
+        append_fn(self + vl::COMMANDS_PANEL, id, text);
+    if (all && game_rows != vl::NPOS)
+        swofty::log("[voice] voice panel: %zu game row(s), %zu addon row(s)%s", game_rows, rows.size(),
+                    rows.size() < all ? (", " + std::to_string(all - rows.size()) + " addon command(s) not shown").c_str() : "");
+}
+
+void build_entry(void *self)
+{
+    build_orig(self);
+    if (self && installed.load() && append_fn)
+        add_rows(static_cast<uint8_t *>(self));
+}
+
 const SwoftyVoice table = {sizeof(SwoftyVoice), SWOFTY_VOICE_VERSION, v_recognise, v_heard, v_commands, v_add, v_state};
 
 void fire_listen(bool open)
@@ -347,16 +404,18 @@ void fire_listen(bool open)
 void handle(const Heard &h)
 {
     vl::Decision d;
+    bool on_panel;
     {
         std::lock_guard<std::mutex> g(lock);
         d = vl::decide(h.text, grammar, commands);
+        on_panel = d.id && std::find(shown.begin(), shown.end(), d.id) != shown.end();
     }
     bool handled = false;
     if (d.kind == vl::Decision::Kind::other) {
         vc::events::Command p = vl::command_payload(d, h.text, h.confidence);
         handled = !swofty_core::hooks::events::voice_command(p);
     }
-    vl::Action a = vl::action_for(d, handled, h.confidence);
+    vl::Action a = vl::action_for(d, handled, h.confidence, on_panel);
     swofty::log("[voice] heard \"%s\": %s", h.text.c_str(),
                 d.kind == vl::Decision::Kind::game ? ("the game's command \"" + d.phrase + "\"").c_str()
                 : handled                          ? "handled by an addon"
@@ -379,6 +438,13 @@ std::vector<runtime::CoreMixins> voice_mixins()
         return out;
     wanted = true;
     out.push_back({MIXIN, {{CREATE_FN, SWOFTY_MIXIN_WRAP, PRIORITY, (void *)&create_entry, (void **)&create_orig}}});
+    if (!runtime::holds(PANEL_GATE))
+        return out;
+    append_fn = reinterpret_cast<Append *>(swofty::api->resolve(APPEND_FN));
+    if (!append_fn)
+        return out;
+    panel_wanted = true;
+    out.push_back({PANEL_MIXIN, {{BUILD_FN, SWOFTY_MIXIN_WRAP, PRIORITY, (void *)&build_entry, (void **)&build_orig}}});
     return out;
 }
 
@@ -390,6 +456,11 @@ void voice_commit()
     swofty::log("[voice] voice commands %s",
                 runtime::loader::install_state(armed.load(), "armed: an addon can take the place of the game's "
                                                              "speech recogniser"));
+    if (!panel_wanted)
+        return;
+    panel_armed = armed.load() && runtime::core_mixins_active(PANEL_MIXIN);
+    swofty::log("[voice] voice panel rows %s",
+                runtime::loader::install_state(panel_armed.load(), "armed: addon commands show on the voice panel"));
 }
 
 runtime::loader::FunctionSet voice_core_set{runtime::loader::CoreSetId::voice, voice_mixins, voice_commit};

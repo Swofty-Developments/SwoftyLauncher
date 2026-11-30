@@ -124,8 +124,7 @@ static void decisions()
     expect(p.id == id && vc::text(p) == "is there space to pit" && vc::addon(p) == "a.addon" && p.confidence == 0.7f,
            "the voice.command payload");
     expect(vl::action_for(ours, true, 0.7f).kind == vl::Action::Kind::recognised, "handled text shows as recognised");
-    expect(vl::action_for(ours, false, 0.7f).kind == vl::Action::Kind::not_recognised,
-           "unhandled text shows as not recognised");
+    expect(vl::action_for(ours, false, 0.7f).kind == vl::Action::Kind::not_recognised, "unhandled text shows as not recognised");
 
     vl::Decision free = vl::decide("how far is the car in front", g, c);
     expect(free.kind == vl::Decision::Kind::other && free.id == 0 && free.addon.empty(), "free text has id 0");
@@ -138,6 +137,62 @@ static void decisions()
     std::string big(300, 'x');
     vc::events::Command clipped = vl::command_payload(free, big, 1.0f);
     expect(vc::text(clipped).size() == sizeof clipped.text - 1, "long text is cut to the payload");
+}
+
+struct FakeList {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(vl::LIST_KEYWORDS + 36 * vl::KEYWORD_STRIDE);
+
+    void kind(int32_t k) { memcpy(bytes.data(), &k, sizeof k); }
+
+    void keyword(size_t i, const char *name, const char *display, uint32_t id, uint8_t flags)
+    {
+        uint8_t *k = bytes.data() + vl::LIST_KEYWORDS + i * vl::KEYWORD_STRIDE;
+        memcpy(k, &name, sizeof name);
+        memcpy(k + vl::KEYWORD_DISPLAY, &display, sizeof display);
+        memcpy(k + vl::KEYWORD_ID, &id, sizeof id);
+        k[vl::KEYWORD_FLAGS] = flags;
+    }
+};
+
+static void panel()
+{
+    constexpr uint8_t on = vl::KEYWORD_ENABLED;
+    FakeList l;
+    l.keyword(0, "Default", "Default", 1, on | vl::KEYWORD_DEFAULT);
+    l.keyword(1, "Box", "Box this lap", 2, on);
+    l.keyword(2, "Weather", "Weather forecast", 3, on);
+    l.keyword(3, "Fuel", "Fuel status", 4, 0);
+    l.keyword(4, "Blank", "", 5, on);
+    l.keyword(5, "Nameless", nullptr, 6, on);
+    l.keyword(7, "After the end", "After the end", 8, on);
+    expect(vl::panel_rows(l.bytes.data()) == 2,
+           "the panel rows are the enabled keywords with a display name, less the default, up to the first empty slot");
+    expect(vl::panel_rows(nullptr) == vl::NPOS, "no active list, no rows to add to");
+    l.kind(vl::LIST_QUERY);
+    expect(vl::panel_rows(l.bytes.data()) == vl::NPOS, "the engineer's question keeps its own rows");
+
+    FakeList full;
+    for (size_t i = 0; i < 36; i++)
+        full.keyword(i, "k", "k", uint32_t(i), on);
+    expect(vl::panel_rows(full.bytes.data()) == vl::LIST_KEYWORD_SLOTS, "the builder reads at most 35 keywords");
+
+    expect(vl::panel_room(2) == 8 && vl::panel_room(10) == 0 && vl::panel_room(12) == 0 && vl::panel_room(vl::NPOS) == 0,
+           "addon rows fill the panel up to ten rows");
+
+    vl::Commands c;
+    uint32_t id = 0;
+    for (const char *p : {"is there space to pit", "can we undercut him", "copy"})
+        c.add("a.addon", p, id);
+    std::vector<vl::Command> rows = c.rows(2);
+    expect(rows.size() == 2 && rows[0].phrase.text == "is there space to pit" && rows[1].id == (vc::ID_BIT | 2),
+           "the first commands take the room, in the order they were added");
+    expect(c.rows(0).empty() && c.rows(9).size() == 3, "rows never exceed the room or the commands");
+
+    vl::Decision ours;
+    ours.kind = vl::Decision::Kind::other;
+    ours.id = vc::ID_BIT | 2;
+    expect(vl::action_for(ours, true, 1.0f, true).row == (vc::ID_BIT | 2), "a command with a row selects it");
+    expect(vl::action_for(ours, true, 1.0f, false).row == 0, "a command without a row shows as recognised, hidden");
 }
 
 static void states_and_copy()
@@ -223,8 +278,7 @@ static void sdk_helpers()
     vc::Added a = vc::add("is it clear behind");
     expect(a.ok() && a.id == (vc::ID_BIT | 7) && stand_in::added == "is it clear behind", "add returns the id");
     expect(vc::state() == vc::State::listening, "state");
-    expect(!strcmp(vc::name(vc::Result::taken), "taken") && !strcmp(vc::name(vc::State::listening), "listening"),
-           "names");
+    expect(!strcmp(vc::name(vc::Result::taken), "taken") && !strcmp(vc::name(vc::State::listening), "listening"), "names");
     vc::detail::set_table(nullptr);
 }
 
@@ -234,6 +288,7 @@ int main()
     grammar();
     commands();
     decisions();
+    panel();
     states_and_copy();
     sdk_helpers();
     printf("%s\n", fails ? "FAILED" : "all passed");

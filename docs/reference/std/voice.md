@@ -5,7 +5,7 @@ description: Take the place of the game's speech recogniser, so the game's own v
 
 # Voice commands
 
-F1 25 has voice commands of its own: the player holds or presses the Talk binding, the voice panel on the MFD lists what can be said, and the engineer answers. Behind it sits the Microsoft Speech Platform. The voice library lets one addon take the place of that recogniser. The game keeps everything else: its binding, its panel, its rule of when to listen, its commands and the engineer's answers. The recogniser addon hears when the game opens and closes its listening window and hands back the text it heard. The core matches the text against the game's commands and runs the game's own command, so the panel shows it as recognised and the engineer answers as usual. Any other text goes to the addons as `voice.command`, and an addon that acts on it has the panel show it as recognised. Addons can add commands of their own, which the recogniser can use to bias what it hears.
+F1 25 has voice commands of its own: the player holds or presses the Talk binding, the voice panel on the MFD lists what can be said, and the engineer answers. Behind it sits the Microsoft Speech Platform. The voice library lets one addon take the place of that recogniser. The game keeps everything else: its binding, its panel, its rule of when to listen, its commands and the engineer's answers. The recogniser addon hears when the game opens and closes its listening window and hands back the text it heard. The core matches the text against the game's commands and runs the game's own command, so the panel shows it as recognised and the engineer answers as usual. Any other text goes to the addons as `voice.command`, and an addon that acts on it has the panel show it as recognised. Addons can add commands of their own: the panel lists them after the game's, and the recogniser can use them to bias what it hears.
 
 ```cpp [native/src/my_recogniser.cpp]
 #include <swofty/mixin.hpp>
@@ -58,6 +58,7 @@ SWOFTY_ADDON()
 [voice] the game gave the core's recogniser 5 keyword list(s)
 [voice] active list Race: 33 command(s)
 [voice] author.pit-questions added the command "is there space to pit" (80000001)
+[voice] voice panel: 6 game row(s), 1 addon row(s)
 [voice] heard "Box this lap": the game's command "box this lap"
 [voice] heard "is there space to pit": handled by an addon
 ```
@@ -67,7 +68,7 @@ SWOFTY_ADDON()
 - **Events:** `voice.listen` (notify) and `voice.command` (cancel), through the hooks table (API 9)
 - **Feature:** `events` (stable)
 - **Thread:** `recognise`, `heard`, `commands`, `add` and `state` from any thread; `listen` on the game's thread; the events on the flow thread
-- **Changes in the game:** with a recogniser registered, the core wraps `Voice_Create_Recogniser_Thunk` and hands the game its own recogniser in place of the Speech Platform one. Without one the game keeps its own
+- **Changes in the game:** with a recogniser registered, the core wraps `Voice_Create_Recogniser_Thunk` and hands the game its own recogniser in place of the Speech Platform one, and wraps `Voice_Build_CommandList` to add the addons' commands to the voice panel. Without one the game keeps its own
 
 ## Is it there
 
@@ -131,6 +132,8 @@ Added vc::add(std::string_view phrase); // 1 to 63 bytes of UTF-8 with at least 
 
 `add` returns an id with bit 31 set (`ID_BIT`). The same phrase from the same addon gets the same id. `voice.command` carries the id and the adding addon when its text matches the phrase, and id 0 for free text. An addon command never takes the place of a game command: text that matches both runs the game's.
 
+The voice panel shows the phrase as given, after the game's commands, from the next time the game builds the panel (when its active list changes). The panel holds at most ten rows and the game's come first, so the commands added first take the room that is left; `loader.log` counts those that did not fit. When the core hands a handled command to the game, its row is selected as the game's own are. The rows show only while an addon is the recogniser: with the game's own recogniser nothing would hear them.
+
 ## The events
 
 ```cpp
@@ -162,5 +165,5 @@ std::string_view vc::addon(const events::Command &c);
 
 - The game's Talk binding is the only binding: there is none of the library's own. It is in the game's controls settings.
 - The game creates a recogniser only when its `SpeechRecognition.enabled` is on.
-- The voice panel lists the game's commands. Addon commands are matched and listed by `commands()`, but not shown on the panel.
+- The voice panel lists the game's commands of the moment, then as many addon commands as fit in its ten rows. A question the engineer asks (the strategy change) has its own rows and no addon rows.
 - How the game reaches its recogniser, its keyword lists and its listening rule are in the reverse-engineering notes, `re/db/subsystems/voice.md`.
