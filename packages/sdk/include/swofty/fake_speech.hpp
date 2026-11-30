@@ -25,7 +25,8 @@
 //   fake.timed(7, 2100);                                   // speech.line.timed
 //   fake.end(7);                                           // speech.line.end, reason finished
 //
-// It also stands in for the SwoftyCoreSpeech table: mute() and unmute() keep the mutes (muted() lists them), say()
+// It also stands in for the SwoftyCoreSpeech table: mute() and unmute() keep the mutes (muted() lists them; event
+// mutes are in muted_events()), say()
 // records each request as "event" or "event value,value" / "stem stem" (said() lists them) and answers say_result(),
 // has_event() and has_stem() answer from known(). dropped() fires speech.line.dropped as a mute would.
 //
@@ -56,8 +57,9 @@ public:
         api_.log = &f_log;
         api_.hooks = &hooks_;
         api_.lang = &lang_;
-        table_ = SwoftySpeech{sizeof(SwoftySpeech), SWOFTY_SPEECH_VERSION, &c_mute,    &c_unmute,
-                              &c_say_event,         &c_say_stems,          &c_has_event, &c_has_stem};
+        table_ = SwoftySpeech{sizeof(SwoftySpeech), SWOFTY_SPEECH_VERSION, &c_mute,      &c_unmute,
+                              &c_say_event,         &c_say_stems,          &c_has_event, &c_has_stem,
+                              &c_mute_event,        &c_unmute_event};
     }
 
     ~Speech() { uninstall(); }
@@ -97,6 +99,7 @@ public:
     void say_result(speech::Result r) { say_result_ = r; }
     const std::vector<std::string> &said() const { return said_; }
     const std::set<std::pair<std::string, uint8_t>> &muted() const { return mutes_; }
+    const std::set<std::string, std::less<>> &muted_events() const { return event_mutes_; }
 
     // Fires speech.line.dropped for a line a mute held back.
     speech::events::Dropped dropped(uint32_t id, std::string_view speaker, std::string_view stem,
@@ -293,6 +296,29 @@ private:
 
     static int c_has_stem(const char *stem) { return c_has_event(stem); }
 
+    static int c_mute_event(const char *event)
+    {
+        Speech *c = current();
+        if (!c)
+            return SWOFTY_SPEECH_OFF;
+        if (!event || !*event)
+            return SWOFTY_SPEECH_BAD;
+        c->event_mutes_.insert(event);
+        return SWOFTY_SPEECH_OK;
+    }
+
+    static int c_unmute_event(const char *event)
+    {
+        Speech *c = current();
+        if (!c)
+            return SWOFTY_SPEECH_OFF;
+        auto it = event ? c->event_mutes_.find(std::string_view(event)) : c->event_mutes_.end();
+        if (it == c->event_mutes_.end())
+            return SWOFTY_SPEECH_UNKNOWN;
+        c->event_mutes_.erase(it);
+        return SWOFTY_SPEECH_OK;
+    }
+
     static void f_log(const char *fmt, ...)
     {
         va_list a;
@@ -388,6 +414,7 @@ private:
     const SwoftyApi *previous_ = nullptr;
     std::set<std::string, std::less<>> known_;
     std::set<std::pair<std::string, uint8_t>> mutes_;
+    std::set<std::string, std::less<>> event_mutes_;
     std::vector<std::string> said_;
     speech::Result say_result_ = speech::Result::ok;
     uint32_t next_id_ = 0;

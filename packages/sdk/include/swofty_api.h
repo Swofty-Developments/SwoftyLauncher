@@ -706,6 +706,9 @@ typedef struct SwoftyAddons {
    build: the speech events are off or the line layout is not proven).
    unmute: lifts that mute of the caller: SWOFTY_SPEECH_OK, or SWOFTY_SPEECH_UNKNOWN when the caller holds no such
    mute.
+   mute_event, unmute_event: the same for the lines of one speech event of the game (`event`, any case, the name the
+   game requests it by: "eng_radiocheck"), whatever its speaker and category. The event mutes and the speaker mutes
+   share the SWOFTY_SPEECH_MUTES an addon may hold.
    say_event: asks the game's speech system to say its speech event `event` (a name from the game's speech events,
    any case: "eng_gap_ahd", "RedFlag_Deploy"), then, as one utterance, the fragments the game's engineer says for each
    of `values` (count 0 to SWOFTY_SPEECH_VALUES) in order. The game picks the event's variant, plays it on the event's
@@ -716,7 +719,8 @@ typedef struct SwoftyAddons {
    SWOFTY_SPEECH_OFF (the core cannot reach the game's speech system on this build, or the session has none).
    say_stems: the same for 1 to SWOFTY_SPEECH_PARTS stems said back to back as one utterance. A stem is a line's
    subtitle stem ("eng_time_s_12") or "event#index" (variant index of a speech event, from 0: "eng_gap_ahd#2"). A
-   stem that is not an event's name or an event#index is looked up among every event's variants.
+   stem that is not an event's name is looked up among the variants of the event its name less a variant suffix
+   names ("eng_gap_ahd_03" in eng_gap_ahd); a stem whose event is named otherwise needs event#index.
    has_event, has_stem: 1 when the game's loaded speech events hold that event, or a variant with that stem (or that
    event#index), else 0. */
 #define SWOFTY_SPEECH_VERSION 1
@@ -757,6 +761,8 @@ typedef struct SwoftySpeech {
     int (*say_stems)(const char *const *stems, uint32_t count, uint32_t *id);
     int (*has_event)(const char *event);
     int (*has_stem)(const char *stem);
+    int (*mute_event)(const char *event);
+    int (*unmute_event)(const char *event);
 } SwoftySpeech;
 
 /* The list a ui tile event (ui.home.tiles, ui.career_content.tiles, ui.car_category.tiles, ui.era.tiles) hands a

@@ -243,6 +243,26 @@ inline Result unmute(std::string_view speaker, uint8_t category = ANY_CATEGORY)
     return Result(t->unmute(s.c_str(), category));
 }
 
+// Mutes the lines of one speech event of the game ("eng_radiocheck"), whatever their speaker, until unmute_event() or
+// the game exits.
+inline Result mute_event(std::string_view event)
+{
+    auto t = detail::table();
+    if (!t || !t->mute_event)
+        return Result::off;
+    std::string s(event);
+    return Result(t->mute_event(s.c_str()));
+}
+
+inline Result unmute_event(std::string_view event)
+{
+    auto t = detail::table();
+    if (!t || !t->unmute_event)
+        return Result::off;
+    std::string s(event);
+    return Result(t->unmute_event(s.c_str()));
+}
+
 // The game says its event, then the values in its engineer's fragments, as one utterance on the event's speaker.
 inline Said say(const Event &e)
 {
