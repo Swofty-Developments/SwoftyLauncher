@@ -84,6 +84,8 @@ static_assert(offsetof(VoiceSpeechModule, active_list) == 0x86ad0);
 static_assert(offsetof(VoiceSpeechModule, on_ui_action) == 0x86b20);
 static_assert(offsetof(VoiceSpeechModule, on_ui_action_ctx) == 0x86b28);
 
+using Voice_Build_CommandList_t = void(void *commands);
+inline constexpr fn<"Voice_Build_CommandList", Voice_Build_CommandList_t> Voice_Build_CommandList{}; // L2 experimental
 using Voice_Create_Recogniser_Thunk_t = void *(int *config, void *node);
 inline constexpr fn<"Voice_Create_Recogniser_Thunk", Voice_Create_Recogniser_Thunk_t> Voice_Create_Recogniser_Thunk{}; // L2 experimental
 
