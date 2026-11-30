@@ -52,7 +52,7 @@ fn hud_mfd_rows_take_values_a_default_and_a_page() {
     let with = |hud: &str| GRID24.replace(r#""operations":"#, &format!(r#""hud": {hud}, "operations":"#));
     let m = AddonManifest::parse(&with(
         r#"{ "mfd_rows": [
-            { "id": "front", "page": "pit_settings", "label": "FRONT PRESSURE", "values": ["-1", "0", "+1"], "default": 1 },
+            { "id": "front", "page": "pit_settings", "label": "FRONT PRESSURE", "values": ["-1", "0", "+1"], "default": 1, "icon": "tyres" },
             { "id": "traffic", "page": "pit_settings", "label": "PITTING INTO TRAFFIC", "values": ["LOW", "MEDIUM", "HIGH"], "read_only": true },
             { "id": "map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1", "2"] },
             { "id": "gaps", "page": "addon", "label": "GAPS", "values": ["ASK"] }
@@ -70,9 +70,11 @@ fn hud_mfd_rows_take_values_a_default_and_a_page() {
             values: vec!["-1".into(), "0".into(), "+1".into()],
             default: 1,
             read_only: false,
+            icon: Some(MfdRowIcon::Tyres),
         }
     );
-    assert!(rows[1].read_only && rows[1].default == 0);
+    assert_eq!(MfdRowIcon::Tyres.texture(), "tyre_select");
+    assert!(rows[1].read_only && rows[1].default == 0 && rows[1].icon.is_none());
     assert_eq!(rows[2].page, MfdRowPage::CarSettings);
     assert_eq!(rows[3].values, ["ASK"]);
     assert_eq!(hud.mfd_page.unwrap().title, "RADIO");
@@ -123,6 +125,11 @@ fn hud_mfd_rows_reject_bad_ids_texts_defaults_and_full_pages() {
             "[0].default 1 is past the last value",
         ),
         (rows(vec![row("a", "garage", "A", r#"["x"]"#)]), "unknown variant"),
+        (
+            r#"{ "mfd_rows": [{ "id": "a", "page": "pit_settings", "label": "A", "values": ["x"], "icon": "ers" }] }"#
+                .to_owned(),
+            "unknown variant `ers`",
+        ),
         (
             rows(vec![pit("a"), pit("b"), pit("c"), pit("d"), pit("e")]),
             "the pit_settings page holds 4 rows, 5 listed",

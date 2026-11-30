@@ -177,7 +177,7 @@ Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs each 
 
 ## How it works
 
-The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and tone flags from `#ui_menu_data.swofty.mfd_r<slot>`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. The value label is copied three times, each tinted green, amber or red and shown only while its tone is set; each copy draws into its own text element, which the launcher adds beside the value's in the row scene `mfd_car_settings_row.idf` (the game's rows bind none of them). A read-only row is disabled, so the list skips it.
+The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and tone flags from `#ui_menu_data.swofty.mfd_r<slot>`, its icon is hidden or reads the texture the manifest's `icon` names from `#overrides.osd.car_settings_icons`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. The value label is copied three times, each tinted green, amber or red and shown only while its tone is set; each copy draws into its own text element, which the launcher adds beside the value's in the row scene `mfd_car_settings_row.idf` (the game's rows bind none of them). A read-only row is disabled, so the list skips it.
 
 The addon page is a copy of the pit page: the owner's `mfd_page.title` replaces the pit window, and the addon page rows replace the game's rows. The MFD shows it after the game's own pages while `#ui_menu_data.swofty.mfd_page_enabled` is set.
 

@@ -2,7 +2,7 @@
 //! repair row whose texts and flags the core writes under `ui_menu_data.swofty.mfd_r<slot>`, and whose
 //! left and right raise the view-model commands `swofty_mfd_<slot>_left` and `_right`.
 
-use swofty_addon::manifest::MfdRowPage;
+use swofty_addon::manifest::{MfdRowIcon, MfdRowPage};
 use swofty_formats::pkg::{Node, Val};
 
 use super::addons_page::PageRow;
@@ -15,6 +15,8 @@ const PANELS: &str = "mfd.attacher";
 const LIST: &str = "settings_list";
 const STOCK_PANEL: &str = "pit_settings_panel";
 const STOCK_ROW: &str = "repair";
+const ROW_ICON: &str = "row_icon";
+const ICONS: &str = "#overrides.osd.car_settings_icons";
 const DROPPED: &[&str] = &[
     "is_slider_min",
     "is_slider_min_unhighlighted",
@@ -104,6 +106,14 @@ fn bind(n: &mut Node, key: &str, db: &str) -> Result<()> {
         None => p.set("dbentry", s(db)),
     }
     Ok(())
+}
+
+/// Shows the game's row icon the manifest picked, or hides the repair row's icon the row was copied with.
+fn row_icon(n: &mut Node, icon: Option<MfdRowIcon>) -> Result<()> {
+    match icon {
+        Some(i) => bind(n, "textureOverride", &format!("{ICONS}.{}", i.texture())),
+        None => set_prop_value(n, "visible", Val::bool(false)),
+    }
 }
 
 /// A copy of the value label for each tone, tinted and shown only while the row's tone flag is set.
@@ -230,6 +240,7 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
     n.slot_mut(CHILDREN)?
         .retain(|c| !c.is_node() || !DROPPED.contains(&c.name()));
     literal_label(n.child_mut("name")?, &r.label)?;
+    row_icon(n.child_mut(ROW_ICON)?, r.icon)?;
     let value = n.child_mut("value")?;
     bind(value, "text", &format!("{data}.text"))?;
     value.props_mut()?.at_mut("text")?.o_mut()?.drop_key("isloctag");
@@ -481,6 +492,7 @@ mod real {
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             default: 0,
             read_only,
+            icon: (slot == 0).then_some(MfdRowIcon::Tyres),
             slot,
             page_title: (page == MfdRowPage::Addon).then(|| "RADIO".to_owned()),
         }
@@ -622,6 +634,27 @@ mod real {
                 prop_str(n, "visible", "dbentry"),
                 Some(format!("{data}.visible").as_str())
             );
+            let icon = n.child(ROW_ICON).unwrap();
+            match r.icon {
+                Some(i) => assert_eq!(
+                    prop_str(icon, "textureOverride", "dbentry"),
+                    Some(format!("{ICONS}.{}", i.texture()).as_str())
+                ),
+                None => assert_eq!(
+                    icon.props()
+                        .unwrap()
+                        .get("visible")
+                        .unwrap()
+                        .as_obj()
+                        .unwrap()
+                        .get("value")
+                        .unwrap()
+                        .as_val()
+                        .unwrap()
+                        .value,
+                    Val::bool(false).value
+                ),
+            }
             let value = n.child("value").unwrap();
             assert_eq!(
                 prop_str(value, "text", "dbentry"),

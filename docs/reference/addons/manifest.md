@@ -373,7 +373,7 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
 ```json
 "hud": {
   "mfd_rows": [
-    { "id": "front_pressure", "page": "pit_settings", "label": "FRONT PRESSURE", "values": ["-0.4", "-0.2", "0.0", "+0.2", "+0.4"], "default": 2 },
+    { "id": "front_pressure", "page": "pit_settings", "label": "FRONT PRESSURE", "values": ["-0.4", "-0.2", "0.0", "+0.2", "+0.4"], "default": 2, "icon": "tyres" },
     { "id": "traffic", "page": "pit_settings", "label": "PITTING INTO TRAFFIC", "values": ["LOW", "MEDIUM", "HIGH"], "read_only": true },
     { "id": "engine_map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1 QUALI", "2 PUSH", "3 STANDARD"], "default": 2 },
     { "id": "gaps", "page": "addon", "label": "GAPS", "values": ["ASK"] }
@@ -391,6 +391,7 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
 | `mfd_rows[].values` | array | 1 to 12 texts of 1 to 16 characters. Left and right step through them. A row with one value is an action row: left or right presses it and its value stays. |
 | `mfd_rows[].default` | number? | The index of the value the row starts on. Defaults to 0. |
 | `mfd_rows[].read_only` | bool? | The player cannot select or change the row; your addon sets its value. Defaults to false. |
+| `mfd_rows[].icon` | string? | One of the game's row icons, shown beside the label: `tyres`, `repair`, `fuel`, `brake_bias`, `differential` or `downforce`. Defaults to no icon. |
 | `mfd_page.title` | string | The header of your addon's own page, 1 to 24 characters. Required when a row is on `addon`, refused otherwise. |
 | `pit_info` | bool? | Adds an info line, a label over a value, under the pit window graphic and the pit lane timer. Your native code fills it with `set_pit_info`. Defaults to false. |
 
