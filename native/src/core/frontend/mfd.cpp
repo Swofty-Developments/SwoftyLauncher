@@ -50,7 +50,7 @@ private:
     safetyhook::InlineHook h_update;
     std::atomic<void *> system_seen{nullptr};
     std::string test_mode;
-    unsigned test_every = 6;
+    unsigned test_every = 6, test_count = 0;
     uint64_t next_open = 0, next_step = 0;
     unsigned steps = 0;
     int told = 0;
@@ -67,7 +67,7 @@ void MfdTest::update(void *system)
         swofty::log("[mfd] MFD system %p", system);
     if (!test_mode.empty()) {
         uint64_t now = GetTickCount64();
-        if (now >= next_open) {
+        if (now >= next_open && (!test_count || opens < test_count)) {
             next_open = now + 1000ull * test_every;
             const std::string &panel = test_panels[opens++ % test_panels.size()];
             uint64_t r = reinterpret_cast<Open_t *>(a_open)(system, OSD_MFD, OSD_MAIN, djb2(panel), 1);
@@ -87,6 +87,9 @@ void MfdTest::setup()
     char every[16] = {};
     if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_EVERY", every, sizeof every) && atoi(every) > 0)
         test_every = unsigned(atoi(every));
+    char count[16] = {};
+    if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_COUNT", count, sizeof count) && atoi(count) > 0)
+        test_count = unsigned(atoi(count));
     char panels[256] = {};
     if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_PANEL", panels, sizeof panels) && panels[0]) {
         test_panels.clear();
