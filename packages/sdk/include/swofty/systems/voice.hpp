@@ -11,9 +11,10 @@
 // Voice commands: the game keeps its own voice commands (the Talk binding, the voice panel on the MFD, the engineer's
 // answers) and an addon takes the place of the game's speech recogniser. The recogniser hears when the game opens and
 // closes its listening window and hands back the text it heard; the core runs the game's own path for a command of
-// the game's active list and fires voice.command for any other text. Any addon may follow voice.listen and handle
-// voice.command. Needs the core export SwoftyCoreVoice and the events feature. On a core without the module every
-// call answers Result::off and no event fires, so an addon built against this header also loads there.
+// the game's active list and fires voice.command for any other text. Any addon may follow voice.listen, handle
+// voice.command and run one of the game's commands with no speech (run). Needs the core export SwoftyCoreVoice and the
+// events feature. On a core without the module every call answers Result::off and no event fires, so an addon built
+// against this header also loads there.
 
 namespace swofty::voice {
 
@@ -33,6 +34,7 @@ enum class Result : uint8_t {
     bad_text = SWOFTY_VOICE_BAD_TEXT,
     full = SWOFTY_VOICE_FULL,
     too_small = SWOFTY_VOICE_TOO_SMALL,
+    not_active = SWOFTY_VOICE_NOT_ACTIVE,
 };
 
 enum class State : uint8_t {
@@ -62,6 +64,8 @@ inline const char *name(Result r)
         return "full";
     case Result::too_small:
         return "too small";
+    case Result::not_active:
+        return "not active";
     default:
         return "off";
     }
@@ -156,7 +160,7 @@ inline const SwoftyVoice *table()
 #endif
 }
 
-inline Result result(int r) { return r >= SWOFTY_VOICE_OK && r <= SWOFTY_VOICE_TOO_SMALL ? Result(r) : Result::off; }
+inline Result result(int r) { return r >= SWOFTY_VOICE_OK && r <= SWOFTY_VOICE_NOT_ACTIVE ? Result(r) : Result::off; }
 
 }
 
@@ -247,6 +251,19 @@ inline State state()
     auto t = detail::table();
     int s = t && t->state ? t->state() : SWOFTY_VOICE_STATE_OFF;
     return s >= SWOFTY_VOICE_STATE_OFF && s <= SWOFTY_VOICE_STATE_LISTENING ? State(s) : State::off;
+}
+
+// Runs a command of the game's active list as if the player had said it (any thread): the keyword's name as the
+// game's speech_recognition.xml spells it ("Box", the same in every language) or its phrase in the speech language.
+// ok: the game takes it on its next speech update as a spoken one. not_active: no speech recognition, or no such
+// enabled command in the active list right now.
+inline Result run(std::string_view command)
+{
+    auto t = detail::table();
+    if (!t || t->size < offsetof(SwoftyVoice, run) + sizeof t->run || !t->run)
+        return Result::off;
+    std::string s(command);
+    return detail::result(t->run(s.c_str()));
 }
 
 // True when the core fires the voice events: a core with the module and the events feature on.

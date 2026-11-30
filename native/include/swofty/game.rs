@@ -248,21 +248,6 @@ pub struct VehiclePackageRow {
 }
 
 #[repr(C)]
-pub struct VoiceRecogniserVtbl {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct VoiceRecognitionResult {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct VoiceSpeechModule {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub struct WeekendSession {
     _opaque: [u8; 0],
 }
@@ -3705,6 +3690,90 @@ const _: () = assert!(core::mem::offset_of!(VisualCompound, stat_id) == 0x0);
 const _: () = assert!(core::mem::offset_of!(VisualCompound, audio_compound) == 0x50);
 
 #[repr(C)]
+pub struct VoiceRecogniserVtbl {
+    pub destroy: *mut c_void,
+    pub update: *mut c_void,
+    pub add_keyword_list: *mut c_void,
+    pub commit: *mut c_void,
+    pub set_active_list: *mut c_void,
+    pub has_active_list: *mut c_void,
+    pub start_listening: *mut c_void,
+    pub stop_listening: *mut c_void,
+    pub kind: *mut c_void,
+    pub config: *mut c_void,
+}
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, destroy) == 0x0);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, update) == 0x8);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, add_keyword_list) == 0x10);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, commit) == 0x18);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, set_active_list) == 0x20);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, has_active_list) == 0x28);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, start_listening) == 0x30);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, stop_listening) == 0x38);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, kind) == 0x40);
+const _: () = assert!(core::mem::offset_of!(VoiceRecogniserVtbl, config) == 0x48);
+const _: () = assert!(core::mem::size_of::<VoiceRecogniserVtbl>() == 0x50);
+
+#[repr(C)]
+pub struct VoiceRecognitionResult {
+    pub has_result: u8,
+    pub consumed: u8,
+    pub flag: u8,
+    _pad_0x3: [u8; 0x5],
+    pub hash: u64,
+    pub text_vtable: *mut c_void,
+    pub text_capacity: u64,
+    pub text_ptr: *mut c_char,
+    pub text: [c_char; 64],
+    pub confidence: f32,
+    _pad_0x6c: [u8; 0x4],
+}
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, has_result) == 0x0);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, consumed) == 0x1);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, flag) == 0x2);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, hash) == 0x8);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, text_vtable) == 0x10);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, text_capacity) == 0x18);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, text_ptr) == 0x20);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, text) == 0x28);
+const _: () = assert!(core::mem::offset_of!(VoiceRecognitionResult, confidence) == 0x68);
+const _: () = assert!(core::mem::size_of::<VoiceRecognitionResult>() == 0x70);
+
+#[repr(C)]
+pub struct VoiceSpeechModule {
+    _pad_0x0: [u8; 0x10],
+    pub recogniser: *mut c_void,
+    _pad_0x18: [u8; 0x18],
+    pub language: i32,
+    _pad_0x34: [u8; 0x4],
+    pub recogniser_status: i32,
+    _pad_0x3c: [u8; 0x12c],
+    pub allocator: *mut c_void,
+    _pad_0x170: [u8; 0x1c],
+    pub listening: i32,
+    pub listen_seconds: f32,
+    _pad_0x194: [u8; 0x4],
+    pub on_audio_level: *mut c_void,
+    pub on_result: *mut c_void,
+    _pad_0x1a8: [u8; 0x86928],
+    pub active_list: *mut c_void,
+    _pad_0x86ad8: [u8; 0x48],
+    pub on_ui_action: *mut c_void,
+    pub on_ui_action_ctx: *mut c_void,
+}
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, recogniser) == 0x10);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, language) == 0x30);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, recogniser_status) == 0x38);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, allocator) == 0x168);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, listening) == 0x18c);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, listen_seconds) == 0x190);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, on_audio_level) == 0x198);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, on_result) == 0x1a0);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, active_list) == 0x86ad0);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, on_ui_action) == 0x86b20);
+const _: () = assert!(core::mem::offset_of!(VoiceSpeechModule, on_ui_action_ctx) == 0x86b28);
+
+#[repr(C)]
 pub struct WeatherAndTimeOfDayComponent {
     _pad_0x0: [u8; 0x2a0],
     pub weather_system: *mut GameWeatherSystem,
@@ -5188,6 +5257,8 @@ pub type Vm_TeamHqTimeline_AnyDayBoolB_t = unsafe extern "C" fn(vm: *mut c_void,
 pub type Vm_TeamHqTimeline_GetCurrentDayIndex_t = unsafe extern "C" fn(vm: *mut c_void) -> u64;
 pub type Vm_TitleSponsorsLoyalty_RefreshFlags_t = unsafe extern "C" fn(vm: *mut c_void);
 pub type Vm_WizardTitleSlice_DestroyRange_t = unsafe extern "C" fn(begin: *mut c_void, end: *mut c_void);
+pub type Voice_Create_Recogniser_Thunk_t =
+    unsafe extern "C" fn(config: *mut c_int, node: *mut c_void) -> *mut c_void;
 
 pub mod bindings {
     use super::{Binding, Status};
@@ -13836,6 +13907,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_VoiceCommands_OnUiAction: Binding = Binding {
+        id: "Game_VoiceCommands_OnUiAction",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_VotingManager_CastVote: Binding = Binding {
         id: "Game_VotingManager_CastVote",
         kind: "func",
@@ -21503,6 +21579,11 @@ pub mod bindings {
     };
     pub const Vm_WizardTitleSlice_DestroyRange: Binding = Binding {
         id: "Vm_WizardTitleSlice_DestroyRange",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Voice_Create_Recogniser_Thunk: Binding = Binding {
+        id: "Voice_Create_Recogniser_Thunk",
         kind: "func",
         status: Status::Experimental,
     };

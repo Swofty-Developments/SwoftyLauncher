@@ -16,6 +16,7 @@ pub const VOICE_NOT_RECOGNISER: c_int = 5;
 pub const VOICE_BAD_TEXT: c_int = 6;
 pub const VOICE_FULL: c_int = 7;
 pub const VOICE_TOO_SMALL: c_int = 8;
+pub const VOICE_NOT_ACTIVE: c_int = 9;
 
 pub const VOICE_STATE_OFF: c_int = 0;
 pub const VOICE_STATE_GAME: c_int = 1;
@@ -44,4 +45,5 @@ pub struct SwoftyVoice {
     pub commands: Option<unsafe extern "C" fn(out: *mut c_char, cap: usize, len: *mut usize) -> c_int>,
     pub add: Option<unsafe extern "C" fn(phrase: *const c_char, id: *mut u32) -> c_int>,
     pub state: Option<unsafe extern "C" fn() -> c_int>,
+    pub run: Option<unsafe extern "C" fn(command: *const c_char) -> c_int>,
 }

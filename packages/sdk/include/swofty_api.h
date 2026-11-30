@@ -702,7 +702,15 @@ typedef struct SwoftyRadio {
    (bit 31 set), which voice.command carries when the text matches the phrase. The same phrase twice gives the same
    id. At most SWOFTY_VOICE_COMMANDS across addons (SWOFTY_VOICE_FULL).
    state: SWOFTY_VOICE_STATE_OFF (no module, or its feature is off), _GAME (the game runs its own recogniser),
-   _WAITING (a recogniser is registered, the game has not set recognition up yet), _IDLE or _LISTENING. */
+   _WAITING (a recogniser is registered, the game has not set recognition up yet), _IDLE or _LISTENING.
+   run: runs a command of the game's active list as if the player had said it, with no speech: command is the
+   keyword's name as the game's speech_recognition.xml spells it ("Box", "Engineer Quiet"; the same in every
+   language) or its phrase in the speech language ("box this lap"). Any addon may call it, from any thread, whether an
+   addon or the game recognises speech. SWOFTY_VOICE_OK: the game takes it on its next speech update exactly as a
+   spoken one (the panel, the command, the engineer's answer; whether the game then acts, a pit stop for example, is
+   the game's rule, as for a spoken command). SWOFTY_VOICE_NOT_ACTIVE: the game has no speech recognition, or its
+   active list has no such enabled command right now (each session type and the engineer's questions have their own
+   list). */
 #define SWOFTY_VOICE_VERSION 1
 #define SWOFTY_VOICE_TEXT_BYTES 240
 #define SWOFTY_VOICE_PHRASE_BYTES 64
@@ -719,6 +727,7 @@ enum {
     SWOFTY_VOICE_BAD_TEXT = 6,
     SWOFTY_VOICE_FULL = 7,
     SWOFTY_VOICE_TOO_SMALL = 8,
+    SWOFTY_VOICE_NOT_ACTIVE = 9,
 };
 enum {
     SWOFTY_VOICE_STATE_OFF = 0,
@@ -743,6 +752,7 @@ typedef struct SwoftyVoice {
     int (*commands)(char *out, size_t cap, size_t *len);
     int (*add)(const char *phrase, uint32_t *id);
     int (*state)(void);
+    int (*run)(const char *command);
 } SwoftyVoice;
 
 /* Enabled-addon queries (swofty/addons.hpp), read through the SwoftyCoreAddons export, so an addon built against

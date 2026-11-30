@@ -38,11 +38,14 @@ only once config+0x160 (the listen time) is above 2.0.
 ## Lists
 - Up to 5 KeywordLists of 0x1ae88 bytes from module+0x220 (count +0x86ac8): +0x8 the name's hash, +0x20 the name
   (UTF-8), +0x68 the list kind passed to OnUiAction 4, 36 keywords of 0xbf0 bytes from +0xc8 (`VoiceKeyword`).
-- A keyword: +0x0 its name (null ends the list), +0x18 its telemetry noun (passed to OnUiAction), +0x70 the display
+- A keyword: +0x0 its name as a hashed string (+0 the FNV hash, 0 for an empty keyword, which ends the panel
+  builder's loop; +0x18 the name's char *, the telemetry noun passed to OnUiAction), +0x70 the display
   text object the voice panel shows, 10 per-language hashed strings of 0x60 from +0xb8 (+0 hash, +0x20 text) indexed by
   module+0x1a8, 5 actions of 200 bytes from +0x7d8 (+0 type: 1 changeKeywordList, 2 playSpeechVO, 3 UICommand,
   4 GameCommand; +8 the value), +0xbe0 the command id, +0xbe4 the confidence threshold in percent, +0xbe8 flags
-  (bit 0 the default keyword, bit 2 enabled).
+  (bit 0 the default keyword, bit 2 enabled). The id is the djb2 hash of the keyword's name attribute (5381, then
+  h * 33 + byte, no case folding: "Box" is 0x0b87da6e), written by `Game_Read_SpeechRecognitionConfig` beside the
+  default bit (its stack keyword at +0x210: id at +0xdf0, flags at +0xdf8).
 - The shipped grammar has Race, Race_F1W, Qualifying and Practice lists and "Change Strategy"; Race holds 34 keywords
   (the default included), so 2 of its 36 slots are free.
 
@@ -53,22 +56,40 @@ only once config+0x160 (the listen time) is above 2.0.
   when the panel closes, when OnUiAction gets Recognised or RecognisedHidden, and while the speech VO plays (state 4
   Paused, resumed with `Voice_Start_Listening`). `Game_VoiceCommands_OnCommand` ignores a command while speech VO plays.
 - `Voice_Update_SpeechModule` consumes g_Voice_RecognitionResult on every frame, whether or not it is listening, and
-  runs the matched keyword's actions through the callbacks (see its row).
+  runs the matched keyword's actions through the callbacks (see its row). A result matches the enabled non-default
+  keyword whose phrase hash for the language (keyword+0xb8 + module+0x1a8 * 0x60) equals its hash, when its
+  confidence * 100 reaches keyword+0xbe4; hash 0 or no match runs the default keyword. Before that, a non-zero
+  module+0x86b60 names a keyword id: the update writes that keyword's hash and text as a result of confidence 1.0
+  and clears the field (no writer among the decompiled voice functions; not searched further).
+- Same offsets on Steam 1.0.145: the update (0x14449ad50) reads +0x1a8, keyword+0xb8 (list+0x180) and the phrase
+  text pointer at keyword+0xd0 with the same instructions (sigverify --disp and --dis of the slot 4 loop).
 
 ## Panel
-- `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword with flags bit 2
-  (enabled), not bit 0 (the default keyword) and a display name (`char *` at keyword+0x70) becomes
-  `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display name)`. A `query_strategy` list
-  (the engineer's "Change Strategy" question: "confirm change", "keep current") builds the strategy rows instead,
-  without resetting the rows. Same code and offsets on Steam 1.0.145 (0x142f7fb40).
+- `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword of the 36 (until
+  one whose name hash is 0) with flags bit 2 (enabled), not bit 0 (the default keyword) and a display name (`char *`
+  at keyword+0x70) becomes `Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (keyword+0xbe0), display
+  name)`. A `query_strategy` list (the engineer's "Change Strategy" question: "confirm change", "keep current") resets
+  the rows once and builds the strategy rows instead. Same code and offsets on Steam 1.0.145 (0x142f7fb40).
 - `Ui_Append_SelectableRow_DisplayNameTick` writes a row node keyed by the djb2 hash of its decimal index with
-  `selected` false, `number` index+1, `id`, `display_name` and `show_tick` false, and keeps at most 10 rows: an 11th
-  clears the list and starts again at index 0. `Game_VoiceCommands_OnCommand` selects the row whose `id` matches.
-- The core's voice commands wrap `Voice_Build_CommandList` and append the addons' commands (ids with bit 31 set)
-  after the game's rows while fewer than 10 are shown, counting the game's rows with the builder's own test.
-- `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (select the panel row
-  with that id, ignored while speech VO plays, then `Game_VoiceCommands_CommandRecognised`); kind 2 RecognisedHidden
-  runs `CommandRecognised` directly. Both then stop listening (+0x18c = 0, slot 7) and report the interaction to
+  `selected` false, `number` index+1, `id`, `display_name` and `show_tick` false. The rows are paged, 10 a page: at
+  10 rows 0x142f77e00 opens page `List<p>` under view model+0x70, points the row list (+0xa8) at it and sets the page
+  count (+0x1a0); earlier pages keep their rows and there is no total cap (V188001, V188000).
+  `Game_VoiceCommands_OnCommand` walks every page, selects the row whose `id` matches and moves the page index
+  (commands+0x258) to it.
+- The core's voice commands wrap `Voice_Build_CommandList` and append every addon command (ids with bit 31 set) after
+  the game's rows, so they fill the game's last page and go on to new ones. A question's list gets no addon rows.
+- `Game_VoiceCommands_OnUiAction` kind 1 Recognised(id) runs `Game_VoiceCommands_OnCommand` (ignored while speech VO
+  plays or while a command is already recognised, then `Game_VoiceCommands_CommandRecognised`); kind 2
+  RecognisedHidden runs `CommandRecognised` directly. After both (tail 0x142f7a313) it stops listening (+0x18c = 0,
+  slot 7), sends set_voice_control_button_released when the status is above 3 and commands+0x300 bit 0x10 is set,
+  returns to the previous list when module+0x86ad8 is set (the list change callback), and reports the interaction to
   telemetry (verb from the flag, noun from the char * argument, tail jump to 0x1406d5c20).
+
+## Run
+- The core's `swofty::voice::run` finds a command of the active list by its name (the id above) or its phrase in the
+  speech language, and posts a result with that keyword's phrase hash and confidence 1.0 through config+0x170, so the
+  update runs it as a spoken one. With the core's recogniser it posts from the recogniser's slot 1 on the speech
+  update, with the game's own recogniser from the caller's thread, as the Speech Platform worker does (the post takes
+  the result's critical section).
 
 ## Inbox

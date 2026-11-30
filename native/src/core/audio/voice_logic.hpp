@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,11 +33,16 @@ inline constexpr size_t NPOS = ~size_t(0);
 // The voice panel (Voice_Build_CommandList): the voice commands system's speech module and the panel's rows, the
 // module's active keyword list, and the keywords that become rows.
 inline constexpr size_t COMMANDS_MODULE = 0x38, COMMANDS_PANEL = 0x90, MODULE_ACTIVE_LIST = 0x86ad0;
-inline constexpr size_t LIST_KEYWORDS = 0xc8, KEYWORD_STRIDE = 0xbf0, LIST_KEYWORD_SLOTS = 35;
+inline constexpr size_t LIST_KEYWORDS = 0xc8, KEYWORD_STRIDE = 0xbf0, LIST_KEYWORD_SLOTS = 36;
 inline constexpr size_t KEYWORD_DISPLAY = 0x70, KEYWORD_ID = 0xbe0, KEYWORD_FLAGS = 0xbe8;
 inline constexpr uint8_t KEYWORD_DEFAULT = 1, KEYWORD_ENABLED = 4;
 inline constexpr int32_t LIST_QUERY = 1;
 inline constexpr size_t PANEL_ROWS = 10;
+
+// What the game's speech update reads to match a result against the active list (run).
+inline constexpr size_t MODULE_RECOGNISER = 0x10, MODULE_LANGUAGE = 0x1a8;
+inline constexpr size_t KEYWORD_PHRASES = 0xb8, PHRASE_STRIDE = 0x60, PHRASE_TEXT = 0x18, LANGUAGES = 10;
+inline constexpr int32_t STATUS_READY_FALLBACK = 5;
 
 // VoiceRecognitionResult (re/db/structs/VoiceRecognitionResult.h).
 struct GameResult {
@@ -184,7 +190,9 @@ inline size_t panel_rows(const uint8_t *list)
     size_t rows = 0;
     for (size_t i = 0; i < LIST_KEYWORD_SLOTS; i++) {
         const uint8_t *k = list + LIST_KEYWORDS + i * KEYWORD_STRIDE;
-        if (!*reinterpret_cast<const void *const *>(k))
+        uint64_t name_hash;
+        memcpy(&name_hash, k, sizeof name_hash);
+        if (!name_hash)
             break;
         uint8_t flags = k[KEYWORD_FLAGS];
         const char *display = *reinterpret_cast<const char *const *>(k + KEYWORD_DISPLAY);
@@ -194,8 +202,50 @@ inline size_t panel_rows(const uint8_t *list)
     return rows;
 }
 
-// How many addon rows fit after the game's (the panel keeps at most PANEL_ROWS).
-inline size_t panel_room(size_t game_rows) { return game_rows == NPOS || game_rows >= PANEL_ROWS ? 0 : PANEL_ROWS - game_rows; }
+// A keyword's id: the djb2 hash of its name as speech_recognition.xml spells it (Game_Read_SpeechRecognitionConfig).
+inline uint32_t command_id(std::string_view name)
+{
+    uint32_t h = 5381;
+    for (char c : name)
+        h = h * 33 + uint8_t(c);
+    return h;
+}
+
+struct GameCommand {
+    uint32_t id = 0;
+    uint64_t hash = 0;
+    std::string phrase;
+};
+
+// The enabled keyword of the active list a command names, by its name or by its phrase in the speech language, with
+// the phrase hash the speech update matches; none when the list has no such keyword or no phrase in that language.
+inline std::optional<GameCommand> find_command(const uint8_t *list, int32_t language, std::string_view command)
+{
+    if (!list || language < 0 || size_t(language) >= LANGUAGES || command.empty())
+        return std::nullopt;
+    uint32_t id = command_id(command);
+    std::string want = key(command);
+    for (size_t i = 0; i < LIST_PHRASES; i++) {
+        const uint8_t *k = list + LIST_KEYWORDS + i * KEYWORD_STRIDE;
+        uint8_t flags = k[KEYWORD_FLAGS];
+        uint64_t name_hash;
+        memcpy(&name_hash, k, sizeof name_hash);
+        if (!name_hash || !(flags & KEYWORD_ENABLED) || (flags & KEYWORD_DEFAULT))
+            continue;
+        const uint8_t *p = k + KEYWORD_PHRASES + size_t(language) * PHRASE_STRIDE;
+        uint64_t hash;
+        memcpy(&hash, p, sizeof hash);
+        const char *text = *reinterpret_cast<const char *const *>(p + PHRASE_TEXT);
+        uint32_t kid;
+        memcpy(&kid, k + KEYWORD_ID, sizeof kid);
+        if (hash && (kid == id || (text && !want.empty() && key(text) == want)))
+            return GameCommand{kid, hash, text ? text : ""};
+    }
+    return std::nullopt;
+}
+
+// The panel's pages for a number of rows (Ui_Append_SelectableRow_DisplayNameTick opens a page every PANEL_ROWS).
+inline size_t panel_pages(size_t rows) { return (rows + PANEL_ROWS - 1) / PANEL_ROWS; }
 
 // The addons' own commands.
 class Commands {
@@ -234,8 +284,8 @@ public:
             out += c.phrase.text + '\n';
     }
 
-    // The first `room` commands, as panel rows.
-    std::vector<Command> rows(size_t room) const { return {list_.begin(), list_.begin() + std::min(room, list_.size())}; }
+    // Every command, in the order they were added, as panel rows.
+    std::vector<Command> rows() const { return list_; }
 
     size_t size() const { return list_.size(); }
 
@@ -302,6 +352,7 @@ struct Action {
     std::string phrase;
     float confidence = 1.0f;
     uint32_t row = 0;
+    uint64_t hash = 0;
 };
 
 inline Action action_for(const Decision &d, bool handled, float confidence, bool on_panel = false)

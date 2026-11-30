@@ -9,7 +9,7 @@
   "subsystem": "voice",
   "proto": "void Voice_Build_CommandList(void *commands)",
   "evidence": "decomp:re/decomp/142f7d5b0.c;xref:0x142f7c0dd;pat:disasm-both 0x142f7d5b0/0x142f7fb40",
-  "notes": "Fills the voice panel's rows (view model commands+0x90; title holder +0x1b0) from the speech module's active list (*(commands+0x38)+0x86ad0). A list whose +0 kind is not 1 (standard) first resets the rows; then every keyword from list+0xc8 (stride 0xbf0, index 0..0x22, a null name pointer +0 ends) with flags +0xbe8 bit 2 (enabled), not bit 0 (the default keyword) and a non-empty display name (char * +0x70) becomes Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (u32 +0xbe0), display name). Kind 1 (query_strategy) keeps the rows and builds the strategy rows instead. That append keeps at most 10 rows (an 11th starts the list again). Run from Game_VoiceCommands_UpdateState when flag +0x300 bit 2 (set by OnUiAction ChangeKeywordList) is set and the panel is idle. Same code and offsets on Steam 1.0.145 (0x142f7fb40). The core's voice commands wrap it to add the addons' commands as rows."
+  "notes": "Fills the voice panel's rows (view model commands+0x90; title holder +0x1b0) from the speech module's active list (*(commands+0x38)+0x86ad0). Every keyword of the list's 36 (list+0xc8, stride 0xbf0, index 0..0x23; the loop breaks on counter > 0x22 after the row) is read until one whose +0 qword is 0 (the name's FNV hash, 0 for an empty keyword; the name's char * is at +0x18) or the active list goes null. A keyword with flags +0xbe8 bit 2 (enabled), not bit 0 (the default keyword) and a non-empty display name (char * +0x70) becomes Ui_Append_SelectableRow_DisplayNameTick(commands+0x90, id (u32 +0xbe0), display name), after Vm_NodeSet_Bool(commands+0x1f8, false) when that node is a live bool. A list whose +0 kind is not 1 (standard) first resets the rows (Game_Read_VoiceCommandsConfig, Game_VoiceCommands_SetSelectedCommand, 0x142f78670 on commands+0x90) and sets the title to the char * at list+0x80 or a default; kind 1 (query_strategy) resets them once, on its first qualifying keyword, and builds the strategy rows through 0x142f77320 instead. The append pages the rows, 10 a page, with no total cap. Run from Game_VoiceCommands_UpdateState (0x142f7c0dc) when commands+0x300 bit 2 (set by OnUiAction ChangeKeywordList) is set, 0x142f7d350 is true and the state commands+0x88 is 0, which then clears bit 2. Same code and offsets on Steam 1.0.145 (0x142f7fb40; its append 0x142f79060). The core's voice commands wrap it to add the addons' commands as rows after the game's. Corrected after V188000 (36 keywords, +0 is a hash, the append pages)."
  },
  "signature": {
   "id": "voice.build_command_list",
@@ -37,7 +37,18 @@
    "native/src/core/audio/voice.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-01",
+   "verifier": "mfdo-l3verify",
+   "kind": "func",
+   "item": "Voice_Build_CommandList",
+   "claimed": "L2",
+   "verdict": "partial",
+   "evidence": "decomp:re/decomp/142f7d5b0.c;decomp:re/decomp/142f76ad0.c;decomp:re/decomp/142f77e00.c;decomp:re/decomp/142f7b940.c;xref:0x142f7c0dd;pat:sigverify --disp 0x2f7d5b0 0x852 on steam-26566308",
+   "notes": "V188000 Blind re-derivation; most of the record holds, two claims do not. Holds: one arg, the voice commands object; module = *(arg+0x38), active list = module+0x86ad0. kind = *(int*)list (0 when the list is null). kind != 1 resets the rows first (Game_Read_VoiceCommandsConfig, Game_VoiceCommands_SetSelectedCommand, 0x142f78670 on arg+0x90) and sets the title holder arg+0x1b0 to the char* at list+0x80 or a default. Keywords start at list+0xc8 with stride 0xbf0; a zero qword at keyword+0 ends the loop (that qword is the keyword name's FNV hash, 0 when the keyword is empty, not a pointer: the hashed string's char* is at +0x18), and so does a null active list (re-read each pass). Row test: flags byte +0xbe8 bit 2 set and bit 0 clear, display name char* +0x70 non-null and its first byte non-zero. Kind != 1 per row: Vm_NodeSet_Bool(arg+0x1f8, false) when that node is a live bool, then Ui_Append_SelectableRow_DisplayNameTick(arg+0x90, u32 keyword+0xbe0, keyword+0x70). Caller Game_VoiceCommands_UpdateState 0x142f7c0dc runs it when arg+0x300 bit 2 is set, 0x142f7d350 is true and state arg+0x88 is 0, then clears bit 2. Steam 1.0.145 0x142f7fb40: identical code, every displacement (0x38, 0x86ad0 x5, 0xc8 x2, 0xbe8, 0x70, 0xbe0 x2, 0x90, 0x80, 0x1b0) at the same function offset, the same imul 0xbf0 and cmp 0x22; its append is 0x142f79060. Fails: (1) index 0..0x22: the loop breaks on counter > 0x22 after the row, so it reads indices 0..0x23, 36 keywords, which is the list's full 36-slot array (0x1adc0 / 0xbf0). (2) 'That append keeps at most 10 rows (an 11th starts the list again)': the append pages rows, 10 per page; at 10 rows it calls 0x142f77e00, which creates page List<n> under arg+0x90+0x70, re-points the row list arg+0x90+0xa8 at voice_commands.command_list.List<n> and sets the page count +0x1a0 = n+1, so the earlier rows stay and there is no total cap. Minor: kind 1 also resets the rows (the same three calls and title) once, on its first qualifying keyword, before it adds strategy rows through 0x142f77320; it does not keep the old rows."
+  }
+ ],
  "proofs": [
   {
    "by": "mfd-voicecmd",
