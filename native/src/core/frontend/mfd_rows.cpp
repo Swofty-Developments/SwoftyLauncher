@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,9 @@ struct Fired {
 struct Host {
     std::mutex lock;
     std::vector<Row> rows;
+    std::vector<AddonSpec> addons;
+    PitInfo pit;
+    bool pit_on = false;
     std::vector<Fired> fired;
     std::vector<uint32_t> seen;
     Commands commands{0};
@@ -97,7 +101,8 @@ std::vector<AddonSpec> parse(const std::string &text)
             r.read_only = jr["read_only"].type == json::Value::Bool && jr["read_only"].b;
             a.rows.push_back(std::move(r));
         }
-        if (!a.rows.empty() || a.has_page)
+        a.pit_info = ja["pit_info"].type == json::Value::Bool && ja["pit_info"].b;
+        if (!a.rows.empty() || a.has_page || a.pit_info)
             out.push_back(std::move(a));
     }
     return out;
@@ -161,6 +166,20 @@ bool write_row(size_t slot, const Row &r)
     }
     ok = frontend::ui_vm_set_path(at + ".visible", 1, &on) && ok;
     ok = frontend::ui_vm_set_path(at + ".enabled", 1, &enabled) && ok;
+    return ok;
+}
+
+bool write_pit(const PitInfo &p)
+{
+    std::string at = PIT_DATA;
+    int32_t on = p.label.empty() ? 0 : 1;
+    bool ok = frontend::ui_vm_set_path(at + ".label", 0, p.label.c_str());
+    ok = frontend::ui_vm_set_path(at + ".text", 0, p.value.c_str()) && ok;
+    for (uint32_t t = 0; t < TONES; t++) {
+        int32_t lit = p.tone == t ? 1 : 0;
+        ok = frontend::ui_vm_set_path(at + ".tone_" + TONE_NAMES[t], 1, &lit) && ok;
+    }
+    ok = frontend::ui_vm_set_path(at + ".visible", 1, &on) && ok;
     return ok;
 }
 
@@ -262,7 +281,7 @@ void tick_lists(const std::vector<Row> &rows)
 void tick_rows()
 {
     Host &h = host();
-    if (h.rows.empty())
+    if (h.rows.empty() && !h.pit_on)
         return;
     uint64_t now = GetTickCount64();
     if (now >= h.next_check) {
@@ -273,6 +292,8 @@ void tick_rows()
             std::lock_guard<std::mutex> g(h.lock);
             for (auto &r : h.rows)
                 r.dirty = true;
+            h.pit.dirty = h.pit_on;
+            h.lists[0] = h.lists[1] = h.lists[2] = nullptr;
             h.pending.store(true, std::memory_order_release);
         }
         if (h.child) {
@@ -288,9 +309,14 @@ void tick_rows()
         return;
     std::vector<Fired> fired;
     std::vector<std::pair<size_t, Row>> writes, after;
+    std::optional<PitInfo> pit;
     {
         std::lock_guard<std::mutex> g(h.lock);
         fired.swap(h.fired);
+        if (h.pit.dirty) {
+            pit = h.pit;
+            h.pit.dirty = false;
+        }
         for (size_t k = 0; k < h.rows.size(); k++)
             if (h.rows[k].dirty) {
                 writes.push_back({k, h.rows[k]});
@@ -308,6 +334,13 @@ void tick_rows()
             h.rows[k].dirty = true;
             h.epoch = 0;
         }
+    if (pit && !write_pit(*pit)) {
+        if (h.failed_told++ < 8)
+            swofty::log("[mfd] pit info: writing %s did not resolve yet; retrying", PIT_DATA);
+        std::lock_guard<std::mutex> g(h.lock);
+        h.pit.dirty = true;
+        h.epoch = 0;
+    }
     for (size_t i = 0; i < fired.size(); i++)
         fire(after[i].second, fired[i]);
 }
@@ -352,7 +385,23 @@ int api_set_tone(const char *row, uint32_t tone)
     return call(__builtin_return_address(0), row, [&](Row &r) { return set_tone(r, tone); });
 }
 
-const SwoftyMfd table = {sizeof(SwoftyMfd), SWOFTY_MFD_VERSION, api_value, api_set_value, api_set_text, api_set_tone};
+int api_set_pit_info(const char *label, const char *value, uint32_t tone)
+{
+    std::string dll, addon = settings_addon(__builtin_return_address(0), dll);
+    if (!label || !value)
+        return BAD_VALUE;
+    Host &h = host();
+    std::lock_guard<std::mutex> g(h.lock);
+    if (!h.pit_on || !pit_info_declared(h.addons, addon))
+        return NO_ROW;
+    int rc = set_pit_info(h.pit, label, value, tone);
+    if (h.pit.dirty)
+        h.pending.store(true, std::memory_order_release);
+    return rc;
+}
+
+const SwoftyMfd table = {sizeof(SwoftyMfd), SWOFTY_MFD_VERSION, api_value,       api_set_value,
+                         api_set_text,      api_set_tone,       api_set_pit_info};
 
 }
 
@@ -360,7 +409,18 @@ void setup()
 {
     char trace[8] = {};
     host().trace = GetEnvironmentVariableA("SWOFTY_MFD_ROWS_TRACE", trace, sizeof trace) && trace[0] == '1';
-    auto rows = select(parse(runtime::settings_json_text()));
+    auto addons = parse(runtime::settings_json_text());
+    auto rows = select(addons);
+    bool pit_on = false;
+    for (auto &a : addons)
+        pit_on = pit_on || (a.enabled && a.pit_info);
+    {
+        std::lock_guard<std::mutex> g(host().lock);
+        host().addons = addons;
+        host().pit_on = pit_on;
+    }
+    if (pit_on)
+        swofty::log("[mfd] the pit graphics have an info line (hud.pit_info)");
     if (rows.empty() && !host().trace)
         return;
     {

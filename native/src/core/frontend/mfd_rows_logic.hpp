@@ -15,7 +15,7 @@ enum class Page { pit_settings, car_settings, addon, unknown };
 
 inline constexpr size_t STOCK_PAGE_ROWS = 4, ADDON_PAGE_ROWS = 12;
 inline constexpr size_t MAX_ROWS = 2 * STOCK_PAGE_ROWS + ADDON_PAGE_ROWS;
-inline constexpr size_t TEXT_BYTES = 16;
+inline constexpr size_t TEXT_BYTES = 16, LABEL_BYTES = 24;
 inline constexpr uint32_t TONES = 4;
 inline constexpr const char *TONE_NAMES[TONES] = {"white", "green", "amber", "red"};
 
@@ -33,7 +33,17 @@ struct AddonSpec {
     bool enabled = true;
     bool has_page = false;
     std::vector<RowSpec> rows;
+    bool pit_info = false;
 };
+
+// The pit graphics' info line (hud.pit_info): hidden while its label is empty.
+struct PitInfo {
+    std::string label, value;
+    uint32_t tone = 0;
+    bool dirty = false;
+};
+
+inline constexpr const char *PIT_DATA = "ui_menu_data.swofty.pit_info";
 
 struct Row {
     std::string addon, id;
@@ -186,9 +196,9 @@ inline int set_value(Row &r, uint32_t index)
     return OK;
 }
 
-inline bool plain_text(const std::string &t)
+inline bool plain_text(const std::string &t, size_t max = TEXT_BYTES)
 {
-    if (t.size() > TEXT_BYTES)
+    if (t.size() > max)
         return false;
     for (unsigned char c : t)
         if (c < 0x20 || c == 0x7f)
@@ -213,6 +223,27 @@ inline int set_tone(Row &r, uint32_t tone)
     if (tone != r.tone)
         r.dirty = true;
     r.tone = tone;
+    return OK;
+}
+
+inline bool pit_info_declared(const std::vector<AddonSpec> &addons, const std::string &addon)
+{
+    for (auto &a : addons)
+        if (a.id == addon)
+            return a.enabled && a.pit_info;
+    return false;
+}
+
+inline int set_pit_info(PitInfo &p, const std::string &label, const std::string &value, uint32_t tone)
+{
+    if (!plain_text(label, LABEL_BYTES) || !plain_text(value) || tone >= TONES)
+        return BAD_VALUE;
+    std::string v = label.empty() ? std::string() : value;
+    if (label != p.label || v != p.value || tone != p.tone)
+        p.dirty = true;
+    p.label = label;
+    p.value = v;
+    p.tone = tone;
     return OK;
 }
 

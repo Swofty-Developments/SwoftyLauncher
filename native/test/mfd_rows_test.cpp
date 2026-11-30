@@ -120,8 +120,28 @@ static void addon_sets_check_their_values_and_mark_the_row_for_writing()
     CHECK(std::string(mr::TONE_NAMES[r->tone]) == "red");
 }
 
+static void the_pit_info_line_takes_a_label_a_value_and_a_tone()
+{
+    mr::AddonSpec a{"a.traffic", true, false, {}, true};
+    mr::AddonSpec b{"b.off", false, false, {}, true};
+    mr::AddonSpec c{"c.rows", true, false, {spec("x", "pit_settings", {"X"})}, false};
+    std::vector<mr::AddonSpec> addons{a, b, c};
+    CHECK(mr::pit_info_declared(addons, "a.traffic"));
+    CHECK(!mr::pit_info_declared(addons, "b.off") && !mr::pit_info_declared(addons, "c.rows"));
+    CHECK(!mr::pit_info_declared(addons, "d.unknown"));
+    mr::PitInfo p;
+    CHECK(mr::set_pit_info(p, "PITTING INTO TRAFFIC", "HIGH", 3) == mr::OK && p.dirty && p.value == "HIGH" && p.tone == 3);
+    p.dirty = false;
+    CHECK(mr::set_pit_info(p, "PITTING INTO TRAFFIC", "HIGH", 3) == mr::OK && !p.dirty);
+    CHECK(mr::set_pit_info(p, "A LABEL LONGER THAN TWENTY FOUR", "X", 0) == mr::BAD_VALUE);
+    CHECK(mr::set_pit_info(p, "TRAFFIC", "SEVENTEEN CHARS!!", 0) == mr::BAD_VALUE);
+    CHECK(mr::set_pit_info(p, "TRAFFIC", "LOW", 4) == mr::BAD_VALUE && p.value == "HIGH");
+    CHECK(mr::set_pit_info(p, "", "LOW", 0) == mr::OK && p.dirty && p.label.empty() && p.value.empty());
+}
+
 int main()
 {
+    the_pit_info_line_takes_a_label_a_value_and_a_tone();
     addon_sets_check_their_values_and_mark_the_row_for_writing();
     rows_take_slots_in_load_order_up_to_each_pages_capacity();
     commands_name_the_slot_and_the_side();
