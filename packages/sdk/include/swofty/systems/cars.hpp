@@ -402,13 +402,15 @@ struct SetupLayoutSection {
 SWOFTY_RECORD(SetupLayoutSection, tab, title, rows)
 
 // The car setup screen of one scope: which sliders show in which tab slot, in which order, with their own names and
-// ranges (docs/reference/std/setup-layout.md). within: the selectors of content/layers.
+// ranges (docs/reference/std/setup-layout.md). within: the selectors of content/layers. mode: "replace" (the default,
+// only the layout's sections) or "append" (each tab keeps the game's rows and a section adds its own after them).
 struct SetupLayout {
     static constexpr Version version{1, 0};
     json::Value within;
+    std::string mode;
     std::vector<SetupLayoutSection> sections;
 };
-SWOFTY_RECORD(SetupLayout, within, sections)
+SWOFTY_RECORD(SetupLayout, within, mode, sections)
 
 struct Part {
     std::string node;
