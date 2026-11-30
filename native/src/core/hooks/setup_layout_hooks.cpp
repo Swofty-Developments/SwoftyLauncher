@@ -19,6 +19,7 @@
 
 #include <safetyhook.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -34,10 +35,15 @@
 
 // The per-scope car setup screen (docs/reference/std/setup-layout.md), as far as the hooks go.
 //
-// Three game functions, found by byte scan on Steam 1.0.145 (build 26566308), where the KB addresses are not valid:
+// Four game functions, found by byte scan on Steam 1.0.145 (build 26566308), where the KB addresses are not valid:
+//   Game_CarSetupVm_PublishSetupCounts    (disk 0x140c14ce0): rcx vm, rdx the setup node (car at +0x28). It builds the
+//                                         tabs in order, tab 7 only when the car's F1Tuning ballast range is open, then
+//                                         publishes the tab count; the hook keeps the setup node for the build hook.
 //   Game_CarSetupVm_BuildSetupGroupList   (disk 0x140c154f0): rcx vm, rdx u32 slider indexes, r8d count, r9 the
 //                                         group list node, a fifth stack argument the tab slot 0 to 7. The group array
-//                                         of a tab is replaced with the layout's rows for that tab.
+//                                         of a tab is replaced with the layout's rows for that tab (appended to the
+//                                         game's in append mode), and right after tab 6 the core builds tab 7 itself
+//                                         when the layout has it and the game will not.
 //   Game_CarSetupVm_PopulateGarageMonitorSettings (disk 0x140c18640): one entry node per slider from the global
 //                                         car_setup.sliders cells. A scope's layout is entered just before it runs.
 //   the min, max and steps cells (rip-relative leas inside that function): three arrays of 42 handles, value at
@@ -45,8 +51,8 @@
 // Each is looked up on its own. One that does not resolve logs a line and leaves the stock screen (a layout is then
 // never entered), and the layout is left again, with its cells and strings put back, whenever the scope's facts stop
 // matching (checked at every populate and at every Car_Setup_ApplyTuning, so a session in another mode restores before
-// its cars are tuned). A row's name goes on the game's own text key for that slider (the lang override), the unit on the
-// group's shared range key when every row of that group agrees. The layouts are the registry's setup.layout records, and SWOFTY_SETUP_LAYOUT_FILE (a
+// its cars are tuned). A row's name goes on the game's own text key for that slider (the lang override), a section's
+// title on the tab's title key, the unit on the group's shared range key when every row of that group agrees. The layouts are the registry's setup.layout records, and SWOFTY_SETUP_LAYOUT_FILE (a
 // JSON file with the `setup.layout` record, read in addition to the registry's, for development) and the probe from
 // SWOFTY_SETUP_LAYOUT_LOG=1.
 
@@ -62,6 +68,14 @@ const runtime::Sig S_BUILD{"Game_CarSetupVm_BuildSetupGroupList",
                            0,
                            0,
                            0};
+const runtime::Sig S_PUBLISH{"Game_CarSetupVm_PublishSetupCounts",
+                             "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC A8 00 00 00 48 89 D3 48 89 CE 48 8B 41 68 48 8D 78 08 "
+                             "48 85 C0 4C 8D 35",
+                             0xc14220,
+                             runtime::Sig::addr,
+                             0,
+                             0,
+                             0};
 const runtime::Sig S_POPULATE{"Game_CarSetupVm_PopulateGarageMonitorSettings",
                               "41 57 41 56 41 55 41 54 56 57 55 53 B8 58 77 00",
                               0xc17b80,
@@ -88,7 +102,8 @@ const runtime::Sig S_VALUE_CHANGED{"Car_Setup_OnValueChanged",
                                    0,
                                    0};
 
-safetyhook::InlineHook h_build, h_populate, h_changed;
+safetyhook::InlineHook h_build, h_populate, h_changed, h_publish;
+thread_local void *t_setup;
 std::mutex g_lock;
 bool g_armed, g_probe, g_cells_ok;
 uintptr_t g_max, g_min, g_steps;
@@ -186,6 +201,9 @@ void put_strings(const c::Layout &l)
         say_once("[setups] layout: the text override is not available; names and units stay the game's");
         return;
     }
+    for (const auto &t : c::title_overrides(l))
+        if (lang->override_set("*", t.key.c_str(), t.text.c_str()) == 0)
+            g_keys.push_back(t.key);
     std::map<std::string, std::set<std::string>> units;
     for (const auto &s : l.sections)
         for (const auto &r : s.rows) {
@@ -324,32 +342,83 @@ void d_changed(void *vm, void *change)
     put_row_texts(vm);
 }
 
+constexpr uintptr_t SETUP_CAR = 0x28, CAR_TUNING = 0x590, TUNING_COMZ_MIN = 0x28, TUNING_COMZ_MAX = 0x2c,
+                    TUNING_BRAKE_COOLING_FRONT_MIN = 0x108;
+constexpr uint32_t BALLAST_TAB = 7, LAST_FIXED_TAB = 6;
+
+bool tuning_of(void *setup, uintptr_t &tuning)
+{
+    uintptr_t car = 0;
+    return setup && swofty::mem::read(uintptr_t(setup) + SETUP_CAR, car) && car && swofty::mem::read(car + CAR_TUNING, tuning) &&
+           tuning;
+}
+
+bool game_builds_ballast(void *setup, bool &builds)
+{
+    uintptr_t tuning = 0;
+    float mn = 0, mx = 0;
+    if (!tuning_of(setup, tuning) || !swofty::mem::read(tuning + TUNING_COMZ_MIN, mn) ||
+        !swofty::mem::read(tuning + TUNING_COMZ_MAX, mx))
+        return false;
+    builds = !(mn == mx);
+    return true;
+}
+
+std::string joined(const uint32_t *v, uint32_t n)
+{
+    std::string out;
+    for (uint32_t i = 0; i < n && v; i++)
+        out += (i ? "," : "") + std::to_string(v[i]);
+    return out;
+}
+
+uint64_t build_rows(void *vm, const std::vector<uint32_t> &rows, void *node, uint32_t tab, const uint32_t *game, uint32_t count)
+{
+    thread_local uint32_t buf[c::SETUP_SLIDER_COUNT];
+    uint32_t n = uint32_t(std::min(rows.size(), size_t(c::SETUP_SLIDER_COUNT)));
+    for (uint32_t i = 0; i < n; i++)
+        buf[i] = rows[i];
+    if (g_probe)
+        swofty::log("[setup-layout] tab %u (%s) scope %s: game [%s] -> layout [%s]", tab, c::TAB_NAMES[tab],
+                    g_layouts[g_active].layout.id.c_str(), joined(game, count).c_str(), joined(buf, n).c_str());
+    return h_build.call<uint64_t>(vm, buf, n, node, tab);
+}
+
 uint64_t d_build(void *vm, uint32_t *idx, uint32_t count, void *node, uint32_t tab)
 {
     std::lock_guard<std::mutex> g(g_lock);
-    thread_local uint32_t buf[c::LAYOUT_TAB_ROWS + 2];
-    uint32_t *use = idx;
-    uint32_t n = count;
-    bool replaced = false;
-    if (g_active >= 0 && tab < uint32_t(c::LAYOUT_TABS)) {
-        auto rows = c::tab_indexes(g_layouts[g_active].layout, int(tab));
-        n = uint32_t(rows.size());
-        for (uint32_t i = 0; i < n; i++)
-            buf[i] = rows[i];
-        use = buf;
-        replaced = true;
+    if (g_active < 0 || tab >= uint32_t(c::LAYOUT_TABS)) {
+        if (g_probe)
+            swofty::log("[setup-layout] tab %u scope none: game [%s]", tab, joined(idx, count).c_str());
+        return h_build.call<uint64_t>(vm, idx, count, node, tab);
     }
+    const auto &l = g_layouts[g_active].layout;
+    uint64_t r = build_rows(vm, c::tab_rows(l, int(tab), idx, count), node, tab, idx, count);
+    bool builds = true;
+    if (tab == LAST_FIXED_TAB && c::has_tab(l, int(BALLAST_TAB))) {
+        if (!game_builds_ballast(t_setup, builds))
+            say_once("[setups] layout " + l.id + ": the car's tuning cannot be read; tab 7 shows only where the game builds it");
+        else if (!builds)
+            build_rows(vm, c::tab_rows(l, int(BALLAST_TAB), nullptr, 0), node, BALLAST_TAB, nullptr, 0);
+    }
+    return r;
+}
+
+void d_publish(void *vm, void *setup)
+{
+    t_setup = setup;
     if (g_probe) {
-        std::string was, now;
-        for (uint32_t i = 0; i < count && idx; i++)
-            was += (i ? "," : "") + std::to_string(idx[i]);
-        for (uint32_t i = 0; i < n; i++)
-            now += (i ? "," : "") + std::to_string(use[i]);
-        swofty::log("[setup-layout] tab %u (%s) scope %s: game [%s] -> %s [%s]", tab, tab < 8 ? c::TAB_NAMES[tab] : "?",
-                    g_active >= 0 ? g_layouts[g_active].layout.id.c_str() : "none", was.c_str(), replaced ? "layout" : "game",
-                    now.c_str());
+        uintptr_t tuning = 0;
+        float v[10] = {};
+        if (tuning_of(setup, tuning) && swofty::mem::read(tuning + TUNING_COMZ_MIN, v[0]) &&
+            swofty::mem::read(tuning + TUNING_COMZ_MAX, v[1]))
+            for (int i = 0; i < 8; i++)
+                swofty::mem::read(tuning + TUNING_BRAKE_COOLING_FRONT_MIN + uintptr_t(i) * 4, v[2 + i]);
+        swofty::log("[setup-layout] publish: tuning %p ballast %g..%g brake cooling %g..%g %g..%g duct %g..%g %g..%g",
+                    reinterpret_cast<void *>(tuning), v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
     }
-    return h_build.call<uint64_t>(vm, use, n, node, tab);
+    h_publish.call<void>(vm, setup);
+    t_setup = nullptr;
 }
 
 uint64_t d_populate(void *vm)
@@ -382,6 +451,13 @@ void refresh()
         return;
     std::lock_guard<std::mutex> g(g_lock);
     refresh_locked();
+}
+
+bool slider_cells(int slider, float &min, float &max, int &steps)
+{
+    if (!g_cells_ok || slider < 0 || slider >= c::SETUP_SLIDER_COUNT)
+        return false;
+    return read_cells(slider, min, max, steps);
 }
 
 void arm()
@@ -423,6 +499,15 @@ void arm()
         h_populate = {};
         return;
     }
+    if (uintptr_t publish = runtime::find(S_PUBLISH, "setups", "setups")) {
+        auto pu = runtime::loader::install(h_publish, publish, S_PUBLISH.what, reinterpret_cast<void *>(&d_publish));
+        if (!pu) {
+            swofty::log("[setups] layout: the publish hook failed (%s); a layout's tab 7 shows only where the game builds it",
+                        pu.error.c_str());
+            h_publish = {};
+        }
+    } else
+        swofty::log("[setups] layout: %s did not resolve; a layout's tab 7 shows only where the game builds it", S_PUBLISH.what);
     if (changed) {
         auto ch = runtime::loader::install(h_changed, changed, S_VALUE_CHANGED.what, reinterpret_cast<void *>(&d_changed));
         if (!ch) {

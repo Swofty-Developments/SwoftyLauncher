@@ -1,0 +1,18 @@
+{
+  "setup.layout": {
+    "power_unit": {
+      "mode": "append",
+      "within": [{ "setup_mode": ["f1", "f1_26"] }],
+      "sections": [
+        {
+          "tab": "weight_distribution",
+          "title": "Power unit",
+          "rows": [
+            { "slider": "brake_cooling_front", "name": "Engine map", "labels": ["Quali", "Push", "Standard", "Conserve", "Cool"], "range_text": "" },
+            { "slider": "brake_cooling_rear", "name": "ERS map", "labels": ["Balanced", "Attack", "Defend", "Harvest", "Quali", "Custom 1", "Custom 2"], "range_text": "" }
+          ]
+        }
+      ]
+    }
+  }
+}
