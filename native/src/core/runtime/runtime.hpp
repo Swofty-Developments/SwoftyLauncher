@@ -13,6 +13,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/boxes/era/box.hpp"
@@ -290,6 +291,12 @@ void speech_tick();
 // Whether the game's own team radio (the player's engineer or driver reply) has a line on the air (speech.cpp), and the
 // radio module (audio/radio.cpp): whether it fires radio.line and its follow-ups, and the flow tick.
 bool speech_radio_active();
+// Std radio through the game's own engineer (speech.cpp): asks the speech queue for a carrier line and hands Wwise the
+// samples in place of its file, with the text as its subtitle; false when the game's pipeline cannot take it. Stop marks
+// the radio line's carrier stopped, and ends hands over the radio lines whose carrier ended (true) or never played.
+bool speech_carry(uint32_t radio, const int16_t *samples, size_t count, uint32_t rate, uint16_t channels, const std::string &text);
+void speech_carry_stop(uint32_t radio);
+void speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out);
 bool radio_live();
 void radio_tick();
 // The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
