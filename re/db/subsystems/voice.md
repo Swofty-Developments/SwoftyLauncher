@@ -42,7 +42,9 @@ only once config+0x160 (the listen time) is above 2.0.
   text object the voice panel shows, 10 per-language hashed strings of 0x60 from +0xb8 (+0 hash, +0x20 text) indexed by
   module+0x1a8, 5 actions of 200 bytes from +0x7d8 (+0 type: 1 changeKeywordList, 2 playSpeechVO, 3 UICommand,
   4 GameCommand; +8 the value), +0xbe0 the command id, +0xbe4 the confidence threshold in percent, +0xbe8 flags
-  (bit 0 the default keyword, bit 2 enabled).
+  (bit 0 the default keyword, bit 2 enabled). The id is the djb2 hash of the keyword's name attribute (5381, then
+  h * 33 + byte, no case folding: "Box" is 0x0b87da6e), written by `Game_Read_SpeechRecognitionConfig` beside the
+  default bit (its stack keyword at +0x210: id at +0xdf0, flags at +0xdf8).
 - The shipped grammar has Race, Race_F1W, Qualifying and Practice lists and "Change Strategy"; Race holds 34 keywords
   (the default included), so 2 of its 36 slots are free.
 
@@ -53,7 +55,13 @@ only once config+0x160 (the listen time) is above 2.0.
   when the panel closes, when OnUiAction gets Recognised or RecognisedHidden, and while the speech VO plays (state 4
   Paused, resumed with `Voice_Start_Listening`). `Game_VoiceCommands_OnCommand` ignores a command while speech VO plays.
 - `Voice_Update_SpeechModule` consumes g_Voice_RecognitionResult on every frame, whether or not it is listening, and
-  runs the matched keyword's actions through the callbacks (see its row).
+  runs the matched keyword's actions through the callbacks (see its row). A result matches the enabled non-default
+  keyword whose phrase hash for the language (keyword+0xb8 + module+0x1a8 * 0x60) equals its hash, when its
+  confidence * 100 reaches keyword+0xbe4; hash 0 or no match runs the default keyword. Before that, a non-zero
+  module+0x86b60 names a keyword id: the update writes that keyword's hash and text as a result of confidence 1.0
+  and clears the field (no writer among the decompiled voice functions; not searched further).
+- Same offsets on Steam 1.0.145: the update (0x14449ad50) reads +0x1a8, keyword+0xb8 (list+0x180) and the phrase
+  text pointer at keyword+0xd0 with the same instructions (sigverify --disp and --dis of the slot 4 loop).
 
 ## Panel
 - `Voice_Build_CommandList` fills the panel from the active list: for a standard list, every keyword with flags bit 2
@@ -70,5 +78,12 @@ only once config+0x160 (the listen time) is above 2.0.
   with that id, ignored while speech VO plays, then `Game_VoiceCommands_CommandRecognised`); kind 2 RecognisedHidden
   runs `CommandRecognised` directly. Both then stop listening (+0x18c = 0, slot 7) and report the interaction to
   telemetry (verb from the flag, noun from the char * argument, tail jump to 0x1406d5c20).
+
+## Run
+- The core's `swofty::voice::run` finds a command of the active list by its name (the id above) or its phrase in the
+  speech language, and posts a result with that keyword's phrase hash and confidence 1.0 through config+0x170, so the
+  update runs it as a spoken one. With the core's recogniser it posts from the recogniser's slot 1 on the speech
+  update, with the game's own recogniser from the caller's thread, as the Speech Platform worker does (the post takes
+  the result's critical section).
 
 ## Inbox

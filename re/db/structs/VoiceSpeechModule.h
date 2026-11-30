@@ -27,5 +27,6 @@ struct VoiceSpeechModule {
     /* 0x86b38 */ void *on_game_action_ctx;         // L2 decomp:re/decomp/144498780.c;xref:0x142f7994b;kb:subsystems/voice.md#setup the voice commands system
     /* 0x86b40 */ int32_t list_change_pending;      // L2 decomp:re/decomp/1444985d0.c;decomp:re/decomp/144498780.c;kb:subsystems/voice.md#setup
     /* 0x86b48 */ uint64_t active_list_hash;        // L2 decomp:re/decomp/1444985d0.c;decomp:re/decomp/144498780.c;kb:subsystems/voice.md#recogniser-interface fnv1a_lower of the list name; slot 4 gets its address
+    /* 0x86b60 */ int32_t forced_command;           // L2 decomp:re/decomp/144498780.c;kb:subsystems/voice.md#listening a keyword id the update turns into a result of confidence 1.0 for that keyword, then clears; no writer among the decompiled voice functions
     /* 0x86b81 */ uint8_t initialised;              // L2 decomp:re/decomp/144498780.c;decomp:re/decomp/144498720.c;xref:0x140a274fb;kb:subsystems/voice.md#setup set after Game_Read_SpeechRecognitionConfig
 };
