@@ -5,7 +5,7 @@ description: Take the place of the game's speech recogniser, so the game's own v
 
 # Voice commands
 
-F1 25 has voice commands of its own: the player holds or presses the Talk binding, the voice panel on the MFD lists what can be said, and the engineer answers. Behind it sits the Microsoft Speech Platform. The voice library lets one addon take the place of that recogniser. The game keeps everything else: its binding, its panel, its rule of when to listen, its commands and the engineer's answers. The recogniser addon hears when the game opens and closes its listening window and hands back the text it heard. The core matches the text against the game's commands and runs the game's own command, so the panel shows it as recognised and the engineer answers as usual. Any other text goes to the addons as `voice.command`, and an addon that acts on it has the panel show it as recognised. Addons can add commands of their own: the panel lists them after the game's, and the recogniser can use them to bias what it hears.
+F1 25 has voice commands of its own: the player holds or presses the Talk binding, the voice panel on the MFD lists what can be said, and the engineer answers. Behind it sits the Microsoft Speech Platform. The voice library lets one addon take the place of that recogniser. The game keeps everything else: its binding, its panel, its rule of when to listen, its commands and the engineer's answers. The recogniser addon hears when the game opens and closes its listening window and hands back the text it heard. The core matches the text against the game's commands and runs the game's own command, so the panel shows it as recognised and the engineer answers as usual. Any other text goes to the addons as `voice.command`, and an addon that acts on it has the panel show it as recognised. Addons can add commands of their own: the panel lists them after the game's, and the recogniser can use them to bias what it hears. An addon can also run one of the game's commands with no speech at all, as if the player had said it.
 
 ```cpp [native/src/my_recogniser.cpp]
 #include <swofty/mixin.hpp>
@@ -61,13 +61,14 @@ SWOFTY_ADDON()
 [voice] voice panel: 6 game row(s), 1 addon row(s)
 [voice] heard "Box this lap": the game's command "box this lap"
 [voice] heard "is there space to pit": handled by an addon
+[voice] author.strategy runs the game's command "box this lap" (Box)
 ```
 
-- **Header:** `swofty/systems/voice.hpp`, namespace `swofty::voice`
+- **Header:** `swofty/systems/voice.hpp`, namespace `swofty::voice`; host test fake `swofty/fake_voice.hpp`
 - **Core table:** the `SwoftyCoreVoice` export, `SwoftyVoice` in `swofty_api.h`, table version 1 (`SWOFTY_VOICE_VERSION`); `SWOFTY_API_VERSION` stays 9
 - **Events:** `voice.listen` (notify) and `voice.command` (cancel), through the hooks table (API 9)
 - **Feature:** `events` (stable)
-- **Thread:** `recognise`, `heard`, `commands`, `add` and `state` from any thread; `listen` on the game's thread; the events on the flow thread
+- **Thread:** `recognise`, `heard`, `commands`, `add`, `state` and `run` from any thread; `listen` on the game's thread; the events on the flow thread
 - **Changes in the game:** with a recogniser registered, the core wraps `Voice_Create_Recogniser_Thunk` and hands the game its own recogniser in place of the Speech Platform one, and wraps `Voice_Build_CommandList` to add the addons' commands to the voice panel. Without one the game keeps its own
 
 ## Is it there
@@ -133,6 +134,41 @@ Added vc::add(std::string_view phrase); // 1 to 63 bytes of UTF-8 with at least 
 `add` returns an id with bit 31 set (`ID_BIT`). The same phrase from the same addon gets the same id. `voice.command` carries the id and the adding addon when its text matches the phrase, and id 0 for free text. An addon command never takes the place of a game command: text that matches both runs the game's.
 
 The voice panel shows the phrase as given, after the game's commands, from the next time the game builds the panel (when its active list changes). The panel holds at most ten rows and the game's come first, so the commands added first take the room that is left; `loader.log` counts those that did not fit. When the core hands a handled command to the game, its row is selected as the game's own are. The rows show only while an addon is the recogniser: with the game's own recogniser nothing would hear them.
+
+## Running a game command
+
+```cpp
+Result vc::run(std::string_view command); // ok, not_active, bad_text or off
+```
+
+`run` hands the game one of its own commands as if the player had said it, with no speech and no listening window. `command` is the keyword's name as the game's `speech_recognition.xml` spells it, the same in every language (`"Box"`, `"Engineer Quiet"`, `"Positive Strategy Change"`), or its phrase in the speech language (`"box this lap"`), matched as heard text is. The core finds it in the game's active list and reports it to the game as its recogniser would, so the game takes it on its next speech update exactly as a spoken command: the panel shows it, the game acts, and the engineer answers.
+
+- `ok`: the active list holds the command and the game takes it. Whether the game then acts is its own rule, as for a spoken command: it ignores a command while its own speech plays, and the engineer's answer says what it did.
+- `not_active`: the game has no speech recognition (no recogniser at all, or `SpeechRecognition.enabled` off), or its active list has no such enabled command right now. Each session type has its own list, and while the engineer asks a question (the strategy change) the list is that question's answers.
+- It works whether an addon or the game's own recogniser recognises speech, and any addon may call it.
+
+```cpp
+if (vc::run("Box") != vc::Result::ok)
+    swofty::log("[strategy] the game has no box command now");
+```
+
+The Race list has `Box` and no command that cancels a stop.
+
+## Testing
+
+`swofty/fake_voice.hpp` installs a fake core for host tests: a hooks table that runs your `voice.listen` and `voice.command` handlers and a voice table that keeps what your addon registers, adds, hears and runs.
+
+```cpp
+#include <swofty/fake_voice.hpp>
+
+swofty::fake::Voice fake;
+fake.install();
+fake.game_commands({{"Box", "box this lap"}, {"Engineer Quiet", "engineer quiet"}});
+my_addon_on_load();
+fake.listen(true);                                   // your listen(user, 1), then voice.listen
+bool handled = fake.command("is there space to pit"); // voice.command with your command's id
+swofty::voice::run("Box");                           // fake.ran() == {"Box"}
+```
 
 ## The events
 
