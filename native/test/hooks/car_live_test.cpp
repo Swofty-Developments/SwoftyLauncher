@@ -36,7 +36,7 @@ using Ops = cl::Ops<Tag>;
 static constexpr int CARS = 3;
 alignas(16) static uint8_t car_mem[CARS][0x600];
 alignas(16) static uint8_t steering[CARS][0x100], gearbox[CARS][0x700], diff[CARS][0x100], turbo[CARS][0x310], tank[CARS][0x110],
-    wing[CARS][0xc8], susp[CARS][0x140], engine[CARS][0x8c0];
+    wing[CARS][0xc8], susp[CARS][0x140], engine[CARS][0x2000];
 static uintptr_t table[32];
 static uint32_t count;
 static bool flow = true;
@@ -345,6 +345,123 @@ static void build_v2()
 }
 
 static uint32_t token_of(Ops &, uint32_t t) { return t; }
+
+alignas(16) static uint8_t ers[CARS][0x1a78];
+static constexpr float MEDIUM[8] = {0.0f, 0.2f, 0.3f, 0.7f, 0.7f, 0.7f, 0.7f, 0.7f};
+static constexpr float HOTLAP[8] = {1.0f, 0.25f, 0.45f, 0.9f, 1.0f, 1.0f, 0.9f, 0.9f};
+
+static size_t gear_cell(int mode, int gear)
+{
+    return cl::ERS_MODES + mode * cl::ERS_MODE_STRIDE + cl::ERS_GEAR_MODIFIERS + (gear + 1) * 4;
+}
+
+static uint32_t path_id(const char *path)
+{
+    uint32_t id = 0;
+    return Ops::op_field(path, &id) == SWOFTY_ASSET_OK ? id : 0;
+}
+
+static void build_ers()
+{
+    build_v2();
+    for (int i = 0; i < CARS; i++) {
+        memset(ers[i], 0, sizeof ers[i]);
+        attach(car_mem[i], cl::ERS, ers[i]);
+        at<float>(ers[i], 0x28) = 126.3e3f;
+        at<float>(ers[i], 0x5c) = 4e6f;
+        at<float>(ers[i], 0x68) = 0.95f;
+        at<float>(ers[i], 0x6c) = 0.95f;
+        at<float>(ers[i], 0xb28) = 1e-5f;
+        at<float>(ers[i], 0x1328) = 1.5e-5f;
+        at<float>(ers[i], 0x19f4) = 2e6f;
+        for (int g = 1; g <= 8; g++) {
+            at<float>(ers[i], gear_cell(1, g)) = MEDIUM[g - 1];
+            at<float>(ers[i], gear_cell(2, g)) = 1.0f;
+            at<float>(ers[i], gear_cell(3, g)) = HOTLAP[g - 1];
+        }
+        put_obf(engine[i], 0x1168, 0.015f, 0x0f0f0f0fu);
+    }
+}
+
+static bool near(float a, float b) { return std::fabs(a - b) <= 1e-5f * std::max(1.0f, std::fabs(b)); }
+
+static void v5_ers()
+{
+    build_ers();
+    cl::Env e = make_env();
+    e.row_ready = [](const char *row) { return std::strncmp(row, "CarEngine.wear_", 15) != 0; };
+    Ops::bind(std::move(e));
+    float v = 0;
+    expect(path_id("ers.max_deploy_power") == SWOFTY_CAR_ERS_MAX_DEPLOY_POWER &&
+               path_id("ers.medium.gear_4") == SWOFTY_CAR_ERS_GEAR_BASE + 1 * 8 + 3 &&
+               path_id("ers.deploy_scale.hotlap") == SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE + 3 &&
+               path_id("ers.deploy_scale.gear_8") == SWOFTY_CAR_ERS_DEPLOY_SCALE_GEAR_1 + 7 &&
+               path_id("ers.harvest_scale") == SWOFTY_CAR_ERS_HARVEST_SCALE &&
+               path_id("engine.pu_wear_scale") == SWOFTY_CAR_PU_WEAR_SCALE,
+           "the ERS paths name their ids");
+    expect(Ops::op_get(0, nullptr, SWOFTY_CAR_ERS_MAX_DEPLOY_POWER, &v) == SWOFTY_ASSET_OK && v == 126.3e3f &&
+               Ops::op_get(0, nullptr, SWOFTY_CAR_ERS_GEAR_BASE + 3 * 8 + 4, &v) == SWOFTY_ASSET_OK && v == 1.0f,
+           "max deploy power and a Hotlap gear cell read plain from the ERS system at CarLive+0x5a8");
+
+    uint32_t power = 0, medium = 0, fourth = 0, harvest = 0;
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_ERS_MAX_DEPLOY_POWER, SWOFTY_CAR_OP_SCALE, 1.1f, 0, &power) == SWOFTY_ASSET_OK &&
+               near(plain(ers[0], 0x28), 126.3e3f * 1.1f) && plain(ers[1], 0x28) == 126.3e3f,
+           "a scale layer on the player's max deploy power writes that car only");
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE + 1, SWOFTY_CAR_OP_SCALE, 1.2f, 0, &medium) ==
+               SWOFTY_ASSET_OK,
+           "a scale layer on ers.deploy_scale.medium");
+    bool medium_ok = true, others_ok = true;
+    for (int g = 1; g <= 8; g++) {
+        medium_ok &= near(plain(ers[0], gear_cell(1, g)), MEDIUM[g - 1] * 1.2f);
+        others_ok &= plain(ers[0], gear_cell(3, g)) == HOTLAP[g - 1] && plain(ers[0], gear_cell(2, g)) == 1.0f;
+    }
+    expect(medium_ok && others_ok, "scales the eight Medium gear cells and leaves the other modes alone");
+    expect(Ops::op_get(0, nullptr, SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE + 1, &v) == SWOFTY_ASSET_OK && near(v, 1.2f) &&
+               Ops::op_get(1, nullptr, SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE + 1, &v) == SWOFTY_ASSET_OK && v == 1.0f,
+           "get on a group answers its own factor per car");
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_ERS_DEPLOY_SCALE_GEAR_1 + 3, SWOFTY_CAR_OP_SCALE, 0.5f, 0, &fourth) ==
+                   SWOFTY_ASSET_OK &&
+               near(plain(ers[0], gear_cell(1, 4)), 0.7f * 1.2f * 0.5f) && near(plain(ers[0], gear_cell(3, 4)), 0.9f * 0.5f) &&
+               near(plain(ers[0], gear_cell(1, 5)), 0.7f * 1.2f),
+           "a gear group composes with the mode group on the cells both name");
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE + 1, SWOFTY_CAR_OP_SET, 1.0f, 0, nullptr) ==
+                   SWOFTY_ASSET_INVALID &&
+               Ops::op_layer("map", 0, SWOFTY_CAR_ERS_HARVEST_SCALE, SWOFTY_CAR_OP_SCALE, 9.0f, 0, nullptr) ==
+                   SWOFTY_ASSET_INVALID &&
+               Ops::op_set(0, nullptr, SWOFTY_CAR_ERS_HARVEST_SCALE, 1.0f) == SWOFTY_ASSET_UNAVAILABLE,
+           "a group takes scale layers within 0 .. 4 only, and set on it is unavailable");
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_ERS_HARVEST_SCALE, SWOFTY_CAR_OP_SCALE, 1.25f, 0, &harvest) == SWOFTY_ASSET_OK &&
+               near(plain(ers[0], 0x68), 0.95f * 1.25f) && near(plain(ers[0], 0x6c), 0.95f * 1.25f),
+           "ers.harvest_scale scales both harvest efficiencies");
+
+    at<float>(ers[0], gear_cell(1, 4)) = 0.6f;
+    Ops::apply_all();
+    expect(near(plain(ers[0], gear_cell(1, 4)), 0.6f * 1.2f * 0.5f),
+           "a value the game rewrote is the new base, and the groups apply on it");
+
+    Ops::op_unlayer(fourth);
+    Ops::op_unlayer(medium);
+    bool restored = plain(ers[0], gear_cell(1, 4)) == 0.6f && plain(ers[0], gear_cell(3, 4)) == 0.9f;
+    for (int g = 5; g <= 8; g++)
+        restored &= plain(ers[0], gear_cell(1, g)) == MEDIUM[g - 1];
+    expect(restored, "removing the group layers puts every cell back");
+    Ops::op_unlayer(power);
+    Ops::op_unlayer(harvest);
+    expect(plain(ers[0], 0x28) == 126.3e3f && plain(ers[0], 0x68) == 0.95f, "and the plain fields too");
+
+    expect(Ops::op_get(0, nullptr, SWOFTY_CAR_ENGINE_WEAR_ICE_RATE, &v) == SWOFTY_ASSET_UNAVAILABLE,
+           "the engine wear rates stay off until their rows are verified");
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_PU_WEAR_SCALE, SWOFTY_CAR_OP_SCALE, 1.12f, 0, nullptr) == SWOFTY_ASSET_OK &&
+               near(plain(ers[0], 0xb28), 1e-5f * 1.12f) && near(plain(ers[0], 0x1328), 1.5e-5f * 1.12f) &&
+               (at<uint32_t>(engine[0], 0x1168) ^ at<uint32_t>(engine[0], 0x1170)) == bits(0.015f),
+           "engine.pu_wear_scale reaches the members that are on and leaves an off one alone");
+
+    Ops::bind(make_env());
+    expect(Ops::op_layer("map", 0, SWOFTY_CAR_PU_WEAR_SCALE, SWOFTY_CAR_OP_SCALE, 2.0f, 0, nullptr) == SWOFTY_ASSET_OK &&
+               Ops::op_get(0, nullptr, SWOFTY_CAR_ENGINE_WEAR_ICE_RATE, &v) == SWOFTY_ASSET_OK && near(v, 0.03f) &&
+               at<uint32_t>(engine[0], 0x1170) == 0x0f0f0f0fu,
+           "with its row ready, the ICE wear rate (obf) takes the group's scale");
+}
 
 static void v2_fields()
 {
@@ -923,6 +1040,7 @@ int main()
     v2_gating();
     v2_refit();
     v3_fuel();
+    v5_ers();
     replay_frames();
     replay_hold();
     player_facts_sync();

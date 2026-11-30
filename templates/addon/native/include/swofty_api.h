@@ -1849,6 +1849,36 @@ typedef struct SwoftyLive {
 #define SWOFTY_CAR_AI_BLOCKING_AVOIDANCE_DECREASE_RATE 126u
 #define SWOFTY_CAR_AI_BLOCKING_MERGE_BACK_TO_RACING_LINE 127u
 
+/* Version 5: the EnergyRecoverySystem and the power unit wear rates, read by the game on every step, so a write reaches
+   the car on the next one. ERS_MAX_DEPLOY_POWER W (2025 126.3e3, 2026 350e3); ERS_DEPLOY_LIMIT J deployed per lap
+   (DeployLimitMGUK); ERS_HARVEST_LIMIT J the MGU-K may harvest per lap, the limit in force (the ERS reset copies
+   HarvestLimitMGUK into it); the MGU-K and MGU-H harvest efficiencies; the MGU-K brake torque limit (Nm); the MGU-H
+   exhaust power coefficient; the ES and MGU-K base wear rates. ENGINE_WEAR_*_RATE are the Engine's ICE, TC, MGU-H and
+   CE wear rates (per hour of use). ERS_GEAR_BASE + mode * 8 + gear - 1 is the deploy fraction of one forward gear
+   (1 to 8) in one ERS mode (0 none, 1 medium, 2 overtake, 3 hotlap): the game deploys MaxDeployPower x fraction x
+   the track's factor, the product clamped to -1 .. 1. Group fields take scale layers only and multiply every field
+   they name: ERS_DEPLOY_SCALE_BASE + mode the mode's eight gear cells, ERS_DEPLOY_SCALE_GEAR_1 + gear - 1 that gear in
+   every mode, ERS_HARVEST_SCALE both harvest efficiencies, PU_WEAR_SCALE the six wear rates; get returns the group's
+   own factor and set answers SWOFTY_ASSET_UNAVAILABLE. */
+#define SWOFTY_CAR_ERS_MAX_DEPLOY_POWER 128u
+#define SWOFTY_CAR_ERS_DEPLOY_LIMIT 129u
+#define SWOFTY_CAR_ERS_HARVEST_LIMIT 130u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUK 131u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUH 132u
+#define SWOFTY_CAR_ERS_MAX_BRAKE_TORQUE_MGUK 133u
+#define SWOFTY_CAR_ERS_EXHAUST_POWER_COEFFICIENT 134u
+#define SWOFTY_CAR_ERS_WEAR_RATE_ES 135u
+#define SWOFTY_CAR_ERS_WEAR_RATE_MGUK 136u
+#define SWOFTY_CAR_ENGINE_WEAR_ICE_RATE 137u
+#define SWOFTY_CAR_ENGINE_WEAR_TC_RATE 138u
+#define SWOFTY_CAR_ENGINE_WEAR_MGUH_RATE 139u
+#define SWOFTY_CAR_ENGINE_WEAR_CE_RATE 140u
+#define SWOFTY_CAR_ERS_GEAR_BASE 144u /* 144 .. 175 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE 176u /* 176 .. 179 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_GEAR_1 180u /* 180 .. 187 */
+#define SWOFTY_CAR_ERS_HARVEST_SCALE 188u
+#define SWOFTY_CAR_PU_WEAR_SCALE 189u
+
 #define SWOFTY_CAR_FUEL_MIX_LEAN 1u
 #define SWOFTY_CAR_FUEL_MIX_STANDARD 2u
 #define SWOFTY_CAR_FUEL_MIX_RICH 4u

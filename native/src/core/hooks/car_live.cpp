@@ -175,6 +175,20 @@ constexpr Row ROWS[] = {
     {"AiDriverConfig.blocking_blocking_variable_offset_fraction", true},
     {"AiDriverConfig.blocking_avoidance_decrease_rate", true},
     {"AiDriverConfig.blocking_merge_back_to_racing_line", false},
+    {"CarErs.max_deploy_power", true},
+    {"CarErs.deploy_limit_mguk", true},
+    {"CarErs.lap_harvest_limit", true},
+    {"CarErs.energy_harvest_efficiency_mguk", true},
+    {"CarErs.energy_harvest_efficiency_mguh", true},
+    {"CarErs.max_brake_torque_mguk", true},
+    {"CarErs.exhaust_power_coefficient", true},
+    {"CarErs.base_wear_rate_es", true},
+    {"CarErs.base_wear_rate_mguk", true},
+    {"CarErs.modes", true},
+    {"CarEngine.wear_ice_rate", false},
+    {"CarEngine.wear_tc_rate", false},
+    {"CarEngine.wear_mguh_rate", false},
+    {"CarEngine.wear_ce_rate", false},
 };
 
 bool row_ready(const char *name)

@@ -185,7 +185,44 @@ brakes.bias                            0 .. 1, rewritten when a setup is applied
 brakes.pressure                        0 .. 4
 suspension.front.camber  .toe  .anti_roll  .ride_height_offset
 suspension.rear.camber   .toe  .anti_roll  .ride_height_offset
+
+ers.max_deploy_power                   W, 0 .. 2e6 (2025 126.3 kW, 2026 350 kW); every mode's deploy power scales with it
+ers.<mode>.gear_<1..8>                 -1 .. 2, the deploy fraction of one gear in one mode (none, medium, overtake, hotlap)
+ers.deploy_limit                       J deployed per lap, 0 .. 1e8 (2025 4 MJ, 2026 13 MJ)
+ers.harvest_limit                      J the MGU-K may harvest per lap, the limit in force (2025 2 MJ)
+ers.harvest_efficiency_mguk            0 .. 4, the MGU-K's brake harvest efficiency (0.95)
+ers.harvest_efficiency_mguh            0 .. 4, the MGU-H's exhaust harvest efficiency (0.95; 0 on 2026 cars)
+ers.max_brake_torque_mguk              Nm, the MGU-K's harvest torque limit under braking
+ers.exhaust_power_coefficient          the MGU-H's exhaust power factor
+ers.wear_rate_es  .wear_rate_mguk      the energy store's and the MGU-K's wear per second of use
+engine.wear_ice_rate  .wear_tc_rate  .wear_mguh_rate  .wear_ce_rate   off: needs a verify row (see Readiness)
+
+ers.deploy_scale.<mode>                group, 0 .. 4: multiplies the eight gear cells of one mode
+ers.deploy_scale.gear_<1..8>           group: multiplies that gear's cell in every mode
+ers.harvest_scale                      group: multiplies both harvest efficiencies
+engine.pu_wear_scale                   group: multiplies the six power unit wear rates
 ```
+
+The game deploys `max_deploy_power x gear cell x the track's deploy factor` in the car's current ERS mode, the product clamped to -1 .. 1, so a cell scaled past the track's ceiling deploys no more: raise `ers.max_deploy_power` for more power than the stock map's best gear. It reads every ERS field on every physics step, so a write reaches the car on the next one. `ers.harvest_limit` is the limit the game copied from the handling file at the car's ERS reset; a layer on it outlives that reset like any other.
+
+A group field has no storage of its own. It takes `scale` layers only (`set` and `add` layers answer `Result::invalid`, and `set` answers `Result::unavailable`), and each of its layers joins the layers of every field it names, in priority order with them, so one ERS map is a handful of group layers:
+
+```cpp
+using namespace swofty;
+using cars::live::Cars;
+using cars::live::Layer;
+
+// ATTACK: 15 % more deploy in 5th to 8th gear in every mode, and 10 % more harvest.
+static Layer attack[] = {
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_5", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_6", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_7", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_8", 1.15f),
+    Layer::scale(Cars::player(), "ers.harvest_scale", 1.10f),
+};
+```
+
+`get` on a group answers the product of that group's own layers on the car.
 
 `engine.power_scale`, `engine.limiter_offset_rpm` and `ai.grip_scale` are the core's own handlers: nothing is written to the car, and a car with no layer on them runs the game's code unchanged. `engine.power_scale` scales the fuel flow too, and the limiter cut with it. The suspension fields are copied into the solver every frame, so a write reaches the car on the next frame.
 
@@ -584,6 +621,7 @@ These fields are on; each rests on a verified row:
 
 ```text
 engine.power_scale, engine.limiter_offset_rpm, ai.grip_scale
+ers.* (CarErs rows), ers.deploy_scale.*, ers.harvest_scale
 aero.lift_scale, aero.drag_scale, aero.slipstream_*
 brakes.bias, brakes.pressure
 suspension.front/rear.camber, toe, anti_roll, ride_height_offset
@@ -596,6 +634,8 @@ A ballast change rebuilds the car's mass without the fuel; the fuel mass comes b
 These stay off:
 
 ```text
+engine.wear_*_rate     Car_Engine_UpdateWear (0x1446893c0) reads them, but the CarEngine wear rate rows have no
+                       independent agree verify row yet; engine.pu_wear_scale reaches the ES and MGU-K rates meanwhile
 tyres.*.grip_scale     the tyre solver (Car_Suspension_SolveWheels) never reads CarSuspTyreType.grip_multiplier;
                        only the AI snapshot (0x1405ee660) and force feedback do, so a write changes neither the car's grip nor the lap time
 refit_tyres            returns unavailable until a car-to-tyre-component lookup is bound
