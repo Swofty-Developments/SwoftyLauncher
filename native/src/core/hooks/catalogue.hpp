@@ -141,6 +141,7 @@ inline constexpr Event EVENTS[] = {
     {"speech.line", N, "swofty::speech::events::Line", 1, false, Fired::yes, nullptr},
     {"speech.line.timed", N, "swofty::speech::events::Timed", 1, false, Fired::yes, nullptr},
     {"speech.line.end", N, "swofty::speech::events::Ended", 1, false, Fired::yes, nullptr},
+    {"speech.line.dropped", N, "swofty::speech::events::Dropped", 1, false, Fired::yes, nullptr},
 
     {"radio.line", N, "swofty::radio::events::Line", 1, false, Fired::yes, nullptr},
     {"radio.line.start", N, "swofty::radio::events::Started", 1, false, Fired::yes, nullptr},

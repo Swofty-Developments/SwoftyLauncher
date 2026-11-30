@@ -692,6 +692,73 @@ typedef struct SwoftyAddons {
     int (*on)(const char *id);
 } SwoftyAddons;
 
+/* The game's own voice lines (swofty/systems/speech.hpp), read through the SwoftyCoreSpeech export, so an addon built
+   against this header also loads on an older core (the export is missing there and every call answers
+   SWOFTY_SPEECH_OFF). Table version 1. Every call works out the calling addon from its return address and answers
+   SWOFTY_SPEECH_NO_ADDON for a DLL in no addon's manifest. Any thread.
+   mute: holds the caller's mute on the game's voice lines whose speaker name starts with `speaker` ("engineer" holds
+   engineer1) and whose category is `category` (SWOFTY_SPEECH_ANY_CATEGORY for every category). The game does not play
+   a muted line and shows no subtitle for it; it retires the line as if it had played, so whatever waits on it goes
+   on, and the core fires speech.line.dropped for it instead of speech.line. A line said through say_event or
+   say_stems is never muted. The mute holds until unmute or the game exits; the same mute twice is one mute. Returns
+   SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a speaker that is empty, longer than 31 bytes or not [A-Za-z0-9_]),
+   SWOFTY_SPEECH_FULL (the caller holds SWOFTY_SPEECH_MUTES mutes) or SWOFTY_SPEECH_OFF (the core cannot mute on this
+   build: the speech events are off or the line layout is not proven).
+   unmute: lifts that mute of the caller: SWOFTY_SPEECH_OK, or SWOFTY_SPEECH_UNKNOWN when the caller holds no such
+   mute.
+   say_event: asks the game's speech system to say its speech event `event` (a name from the game's speech events,
+   any case: "eng_gap_ahd", "RedFlag_Deploy"), then, as one utterance, the fragments the game's engineer says for each
+   of `values` (count 0 to SWOFTY_SPEECH_VALUES) in order. The game picks the event's variant, plays it on the event's
+   speaker with its radio sound, shows its subtitle and queues it with its own lines. *id (may be NULL) receives the
+   id the game gave the event's request. Returns SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a name that is empty, longer
+   than SWOFTY_SPEECH_NAME_BYTES - 1 or not [A-Za-z0-9_], too many values, a value of an unknown kind or one the game
+   has no fragments for), SWOFTY_SPEECH_UNKNOWN (the game has no such event loaded, or refused the request) or
+   SWOFTY_SPEECH_OFF (the core cannot reach the game's speech system on this build, or the session has none).
+   say_stems: the same for 1 to SWOFTY_SPEECH_PARTS stems said back to back as one utterance. A stem is a line's
+   subtitle stem ("eng_time_s_12") or "event#index" (variant index of a speech event, from 0: "eng_gap_ahd#2"). A
+   stem that is not an event's name or an event#index is looked up among every event's variants.
+   has_event, has_stem: 1 when the game's loaded speech events hold that event, or a variant with that stem (or that
+   event#index), else 0. */
+#define SWOFTY_SPEECH_VERSION 1
+#define SWOFTY_SPEECH_NAME_BYTES 96
+#define SWOFTY_SPEECH_PARTS 8
+#define SWOFTY_SPEECH_VALUES 4
+#define SWOFTY_SPEECH_MUTES 8
+#define SWOFTY_SPEECH_ANY_CATEGORY 0xff
+enum {
+    SWOFTY_SPEECH_SECONDS = 1,
+    SWOFTY_SPEECH_LAPTIME = 2,
+    SWOFTY_SPEECH_NUMBER = 3,
+};
+enum {
+    SWOFTY_SPEECH_OK = 0,
+    SWOFTY_SPEECH_OFF = 1,
+    SWOFTY_SPEECH_NO_ADDON = 2,
+    SWOFTY_SPEECH_UNKNOWN = 3,
+    SWOFTY_SPEECH_BAD = 4,
+    SWOFTY_SPEECH_FULL = 5,
+};
+/* kind: SWOFTY_SPEECH_SECONDS (a gap or a time in seconds, 0 to 239.9, said to a tenth: "one point four seconds", "a
+   minute and twelve point three seconds"; a whole minute plus under a second has no fragments), SWOFTY_SPEECH_LAPTIME
+   (a lap time of 1:00.0 to 3:59.9 in seconds, said as minutes, seconds and tenth) or SWOFTY_SPEECH_NUMBER (a whole
+   number 0 to 59). */
+typedef struct SwoftySpeechValue {
+    uint32_t kind;
+    uint32_t reserved;
+    double value;
+} SwoftySpeechValue;
+
+typedef struct SwoftySpeech {
+    uint32_t size;
+    uint32_t version;
+    int (*mute)(const char *speaker, uint8_t category);
+    int (*unmute)(const char *speaker, uint8_t category);
+    int (*say_event)(const char *event, const SwoftySpeechValue *values, uint32_t count, uint32_t *id);
+    int (*say_stems)(const char *const *stems, uint32_t count, uint32_t *id);
+    int (*has_event)(const char *event);
+    int (*has_stem)(const char *stem);
+} SwoftySpeech;
+
 /* The list a ui tile event (ui.home.tiles, ui.career_content.tiles, ui.car_category.tiles, ui.era.tiles) hands a
    handler, as a versioned table of C functions: payload version 2 carries `const SwoftyTileList *tiles` next to the
    opaque v1 `list`. `self` is the first argument of every function. A function a core does not implement is NULL (check
@@ -2278,6 +2345,7 @@ typedef uint32_t (*SwoftyCoreLangVersionFn)(void);
 typedef const SwoftyUi *(*SwoftyCoreUiFn)(void);
 typedef const SwoftyRadio *(*SwoftyCoreRadioFn)(void);
 typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
+typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2309,6 +2377,7 @@ SWOFTY_EXPORT uint32_t SwoftyCoreLangVersion(void);
 SWOFTY_EXPORT const SwoftyUi *SwoftyCoreUi(void);
 SWOFTY_EXPORT const SwoftyRadio *SwoftyCoreRadio(void);
 SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
+SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
 
 #ifdef __cplusplus
 }
