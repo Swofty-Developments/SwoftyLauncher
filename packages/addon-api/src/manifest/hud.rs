@@ -12,6 +12,9 @@ pub struct Hud {
     /// The addon's own MFD page, which holds its rows with `page` "addon".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mfd_page: Option<HudMfdPage>,
+    /// A line the addon fills from native code on the pit window, pit approach and pit lane graphics.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pit_info: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

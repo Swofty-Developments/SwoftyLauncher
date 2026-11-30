@@ -209,6 +209,9 @@ pub struct SessionAddon {
     pub mfd_rows: Vec<HudMfdRow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mfd_page: Option<HudMfdPage>,
+    /// The addon fills the pit graphics' info line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pit_info: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -373,6 +376,7 @@ impl SessionSettings {
                     .cloned()
                     .collect(),
                 mfd_page: m.hud.as_ref().and_then(|h| h.mfd_page.clone()),
+                pit_info: m.hud.as_ref().is_some_and(|h| h.pit_info),
             })
             .collect();
         let out = Self {

@@ -76,6 +76,20 @@ fn hud_mfd_rows_take_values_a_default_and_a_page() {
     assert_eq!(rows[2].page, MfdRowPage::CarSettings);
     assert_eq!(rows[3].values, ["ASK"]);
     assert_eq!(hud.mfd_page.unwrap().title, "RADIO");
+    assert!(!hud.pit_info);
+}
+
+#[test]
+fn hud_pit_info_is_a_flag_of_its_own() {
+    let with = |hud: &str| GRID24.replace(r#""operations":"#, &format!(r#""hud": {hud}, "operations":"#));
+    let m = AddonManifest::parse(&with(r#"{ "pit_info": true }"#)).unwrap();
+    let hud = m.hud.unwrap();
+    assert!(hud.pit_info && hud.mfd_rows.is_none());
+    let back = serde_json::to_value(&hud).unwrap();
+    assert_eq!(back, serde_json::json!({ "pit_info": true }));
+    let off = serde_json::to_value(crate::manifest::Hud::default()).unwrap();
+    assert_eq!(off, serde_json::json!({}));
+    assert!(AddonManifest::parse(&with(r#"{ "pit_info": "yes" }"#)).is_err());
 }
 
 #[test]
