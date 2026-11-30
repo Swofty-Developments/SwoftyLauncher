@@ -658,6 +658,70 @@ typedef struct SwoftyRadio {
     uint32_t (*pending)(void);
 } SwoftyRadio;
 
+/* Voice commands (swofty/systems/voice.hpp), read through the SwoftyCoreVoice export, so an addon built against this
+   header also loads on an older core (the export is missing there). The game keeps its own voice commands (its Talk
+   binding, the voice panel on the MFD, its engineer's answers); an addon takes the place of the game's speech
+   recogniser (the Microsoft Speech Platform). Table version 1.
+   recognise: the calling addon becomes the recogniser. r->listen(r->user, 1) runs when the game opens its listening
+   window (the player pressed Talk, or the window resumes after the engineer spoke) and (r->user, 0) when it closes
+   it, on the game's thread: return at once. Call it from SwoftyAddonInit or SWOFTY_ON_LOAD, before the game sets up
+   recognition at boot (later: SWOFTY_VOICE_LATE). One addon at a time (another one's call: SWOFTY_VOICE_TAKEN);
+   NULL withdraws the caller. Without a recogniser the game keeps its own.
+   heard: what was said in the window, UTF-8 text of at most SWOFTY_VOICE_TEXT_BYTES bytes, confidence 0 to 1; only
+   the recogniser calls it (SWOFTY_VOICE_NOT_RECOGNISER), from any thread, also after the window closed. The core
+   matches the text against the commands of the game's active list, ignoring letter case, punctuation and extra
+   spaces. A match runs the game's own path: the panel shows the command as recognised and the engineer answers. Any
+   other text fires voice.command on the flow thread; when a handler sets handled, the panel shows it as recognised,
+   otherwise as not recognised and the engineer asks to say it again. Empty text is not recognised.
+   commands: the commands a recogniser should expect, the game's active list first, then every addon command, each
+   followed by '\n', UTF-8; SWOFTY_VOICE_TOO_SMALL with *len the size needed when cap is too small or out is NULL.
+   add: a command of the calling addon, a phrase of 1 to SWOFTY_VOICE_PHRASE_BYTES - 1 bytes; *id receives its id
+   (bit 31 set), which voice.command carries when the text matches the phrase. The same phrase twice gives the same
+   id. At most SWOFTY_VOICE_COMMANDS across addons (SWOFTY_VOICE_FULL).
+   state: SWOFTY_VOICE_STATE_OFF (no module, or its feature is off), _GAME (the game runs its own recogniser),
+   _WAITING (a recogniser is registered, the game has not set recognition up yet), _IDLE or _LISTENING. */
+#define SWOFTY_VOICE_VERSION 1
+#define SWOFTY_VOICE_TEXT_BYTES 240
+#define SWOFTY_VOICE_PHRASE_BYTES 64
+#define SWOFTY_VOICE_ADDON_BYTES 64
+#define SWOFTY_VOICE_COMMANDS 64
+#define SWOFTY_VOICE_ID_BIT 0x80000000u
+enum {
+    SWOFTY_VOICE_OK = 0,
+    SWOFTY_VOICE_OFF = 1,
+    SWOFTY_VOICE_NO_ADDON = 2,
+    SWOFTY_VOICE_TAKEN = 3,
+    SWOFTY_VOICE_LATE = 4,
+    SWOFTY_VOICE_NOT_RECOGNISER = 5,
+    SWOFTY_VOICE_BAD_TEXT = 6,
+    SWOFTY_VOICE_FULL = 7,
+    SWOFTY_VOICE_TOO_SMALL = 8,
+};
+enum {
+    SWOFTY_VOICE_STATE_OFF = 0,
+    SWOFTY_VOICE_STATE_GAME = 1,
+    SWOFTY_VOICE_STATE_WAITING = 2,
+    SWOFTY_VOICE_STATE_IDLE = 3,
+    SWOFTY_VOICE_STATE_LISTENING = 4,
+};
+typedef void (*SwoftyVoiceListenFn)(void *user, int on);
+typedef struct SwoftyVoiceRecogniser {
+    uint32_t size;
+    uint32_t reserved;
+    void *user;
+    SwoftyVoiceListenFn listen;
+} SwoftyVoiceRecogniser;
+
+typedef struct SwoftyVoice {
+    uint32_t size;
+    uint32_t version;
+    int (*recognise)(const SwoftyVoiceRecogniser *r);
+    int (*heard)(const char *text, float confidence);
+    int (*commands)(char *out, size_t cap, size_t *len);
+    int (*add)(const char *phrase, uint32_t *id);
+    int (*state)(void);
+} SwoftyVoice;
+
 /* Enabled-addon queries (swofty/addons.hpp), read through the SwoftyCoreAddons export, so an addon built against
    this header also loads on an older core (the export is missing there and on() returns 0). Table version 1.
    on: returns 1 when the addon with that id is enabled in the current launch profile (native or data-only), 0 when
@@ -2255,6 +2319,7 @@ typedef uint32_t (*SwoftyCoreLangVersionFn)(void);
 typedef const SwoftyUi *(*SwoftyCoreUiFn)(void);
 typedef const SwoftyRadio *(*SwoftyCoreRadioFn)(void);
 typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
+typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 

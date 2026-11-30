@@ -493,3 +493,44 @@ fn radio_constants_match_header() {
         (0, 1, 0, 1, 2)
     );
 }
+
+#[test]
+fn voice_constants_match_header() {
+    let define = |name: &str| -> i64 {
+        let prefix = format!("#define {name} ");
+        let line = HEADER
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{name}"));
+        let value = line[prefix.len()..].trim().trim_end_matches('u');
+        match value.strip_prefix("0x") {
+            Some(hex) => i64::from_str_radix(hex, 16).unwrap(),
+            None => value.parse().unwrap(),
+        }
+    };
+    assert_eq!(define("SWOFTY_VOICE_VERSION"), VOICE_VERSION as i64);
+    assert_eq!(define("SWOFTY_VOICE_TEXT_BYTES"), VOICE_TEXT_BYTES as i64);
+    assert_eq!(define("SWOFTY_VOICE_PHRASE_BYTES"), VOICE_PHRASE_BYTES as i64);
+    assert_eq!(define("SWOFTY_VOICE_ADDON_BYTES"), VOICE_ADDON_BYTES as i64);
+    assert_eq!(define("SWOFTY_VOICE_COMMANDS"), VOICE_COMMANDS as i64);
+    assert_eq!(define("SWOFTY_VOICE_ID_BIT"), VOICE_ID_BIT as i64);
+    for (name, value) in [
+        ("SWOFTY_VOICE_OK = 0", VOICE_OK),
+        ("SWOFTY_VOICE_OFF = 1", VOICE_OFF),
+        ("SWOFTY_VOICE_NO_ADDON = 2", VOICE_NO_ADDON),
+        ("SWOFTY_VOICE_TAKEN = 3", VOICE_TAKEN),
+        ("SWOFTY_VOICE_LATE = 4", VOICE_LATE),
+        ("SWOFTY_VOICE_NOT_RECOGNISER = 5", VOICE_NOT_RECOGNISER),
+        ("SWOFTY_VOICE_BAD_TEXT = 6", VOICE_BAD_TEXT),
+        ("SWOFTY_VOICE_FULL = 7", VOICE_FULL),
+        ("SWOFTY_VOICE_TOO_SMALL = 8", VOICE_TOO_SMALL),
+        ("SWOFTY_VOICE_STATE_OFF = 0", VOICE_STATE_OFF),
+        ("SWOFTY_VOICE_STATE_GAME = 1", VOICE_STATE_GAME),
+        ("SWOFTY_VOICE_STATE_WAITING = 2", VOICE_STATE_WAITING),
+        ("SWOFTY_VOICE_STATE_IDLE = 3", VOICE_STATE_IDLE),
+        ("SWOFTY_VOICE_STATE_LISTENING = 4", VOICE_STATE_LISTENING),
+    ] {
+        assert!(HEADER.contains(name), "{name}");
+        assert_eq!(name.rsplit("= ").next().unwrap().parse::<i32>().unwrap(), value);
+    }
+}

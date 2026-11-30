@@ -19,6 +19,7 @@ mod radio;
 mod settings;
 mod storage;
 mod telemetry;
+mod voice;
 
 use std::ffi::{c_char, c_int, c_void};
 
@@ -71,6 +72,12 @@ pub use storage::SwoftyStorage;
 pub use telemetry::{
     EVENT_TELEMETRY_COLLISION, EVENT_TELEMETRY_OVERTAKE, EVENT_TELEMETRY_RETIREMENT, SwoftyCarState,
     SwoftyParticipant, SwoftySessionState, SwoftyTelemetry, SwoftyTelemetryFeed, TELEMETRY_VERSION,
+};
+pub use voice::{
+    SwoftyVoice, SwoftyVoiceListenFn, SwoftyVoiceRecogniser, VOICE_ADDON_BYTES, VOICE_BAD_TEXT,
+    VOICE_COMMANDS, VOICE_FULL, VOICE_ID_BIT, VOICE_LATE, VOICE_NO_ADDON, VOICE_NOT_RECOGNISER, VOICE_OFF,
+    VOICE_OK, VOICE_PHRASE_BYTES, VOICE_STATE_GAME, VOICE_STATE_IDLE, VOICE_STATE_LISTENING, VOICE_STATE_OFF,
+    VOICE_STATE_WAITING, VOICE_TAKEN, VOICE_TEXT_BYTES, VOICE_TOO_SMALL, VOICE_VERSION,
 };
 
 pub const SWOFTY_API_VERSION: u32 = 9;
