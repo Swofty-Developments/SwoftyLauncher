@@ -22,7 +22,7 @@ pub use compat::{AddonNeed, Compat, Conflict, Platform, Requirement};
 pub use hud::{
     Hud, HudMfd, HudMfdPage, HudMfdRow, MFD_ADDON_PAGE_ROWS_MAX, MFD_PAGE_TITLE_MAX, MFD_ROW_ID_MAX,
     MFD_ROW_LABEL_MAX, MFD_ROW_VALUE_MAX, MFD_ROW_VALUES_MAX, MFD_ROWS_MAX, MFD_STOCK_PAGE_ROWS_MAX,
-    MFD_TEXT_MAX, MfdRowPage,
+    MFD_TEXT_MAX, MfdRowIcon, MfdRowPage,
 };
 pub use kind::{Category, ExperimentalFeature, Kind, Multiplayer, Origin};
 pub use launcher::{

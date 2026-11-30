@@ -75,6 +75,35 @@ pub struct HudMfdRow {
     /// The player cannot change it; the addon sets its value.
     #[serde(default)]
     pub read_only: bool,
+    /// One of the game's row icons beside the label; none by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<MfdRowIcon>,
+}
+
+/// The icons of the game's own settings rows an addon row can show.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MfdRowIcon {
+    Fuel,
+    BrakeBias,
+    Differential,
+    Downforce,
+    Tyres,
+    Repair,
+}
+
+impl MfdRowIcon {
+    /// The icon's entry in the game's `overrides.osd.car_settings_icons`.
+    pub fn texture(self) -> &'static str {
+        match self {
+            MfdRowIcon::Fuel => "fuel",
+            MfdRowIcon::BrakeBias => "brake_bias",
+            MfdRowIcon::Differential => "differential",
+            MfdRowIcon::Downforce => "downforce",
+            MfdRowIcon::Tyres => "tyre_select",
+            MfdRowIcon::Repair => "repair_icon",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

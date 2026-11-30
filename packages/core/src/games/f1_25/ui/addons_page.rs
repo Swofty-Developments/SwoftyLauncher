@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use swofty_addon::manifest::MfdRowPage;
+use swofty_addon::manifest::{MfdRowIcon, MfdRowPage};
 
 use super::{mfd, stock_rows};
 use crate::addons::settings::SessionSettings;
@@ -47,6 +47,7 @@ pub struct PageRow {
     pub values: Vec<String>,
     pub default: usize,
     pub read_only: bool,
+    pub icon: Option<MfdRowIcon>,
     /// The row's slot: its node is `swofty_mfd_<slot>` and its data `ui_menu_data.swofty.mfd_r<slot>`.
     pub slot: usize,
     /// The addon page's title, on the rows of that page.
@@ -82,6 +83,7 @@ pub fn page_rows(settings: &SessionSettings) -> Vec<PageRow> {
                 values: r.values.clone(),
                 default: r.default,
                 read_only: r.read_only,
+                icon: r.icon,
                 slot: out.len(),
                 page_title: (r.page == MfdRowPage::Addon).then(|| title.clone()).flatten(),
             });
