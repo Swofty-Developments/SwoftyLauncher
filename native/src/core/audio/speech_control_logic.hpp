@@ -23,9 +23,16 @@
 // probe-distance bytes, +0x708 the slot mask, +0x718 the distance step and +0x71c its shift. A record's variants are
 // 16-byte {u64 item, u8 flags} entries from +0x10 to +0x18; +0x30 is the index of the variant the event said last and
 // +0x38 a byte that walks the list backwards. The poster picks the next variant from that index (wrapping) whose
-// flags have bit 2, so writing the index just before a request makes the game say the variant after it. A variant's
-// item indexes the speech system's 0x88-byte item table at speech+0x728 (count +0x7cc), the table the line's +0x80
-// index reads its speaker from: item +0x18 is the line's subtitle stem (char *).
+// flags have bit 2. A variant's item indexes the speech system's 0x88-byte item table at speech+0x728 (count +0x7cc),
+// the table the line's +0x80 index reads its speaker from: item +0x18 is the line's subtitle stem (char *), +0x60 the
+// speaker record (+0x18 its name), +0x68 the category, +0x81 set for a clip in the speaker's startup bank.
+//
+// That table is not what a request asks by. The request call (the owner's vtable +0x118, 0x140a20500 on the KB build)
+// only knows the request-level names of three tables at speech +0x550, +0x5a8 and +0x670 (eng_trailing,
+// eng_radiocheck, ...); a nested event such as eng_gap_ahd or a number fragment is not one, and a name none of them
+// holds is queued as sound_of_silence. The leaf player then refuses a leaf whose line still plays, whose priority is
+// under the current one, or whose play counts are used up. So the core asks for a name the game does not know, gets a
+// sound_of_silence line with the request's id, and points that line at the item it wants before the game posts it.
 
 namespace swofty_core::speech_control {
 
@@ -35,13 +42,30 @@ inline constexpr uintptr_t EVENT_MULT = 0x6e8, EVENT_SLOTS = 0x6f0, EVENT_META =
                            EVENT_STEP = 0x718, EVENT_SHIFT = 0x71c;
 inline constexpr uintptr_t RECORD_VARIANTS = 0x10, RECORD_VARIANTS_END = 0x18, RECORD_INDEX = 0x30, RECORD_BACKWARDS = 0x38;
 inline constexpr uintptr_t VARIANT_STRIDE = 0x10, VARIANT_FLAGS = 8;
-inline constexpr uintptr_t ITEMS = 0x728, ITEM_COUNT = 0x7cc, ITEM_STRIDE = 0x88, ITEM_STEM = 0x18;
+inline constexpr uintptr_t ITEMS = 0x728, ITEM_COUNT = 0x7cc, ITEM_STRIDE = 0x88, ITEM_STEM = 0x18, ITEM_SPEAKER = 0x60,
+                           ITEM_CATEGORY = 0x68, ITEM_FILE = 0x70, ITEM_ORDER = 0x78, ITEM_STARTUP = 0x81, SPEAKER_NAME = 0x18;
 inline constexpr uint8_t VARIANT_SAYABLE = 2;
 inline constexpr uint32_t MAX_PROBE = 256;
 inline constexpr size_t MAX_VARIANTS = 512;
 inline constexpr uint32_t STATE_PLAYING = 6, STATE_WWISE_ENDED = 8;
-inline constexpr double RETIRE_SECONDS = 3.0, SAID_SECONDS = 8.0;
-inline constexpr size_t OURS_IDS = 64, MAX_RETIRE = 32;
+inline constexpr double RETIRE_SECONDS = 3.0;
+inline constexpr size_t MAX_RETIRE = 32;
+
+// The line a request posts lives at +0xe8 of the request object, whose +0xd0 holds the request key; the fields the
+// event poster (0x140a34790) fills from the item before it calls PostLine sit at these line offsets: +0x28 the emitter,
+// +0x70 and +0x78 the item's +0x70 and +0x78, +0x80 the item, +0xa8 and +0xb0 the capacity and text of the clip path
+// buffer ("<speaker>[_startup]/<stem>.wem"), +0x138 the stem, +0x140 the category, +0x148 the car (0 or 1), +0x15e
+// the radio-open flag PostLine reads for the click. The emitter is the owner's (speech+8) +0x10e0 + car * 8 for a radio
+// line of car 0 or 1, else +0x10c0 + category * 8.
+inline constexpr uintptr_t LINE_REQUEST_KEY = 0x18, LINE_EMITTER = 0x28, LINE_FILE = 0x70, LINE_ORDER = 0x78,
+                           LINE_ITEM = 0x80, LINE_PATH_CAP = 0xa8, LINE_PATH = 0xb0, LINE_STEM = 0x138,
+                           LINE_CATEGORY = 0x140, LINE_CAR = 0x148, LINE_RADIO_OPEN = 0x15e;
+inline constexpr uintptr_t SPEECH_OWNER = 8, OWNER_EMITTERS = 0x10c0, OWNER_RADIO_EMITTERS = 0x10e0,
+                           SPEECH_REQUEST_COUNTER = 0xb98;
+inline constexpr uint8_t CATEGORY_RADIO = 2;
+inline constexpr char ASK_NAME[] = "swofty_line";
+inline constexpr char SILENCE[] = "sound_of_silence";
+inline constexpr size_t PATH_MAX_CAP = 4096, MAX_ITEM_SCAN = 65536;
 
 inline uint64_t event_key(std::string_view name)
 {
@@ -199,12 +223,24 @@ template <class Rd> Variants variants(Rd &&rd, uintptr_t record)
     return {b, size_t((e - b) / VARIANT_STRIDE)};
 }
 
-// The index to write at record+0x30 so that the game's next pick of an n-variant event lands on `want`.
-inline uint64_t index_before(uint64_t want, size_t n, bool backwards)
+// The variant the game's poster would pick next: from the last-said index (+0x30) one step on (backwards when +0x38
+// is set), wrapping, the first whose flags let it be said; -1 when none can.
+template <class Rd> int next_variant(Rd &&rd, uintptr_t record)
 {
-    if (n < 2)
-        return want;
-    return backwards ? (want + 1) % n : (want + n - 1) % n;
+    Variants v = variants(rd, record);
+    uint64_t last = 0;
+    uint8_t backwards = 0;
+    if (!v.count || !rd(record + RECORD_INDEX, last))
+        return -1;
+    rd(record + RECORD_BACKWARDS, backwards);
+    size_t at = size_t(last % v.count);
+    for (size_t k = 1; k <= v.count; k++) {
+        size_t i = backwards ? (at + v.count * 2 - k) % v.count : (at + k) % v.count;
+        uint8_t flags = 0;
+        if (rd(v.begin + i * VARIANT_STRIDE + VARIANT_FLAGS, flags) && (flags & VARIANT_SAYABLE))
+            return int(i);
+    }
+    return -1;
 }
 
 inline bool prefix(std::string_view s, std::string_view p) { return s.size() >= p.size() && s.substr(0, p.size()) == p; }
@@ -296,6 +332,88 @@ template <class Rd, class Str> bool resolve(Rd &&rd, Str &&str, uintptr_t speech
         }
     }
     return false;
+}
+
+// The item a part says: its variant's, or the variant the game would pick next. record and variant say which, so the
+// caller can move the event's last-said index on as the game does.
+template <class Rd> bool item_of(Rd &&rd, uintptr_t speech, const Part &p, uint64_t &item, uintptr_t &record, int &variant)
+{
+    record = find_event(rd, speech, event_key(p.event));
+    if (!record)
+        return false;
+    variant = p.variant >= 0 ? p.variant : next_variant(rd, record);
+    if (!sayable(rd, record, variant))
+        return false;
+    return rd(variants(rd, record).begin + size_t(variant) * VARIANT_STRIDE, item);
+}
+
+// The first item of a speaker and category in the item table (an engineer's radio voice for a carrier line), scanning
+// at most MAX_ITEM_SCAN items; false when there is none.
+template <class Rd, class Str>
+bool find_item(Rd &&rd, Str &&str, uintptr_t speech, std::string_view speaker, uint8_t category, uint64_t &out)
+{
+    uintptr_t table = 0;
+    uint32_t count = 0;
+    if (!rd(speech + ITEMS, table) || !table || !rd(speech + ITEM_COUNT, count))
+        return false;
+    uintptr_t last_record = 0;
+    bool last_match = false;
+    for (uint64_t i = 0; i < count && i < MAX_ITEM_SCAN; i++) {
+        uintptr_t at = table + uintptr_t(i) * ITEM_STRIDE, record = 0, name = 0;
+        uint8_t cat = 0;
+        if (!rd(at + ITEM_CATEGORY, cat) || cat != category || !rd(at + ITEM_SPEAKER, record) || !record)
+            continue;
+        if (record != last_record) {
+            std::string n;
+            last_record = record;
+            last_match = rd(record + SPEAKER_NAME, name) && name && str(name, n, sp::SPEAKER_CHARS - 1) && n == speaker;
+        }
+        if (last_match) {
+            out = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+// What pointing a posted line at an item writes: the item, its stem, category and emitter, its clip path (written into
+// the line's own path buffer, which must hold it) and the item's +0x70 and +0x78.
+struct Retarget {
+    uint64_t item = 0, file = 0, order = 0;
+    uintptr_t stem = 0, emitter = 0, path_at = 0;
+    uint8_t category = 0;
+    std::string path;
+};
+
+template <class Rd, class Str>
+bool retarget(Rd &&rd, Str &&str, uintptr_t speech, uintptr_t line, uint64_t item, Retarget &out)
+{
+    uintptr_t table = 0, record = 0, name = 0, owner = 0;
+    uint32_t count = 0;
+    uint64_t cap = 0;
+    uint8_t startup = 0, car = 0;
+    if (!rd(speech + ITEMS, table) || !table || !rd(speech + ITEM_COUNT, count) || item >= count)
+        return false;
+    uintptr_t at = table + uintptr_t(item) * ITEM_STRIDE;
+    if (!rd(at + ITEM_STEM, out.stem) || !out.stem || !rd(at + ITEM_SPEAKER, record) || !record ||
+        !rd(record + SPEAKER_NAME, name) || !name || !rd(at + ITEM_CATEGORY, out.category) || !rd(at + ITEM_FILE, out.file) ||
+        !rd(at + ITEM_ORDER, out.order) || !rd(at + ITEM_STARTUP, startup))
+        return false;
+    std::string speaker, stem;
+    if (!str(name, speaker, sp::SPEAKER_CHARS - 1) || !str(out.stem, stem, sp::STEM_CHARS - 1) || speaker.empty() || stem.empty())
+        return false;
+    out.path = speaker + (startup ? "_startup" : "") + "/" + stem + ".wem";
+    if (!rd(line + LINE_PATH, out.path_at) || !out.path_at || !rd(line + LINE_PATH_CAP, cap) || cap <= out.path.size() ||
+        cap > PATH_MAX_CAP || !rd(speech + SPEECH_OWNER, owner) || !owner)
+        return false;
+    rd(line + LINE_CAR, car);
+    uintptr_t slot = out.category == CATEGORY_RADIO && car < 2 ? owner + OWNER_RADIO_EMITTERS + uintptr_t(car) * 8
+                     : out.category <= 3                        ? owner + OWNER_EMITTERS + uintptr_t(out.category) * 8
+                                                                : 0;
+    if (!slot || !rd(slot, out.emitter) || !out.emitter)
+        return false;
+    out.item = item;
+    return true;
 }
 
 inline std::string lowered(std::string_view s)
@@ -409,77 +527,6 @@ private:
     std::atomic<bool> on_{false};
 };
 
-// The lines the core said for an addon, which no mute holds back: the ids the game handed back for them, and until
-// the game posts them, their events (a line's stem is its event's name, or the name and a variant suffix).
-class Ours {
-public:
-    // Before the request: the game may post the line before the request call returns.
-    void expect(std::string_view event, double now)
-    {
-        std::lock_guard<std::mutex> g(lock_);
-        prune(now);
-        pending_.push_back({std::string(event), now + SAID_SECONDS});
-    }
-
-    void said(uint32_t id)
-    {
-        std::lock_guard<std::mutex> g(lock_);
-        if (id)
-            remember(id);
-    }
-
-    bool exempt(uint32_t id, std::string_view stem, double now)
-    {
-        std::lock_guard<std::mutex> g(lock_);
-        for (uint32_t i : ids_)
-            if (i && i == id)
-                return true;
-        prune(now);
-        for (auto it = pending_.begin(); it != pending_.end(); ++it)
-            if (!stem.empty() && prefix(lower(stem), lower(it->event))) {
-                pending_.erase(it);
-                remember(id);
-                return true;
-            }
-        return false;
-    }
-
-private:
-    struct Pending {
-        std::string event;
-        double until;
-    };
-
-    static std::string lower(std::string_view s)
-    {
-        std::string o(s);
-        for (char &c : o)
-            if (c >= 'A' && c <= 'Z')
-                c = char(c + 0x20);
-        return o;
-    }
-
-    void remember(uint32_t id)
-    {
-        ids_[next_] = id;
-        next_ = (next_ + 1) % OURS_IDS;
-    }
-
-    void prune(double now)
-    {
-        for (size_t i = 0; i < pending_.size();)
-            if (pending_[i].until < now)
-                pending_.erase(pending_.begin() + ptrdiff_t(i));
-            else
-                i++;
-    }
-
-    std::mutex lock_;
-    uint32_t ids_[OURS_IDS] = {};
-    size_t next_ = 0;
-    std::vector<Pending> pending_;
-};
-
 // The muted lines the game still holds: each is retired on the flow tick by moving its state from playing (6) to the
 // state the audio engine's end callback writes (8), so the game's speech update finishes it as if it had played.
 struct Muted {
@@ -591,156 +638,209 @@ inline std::vector<uint8_t> wem_pcm(uint32_t rate, uint16_t channels, const int1
     return out;
 }
 
-// The radio lines the core plays through the game's own engineer: each asks the speech queue for a carrier line of
-// the carrier event, and when the game posts that line the core points its subtitle stem at the slot's key and hands
-// Wwise the slot's media in place of the variant's file. A slot is matched to the line by the request id the game
-// handed back, or, before that, by the line's stem starting with the carrier event's name.
-inline constexpr size_t CARRY_SLOTS = 8;
-inline constexpr double CARRY_ASK_SECONDS = 20.0, CARRY_KEEP_SECONDS = 5.0, CARRY_PLAY_SECONDS = 120.0;
+// The lines the core asks the game's speech system for: the parts of a `say`, and a radio line played through the
+// game's engineer (a carrier, whose clip Wwise gets in place of the item's file). Each part asks for ASK_NAME, which the
+// game queues as sound_of_silence under the request's id; the PostLine wrap binds the line of that id (or, if the game
+// posts it before the request call returns, the line of the id the game was about to hand out, when its request key is
+// sound_of_silence's) and points it at the part's item. One line at a time: the game will not play a second
+// sound_of_silence line while one plays, so the next part, or the next saying in the order they came, is asked when the
+// last line ends. An ask the game has not posted within ASK_RETRY_SECONDS is asked again (the game refuses a request
+// while a line of higher priority plays), its ids kept so that a late line for it is held back; a part not posted
+// within ASK_GIVE_UP_SECONDS of its first ask fails the rest of its saying.
+inline constexpr size_t ASK_SLOTS = 8, ASK_PARTS = 16, ABANDONED_IDS = 32;
+inline constexpr double ASK_RETRY_SECONDS = 1.5, ASK_GIVE_UP_SECONDS = 20.0, ASK_KEEP_SECONDS = 5.0, ASK_PLAY_SECONDS = 120.0;
 
-enum class CarryState : uint8_t { free, asked, posted, playing, ended, failed };
+enum class AskState : uint8_t { free, waiting, asked, posted, playing, ended, failed };
 
-struct CarryEnd {
+struct AskEnd {
+    int slot = -1;
     uint32_t radio = 0;
     bool finished = false;
 };
 
-class Carriers {
+struct Bound {
+    int slot = -1;
+    uint64_t item = 0;
+    size_t part = 0;
+    bool cancelled = false;
+};
+
+class Asks {
 public:
     using Media = std::shared_ptr<const std::vector<uint8_t>>;
 
-    int begin(uint32_t radio, Media media, std::string_view event, double now)
+    // items: what to say, in order; radio: the radio line a carrier plays (0 for a saying) and media its clip. -1 when
+    // every slot is taken or the items are none or too many.
+    int begin(std::vector<uint64_t> items, uint32_t radio, Media media, double now)
     {
+        if (items.empty() || items.size() > ASK_PARTS)
+            return -1;
         std::lock_guard<std::mutex> g(lock_);
-        for (size_t i = 0; i < CARRY_SLOTS; i++) {
+        for (size_t i = 0; i < ASK_SLOTS; i++) {
             Slot &s = slots_[i];
-            if (s.state != CarryState::free)
+            if (s.state != AskState::free)
                 continue;
             s = Slot{};
-            s.state = CarryState::asked;
+            s.state = AskState::waiting;
+            s.items = std::move(items);
             s.radio = radio;
             s.media = std::move(media);
-            s.event = std::string(event);
-            s.asked = now;
+            s.queued = s.part_since = now;
+            s.order = ++order_;
             on_.store(true, std::memory_order_release);
             return int(i);
         }
         return -1;
     }
 
-    void requested(int slot, uint32_t request)
+    // The slot to ask for now, -1 when none: the oldest waiting slot, while no other slot's ask or line is out.
+    int due() const
     {
         std::lock_guard<std::mutex> g(lock_);
-        if (slot >= 0 && size_t(slot) < CARRY_SLOTS && slots_[slot].state != CarryState::free && !slots_[slot].request)
-            slots_[slot].request = request;
+        return due_locked();
     }
 
-    void fail(int slot)
+    // Right before the request call: predicted is the id the game will hand out next (its request counter).
+    void asking(int slot, uint32_t predicted, double now)
     {
         std::lock_guard<std::mutex> g(lock_);
-        if (slot >= 0 && size_t(slot) < CARRY_SLOTS && slots_[slot].state == CarryState::asked)
-            slots_[slot].state = CarryState::failed;
+        if (!valid(slot) || slots_[slot].state != AskState::waiting)
+            return;
+        Slot &s = slots_[slot];
+        s.state = AskState::asked;
+        s.predicted = predicted;
+        s.request = 0;
+        s.asked = now;
+    }
+
+    // After it: the id the game handed back; 0 when it refused, so the ask is made again after ASK_RETRY_SECONDS.
+    void asked(int slot, uint32_t request)
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        if (!valid(slot))
+            return;
+        Slot &s = slots_[slot];
+        if (s.state == AskState::asked && !request)
+            s.predicted = 0;
+        if (s.state == AskState::asked || ((s.state == AskState::posted || s.state == AskState::playing) && !s.request))
+            s.request = request;
     }
 
     bool any() const { return on_.load(std::memory_order_acquire); }
 
-    // The slot carrying this line, binding an asked slot to it on its first post; -1 for a line that is not one.
-    // cancelled says the radio line was stopped before the game posted it, so the line is to be held back.
-    int match(uintptr_t line, uint32_t id, std::string_view stem, double now, bool &cancelled)
+    // On PostLine: the slot and item of a line the core asked for, binding it on its first post; slot -1 for any other
+    // line. key is the line's request key.
+    Bound match(uintptr_t line, uint32_t id, uint64_t key, double now)
     {
-        cancelled = false;
         std::lock_guard<std::mutex> g(lock_);
-        for (size_t i = 0; i < CARRY_SLOTS; i++) {
+        for (size_t i = 0; i < ASK_SLOTS; i++) {
             Slot &s = slots_[i];
-            if (s.line == line && s.line_id == id && s.state != CarryState::free && s.state != CarryState::asked) {
-                cancelled = s.cancelled;
-                return int(i);
-            }
+            if ((s.state == AskState::posted || s.state == AskState::playing) && s.line == line && s.line_id == id)
+                return {int(i), s.items[s.part], s.part, s.cancelled};
         }
-        int best = -1;
-        for (size_t i = 0; i < CARRY_SLOTS; i++) {
+        for (size_t i = 0; i < ASK_SLOTS; i++) {
             Slot &s = slots_[i];
-            if (s.state != CarryState::asked || now - s.asked > CARRY_ASK_SECONDS)
+            if (s.state != AskState::asked || !id)
                 continue;
-            if (s.request && s.request == id) {
-                best = int(i);
-                break;
-            }
-            if (!s.request && !stem.empty() && prefix_ci(stem, s.event) && (best < 0 || s.asked < slots_[best].asked))
-                best = int(i);
+            if (s.request ? s.request != id : !(s.predicted == id && key == event_key(SILENCE)))
+                continue;
+            s.state = AskState::posted;
+            s.line = line;
+            s.line_id = id;
+            s.posted = now;
+            s.started = -1;
+            return {int(i), s.items[s.part], s.part, s.cancelled};
         }
-        if (best < 0)
-            return -1;
-        Slot &s = slots_[best];
-        s.state = CarryState::posted;
-        s.line = line;
-        s.line_id = id;
-        s.posted = now;
-        cancelled = s.cancelled;
-        return best;
+        return {};
+    }
+
+    // A line posted for an ask the core gave up on: held back, so a late sound_of_silence line never plays.
+    bool abandoned(uint32_t id) const
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        for (uint32_t a : abandoned_)
+            if (a && a == id)
+                return true;
+        return false;
     }
 
     Media media(int slot) const
     {
         std::lock_guard<std::mutex> g(lock_);
-        return slot >= 0 && size_t(slot) < CARRY_SLOTS ? slots_[slot].media : Media{};
+        return valid(slot) ? slots_[slot].media : Media{};
     }
 
-    // Marks the radio line's slot stopped: a slot the game has not posted yet is held back when it comes, one
-    // that plays runs out (the game ends it).
+    uint32_t radio(int slot) const
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        return valid(slot) ? slots_[slot].radio : 0;
+    }
+
+    // Stops a carrier's radio line: not asked yet, it ends; asked, its line is held back when it comes; posted, the line
+    // comes in cancelled and is held back; playing, it runs out (the game ends it). A stopped line is not reported.
     bool stop(uint32_t radio)
     {
         std::lock_guard<std::mutex> g(lock_);
-        for (Slot &s : slots_)
-            if (s.state != CarryState::free && s.radio == radio && !s.cancelled) {
-                s.cancelled = true;
-                s.reported = true;
-                return true;
+        for (Slot &s : slots_) {
+            if (s.state == AskState::free || !s.radio || s.radio != radio || s.cancelled)
+                continue;
+            s.cancelled = true;
+            s.reported = true;
+            if (s.state == AskState::waiting || s.state == AskState::asked) {
+                abandon(s);
+                end(s, AskState::failed, s.asked > s.queued ? s.asked : s.queued);
             }
+            return true;
+        }
         return false;
     }
 
-    // Once a frame: read(line, id, state) reads a posted line's state (false when it cannot be read). Fills ends
-    // with the radio lines whose carrier ended (finished) or never played (not finished), each once, and frees slots
-    // that ended CARRY_KEEP_SECONDS ago.
-    template <class Read> void tick(double now, Read &&read, std::vector<CarryEnd> &ends)
+    // Once a frame. read(line, id, state) reads a bound line (false when it cannot be read). Fills ends with the slots
+    // that ended (finished: every part played) or failed, each once, and frees them ASK_KEEP_SECONDS later.
+    template <class Read> void tick(double now, Read &&read, std::vector<AskEnd> &ends)
     {
         std::lock_guard<std::mutex> g(lock_);
         bool live = false;
-        for (Slot &s : slots_) {
+        for (size_t i = 0; i < ASK_SLOTS; i++) {
+            Slot &s = slots_[i];
             switch (s.state) {
-            case CarryState::free:
+            case AskState::free:
                 continue;
-            case CarryState::asked:
-                if (now - s.asked > CARRY_ASK_SECONDS)
-                    end(s, CarryState::failed, now);
+            case AskState::waiting:
+                if (now - s.part_since > ASK_GIVE_UP_SECONDS)
+                    end(s, AskState::failed, now);
                 break;
-            case CarryState::posted:
-            case CarryState::playing: {
+            case AskState::asked:
+                if (now - s.asked > ASK_RETRY_SECONDS) {
+                    abandon(s);
+                    s.state = AskState::waiting;
+                    if (now - s.part_since > ASK_GIVE_UP_SECONDS)
+                        end(s, AskState::failed, now);
+                }
+                break;
+            case AskState::posted:
+            case AskState::playing: {
                 uint32_t id = 0, state = 0;
-                if (!read(s.line, id, state) || id != s.line_id) {
-                    end(s, s.state == CarryState::playing ? CarryState::ended : CarryState::failed, now);
-                    break;
-                }
-                if (state == STATE_PLAYING && s.state == CarryState::posted) {
-                    s.state = CarryState::playing;
+                bool ok = read(s.line, id, state) && id == s.line_id;
+                if (ok && state == STATE_PLAYING && s.state == AskState::posted) {
+                    s.state = AskState::playing;
                     s.started = now;
-                } else if (state >= STATE_WWISE_ENDED) {
-                    end(s, s.state == CarryState::playing || s.started >= 0 ? CarryState::ended : CarryState::failed, now);
-                } else if (now - s.posted > CARRY_PLAY_SECONDS) {
-                    end(s, CarryState::failed, now);
+                } else if (!ok || state >= STATE_WWISE_ENDED) {
+                    next_part(s, s.state == AskState::playing || s.started >= 0, now);
+                } else if (now - s.posted > ASK_PLAY_SECONDS) {
+                    end(s, AskState::failed, now);
                 }
                 break;
             }
-            case CarryState::ended:
-            case CarryState::failed:
+            case AskState::ended:
+            case AskState::failed:
                 break;
             }
-            if ((s.state == CarryState::ended || s.state == CarryState::failed) && !s.reported) {
+            if ((s.state == AskState::ended || s.state == AskState::failed) && !s.reported) {
                 s.reported = true;
-                ends.push_back({s.radio, s.state == CarryState::ended});
+                ends.push_back({int(i), s.radio, s.state == AskState::ended});
             }
-            if ((s.state == CarryState::ended || s.state == CarryState::failed) && now - s.done >= CARRY_KEEP_SECONDS) {
+            if ((s.state == AskState::ended || s.state == AskState::failed) && now - s.done >= ASK_KEEP_SECONDS) {
                 s = Slot{};
                 continue;
             }
@@ -749,56 +849,89 @@ public:
         on_.store(live, std::memory_order_release);
     }
 
-    CarryState state(int slot) const
+    AskState state(int slot) const
     {
         std::lock_guard<std::mutex> g(lock_);
-        return slot >= 0 && size_t(slot) < CARRY_SLOTS ? slots_[slot].state : CarryState::free;
+        return valid(slot) ? slots_[slot].state : AskState::free;
+    }
+
+    size_t part(int slot) const
+    {
+        std::lock_guard<std::mutex> g(lock_);
+        return valid(slot) ? slots_[slot].part : 0;
     }
 
     int slot_of(uint32_t radio) const
     {
         std::lock_guard<std::mutex> g(lock_);
-        for (size_t i = 0; i < CARRY_SLOTS; i++)
-            if (slots_[i].state != CarryState::free && slots_[i].radio == radio)
+        for (size_t i = 0; i < ASK_SLOTS; i++)
+            if (slots_[i].state != AskState::free && radio && slots_[i].radio == radio)
                 return int(i);
         return -1;
     }
 
 private:
     struct Slot {
-        CarryState state = CarryState::free;
-        uint32_t radio = 0, request = 0, line_id = 0;
+        AskState state = AskState::free;
+        std::vector<uint64_t> items;
+        size_t part = 0;
+        uint32_t radio = 0, request = 0, predicted = 0, line_id = 0;
+        uint64_t order = 0;
         uintptr_t line = 0;
         Media media;
-        std::string event;
-        double asked = 0, posted = -1, started = -1, done = 0;
-        bool cancelled = false, reported = false;
+        double queued = 0, part_since = 0, asked = 0, posted = -1, started = -1, done = 0;
+        bool cancelled = false, reported = false, all_played = true;
     };
 
-    static bool prefix_ci(std::string_view s, std::string_view p)
+    static bool valid(int slot) { return slot >= 0 && size_t(slot) < ASK_SLOTS; }
+
+    int due_locked() const
     {
-        if (p.empty() || s.size() < p.size())
-            return false;
-        for (size_t i = 0; i < p.size(); i++) {
-            char a = s[i], b = p[i];
-            if (a >= 'A' && a <= 'Z')
-                a = char(a + 0x20);
-            if (b >= 'A' && b <= 'Z')
-                b = char(b + 0x20);
-            if (a != b)
-                return false;
+        int best = -1;
+        for (size_t i = 0; i < ASK_SLOTS; i++) {
+            const Slot &s = slots_[i];
+            if (s.state == AskState::asked || s.state == AskState::posted || s.state == AskState::playing)
+                return -1;
+            if (s.state == AskState::waiting && !s.cancelled && (best < 0 || s.order < slots_[best].order))
+                best = int(i);
         }
-        return true;
+        return best;
     }
 
-    static void end(Slot &s, CarryState to, double now)
+    void abandon(const Slot &s)
+    {
+        for (uint32_t id : {s.request, s.predicted})
+            if (id) {
+                abandoned_[next_abandoned_] = id;
+                next_abandoned_ = (next_abandoned_ + 1) % ABANDONED_IDS;
+            }
+    }
+
+    static void end(Slot &s, AskState to, double now)
     {
         s.state = to;
         s.done = now;
     }
 
+    static void next_part(Slot &s, bool played, double now)
+    {
+        s.all_played = s.all_played && played;
+        s.part++;
+        s.line = 0;
+        s.line_id = s.request = s.predicted = 0;
+        if (s.part < s.items.size() && !s.cancelled) {
+            s.state = AskState::waiting;
+            s.part_since = now;
+            return;
+        }
+        end(s, s.all_played && !s.cancelled && s.part >= s.items.size() ? AskState::ended : AskState::failed, now);
+    }
+
     mutable std::mutex lock_;
-    Slot slots_[CARRY_SLOTS];
+    Slot slots_[ASK_SLOTS];
+    uint32_t abandoned_[ABANDONED_IDS] = {};
+    size_t next_abandoned_ = 0;
+    uint64_t order_ = 0;
     std::atomic<bool> on_{false};
 };
 

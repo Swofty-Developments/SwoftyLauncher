@@ -37,10 +37,13 @@
 // addon's mute covers before the game posts it (no Wwise event, so no audio and no radio beep; its subtitle stem is
 // cleared for that call, so the caller's subtitle record is empty) and the flow tick retires it by moving its state from
 // playing (6) to 8, what the audio engine's end callback writes, so the game's speech update runs its finished
-// handlers as if it had played; speech.line.dropped fires for it. say_event and say_stems ask the game's speech request
-// interface (the object at [global]+0xb0 that the game's engineer and cutscenes request their lines from: vtable +0x90
-// available, +0x98 request(name, preload, flag) -> request id) for each part, after pointing a multi-variant event's
-// last-said index (speech_control_logic.hpp) at the variant before the one asked for.
+// handlers as if it had played; speech.line.dropped fires for it. say_event and say_stems resolve each part to an item
+// of the game's item table and ask the game's speech request interface (the object at [global]+0xb0 that the game's
+// engineer and cutscenes request their lines from: vtable +0x90 available, +0x98 request(name, preload, flag) ->
+// request id) for a name it does not know, one part at a time; the game queues sound_of_silence for it, and the wrap
+// points that line at the part's item before the game posts it (sc::Asks, sc::retarget). A radio line through the game's
+// engineer is the same with one part, an engineer radio item, whose file Wwise gets as the radio clip in memory (a hook on
+// AK::SoundEngine::PostEvent swaps the external source) under a subtitle stem whose text is the radio line's.
 
 namespace {
 
@@ -83,14 +86,13 @@ constexpr runtime::Sig VO_GLOBAL{"the speech request interface global",
                                  "56 57 48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 8B B0 B0 00 00 00 48 85 F6 74 ?? 8B B9 20 05 00 00",
                                  0x601db08, runtime::Sig::riprel, 6, 9, 7};
 constexpr uintptr_t VO_IFACE = 0xb0, VO_OWNER = 0xa0, VO_SPEECH = 0xc30, VT_AVAILABLE = 0x90, VT_REQUEST = 0x98;
-constexpr uint32_t LOG_DROPPED = 8;
-constexpr uintptr_t LINE_REQUEST_KEY = 0x18;
+constexpr uint32_t LOG_DROPPED = 8, LOG_ASKED = 20;
 
 constexpr runtime::Sig AK_POST{"AK::SoundEngine::PostEvent by id",
                                "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 4C 89 70 20 41 57 48 83 EC 70 45 33 D2 49 8B F1 "
                                "41 8B E8 4C 8B F2 44 8B F9 44 39 94 24 A8 00 00 00",
                                0x4908830};
-constexpr char CARRY_EVENT[] = "eng_radiocheck";
+constexpr char CARRY_SPEAKER[] = "engineer1";
 constexpr uint32_t AK_CODEC_PCM = 1, LOG_CARRIED = 20;
 
 struct AkExternalSource {
@@ -110,22 +112,26 @@ std::atomic<bool> wanted{false}, armed{false};
 sl::Tracker tracker;
 std::atomic<uint32_t> posted{0};
 sc::Mutes mutes;
-sc::Ours ours;
 sc::Retirer retirer;
 std::atomic<uint32_t> dropped_count{0};
 std::atomic<uintptr_t> vo_global{0};
 std::atomic<bool> vo_tried{false};
 std::mutex say_lock;
-sc::Carriers carriers;
+sc::Asks asks;
+std::atomic<uint32_t> asked_count{0}, refused_count{0};
 safetyhook::InlineHook h_post;
 std::mutex post_hook_lock;
 std::atomic<bool> post_hook_failed{false};
 std::atomic<uint32_t> carried_count{0};
 std::mutex carry_ends_lock;
-std::vector<sc::CarryEnd> carry_ends;
+std::vector<std::pair<uint32_t, bool>> carry_ends;
 thread_local const std::vector<uint8_t> *carry_media = nullptr;
-char carry_stems[sc::CARRY_SLOTS][24];
-bool carry_subtitle[sc::CARRY_SLOTS];
+char carry_stems[sc::ASK_SLOTS][24];
+bool carry_subtitle[sc::ASK_SLOTS];
+std::mutex carrier_lock;
+uintptr_t carrier_speech = 0;
+uint64_t carrier_item = 0;
+bool carrier_found = false;
 
 double now() { return double(GetTickCount64()) / 1000.0; }
 
@@ -149,6 +155,8 @@ bool log_all()
 
 bool rd_str(uintptr_t at, std::string &out, size_t max) { return mem::c_string(at, out, max); }
 
+auto guarded() { return [](uintptr_t at, auto &v) { return mem::read(at, v); }; }
+
 swofty::speech::events::Line line_payload(const sl::Posted &p)
 {
     swofty::speech::events::Line l{};
@@ -167,7 +175,7 @@ swofty::speech::events::Line line_payload(const sl::Posted &p)
 uint64_t request_key(void *line)
 {
     uint64_t key = 0;
-    return mem::read(reinterpret_cast<uintptr_t>(line) - LINE_REQUEST_KEY, key) ? key : 0;
+    return mem::read(reinterpret_cast<uintptr_t>(line) - sc::LINE_REQUEST_KEY, key) ? key : 0;
 }
 
 bool hold_back(void *speech, void *line, uint8_t retrigger)
@@ -177,7 +185,7 @@ bool hold_back(void *speech, void *line, uint8_t retrigger)
     double t = now();
     if (!sl::capture(reinterpret_cast<uintptr_t>(speech), reinterpret_cast<uintptr_t>(line), retrigger, t, rd, rd_str, p))
         return false;
-    if (!mutes.muted(p.speaker, p.category, p.stem, request_key(line)) || ours.exempt(p.id, p.stem, t))
+    if (!mutes.muted(p.speaker, p.category, p.stem, request_key(line)))
         return false;
     *reinterpret_cast<const char **>(reinterpret_cast<uintptr_t>(line) + sl::LINE_STEM) = nullptr;
     sc::Muted m{reinterpret_cast<uintptr_t>(line), p.id, t, line_payload(p), false};
@@ -229,17 +237,64 @@ bool post_hook()
     return true;
 }
 
-void carry(void *speech, void *line, uint8_t retrigger, int slot, const sl::Posted &p, bool cancelled)
+void track(void *speech, void *line, uint8_t retrigger)
+{
+    sl::Posted p;
+    auto rd = [](uintptr_t at, auto &v) { return mem::read(at, v); };
+    if (!sl::capture(reinterpret_cast<uintptr_t>(speech), reinterpret_cast<uintptr_t>(line), retrigger, now(), rd, rd_str, p))
+        return;
+    uint32_t n = ++posted;
+    if (n <= 4 || log_all())
+        swofty::log("[speech] line %u posted: speaker %s, category %u, stem %s, request key %016llx", p.id,
+                    p.speaker.empty() ? "?" : p.speaker.c_str(), unsigned(p.category), p.stem.empty() ? "(none)" : p.stem.c_str(),
+                    (unsigned long long)request_key(line));
+    tracker.post(std::move(p));
+}
+
+void hold_ours(uintptr_t line, uint32_t id, const char *why)
+{
+    *reinterpret_cast<const char **>(line + sc::LINE_STEM) = nullptr;
+    retirer.add(sc::Muted{line, id, now(), {}, true});
+    swofty::log("[speech] line %u held back: %s", id, why);
+}
+
+void point(uintptr_t line, const sc::Retarget &r, bool first)
+{
+    *reinterpret_cast<uint64_t *>(line + sc::LINE_ITEM) = r.item;
+    *reinterpret_cast<uintptr_t *>(line + sc::LINE_STEM) = r.stem;
+    *reinterpret_cast<uint8_t *>(line + sc::LINE_CATEGORY) = r.category;
+    *reinterpret_cast<uintptr_t *>(line + sc::LINE_EMITTER) = r.emitter;
+    *reinterpret_cast<uint64_t *>(line + sc::LINE_FILE) = r.file;
+    *reinterpret_cast<uint64_t *>(line + sc::LINE_ORDER) = r.order;
+    std::memcpy(reinterpret_cast<void *>(r.path_at), r.path.c_str(), r.path.size() + 1);
+    if (first && r.category == sc::CATEGORY_RADIO)
+        *reinterpret_cast<uint8_t *>(line + sc::LINE_RADIO_OPEN) = 1;
+}
+
+void say_line(void *speech, void *line, uint8_t retrigger, const sc::Bound &b, uint32_t id)
 {
     uintptr_t l = reinterpret_cast<uintptr_t>(line);
-    if (cancelled) {
-        *reinterpret_cast<const char **>(l + sl::LINE_STEM) = nullptr;
-        retirer.add(sc::Muted{l, p.id, now(), line_payload(p), true});
-        swofty::log("[speech] carrier line %u held back: its radio line stopped before the game posted it", p.id);
+    uint32_t radio = asks.radio(b.slot);
+    if (b.cancelled) {
+        hold_ours(l, id, "its radio line stopped before the game posted it");
         return;
     }
-    *reinterpret_cast<const char **>(l + sl::LINE_STEM) = carry_subtitle[slot] ? carry_stems[slot] : nullptr;
-    sc::Carriers::Media media = carriers.media(slot);
+    sc::Retarget r;
+    if (!sc::retarget(guarded(), rd_str, reinterpret_cast<uintptr_t>(speech), l, b.item, r)) {
+        hold_ours(l, id, "the core could not point it at the item it asked for");
+        return;
+    }
+    point(l, r, b.part == 0);
+    if (!radio) {
+        if (retrigger == 0 && (asked_count.load() <= LOG_ASKED || log_all()))
+            swofty::log("[speech] line %u is slot %d part %zu: %s (item %llu, category %u)", id, b.slot, b.part, r.path.c_str(),
+                        (unsigned long long)r.item, unsigned(r.category));
+        post_orig(speech, line, retrigger);
+        track(speech, line, retrigger);
+        return;
+    }
+    *reinterpret_cast<const char **>(l + sc::LINE_STEM) = carry_subtitle[b.slot] ? carry_stems[b.slot] : nullptr;
+    sc::Asks::Media media = asks.media(b.slot);
     carry_media = media.get();
     post_orig(speech, line, retrigger);
     bool handed = media && !carry_media;
@@ -247,41 +302,35 @@ void carry(void *speech, void *line, uint8_t retrigger, int slot, const sl::Post
     if (handed || retrigger) {
         uint32_t n = ++carried_count;
         if (n <= LOG_CARRIED || log_all())
-            swofty::log("[speech] carrier line %u (slot %d, %s) posted with retrigger %u: %s", p.id, slot,
-                        p.stem.empty() ? "no stem" : p.stem.c_str(), unsigned(retrigger),
+            swofty::log("[speech] carrier line %u (radio line %08x, slot %d, %s) posted with retrigger %u: %s", id, radio, b.slot,
+                        r.path.c_str(), unsigned(retrigger),
                         handed ? "the radio clip went to Wwise in place of the game's file" : "no Wwise post in this call");
     }
 }
 
 void post_entry(void *speech, void *line, uint8_t retrigger)
 {
-    if (line && carriers.any()) {
-        sl::Posted p;
-        auto rd = [](uintptr_t at, auto &v) { return mem::read(at, v); };
-        double t = now();
-        bool cancelled = false;
-        if (sl::capture(reinterpret_cast<uintptr_t>(speech), reinterpret_cast<uintptr_t>(line), retrigger, t, rd, rd_str, p))
-            if (int slot = carriers.match(reinterpret_cast<uintptr_t>(line), p.id, p.stem, t, cancelled); slot >= 0) {
-                carry(speech, line, retrigger, slot, p, cancelled);
+    if (line && asks.any()) {
+        uintptr_t l = reinterpret_cast<uintptr_t>(line);
+        uint32_t id = 0;
+        if (mem::read(l + sl::LINE_ID, id) && id) {
+            uint64_t key = request_key(line);
+            sc::Bound b = asks.match(l, id, key, now());
+            if (b.slot >= 0) {
+                say_line(speech, line, retrigger, b, id);
                 return;
             }
+            if (key == sc::event_key(sc::SILENCE) && asks.abandoned(id)) {
+                hold_ours(l, id, "the core had given up on its ask");
+                return;
+            }
+        }
     }
     if (line && mutes.any() && hold_back(speech, line, retrigger))
         return;
     post_orig(speech, line, retrigger);
-    if (line) {
-        sl::Posted p;
-        auto rd = [](uintptr_t at, auto &v) { return mem::read(at, v); };
-        if (sl::capture(reinterpret_cast<uintptr_t>(speech), reinterpret_cast<uintptr_t>(line), retrigger, now(), rd, rd_str,
-                        p)) {
-            uint32_t n = ++posted;
-            if (n <= 4 || log_all())
-                swofty::log("[speech] line %u posted: speaker %s, category %u, stem %s, request key %016llx", p.id,
-                            p.speaker.empty() ? "?" : p.speaker.c_str(), unsigned(p.category),
-                            p.stem.empty() ? "(none)" : p.stem.c_str(), (unsigned long long)request_key(line));
-            tracker.post(std::move(p));
-        }
-    }
+    if (line)
+        track(speech, line, retrigger);
 }
 
 sl::Read read_line(uintptr_t line)
@@ -409,54 +458,73 @@ template <class F> F *slot_fn(const Vo &v, uintptr_t off)
     return mem::read(v.vtable + off, fn) && fn ? reinterpret_cast<F *>(fn) : nullptr;
 }
 
-auto guarded() { return [](uintptr_t at, auto &v) { return mem::read(at, v); }; }
-
 std::string caller(const void *from)
 {
     std::string dll;
     return settings_addon(from, dll);
 }
 
+// Asks the game for the due slot's next line (sc::Asks::due): the name no request table holds, so the game queues
+// sound_of_silence under the id it hands back. The slot and that id; slot -1 when nothing was asked.
+std::pair<int, uint32_t> ask_due()
+{
+    std::lock_guard<std::mutex> g(say_lock);
+    int slot = asks.due();
+    if (slot < 0)
+        return {-1, 0};
+    Vo v;
+    if (!vo(v))
+        return {-1, 0};
+    auto *available = slot_fn<VoAvailable>(v, VT_AVAILABLE);
+    auto *request = slot_fn<VoRequest>(v, VT_REQUEST);
+    if (!available || !request || !available(v.iface))
+        return {-1, 0};
+    uint32_t predicted = 0;
+    mem::read(v.speech + sc::SPEECH_REQUEST_COUNTER, predicted);
+    asks.asking(slot, predicted, now());
+    uint32_t got = request(v.iface, sc::ASK_NAME, 0, 0);
+    asks.asked(slot, got);
+    if (!got) {
+        if (++refused_count <= LOG_ASKED || log_all())
+            swofty::log("[speech] the game refused the ask for slot %d part %zu; asking again in %.1f s", slot, asks.part(slot),
+                        sc::ASK_RETRY_SECONDS);
+    } else if (++asked_count <= LOG_ASKED || log_all()) {
+        swofty::log("[speech] asked for slot %d part %zu: request %u", slot, asks.part(slot), got);
+    }
+    return {slot, got};
+}
+
 int say_parts(const std::vector<sc::Part> &parts, const std::string &addon, uint32_t *id)
 {
     if (id)
         *id = 0;
-    std::lock_guard<std::mutex> g(say_lock);
     Vo v;
-    if (!vo(v))
-        return SWOFTY_SPEECH_OFF;
-    auto *available = slot_fn<VoAvailable>(v, VT_AVAILABLE);
-    auto *request = slot_fn<VoRequest>(v, VT_REQUEST);
-    if (!available || !request || !available(v.iface))
+    if (!armed.load() || !vo(v))
         return SWOFTY_SPEECH_OFF;
     auto rd = guarded();
-    std::vector<uintptr_t> records;
+    std::vector<uint64_t> items;
+    std::vector<std::pair<uintptr_t, int>> said;
+    std::string names;
     for (const sc::Part &p : parts) {
-        uintptr_t rec = sc::find_event(rd, v.speech, sc::event_key(p.event));
-        if (!rec || (p.variant >= 0 && !sc::sayable(rd, rec, p.variant)))
+        uint64_t item = 0;
+        uintptr_t record = 0;
+        int variant = -1;
+        if (!sc::item_of(rd, v.speech, p, item, record, variant))
             return SWOFTY_SPEECH_UNKNOWN;
-        records.push_back(rec);
+        items.push_back(item);
+        said.emplace_back(record, variant);
+        names += (names.empty() ? "" : " ") + p.event + "#" + std::to_string(variant);
     }
-    for (size_t i = 0; i < parts.size(); i++) {
-        const sc::Part &p = parts[i];
-        if (p.variant >= 0) {
-            sc::Variants vs = sc::variants(rd, records[i]);
-            uint8_t backwards = 0;
-            rd(records[i] + sc::RECORD_BACKWARDS, backwards);
-            *reinterpret_cast<volatile uint64_t *>(records[i] + sc::RECORD_INDEX) =
-                sc::index_before(uint64_t(p.variant), vs.count, backwards != 0);
-        }
-        ours.expect(p.event, now());
-        uint32_t got = request(v.iface, p.event.c_str(), 0, 0);
-        ours.said(got);
-        if (log_all() || i == 0)
-            swofty::log("[speech] %s said %s%s%d: request %u", addon.c_str(), p.event.c_str(), p.variant >= 0 ? "#" : "",
-                        p.variant, got);
-        if (!got)
-            return i ? SWOFTY_SPEECH_OK : SWOFTY_SPEECH_UNKNOWN;
-        if (i == 0 && id)
-            *id = got;
-    }
+    int slot = asks.begin(std::move(items), 0, {}, now());
+    if (slot < 0)
+        return SWOFTY_SPEECH_FULL;
+    for (const auto &[record, variant] : said)
+        *reinterpret_cast<volatile uint64_t *>(record + sc::RECORD_INDEX) = uint64_t(variant);
+    auto [asked, got] = ask_due();
+    if (id && asked == slot)
+        *id = got;
+    swofty::log("[speech] %s says %s: slot %d, %s", addon.c_str(), names.c_str(), slot,
+                asked == slot ? (got ? "asked" : "refused, asking again") : "waiting for the line before it");
     return SWOFTY_SPEECH_OK;
 }
 
@@ -580,19 +648,42 @@ void runtime::speech_tick()
         return;
     tracker.tick(now(), runtime::session_serial(), read_line, emit);
     retirer.tick(now(), retire_step, fire_dropped, retire_lost);
-    if (carriers.any()) {
-        std::vector<sc::CarryEnd> ends;
-        carriers.tick(
-            now(),
-            [](uintptr_t line, uint32_t &id, uint32_t &state) {
-                return mem::read(line + sl::LINE_ID, id) && mem::read(line + sl::LINE_STATE, state);
-            },
-            ends);
-        if (!ends.empty()) {
+    if (!asks.any())
+        return;
+    std::vector<sc::AskEnd> ends;
+    asks.tick(
+        now(),
+        [](uintptr_t line, uint32_t &id, uint32_t &state) {
+            return mem::read(line + sl::LINE_ID, id) && mem::read(line + sl::LINE_STATE, state);
+        },
+        ends);
+    for (const sc::AskEnd &e : ends) {
+        if (e.radio) {
             std::lock_guard<std::mutex> g(carry_ends_lock);
-            carry_ends.insert(carry_ends.end(), ends.begin(), ends.end());
+            carry_ends.emplace_back(e.radio, e.finished);
+        } else {
+            swofty::log("[speech] slot %d said %s", e.slot, e.finished ? "every part" : "not every part: one was refused or lost");
         }
     }
+    ask_due();
+}
+
+// The engineer radio item a carrier line is pointed at, found once per speech system.
+static bool find_carrier(uintptr_t speech, uint64_t &item)
+{
+    std::lock_guard<std::mutex> g(carrier_lock);
+    if (carrier_speech != speech) {
+        carrier_speech = speech;
+        carrier_found = sc::find_item(guarded(), rd_str, speech, CARRY_SPEAKER, sc::CATEGORY_RADIO, carrier_item);
+        if (carrier_found)
+            swofty::log("[speech] radio lines through the game's engineer are carried by item %llu (%s, radio)",
+                        (unsigned long long)carrier_item, CARRY_SPEAKER);
+        else
+            swofty::log("[speech] radio lines through the game's engineer are off: no %s radio item in the speech table",
+                        CARRY_SPEAKER);
+    }
+    item = carrier_item;
+    return carrier_found;
 }
 
 bool runtime::speech_carry(uint32_t radio, const int16_t *samples, size_t count, uint32_t rate, uint16_t channels,
@@ -601,43 +692,30 @@ bool runtime::speech_carry(uint32_t radio, const int16_t *samples, size_t count,
     if (!armed.load() || !post_hook())
         return false;
     auto media = std::make_shared<const std::vector<uint8_t>>(sc::wem_pcm(rate, channels, samples, count));
-    if (media->empty())
-        return false;
-    std::lock_guard<std::mutex> g(say_lock);
     Vo v;
-    if (!vo(v))
+    uint64_t item = 0;
+    if (media->empty() || !vo(v) || !find_carrier(v.speech, item))
         return false;
-    auto *available = slot_fn<VoAvailable>(v, VT_AVAILABLE);
-    auto *request = slot_fn<VoRequest>(v, VT_REQUEST);
-    if (!available || !request || !available(v.iface) || !sc::find_event(guarded(), v.speech, sc::event_key(CARRY_EVENT)))
-        return false;
-    int slot = carriers.begin(radio, media, CARRY_EVENT, now());
+    int slot = asks.begin({item}, radio, media, now());
     if (slot < 0)
         return false;
     snprintf(carry_stems[slot], sizeof carry_stems[slot], "swofty_radio_%d", slot);
     std::string key = std::string("lng_subtitle_") + carry_stems[slot];
     carry_subtitle[slot] = runtime::lang_batch({runtime::LangOp{false, "*", key, text.c_str()}}) == 0;
-    uint32_t got = request(v.iface, CARRY_EVENT, 0, 0);
-    if (!got) {
-        carriers.fail(slot);
-        swofty::log("[speech] radio line %08x: the game refused the carrier event %s", radio, CARRY_EVENT);
-        return false;
-    }
-    carriers.requested(slot, got);
+    auto [asked, got] = ask_due();
     if (carried_count.load() < LOG_CARRIED || log_all())
-        swofty::log("[speech] radio line %08x goes through the game's engineer: carrier %s request %u, slot %d, %zu bytes of "
-                    "PCM, subtitle %s",
-                    radio, CARRY_EVENT, got, slot, media->size(), carry_subtitle[slot] ? "on" : "off (no string override)");
+        swofty::log("[speech] radio line %08x goes through the game's engineer: slot %d (%s), %zu bytes of PCM, subtitle %s",
+                    radio, slot, asked == slot ? (got ? "asked" : "refused, asking again") : "waiting for the line before it",
+                    media->size(), carry_subtitle[slot] ? "on" : "off (no string override)");
     return true;
 }
 
-void runtime::speech_carry_stop(uint32_t radio) { carriers.stop(radio); }
+void runtime::speech_carry_stop(uint32_t radio) { asks.stop(radio); }
 
 void runtime::speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out)
 {
     std::lock_guard<std::mutex> g(carry_ends_lock);
-    for (const sc::CarryEnd &e : carry_ends)
-        out.emplace_back(e.radio, e.finished);
+    out.insert(out.end(), carry_ends.begin(), carry_ends.end());
     carry_ends.clear();
 }
 

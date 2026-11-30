@@ -1,7 +1,7 @@
-// Host unit test for speech control (std lib speech): the value composition, the speech event table probe and stem
-// resolution against a fake event table, the mutes, the exemption of the core's own lines and the retiring of muted
-// lines (core/audio/speech_control_logic.hpp), and the SDK calls in swofty/systems/speech.hpp through
-// swofty/fake_speech.hpp.
+// Host unit test for speech control (std lib speech): the value composition, the speech event table probe, stem
+// resolution, the variant the game picks next, the item search and the pointing of a line at an item against a fake
+// speech system, the mutes, the retiring of muted lines and the asks for the core's own lines
+// (core/audio/speech_control_logic.hpp), and the SDK calls in swofty/systems/speech.hpp through swofty/fake_speech.hpp.
 #include "core/audio/speech_control_logic.hpp"
 
 #include <swofty/fake_speech.hpp>
@@ -169,9 +169,6 @@ static void test_names()
     expect(sc::stem_event("eng_time_laplast_02b") == "eng_time_laplast", "stem_event strips _02b");
     expect(sc::stem_event("eng_time_s_12") == "eng_time_s", "stem_event strips a number");
     expect(sc::stem_event("radio").empty() && sc::stem_event("_01").empty(), "no suffix, no event");
-    expect(sc::index_before(2, 7, false) == 1 && sc::index_before(0, 7, false) == 6 && sc::index_before(2, 7, true) == 3 &&
-               sc::index_before(6, 7, true) == 0 && sc::index_before(0, 1, false) == 0,
-           "index_before points the last-said index one before the variant");
 }
 
 static void test_table()
@@ -243,20 +240,6 @@ static void test_mutes()
     expect(!ev.muted("engineer1", 2) && ev.add_event("a", "bad name") == SWOFTY_SPEECH_BAD, "no stem, a bad name");
     expect(ev.remove("a", "eng_radiocheck", 0) == SWOFTY_SPEECH_UNKNOWN, "a speaker unmute does not lift an event mute");
     expect(ev.remove_event("a", "ENG_RADIOCHECK") == SWOFTY_SPEECH_OK && !ev.any(), "unmute the event");
-}
-
-static void test_ours()
-{
-    sc::Ours ours;
-    ours.expect("eng_gap_ahd", 10.0);
-    expect(!ours.exempt(5, "eng_time_s_12", 10.1), "another event's line is not exempt");
-    expect(ours.exempt(5, "eng_gap_ahd_03", 10.1), "the said event's line is exempt");
-    expect(ours.exempt(5, "", 10.2), "then its id is");
-    expect(!ours.exempt(6, "eng_gap_ahd_01", 10.2), "the expectation is used once");
-    ours.said(9);
-    expect(ours.exempt(9, "x", 11), "an id the game handed back");
-    ours.expect("eng_time_s_12", 20.0);
-    expect(!ours.exempt(7, "eng_time_s_12", 20.0 + sc::SAID_SECONDS + 1), "an expectation expires");
 }
 
 static void test_retire()
@@ -331,77 +314,241 @@ static void test_wem()
            "odd sample counts, 3 channels and no rate are refused");
 }
 
-static void test_carriers()
+static uintptr_t text(Memory &m, std::string_view t)
 {
-    sc::Carriers c;
+    uintptr_t at = strings;
+    for (size_t k = 0; k <= t.size(); k++)
+        m.put<char>(at + k, k < t.size() ? t[k] : '\0');
+    strings += 0x80;
+    return at;
+}
+
+static void item_fields(Memory &m, uint32_t item, uintptr_t speaker, uint8_t category, uint8_t startup)
+{
+    uintptr_t at = ITEMS + item * sc::ITEM_STRIDE;
+    m.put<uint64_t>(at + sc::ITEM_SPEAKER, speaker);
+    m.put<uint8_t>(at + sc::ITEM_CATEGORY, category);
+    m.put<uint64_t>(at + sc::ITEM_FILE, 0x1000 + item);
+    m.put<uint64_t>(at + sc::ITEM_ORDER, 0x2000 + item);
+    m.put<uint8_t>(at + sc::ITEM_STARTUP, startup);
+}
+
+static void test_retarget()
+{
+    Memory m;
+    table(m);
+    event(m, 0, "eng_gap_ahd", {"eng_gap_ahd_01", "eng_gap_ahd_02", "eng_gap_ahd_03"});
+    event(m, 1, "sound_of_silence", {"sound_of_silence"});
+    event(m, 2, "com1_intro", {"com1_intro_01"});
+    constexpr uintptr_t ENG = 0x70000, MENU = 0x70100, COM = 0x70200, OWNER = 0x80000, LINE = 0x90000, PATH = 0x91000;
+    m.put<uint64_t>(MENU + sc::SPEAKER_NAME, text(m, "engineer1_menu"));
+    m.put<uint64_t>(COM + sc::SPEAKER_NAME, text(m, "commentator1"));
+    m.put<uint64_t>(ENG + sc::SPEAKER_NAME, text(m, "engineer1"));
+    item_fields(m, 3, MENU, 0, 0);
+    for (uint32_t i = 0; i < 3; i++)
+        item_fields(m, i, ENG, 2, 0);
+    item_fields(m, 4, COM, 0, 1);
+    m.put<uint64_t>(SPEECH + sc::SPEECH_OWNER, OWNER);
+    for (uintptr_t c = 0; c < 4; c++)
+        m.put<uint64_t>(OWNER + sc::OWNER_EMITTERS + c * 8, 0xe000 + c);
+    for (uintptr_t car = 0; car < 2; car++)
+        m.put<uint64_t>(OWNER + sc::OWNER_RADIO_EMITTERS + car * 8, 0xf000 + car);
+    m.put<uint64_t>(LINE + sc::LINE_PATH, PATH);
+    m.put<uint64_t>(LINE + sc::LINE_PATH_CAP, 0x40);
+    m.put<uint8_t>(LINE + sc::LINE_CAR, 0);
+    auto rd = [&](uintptr_t at, auto &v) { return m.get(at, v); };
+    auto str = [&](uintptr_t at, std::string &out, size_t max) {
+        out.clear();
+        for (size_t k = 0; k < max; k++) {
+            char c = 0;
+            if (!m.get(at + k, c))
+                return false;
+            if (!c)
+                return true;
+            out += c;
+        }
+        return true;
+    };
+
+    uint64_t it = 99;
+    expect(sc::find_item(rd, str, SPEECH, "engineer1", 2, it) && it == 0, "find_item: the first engineer1 radio item");
+    expect(sc::find_item(rd, str, SPEECH, "engineer1_menu", 0, it) && it == 3, "a speaker name is matched whole");
+    expect(!sc::find_item(rd, str, SPEECH, "engineer1", 1, it) && !sc::find_item(rd, str, 0x99000, "engineer1", 2, it),
+           "no item of that category, no table");
+
+    uint64_t stem2 = 0;
+    m.get(ITEMS + 2 * sc::ITEM_STRIDE + sc::ITEM_STEM, stem2);
+    sc::Retarget r;
+    expect(sc::retarget(rd, str, SPEECH, LINE, 2, r) && r.item == 2 && r.category == 2 && r.emitter == 0xf000 &&
+               r.path == "engineer1/eng_gap_ahd_03.wem" && r.path_at == PATH && r.stem == stem2 && r.file == 0x1002 &&
+               r.order == 0x2002,
+           "retarget: an engineer radio item, its car's radio emitter, stem and clip path");
+    m.put<uint8_t>(LINE + sc::LINE_CAR, 1);
+    expect(sc::retarget(rd, str, SPEECH, LINE, 0, r) && r.emitter == 0xf001, "car 1's radio emitter");
+    expect(sc::retarget(rd, str, SPEECH, LINE, 4, r) && r.category == 0 && r.emitter == 0xe000 &&
+               r.path == "commentator1_startup/com1_intro_01.wem",
+           "commentary from a startup bank: the category's emitter");
+    m.put<uint8_t>(LINE + sc::LINE_CAR, 7);
+    expect(sc::retarget(rd, str, SPEECH, LINE, 1, r) && r.emitter == 0xe002, "a radio line of no car: the category's emitter");
+    m.put<uint64_t>(LINE + sc::LINE_PATH_CAP, 28);
+    expect(!sc::retarget(rd, str, SPEECH, LINE, 2, r), "a path the line's buffer cannot hold with its terminator");
+    m.put<uint64_t>(LINE + sc::LINE_PATH_CAP, 29);
+    expect(sc::retarget(rd, str, SPEECH, LINE, 2, r), "one that it can");
+    expect(!sc::retarget(rd, str, SPEECH, LINE, 99, r), "an item past the table");
+    m.put<uint64_t>(OWNER + sc::OWNER_EMITTERS + 2 * 8, 0);
+    expect(!sc::retarget(rd, str, SPEECH, LINE, 2, r), "no emitter");
+
+    uint64_t item = 0;
+    uintptr_t rec = 0;
+    int var = -1;
+    expect(sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", 2}, item, rec, var) && item == 2 && var == 2 && rec == RECORDS,
+           "item_of: a named variant");
+    expect(sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", -1}, item, rec, var) && var == 1 && item == 1,
+           "the variant after the last-said one");
+    m.put<uint64_t>(RECORDS + sc::RECORD_INDEX, 2);
+    expect(sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", -1}, item, rec, var) && var == 0, "wrapping");
+    m.put<uint8_t>(RECORDS + sc::RECORD_BACKWARDS, 1);
+    expect(sc::next_variant(rd, RECORDS) == 1, "backwards");
+    m.put<uint8_t>(RECORDS + sc::RECORD_BACKWARDS, 0);
+    m.put<uint8_t>(VARIANTS + 0 * sc::VARIANT_STRIDE + sc::VARIANT_FLAGS, 0);
+    expect(sc::next_variant(rd, RECORDS) == 1, "skipping a variant the game cannot say");
+    expect(!sc::item_of(rd, SPEECH, sc::Part{"eng_gap_ahd", 0}, item, rec, var), "naming it");
+    expect(!sc::item_of(rd, SPEECH, sc::Part{"eng_nope", -1}, item, rec, var), "an unknown event");
+}
+
+static void test_asks()
+{
+    const uint64_t silence = sc::event_key("sound_of_silence");
     auto media = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{1, 2, 3});
-    expect(!c.any(), "no carriers at first");
-    int a = c.begin(0x80000001, media, "eng_radiocheck", 10.0);
-    expect(a == 0 && c.any() && c.state(a) == sc::CarryState::asked, "a slot is asked for");
-    bool cancelled = true;
-    expect(c.match(0x1000, 5, "eng_gap_ahd_01", 10.1, cancelled) == -1, "another event's line is not the carrier");
-    expect(c.match(0x1000, 7, "Eng_RadioCheck_04", 10.1, cancelled) == a && !cancelled && c.state(a) == sc::CarryState::posted,
-           "the carrier event's line binds the slot before the request returns");
-    c.requested(a, 7);
-    expect(c.match(0x1000, 7, "", 10.2, cancelled) == a, "the bound line matches again on its second post");
-    expect(c.media(a) == media, "the slot holds the media");
-    uint32_t id = 7, state = 1;
+    uint32_t id = 0, state = 1;
     bool readable = true;
     auto read = [&](uintptr_t, uint32_t &i, uint32_t &st) {
         i = id;
         st = state;
         return readable;
     };
-    std::vector<sc::CarryEnd> ends;
-    c.tick(10.3, read, ends);
-    expect(ends.empty() && c.state(a) == sc::CarryState::posted, "posted, not playing yet");
+    std::vector<sc::AskEnd> ends;
+
+    sc::Asks a;
+    expect(!a.any() && a.due() == -1, "asks: nothing asked");
+    int s0 = a.begin({5, 6}, 0, {}, 10.0), s1 = a.begin({7}, 0x80000001, media, 10.1);
+    expect(s0 == 0 && s1 == 1 && a.any() && a.due() == s0, "the oldest saying is due first");
+    a.asking(s0, 40, 10.2);
+    expect(a.due() == -1, "nothing else is due while an ask is out");
+    expect(a.match(0x1000, 40, sc::event_key("eng_trailing"), 10.2).slot == -1,
+           "before the id comes back, the predicted id binds only a sound_of_silence line");
+    sc::Bound b = a.match(0x1000, 40, silence, 10.2);
+    expect(b.slot == s0 && b.item == 5 && b.part == 0 && !b.cancelled && a.state(s0) == sc::AskState::posted,
+           "a line posted before the request call returns");
+    a.asked(s0, 40);
+    b = a.match(0x1000, 40, silence, 10.3);
+    expect(b.slot == s0 && b.item == 5, "the bound line again on its second post");
+    id = 40;
+    a.tick(10.4, read, ends);
     state = sc::STATE_PLAYING;
-    c.tick(10.5, read, ends);
-    expect(ends.empty() && c.state(a) == sc::CarryState::playing, "playing at state 6");
+    a.tick(10.5, read, ends);
+    expect(a.state(s0) == sc::AskState::playing && a.due() == -1, "playing; the carrier waits");
     state = sc::STATE_WWISE_ENDED;
-    c.tick(14.0, read, ends);
-    expect(ends.size() == 1 && ends[0].radio == 0x80000001 && ends[0].finished && c.state(a) == sc::CarryState::ended,
-           "the end of the game's line ends the radio line, once");
-    c.tick(15.0, read, ends);
-    expect(ends.size() == 1 && c.any(), "reported once, kept a while");
-    c.tick(14.0 + sc::CARRY_KEEP_SECONDS, read, ends);
-    expect(c.state(a) == sc::CarryState::free && !c.any(), "freed after the keep time");
-
-    int b = c.begin(0x80000002, media, "eng_radiocheck", 20.0);
-    c.requested(b, 42);
-    expect(c.match(0x2000, 41, "eng_radiocheck_02", 20.1, cancelled) == -1, "with a request id only that line matches");
-    expect(c.match(0x2000, 42, "eng_radiocheck_02", 20.1, cancelled) == b, "the request id matches");
+    a.tick(12.0, read, ends);
+    expect(a.state(s0) == sc::AskState::waiting && a.part(s0) == 1 && a.due() == s0 && ends.empty(),
+           "the next part is due when the last ends, before the next saying");
+    a.asking(s0, 41, 12.1);
+    a.asked(s0, 43);
+    expect(a.match(0x2000, 41, silence, 12.2).slot == -1, "with the id handed back the predicted one binds nothing");
+    b = a.match(0x2000, 43, silence, 12.2);
+    expect(b.slot == s0 && b.item == 6 && b.part == 1, "the second part's line");
     id = 43;
-    ends.clear();
-    c.tick(20.2, read, ends);
-    expect(ends.size() == 1 && !ends[0].finished, "a slot reused before it played never played");
+    state = sc::STATE_PLAYING;
+    a.tick(12.3, read, ends);
+    state = sc::STATE_WWISE_ENDED;
+    a.tick(13.0, read, ends);
+    expect(a.state(s0) == sc::AskState::ended && ends.size() == 1 && ends[0].slot == s0 && !ends[0].radio && ends[0].finished,
+           "every part said, reported once");
 
-    int d = c.begin(0x80000003, media, "eng_radiocheck", 30.0);
-    expect(c.stop(0x80000003), "stop before the game posts it");
-    expect(c.match(0x3000, 9, "eng_radiocheck_01", 30.1, cancelled) == d && cancelled, "the line comes in cancelled");
+    expect(a.due() == s1, "then the carrier");
+    a.asking(s1, 50, 13.1);
+    a.asked(s1, 50);
     ends.clear();
-    c.tick(30.0 + sc::CARRY_ASK_SECONDS + 1, read, ends);
-    expect(ends.empty(), "a stopped line is not reported again");
+    a.tick(13.1 + sc::ASK_RETRY_SECONDS + 0.1, read, ends);
+    expect(a.state(s1) == sc::AskState::waiting && a.abandoned(50) && a.due() == s1 && ends.empty(),
+           "an ask the game does not post is made again");
+    a.asking(s1, 51, 15.0);
+    a.asked(s1, 0);
+    expect(a.match(0x3000, 51, silence, 15.0).slot == -1, "a refused ask binds nothing");
+    a.tick(15.0 + sc::ASK_RETRY_SECONDS + 0.1, read, ends);
+    a.asking(s1, 52, 17.0);
+    a.asked(s1, 52);
+    b = a.match(0x3000, 52, silence, 17.1);
+    expect(b.slot == s1 && b.item == 7 && a.media(s1) == media && a.radio(s1) == 0x80000001 && a.slot_of(0x80000001) == s1,
+           "the carrier's line");
+    expect(a.match(0x4000, 50, silence, 17.2).slot == -1 && a.abandoned(50), "a late line of an abandoned ask is not bound");
+    id = 52;
+    state = sc::STATE_PLAYING;
+    a.tick(17.3, read, ends);
+    expect(a.stop(0x80000001) && !a.stop(0x80000001), "stop, once");
+    state = sc::STATE_WWISE_ENDED;
+    a.tick(18.0, read, ends);
+    expect(ends.empty() && a.state(s1) == sc::AskState::failed, "a stopped line that played out is not reported");
 
-    sc::Carriers e;
-    int f = e.begin(1, media, "eng_radiocheck", 0.0);
+    int s2 = a.begin({8}, 0x80000002, media, 20.0);
+    expect(a.due() == s2, "ended and failed slots do not hold the next ask back");
+    a.asking(s2, 60, 20.0);
+    a.asked(s2, 60);
+    expect(a.stop(0x80000002) && a.state(s2) == sc::AskState::failed && a.match(0x5000, 60, silence, 20.1).slot == -1 &&
+               a.abandoned(60) && a.due() == -1,
+           "a carrier stopped before its line came: the line is held back when it does");
+    int s3 = a.begin({9}, 0x80000003, media, 21.0);
+    a.asking(s3, 70, 21.0);
+    a.asked(s3, 70);
+    expect(a.match(0x6000, 70, silence, 21.1).slot == s3 && a.stop(0x80000003) && a.match(0x6000, 70, silence, 21.2).cancelled,
+           "a carrier stopped after its line was bound: it comes in cancelled");
     ends.clear();
-    e.tick(sc::CARRY_ASK_SECONDS + 0.5, read, ends);
-    expect(f == 0 && ends.size() == 1 && !ends[0].finished, "a carrier the game never posts fails");
-    for (size_t i = 0; i < sc::CARRY_SLOTS; i++)
-        e.begin(uint32_t(10 + i), media, "eng_radiocheck", 100.0);
-    expect(e.begin(99, media, "eng_radiocheck", 100.0) == -1, "full");
+    a.tick(21.0 + sc::ASK_KEEP_SECONDS + 1, read, ends);
+    expect(a.state(s0) == sc::AskState::free && a.state(s1) == sc::AskState::free, "ended slots are freed after the keep time");
+
+    sc::Asks g;
+    int x = g.begin({1}, 0, {}, 0.0);
+    ends.clear();
+    g.tick(sc::ASK_GIVE_UP_SECONDS + 1, read, ends);
+    expect(x == 0 && ends.size() == 1 && !ends[0].finished && g.state(x) == sc::AskState::failed,
+           "a part never asked within the give-up time fails");
+    sc::Asks f;
+    for (size_t i = 0; i < sc::ASK_SLOTS; i++)
+        f.begin({1}, 0, {}, 0.0);
+    expect(f.begin({1}, 0, {}, 0.0) == -1 && f.begin({}, 0, {}, 0.0) == -1 &&
+               g.begin(std::vector<uint64_t>(sc::ASK_PARTS + 1, 1), 0, {}, 0.0) == -1,
+           "full, no items, too many items");
+
+    sc::Asks h;
+    int y = h.begin({1, 2}, 0, {}, 0.0);
+    h.asking(y, 5, 0.0);
+    h.asked(y, 5);
+    h.match(0x7000, 5, silence, 0.0);
+    readable = false;
+    ends.clear();
+    h.tick(0.1, read, ends);
+    expect(h.state(y) == sc::AskState::waiting && h.part(y) == 1, "a lost line: the saying goes on");
+    readable = true;
+    h.asking(y, 6, 0.2);
+    h.asked(y, 6);
+    h.match(0x7000, 6, silence, 0.2);
+    id = 6;
+    state = sc::STATE_PLAYING;
+    h.tick(0.3, read, ends);
+    state = sc::STATE_WWISE_ENDED;
+    h.tick(1.0, read, ends);
+    expect(ends.size() == 1 && !ends[0].finished, "but it does not finish");
 }
 
 int main()
 {
     test_wem();
-    test_carriers();
+    test_asks();
+    test_retarget();
     test_compose();
     test_names();
     test_table();
     test_mutes();
-    test_ours();
     test_retire();
     test_sdk();
     printf(fails ? "speech control test: %d failure(s)\n" : "speech control test: ok\n", fails);

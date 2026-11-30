@@ -709,14 +709,18 @@ typedef struct SwoftyAddons {
    mute_event, unmute_event: the same for the lines of one speech event of the game (`event`, any case, the name the
    game requests it by: "eng_radiocheck"), whatever its speaker and category. The event mutes and the speaker mutes
    share the SWOFTY_SPEECH_MUTES an addon may hold.
-   say_event: asks the game's speech system to say its speech event `event` (a name from the game's speech events,
-   any case: "eng_gap_ahd", "RedFlag_Deploy"), then, as one utterance, the fragments the game's engineer says for each
-   of `values` (count 0 to SWOFTY_SPEECH_VALUES) in order. The game picks the event's variant, plays it on the event's
-   speaker with its radio sound, shows its subtitle and queues it with its own lines. *id (may be NULL) receives the
-   id the game gave the event's request. Returns SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a name that is empty, longer
-   than SWOFTY_SPEECH_NAME_BYTES - 1 or not [A-Za-z0-9_], too many values, a value of an unknown kind or one the game
-   has no fragments for), SWOFTY_SPEECH_UNKNOWN (the game has no such event loaded, or refused the request) or
-   SWOFTY_SPEECH_OFF (the core cannot reach the game's speech system on this build, or the session has none).
+   say_event: makes the game's speech system say its speech event `event` (a name from the game's speech events,
+   any case: "eng_gap_ahd", "eng_trailing"), then, as one utterance, the fragments the game's engineer says for each
+   of `values` (count 0 to SWOFTY_SPEECH_VALUES) in order. The core picks the variant the game would say next; each
+   part is a line of the game's on the event's speaker, with its radio sound, subtitle, volume and ducking, said one
+   after another. The core says one line at a time, so an utterance waits for the one before it; a part the game will
+   not play yet (under a line of higher priority) is asked for again for up to 20 seconds. *id (may be NULL) receives
+   the game's line id of the first part (speech.line carries it), or 0 when the utterance waits behind another.
+   Returns SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a name that is empty, longer than SWOFTY_SPEECH_NAME_BYTES - 1 or not
+   [A-Za-z0-9_], too many values, a value of an unknown kind or one the game has no fragments for),
+   SWOFTY_SPEECH_UNKNOWN (the game has no such event loaded, or no variant it can say), SWOFTY_SPEECH_FULL (8
+   utterances wait already) or SWOFTY_SPEECH_OFF (the core cannot reach the game's speech system on this build, or
+   the session has none).
    say_stems: the same for 1 to SWOFTY_SPEECH_PARTS stems said back to back as one utterance. A stem is a line's
    subtitle stem ("eng_time_s_12") or "event#index" (variant index of a speech event, from 0: "eng_gap_ahd#2"). A
    stem that is not an event's name is looked up among the variants of the event its name less a variant suffix

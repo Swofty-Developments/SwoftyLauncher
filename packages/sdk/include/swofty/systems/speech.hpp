@@ -182,7 +182,8 @@ struct Stems {
     std::vector<std::string> stems;
 };
 
-// id is the id the game gave the first part's request.
+// id is the game's line id of the first part (speech.line carries it), or 0 while the utterance waits behind another
+// line the core says.
 struct Said {
     Result result = Result::off;
     uint32_t id = 0;
@@ -263,7 +264,8 @@ inline Result unmute_event(std::string_view event)
     return Result(t->unmute_event(s.c_str()));
 }
 
-// The game says its event, then the values in its engineer's fragments, as one utterance on the event's speaker.
+// The game says its event, then the values in its engineer's fragments, as one utterance on the event's speaker, one
+// line after another.
 inline Said say(const Event &e)
 {
     auto t = detail::table();
