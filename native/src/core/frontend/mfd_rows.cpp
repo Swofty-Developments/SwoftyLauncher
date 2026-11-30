@@ -70,8 +70,8 @@ struct Host {
     uint64_t next_check = 0;
     int failed_told = 0;
     uintptr_t child = 0, list_child = 0;
-    void *lists[3] = {};
-    bool list_told[3] = {};
+    void *list = nullptr;
+    bool list_told = false;
 };
 
 Host &host()
@@ -205,25 +205,17 @@ void fire(const Row &r, const Fired &f)
 
 void *registry() { return swofty::game::g_Vm_Registry.address() ? *swofty::game::g_Vm_Registry : nullptr; }
 
-void *page_list(Page p, std::string &path)
+void *page_list(std::string &path)
 {
-    if (p == Page::addon) {
-        uintptr_t data = frontend::ui_vm_node_token(PAGE_DATA);
-        void *reg = registry();
-        if (!data || !reg || !host().list_child)
-            return nullptr;
-        path = std::string(PAGE_DATA) + "." + PAGE_LIST;
-        uint64_t key = frontend::name_hash::djb2(PAGE_LIST);
-        void **h = reinterpret_cast<swofty::game::Vm_GetOrCreate_ListChild_t *>(host().list_child)(
-            reg, reinterpret_cast<uint8_t *>(data) + 8, reinterpret_cast<const uint32_t *>(&key));
-        return h ? *h : nullptr;
-    }
-    for (size_t k = 0; k < LIST_ROOT_COUNT; k++) {
-        path = list_path(k, p);
-        if (uintptr_t node = frontend::ui_vm_node_token(path))
-            return reinterpret_cast<void *>(node);
-    }
-    return nullptr;
+    uintptr_t data = frontend::ui_vm_node_token(PAGE_DATA);
+    void *reg = registry();
+    if (!data || !reg || !host().list_child)
+        return nullptr;
+    path = std::string(PAGE_DATA) + "." + PAGE_LIST;
+    uint64_t key = frontend::name_hash::djb2(PAGE_LIST);
+    void **h = reinterpret_cast<swofty::game::Vm_GetOrCreate_ListChild_t *>(host().list_child)(
+        reg, reinterpret_cast<uint8_t *>(data) + 8, reinterpret_cast<const uint32_t *>(&key));
+    return h ? *h : nullptr;
 }
 
 void add_entries(Page p, void *list, const std::vector<Row> &rows)
@@ -248,34 +240,29 @@ void add_entries(Page p, void *list, const std::vector<Row> &rows)
         }
         added++;
     }
-    swofty::log("[mfd] %s: %zu addon row(s) added to its settings list", p == Page::addon ? "addon page" : panel(p), added);
+    swofty::log("[mfd] addon page: %zu addon row(s) added to its settings list", added);
 }
 
 void tick_lists(const std::vector<Row> &rows)
 {
     Host &h = host();
-    for (Page p : {Page::pit_settings, Page::car_settings, Page::addon}) {
-        bool any = false;
-        for (auto &r : rows)
-            any = any || r.page == p;
-        if (!any)
-            continue;
-        size_t i = size_t(p);
-        std::string path;
-        void *list = page_list(p, path);
-        if (!list) {
-            h.lists[i] = nullptr;
-            continue;
-        }
-        if (list == h.lists[i])
-            continue;
-        h.lists[i] = list;
-        if (!h.list_told[i]) {
-            h.list_told[i] = true;
-            swofty::log("[mfd] %s settings list at %s", p == Page::addon ? "addon page" : panel(p), path.c_str());
-        }
-        add_entries(p, list, rows);
+    bool any = false;
+    for (auto &r : rows)
+        any = any || r.page == Page::addon;
+    if (!any)
+        return;
+    std::string path;
+    void *list = page_list(path);
+    if (!list || list == h.list) {
+        h.list = list;
+        return;
     }
+    h.list = list;
+    if (!h.list_told) {
+        h.list_told = true;
+        swofty::log("[mfd] addon page settings list at %s", path.c_str());
+    }
+    add_entries(Page::addon, list, rows);
 }
 
 void tick_rows()
@@ -293,7 +280,7 @@ void tick_rows()
             for (auto &r : h.rows)
                 r.dirty = true;
             h.pit.dirty = h.pit_on;
-            h.lists[0] = h.lists[1] = h.lists[2] = nullptr;
+            h.list = nullptr;
             h.pending.store(true, std::memory_order_release);
         }
         if (h.child) {

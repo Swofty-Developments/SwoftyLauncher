@@ -97,28 +97,6 @@ inline std::string data_path(size_t slot) { return "ui_menu_data.swofty.mfd_r" +
 
 inline std::string entry_name(size_t slot) { return "swofty_mfd_" + std::to_string(slot); }
 
-inline const char *panel(Page p)
-{
-    switch (p) {
-    case Page::pit_settings:
-        return "pit_settings_panel";
-    case Page::car_settings:
-        return "car_settings_panel";
-    default:
-        return nullptr;
-    }
-}
-
-inline constexpr const char *LIST_ROOTS[] = {
-    "view_model_data.hud.content.mfd_complete.mfd.attacher.",
-    "view_model_data.hud.content.mfd_complete.",
-    "mfd.attacher.",
-    "mfds.osd_mfd.",
-};
-inline constexpr size_t LIST_ROOT_COUNT = sizeof LIST_ROOTS / sizeof LIST_ROOTS[0];
-
-inline std::string list_path(size_t root, Page p) { return std::string(LIST_ROOTS[root]) + panel(p) + ".settings_list"; }
-
 inline constexpr const char *PAGE_DATA = "ui_menu_data.swofty";
 inline constexpr const char *PAGE_LIST = "mfd_list";
 
