@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -649,10 +650,84 @@ bool runtime::speech_live() { return armed.load() || (wanted.load() && !gate.set
 
 bool runtime::speech_radio_active() { return armed.load() && tracker.radio_active(); }
 
+// The subtitles view model registers a thunk (mov rax,[rcx]; jmp [rax+0x130]) and itself on the speech system's
+// subtitle delegates (a vector of {fn, ctx} at speech+0x940+8..+0x10); its handler takes (vm, id, ms, stem, speaker key,
+// character key). With SWOFTY_SUBTITLE_SPY=1 the core gives that view model a copy of its vtable whose handler logs
+// each call and passes it on, to learn the keys the game passes.
+namespace subtitle_spy {
+constexpr uintptr_t SET = 0x940, SET_BEGIN = 8, SET_END = 0x10, SLOT = 0x130, VT_BYTES = 0x400;
+constexpr size_t MAX_ENTRIES = 32, VT_WORDS = VT_BYTES / 8 + 1;
+constexpr uint32_t LOG_CALLS = 60;
+constexpr double EVERY_SECONDS = 2;
+constexpr uint8_t THUNK[] = {0x48, 0x8b, 0x01, 0x48, 0x8b, 0x80, 0x30, 0x01, 0x00, 0x00, 0x48, 0xff, 0xe0};
+using Handler = void (*)(uintptr_t, uint32_t, int32_t, const char *, uint64_t, uint64_t);
+alignas(16) constinit uintptr_t vt_copy[VT_WORDS] = {};
+constinit std::atomic<Handler> original{nullptr};
+constinit std::atomic<uint32_t> calls{0};
+constinit std::atomic<int> on{-1};
+constinit double next_look = 0;
+
+void spy(uintptr_t vm, uint32_t id, int32_t ms, const char *stem, uint64_t speaker, uint64_t character)
+{
+    if (calls.fetch_add(1) < LOG_CALLS) {
+        std::string s;
+        rd_str(reinterpret_cast<uintptr_t>(stem), s, 96);
+        swofty::log("[speech] subtitle %u for %d ms: stem %s, speaker key %016llx, character key %016llx", id, ms,
+                    s.empty() ? "(none)" : s.c_str(), static_cast<unsigned long long>(speaker),
+                    static_cast<unsigned long long>(character));
+    }
+    original.load()(vm, id, ms, stem, speaker, character);
+}
+
+void watch()
+{
+    if (on.load() < 0) {
+        const char *e = std::getenv("SWOFTY_SUBTITLE_SPY");
+        on = e && e[0] == '1' ? 1 : 0;
+    }
+    if (!on.load() || now() < next_look)
+        return;
+    next_look = now() + EVERY_SECONDS;
+    Vo v;
+    uintptr_t begin = 0, end = 0;
+    if (!vo(v) || !mem::read(v.speech + SET + SET_BEGIN, begin) || !mem::read(v.speech + SET + SET_END, end) || !begin ||
+        end < begin || (end - begin) / 16 > MAX_ENTRIES)
+        return;
+    const uintptr_t ours = reinterpret_cast<uintptr_t>(&vt_copy[1]);
+    for (uintptr_t e = begin; e < end; e += 16) {
+        uintptr_t fn = 0, vm = 0, vt = 0, handler = 0;
+        uint8_t code[sizeof THUNK] = {};
+        if (!mem::read(e, fn) || !mem::read(e + 8, vm) || !fn || !vm || !mem::in_image(fn) || !mem::read(fn, code) ||
+            std::memcmp(code, THUNK, sizeof THUNK) != 0 || (vm & 7) || !mem::read(vm, vt) || !vt)
+            continue;
+        if (vt == ours)
+            return;
+        if (!mem::in_image(vt) || !mem::read(vt + SLOT, handler) || !mem::in_image(handler))
+            return;
+        Handler had = original.load();
+        if (had && reinterpret_cast<uintptr_t>(had) != handler)
+            return;
+        uintptr_t copy[VT_WORDS] = {};
+        for (size_t i = 0; i < VT_WORDS; i++)
+            if (!mem::read(vt - 8 + i * 8, copy[i]))
+                return;
+        copy[1 + SLOT / 8] = reinterpret_cast<uintptr_t>(&spy);
+        original = reinterpret_cast<Handler>(handler);
+        if (!had)
+            std::memcpy(vt_copy, copy, sizeof copy);
+        reinterpret_cast<std::atomic<uintptr_t> *>(vm)->store(ours);
+        swofty::log("[speech] watching the subtitles view model %p (vtable %p, handler %p)", reinterpret_cast<void *>(vm),
+                    reinterpret_cast<void *>(vt), reinterpret_cast<void *>(handler));
+        return;
+    }
+}
+}
+
 void runtime::speech_tick()
 {
     if (!armed.load())
         return;
+    subtitle_spy::watch();
     tracker.tick(now(), runtime::session_serial(), read_line, emit);
     retirer.tick(now(), retire_step, fire_dropped, retire_lost);
     if (!asks.any())
