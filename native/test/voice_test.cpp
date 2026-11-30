@@ -229,19 +229,18 @@ static void panel()
     FakeList full;
     for (size_t i = 0; i < 36; i++)
         full.keyword(i, "k", "k", uint32_t(i), on);
-    expect(vl::panel_rows(full.bytes.data()) == vl::LIST_KEYWORD_SLOTS, "the builder reads at most 35 keywords");
+    expect(vl::panel_rows(full.bytes.data()) == 36, "the builder reads all 36 keywords of a list");
 
-    expect(vl::panel_room(2) == 8 && vl::panel_room(10) == 0 && vl::panel_room(12) == 0 && vl::panel_room(vl::NPOS) == 0,
-           "addon rows fill the panel up to ten rows");
+    expect(vl::panel_pages(0) == 0 && vl::panel_pages(10) == 1 && vl::panel_pages(11) == 2 && vl::panel_pages(33) == 4,
+           "the panel opens a page every ten rows");
 
     vl::Commands c;
     uint32_t id = 0;
     for (const char *p : {"is there space to pit", "can we undercut him", "copy"})
         c.add("a.addon", p, id);
-    std::vector<vl::Command> rows = c.rows(2);
-    expect(rows.size() == 2 && rows[0].phrase.text == "is there space to pit" && rows[1].id == (vc::ID_BIT | 2),
-           "the first commands take the room, in the order they were added");
-    expect(c.rows(0).empty() && c.rows(9).size() == 3, "rows never exceed the room or the commands");
+    std::vector<vl::Command> rows = c.rows();
+    expect(rows.size() == 3 && rows[0].phrase.text == "is there space to pit" && rows[1].id == (vc::ID_BIT | 2),
+           "every command is a row, in the order they were added");
 
     vl::Decision ours;
     ours.kind = vl::Decision::Kind::other;

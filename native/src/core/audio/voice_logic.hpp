@@ -33,7 +33,7 @@ inline constexpr size_t NPOS = ~size_t(0);
 // The voice panel (Voice_Build_CommandList): the voice commands system's speech module and the panel's rows, the
 // module's active keyword list, and the keywords that become rows.
 inline constexpr size_t COMMANDS_MODULE = 0x38, COMMANDS_PANEL = 0x90, MODULE_ACTIVE_LIST = 0x86ad0;
-inline constexpr size_t LIST_KEYWORDS = 0xc8, KEYWORD_STRIDE = 0xbf0, LIST_KEYWORD_SLOTS = 35;
+inline constexpr size_t LIST_KEYWORDS = 0xc8, KEYWORD_STRIDE = 0xbf0, LIST_KEYWORD_SLOTS = 36;
 inline constexpr size_t KEYWORD_DISPLAY = 0x70, KEYWORD_ID = 0xbe0, KEYWORD_FLAGS = 0xbe8;
 inline constexpr uint8_t KEYWORD_DEFAULT = 1, KEYWORD_ENABLED = 4;
 inline constexpr int32_t LIST_QUERY = 1;
@@ -190,7 +190,9 @@ inline size_t panel_rows(const uint8_t *list)
     size_t rows = 0;
     for (size_t i = 0; i < LIST_KEYWORD_SLOTS; i++) {
         const uint8_t *k = list + LIST_KEYWORDS + i * KEYWORD_STRIDE;
-        if (!*reinterpret_cast<const void *const *>(k))
+        uint64_t name_hash;
+        memcpy(&name_hash, k, sizeof name_hash);
+        if (!name_hash)
             break;
         uint8_t flags = k[KEYWORD_FLAGS];
         const char *display = *reinterpret_cast<const char *const *>(k + KEYWORD_DISPLAY);
@@ -226,7 +228,9 @@ inline std::optional<GameCommand> find_command(const uint8_t *list, int32_t lang
     for (size_t i = 0; i < LIST_PHRASES; i++) {
         const uint8_t *k = list + LIST_KEYWORDS + i * KEYWORD_STRIDE;
         uint8_t flags = k[KEYWORD_FLAGS];
-        if (!*reinterpret_cast<const void *const *>(k) || !(flags & KEYWORD_ENABLED) || (flags & KEYWORD_DEFAULT))
+        uint64_t name_hash;
+        memcpy(&name_hash, k, sizeof name_hash);
+        if (!name_hash || !(flags & KEYWORD_ENABLED) || (flags & KEYWORD_DEFAULT))
             continue;
         const uint8_t *p = k + KEYWORD_PHRASES + size_t(language) * PHRASE_STRIDE;
         uint64_t hash;
@@ -240,8 +244,8 @@ inline std::optional<GameCommand> find_command(const uint8_t *list, int32_t lang
     return std::nullopt;
 }
 
-// How many addon rows fit after the game's (the panel keeps at most PANEL_ROWS).
-inline size_t panel_room(size_t game_rows) { return game_rows == NPOS || game_rows >= PANEL_ROWS ? 0 : PANEL_ROWS - game_rows; }
+// The panel's pages for a number of rows (Ui_Append_SelectableRow_DisplayNameTick opens a page every PANEL_ROWS).
+inline size_t panel_pages(size_t rows) { return (rows + PANEL_ROWS - 1) / PANEL_ROWS; }
 
 // The addons' own commands.
 class Commands {
@@ -280,8 +284,8 @@ public:
             out += c.phrase.text + '\n';
     }
 
-    // The first `room` commands, as panel rows.
-    std::vector<Command> rows(size_t room) const { return {list_.begin(), list_.begin() + std::min(room, list_.size())}; }
+    // Every command, in the order they were added, as panel rows.
+    std::vector<Command> rows() const { return list_; }
 
     size_t size() const { return list_.size(); }
 

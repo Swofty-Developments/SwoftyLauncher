@@ -31,8 +31,8 @@
 // callback, so the game's own path runs (the panel, the command, the engineer's answer). Other text fires
 // voice.command; a handled one shows as recognised through the module's UI action callback (RecognisedHidden),
 // anything else as not recognised (the game's default keyword). Without a recogniser the game keeps its own.
-// A second wrap, on Voice_Build_CommandList, adds the addons' commands as rows after the game's while the panel has
-// room (it keeps at most ten), and a recognised addon command selects its row. run posts a command of the active list
+// A second wrap, on Voice_Build_CommandList, adds the addons' commands as rows after the game's (the panel pages them,
+// ten a page), and a recognised addon command selects its row. run posts a command of the active list
 // through the same result callback, so the game runs it as a spoken one. SWOFTY_VOICE=0 turns it off.
 
 namespace {
@@ -413,21 +413,20 @@ void add_rows(uint8_t *self)
     const uint8_t *list = module ? *reinterpret_cast<const uint8_t *const *>(module + vl::MODULE_ACTIVE_LIST) : nullptr;
     size_t game_rows = vl::panel_rows(list);
     std::vector<std::pair<uint32_t, const char *>> rows;
-    size_t all;
     {
         std::lock_guard<std::mutex> g(lock);
         shown.clear();
-        for (const vl::Command &c : commands.rows(vl::panel_room(game_rows))) {
-            shown.push_back(c.id);
-            rows.push_back({c.id, row_text_of(c)});
-        }
-        all = commands.size();
+        if (game_rows != vl::NPOS)
+            for (const vl::Command &c : commands.rows()) {
+                shown.push_back(c.id);
+                rows.push_back({c.id, row_text_of(c)});
+            }
     }
     for (const auto &[id, text] : rows)
         append_fn(self + vl::COMMANDS_PANEL, id, text);
-    if (all && game_rows != vl::NPOS)
-        swofty::log("[voice] voice panel: %zu game row(s), %zu addon row(s)%s", game_rows, rows.size(),
-                    rows.size() < all ? (", " + std::to_string(all - rows.size()) + " addon command(s) not shown").c_str() : "");
+    if (!rows.empty())
+        swofty::log("[voice] voice panel: %zu game row(s), %zu addon row(s), %zu page(s)", game_rows, rows.size(),
+                    vl::panel_pages(game_rows + rows.size()));
 }
 
 void build_entry(void *self)
