@@ -87,7 +87,7 @@ constexpr Row ROWS[] = {
     {"site_Car_EngineDriveTorque", true},
     {"site_Car_FuelFlowStore", true},
     {"Car_Upgrades_ApplyToVehicle", true},
-    {"Car_Setup_ApplyTuning", false},
+    {"Car_Setup_ApplyTuning", true},
     {"site_Car_SetupTuningApplied", true},
     {"site_Ai_TableGripInput", true},
     {"CarF1Aero.lift_scale", true},
@@ -185,10 +185,10 @@ constexpr Row ROWS[] = {
     {"CarErs.base_wear_rate_es", true},
     {"CarErs.base_wear_rate_mguk", true},
     {"CarErs.modes", true},
-    {"CarEngine.wear_ice_rate", false},
-    {"CarEngine.wear_tc_rate", false},
-    {"CarEngine.wear_mguh_rate", false},
-    {"CarEngine.wear_ce_rate", false},
+    {"CarEngine.wear_ice_rate", true},
+    {"CarEngine.wear_tc_rate", true},
+    {"CarEngine.wear_mguh_rate", true},
+    {"CarEngine.wear_ce_rate", true},
 };
 
 bool row_ready(const char *name)

@@ -195,7 +195,7 @@ ers.harvest_efficiency_mguh            0 .. 4, the MGU-H's exhaust harvest effic
 ers.max_brake_torque_mguk              Nm, the MGU-K's harvest torque limit under braking
 ers.exhaust_power_coefficient          the MGU-H's exhaust power factor
 ers.wear_rate_es  .wear_rate_mguk      the energy store's and the MGU-K's wear per second of use
-engine.wear_ice_rate  .wear_tc_rate  .wear_mguh_rate  .wear_ce_rate   off: needs a verify row (see Readiness)
+engine.wear_ice_rate  .wear_tc_rate  .wear_mguh_rate  .wear_ce_rate   the engine's ICE, turbo, MGU-H and control electronics wear rates
 
 ers.deploy_scale.<mode>                group, 0 .. 4: multiplies the eight gear cells of one mode
 ers.deploy_scale.gear_<1..8>           group: multiplies that gear's cell in every mode
@@ -595,7 +595,7 @@ events::on<cars::events::SetupApplied>().after([](const cars::events::SetupAppli
 
 `cars::live::setup_slider(car, slider)` (car ops version 5) reads one slider of a car outside the event: the step the setup it last applied holds, and the setup screen's step count and range (`car_setup.sliders`), so `value()` is the number the screen shows: psi for the tyre pressures `tyre_pressure_0` to `_3` (front right, front left, rear right, rear left). `std::nullopt` until the car has applied a setup.
 
-`cars::live::queue_setup_step(car, slider, step)` changes a tyre pressure at the car's next stop. When the crew has fitted the tyres (`session.pit_stop.tyres`), the core writes the queued steps into the setup the car last applied and calls `Car_Setup_ApplyTuning` with every other slider's skip bit set, so only the pressures change: the fitted tyres get the new pressure and `car.setup.applied` fires with the new steps. A step of -1 withdraws the request; the request is used by one stop. `Result::invalid` for another slider or a step above its count, `Result::unavailable` on a core without the setup apply call on this build.
+`cars::live::queue_setup_step(car, slider, step)` changes a tyre pressure at the car's next stop. When the crew has fitted the tyres (`session.pit_stop.tyres`), the core writes the queued steps into the setup the car last applied and calls `Car_Setup_ApplyTuning` with every other slider's skip bit set, so only the pressures change: the fitted tyres get the new pressure and `car.setup.applied` fires with the new steps. The call ends as every apply does, with the suspension recomputed from the car's current values and the setup-changed message posted, the same as when the player moves one slider in the garage; the fuel load is skipped, so the tank is not refilled. A step of -1 withdraws the request; the request is used by one stop. `Result::invalid` for another slider or a step above its count, `Result::unavailable` on a core without the setup apply call on this build.
 
 ```cpp
 using namespace swofty;
@@ -651,13 +651,9 @@ A ballast change rebuilds the car's mass without the fuel; the fuel mass comes b
 These stay off:
 
 ```text
-engine.wear_*_rate     Car_Engine_UpdateWear (0x1446893c0) reads them, but the CarEngine wear rate rows have no
-                       independent agree verify row yet; engine.pu_wear_scale reaches the ES and MGU-K rates meanwhile
 tyres.*.grip_scale     the tyre solver (Car_Suspension_SolveWheels) never reads CarSuspTyreType.grip_multiplier;
                        only the AI snapshot (0x1405ee660) and force feedback do, so a write changes neither the car's grip nor the lap time
 refit_tyres            returns unavailable until a car-to-tyre-component lookup is bound
-queue_setup_step       returns unavailable until the Car_Setup_ApplyTuning row (its skip mask) has its independent
-                       agree verify row
 ```
 
 Credit: the front wing damage, suspension damage, fuel ECU and ERS layouts were cross-checked against findings shared by Will (william09leo), the author of Heavier Damage.
