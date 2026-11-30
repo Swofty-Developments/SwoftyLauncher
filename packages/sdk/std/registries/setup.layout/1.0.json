@@ -5,7 +5,7 @@
   "x-version": "1.0",
   "x-applies": "read",
   "x-snapshot": false,
-  "description": "cars::SetupLayout (experimental): the car setup screen of one scope. Each section is one of the screen's 8 tab slots with the sliders it lists, in order. In replace mode (the default) a slider no section lists has no row; in append mode every tab keeps the game's rows and a section's rows follow them. A row gives its slider its own name and unit, its own displayed range (min and max, min may be above max) and, for the four brake sliders 37 to 40, its own step count. Where the within selectors (the ones content and layers take) do not match, the screen is the game's. A layout's steps need the scope's handling to pin the four brake F1Tuning ranges to min == max.",
+  "description": "cars::SetupLayout (experimental): the car setup screen of one scope. Each section is one of the screen's 8 tab slots with the sliders it lists, in order; a slider no section lists has no row. A row gives its slider its own name and unit, its own displayed range (min and max, min may be above max) and, for the four brake sliders 37 to 40, its own step count. Where the within selectors (the ones content and layers take) do not match, the screen is the game's. A layout's steps need the scope's handling to pin the four brake F1Tuning ranges to min == max.",
   "type": "object",
   "properties": {
     "within": {
@@ -14,14 +14,6 @@
         "array",
         "object",
         "null"
-      ]
-    },
-    "mode": {
-      "description": "replace (the default): the screen shows only the layout's sections. append: every tab keeps the game's rows and title, a section adds its rows after the game's (a slider the game already shows there is not added twice) and its title, when given, replaces the tab's. Tab 7 shows on every car once a section uses it, where the game builds it only for a car with a ballast range.",
-      "type": "string",
-      "enum": [
-        "replace",
-        "append"
       ]
     },
     "sections": {
@@ -56,7 +48,7 @@
             ]
           },
           "title": {
-            "description": "The tab's title text. Required in replace mode; in append mode a section without one keeps the game's title.",
+            "description": "The tab's title text.",
             "type": "string",
             "minLength": 1
           },
@@ -151,6 +143,7 @@
         },
         "required": [
           "tab",
+          "title",
           "rows"
         ],
         "additionalProperties": false

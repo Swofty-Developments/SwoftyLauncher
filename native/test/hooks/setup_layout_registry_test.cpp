@@ -50,7 +50,7 @@ int main()
     expect(p.layout.sections[1].rows[0].min == 42.0f && p.layout.sections[1].rows[0].max == 40.0f,
            "a descending ballast row keeps its order");
 
-    auto pu_doc = read(dir + "power_unit.json");
+    auto pu_doc = read(dir + "power_unit@1.1.json");
     c::ParsedLayout pu;
     ok = c::parse_setup_layout("power_unit", pu_doc["setup.layout"]["power_unit"], pu, &why);
     expect(ok && pu.layout.append, "the append example parses in append mode: " + why);
@@ -104,7 +104,7 @@ int main()
            "an append section without a title keeps the game's");
 
     for (const char *bad :
-         {"tab-out-of-range", "tab-misspelt", "rows-empty", "row-without-name", "steps-zero", "no-sections", "mode-unknown"}) {
+         {"tab-out-of-range", "tab-misspelt", "rows-empty", "row-without-name", "steps-zero", "no-sections", "mode-unknown@1.1"}) {
         auto rec = read(dir + "must-fail/" + bad + ".json");
         c::ParsedLayout q;
         std::string reason;
