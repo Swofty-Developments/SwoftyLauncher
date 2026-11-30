@@ -655,8 +655,8 @@ bool runtime::speech_radio_active() { return armed.load() && tracker.radio_activ
 // stem, speaker key, character key), the keys being fnv1a-64 of names such as "engineer", "drivers" or "none"; its
 // +0x138 (vm, id) hides the subtitle of line id when that line ends. The core shows a std radio line that does not go
 // through the game's engineer (a driver line, a transcript, a line without audio) there the same way, under a stem whose
-// lng_subtitle_ text is the line's, and hides it when the line ends. With SWOFTY_SUBTITLE_SPY=1 the core gives the view
-// model a copy of its vtable whose +0x130 logs each call and passes it on.
+// lng_subtitle_ text is the line's, and hides it when the line ends (SWOFTY_SUBTITLE_SHOW=0 turns that off). With
+// SWOFTY_SUBTITLE_SPY=1 the core gives the view model a copy of its vtable whose +0x130 logs each call and passes it on.
 namespace subtitles {
 constexpr uintptr_t SET = 0x940, SET_BEGIN = 8, SET_END = 0x10, SHOW = 0x130, HIDE = 0x138, VT_BYTES = 0x400;
 constexpr size_t MAX_ENTRIES = 32, VT_WORDS = VT_BYTES / 8 + 1, SLOTS = 4;
@@ -683,11 +683,11 @@ uint64_t key(const char *name)
     return h;
 }
 
-bool env_on(std::atomic<int> &flag, const char *name)
+bool env_on(std::atomic<int> &flag, const char *name, bool otherwise)
 {
     if (flag.load() < 0) {
         const char *e = std::getenv(name);
-        flag = e && e[0] == '1' ? 1 : 0;
+        flag = e && e[0] ? e[0] == '1' : otherwise;
     }
     return flag.load() == 1;
 }
@@ -721,8 +721,8 @@ void spy(uintptr_t vm, uint32_t id, int32_t ms, const char *stem, uint64_t speak
 
 void watch()
 {
-    bool spying = env_on(spy_on, "SWOFTY_SUBTITLE_SPY");
-    if ((!spying && !env_on(show_on, "SWOFTY_SUBTITLE_SHOW")) || now() < next_look)
+    bool spying = env_on(spy_on, "SWOFTY_SUBTITLE_SPY", false);
+    if ((!spying && !env_on(show_on, "SWOFTY_SUBTITLE_SHOW", true)) || now() < next_look)
         return;
     next_look = now() + EVERY_SECONDS;
     Vo v;
@@ -775,7 +775,7 @@ void watch()
 bool runtime::speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver)
 {
     namespace st = subtitles;
-    if (!armed.load() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW") || text.empty() || !ms)
+    if (!armed.load() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW", true) || text.empty() || !ms)
         return false;
     uintptr_t vm = st::model.load();
     st::Show show = st::original.load();
