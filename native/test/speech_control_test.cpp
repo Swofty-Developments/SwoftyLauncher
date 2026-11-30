@@ -224,9 +224,18 @@ static void test_mutes()
            "a malformed speaker");
     expect(mutes.add("b", "drivers", SWOFTY_SPEECH_ANY_CATEGORY) == SWOFTY_SPEECH_OK && mutes.muted("drivers", 0),
            "any category");
-    for (int i = 0; i < 7; i++)
-        mutes.add("a", "s" + std::to_string(i), 2);
-    expect(mutes.add("a", "s9", 2) == SWOFTY_SPEECH_FULL && mutes.add("c", "s9", 2) == SWOFTY_SPEECH_OK, "eight mutes an addon");
+    static_assert(SWOFTY_SPEECH_MUTES == 32);
+    for (int i = 0; i < 20; i++)
+        expect(mutes.add("a", "s" + std::to_string(i), 2) == SWOFTY_SPEECH_OK, "speaker mutes under the cap");
+    for (int i = 0; i < 11; i++)
+        expect(mutes.add_event("a", "eng_event" + std::to_string(i)) == SWOFTY_SPEECH_OK, "event mutes under the cap");
+    expect(mutes.add("a", "s0", 2) == SWOFTY_SPEECH_OK, "a held mute again at the cap");
+    expect(mutes.add("a", "s99", 2) == SWOFTY_SPEECH_FULL && mutes.add_event("a", "eng_more") == SWOFTY_SPEECH_FULL &&
+               mutes.add("c", "s99", 2) == SWOFTY_SPEECH_OK,
+           "32 mutes an addon, speaker and event together");
+    expect(mutes.muted("team1", 2, "eng_event10_02") && !mutes.muted("team1", 2, "eng_event11_02"), "the last event mute holds");
+    expect(mutes.remove_event("a", "ENG_EVENT3") == SWOFTY_SPEECH_OK && mutes.add_event("a", "eng_more") == SWOFTY_SPEECH_OK,
+           "an unmute frees a place");
     expect(mutes.remove("b", "engineer", 2) == SWOFTY_SPEECH_UNKNOWN, "another addon's mute is not lifted");
     expect(mutes.remove("a", "engineer", 2) == SWOFTY_SPEECH_OK && !mutes.muted("engineer1", 2), "unmute");
 
