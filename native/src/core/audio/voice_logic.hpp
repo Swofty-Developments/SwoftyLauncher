@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <optional>
@@ -246,6 +247,29 @@ inline std::optional<GameCommand> find_command(const uint8_t *list, int32_t lang
 
 // The panel's pages for a number of rows (Ui_Append_SelectableRow_DisplayNameTick opens a page every PANEL_ROWS).
 inline size_t panel_pages(size_t rows) { return (rows + PANEL_ROWS - 1) / PANEL_ROWS; }
+
+// A row's display_name is a string id the panel looks up in the language tables, as the game's rows pass their
+// keyword's langdbId (lng_voice_commands_box shows "Box This Lap"); raw text finds nothing and the row shows blank. An
+// addon row gets its own id, set to row_label of its phrase through the string overrides before it is appended.
+inline std::string row_key(uint32_t id)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "lng_swofty_voice_%08x", id);
+    return buf;
+}
+
+// The phrase as the game's rows read: each word's first ASCII letter upper case, the rest as the addon wrote it.
+inline std::string row_label(std::string_view phrase)
+{
+    std::string out(phrase);
+    bool start = true;
+    for (char &c : out) {
+        if (start && c >= 'a' && c <= 'z')
+            c = char(c - 32);
+        start = c == ' ';
+    }
+    return out;
+}
 
 // The addons' own commands.
 class Commands {

@@ -100,6 +100,7 @@ std::deque<bool> listen_changes;
 std::optional<Heard> heard_text;
 std::vector<uint32_t> shown;
 std::array<std::array<char, vc::PHRASE_BYTES>, vc::COMMANDS> row_text{};
+std::array<std::string, vc::COMMANDS> row_label_set;
 
 bool switched_on()
 {
@@ -398,11 +399,18 @@ int v_run(const char *command)
     return SWOFTY_VOICE_OK;
 }
 
-const char *row_text_of(const vl::Command &c)
+const char *row_key_of(const vl::Command &c)
 {
-    std::array<char, vc::PHRASE_BYTES> &slot = row_text[(c.id & ~vc::ID_BIT) - 1];
-    size_t n = std::min(c.phrase.text.size(), slot.size() - 1);
-    memcpy(slot.data(), c.phrase.text.data(), n);
+    size_t i = (c.id & ~vc::ID_BIT) - 1;
+    std::array<char, vc::PHRASE_BYTES> &slot = row_text[i];
+    std::string key = vl::row_key(c.id), label = vl::row_label(c.phrase.text);
+    if (row_label_set[i] != label) {
+        row_label_set[i] = label;
+        if (runtime::lang_table()->override_set(nullptr, key.c_str(), label.c_str()) != SWOFTY_ASSET_OK)
+            swofty::log("[voice] the row of \"%s\" has no text: the string overrides are unavailable", c.phrase.text.c_str());
+    }
+    size_t n = std::min(key.size(), slot.size() - 1);
+    memcpy(slot.data(), key.data(), n);
     slot[n] = '\0';
     return slot.data();
 }
@@ -419,7 +427,7 @@ void add_rows(uint8_t *self)
         if (game_rows != vl::NPOS)
             for (const vl::Command &c : commands.rows()) {
                 shown.push_back(c.id);
-                rows.push_back({c.id, row_text_of(c)});
+                rows.push_back({c.id, row_key_of(c)});
             }
     }
     for (const auto &[id, text] : rows)
