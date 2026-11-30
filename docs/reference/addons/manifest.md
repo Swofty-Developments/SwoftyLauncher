@@ -368,7 +368,7 @@ Development switches in the game's environment: `SWOFTY_MFD_TEST=open` opens the
 
 ### hud.mfd_rows
 
-`hud.mfd_rows` adds rows to the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on your addon's own page. The player changes rows on your page with the MFD's own up, down, left and right; rows on the pit and car settings pages show values your addon sets.
+`hud.mfd_rows` adds rows to the race MFD that the player changes with the MFD's own left and right: on the pit page after the tyre row, on the car settings page after the ERS row, or on your addon's own page.
 
 ```json
 "hud": {
