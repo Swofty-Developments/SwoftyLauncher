@@ -37,7 +37,7 @@
 // Speech control (core/audio/speech_control_logic.hpp, the SwoftyCoreSpeech export): the same wrap holds back a line an
 // addon's mute covers before the game posts it (no Wwise event, so no audio and no radio beep; its subtitle stem is
 // cleared for that call, so the caller's subtitle record is empty) and the flow tick retires it by moving its state from
-// playing (6) to 8, what the audio engine's end callback writes, so the game's speech update runs its finished
+// queued (1) or playing (6) to 8, what the audio engine's end callback writes, so the game's speech update runs its finished
 // handlers as if it had played; speech.line.dropped fires for it. say_event and say_stems resolve each part to an item
 // of the game's item table and ask the game's speech request interface (the object at [global]+0xb0 that the game's
 // engineer and cutscenes request their lines from: vtable +0x90 available, +0x98 request(name, preload, flag) ->
@@ -410,14 +410,14 @@ sc::Retire retire_step(uintptr_t line, uint32_t id)
         return sc::Retire::gone;
     if (state >= sc::STATE_WWISE_ENDED)
         return sc::Retire::done;
-    if (state != sc::STATE_PLAYING)
+    if (!sc::retirable(state))
         return sc::Retire::wait;
     auto *at = reinterpret_cast<volatile LONG *>(line + sl::LINE_STATE);
-    if (InterlockedCompareExchange(at, LONG(sc::STATE_WWISE_ENDED), LONG(sc::STATE_PLAYING)) != LONG(sc::STATE_PLAYING))
+    if (InterlockedCompareExchange(at, LONG(sc::STATE_WWISE_ENDED), LONG(state)) != LONG(state))
         return sc::Retire::wait;
     static std::atomic<uint32_t> retired{0};
     if (++retired <= LOG_DROPPED || log_all())
-        swofty::log("[speech] muted line %u retired: state 6 -> 8", id);
+        swofty::log("[speech] muted line %u retired: state %u -> 8", id, state);
     return sc::Retire::done;
 }
 
@@ -655,8 +655,8 @@ bool runtime::speech_radio_active() { return armed.load() && tracker.radio_activ
 // stem, speaker key, character key), the keys being fnv1a-64 of names such as "engineer", "drivers" or "none"; its
 // +0x138 (vm, id) hides the subtitle of line id when that line ends. The core shows a std radio line that does not go
 // through the game's engineer (a driver line, a transcript, a line without audio) there the same way, under a stem whose
-// lng_subtitle_ text is the line's, and hides it when the line ends. With SWOFTY_SUBTITLE_SPY=1 the core gives the view
-// model a copy of its vtable whose +0x130 logs each call and passes it on.
+// lng_subtitle_ text is the line's, and hides it when the line ends (SWOFTY_SUBTITLE_SHOW=0 turns that off). With
+// SWOFTY_SUBTITLE_SPY=1 the core gives the view model a copy of its vtable whose +0x130 logs each call and passes it on.
 namespace subtitles {
 constexpr uintptr_t SET = 0x940, SET_BEGIN = 8, SET_END = 0x10, SHOW = 0x130, HIDE = 0x138, VT_BYTES = 0x400;
 constexpr size_t MAX_ENTRIES = 32, VT_WORDS = VT_BYTES / 8 + 1, SLOTS = 4;
@@ -683,11 +683,11 @@ uint64_t key(const char *name)
     return h;
 }
 
-bool env_on(std::atomic<int> &flag, const char *name)
+bool env_on(std::atomic<int> &flag, const char *name, bool otherwise)
 {
     if (flag.load() < 0) {
         const char *e = std::getenv(name);
-        flag = e && e[0] == '1' ? 1 : 0;
+        flag = e && e[0] ? e[0] == '1' : otherwise;
     }
     return flag.load() == 1;
 }
@@ -721,8 +721,8 @@ void spy(uintptr_t vm, uint32_t id, int32_t ms, const char *stem, uint64_t speak
 
 void watch()
 {
-    bool spying = env_on(spy_on, "SWOFTY_SUBTITLE_SPY");
-    if ((!spying && !env_on(show_on, "SWOFTY_SUBTITLE_SHOW")) || now() < next_look)
+    bool spying = env_on(spy_on, "SWOFTY_SUBTITLE_SPY", false);
+    if ((!spying && !env_on(show_on, "SWOFTY_SUBTITLE_SHOW", true)) || now() < next_look)
         return;
     next_look = now() + EVERY_SECONDS;
     Vo v;
@@ -775,7 +775,7 @@ void watch()
 bool runtime::speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver)
 {
     namespace st = subtitles;
-    if (!armed.load() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW") || text.empty() || !ms)
+    if (!armed.load() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW", true) || text.empty() || !ms)
         return false;
     uintptr_t vm = st::model.load();
     st::Show show = st::original.load();
