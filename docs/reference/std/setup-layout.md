@@ -78,15 +78,15 @@ Append mode adds a section to the game's screen in one scope and leaves the rest
   "mode": "append",
   "within": [{ "setup_mode": ["f1", "f1_26"] }],
   "sections": [{ "tab": "weight_distribution", "title": "Power unit", "rows": [
-    { "slider": "brake_cooling_front", "name": "Engine map", "labels": ["Quali", "Push", "Standard", "Conserve", "Cool"], "range_text": "" },
-    { "slider": "brake_cooling_rear", "name": "ERS map", "labels": ["Balanced", "Attack", "Defend", "Harvest", "Quali", "Custom 1", "Custom 2"], "range_text": "" } ] }] } } }
+    { "slider": "brake_cooling_front", "name": "Engine map", "labels": ["Conserve", "Standard", "Push", "Quali"], "min": 1, "max": 4, "range_text": "" },
+    { "slider": "brake_cooling_rear", "name": "ERS map", "labels": ["Harvest", "Balanced", "Defend", "Attack", "Quali", "Custom 1", "Custom 2"], "min": 1, "max": 7, "range_text": "" } ] }] } } }
 ```
 
-Pick sliders the game never shows on those cars and whose `F1Tuning` range is min == max there, so the step changes no physics: the brake cooling pair 37 and 38 (the stock constructor pins them to 1050 and 900; the duct pair 39 and 40 default to 0 to 1, which is live). The addon reads the chosen step from `car.setup.applied` or `cars::live::setup_slider` (see [Setup steps](/std/systems/car-physics#setup-steps)); it is saved with the setup like every step.
+Pick sliders the game never shows on those cars and whose `F1Tuning` range is min == max there, so the step changes no physics: the brake cooling pair 37 and 38 (the stock constructor pins them to 1050 and 900; the duct pair 39 and 40 default to 0 to 1, which is live). The addon reads the chosen step from `car.setup.applied` or `cars::live::setup_slider` (see [Setup steps](/std/systems/car-physics#setup-steps)); it is saved with the setup like every step. Every stock preset stores step 1 on sliders 37 and 38 (read in game on the 2025 cars), so a row on them puts the stock choice at step 1. Until labels show, `min` and `max` make the number beside the bar the row's position, 1 to the label count.
 
 ## Row text
 
-Optional fields of a row control the text beside the bar and the right-hand text. With any of them, or a `min` and `max`, the row's text is its own and the game's stock number and its `Soft/Firm` or `Min/Max` range text never show.
+Optional fields of a row control the text beside the bar and the right-hand text. With any of them, or a `min` and `max`, the right-hand text is the row's own and the game's `Soft/Firm` or `Min/Max` range text never shows. Beside the bar the screen shows the number from the row's cells (its `min`, `max` and `steps`); `labels` and `format` text does not show yet (see Open points).
 
 ```json
 { "slider": "front_susp", "name": "Front spring", "min": 1050, "max": 1350, "steps": 6, "format": "{v} lb/in", "group": true }
@@ -94,16 +94,16 @@ Optional fields of a row control the text beside the bar and the right-hand text
 { "slider": "diff_preload", "name": "Final drive", "labels": ["Short", "Medium", "Long", "Very long"] }
 ```
 
-- `format`: the value text, `{v}` the number at the step, `lerp(min, max, step / steps)`.
+- `format`: the value text, `{v}` the number at the step, `lerp(min, max, step / steps)`. It does not show yet (see Open points).
 - `decimals` (0 to 3): digits of `{v}`; absent, the fewest that show the step size exactly. `group`: thousands separator (`1,050`).
-- `labels`: one text per step, shown instead of the number; steps become `labels.length - 1` (a `steps` that disagrees is refused).
+- `labels`: one text per step, meant to show instead of the number; steps become `labels.length - 1` (a `steps` that disagrees is refused). The text does not show yet (see Open points); the steps do.
 - `range_text`: a string replaces the right-hand text, an empty string hides it; absent, it is the row's min to max through `format` (`1,050 - 1,350 lb/in`), or the first and last label.
 
 The text is written per row on the entry node (`value_str`, `range_desc` with `range_localise` false), so rows that share a range key in the game each get their own text. The entry nodes are rebuilt by the game every time the screen opens, so leaving the scope needs no restore beyond the cells.
 
 ## Open points
 
-- Text path: the game builds each row's value text with a view-model formatter (`value_format` node, `unit_type` 'none', `decimal_places`) that writes `value_str`, and the right-hand text from one shared `lng_cs_*_range` key per group (`Soft {min} - {max} Firm`, `Min {min} - {max} Max`) into `range_desc`, localised by `range_localise`. A layout row's own text is written to those entry nodes after populate and after each value change (see Row text). Whether the formatter rewrites `value_str` after the change handler returns is checked in game with `SWOFTY_SETUP_LAYOUT_LOG=1`.
+- Value text: in game (Steam 26566308, 2026-12-01) a row's `labels` and `format` text does not show. The screen prints the row's number, `lerp(min, max, step / steps)` from the cells, through the UI's own number formatter element (`value_format`: `unit_type`, `decimal_places`), not through the entry's `value_str`, so the core's write to `value_str` has no effect. A row's `min` and `max` (and `steps`) do change the number shown. `range_text` works: `range_desc` with `range_localise` false is what the screen shows on the right. Showing a label needs the setup row's scene to print `value_str`, or the formatter element to take it.
 - A saved setup keeps all 42 steps, so a step saved in a scope returns the same row in that scope; outside it the same step is read by the stock slider of that index. Layouts should pick sliders whose stock use is inert in the scope's cars.
 
 ## Hooks and the builds they run on
