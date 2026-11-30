@@ -75,6 +75,26 @@ inline char checked_tyre_letter(uint8_t visual, int32_t compound)
     return a && a == b ? a : 0;
 }
 
+inline bool stock_tyre_visual(uint8_t v) { return tyre_letter_of_visual(v) || tyre_letter_of_f2_visual(v); }
+
+inline char tyre_letter_of_slot(uint32_t option, int32_t compound)
+{
+    if (option == 4)
+        return compound >= 3 && compound <= 5 ? 0 : 'W';
+    if (option == 3)
+        return compound == 7 ? 'I' : compound == 5 ? 'H' : 0;
+    if (option > 2 || compound == 2 || compound == 7 || compound == 8)
+        return 0;
+    if (compound >= 3 && compound <= 5 && compound != 3 + int32_t(option))
+        return 0;
+    return "SMH"[option];
+}
+
+inline char tyre_letter_of(uint8_t visual, int32_t compound, uint32_t option)
+{
+    return stock_tyre_visual(visual) ? checked_tyre_letter(visual, compound) : tyre_letter_of_slot(option, compound);
+}
+
 using swofty_core::utf8_prefix;
 
 struct Event {
@@ -1148,7 +1168,7 @@ private:
         t.have = true;
         t.visual = vr[L::tyres::visual_stat_id];
         t.actual = act;
-        t.letter = checked_tyre_letter(vr[L::tyres::visual_stat_id], c);
+        t.letter = tyre_letter_of(vr[L::tyres::visual_stat_id], c, field<uint32_t>(desc, 0, 0));
     }
 
     void job_tyres()
