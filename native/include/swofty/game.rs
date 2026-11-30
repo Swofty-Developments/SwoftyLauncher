@@ -837,7 +837,15 @@ pub struct CarEngine {
     pub car: *mut CarLive,
     _pad_0x10: [u8; 0x8a0],
     pub vtf_limiter_rotation_rate: CarObfFloat,
-    _pad_0x8bc: [u8; 0x1c5c],
+    _pad_0x8bc: [u8; 0x8ac],
+    pub wear_ice_rate: CarObfFloat,
+    _pad_0x1174: [u8; 0x554],
+    pub wear_tc_rate: CarObfFloat,
+    _pad_0x16d4: [u8; 0x2ac],
+    pub wear_mguh_rate: CarObfFloat,
+    _pad_0x198c: [u8; 0x554],
+    pub wear_ce_rate: CarObfFloat,
+    _pad_0x1eec: [u8; 0x62c],
     pub max_torque: CarObfFloat,
     _pad_0x2524: [u8; 0x4],
     pub limiter_rotation_rate: f32,
@@ -848,6 +856,10 @@ pub struct CarEngine {
 }
 const _: () = assert!(core::mem::offset_of!(CarEngine, car) == 0x8);
 const _: () = assert!(core::mem::offset_of!(CarEngine, vtf_limiter_rotation_rate) == 0x8b0);
+const _: () = assert!(core::mem::offset_of!(CarEngine, wear_ice_rate) == 0x1168);
+const _: () = assert!(core::mem::offset_of!(CarEngine, wear_tc_rate) == 0x16c8);
+const _: () = assert!(core::mem::offset_of!(CarEngine, wear_mguh_rate) == 0x1980);
+const _: () = assert!(core::mem::offset_of!(CarEngine, wear_ce_rate) == 0x1ee0);
 const _: () = assert!(core::mem::offset_of!(CarEngine, max_torque) == 0x2518);
 const _: () = assert!(core::mem::offset_of!(CarEngine, limiter_rotation_rate) == 0x2528);
 const _: () = assert!(core::mem::offset_of!(CarEngine, rotation_rate) == 0x2538);

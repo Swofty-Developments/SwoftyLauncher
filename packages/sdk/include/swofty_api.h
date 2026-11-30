@@ -1854,7 +1854,7 @@ typedef struct SwoftyLive {
    SWOFTY_CAR_CHASSIS_BALLAST_KG rebuilds the mass without fuel until the next fuel update.
    Virtual fields (engine.power_scale, engine.limiter_offset_rpm, ai.grip_scale) write nothing to game data: the
    core's handlers on site_Car_EngineDriveTorque and site_Ai_TableGripInput read them per car. */
-#define SWOFTY_CAR_OPS_VERSION 4
+#define SWOFTY_CAR_OPS_VERSION 5
 #define SWOFTY_CAR_ALL 0xffffffffu
 
 #define SWOFTY_CAR_STEERING_LOCK 1u
@@ -1987,6 +1987,36 @@ typedef struct SwoftyLive {
 #define SWOFTY_CAR_AI_BLOCKING_AVOIDANCE_DECREASE_RATE 126u
 #define SWOFTY_CAR_AI_BLOCKING_MERGE_BACK_TO_RACING_LINE 127u
 
+/* Version 7: the EnergyRecoverySystem and the power unit wear rates, read by the game on every step, so a write reaches
+   the car on the next one. ERS_MAX_DEPLOY_POWER W (2025 126.3e3, 2026 350e3); ERS_DEPLOY_LIMIT J deployed per lap
+   (DeployLimitMGUK); ERS_HARVEST_LIMIT J the MGU-K may harvest per lap, the limit in force (the ERS reset copies
+   HarvestLimitMGUK into it); the MGU-K and MGU-H harvest efficiencies; the MGU-K brake torque limit (Nm); the MGU-H
+   exhaust power coefficient; the ES and MGU-K base wear rates. ENGINE_WEAR_*_RATE are the Engine's ICE, TC, MGU-H and
+   CE wear rates (per hour of use). ERS_GEAR_BASE + mode * 8 + gear - 1 is the deploy fraction of one forward gear
+   (1 to 8) in one ERS mode (0 none, 1 medium, 2 overtake, 3 hotlap): the game deploys MaxDeployPower x fraction x
+   the track's factor, the product clamped to -1 .. 1. Group fields take scale layers only and multiply every field
+   they name: ERS_DEPLOY_SCALE_BASE + mode the mode's eight gear cells, ERS_DEPLOY_SCALE_GEAR_1 + gear - 1 that gear in
+   every mode, ERS_HARVEST_SCALE both harvest efficiencies, PU_WEAR_SCALE the six wear rates; get returns the group's
+   own factor and set answers SWOFTY_ASSET_UNAVAILABLE. */
+#define SWOFTY_CAR_ERS_MAX_DEPLOY_POWER 128u
+#define SWOFTY_CAR_ERS_DEPLOY_LIMIT 129u
+#define SWOFTY_CAR_ERS_HARVEST_LIMIT 130u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUK 131u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUH 132u
+#define SWOFTY_CAR_ERS_MAX_BRAKE_TORQUE_MGUK 133u
+#define SWOFTY_CAR_ERS_EXHAUST_POWER_COEFFICIENT 134u
+#define SWOFTY_CAR_ERS_WEAR_RATE_ES 135u
+#define SWOFTY_CAR_ERS_WEAR_RATE_MGUK 136u
+#define SWOFTY_CAR_ENGINE_WEAR_ICE_RATE 137u
+#define SWOFTY_CAR_ENGINE_WEAR_TC_RATE 138u
+#define SWOFTY_CAR_ENGINE_WEAR_MGUH_RATE 139u
+#define SWOFTY_CAR_ENGINE_WEAR_CE_RATE 140u
+#define SWOFTY_CAR_ERS_GEAR_BASE 144u /* 144 .. 175 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE 176u /* 176 .. 179 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_GEAR_1 180u /* 180 .. 187 */
+#define SWOFTY_CAR_ERS_HARVEST_SCALE 188u
+#define SWOFTY_CAR_PU_WEAR_SCALE 189u
+
 #define SWOFTY_CAR_FUEL_MIX_LEAN 1u
 #define SWOFTY_CAR_FUEL_MIX_STANDARD 2u
 #define SWOFTY_CAR_FUEL_MIX_RICH 4u
@@ -2020,6 +2050,18 @@ typedef struct SwoftyCarOps {
        MFD does not offer the car (unlock_fuel_mixes makes one offered); SWOFTY_ASSET_UNAVAILABLE when the core has
        no mode switch on this build. */
     int (*set_fuel_mix)(uint32_t index, uint32_t mode);
+    /* version 5. setup_slider: the step car_setup slider `slider` (0 to 41) holds in the setup the car last applied,
+       and the setup screen's step count and range of that slider (the car_setup.sliders cells; the screen shows
+       lerp(min, max, step / steps), psi for the tyre pressures 21 front right, 22 front left, 23 rear right, 24 rear
+       left). steps, min and max may be NULL. SWOFTY_ASSET_LATE until the car has applied a setup;
+       SWOFTY_ASSET_UNAVAILABLE, with *step set, when the screen's cells do not resolve on this build.
+       queue_setup_step: the step a tyre pressure slider (21 to 24) takes when the crew fits the car's tyres at its
+       next stop (session.pit_stop.tyres): the core writes it into the car's setup and re-applies the four pressure
+       sliders alone, which sets the fitted tyres' pressures and fires car.setup.applied with the new steps. A step of
+       -1 withdraws the request. SWOFTY_ASSET_INVALID for another slider or a step above the slider's count;
+       SWOFTY_ASSET_UNAVAILABLE when the core has no setup apply call on this build. */
+    int (*setup_slider)(uint32_t index, uint32_t slider, int32_t *step, int32_t *steps, float *min, float *max);
+    int (*queue_setup_step)(uint32_t index, uint32_t slider, int32_t step);
 } SwoftyCarOps;
 
 /* Memory checks (standard library, swofty/mem.hpp), from the core export SwoftyCoreMem; not a SwoftyApi field, so
