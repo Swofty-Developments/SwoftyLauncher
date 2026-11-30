@@ -5,7 +5,7 @@ description: Read, hear and set your addon's own rows on the race MFD, and the p
 
 # MFD rows
 
-An addon lists rows in its manifest's [`hud.mfd_rows`](/reference/addons/manifest#hud-mfd-rows) and the launcher builds them into the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on the addon's own page. On the addon page the player moves onto a row with the MFD's up and down and changes it with its left and right, as with the game's own rows. Rows on the pit and car settings pages show under the game's rows, but the player cannot move onto them: use them for values your addon sets, such as the traffic level. `swofty/mfd.hpp` reads the value a row is on, hears every change the player makes, and sets a row's value and text from native code. With `hud.pit_info` it also fills a line under the pit window graphic and the pit lane timer.
+An addon lists rows in its manifest's [`hud.mfd_rows`](/reference/addons/manifest#hud-mfd-rows) and the launcher builds them into the race MFD: on the pit page after the tyre row, on the car settings page after the ERS row, or on the addon's own page. The player moves onto a row with the MFD's up and down and changes it with its left and right, as with the game's own rows. `swofty/mfd.hpp` reads the value a row is on, hears every change the player makes, and sets a row's value, text and colour from native code. With `hud.pit_info` it also fills a line under the pit window graphic and the pit lane timer.
 
 ```cpp [native/src/pit_traffic.cpp]
 #include <swofty/events.hpp>
@@ -136,7 +136,7 @@ enum class Tone : uint32_t { white, green, amber, red };
 Result set_tone(std::string_view row_id, Tone tone);
 ```
 
-Sets the row's tone: white, the game's own, or green, amber or red. The tone stays through value changes until the addon sets another. The MFD shows every row's value in the game's colour; the tone is kept in the row's UI data (`tone_white` … `tone_red`). The pit info line shows its value in its tone.
+Colours the row's value: white, the game's own, or green, amber or red. The tone stays through value changes until the addon sets another.
 
 ## set_pit_info
 
@@ -177,11 +177,11 @@ Environment variables for the game process: `SWOFTY_MFD_ROWS_TRACE=1` logs each 
 
 ## How it works
 
-The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and tone flags from `#ui_menu_data.swofty.mfd_r<slot>`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. A read-only row is disabled, so the list skips it.
+The launcher copies the pit page's repair row for each addon row: the copy reads its text, visibility and tone flags from `#ui_menu_data.swofty.mfd_r<slot>`, and its left and right raise the commands `swofty_mfd_<slot>_left` and `swofty_mfd_<slot>_right` in place of the repair row's own. The value label is copied three times, each tinted green, amber or red and shown only while its tone is set; each copy draws into its own text element, which the launcher adds beside the value's in the row scene `mfd_car_settings_row.idf` (the game's rows bind none of them). A read-only row is disabled, so the list skips it.
 
 The addon page is a copy of the pit page: the owner's `mfd_page.title` replaces the pit window, and the addon page rows replace the game's rows. The MFD shows it after the game's own pages while `#ui_menu_data.swofty.mfd_page_enabled` is set.
 
-The game's settings list moves only between the entries of its view model's list, not between the rows the template draws. The core builds the addon page's list, `ui_menu_data.swofty.mfd_list`, with an entry named `swofty_mfd_<slot>` for each of its rows. The pit and car settings pages' lists belong to the game, which builds them itself, so their addon rows have no entry.
+The game's settings list moves only between the entries of its view model's list, not between the rows the template draws. The game builds the pit and car settings pages' lists itself, one entry per setting, when the HUD starts. Once a list holds the game's entries, the core appends an entry named `swofty_mfd_<slot>` for each addon row of that page; it looks the list up without creating anything, so it never stands in for the game's own. The addon page's list, `ui_menu_data.swofty.mfd_list`, is the core's own, with an entry for each of the page's rows.
 
 With `hud.pit_info`, the launcher adds a block to the pit window and pit lane timer scenes, below their own elements, with a background, a label and a value copied from the scene's own and a copy of the value for each of green, amber and red, and a group to each graphic's template that reads `#ui_menu_data.swofty.pit_info`. Each value copy is tinted and shown only while its tone is set.
 
