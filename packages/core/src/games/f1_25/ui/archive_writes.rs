@@ -35,8 +35,8 @@ pub(super) struct Persistent {
 }
 
 /// Writes persistent.erp from `at.0` to `at.1`: the routes, flows and regions that reach every screen,
-/// the career setup routes, the customisation routes, the MFD page's metadata, and the addon tiles'
-/// icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
+/// the career setup routes, the customisation routes, the MFD page's metadata, the pit graphics' info
+/// block, and the addon tiles' icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_persistent(
     at: &(PathBuf, PathBuf),
@@ -46,6 +46,7 @@ pub(super) fn write_persistent(
     setups: &[patch::SetupRoutes],
     resume: Option<&Resume>,
     mfd: &[(&'static str, &'static str)],
+    pit: bool,
     archives: &ArchiveWriter,
 ) -> Result<Persistent> {
     let (src_p, dst_p) = at;
@@ -127,6 +128,11 @@ pub(super) fn write_persistent(
     }
     if !mfd.is_empty() {
         persistent.push((mfd::METADATA, Box::new(|d| mfd::metadata_panels(d, mfd))));
+    }
+    if pit {
+        for g in &pit_info::GRAPHICS {
+            persistent.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+        }
     }
     let [view, surface] = icons::resources(
         &read_frag(flow_options, icons::STOCK, 0)?,
