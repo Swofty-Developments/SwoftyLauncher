@@ -38,8 +38,8 @@ namespace swofty_core::speech_control {
 
 namespace sp = swofty::speech;
 
-inline constexpr uintptr_t EVENT_MULT = 0x6e8, EVENT_SLOTS = 0x6f0, EVENT_META = 0x6f8, EVENT_MASK = 0x708,
-                           EVENT_STEP = 0x718, EVENT_SHIFT = 0x71c;
+inline constexpr uintptr_t EVENT_MULT = 0x6e8, EVENT_SLOTS = 0x6f0, EVENT_META = 0x6f8, EVENT_MASK = 0x708, EVENT_STEP = 0x718,
+                           EVENT_SHIFT = 0x71c;
 inline constexpr uintptr_t RECORD_VARIANTS = 0x10, RECORD_VARIANTS_END = 0x18, RECORD_INDEX = 0x30, RECORD_BACKWARDS = 0x38;
 inline constexpr uintptr_t VARIANT_STRIDE = 0x10, VARIANT_FLAGS = 8;
 inline constexpr uintptr_t ITEMS = 0x728, ITEM_COUNT = 0x7cc, ITEM_STRIDE = 0x88, ITEM_STEM = 0x18, ITEM_SPEAKER = 0x60,
@@ -57,9 +57,9 @@ inline constexpr size_t MAX_RETIRE = 32;
 // buffer ("<speaker>[_startup]/<stem>.wem"), +0x138 the stem, +0x140 the category, +0x148 the car (0 or 1), +0x15e
 // the radio-open flag PostLine reads for the click. The emitter is the owner's (speech+8) +0x10e0 + car * 8 for a radio
 // line of car 0 or 1, else +0x10c0 + category * 8.
-inline constexpr uintptr_t LINE_REQUEST_KEY = 0x18, LINE_EMITTER = 0x28, LINE_FILE = 0x70, LINE_ORDER = 0x78,
-                           LINE_ITEM = 0x80, LINE_PATH_CAP = 0xa8, LINE_PATH = 0xb0, LINE_STEM = 0x138,
-                           LINE_CATEGORY = 0x140, LINE_CAR = 0x148, LINE_RADIO_OPEN = 0x15e;
+inline constexpr uintptr_t LINE_REQUEST_KEY = 0x18, LINE_EMITTER = 0x28, LINE_FILE = 0x70, LINE_ORDER = 0x78, LINE_ITEM = 0x80,
+                           LINE_PATH_CAP = 0xa8, LINE_PATH = 0xb0, LINE_STEM = 0x138, LINE_CATEGORY = 0x140, LINE_CAR = 0x148,
+                           LINE_RADIO_OPEN = 0x15e;
 inline constexpr uintptr_t SPEECH_OWNER = 8, OWNER_EMITTERS = 0x10c0, OWNER_RADIO_EMITTERS = 0x10e0,
                            SPEECH_REQUEST_COUNTER = 0xb98;
 inline constexpr uint8_t CATEGORY_RADIO = 2;
@@ -187,8 +187,8 @@ template <class Rd> uintptr_t find_event(Rd &&rd, uintptr_t speech, uint64_t key
     int32_t step = 0;
     uint8_t shift = 0;
     if (!speech || !rd(speech + EVENT_MULT, mult) || !rd(speech + EVENT_SLOTS, slots) || !rd(speech + EVENT_META, meta) ||
-        !rd(speech + EVENT_MASK, mask) || !rd(speech + EVENT_STEP, step) || !rd(speech + EVENT_SHIFT, shift) || !slots ||
-        !meta || meta <= slots || shift > 63)
+        !rd(speech + EVENT_MASK, mask) || !rd(speech + EVENT_STEP, step) || !rd(speech + EVENT_SHIFT, shift) || !slots || !meta ||
+        meta <= slots || shift > 63)
         return 0;
     uint64_t h = key * mult;
     h = (h >> 33) ^ h;
@@ -385,8 +385,7 @@ struct Retarget {
     std::string path;
 };
 
-template <class Rd, class Str>
-bool retarget(Rd &&rd, Str &&str, uintptr_t speech, uintptr_t line, uint64_t item, Retarget &out)
+template <class Rd, class Str> bool retarget(Rd &&rd, Str &&str, uintptr_t speech, uintptr_t line, uint64_t item, Retarget &out)
 {
     uintptr_t table = 0, record = 0, name = 0, owner = 0;
     uint32_t count = 0;
@@ -408,8 +407,8 @@ bool retarget(Rd &&rd, Str &&str, uintptr_t speech, uintptr_t line, uint64_t ite
         return false;
     rd(line + LINE_CAR, car);
     uintptr_t slot = out.category == CATEGORY_RADIO && car < 2 ? owner + OWNER_RADIO_EMITTERS + uintptr_t(car) * 8
-                     : out.category <= 3                        ? owner + OWNER_EMITTERS + uintptr_t(out.category) * 8
-                                                                : 0;
+                     : out.category <= 3                       ? owner + OWNER_EMITTERS + uintptr_t(out.category) * 8
+                                                               : 0;
     if (!slot || !rd(slot, out.emitter) || !out.emitter)
         return false;
     out.item = item;
@@ -491,7 +490,10 @@ private:
         std::string addon, name;
         uint8_t category;
         bool event;
-        bool same(const Mute &o) const { return addon == o.addon && name == o.name && category == o.category && event == o.event; }
+        bool same(const Mute &o) const
+        {
+            return addon == o.addon && name == o.name && category == o.category && event == o.event;
+        }
     };
 
     int put(Mute m)
@@ -595,7 +597,6 @@ private:
     Seen seen_[MAX_RETIRE] = {};
     size_t next_ = 0;
 };
-
 
 // Wwise PCM media for an external source held in memory: RIFF/WAVE with the 0x18-byte fmt chunk Wwise writes for PCM
 // (WAVE_FORMAT_EXTENSIBLE, cbSize 6, samples per block, then the AkChannelConfig serialized as channel count | type 1

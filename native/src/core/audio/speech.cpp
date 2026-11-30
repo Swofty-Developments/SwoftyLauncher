@@ -84,7 +84,11 @@ constexpr bp::Proof CONTROL{"the speech request interface ([global]+0xb0; vtable
 constexpr bp::Gate CONTROL_GATE{"[speech] saying the game's own lines", &CONTROL};
 constexpr runtime::Sig VO_GLOBAL{"the speech request interface global",
                                  "56 57 48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 8B B0 B0 00 00 00 48 85 F6 74 ?? 8B B9 20 05 00 00",
-                                 0x601db08, runtime::Sig::riprel, 6, 9, 7};
+                                 0x601db08,
+                                 runtime::Sig::riprel,
+                                 6,
+                                 9,
+                                 7};
 constexpr uintptr_t VO_IFACE = 0xb0, VO_OWNER = 0xa0, VO_SPEECH = 0xc30, VT_AVAILABLE = 0x90, VT_REQUEST = 0x98;
 constexpr uint32_t LOG_DROPPED = 8, LOG_ASKED = 20;
 
@@ -155,7 +159,10 @@ bool log_all()
 
 bool rd_str(uintptr_t at, std::string &out, size_t max) { return mem::c_string(at, out, max); }
 
-auto guarded() { return [](uintptr_t at, auto &v) { return mem::read(at, v); }; }
+auto guarded()
+{
+    return [](uintptr_t at, auto &v) { return mem::read(at, v); };
+}
 
 swofty::speech::events::Line line_payload(const sl::Posted &p)
 {
@@ -191,7 +198,8 @@ bool hold_back(void *speech, void *line, uint8_t retrigger)
     sc::Muted m{reinterpret_cast<uintptr_t>(line), p.id, t, line_payload(p), false};
     if (retirer.add(m) && ++dropped_count <= LOG_DROPPED)
         swofty::log("[speech] line %u held back by a mute: speaker %s, category %u, stem %s", p.id,
-                    p.speaker.empty() ? "?" : p.speaker.c_str(), unsigned(p.category), p.stem.empty() ? "(none)" : p.stem.c_str());
+                    p.speaker.empty() ? "?" : p.speaker.c_str(), unsigned(p.category),
+                    p.stem.empty() ? "(none)" : p.stem.c_str());
     return true;
 }
 
@@ -630,9 +638,8 @@ int c_has_stem(const char *stem)
     return stem && vo(v) && sc::resolve(guarded(), rd_str, v.speech, stem, p) ? 1 : 0;
 }
 
-constinit const SwoftySpeech control_table{sizeof(SwoftySpeech), SWOFTY_SPEECH_VERSION, c_mute,      c_unmute,
-                                           c_say_event,          c_say_stems,           c_has_event, c_has_stem,
-                                           c_mute_event,         c_unmute_event};
+constinit const SwoftySpeech control_table{sizeof(SwoftySpeech), SWOFTY_SPEECH_VERSION, c_mute,     c_unmute,     c_say_event,
+                                           c_say_stems,          c_has_event,           c_has_stem, c_mute_event, c_unmute_event};
 
 runtime::loader::FunctionSet speech_core_set{runtime::loader::CoreSetId::speech, speech_mixins, speech_commit};
 
@@ -662,7 +669,8 @@ void runtime::speech_tick()
             std::lock_guard<std::mutex> g(carry_ends_lock);
             carry_ends.emplace_back(e.radio, e.finished);
         } else {
-            swofty::log("[speech] slot %d said %s", e.slot, e.finished ? "every part" : "not every part: one was refused or lost");
+            swofty::log("[speech] slot %d said %s", e.slot,
+                        e.finished ? "every part" : "not every part: one was refused or lost");
         }
     }
     ask_due();
