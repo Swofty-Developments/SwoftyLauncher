@@ -236,6 +236,10 @@ On a core with speech control, a line with role `engineer` and audio or clips is
 - `radio.line.start` fires when the line is handed over and `radio.line.end` when the game's line ends (`finished`). The core says one line through the game at a time, and asks again while the game will not play it yet (a line of higher priority is on); a line it has not played within 20 seconds ends `dropped`. `cancel` ends the line `cancelled`; before it plays the game never says it, once it plays the game says it to the end.
 - Other roles, and a core or game build that cannot hand a line over, play through `PlaySound` as below. The log says which (`[speech] radio through the game's engineer: ...`).
 
+## Subtitles
+
+Every radio line shows its text in the game's own subtitle box, under the player's subtitle setting (Settings, Accessibility, Subtitles), like the game's own lines. A line through the game's engineer gets the game's subtitle. The core shows any other line there itself, a driver's clips, a text-only line or a transcript, for as long as the line lasts and hides it when the line ends. With subtitles off the game draws none of them. An overlay that shows radio lines itself needs nothing from this.
+
 ## Clips and gain
 
 On a version 2 core (`clips_supported()`), `clips` builds a line out of parts: up to `SWOFTY_RADIO_CLIPS` (24) relative paths of 16-bit PCM `.wav` files in your folder, all of one rate and channel count. At `post` the core reads them, joins them end to end with a crossfade of `SWOFTY_RADIO_CROSSFADE_MS` (6 ms, or a third of a shorter clip) between two, multiplies the samples by `gain`, and plays the result from memory as the line's one clip: the gain applies before the line enters the radio. `audio` stays empty. The line's length is the joined length, and the 30 s cap cuts a longer mix.
