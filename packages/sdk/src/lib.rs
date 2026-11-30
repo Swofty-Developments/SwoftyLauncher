@@ -17,6 +17,7 @@ mod overlay;
 mod popup;
 mod radio;
 mod settings;
+mod speech;
 mod storage;
 mod telemetry;
 
@@ -67,6 +68,11 @@ pub use radio::{
 pub use settings::{
     SETTING_CHOICE, SETTING_SLIDER, SETTING_TOGGLE, SettingChangedFn, SettingFn, SwoftySettingValue,
     WatchSettingFn,
+};
+pub use speech::{
+    SPEECH_ANY_CATEGORY, SPEECH_BAD, SPEECH_FULL, SPEECH_LAPTIME, SPEECH_MUTES, SPEECH_NAME_BYTES,
+    SPEECH_NO_ADDON, SPEECH_NUMBER, SPEECH_OFF, SPEECH_OK, SPEECH_PARTS, SPEECH_SECONDS, SPEECH_UNKNOWN,
+    SPEECH_VALUES, SPEECH_VERSION, SwoftySpeech, SwoftySpeechValue,
 };
 pub use storage::SwoftyStorage;
 pub use telemetry::{

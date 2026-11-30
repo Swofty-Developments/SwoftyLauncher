@@ -50,6 +50,7 @@ namespace swofty::speech::events {
 struct Line;
 struct Timed;
 struct Ended;
+struct Dropped;
 }
 namespace swofty::radio::events {
 struct Line;
@@ -118,6 +119,7 @@ bool car_tyre_damage(swofty::tyre_damage::events::Damage &payload);
 bool speech_line(swofty::speech::events::Line &payload);
 bool speech_line_timed(swofty::speech::events::Timed &payload);
 bool speech_line_end(swofty::speech::events::Ended &payload);
+bool speech_line_dropped(swofty::speech::events::Dropped &payload);
 bool radio_line(swofty::radio::events::Line &payload);
 bool radio_line_start(swofty::radio::events::Started &payload);
 bool radio_line_end(swofty::radio::events::Ended &payload);

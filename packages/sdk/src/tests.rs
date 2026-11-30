@@ -117,6 +117,10 @@ fn layout_matches_header() {
         "#define SWOFTY_ADDONS_VERSION 1",
         "} SwoftyAddons;",
         "SwoftyCoreAddons(void);",
+        "#define SWOFTY_SPEECH_VERSION 1",
+        "} SwoftySpeechValue;",
+        "} SwoftySpeech;",
+        "SwoftyCoreSpeech(void);",
         "#define SWOFTY_EVENT_CAREER_STARTING \"career.starting\"",
         "SWOFTY_CAREER_START_CONTINUE = 2",
         "} SwoftyCareerStart;",
@@ -433,6 +437,42 @@ fn stdlib_headers_wrap_every_call() {
         "Result list(",
     ] {
         assert!(STORAGE_HEADER.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn speech_constants_match_header() {
+    let define = |name: &str| -> i64 {
+        let prefix = format!("#define {name} ");
+        let line = HEADER
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{name}"));
+        let value = line[prefix.len()..].trim();
+        match value.strip_prefix("0x") {
+            Some(hex) => i64::from_str_radix(hex, 16).unwrap(),
+            None => value.parse().unwrap(),
+        }
+    };
+    assert_eq!(define("SWOFTY_SPEECH_VERSION"), SPEECH_VERSION as i64);
+    assert_eq!(define("SWOFTY_SPEECH_NAME_BYTES"), SPEECH_NAME_BYTES as i64);
+    assert_eq!(define("SWOFTY_SPEECH_PARTS"), SPEECH_PARTS as i64);
+    assert_eq!(define("SWOFTY_SPEECH_VALUES"), SPEECH_VALUES as i64);
+    assert_eq!(define("SWOFTY_SPEECH_MUTES"), SPEECH_MUTES as i64);
+    assert_eq!(define("SWOFTY_SPEECH_ANY_CATEGORY"), SPEECH_ANY_CATEGORY as i64);
+    for (name, value) in [
+        ("SWOFTY_SPEECH_SECONDS = 1", SPEECH_SECONDS as i32),
+        ("SWOFTY_SPEECH_LAPTIME = 2", SPEECH_LAPTIME as i32),
+        ("SWOFTY_SPEECH_NUMBER = 3", SPEECH_NUMBER as i32),
+        ("SWOFTY_SPEECH_OK = 0", SPEECH_OK),
+        ("SWOFTY_SPEECH_OFF = 1", SPEECH_OFF),
+        ("SWOFTY_SPEECH_NO_ADDON = 2", SPEECH_NO_ADDON),
+        ("SWOFTY_SPEECH_UNKNOWN = 3", SPEECH_UNKNOWN),
+        ("SWOFTY_SPEECH_BAD = 4", SPEECH_BAD),
+        ("SWOFTY_SPEECH_FULL = 5", SPEECH_FULL),
+    ] {
+        assert!(HEADER.contains(name), "{name}");
+        assert_eq!(name.rsplit("= ").next().unwrap().parse::<i32>().unwrap(), value);
     }
 }
 

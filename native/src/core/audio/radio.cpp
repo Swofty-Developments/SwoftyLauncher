@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 
 // The radio module (core/audio/radio_logic.hpp, docs/reference/std/radio.md): the SwoftyCoreRadio export an addon posts
@@ -19,7 +20,8 @@
 // radio.line.end. On with the feature events. It hooks nothing in the game: the game's own radio is read from the speech
 // events (runtime::speech_radio_active), so the module works on every build; without the speech events it never sees
 // the game's radio busy and only queues and plays addon lines. A clip is a PCM .wav of the posting addon's own folder,
-// played through winmm's PlaySound (loaded on first use) beside the game's audio, one at a time. A line of clips, or a
+// played through winmm's PlaySound (loaded on first use) beside the game's audio, one at a time, except an engineer
+// line, which goes through the game's own engineer when the speech module can take it (runtime::speech_carry). A line of clips, or a
 // clip with a gain, is read and mixed into one WAV in memory on the posting thread and played from memory
 // (SND_MEMORY); the buffer is held until the clip stops. A transcript line has no audio and stays off the channel.
 // The log names the first 20 lines (SWOFTY_RADIO_LOG=all names every one) and every refusal until an addon has had 8
@@ -46,6 +48,7 @@ std::mutex refused_lock;
 std::map<std::string, uint32_t> refused;
 rl::ClipTracker clip;
 rl::Wav held;
+std::set<uint32_t> carried;
 
 double now() { return double(GetTickCount64()) / 1000.0; }
 
@@ -300,8 +303,33 @@ PlaySoundW_fn play_sound()
 
 constexpr DWORD SND_ASYNC_FLAG = 0x0001, SND_NODEFAULT_FLAG = 0x0002, SND_MEMORY_FLAG = 0x0004, SND_FILENAME_FLAG = 0x00020000;
 
+// An engineer line with audio goes through the game's own engineer when the speech module can take it (same Wwise
+// event, bus, radio click, FutzBox, team radio volume, ducking, queue and subtitle as his lines); anything else, or a
+// refusal, plays through PlaySound.
+bool carry_clip(const rl::Moment &m)
+{
+    if (m.payload.role != rd::Role::engineer)
+        return false;
+    std::optional<rl::Pcm> pcm;
+    if (m.wav) {
+        pcm = rl::read_pcm16(m.wav->data(), m.wav->size());
+    } else {
+        std::string detail;
+        pcm = read_pcm(m.addon, m.audio, detail);
+    }
+    if (!pcm || !runtime::speech_carry(m.payload.id, pcm->samples.data(), pcm->samples.size(), pcm->rate, pcm->channels,
+                                       m.payload.text))
+        return false;
+    carried.insert(m.payload.id);
+    channel().hand(m.payload.id);
+    clip.started(m.payload.id);
+    return true;
+}
+
 void start_clip(const rl::Moment &m)
 {
+    if (carry_clip(m))
+        return;
     if (m.wav) {
         PlaySoundW_fn fn = play_sound();
         if (!fn) {
@@ -331,10 +359,15 @@ void start_clip(const rl::Moment &m)
         clip.started(m.payload.id);
 }
 
-void stop_clip(uint32_t id)
+void stop_clip(uint32_t id, rd::End why)
 {
     if (!clip.ends(id))
         return;
+    if (carried.erase(id)) {
+        if (why != rd::End::finished && why != rd::End::dropped)
+            runtime::speech_carry_stop(id);
+        return;
+    }
     if (PlaySoundW_fn fn = play_sound())
         fn(nullptr, nullptr, 0);
     held.reset();
@@ -379,7 +412,7 @@ void emit(const rl::Moment &m)
     }
     case rl::Moment::Kind::end: {
         if (p.has_audio)
-            stop_clip(p.id);
+            stop_clip(p.id, p.reason);
         if (talks(m, false))
             swofty::log("[radio] line %08x ended after %u ms: %s", p.id, p.played_ms, rd::name(p.reason));
         re::Ended out;
@@ -398,6 +431,10 @@ void runtime::radio_tick()
 {
     if (!radio_live())
         return;
+    std::vector<std::pair<uint32_t, bool>> ends;
+    runtime::speech_carry_ends(ends);
+    for (const auto &[id, finished] : ends)
+        channel().handed_end(id, finished ? rd::End::finished : rd::End::dropped);
     channel().tick(now(), runtime::session_serial(), runtime::speech_radio_active(), emit);
 }
 
