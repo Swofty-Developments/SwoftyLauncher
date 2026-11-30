@@ -136,6 +136,7 @@ UNITS = [
     Unit('game_settings', 'Game setting override table unit test'),
     Unit('db_first_read', 'Database first-read probe unit test'),
     Unit('settings_logic', 'Addon settings model and requests file unit test'),
+    Unit('mfd_rows', 'Race MFD addon rows unit test'),
     Unit('player_name', 'Player name sanitising unit test'),
     Unit('postfx', 'Post-process pass logic unit test'),
     Unit('race_control', 'Race control events unit test', 'zig'),

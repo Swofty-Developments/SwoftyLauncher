@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <string>
+#include <vector>
 
 // The race MFD (GameMFDSystem). The game opens a page by name hashes: Game_Mfd_Open(system, djb2(mfd name),
 // djb2(panel group), djb2(panel) or -1, activate), as the damage auto-open does for car_damage_panel. The
@@ -43,8 +44,8 @@ public:
     void update(void *system);
 
 private:
-    uint32_t test_panel = djb2("swofty_addons_panel");
-    std::string test_panel_name = "swofty_addons_panel";
+    std::vector<std::string> test_panels{"swofty_addons_panel"};
+    size_t opens = 0;
     uintptr_t a_open = 0;
     safetyhook::InlineHook h_update;
     std::atomic<void *> system_seen{nullptr};
@@ -68,9 +69,10 @@ void MfdTest::update(void *system)
         uint64_t now = GetTickCount64();
         if (now >= next_open) {
             next_open = now + 1000ull * test_every;
-            uint64_t r = reinterpret_cast<Open_t *>(a_open)(system, OSD_MFD, OSD_MAIN, test_panel, 1);
-            if (told++ < 4)
-                swofty::log("[mfd] SWOFTY_MFD_TEST: opened %s in osd_main of osd_mfd (result %llu)", test_panel_name.c_str(),
+            const std::string &panel = test_panels[opens++ % test_panels.size()];
+            uint64_t r = reinterpret_cast<Open_t *>(a_open)(system, OSD_MFD, OSD_MAIN, djb2(panel), 1);
+            if (told++ < 16)
+                swofty::log("[mfd] SWOFTY_MFD_TEST: opened %s in osd_main of osd_mfd (result %llu)", panel.c_str(),
                             (unsigned long long)r);
         }
     }
@@ -85,10 +87,19 @@ void MfdTest::setup()
     char every[16] = {};
     if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_EVERY", every, sizeof every) && atoi(every) > 0)
         test_every = unsigned(atoi(every));
-    char panel[64] = {};
-    if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_PANEL", panel, sizeof panel) && panel[0]) {
-        test_panel_name = panel;
-        test_panel = djb2(panel);
+    char panels[256] = {};
+    if (GetEnvironmentVariableA("SWOFTY_MFD_TEST_PANEL", panels, sizeof panels) && panels[0]) {
+        test_panels.clear();
+        std::string list = panels;
+        for (size_t at = 0; at <= list.size();) {
+            size_t end = list.find(',', at);
+            end = end == std::string::npos ? list.size() : end;
+            if (end > at)
+                test_panels.push_back(list.substr(at, end - at));
+            at = end + 1;
+        }
+        if (test_panels.empty())
+            test_panels.push_back("swofty_addons_panel");
     }
     if (test_mode.empty())
         return;
@@ -107,8 +118,9 @@ void MfdTest::setup()
         return;
     }
     h_update = std::move(*r);
-    swofty::log("[mfd] SWOFTY_MFD_TEST=%s: update base+0x%llx, open base+0x%llx; opens the ADDONS page every %us%s",
-                test_mode.c_str(), (unsigned long long)(update - base), (unsigned long long)(a_open - base), test_every,
+    swofty::log("[mfd] SWOFTY_MFD_TEST=%s: update base+0x%llx, open base+0x%llx; opens %s every %us%s",
+                test_mode.c_str(), (unsigned long long)(update - base), (unsigned long long)(a_open - base),
+                test_panels.size() == 1 ? test_panels[0].c_str() : "its pages in turn", test_every,
                 test_mode == "next" ? " and steps its first row" : "");
 }
 

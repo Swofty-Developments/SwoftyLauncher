@@ -134,6 +134,7 @@ inline constexpr Event EVENTS[] = {
     {"ui.vm.resolve", M, "swofty::ui::events::VmResolve", 2, true, Fired::game, nullptr},
     {"lang.lookup", M, "swofty::ui::events::LangLookup", 1, true, Fired::game, nullptr},
     {"hud.mfd.pages", M, "swofty::ui::events::MfdPages", 1, false, Fired::game, nullptr},
+    {"hud.mfd.row", N, "swofty::hud::mfd::events::Row", 1, false, Fired::yes, nullptr},
 
     {"audio.bundle.resolve", M, "swofty::sounds::events::BundleResolve", 1, false, Fired::no, nullptr},
     {"team.logo.resolve", M, "swofty::teams::events::LogoResolve", 1, false, Fired::game, nullptr},
