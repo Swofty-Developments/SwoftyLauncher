@@ -1,8 +1,10 @@
 // Host unit test for the voice commands module (std lib voice): the game's phrase hash, the phrase match, the keyword
-// lists and addon commands, what the core does with heard text (core/audio/voice_logic.hpp), and the helpers in
-// swofty/systems/voice.hpp against a stand-in table.
+// lists and addon commands, what the core does with heard text, the game commands run finds
+// (core/audio/voice_logic.hpp), the helpers in swofty/systems/voice.hpp against a stand-in table, and
+// swofty/fake_voice.hpp.
 #include "core/audio/voice_logic.hpp"
 
+#include <swofty/fake_voice.hpp>
 #include <swofty/systems/voice.hpp>
 
 #include <cstdio>
@@ -22,7 +24,7 @@ static void expect(bool ok, const std::string &what)
 }
 
 static_assert(sizeof(SwoftyVoiceRecogniser) == 24 && offsetof(SwoftyVoiceRecogniser, listen) == 16);
-static_assert(sizeof(SwoftyVoice) == 48 && offsetof(SwoftyVoice, state) == 40);
+static_assert(sizeof(SwoftyVoice) == 56 && offsetof(SwoftyVoice, state) == 40 && offsetof(SwoftyVoice, run) == 48);
 static_assert(sizeof(vc::events::Listen) == 12);
 static_assert(offsetof(vc::events::Command, id) == 8 && offsetof(vc::events::Command, confidence) == 12 &&
               offsetof(vc::events::Command, addon) == 16 && offsetof(vc::events::Command, text) == 80 &&
@@ -152,7 +154,60 @@ struct FakeList {
         memcpy(k + vl::KEYWORD_ID, &id, sizeof id);
         k[vl::KEYWORD_FLAGS] = flags;
     }
+
+    void phrase(size_t i, int32_t language, const char *text)
+    {
+        uint8_t *p = bytes.data() + vl::LIST_KEYWORDS + i * vl::KEYWORD_STRIDE + vl::KEYWORD_PHRASES +
+                     size_t(language) * vl::PHRASE_STRIDE;
+        uint64_t hash = vl::phrase_hash(text);
+        memcpy(p, &hash, sizeof hash);
+        memcpy(p + vl::PHRASE_TEXT, &text, sizeof text);
+    }
 };
+
+static void run_lookup()
+{
+    constexpr uint8_t on = vl::KEYWORD_ENABLED;
+    expect(vl::command_id("Box") == 0x0b87da6eu && vl::command_id("") == 5381u,
+           "a keyword's id is the djb2 hash of its name, as the game's grammar reader makes it");
+    FakeList l;
+    l.keyword(0, "Default", "", vl::command_id("default"), on | vl::KEYWORD_DEFAULT);
+    l.keyword(1, "Box", "Box this lap", vl::command_id("Box"), on);
+    l.phrase(1, 0, "box this lap");
+    l.phrase(1, 3, "boxenstopp");
+    l.keyword(2, "Engineer Quiet", "Engineer quiet", vl::command_id("Engineer Quiet"), on);
+    l.phrase(2, 0, "engineer quiet");
+    l.keyword(3, "Wing Up", "Adjust wing up", vl::command_id("Wing Up"), 0);
+    l.phrase(3, 0, "adjust wing up");
+    l.keyword(5, "Weather Report", "Weather report", vl::command_id("Weather Report"), on);
+    l.phrase(5, 0, "weather report");
+    const uint8_t *list = l.bytes.data();
+
+    auto box = vl::find_command(list, 0, "Box");
+    expect(box && box->id == vl::command_id("Box") && box->hash == vl::phrase_hash("box this lap") &&
+               box->phrase == "box this lap",
+           "a command by its name posts the phrase hash of the speech language");
+    auto said = vl::find_command(list, 0, "Box, this lap!");
+    expect(said && said->id == box->id, "a command by its phrase, matched as heard text is");
+    auto de = vl::find_command(list, 3, "Box");
+    expect(de && de->hash == vl::phrase_hash("boxenstopp") && de->phrase == "boxenstopp",
+           "the name is the same in every language, the phrase is the speech language's");
+    expect(!vl::find_command(list, 3, "box this lap"), "a phrase of another language is no command");
+    expect(!vl::find_command(list, 0, "box"), "names match exactly as the grammar spells them");
+    expect(!vl::find_command(list, 0, "Wing Up") && !vl::find_command(list, 0, "adjust wing up"),
+           "a disabled keyword is not run");
+    expect(!vl::find_command(list, 0, "default"), "the default keyword is not run");
+    expect(vl::find_command(list, 0, "Weather Report").has_value(), "keywords after an empty slot are found");
+    expect(!vl::find_command(list, 1, "Box"), "a keyword with no phrase in the speech language is not run");
+    expect(!vl::find_command(nullptr, 0, "Box") && !vl::find_command(list, -1, "Box") &&
+               !vl::find_command(list, int32_t(vl::LANGUAGES), "Box") && !vl::find_command(list, 0, ""),
+           "no list, a language out of range or no command finds nothing");
+
+    vl::Action a{vl::Action::Kind::post, box->phrase, 1.0f, 0, box->hash};
+    vl::GameResult r = vl::game_result(a.phrase, a.confidence);
+    expect(r.has_result == 1 && r.confidence == 1.0f && !strcmp(r.text, "box this lap"),
+           "a run command posts a full-confidence result with its phrase");
+}
 
 static void panel()
 {
@@ -248,7 +303,16 @@ int add(const char *phrase, uint32_t *id)
 
 int state() { return SWOFTY_VOICE_STATE_LISTENING; }
 
-const SwoftyVoice table = {sizeof(SwoftyVoice), SWOFTY_VOICE_VERSION, recognise, heard, commands, add, state};
+std::string ran;
+
+int run(const char *command)
+{
+    ran = command;
+    return ran == "Box" ? SWOFTY_VOICE_OK : SWOFTY_VOICE_NOT_ACTIVE;
+}
+
+const SwoftyVoice table = {sizeof(SwoftyVoice), SWOFTY_VOICE_VERSION, recognise, heard, commands, add, state, run};
+SwoftyVoice old_table = {offsetof(SwoftyVoice, run), SWOFTY_VOICE_VERSION, recognise, heard, commands, add, state, run};
 
 void listen(void *, int) {}
 
@@ -279,7 +343,57 @@ static void sdk_helpers()
     expect(a.ok() && a.id == (vc::ID_BIT | 7) && stand_in::added == "is it clear behind", "add returns the id");
     expect(vc::state() == vc::State::listening, "state");
     expect(!strcmp(vc::name(vc::Result::taken), "taken") && !strcmp(vc::name(vc::State::listening), "listening"), "names");
+    expect(vc::run("Box") == vc::Result::ok && stand_in::ran == "Box", "run passes the command");
+    expect(vc::run("Wing Up") == vc::Result::not_active && !strcmp(vc::name(vc::Result::not_active), "not active"),
+           "run passes on not active");
+    vc::detail::set_table(&stand_in::old_table);
+    stand_in::ran.clear();
+    expect(vc::run("Box") == vc::Result::off && stand_in::ran.empty(), "a table without run answers off");
     vc::detail::set_table(nullptr);
+    expect(vc::run("Box") == vc::Result::off, "run without the table answers off");
+}
+
+static void fake_core()
+{
+    swofty::fake::Voice fake;
+    fake.install();
+    fake.game_commands({{"Box", "box this lap"}, {"Engineer Quiet", "engineer quiet"}});
+    std::vector<int> opens;
+    expect(vc::recognise([](void *u, int on) { static_cast<std::vector<int> *>(u)->push_back(on); }, &opens) == vc::Result::ok &&
+               fake.recogniser() && vc::state() == vc::State::idle,
+           "the fake takes a recogniser");
+    vc::Added undercut = vc::add("can we undercut him");
+    expect(undercut.ok() && vc::add("Can we undercut him?").id == undercut.id && fake.added().size() == 1,
+           "the fake numbers commands like the core");
+    std::vector<uint8_t> listens;
+    std::string got;
+    uint32_t got_id = 0;
+    swofty::events::on<vc::events::Listen>().after(
+        [&](const vc::events::Listen &l, const swofty::events::Context &) { listens.push_back(l.on); });
+    swofty::events::on<vc::events::Command>().replace([&](vc::events::Command &c, const swofty::events::Context &) {
+        got = std::string(vc::text(c));
+        got_id = c.id;
+        return c.id != 0;
+    });
+    fake.listen(true);
+    expect(opens == std::vector<int>{1} && listens == std::vector<uint8_t>{1} && vc::state() == vc::State::listening,
+           "listen calls the recogniser and fires voice.listen");
+    expect(vc::heard("can we undercut him", 0.8f) == vc::Result::ok && fake.heard().size() == 1 && fake.heard()[0].second == 0.8f,
+           "the fake keeps what the recogniser heard");
+    expect(fake.command("can we undercut him") && got == "can we undercut him" && got_id == undercut.id,
+           "voice.command carries an added command's id and a handler that acts handles it");
+    expect(!fake.command("lovely weather") && got_id == 0, "free text the handler leaves is not handled");
+    expect(vc::run("Box") == vc::Result::ok && vc::run("engineer quiet") == vc::Result::ok &&
+               fake.ran() == std::vector<std::string>{"Box", "Engineer Quiet"},
+           "run takes a game command by name or phrase");
+    expect(vc::run("Wing Up") == vc::Result::not_active && fake.ran().size() == 2, "a command not in the list is not active");
+    fake.set_recognition(false);
+    expect(vc::run("Box") == vc::Result::not_active, "no speech recognition, nothing runs");
+    auto list = vc::commands();
+    expect(list.size() == 3 && list[0] == "box this lap" && list[2] == "can we undercut him",
+           "commands lists the game's then the addons'");
+    fake.uninstall();
+    expect(vc::run("Box") == vc::Result::off, "an uninstalled fake leaves no table");
 }
 
 int main()
@@ -289,8 +403,10 @@ int main()
     commands();
     decisions();
     panel();
+    run_lookup();
     states_and_copy();
     sdk_helpers();
+    fake_core();
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

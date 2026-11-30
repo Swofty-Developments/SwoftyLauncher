@@ -32,7 +32,8 @@
 // voice.command; a handled one shows as recognised through the module's UI action callback (RecognisedHidden),
 // anything else as not recognised (the game's default keyword). Without a recogniser the game keeps its own.
 // A second wrap, on Voice_Build_CommandList, adds the addons' commands as rows after the game's while the panel has
-// room (it keeps at most ten), and a recognised addon command selects its row. SWOFTY_VOICE=0 turns it off.
+// room (it keeps at most ten), and a recognised addon command selects its row. run posts a command of the active list
+// through the same result callback, so the game runs it as a spoken one. SWOFTY_VOICE=0 turns it off.
 
 namespace {
 
@@ -56,6 +57,11 @@ constexpr bp::Proof PANEL_LAYOUT{"the voice panel layout (voice commands +0x38 s
                                  "+0xbe0 id, +0xbe8 flags)",
                                  bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145)};
 constexpr bp::Gate PANEL_GATE{"[voice] addon commands on the voice panel", &PANEL_LAYOUT, PANEL_BINDINGS};
+constexpr bp::Proof RUN_LAYOUT{"the speech update's match (module +0x10 recogniser, +0x1a8 language index; keyword +0x0 "
+                               "name, +0xb8 phrases of 0x60 per language with +0 hash and +0x18 text, +0xbe0 id, the "
+                               "djb2 of its name)",
+                               bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145)};
+constexpr bp::Gate RUN_GATE{"[voice] the game's commands on request", &RUN_LAYOUT};
 constexpr int32_t PRIORITY = 0;
 constexpr const char *NOUN = "";
 
@@ -70,7 +76,8 @@ Build *build_orig = nullptr;
 Append *append_fn = nullptr;
 runtime::loader::MixinGate gate;
 std::atomic<bool> wanted{false}, armed{false}, installed{false}, game_kept{false}, listening{false};
-std::atomic<bool> panel_wanted{false}, panel_armed{false};
+std::atomic<bool> panel_wanted{false}, panel_armed{false}, run_held{false};
+std::atomic<uint8_t *> config{nullptr};
 
 struct Provider {
     std::string addon;
@@ -86,7 +93,6 @@ struct Heard {
 std::mutex lock;
 Provider provider;
 bool set_up = false;
-uint8_t *config = nullptr;
 vl::Grammar grammar;
 vl::Commands commands;
 std::deque<vl::Action> actions;
@@ -132,17 +138,19 @@ void tell_provider(bool open)
 
 void post(const vl::Action &a)
 {
-    auto fn = *reinterpret_cast<PostResult **>(config + vl::CONFIG_ON_RESULT);
+    auto fn = *reinterpret_cast<PostResult **>(config.load() + vl::CONFIG_ON_RESULT);
     if (!fn)
         return;
     vl::GameResult r = vl::game_result(a.phrase, a.confidence);
+    if (a.hash)
+        r.hash = a.hash;
     r.text_ptr = r.text;
     fn(&r);
 }
 
 void show_recognised(uint32_t row)
 {
-    uint8_t *module = config - vl::MODULE_CONFIG;
+    uint8_t *module = config.load() - vl::MODULE_CONFIG;
     auto fn = *reinterpret_cast<UiAction **>(module + vl::MODULE_ON_UI_ACTION);
     void *ctx = *reinterpret_cast<void **>(module + vl::MODULE_ON_UI_ACTION_CTX);
     if (fn && ctx)
@@ -262,13 +270,13 @@ void *create_entry(int32_t *cfg, void *node)
         set_up = true;
         p = provider;
     }
+    config = reinterpret_cast<uint8_t *>(cfg);
     if (!p.listen || !cfg) {
         game_kept = true;
         swofty::log("[voice] no addon recognises speech: the game keeps its own recogniser");
         return create_orig(cfg, node);
     }
-    config = reinterpret_cast<uint8_t *>(cfg);
-    *reinterpret_cast<int32_t *>(config + vl::CONFIG_STATUS) = vl::STATUS_READY;
+    *reinterpret_cast<int32_t *>(config.load() + vl::CONFIG_STATUS) = vl::STATUS_READY;
     installed = true;
     swofty::log("[voice] %s recognises speech in place of the game's recogniser", p.addon.c_str());
     return &recogniser;
@@ -353,6 +361,43 @@ int v_state()
     return vl::state(on() && armed.load(), installed.load(), game_kept.load(), has, listening.load());
 }
 
+int v_run(const char *command)
+{
+    std::string addon = caller(__builtin_return_address(0));
+    if (!on() || !armed.load() || !run_held.load())
+        return SWOFTY_VOICE_OFF;
+    if (addon.empty())
+        return SWOFTY_VOICE_NO_ADDON;
+    if (vl::check_text(command, vc::TEXT_BYTES) != SWOFTY_VOICE_OK)
+        return SWOFTY_VOICE_BAD_TEXT;
+    uint8_t *cfg = config.load();
+    if (!cfg)
+        return SWOFTY_VOICE_NOT_ACTIVE;
+    const uint8_t *module = cfg - vl::MODULE_CONFIG;
+    bool ours = installed.load();
+    int32_t status = *reinterpret_cast<const int32_t *>(cfg + vl::CONFIG_STATUS);
+    if (!ours && (!*reinterpret_cast<void *const *>(module + vl::MODULE_RECOGNISER) ||
+                  (status != vl::STATUS_READY && status != vl::STATUS_READY_FALLBACK)))
+        return SWOFTY_VOICE_NOT_ACTIVE;
+    const uint8_t *list = *reinterpret_cast<const uint8_t *const *>(module + vl::MODULE_ACTIVE_LIST);
+    int32_t language = *reinterpret_cast<const int32_t *>(module + vl::MODULE_LANGUAGE);
+    std::optional<vl::GameCommand> c = vl::find_command(list, language, command);
+    if (!c) {
+        swofty::log("[voice] %s asked for the game's command \"%s\": the active list has no such command", addon.c_str(),
+                    command);
+        return SWOFTY_VOICE_NOT_ACTIVE;
+    }
+    vl::Action a{vl::Action::Kind::post, c->phrase, 1.0f, 0, c->hash};
+    swofty::log("[voice] %s runs the game's command \"%s\" (%s)", addon.c_str(), c->phrase.c_str(), command);
+    if (!ours) {
+        post(a);
+        return SWOFTY_VOICE_OK;
+    }
+    std::lock_guard<std::mutex> g(lock);
+    actions.push_back(std::move(a));
+    return SWOFTY_VOICE_OK;
+}
+
 const char *row_text_of(const vl::Command &c)
 {
     std::array<char, vc::PHRASE_BYTES> &slot = row_text[(c.id & ~vc::ID_BIT) - 1];
@@ -392,7 +437,7 @@ void build_entry(void *self)
         add_rows(static_cast<uint8_t *>(self));
 }
 
-const SwoftyVoice table = {sizeof(SwoftyVoice), SWOFTY_VOICE_VERSION, v_recognise, v_heard, v_commands, v_add, v_state};
+const SwoftyVoice table = {sizeof(SwoftyVoice), SWOFTY_VOICE_VERSION, v_recognise, v_heard, v_commands, v_add, v_state, v_run};
 
 void fire_listen(bool open)
 {
@@ -437,6 +482,7 @@ std::vector<runtime::CoreMixins> voice_mixins()
     if (!runtime::holds(GATE))
         return out;
     wanted = true;
+    run_held = runtime::holds(RUN_GATE);
     out.push_back({MIXIN, {{CREATE_FN, SWOFTY_MIXIN_WRAP, PRIORITY, (void *)&create_entry, (void **)&create_orig}}});
     if (!runtime::holds(PANEL_GATE))
         return out;
