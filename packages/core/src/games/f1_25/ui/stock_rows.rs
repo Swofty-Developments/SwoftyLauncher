@@ -97,33 +97,6 @@ fn bind(n: &mut Node, key: &str, db: &str) -> Result<()> {
     Ok(())
 }
 
-fn tone_labels(n: &mut Node, data: &str) -> Result<()> {
-    let value = n.child("value")?.clone();
-    n.child_mut("value")?
-        .props_mut()?
-        .set("visible", prop(boolv(true), Some(&format!("{data}.tone_white"))));
-    let kids = n.slot_mut(CHILDREN)?;
-    let at = kids
-        .iter()
-        .position(|c| c.is_node() && c.name() == "value")
-        .map_or(kids.len(), |i| i + 1);
-    for (k, (tone, colour)) in TONES.iter().enumerate() {
-        let mut v = value.clone();
-        rename(&mut v, &format!("value_{tone}"))?;
-        let p = v.props_mut()?;
-        p.set(
-            "colourOverride",
-            obj(vec![("value", Node::Val(Val::raw(*b"rgba", *colour)))]),
-        );
-        p.set(
-            "visible",
-            prop(boolv(false), Some(&format!("{data}.tone_{tone}"))),
-        );
-        kids.insert(at + k, v);
-    }
-    Ok(())
-}
-
 fn wire_input(n: &mut Node, path: &str, r: &PageRow) -> Result<()> {
     let input = format!("{path}.input");
     let events = n.child_mut("input")?.slot_mut(EVENTS)?;
@@ -160,7 +133,6 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
     bind(value, "text", &format!("{data}.text"))?;
     value.props_mut()?.at_mut("text")?.o_mut()?.drop_key("isloctag");
     set_prop_value(value, "localise", Val::bool(false))?;
-    tone_labels(&mut n, &data)?;
     wire_input(&mut n, &path, r)?;
     for c in n.slot_mut(COMPONENT)? {
         set_str(c.o_mut()?, "name", &name)?;
@@ -558,24 +530,10 @@ mod real {
                 localise.get("value").unwrap().as_val().unwrap().value,
                 Val::bool(false).value
             );
-            assert_eq!(
-                prop_str(value, "visible", "dbentry"),
-                Some(format!("{data}.tone_white").as_str())
+            assert!(
+                TONES.iter().all(|(t, _)| n.child(&format!("value_{t}")).is_err()),
+                "one value label: the row's scene has one value element"
             );
-            for (tone, colour) in TONES {
-                let label = n.child(&format!("value_{tone}")).unwrap();
-                assert_eq!(
-                    prop_str(label, "text", "dbentry"),
-                    Some(format!("{data}.text").as_str())
-                );
-                assert_eq!(
-                    prop_str(label, "visible", "dbentry"),
-                    Some(format!("{data}.tone_{tone}").as_str())
-                );
-                let tint = label.props().unwrap().get("colourOverride").unwrap();
-                let tint = tint.as_obj().unwrap().get("value").unwrap().as_val().unwrap();
-                assert_eq!(tint.value, Val::raw(*b"rgba", *colour).value);
-            }
             let mut all = Vec::new();
             strings(n, &mut all);
             assert!(
