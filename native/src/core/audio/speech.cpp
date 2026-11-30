@@ -37,7 +37,7 @@
 // Speech control (core/audio/speech_control_logic.hpp, the SwoftyCoreSpeech export): the same wrap holds back a line an
 // addon's mute covers before the game posts it (no Wwise event, so no audio and no radio beep; its subtitle stem is
 // cleared for that call, so the caller's subtitle record is empty) and the flow tick retires it by moving its state from
-// playing (6) to 8, what the audio engine's end callback writes, so the game's speech update runs its finished
+// queued (1) or playing (6) to 8, what the audio engine's end callback writes, so the game's speech update runs its finished
 // handlers as if it had played; speech.line.dropped fires for it. say_event and say_stems resolve each part to an item
 // of the game's item table and ask the game's speech request interface (the object at [global]+0xb0 that the game's
 // engineer and cutscenes request their lines from: vtable +0x90 available, +0x98 request(name, preload, flag) ->
@@ -410,14 +410,14 @@ sc::Retire retire_step(uintptr_t line, uint32_t id)
         return sc::Retire::gone;
     if (state >= sc::STATE_WWISE_ENDED)
         return sc::Retire::done;
-    if (state != sc::STATE_PLAYING)
+    if (!sc::retirable(state))
         return sc::Retire::wait;
     auto *at = reinterpret_cast<volatile LONG *>(line + sl::LINE_STATE);
-    if (InterlockedCompareExchange(at, LONG(sc::STATE_WWISE_ENDED), LONG(sc::STATE_PLAYING)) != LONG(sc::STATE_PLAYING))
+    if (InterlockedCompareExchange(at, LONG(sc::STATE_WWISE_ENDED), LONG(state)) != LONG(state))
         return sc::Retire::wait;
     static std::atomic<uint32_t> retired{0};
     if (++retired <= LOG_DROPPED || log_all())
-        swofty::log("[speech] muted line %u retired: state 6 -> 8", id);
+        swofty::log("[speech] muted line %u retired: state %u -> 8", id, state);
     return sc::Retire::done;
 }
 

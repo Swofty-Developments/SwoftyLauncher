@@ -244,6 +244,9 @@ static void test_mutes()
 
 static void test_retire()
 {
+    expect(sc::retirable(sc::STATE_QUEUED) && sc::retirable(sc::STATE_PLAYING),
+           "retire: a line held back before its Wwise post (queued) and one playing");
+    expect(!sc::retirable(0) && !sc::retirable(sc::STATE_WWISE_ENDED) && !sc::retirable(9), "not a fresh or ended line");
     sc::Retirer r;
     sc::Muted m{0x5000, 42, 1.0, {}, false};
     expect(r.add(m) && !r.add(m), "a reposted line is held once");

@@ -48,7 +48,7 @@ inline constexpr uintptr_t ITEMS = 0x728, ITEM_COUNT = 0x7cc, ITEM_STRIDE = 0x88
 inline constexpr uint8_t VARIANT_TIERS[] = {2, 4, 1}, VARIANT_SAYABLE = 2 | 4 | 1;
 inline constexpr uint32_t MAX_PROBE = 256;
 inline constexpr size_t MAX_VARIANTS = 512;
-inline constexpr uint32_t STATE_PLAYING = 6, STATE_WWISE_ENDED = 8;
+inline constexpr uint32_t STATE_QUEUED = 1, STATE_PLAYING = 6, STATE_WWISE_ENDED = 8;
 inline constexpr double RETIRE_SECONDS = 3.0;
 inline constexpr size_t MAX_RETIRE = 32;
 
@@ -533,8 +533,11 @@ private:
     std::atomic<bool> on_{false};
 };
 
-// The muted lines the game still holds: each is retired on the flow tick by moving its state from playing (6) to the
-// state the audio engine's end callback writes (8), so the game's speech update finishes it as if it had played.
+// The muted lines the game still holds: each is retired on the flow tick by moving its state to the one the audio
+// engine's end callback writes (8), so the game's speech update finishes it as if it had played. A line held back
+// before its Wwise post stays queued (1); one the game moved on to playing (6) would wait for an end that never comes.
+inline bool retirable(uint32_t state) { return state == STATE_QUEUED || state == STATE_PLAYING; }
+
 struct Muted {
     uintptr_t line = 0;
     uint32_t id = 0;
