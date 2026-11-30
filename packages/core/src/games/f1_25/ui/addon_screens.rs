@@ -15,6 +15,7 @@ use super::{career_row, stock_rows};
 use crate::addons::settings::SessionSettings;
 use crate::manifest::CAREER_SETUP_BACK;
 use crate::{Error, Result};
+use swofty_addon::manifest::MfdRowPage;
 
 /// The addon's `.ui` with its one root screen named `name`, the key of its `ui.screen` record: the game opens a screen
 /// by the name of its root node, and the build lists the screen under the record key, so a copy of a stock page builds
@@ -348,6 +349,12 @@ pub(super) fn ui_state(
             let name = format!("m{k}");
             state.push((name.clone(), uidb_var(&name, "uistring", s(&r.text))));
         }
+    }
+    if page_rows.iter().any(|r| r.page == MfdRowPage::Addon) {
+        state.push((
+            "mfd_page_enabled".to_owned(),
+            uidb_var("mfd_page_enabled", "bool", boolv(true)),
+        ));
     }
     state.extend(page_rows.iter().map(stock_rows::state));
     Ok(state)

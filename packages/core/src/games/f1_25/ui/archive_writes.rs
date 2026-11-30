@@ -45,7 +45,7 @@ pub(super) fn write_persistent(
     targets: &Targets,
     setups: &[patch::SetupRoutes],
     resume: Option<&Resume>,
-    mfd: bool,
+    mfd: &[(&'static str, &'static str)],
     archives: &ArchiveWriter,
 ) -> Result<Persistent> {
     let (src_p, dst_p) = at;
@@ -125,8 +125,8 @@ pub(super) fn write_persistent(
             }),
         ));
     }
-    if mfd {
-        persistent.push((mfd::METADATA, Box::new(mfd::metadata)));
+    if !mfd.is_empty() {
+        persistent.push((mfd::METADATA, Box::new(|d| mfd::metadata_panels(d, mfd))));
     }
     let [view, surface] = icons::resources(
         &read_frag(flow_options, icons::STOCK, 0)?,

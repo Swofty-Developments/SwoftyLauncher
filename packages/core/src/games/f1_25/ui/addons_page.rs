@@ -49,6 +49,8 @@ pub struct PageRow {
     pub read_only: bool,
     /// The row's slot: its node is `swofty_mfd_<slot>` and its data `ui_menu_data.swofty.mfd_r<slot>`.
     pub slot: usize,
+    /// The addon page's title, on the rows of that page.
+    pub page_title: Option<String>,
 }
 
 impl PageRow {
@@ -60,11 +62,9 @@ impl PageRow {
 /// The MFD rows of the enabled addons, in load order, as many as each page holds. The addon page
 /// belongs to the first enabled addon with a `hud.mfd_page`; other addons' rows for it are left out.
 pub fn page_rows(settings: &SessionSettings) -> Vec<PageRow> {
-    let owner = settings
-        .addons
-        .iter()
-        .find(|a| a.enabled && a.mfd_page.is_some())
-        .map(|a| a.id.as_str());
+    let owner = settings.addons.iter().find(|a| a.enabled && a.mfd_page.is_some());
+    let title = owner.and_then(|a| a.mfd_page.as_ref()).map(|p| p.title.clone());
+    let owner = owner.map(|a| a.id.as_str());
     let mut count: BTreeMap<MfdRowPage, usize> = BTreeMap::new();
     let mut out = Vec::new();
     for a in settings.addons.iter().filter(|a| a.enabled) {
@@ -83,6 +83,7 @@ pub fn page_rows(settings: &SessionSettings) -> Vec<PageRow> {
                 default: r.default,
                 read_only: r.read_only,
                 slot: out.len(),
+                page_title: (r.page == MfdRowPage::Addon).then(|| title.clone()).flatten(),
             });
         }
     }

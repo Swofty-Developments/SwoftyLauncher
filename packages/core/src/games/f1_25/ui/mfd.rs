@@ -147,6 +147,12 @@ fn attr(e: &Element, key: &str) -> Option<String> {
 }
 
 pub fn metadata(data: &[u8]) -> Result<Vec<u8>> {
+    metadata_panels(data, &[(PANEL, ENABLED)])
+}
+
+/// Adds each panel to the MFD's main group after the game's mods page and any panel added before it,
+/// shown while its `enabled` leaf is true. A panel already there is kept.
+pub fn metadata_panels(data: &[u8], ours: &[(&str, &str)]) -> Result<Vec<u8>> {
     let mut doc = Document::parse(data)?;
     let group = doc
         .root
@@ -163,21 +169,38 @@ pub fn metadata(data: &[u8]) -> Result<Vec<u8>> {
             .filter_map(|c| attr(c, "Name"))
             .collect::<Vec<_>>()
     };
-    if panels(group).iter().any(|n| n == PANEL) {
+    let mut changed = false;
+    for (name, enabled) in ours {
+        if panels(group).iter().any(|n| n == name) {
+            continue;
+        }
+        let after = |c: &Element| {
+            c.kind == Kind::Element
+                && c.name == b"Panel"
+                && attr(c, "Name").is_some_and(|n| n == NEXT_TO || ours.iter().any(|(o, _)| *o == n))
+        };
+        let at = group
+            .children
+            .iter()
+            .rposition(after)
+            .ok_or_else(|| err(format!("the {GROUP} panel group has no {NEXT_TO}")))?;
+        let next_to = group
+            .children
+            .iter()
+            .position(|c| {
+                c.kind == Kind::Element && c.name == b"Panel" && attr(c, "Name").as_deref() == Some(NEXT_TO)
+            })
+            .ok_or_else(|| err(format!("the {GROUP} panel group has no {NEXT_TO}")))?;
+        let mut panel = group.children[next_to].clone();
+        panel.set_attr(b"Name", name.as_bytes());
+        panel.set_attr(b"PanelType", name.as_bytes());
+        panel.set_attr(b"Enabled", enabled.as_bytes());
+        group.children.insert(at + 1, panel);
+        changed = true;
+    }
+    if !changed {
         return Ok(data.to_vec());
     }
-    let at = group
-        .children
-        .iter()
-        .position(|c| {
-            c.kind == Kind::Element && c.name == b"Panel" && attr(c, "Name").as_deref() == Some(NEXT_TO)
-        })
-        .ok_or_else(|| err(format!("the {GROUP} panel group has no {NEXT_TO}")))?;
-    let mut ours = group.children[at].clone();
-    ours.set_attr(b"Name", PANEL.as_bytes());
-    ours.set_attr(b"PanelType", PANEL.as_bytes());
-    ours.set_attr(b"Enabled", ENABLED.as_bytes());
-    group.children.insert(at + 1, ours);
     Ok(doc.to_bytes())
 }
 
@@ -250,6 +273,30 @@ mod tests {
         assert_eq!(ours.children.len(), 1);
         assert_eq!(metadata(&out).unwrap(), out);
         assert_eq!(d.root.children[1].children.len(), 1);
+    }
+
+    #[test]
+    fn a_second_panel_follows_the_first_and_each_keeps_its_flag() {
+        let ours = [(PANEL, ENABLED), ("page", "#ui_menu_data.swofty.page_enabled")];
+        let out = metadata_panels(&doc(), &ours).unwrap();
+        let d = Document::parse(&out).unwrap();
+        let main = &d.root.children[0];
+        let names: Vec<String> = main.children.iter().filter_map(|c| attr(c, "Name")).collect();
+        assert_eq!(names, ["car_settings_panel", NEXT_TO, PANEL, "page"]);
+        assert_eq!(attr(&main.children[3], "PanelType").as_deref(), Some("page"));
+        assert_eq!(
+            attr(&main.children[3], "Enabled").as_deref(),
+            Some("#ui_menu_data.swofty.page_enabled")
+        );
+        assert_eq!(metadata_panels(&out, &ours).unwrap(), out);
+        let only_page = metadata_panels(&doc(), &ours[1..]).unwrap();
+        let d = Document::parse(&only_page).unwrap();
+        let names: Vec<String> = d.root.children[0]
+            .children
+            .iter()
+            .filter_map(|c| attr(c, "Name"))
+            .collect();
+        assert_eq!(names, ["car_settings_panel", NEXT_TO, "page"]);
     }
 }
 

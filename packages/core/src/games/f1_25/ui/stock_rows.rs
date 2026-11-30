@@ -22,6 +22,14 @@ const DROPPED: &[&str] = &[
     "is_slider_max_unhighlighted",
     "repair_toggle",
 ];
+/// The addon page: a copy of the pit page with the owner's title in place of the pit window and the
+/// addon page rows in place of the game's, its list reading the list the core builds in the UI data.
+pub const PAGE_PANEL: &str = "swofty_mfd_page_panel";
+pub const PAGE_ENABLED: &str = "#ui_menu_data.swofty.mfd_page_enabled";
+pub const PAGE_LIST: &str = "#ui_menu_data.swofty.mfd_list";
+const PAGE_HEIGHT: usize = 6;
+const TITLE_GROUP: &str = "pit position";
+const TITLE_LABEL: &str = "Pit_window_title";
 /// The tones a row's value takes besides white, each a copy of the value label in that colour that shows while the
 /// row's `tone_<name>` flag is set.
 pub const TONES: &[(&str, [u8; 4])] = &[
@@ -140,6 +148,7 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
     let data = format!("#{}", data_path(r.slot));
     let mut n = stock.clone();
     rename_refs(&mut n, &format!("{}.{STOCK_ROW}", list_path(STOCK_PANEL)), &path);
+    rename_refs(&mut n, &list_path(STOCK_PANEL), list);
     rename(&mut n, &name)?;
     bind(&mut n, "dataContext", &data)?;
     bind(&mut n, "enabled", &format!("{data}.enabled"))?;
@@ -147,7 +156,10 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
     n.slot_mut(CHILDREN)?
         .retain(|c| !c.is_node() || !DROPPED.contains(&c.name()));
     literal_label(n.child_mut("name")?, &r.label)?;
-    bind(n.child_mut("value")?, "text", &format!("{data}.text"))?;
+    let value = n.child_mut("value")?;
+    bind(value, "text", &format!("{data}.text"))?;
+    value.props_mut()?.at_mut("text")?.o_mut()?.drop_key("isloctag");
+    set_prop_value(value, "localise", Val::bool(false))?;
     tone_labels(&mut n, &data)?;
     wire_input(&mut n, &path, r)?;
     for c in n.slot_mut(COMPONENT)? {
@@ -161,7 +173,7 @@ fn row(stock: &Node, list: &str, r: &PageRow) -> Result<Node> {
 }
 
 fn add_to_list(list: &mut Node, path: &str, stock: &Node, rows: &[&PageRow]) -> Result<()> {
-    let mut added = 0;
+    let mut added = 0u32;
     for r in rows {
         let has = |list: &Node| {
             list.slot(CHILDREN)
@@ -175,22 +187,76 @@ fn add_to_list(list: &mut Node, path: &str, stock: &Node, rows: &[&PageRow]) -> 
         added += 1;
     }
     if added > 0 {
-        let height = list
-            .props_mut()?
-            .at_mut("viewHeight")?
-            .o_mut()?
-            .at_mut("value")?
-            .v_mut()?;
-        let h = height
-            .as_u32()
-            .ok_or_else(|| err(format!("{path}.viewHeight is not a number")))?;
-        height.set_u32(h + added);
+        set_height(list, path, |h| h + added)?;
     }
     Ok(())
 }
 
-/// Appends each row to its page's settings list, after the game's own rows, and grows the list's
-/// height by the rows it adds. Rows already there are kept, so a second run changes nothing.
+/// The MFD panels the launcher adds to the MFD's metadata: the ADDONS settings page when an addon
+/// shows rows there, and the addon page when an addon has rows for it.
+pub fn metadata_panels(settings_page: bool, rows: &[PageRow]) -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    if settings_page {
+        out.push((super::mfd::PANEL, super::mfd::ENABLED));
+    }
+    if rows.iter().any(|r| r.page == MfdRowPage::Addon) {
+        out.push((PAGE_PANEL, PAGE_ENABLED));
+    }
+    out
+}
+
+fn set_height(list: &mut Node, path: &str, f: impl FnOnce(u32) -> u32) -> Result<()> {
+    let height = list
+        .props_mut()?
+        .at_mut("viewHeight")?
+        .o_mut()?
+        .at_mut("value")?
+        .v_mut()?;
+    let h = height
+        .as_u32()
+        .ok_or_else(|| err(format!("{path}.viewHeight is not a number")))?;
+    height.set_u32(f(h));
+    Ok(())
+}
+
+fn page_panel(panels: &Node, title: &str, rows: &[&PageRow], stock_row: &Node) -> Result<Node> {
+    let parent = format!("{TEMPLATE}.{PANELS}");
+    let path = format!("{parent}.{PAGE_PANEL}");
+    let mut panel = clone_node(panels.child(STOCK_PANEL)?, &parent, PAGE_PANEL)?;
+    panel.props_mut()?.drop_key("allowVMBinding");
+    let group = panel.child_mut(TITLE_GROUP)?;
+    let p = group.props_mut()?;
+    p.drop_key("dataContext");
+    p.set("visible", prop(boolv(true), None));
+    group
+        .slot_mut(CHILDREN)?
+        .retain(|c| !c.is_node() || c.name() == TITLE_LABEL);
+    literal_label(group.child_mut(TITLE_LABEL)?, title)?;
+    let list_at = format!("{path}.{LIST}");
+    let list = panel.child_mut(LIST)?;
+    list.slot_mut(CHILDREN)?
+        .retain(|c| !c.is_node() || c.type_code() != "UILE");
+    bind(list, "dataContext", PAGE_LIST)?;
+    bind(list, "data", PAGE_LIST)?;
+    list.props_mut()?.drop_key("selection");
+    for r in rows {
+        let n = row(stock_row, &list_at, r)?;
+        list.slot_mut(CHILDREN)?.push(n);
+    }
+    set_height(list, &list_at, |_| rows.len().min(PAGE_HEIGHT) as u32)?;
+    for c in panel.slot_mut(5)? {
+        set_str(c.o_mut()?, "name", PAGE_PANEL)?;
+    }
+    let mut paths = Vec::new();
+    node_paths(&panel, &parent, &mut paths);
+    drop_signals_to_missing(&mut panel, &format!("{path}."), &paths)?;
+    fix_ids(&mut panel, Some(&parent));
+    Ok(panel)
+}
+
+/// Builds the addon page from the game's pit page when an addon has rows for it, then appends each
+/// other row to its page's settings list, after the game's own rows, and grows the list's height by
+/// the rows it adds. Rows already there are kept, so a second run changes nothing.
 pub fn templates(data: &[u8], rows: &[PageRow]) -> Result<Vec<u8>> {
     edit(data, |p| {
         let panels = template_mut(root_obj(p)?.at_mut("Templates")?.a_mut()?, TEMPLATE)?.find_mut(PANELS)?;
@@ -199,6 +265,12 @@ pub fn templates(data: &[u8], rows: &[PageRow]) -> Result<Vec<u8>> {
             .clone()
             .find_mut(&format!("{LIST}.{STOCK_ROW}"))?
             .clone();
+        let on_page: Vec<&PageRow> = rows.iter().filter(|r| r.page == MfdRowPage::Addon).collect();
+        if !on_page.is_empty() && panels.child(PAGE_PANEL).is_err() {
+            let title = on_page[0].page_title.clone().unwrap_or_default();
+            let panel = page_panel(panels, &title, &on_page, &stock)?;
+            panels.slot_mut(CHILDREN)?.push(panel);
+        }
         for page in [MfdRowPage::PitSettings, MfdRowPage::CarSettings] {
             let on_page: Vec<&PageRow> = rows.iter().filter(|r| r.page == page).collect();
             let Some(name) = panel(page).filter(|_| !on_page.is_empty()) else {
@@ -336,6 +408,7 @@ mod real {
             default: 0,
             read_only,
             slot,
+            page_title: (page == MfdRowPage::Addon).then(|| "RADIO".to_owned()),
         }
     }
 
@@ -480,6 +553,11 @@ mod real {
                 prop_str(value, "text", "dbentry"),
                 Some(format!("{data}.text").as_str())
             );
+            let localise = value.props().unwrap().get("localise").unwrap().as_obj().unwrap();
+            assert_eq!(
+                localise.get("value").unwrap().as_val().unwrap().value,
+                Val::bool(false).value
+            );
             assert_eq!(
                 prop_str(value, "visible", "dbentry"),
                 Some(format!("{data}.tone_white").as_str())
@@ -522,6 +600,15 @@ mod real {
                 localise.get("value").unwrap().as_val().unwrap().value,
                 Val::bool(false).value
             );
+            let mut all = Vec::new();
+            strings(n, &mut all);
+            let elsewhere: Vec<&String> = all
+                .iter()
+                .filter(|x| {
+                    x.contains(".settings_list") && !x.starts_with(&format!("{PANELS_PATH}.{panel}."))
+                })
+                .collect();
+            assert!(elsewhere.is_empty(), "{elsewhere:?}");
             let commands = input_commands(n);
             match r.read_only {
                 true => assert!(commands.is_empty(), "{commands:?}"),
@@ -557,6 +644,59 @@ mod real {
         passes_the_ui_checks(&stock, &both);
         assert!(mfd_templates(&stock, &page, &[]).unwrap() == mfd::templates(&stock, &page).unwrap());
         assert!(mfd_templates(&stock, &[], &rows).unwrap() == out);
+    }
+
+    #[test]
+    fn the_addon_page_is_the_pit_page_with_the_title_and_only_its_rows() {
+        let Ok(path) = std::env::var("SWOFTY_HUD_TEMPLATES") else {
+            return;
+        };
+        let stock = std::fs::read(path).unwrap();
+        let mut rows = rows();
+        rows.push(page_row(3, MfdRowPage::Addon, "gaps", &["OFF", "ON"], false));
+        rows.push(page_row(4, MfdRowPage::Addon, "ask", &["SEND"], false));
+        let out = templates(&stock, &rows).unwrap();
+        assert!(templates(&out, &rows).unwrap() == out, "not idempotent");
+        let t = Pkg::parse(&out).unwrap();
+        let panel = node(&t.root, &format!("{PANELS_PATH}.{PAGE_PANEL}"));
+        assert!(panel.props().unwrap().get("allowVMBinding").is_none());
+        let title = node(
+            &t.root,
+            &format!("{PANELS_PATH}.{PAGE_PANEL}.{TITLE_GROUP}.{TITLE_LABEL}"),
+        );
+        assert_eq!(prop_str(title, "text", "value"), Some("RADIO"));
+        let group = node(&t.root, &format!("{PANELS_PATH}.{PAGE_PANEL}.{TITLE_GROUP}"));
+        assert_eq!(kids(group), [TITLE_LABEL]);
+        let list = node(&t.root, &format!("{PANELS_PATH}.{PAGE_PANEL}.{LIST}"));
+        assert_eq!(kids(list), ["swofty_mfd_3", "swofty_mfd_4"]);
+        assert_eq!(prop_str(list, "data", "dbentry"), Some(PAGE_LIST));
+        assert_eq!(prop_str(list, "dataContext", "dbentry"), Some(PAGE_LIST));
+        assert!(list.props().unwrap().get("selection").is_none());
+        assert_eq!(height(list), Some(2));
+        let gaps = node(
+            &t.root,
+            &format!("{PANELS_PATH}.{PAGE_PANEL}.{LIST}.swofty_mfd_3"),
+        );
+        assert_eq!(
+            input_commands(gaps),
+            [
+                ("navLeft".to_owned(), command(3, false)),
+                ("navRight".to_owned(), command(3, true))
+            ]
+        );
+        let pit = node(&t.root, &format!("{PANELS_PATH}.pit_settings_panel.{LIST}"));
+        assert_eq!(
+            kids(pit),
+            ["downforce", "repair", "tyres", "swofty_mfd_0", "swofty_mfd_1"]
+        );
+        let mut all = Vec::new();
+        strings(panel, &mut all);
+        let back: Vec<&String> = all.iter().filter(|x| x.contains("pit_settings_panel")).collect();
+        assert!(back.is_empty(), "{back:?}");
+        passes_the_ui_checks(&stock, &out);
+        let metadata = metadata_panels(false, &rows);
+        assert_eq!(metadata, [(PAGE_PANEL, PAGE_ENABLED)]);
+        assert!(metadata_panels(false, &rows[..3]).is_empty());
     }
 
     #[test]
