@@ -46,7 +46,7 @@ pub const GRAPHICS: [Graphic; 2] = [
         group_from: "content.aws_insights",
         text_from: "content.title",
         block_from: "title",
-        at: [0.0, -3.14, 0.0],
+        at: [0.0, -3.15, 0.0],
         bg: Placed {
             from: "info_bg",
             at: [0.0, 0.0, 0.0],
@@ -377,7 +377,7 @@ mod real {
             );
             for (tone, _) in TONES {
                 let v = n.child(&format!("value_{tone}")).unwrap();
-                assert_eq!(layout_id(v), swofty_formats::hash::djb2(&tone_element(tone)));
+                assert_eq!(layout_id(v), swofty_formats::hash::djb2(tone_element(tone)));
                 assert_eq!(
                     prop_entry(v, "visible"),
                     Some(format!("{DATA}.tone_{tone}").as_str())
