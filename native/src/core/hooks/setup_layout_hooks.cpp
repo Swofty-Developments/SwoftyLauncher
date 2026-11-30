@@ -51,7 +51,8 @@
 //                                         car_setup.sliders cells. A scope's layout is entered just before it runs.
 //   the min, max and steps cells (rip-relative leas inside that function): three arrays of 42 handles, value at
 //                                         [[cell + 8 * slider] + 8].
-//   the number formatter's publish (UIVF, disk 0x15318f340 behind the jmp at 0x144296d50, KB 0x1539d21b0): rcx the
+//   the number formatter's publish (UIVF, disk 0x15318f340 behind the jmp at 0x144296d50, KB 0x1539d21b0; in the
+//                                         second code section, .data1 on the KB build and .trace on Steam): rcx the
 //                                         element. When active (+0x5df bit 2) it resolves its output path (+0x48: 15
 //                                         djb2 segments, count +0x78, absolute flag +0x79) in its scope's node
 //                                         (Vm_Find_AncestorScopeComponent, the first call: +0xb0 the node holder unless
@@ -120,7 +121,8 @@ const runtime::Sig S_FORMAT{"Ui_ValueFormatter_Publish",
                             runtime::Sig::addr,
                             0,
                             0,
-                            0};
+                            0,
+                            ".data1"};
 
 safetyhook::InlineHook h_build, h_populate, h_changed, h_publish, h_format;
 thread_local void *t_setup;
