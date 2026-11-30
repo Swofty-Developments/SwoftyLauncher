@@ -1,0 +1,80 @@
+{
+ "schema": 1,
+ "name": "Voice_Create_Recogniser_Thunk",
+ "table": "functions",
+ "author": "mfd-voicecmd",
+ "row": {
+  "addr": "0x1447d4ef0",
+  "level": "L2",
+  "subsystem": "voice",
+  "proto": "void *Voice_Create_Recogniser_Thunk(int *config, void *node)",
+  "evidence": "decomp:re/decomp/1447d4ef0.c;decomp:re/decomp/144494aa0.c;decomp:re/decomp/1447d5090.c;xref:0x144494b49",
+  "notes": "5-byte jmp to the .data1 body 0x1557db310, which allocates 0xf0 bytes and runs Voice_Construct_Recogniser. Game_Read_SpeechRecognitionConfig calls it once (0x144494b49), when SpeechRecognition.enabled, with rcx = &module->config (module+0x30: +0 language, +8 recogniser status, which it zeroes just before) and rdx = its config node, and stores the result at module+0x10 (null: speech recognition off). The object it returns implements vt_Voice_SpeechRecogniser: the module then calls slot 2 per KeywordList and slot 3 once, and frees it in Voice_Shutdown_SpeechModule with the allocator at slot9()+0x138. The core's voice commands wrap it to hand back their own recogniser. thunk body=0x1557db310"
+ },
+ "signature": {
+  "id": "voice.create_recogniser_thunk",
+  "section": ".xtls",
+  "pattern": "48 89 D9 48 89 FA E8 ?? ?? ?? ?? 48 89 46 10",
+  "match": "0x144494b43",
+  "anchor": "0x7",
+  "resolve": {
+   "kind": "rel32",
+   "insn": "0x6"
+  },
+  "target": "0x1447d4ef0",
+  "kind": "call",
+  "names": [
+   "Voice_Create_Recogniser_Thunk"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-11-30",
+    "by": "mfd-voicecmd",
+    "how": "static"
+   }
+  ],
+  "used_by": []
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "mfd-voicecmd",
+   "date": "2026-11-30",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x144494b43",
+    "target": "0x1447d4ef0"
+   },
+   "sigcheck": "passed",
+   "digest": "fa7b0b149f298f5b38dfa8fc6a4d6b025a97dd44f11767c7b177a742c6bbf9b8"
+  },
+  {
+   "by": "mfd-voicecmd",
+   "date": "2026-11-30",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x144497113",
+    "target": "0x1447d78b0"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "b97913a833e9018f116e749e7bfabfb2ca978e4ce846243abc3601d6a90a26a4"
+  }
+ ]
+}

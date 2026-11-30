@@ -147,6 +147,8 @@ inline constexpr Event EVENTS[] = {
     {"radio.line", N, "swofty::radio::events::Line", 1, false, Fired::yes, nullptr},
     {"radio.line.start", N, "swofty::radio::events::Started", 1, false, Fired::yes, nullptr},
     {"radio.line.end", N, "swofty::radio::events::Ended", 1, false, Fired::yes, nullptr},
+    {"voice.listen", N, "swofty::voice::events::Listen", 1, false, Fired::yes, nullptr},
+    {"voice.command", C, "swofty::voice::events::Command", 1, false, Fired::yes, nullptr},
 };
 
 inline const Event *find(std::string_view id)

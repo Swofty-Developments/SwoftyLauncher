@@ -341,6 +341,7 @@ export default {
                     { text: "Race control", link: "/reference/std/race-control", icon: "file" },
                     { text: "Voice lines", link: "/reference/std/speech", icon: "file" },
                     { text: "Radio lines", link: "/reference/std/radio", icon: "file" },
+                    { text: "Voice commands", link: "/reference/std/voice", icon: "file" },
                     { text: "Weather setup", link: "/reference/std/weather", icon: "file" },
                     { text: "Standings", link: "/reference/std/standings", icon: "file" },
                     { text: "Championship standings", link: "/reference/std/championship", icon: "file" },

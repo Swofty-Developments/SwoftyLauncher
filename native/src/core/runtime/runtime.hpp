@@ -301,6 +301,9 @@ void speech_carry_stop(uint32_t radio);
 void speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out);
 bool radio_live();
 void radio_tick();
+// Voice commands (core/audio/voice.cpp): whether the core fires voice.listen and voice.command, and the flow tick.
+bool voice_live();
+void voice_tick();
 // The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
 std::wstring storage_file(const std::string &id, const std::string &path, uint64_t *size);
 bool live_memory_verified();
