@@ -21,9 +21,9 @@ namespace SkyPantry
                 .Name("Sky-Trout")
                 .Category("Sky Pantry")
                 .Icon("art/trout.png")
-                .Model("art/trout.obj", Atlas)
-                .PreparedModel("chopped", "art/trout-chopped.obj", Atlas)
-                .PreparedModel("smoked", "art/trout-smoked.obj", Atlas)
+                .Model("art/trout.obj", Atlas, 1.8f)
+                .PreparedModel("chopped", "art/trout-chopped.obj", Atlas, 2.3f)
+                .PreparedModel("smoked", "art/trout-smoked.obj", Atlas, 2.4f)
                 .Crate()
                 .Preps("chopped", "smoked");
 
@@ -31,8 +31,8 @@ namespace SkyPantry
                 .Name("Cloudberries")
                 .Category("Sky Pantry")
                 .Icon("art/cloudberry.png")
-                .Model("art/cloudberry.obj", Atlas)
-                .PreparedModel("chopped", "art/cloudberry-chopped.obj", Atlas)
+                .Model("art/cloudberry.obj", Atlas, 2.4f)
+                .PreparedModel("chopped", "art/cloudberry-chopped.obj", Atlas, 2.3f)
                 .Crate()
                 .Preps("chopped");
 
