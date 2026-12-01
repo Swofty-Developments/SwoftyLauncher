@@ -42,10 +42,11 @@ pub(super) struct Archives {
 type Puts = BTreeMap<String, ArchivePut>;
 
 /// Where the archive build reads each archive from: the copy an earlier stage staged, else the one an
-/// addon puts whole, else the game's own.
+/// addon puts whole, else the one an added track places, else the game's own.
 struct Bases<'s> {
     staged: BTreeMap<String, PathBuf>,
     puts: &'s Puts,
+    added: BTreeMap<String, PathBuf>,
     run: Run<'s>,
 }
 
@@ -54,6 +55,7 @@ impl Bases<'_> {
         self.staged
             .get(rel)
             .or_else(|| self.puts.get(rel).map(|p| &p.path))
+            .or_else(|| self.added.get(rel))
             .cloned()
             .unwrap_or_else(|| self.run.original(rel))
     }
@@ -86,6 +88,7 @@ impl Pipeline<'_, '_> {
         let bases = Bases {
             staged: self.built.plan.data.clone(),
             puts: &puts,
+            added: self.built.plan.added.clone(),
             run,
         };
         if !inputs.hud_slots.is_empty() {
@@ -222,7 +225,8 @@ impl Pipeline<'_, '_> {
         Ok(composed.ops)
     }
 
-    /// Drops the ERP ops that read an archive the game folder lacks, with a warning for each addon.
+    /// Drops the ERP ops that read an archive neither the game folder, an addon's put nor an added track has,
+    /// with a warning for each addon.
     fn drop_unreadable(&mut self, erp_ops: &mut Vec<Op>, bases: &Bases) {
         let run = self.run;
         let mut absent: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -590,9 +594,15 @@ fn by_origin(list: &[(String, String)]) -> Vec<(String, Vec<String>)> {
     out
 }
 
+/// Puts the written archives in the plan: over the archive an added track places, else as the game file
+/// they replace.
 fn stage_erps(built: &mut Built, staged: &BTreeMap<String, PathBuf>, rels: Vec<String>) -> Result<()> {
     for rel in rels {
         let src = built.overlay.join(&rel);
+        if let Some(placed) = built.plan.added.get_mut(&rel) {
+            *placed = src;
+            continue;
+        }
         if built.plan.data.insert(rel.clone(), src).is_some() && !staged.contains_key(&rel) {
             return Err(Error::Other(format!("{rel} is replaced twice")));
         }
