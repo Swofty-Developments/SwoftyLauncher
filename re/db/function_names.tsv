@@ -16795,6 +16795,7 @@ addr	name
 0x14491e270	Game_ScePad_ResetLightBar
 0x14491f340	Game_ScePad_FillPadData
 0x14491f5b0	Game_ScePad_FillTriggerEffectState
+0x14492d2c0	Ne_SharedPtr_CtorMoveFromRaw_CbSlot3_14492d2c0
 0x144932020	Ne_Format_HresultUnknownFacility
 0x144933900	Ne_DirtySdk_ProtoSsl_FormatError
 0x144948ea0	Ne_RefCounted24_Release
@@ -17029,6 +17030,7 @@ addr	name
 0x144ddbaf0	Ne_Unk_144ddbaf0
 0x144df1110	Snd_VoiceList_PickLowestAndReapFinished
 0x144df52f0	Ne_Unk_144df52f0
+0x144df7cb0	Ne_Heap_Realloc_Wrapper_144df7cb0
 0x144e1a0d0	Ne_Blaze_Tdf_Print_NucleusTokenInfo
 0x144e21c40	Ne_Blaze_Tdf_Print_NucleusTokenRequest
 0x144e308c0	Ne_Unk_144e308c0
@@ -17530,6 +17532,7 @@ addr	name
 0x14532a9bc	Ne_Crt_StrchrSse
 0x14532aaf8	Ne_Crt_Strstr
 0x14532c7e8	Ne_Crt_Strftime_ExpandTime
+0x14532d444	Ne_Crt_FreeNullTermPtrArrays_Cleanup_Wrapper_14532d444
 0x14532e54c	Ne_Crt_VsnprintfWrapper
 0x14532e950	Ne_Crt_LazyInitPreserveLastError
 0x145330764	Ne_Crt_Printf_TypeCaseString
