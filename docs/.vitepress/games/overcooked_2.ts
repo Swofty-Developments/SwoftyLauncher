@@ -32,6 +32,7 @@ export default {
             { text: "Level editor", link: "/overcooked-2/levels/editor" },
             { text: "Custom levels online", link: "/overcooked-2/levels/online" },
             { text: "Rat Run", link: "/overcooked-2/levels/rat-run" },
+            { text: "Clockwork Bakery", link: "/overcooked-2/levels/clockwork-bakery" },
           ],
         },
         launcher,
