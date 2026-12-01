@@ -33,6 +33,7 @@ export default {
             { text: "Custom levels online", link: "/overcooked-2/levels/online" },
             { text: "Rat Run", link: "/overcooked-2/levels/rat-run" },
             { text: "Clockwork Bakery", link: "/overcooked-2/levels/clockwork-bakery" },
+            { text: "Molten Forge", link: "/overcooked-2/levels/molten-forge" },
           ],
         },
         launcher,
