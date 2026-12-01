@@ -34,6 +34,7 @@ export default {
             { text: "Rat Run", link: "/overcooked-2/levels/rat-run" },
             { text: "Clockwork Bakery", link: "/overcooked-2/levels/clockwork-bakery" },
             { text: "Molten Forge", link: "/overcooked-2/levels/molten-forge" },
+            { text: "Sky Galley", link: "/overcooked-2/levels/sky-galley" },
           ],
         },
         launcher,
