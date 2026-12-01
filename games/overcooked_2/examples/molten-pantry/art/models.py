@@ -27,7 +27,14 @@ BUTTER = A.region(256, 384, 384, 512)
 GRATE = A.region(384, 384, 512, 512)
 
 
+SIZE = {"magma-pepper": 1.25, "magma-pepper-chopped": 1.1, "magma-pepper-forged": 1.1, "ember-potato": 1.3,
+        "ember-potato-forged": 1.2}
+
+
 def out(mesh, name):
+    k = SIZE.get(name, 1.0)
+    if k != 1.0:
+        mesh = mesh.scale(k)
     mesh.write(os.path.join(here, name + ".obj"), name)
 
 
