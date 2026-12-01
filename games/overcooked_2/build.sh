@@ -86,6 +86,8 @@ dotnet build examples/dungeon-larder/DungeonLarder.csproj -c "$config" -nologo -
 dotnet build examples/dungeon-works/DungeonWorks.csproj -c "$config" -nologo -v quiet
 dotnet build examples/clockwork-pastry/ClockworkPastry.csproj -c "$config" -nologo -v quiet
 dotnet build examples/clockwork-works/ClockworkWorks.csproj -c "$config" -nologo -v quiet
+dotnet build examples/molten-pantry/MoltenPantry.csproj -c "$config" -nologo -v quiet
+dotnet build examples/molten-works/MoltenWorks.csproj -c "$config" -nologo -v quiet
 
 prop() {
   sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" Directory.Build.props | head -n1
@@ -131,7 +133,7 @@ mkdir -p "$sample/dist/swofty.taco-stand"
 cp -r "$sample/swofty.json" "$sample/icon.png" "$sample/models" "$sample/textures" "$sample/icons" "$sample/bin/$config/TacoStand.dll" "$sample/dist/swofty.taco-stand/"
 zip_addon "$sample/dist/swofty.taco-stand" "$sample/dist/swofty.taco-stand-$sample_version.zip"
 
-for map in haunted-larder:HauntedLarder carousel-cafe:CarouselCafe dungeon-larder:DungeonLarder dungeon-works:DungeonWorks clockwork-pastry:ClockworkPastry clockwork-works:ClockworkWorks; do
+for map in haunted-larder:HauntedLarder carousel-cafe:CarouselCafe dungeon-larder:DungeonLarder dungeon-works:DungeonWorks clockwork-pastry:ClockworkPastry clockwork-works:ClockworkWorks molten-pantry:MoltenPantry molten-works:MoltenWorks; do
   example=examples/${map%%:*}
   id=swofty.${map%%:*}
   version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$example/swofty.json" | head -n1)
