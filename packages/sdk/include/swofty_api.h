@@ -1493,6 +1493,55 @@ typedef struct SwoftyStandings {
     int (*constructors)(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count);
 } SwoftyStandings;
 
+/* My Team (standard library 1.11, experimental), from the core export SwoftyCoreMyTeam; not a SwoftyApi field.
+   Table version 1. Every call returns SWOFTY_ASSET_OK, SWOFTY_ASSET_LATE (no My Team career loaded or being created),
+   SWOFTY_ASSET_UNAVAILABLE (a game function it needs does not resolve on the running build) or SWOFTY_ASSET_INVALID.
+   The json calls write UTF-8 JSON into json (cap bytes) and its length into *len; a cap too small (or json NULL)
+   returns SWOFTY_TOO_SMALL with *len set.
+   team: the loaded My Team career's team. team_kind 0 is a game database team (an adopted team or an icon team), 1 a
+   created team; flags has SWOFTY_MY_TEAM_EXISTING when the career runs an adopted existing team.
+   grid_teams: the real teams of a career data group (f1_career_2025, f1_career_2026):
+   [{"team": stat, "label": "...", "name": "...", "drivers": [{"driver": stat, "label": "...", "name": "..."}]}].
+   adopt: makes a real team the team of the My Team career being created in this wizard run:
+   {"team": stat or label, "teammate": stat or label}; the teammate is the real driver who stays.
+   adoption: the pending adoption (wizard) or the loaded career's, as {"team", "teammate", "data_group", "state"}.
+   clear_adoption: drops a pending adoption. */
+#define SWOFTY_MY_TEAM_VERSION 1
+enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+
+typedef struct SwoftyMyTeamInfo {
+    uint32_t size;
+    uint32_t team_stat;
+    uint32_t team_kind;
+    uint32_t vehicle_stat;
+    uint32_t vehicle_kind;
+    uint32_t flags;
+    char data_group[64];
+    char team_label[64];
+    char team_name[64];
+} SwoftyMyTeamInfo;
+
+typedef struct SwoftyMyTeam {
+    uint32_t version;
+    int (*available)(void);
+    int (*team)(SwoftyMyTeamInfo *out);
+    int (*grid_teams)(const char *data_group, char *json, size_t cap, size_t *len);
+    int (*adopt)(SwoftyText request_json);
+    int (*adoption)(char *json, size_t cap, size_t *len);
+    int (*clear_adoption)(void);
+    int (*pick_team)(SwoftyText request_json);
+    int (*hide_setup_tile)(const char *tile, int on);
+    int (*cash)(int64_t *balance);
+    int (*add_cash)(int64_t amount);
+    int (*resource_points)(int64_t *points);
+    int (*add_resource_points)(int64_t amount);
+    int (*facilities)(char *json, size_t cap, size_t *len);
+    int (*set_facility)(SwoftyText request_json);
+    int (*renown)(int32_t *value);
+    int (*add_renown)(int32_t delta);
+    int (*snapshot)(char *json, size_t cap, size_t *len);
+} SwoftyMyTeam;
+
 /* Session operations (standard library 1.6), from the core export SwoftyCoreSessionOps; not a SwoftyApi
    field. Table version 1. Every call runs on the game's flow thread and reports SWOFTY_ASSET_UNAVAILABLE
    when a game function it needs does not resolve on the running build. control: the mode (0 human, 1 AI)
@@ -2519,6 +2568,7 @@ typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
 typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
 typedef const SwoftyMfd *(*SwoftyCoreMfdFn)(void);
 typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
+typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2552,6 +2602,7 @@ SWOFTY_EXPORT const SwoftyRadio *SwoftyCoreRadio(void);
 SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
 SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
 SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
+SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
 
 #ifdef __cplusplus
 }

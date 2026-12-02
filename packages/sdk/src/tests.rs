@@ -124,6 +124,10 @@ fn layout_matches_header() {
         "#define SWOFTY_MFD_VERSION 1",
         "} SwoftyMfd;",
         "SwoftyCoreMfd(void);",
+        "#define SWOFTY_MY_TEAM_VERSION 1",
+        "} SwoftyMyTeamInfo;",
+        "} SwoftyMyTeam;",
+        "SwoftyCoreMyTeam(void);",
         "#define SWOFTY_EVENT_CAREER_STARTING \"career.starting\"",
         "SWOFTY_CAREER_START_CONTINUE = 2",
         "} SwoftyCareerStart;",
@@ -611,4 +615,12 @@ fn voice_constants_match_header() {
         assert!(HEADER.contains(name), "{name}");
         assert_eq!(name.rsplit("= ").next().unwrap().parse::<i32>().unwrap(), value);
     }
+}
+
+#[test]
+fn my_team_constants_match_header() {
+    assert!(HEADER.contains(&format!("#define SWOFTY_MY_TEAM_VERSION {MY_TEAM_VERSION}\n")));
+    assert!(HEADER.contains(&format!(
+        "enum {{ SWOFTY_MY_TEAM_EXISTING = {MY_TEAM_EXISTING} }};"
+    )));
 }
