@@ -162,7 +162,15 @@ extern "C" __declspec(dllexport) int SwoftyCoreHudSlotRead(const char *slot, con
     if (k.empty())
         return 1;
     uintptr_t ctrl = r.any_controller(d);
-    s::Pick pk = s::pick(r, d, ctrl, k, def, !editor);
+    s::Pick pk = s::pick(r, d, ctrl, k, def, editor != 0);
+    if (pk.absent) {
+        out->found = 1;
+        out->enabled = 0;
+        out->editor_open = 0;
+        out->x = def.x;
+        out->y = def.y;
+        return 0;
+    }
     uint32_t ek = pk.key;
     if (!ek)
         return 1;

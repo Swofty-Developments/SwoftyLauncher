@@ -136,13 +136,18 @@ template <class Mem> struct Reader {
         return false;
     }
 
-    bool layout_has(uintptr_t data, uintptr_t ctrl, uint32_t key) const
+    uintptr_t layout_record(uintptr_t data, uintptr_t ctrl) const
     {
         int32_t index = -1;
         uintptr_t list = ptr(data + LAYOUT_LIST), end = ptr(data + LAYOUT_LIST_END);
         if (!ctrl || !get(ctrl + C_LAYOUT, index) || index < 0 || !list || end <= list || size_t(index) >= (end - list) / 8)
-            return false;
-        uintptr_t l = ptr(list + size_t(index) * 8);
+            return 0;
+        return ptr(list + size_t(index) * 8);
+    }
+
+    bool layout_has(uintptr_t data, uintptr_t ctrl, uint32_t key) const
+    {
+        uintptr_t l = layout_record(data, ctrl);
         if (!l)
             return false;
         uint32_t count = 0;
@@ -208,11 +213,11 @@ struct Pick {
     const char *layout = nullptr;
     const char *current = nullptr;
     bool fell_back = false;
+    bool absent = false;
 };
 
 template <class Mem>
-Pick pick(const Reader<Mem> &r, uintptr_t data, uintptr_t ctrl, const std::string &slot_key, const Default &def,
-          bool allow_fallback)
+Pick pick(const Reader<Mem> &r, uintptr_t data, uintptr_t ctrl, const std::string &slot_key, const Default &def, bool editing)
 {
     Pick p;
     const char *current = nullptr;
@@ -229,9 +234,13 @@ Pick pick(const Reader<Mem> &r, uintptr_t data, uintptr_t ctrl, const std::strin
     }
     p.current = current;
     Entry cur;
+    if (editing && !current && r.layout_record(data, ctrl)) {
+        p.absent = true;
+        return p;
+    }
     if (current) {
         cur = r.entry(data, current_key);
-        if (placed(cur, def) || !allow_fallback) {
+        if (placed(cur, def) || editing) {
             if (cur.found) {
                 p.key = current_key;
                 p.layout = current;
