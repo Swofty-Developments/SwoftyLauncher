@@ -2504,3 +2504,72 @@ fn an_addons_own_home_templates_keep_the_image_templates_off() {
     );
     std::fs::remove_dir_all(dst.parent().unwrap().ancestors().nth(2).unwrap()).ok();
 }
+
+#[test]
+#[ignore = "needs SWOFTY_STOCK_GAME, a stock F1 25 folder"]
+fn the_time_trial_track_select_becomes_a_tabbed_list_within_the_loader_rules() {
+    let stock = std::path::PathBuf::from(std::env::var_os("SWOFTY_STOCK_GAME").expect("set"));
+    let out = std::env::temp_dir().join(format!("swofty-track-select-{}", std::process::id()));
+    std::fs::remove_dir_all(&out).ok();
+    let input = |rel: &str| stock.join(rel);
+    let none = |_: &str, _: &str| None;
+    let packer = Packer::default();
+    let writer = ArchiveWriter::new(&packer);
+    let (mut lines, mut warnings) = (Vec::new(), Vec::new());
+    let front = track_select::ARCHIVES[0];
+    let edit = track_select::edit(&input, &none, front, &mut lines, &mut warnings)
+        .unwrap()
+        .expect("the stock screen takes the tabs");
+    write_archive(
+        &input(&ui_file(front)),
+        &out.join(ui_file(front)),
+        edit.patches(),
+        Vec::new(),
+        &writer,
+    )
+    .unwrap();
+    let written =
+        track_select::write_screen(&input, &none, &out, true, &mut lines, &mut warnings, &writer).unwrap();
+    assert_eq!(written, [track_select::ARCHIVES[1]], "{warnings:?}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(lines.last().unwrap().contains("in 2 archive(s)"), "{lines:?}");
+    for rel in track_select::ARCHIVES {
+        let dst = out.join(ui_file(rel));
+        let ui = read_frag(&dst, track_select::UI, 0).unwrap();
+        let scene = read_frag(&dst, track_select::SCENE, 0).unwrap();
+        assert!(track_select::taken(&ui, &scene).unwrap(), "{rel}");
+        let text = String::from_utf8_lossy(&ui).into_owned();
+        for want in [
+            track_select::ROWS,
+            track_select::TABS,
+            track_select::TAB_SELECTION,
+            track_select::EMPTY,
+            track_select::REFRESH,
+            track_select::BASE_PRESSED,
+            track_select::ADDON_PRESSED,
+            track_select::EMPTY_TEXT,
+            "Menu Trigger Left",
+            "left_page_secondary_big_icon",
+        ] {
+            assert!(text.contains(want), "{rel}: {want}");
+        }
+        let screen = node::first_screen_of(&ui).unwrap();
+        let list = node::NodeExt::find_mut(&mut screen.clone(), "carousel.carousel")
+            .map(|n| node::NodeExt::type_code(n))
+            .unwrap();
+        assert_eq!(list, "UILT", "{rel}: the carousel is a list");
+        let scene_text = String::from_utf8_lossy(&scene).into_owned();
+        assert!(scene_text.contains(track_select::STACK), "{rel}");
+        let file = ErpFile::open(&dst).unwrap();
+        assert!(
+            file.erp.find(track_select::STACK).is_ok(),
+            "{rel} has the row scenes"
+        );
+    }
+    let mut again = Vec::new();
+    for rel in track_select::ARCHIVES {
+        let edit = track_select::edit(&|r: &str| out.join(r), &none, rel, &mut again, &mut warnings).unwrap();
+        assert!(edit.is_none(), "{rel}: the tabs are added once");
+    }
+    std::fs::remove_dir_all(&out).ok();
+}

@@ -15,7 +15,7 @@ use super::{
     GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
     PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
     career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch,
-    pit_info, rows, stock_rows, tile_image, ui_file,
+    pit_info, rows, stock_rows, tile_image, track_select, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
 use crate::{Error, Result, io_err};
@@ -305,6 +305,7 @@ pub(super) struct Frontend {
     pub(super) warnings: Vec<String>,
     pub(super) rows_built: bool,
     pub(super) tile_images_built: bool,
+    pub(super) track_select: bool,
 }
 
 /// Writes flow_frontend.erp: the home screen with its offline panel, shown or hidden, the transition,
@@ -331,6 +332,17 @@ pub(super) fn write_frontend(
     )];
     frontend.push((FRONTEND_TRANSITION, 0, Box::new(patch::frontend_transition)));
     frontend.push((LEADERBOARD_UI, 0, Box::new(patch::leaderboard_glyphs)));
+    let tracks = track_select::edit(
+        input,
+        writer,
+        track_select::ARCHIVES[0],
+        &mut career_lines,
+        &mut career_warnings,
+    )?;
+    let track_select = tracks.is_some();
+    if let Some(e) = tracks {
+        frontend.extend(e.patches());
+    }
     let mut home_lines = Vec::new();
     let mut home_warnings = Vec::new();
     let rows = match std::env::var_os("SWOFTY_HOME_ROWS") {
@@ -409,6 +421,7 @@ pub(super) fn write_frontend(
         warnings: career_warnings,
         rows_built,
         tile_images_built,
+        track_select,
     })
 }
 
