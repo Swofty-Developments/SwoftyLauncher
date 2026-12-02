@@ -136,6 +136,8 @@ struct Flow {
     SessionComponents sessions;
     std::atomic<int> sessions_state{0};
     History history;
+    std::array<Places, PROFILES> base;
+    std::array<size_t, PROFILES> saved{};
 
     safetyhook::InlineHook dynamic;
     SetInt_t set_int = nullptr;
@@ -353,7 +355,7 @@ bool write_place(uintptr_t at, const Place &p)
 
 struct View {
     std::unordered_map<uint32_t, uintptr_t> live, defs;
-    std::array<Places, PROFILES> live_places, def_places;
+    std::array<Places, PROFILES> live_places, def_places, base_places;
     std::array<std::unordered_map<std::string, uintptr_t>, PROFILES> at;
 };
 
@@ -424,13 +426,16 @@ void read_view(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, View &v)
         v.live_places[size_t(e.profile)][e.comp] = lp;
         v.def_places[size_t(e.profile)][e.comp] = dp;
         v.at[size_t(e.profile)][e.comp] = l->second;
+        const Places &base = fl.base[size_t(e.profile)];
+        auto b = base.find(e.comp);
+        v.base_places[size_t(e.profile)][e.comp] = b != base.end() ? b->second : dp;
     }
 }
 
 // Writes the places a profile composes to wherever they differ from the live map; true when one was written.
 bool recompose(Flow &fl, View &v, int p)
 {
-    Places want = compose(v.def_places[size_t(p)], fl.lib, p, true);
+    Places want = compose(v.base_places[size_t(p)], fl.lib, p, true);
     bool wrote = false;
     for (const auto &[comp, place] : want) {
         auto &live = v.live_places[size_t(p)][comp];
@@ -553,7 +558,8 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
     case Op::copy_from:
         if (profile < 0 || c.a < 0 || c.a >= PROFILES || c.a == profile)
             return false;
-        copy_profile(fl.lib, c.a, profile, compose(v.def_places[size_t(c.a)], fl.lib, c.a, true), v.def_places[size_t(profile)]);
+        copy_profile(fl.lib, c.a, profile, compose(v.base_places[size_t(c.a)], fl.lib, c.a, true),
+                     v.base_places[size_t(profile)]);
         dirty_profiles[size_t(profile)] = true;
         tell(fl, "Copied " + profile_label(c.a) + " to " + profile_label(profile));
         return true;
@@ -736,9 +742,11 @@ void frame(double, void *)
                 View v;
                 read_view(fl, r, data, v);
                 for (int p = 0; p < PROFILES; p++)
-                    reconcile(fl.lib, p, v.def_places[size_t(p)], v.live_places[size_t(p)]);
+                    reconcile(fl.lib, p, v.base_places[size_t(p)], v.live_places[size_t(p)]);
                 swofty::log("[osd-editor] the HUD editor closed%s", how == CMD_SAVE ? " saving its changes" : "");
             }
+            fl.base = {};
+            fl.saved = {};
             save(fl);
             fl.history.clear();
             std::lock_guard<std::mutex> g(fl.lock);
@@ -786,16 +794,24 @@ void frame(double, void *)
         fl.was_open = true;
         fl.leave.store(0);
         load(fl);
-        for (int p = 0; p < PROFILES; p++)
-            reconcile(fl.lib, p, v.def_places[size_t(p)], v.live_places[size_t(p)]);
+        size_t edits = 0, saved = 0;
+        for (int p = 0; p < PROFILES; p++) {
+            size_t i = size_t(p);
+            fl.base[i] = base_of(v.def_places[i], fl.lib, p, v.live_places[i]);
+            v.base_places[i] = fl.base[i];
+            fl.saved[i] = moved_from(fl.base[i], v.def_places[i]);
+            reconcile(fl.lib, p, v.base_places[i], v.live_places[i]);
+            edits += fl.lib.profiles[i].edits.size();
+            saved += fl.saved[i];
+        }
         fl.at_open = fl.lib;
         fl.lib_serial++;
         fl.pending.clear();
         fl.history.clear();
         size_t defaults = v.defs.size(), live = v.live.size();
-        swofty::log("[osd-editor] the HUD editor opened on layout %d (%s): %zu live and %zu default placements, view model "
-                    "%s",
-                    layout, profile >= 0 ? kProfiles[profile].layout : "?", live, defaults,
+        swofty::log("[osd-editor] the HUD editor opened on layout %d (%s): %zu live and %zu default placements, %zu saved away "
+                    "from the default under the layers, %zu unsaved edit(s), view model %s",
+                    layout, profile >= 0 ? kProfiles[profile].layout : "?", live, defaults, saved, edits,
                     fl.vm.load() ? "known" : "not seen yet");
     }
     std::vector<Cmd> cmds;
@@ -818,7 +834,7 @@ void frame(double, void *)
     };
     auto settle = [&] {
         if (profile >= 0)
-            reconcile(fl.lib, profile, v.def_places[size_t(profile)], v.live_places[size_t(profile)]);
+            reconcile(fl.lib, profile, v.base_places[size_t(profile)], v.live_places[size_t(profile)]);
     };
     for (const Cmd &c : cmds) {
         if (profile < 0 && (c.op == Op::step || c.op == Op::undo || c.op == Op::redo))
@@ -899,6 +915,7 @@ void frame(double, void *)
     next.layout_of = layout_of;
     next.undo = fl.history.undo_count(profile);
     next.redo = fl.history.redo_count(profile);
+    next.saved = fl.saved;
     if (profile >= 0)
         for (const Elem &e : fl.elems) {
             if (e.profile != profile || !in_session(fl, profile, e.comp))
@@ -1030,6 +1047,7 @@ Model snapshot(uint64_t known_serial, bool &lib_changed)
     m.lib_serial = fl.model.lib_serial;
     m.undo = fl.model.undo;
     m.redo = fl.model.redo;
+    m.saved = fl.model.saved;
     lib_changed = known_serial != fl.model.lib_serial;
     if (lib_changed)
         m.lib = fl.model.lib;
@@ -1105,6 +1123,8 @@ std::string state_json()
     o += ",\"vm\":" + std::string(fl.vm.load() ? "true" : "false");
     o += ",\"profile\":" + json_str(m.profile >= 0 ? kProfiles[m.profile].layout : "");
     o += ",\"undo\":" + std::to_string(m.undo) + ",\"redo\":" + std::to_string(m.redo);
+    size_t edits = m.profile >= 0 ? m.lib.profiles[size_t(m.profile)].edits.size() : 0;
+    o += ",\"edits\":" + std::to_string(edits) + ",\"saved\":" + std::to_string(m.profile >= 0 ? m.saved[size_t(m.profile)] : 0);
     o += ",\"layout\":" + std::to_string(m.layout);
     o += ",\"layouts\":{";
     for (int i = 0; i < PROFILES; i++)

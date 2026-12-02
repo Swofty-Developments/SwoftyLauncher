@@ -601,7 +601,7 @@ inline void draw_layers(dl::Frame &f, Ui &s, const Pointer &p, bool click)
     dl::rect(f, base_row.x0 + 14 * u, base_row.cy() - 7 * u, 14 * u, 14 * u, FAINT);
     dl::TextStyle bs = name;
     bs.rgba = MUTED;
-    text_at(f, base_row.x0 + 40 * u, base_row.cy(), bs, "Game default");
+    text_at(f, base_row.x0 + 40 * u, base_row.cy(), bs, s.m.saved[size_t(prof)] ? "Saved HUD" : "Game default");
     dl::TextStyle tag = style(12 * u, FAINT, true, 0.1f);
     dl::text(f, base_row.x1 - 12 * u - width_of(tag, "BASE"), base_row.cy() - 6 * u, tag, "BASE");
     add_hit(s, "layer.base", base_row);

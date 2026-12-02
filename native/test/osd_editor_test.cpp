@@ -130,6 +130,49 @@ static void composition()
     expect(lib.presets.size() == presets - 1 && !o::find(lib, "p2"), "and deletes that preset");
 }
 
+static void saved_base()
+{
+    int race = o::profile_of("race");
+    o::Library lib;
+    o::Places live = defaults();
+    live["minimap"] = {5, 1, 1, 1, true};
+    live["dial_f1"].scale = 1.0004f;
+    o::Places base = o::base_of(defaults(), lib, race, live);
+    o::reconcile(lib, race, base, live);
+    expect(lib.profiles[size_t(race)].edits.empty(), "a saved HUD with no layers opens with no unsaved edits");
+    expect(near(base["minimap"].x, 5) && near(base["minimap"].y, 1), "the saved placement becomes the base");
+    expect(o::moved_from(base, defaults()) == 1, "float noise is not a saved change");
+    expect(o::diff(live, o::compose(base, lib, race)).empty(), "the base composes to the live places");
+
+    o::Preset a{"p1", "Map left", {}};
+    a.items["minimap"] = patch(o::POS, -9, -4);
+    a.items["dial_f1"] = patch(o::SCALE, 0, 0, true, 1, 1.2f);
+    lib.presets = {a};
+    lib.profiles[size_t(race)].layers = {{"p1", true}};
+    live = o::compose(defaults(), lib, race);
+    live["dial_f1"].x = 3;
+    live["speed_trap"].enabled = true;
+    base = o::base_of(defaults(), lib, race, live);
+    o::reconcile(lib, race, base, live);
+    expect(lib.profiles[size_t(race)].edits.empty(), "fields no layer sets open in the base, not as edits");
+    expect(near(base["dial_f1"].x, 3) && near(base["dial_f1"].scale, 1) && base["speed_trap"].enabled,
+           "the base takes only the fields the layers leave free");
+
+    live["minimap"].x = -2;
+    base = o::base_of(defaults(), lib, race, live);
+    o::reconcile(lib, race, base, live);
+    const o::Patches &e = lib.profiles[size_t(race)].edits;
+    expect(e.size() == 1 && e.count("minimap") && e.at("minimap").fields == o::POS,
+           "a map that contradicts a layer's field opens as an edit");
+    expect(near(base["minimap"].x, -8), "a field a layer sets keeps the game default under it");
+
+    lib.profiles[size_t(race)].edits.clear();
+    lib.profiles[size_t(race)].layers[0].on = false;
+    o::Places off = o::compose(base, lib, race);
+    expect(near(off["dial_f1"].x, 3) && near(off["minimap"].x, -8),
+           "turning a layer off falls back to the saved base, then the game default");
+}
+
 static void copying()
 {
     o::Library lib;
@@ -1052,6 +1095,7 @@ int main(int argc, char **argv)
 {
     keys();
     composition();
+    saved_base();
     copying();
     files();
     canvas();

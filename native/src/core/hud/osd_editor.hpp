@@ -31,6 +31,7 @@ struct Model {
     Library lib;
     uint64_t lib_serial = 0;
     size_t undo = 0, redo = 0;
+    std::array<size_t, PROFILES> saved{};
     std::string note;
     uint64_t note_at = 0;
 };

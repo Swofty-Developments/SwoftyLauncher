@@ -246,6 +246,46 @@ inline void reconcile(Library &lib, int profile, const Places &defaults, const P
     lib.profiles[size_t(profile)].edits = diff(live, compose(defaults, lib, profile, false));
 }
 
+// The fields of an element that a profile's layers that are on set.
+inline uint8_t covered(const Library &lib, int profile, const std::string &comp)
+{
+    uint8_t fields = 0;
+    if (profile < 0 || profile >= PROFILES)
+        return fields;
+    for (const Layer &l : lib.profiles[size_t(profile)].layers) {
+        const Preset *p = l.on ? find(lib, l.preset) : nullptr;
+        if (!p)
+            continue;
+        auto it = p->items.find(comp);
+        if (it != p->items.end())
+            fields |= it->second.fields;
+    }
+    return fields;
+}
+
+// The bottom of a profile's stack when the editor opens: the game default with what the game's map holds for every
+// field no layer sets (a placement saved by the game's own editor or before the layers existed). The saved HUD is
+// not an unsaved edit; only where the map contradicts a field a layer sets does reconcile find one.
+inline Places base_of(const Places &defaults, const Library &lib, int profile, const Places &live)
+{
+    Places base = defaults;
+    Places composed = compose(defaults, lib, profile, false);
+    for (auto &[comp, place] : base) {
+        auto l = live.find(comp);
+        auto c = composed.find(comp);
+        if (l == live.end() || c == composed.end())
+            continue;
+        Patch take;
+        take.fields = uint8_t(between(c->second, l->second).fields & ~covered(lib, profile, comp));
+        take.p = l->second;
+        apply(place, take);
+    }
+    return base;
+}
+
+// How many elements a base places away from the game default.
+inline size_t moved_from(const Places &base, const Places &defaults) { return diff(base, defaults).size(); }
+
 inline std::string new_id(Library &lib)
 {
     for (;;) {
