@@ -166,21 +166,23 @@ pub fn taken(ui: &[u8], scene: &[u8]) -> Result<bool> {
     Ok(has_tabs(ui)? || idf::find(first_root(&Pkg::parse(scene)?)?, TAB_SCENE).is_some())
 }
 
-pub(super) fn length_label(label: &mut Node, track: &str) -> Result<()> {
+/// Points `label` at the localised circuit length at `path`.
+pub(super) fn length_label(label: &mut Node, path: &str) -> Result<()> {
     set_prop(
         label,
         "text",
         obj(vec![
             ("value", s("")),
-            ("dbentry", s(&format!("{track}{LENGTH}"))),
+            ("dbentry", s(path)),
             ("isloctag", boolv(true)),
         ]),
     )?;
     set_prop_value(label, "localise", Val::bool(true))
 }
 
-pub(super) fn circuit_label(content: &mut Node, at: &str, track: &str, named: Vec<Node>) -> Result<()> {
-    let circuit = format!("{track}{CIRCUIT}");
+/// Points the row `content` (at `at`)'s circuit name at `circuit` and hides its " - " while that is empty; `named`
+/// runs when it isn't.
+pub(super) fn circuit_label(content: &mut Node, at: &str, circuit: &str, named: Vec<Node>) -> Result<()> {
     let replacement = content
         .child_mut("circuit")?
         .props_mut()?
@@ -190,13 +192,13 @@ pub(super) fn circuit_label(content: &mut Node, at: &str, track: &str, named: Ve
         .o_mut()?
         .at_mut("circuit")?
         .o_mut()?;
-    set_str(replacement, "dbentry", &circuit)?;
+    set_str(replacement, "dbentry", circuit)?;
     let check = format!("{at}.{NO_CIRCUIT}");
     content.slot_mut(CHILDREN)?.push(svcd_node(
         NO_CIRCUIT,
         *b"stri",
         "",
-        &circuit,
+        circuit,
         vec![
             event("yes", vec![sig(&format!("{at}.circuit"), "hide", "yes")]),
             event("no", named),
@@ -215,7 +217,7 @@ fn row(entry: &mut Node) -> Result<()> {
         .slot_mut(CHILDREN)?
         .retain(|k| !k.is_node() || ROW_KEEP.contains(&k.name()));
     let round = content.child_mut("round")?;
-    length_label(round, "")?;
+    length_label(round, LENGTH)?;
     set_bool(round, "visible", true)?;
     let flag = content.child_mut("flag")?;
     set_dbentry(flag, "textureOverride", "textures.flag_rectangle_small")?;
@@ -230,7 +232,7 @@ fn row(entry: &mut Node) -> Result<()> {
         hidden("next_label", &["next_track_text"]),
     ]);
     let shown = vec![sig(&format!("{at}.circuit"), "show", "no")];
-    circuit_label(content, &at, "", shown)
+    circuit_label(content, &at, CIRCUIT, shown)
 }
 
 fn rows(gp: &Pkg, stock: &Node) -> Result<Node> {
@@ -359,11 +361,11 @@ fn weather_keys(screen: &mut Node) -> Result<Vec<Node>> {
     )
 }
 
-pub(super) fn empty_state(instruction: &Node, screen: &str) -> Result<Node> {
+pub(super) fn empty_state(instruction: &Node, screen: &str, text: &str) -> Result<Node> {
     let mut e = clone_node(instruction, screen, EMPTY_NODE)?;
     set_layout(&mut e, &[EMPTY_SCENE])?;
     set_prop(&mut e, "visible", prop(boolv(false), Some(EMPTY)))?;
-    literal_text(e.child_mut("label_instruction")?, EMPTY_TEXT)?;
+    literal_text(e.child_mut("label_instruction")?, text)?;
     fix_ids(&mut e, Some(screen));
     Ok(e)
 }
@@ -425,7 +427,7 @@ pub fn build_ui(data: &[u8], gp: &[u8]) -> Result<Vec<u8>> {
     *screen.child_mut("carousel")?.slot_mut(CHILDREN)? = kids;
     let bar = tab_bar(screen.child("weather")?, SCREEN)?;
     let keys = weather_keys(screen)?;
-    let empty = empty_state(screen.child("screen_instruction")?, SCREEN)?;
+    let empty = empty_state(screen.child("screen_instruction")?, SCREEN, EMPTY_TEXT)?;
     let at = screen
         .slot(CHILDREN)?
         .iter()
@@ -486,14 +488,19 @@ fn move_to(
     let (px, py) = local(root, parents)?;
     let e = idf::find_mut(root, name).ok_or_else(|| err(format!("the scene has no element {name}")))?;
     let z = idf::position(e).map_or(0.0, |p| p[2]);
-    let o = e.o_mut()?;
-    o.set(
+    e.o_mut()?.set(
         "position",
         Node::Val(idf::vec3([world.0 - px, world.1 - py, z, 0.0])),
     );
     if let Some(s) = scale {
-        o.set("scale", Node::Val(idf::vec3([s, s, 1.0, 0.0])));
+        scale_to(e, s)?;
     }
+    Ok(())
+}
+
+/// Scales the scene element `e` by `s` in x and y.
+pub(super) fn scale_to(e: &mut Node, s: f64) -> Result<()> {
+    e.o_mut()?.set("scale", Node::Val(idf::vec3([s, s, 1.0, 0.0])));
     Ok(())
 }
 

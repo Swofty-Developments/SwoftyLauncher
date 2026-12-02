@@ -2748,7 +2748,7 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
             track_select::READY,
             track_select::BASE_PRESSED,
             track_select::ADDON_PRESSED,
-            track_select::EMPTY_TEXT,
+            track_select_gp::EMPTY_TEXT,
             track_select_gp::ROUND_LIST,
             track_select_gp::SCENE.trim_end_matches(".idf"),
             "Menu Trigger Left",
@@ -2769,14 +2769,24 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
             let content = entry.child("content").unwrap();
             let row_text = node::canonical(content);
             for want in [
-                format!("{}{}", track_select_gp::TRACK, track_select::LENGTH),
-                format!("{}{}", track_select_gp::TRACK, track_select::CIRCUIT),
+                format!("{}{}", track_select_gp::CONTEXTUAL, track_select::LENGTH),
+                format!("{}{}\"", track_select_gp::CONTEXTUAL, track_select::CIRCUIT),
                 "circuit_empty".to_owned(),
                 track_select::LENGTH_TEXT.to_owned(),
             ] {
                 assert!(row_text.contains(&want), "{rel}: {} has {want}", entry.name());
             }
-            assert!(!row_text.contains("circuit_title"), "{rel}: {}", entry.name());
+            for gone in [
+                "circuit_title",
+                "selected_track.circuit",
+                "selected_track.base_track",
+            ] {
+                assert!(
+                    !row_text.contains(gone),
+                    "{rel}: {} reads no {gone}",
+                    entry.name()
+                );
+            }
             let toggle = content.child("track_toggle").unwrap();
             assert!(
                 node::canonical(toggle).contains("\"track_list\""),
@@ -2837,8 +2847,28 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
         }
         let scene = Pkg::parse(&read_frag(&dst, track_select_gp::SCENE, 0).unwrap()).unwrap();
         let root = era::first_root(&scene).unwrap();
+        let panel = track_select::local(
+            root,
+            &[
+                "transition_holder",
+                "transition_holder_content_left_right",
+                "transition_holder_tab",
+                "button_bg_scaler",
+            ],
+        )
+        .unwrap();
+        let right = panel.0 + idf::position(idf::expect(root, "point_tr").unwrap()).unwrap()[0];
         for name in [track_select::TAB_SCENE, "track_tab_empty_label"] {
-            assert!(idf::find(root, name).is_some(), "{rel}: the scene has {name}");
+            let e = idf::expect(root, name).unwrap();
+            let (x, y) = (idf::position(e).unwrap()[0], idf::position(e).unwrap()[1]);
+            assert!(
+                x > panel.0 + 2.0 && x < right - 2.0,
+                "{rel}: {name} at x {x:.2} is right of ROUND and TRACK"
+            );
+            assert!(
+                y < panel.1 && y > panel.1 - 0.4,
+                "{rel}: {name} at y {y:.2} is in the panel's header row"
+            );
         }
         let stack = idf::expect(root, "custom_track_select_stack").unwrap();
         assert_eq!(

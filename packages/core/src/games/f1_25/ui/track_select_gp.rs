@@ -25,9 +25,13 @@ pub const STACK: &str =
 pub const PILL: &str =
     "eaid://ui_package/art/components/leaderboards/custom_track_select/swofty_gp_track_pill.idf";
 pub const TEMPLATE: &str = "solo_track_select";
-pub const TRACK: &str = "selected_track.";
 pub const ROUND_LIST: &str = "selected_round.track_list";
 pub const LENGTH: &str = "length";
+/// A round's selected_track is the track record's node (record+0x2c0), not the track's contextual node
+/// (Trk_TrackVm_FillFromGdbRow 0x142e3ff00) that a Time Trial row is and whose title, circuit and base_track it reads.
+/// The round reaches that node as selected_track_contextual_data, where the stock row reads its title.
+pub const CONTEXTUAL: &str = "selected_track_contextual_data.";
+pub const EMPTY_TEXT: &str = "No addon tracks";
 
 const ROUNDS: &str = "content.track_list.rounds_list";
 const FLAGS: &str = "content.flags_list.list";
@@ -40,8 +44,9 @@ const COMPONENTS: [&str; 2] = [
     "eaid://ui_package/art/components/customisation/primary_toggle_cstm_navigation.idf",
     "eaid://ui_package/art/components/general/gen_screen_instruction.idf",
 ];
-const TABS_AT: (f64, f64) = (-8.6, 4.06);
-const EMPTY_AT: (f64, f64) = (-4.4, 4.0);
+const TABS_AT: (f64, f64) = (-3.45, 3.29);
+const EMPTY_AT: (f64, f64) = (-6.4, 3.36);
+const EMPTY_SCALE: f64 = 0.45;
 const LENGTH_X: f64 = 6.3;
 const LENGTH_WIDTH: f64 = 1.3;
 
@@ -63,7 +68,7 @@ fn row(entry: &mut Node) -> Result<()> {
     let mut length = content.child("round")?.clone();
     rename(&mut length, LENGTH)?;
     set_layout(&mut length, &[tt::LENGTH_TEXT])?;
-    tt::length_label(&mut length, TRACK)?;
+    tt::length_label(&mut length, &format!("{CONTEXTUAL}{}", tt::LENGTH))?;
     set_prop(
         &mut length,
         "visible",
@@ -76,7 +81,7 @@ fn row(entry: &mut Node) -> Result<()> {
         .ok_or_else(|| err(format!("{at} has no circuit")))?;
     kids.insert(after + 1, length);
     let named = vec![sig(&format!("{at}.now_is_available"), "query", "no")];
-    tt::circuit_label(content, &at, TRACK, named)
+    tt::circuit_label(content, &at, &format!("{CONTEXTUAL}{}", tt::CIRCUIT), named)
 }
 
 /// home_solo.ui's Grand Prix track select with each round's row showing the circuit name and length, the flag strip
@@ -129,7 +134,7 @@ pub fn build_ui(data: &[u8], tt_ui: &[u8]) -> Result<Vec<u8>> {
     for k in &mut keys {
         set_prop(k, "enabled", prop(boolv(false), Some(tt::READY)))?;
     }
-    let empty = tt::empty_state(weather_bar.child("screen_instruction")?, TEMPLATE)?;
+    let empty = tt::empty_state(weather_bar.child("screen_instruction")?, TEMPLATE, EMPTY_TEXT)?;
     wire_command(tpl, "setup_ui_nodes", &bar_at, "trigger")?;
     hub::on_scene(tpl, SCENE)?;
     let kids = tpl.slot_mut(CHILDREN)?;
@@ -154,12 +159,15 @@ pub fn build_ui(data: &[u8], tt_ui: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// SCENE from the Grand Prix screen's scene: the rounds' stack pointed at STACK, and the Time Trial scene's tab bar
-/// and instruction line (from `tt_scene`) copied in as the tab bar over the rounds and the empty-tab line beside it.
+/// and instruction line (from `tt_scene`) copied into the rounds panel's header row, right of ROUND and TRACK: the
+/// tab bar at its right end and the empty-tab line, scaled to the header's text, between. The row above the panel is
+/// the Solo hub's own tab bar.
 pub fn build_scene(stock: &[u8], tt_scene: &[u8]) -> Result<Vec<u8>> {
     let tt_doc = Pkg::parse(tt_scene)?;
     let src = first_root(&tt_doc)?;
     let nav = idf::detached(idf::expect(src, "tab_navigation")?);
-    let line = idf::detached(idf::expect(src, "screen_instruction")?);
+    let mut line = idf::detached(idf::expect(src, "screen_instruction")?);
+    tt::scale_to(&mut line, EMPTY_SCALE)?;
     idf::renamed_scene(stock, STOCK_SCENE, SCENE, |root| {
         let stack = idf::find_mut(root, "custom_track_select_stack")
             .ok_or_else(|| err(format!("{STOCK_SCENE} has no custom_track_select_stack")))?;
