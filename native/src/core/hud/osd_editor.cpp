@@ -61,6 +61,13 @@ const runtime::Sig S_SET_INT{
     "CE 48 8B 49 58 48 8B 01 FF 50 38 84 DB 75 0D 8B 08 B0",
     0x972de0};
 
+const runtime::Sig S_DISPATCH{"Vm_Dispatch_BindingMessage", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 8B 42 14 48 85 C0",
+                              0x42c00e0};
+const runtime::Sig S_BROADCAST{"Vm_BindingMsg_BroadcastItems",
+                               "41 57 41 56 56 57 53 48 83 EC 50 48 8B 99 C8 06 00 00 4C 8B B1 D0 06 00 00 4C 39 F3 74 ?? 48 89 "
+                               "CE 4C 8D 3D",
+                               0x1c1cc10};
+
 struct Mem {
     bool readable(uintptr_t a, size_t n) const { return swofty::mem::readable(a, n); }
     uintptr_t translate(uintptr_t a) const { return a; }
@@ -72,6 +79,7 @@ using Activated_t = void (*)(void *);
 using Command_t = void *(*)(void *, void *);
 using Elements_t = uintptr_t (*)(uintptr_t);
 using SetInt_t = void (*)(void *, const int32_t *, uint64_t, uint64_t);
+using Dispatch_t = uint64_t (*)(void *, void *);
 
 struct GamePath {
     swofty::game::NeStr *root = nullptr;
@@ -81,7 +89,14 @@ struct GamePath {
 };
 static_assert(sizeof(GamePath) == PATH_SIZE);
 constexpr uintptr_t NODE_FLAGS = 0x26;
-constexpr ULONGLONG REAPPLY_MS = 250;
+constexpr ULONGLONG REAPPLY_MS = 250, START_POLL_MS = 100, START_WINDOW_MS = 3000;
+
+struct StartWatch {
+    bool on = false;
+    uintptr_t dynamic = 0;
+    ULONGLONG next = 0, active_since = 0;
+    size_t started = 0;
+};
 
 struct Elem {
     uint32_t key = 0;
@@ -129,6 +144,9 @@ struct Flow {
     LiveHud live;
     std::string live_why;
     ULONGLONG reapply_at = 0;
+    Dispatch_t dispatch = nullptr;
+    uintptr_t msg_vt = 0;
+    StartWatch start;
 };
 
 Flow &flow()
@@ -636,10 +654,61 @@ void steer_live(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, bool open, c
         if (fl.live.dynamic == h.dynamic)
             fl.live.shown = want;
     }
+    fl.start = StartWatch{};
+    if (want == h.session) {
+        fl.start.on = true;
+        fl.start.dynamic = h.dynamic;
+    }
     fl.live_why.clear();
     swofty::log("[osd-editor] the HUD screen now shows %s (layout %d)%s", want.text().c_str(), index,
                 open ? " for the editor's tab" : ", the session's own");
     fl.reapply_at = open ? GetTickCount64() + REAPPLY_MS : 0;
+}
+
+void start_children(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
+{
+    StartWatch &st = fl.start;
+    ULONGLONG now = GetTickCount64();
+    if (!st.on || now < st.next)
+        return;
+    st.next = now + START_POLL_MS;
+    LiveHud h;
+    {
+        std::lock_guard<std::mutex> g(fl.live_lock);
+        h = fl.live;
+    }
+    std::string why;
+    if (h.dynamic != st.dynamic || !(h.shown == h.session))
+        why = "the HUD screen shows another layout";
+    std::vector<Child> kids;
+    if (why.empty() && live_ok(r, h, data, why) && !read_children(r, h.dynamic, kids))
+        why = "its element list is not readable";
+    if (!why.empty()) {
+        st.on = false;
+        swofty::log("[osd-editor] stopped starting the rebuilt HUD elements (%zu started): %s", st.started, why.c_str());
+        return;
+    }
+    uint8_t screen_flags = 0;
+    r.get(h.screen() + VM_FLAGS, screen_flags);
+    uintptr_t mgr = r.ptr(h.dynamic + DYN_MGR);
+    Starts plan = plan_starts(kids, screen_flags, mgr && r.ptr(mgr + MGR_LIVE));
+    for (uint32_t id : plan.ids) {
+        BindingMsg msg;
+        msg.vtable = fl.msg_vt;
+        msg.id = id;
+        msg.id2 = id;
+        fl.dispatch(reinterpret_cast<void *>(mgr), &msg);
+        st.started++;
+    }
+    if ((screen_flags & VM_ACTIVE) && !st.active_since)
+        st.active_since = now;
+    bool window_over = st.active_since && now - st.active_since >= START_WINDOW_MS;
+    if (plan.ids.empty() && (plan.settled() || window_over)) {
+        st.on = false;
+        swofty::log("[osd-editor] the rebuilt HUD has %zu elements: %zu started by the editor, %zu running, %zu idle, %zu not "
+                    "bound",
+                    plan.children, st.started, plan.running, plan.idle, plan.unbound);
+    }
 }
 
 void frame(double, void *)
@@ -652,6 +721,7 @@ void frame(double, void *)
     sl::Reader<Mem> r{m};
     uintptr_t ctrl = r.editor(data);
     bool open = ctrl != 0;
+    start_children(fl, r, data);
     if (!open) {
         steer_live(fl, r, data, false, {});
         if (fl.was_open) {
@@ -895,6 +965,20 @@ void hook_live(Flow &fl)
                     "only the boxes follow the tabs");
         return;
     }
+    uintptr_t dispatch = runtime::find(S_DISPATCH, "HUD editor", "osd-editor");
+    uintptr_t broadcast = runtime::find(S_BROADCAST, "HUD editor", "osd-editor");
+    uintptr_t msg_vt = 0;
+    if (broadcast && swofty::mem::in_image(broadcast) && swofty::mem::readable(broadcast + BROADCAST_LEA, 7)) {
+        const auto *b = reinterpret_cast<const uint8_t *>(broadcast + BROADCAST_LEA);
+        if (b[0] == 0x4c && b[1] == 0x8d && b[2] == 0x3d)
+            msg_vt = broadcast + BROADCAST_LEA_END + *reinterpret_cast<const int32_t *>(b + 3);
+    }
+    if (!dispatch || !swofty::mem::in_image(dispatch) || !msg_vt || !swofty::mem::in_image(msg_vt)) {
+        swofty::log("[osd-editor] the game's view model start message did not resolve (dispatcher %s, message %s); the HUD art "
+                    "keeps the session's layout and only the boxes follow the tabs",
+                    dispatch ? "ok" : "missing", msg_vt ? "ok" : "missing");
+        return;
+    }
     auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(dynamic), reinterpret_cast<void *>(&dynamic_hook));
     if (!h) {
         swofty::log("[osd-editor] hooking the HUD screen's layout function failed; the HUD art keeps the session's layout");
@@ -903,10 +987,14 @@ void hook_live(Flow &fl)
     fl.dynamic = std::move(*h);
     if (set_int && swofty::mem::in_image(set_int))
         fl.set_int = reinterpret_cast<SetInt_t>(set_int);
+    fl.dispatch = reinterpret_cast<Dispatch_t>(dispatch);
+    fl.msg_vt = msg_vt;
     fl.live_off = false;
     uintptr_t base = swofty::api->module_base();
-    swofty::log("[osd-editor] the HUD art follows the tabs: layouts base+0x%llx, layout index setter base+0x%llx",
-                (unsigned long long)(dynamic - base), (unsigned long long)(fl.set_int ? set_int - base : 0));
+    swofty::log("[osd-editor] the HUD art follows the tabs: layouts base+0x%llx, layout index setter base+0x%llx, start "
+                "message base+0x%llx through base+0x%llx",
+                (unsigned long long)(dynamic - base), (unsigned long long)(fl.set_int ? set_int - base : 0),
+                (unsigned long long)(msg_vt - base), (unsigned long long)(dispatch - base));
 }
 
 }

@@ -792,7 +792,7 @@ static void session_layouts()
 }
 
 struct LiveHeap {
-    std::vector<uint8_t> bytes = std::vector<uint8_t>(0x1000);
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(0x2000);
     static constexpr uintptr_t BASE = 0x10000;
     bool readable(uintptr_t a, size_t n) const { return a >= BASE && a + n <= BASE + bytes.size(); }
     uintptr_t translate(uintptr_t a) const { return reinterpret_cast<uintptr_t>(bytes.data()) + (a - BASE); }
@@ -845,6 +845,51 @@ static void live_layout()
     expect(o::steer(hud, true, "", want) && want == hud.session, "live: an unread editor layout keeps the session's");
     hud.shown = hud.session;
     expect(!o::steer(hud, false, "", want), "live: a closed editor over the session's layout does nothing");
+}
+
+static void live_starts()
+{
+    constexpr uintptr_t DYN = 0x10400, KIDS = 0x10600, VM = 0x11000, VM_SIZE = 0x280;
+    LiveHeap h;
+    hud::slots::Reader<LiveHeap> r{h};
+    std::vector<o::Child> kids;
+    expect(o::read_children(r, DYN, kids) && kids.empty(), "starts: an empty layout reads as no elements");
+    const uint8_t flags[] = {o::VM_BOUND | o::VM_ACTIVE, o::VM_BOUND, 0, o::VM_BOUND};
+    for (size_t i = 0; i < 4; i++) {
+        uintptr_t vm = VM + i * VM_SIZE;
+        h.put(KIDS + i * 8, vm);
+        h.put<uint32_t>(vm + o::VM_ID, uint32_t(100 + i));
+        h.put<uint8_t>(vm + o::VM_FLAGS, flags[i]);
+    }
+    h.put(DYN + o::DYN_CHILDREN, KIDS);
+    h.put(DYN + o::DYN_CHILDREN_END, KIDS + 4 * 8);
+    expect(o::read_children(r, DYN, kids) && kids.size() == 4 && kids[1].id == 101 && kids[1].flags == o::VM_BOUND,
+           "starts: the layout's elements read with their binding id and flags");
+
+    o::Starts s = o::plan_starts(kids, o::VM_ACTIVE, true);
+    expect(s.ids == std::vector<uint32_t>{101, 103}, "starts: only bound, idle elements are started");
+    expect(s.children == 4 && s.running == 1 && s.idle == 2 && s.unbound == 1 && !s.settled(),
+           "starts: running, idle and unbound elements are counted");
+    expect(o::plan_starts(kids, 0, true).ids.empty(), "starts: nothing starts while the HUD screen is not active");
+    expect(o::plan_starts(kids, o::VM_ACTIVE, false).ids.empty(), "starts: nothing starts while the binding manager is off");
+    std::vector<o::Child> running = {{1, 1, o::VM_ACTIVE | o::VM_BOUND}, {2, 2, o::VM_ACTIVE}};
+    expect(o::plan_starts(running, o::VM_ACTIVE, true).ids.empty() && o::plan_starts(running, o::VM_ACTIVE, true).settled(),
+           "starts: a layout whose elements all run is settled and starts nothing again");
+    std::vector<o::Child> no_id = {{1, 0, o::VM_BOUND}};
+    expect(o::plan_starts(no_id, o::VM_ACTIVE, true).ids.empty(), "starts: an element without a binding id is not started");
+
+    h.put(DYN + o::DYN_CHILDREN_END, KIDS + 4 * 8 + 4);
+    expect(!o::read_children(r, DYN, kids), "starts: a torn element list is refused");
+    h.put(DYN + o::DYN_CHILDREN_END, KIDS + (o::MAX_CHILDREN + 1) * 8);
+    expect(!o::read_children(r, DYN, kids), "starts: an element list longer than any layout is refused");
+    h.put(DYN + o::DYN_CHILDREN_END, KIDS + 5 * 8);
+    expect(o::read_children(r, DYN, kids) && kids.size() == 4, "starts: an empty element slot is skipped");
+    h.put(KIDS + 4 * 8, uintptr_t(0x90000));
+    expect(!o::read_children(r, DYN, kids), "starts: an element that does not read is refused");
+
+    o::BindingMsg m;
+    m.id = m.id2 = 7;
+    expect(m.type == 0x4d && m.kind == 0 && m.spare == 0, "starts: the start message is binding message 0x4d kind 0");
 }
 
 static void history()
@@ -1016,6 +1061,7 @@ int main(int argc, char **argv)
     history();
     scripted_undo();
     live_layout();
+    live_starts();
     if (argc > 1)
         preview(argv[1]);
     std::printf("%s\n", failed ? "FAILED" : "all passed");
