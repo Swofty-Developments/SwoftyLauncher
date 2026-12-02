@@ -617,7 +617,7 @@ bool env_off()
 
 }
 
-bool wants_overlay() { return !env_off(); }
+bool wants_overlay() { return flow().hooked; }
 
 bool drawing() { return flow().open.load(std::memory_order_acquire); }
 
