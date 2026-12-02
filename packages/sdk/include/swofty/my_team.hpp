@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <swofty_api.h>
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+// My Team: the loaded career's team, adopting a real grid team for the career being created, and the team's
+// economy. Every call answers empty (or false) on a core without SwoftyCoreMyTeam and on a build the game calls it
+// needs are not proven on.
+
+namespace swofty::career::my_team {
+
+constexpr uint32_t version = SWOFTY_MY_TEAM_VERSION;
+constexpr uint32_t existing = SWOFTY_MY_TEAM_EXISTING;
+
+struct Team {
+    uint32_t stat = 0;
+    uint32_t kind = 0;
+    uint32_t vehicle_stat = 0;
+    uint32_t vehicle_kind = 0;
+    uint32_t flags = 0;
+    std::string data_group;
+    std::string label;
+    std::string name;
+    bool adopted() const { return (flags & SWOFTY_MY_TEAM_EXISTING) != 0; }
+};
+
+namespace detail {
+
+inline std::atomic<const SwoftyMyTeam *> &override_table()
+{
+    static std::atomic<const SwoftyMyTeam *> t{nullptr};
+    return t;
+}
+
+inline void set_table(const SwoftyMyTeam *t) { override_table() = t; }
+
+inline const SwoftyMyTeam *table()
+{
+    if (auto t = override_table().load())
+        return t->version >= 1 ? t : nullptr;
+#if defined(_WIN32)
+    static std::atomic<const SwoftyMyTeam *> found{nullptr};
+    if (auto t = found.load())
+        return t;
+    HMODULE core = GetModuleHandleW(L"swofty_core.dll");
+    auto get = core ? reinterpret_cast<SwoftyCoreMyTeamFn>(GetProcAddress(core, "SwoftyCoreMyTeam")) : nullptr;
+    const SwoftyMyTeam *t = get ? get() : nullptr;
+    if (t && t->version < 1)
+        t = nullptr;
+    found = t;
+    return t;
+#else
+    return nullptr;
+#endif
+}
+
+template <class Fn> inline std::optional<std::string> json(Fn &&fn)
+{
+    std::string out(4096, '\0');
+    size_t len = 0;
+    int r = fn(out.data(), out.size(), &len);
+    if (r == SWOFTY_TOO_SMALL) {
+        out.assign(len + 1, '\0');
+        r = fn(out.data(), out.size(), &len);
+    }
+    if (r != SWOFTY_ASSET_OK || len > out.size())
+        return std::nullopt;
+    out.resize(len);
+    return out;
+}
+
+inline int text(int (*fn)(SwoftyText), std::string_view request)
+{
+    return fn ? fn({request.data(), request.size()}) : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+inline std::string field(const char *s, size_t cap) { return std::string(s, strnlen(s, cap)); }
+
+}
+
+// The core serves My Team on this build.
+inline bool available()
+{
+    auto t = detail::table();
+    return t && t->available && t->available();
+}
+
+// The loaded My Team career's team; nullopt with no My Team career loaded.
+inline std::optional<Team> team()
+{
+    auto t = detail::table();
+    SwoftyMyTeamInfo info{};
+    info.size = sizeof info;
+    if (!t || !t->team || t->team(&info) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return Team{info.team_stat,
+                info.team_kind,
+                info.vehicle_stat,
+                info.vehicle_kind,
+                info.flags,
+                detail::field(info.data_group, sizeof info.data_group),
+                detail::field(info.team_label, sizeof info.team_label),
+                detail::field(info.team_name, sizeof info.team_name)};
+}
+
+// The real teams of a career data group as JSON: [{"team", "label", "name", "drivers": [{"driver", "label", "name"}]}].
+inline std::optional<std::string> grid_teams(const std::string &data_group)
+{
+    auto t = detail::table();
+    if (!t || !t->grid_teams)
+        return std::nullopt;
+    return detail::json([&](char *out, size_t cap, size_t *len) { return t->grid_teams(data_group.c_str(), out, cap, len); });
+}
+
+// Makes a real team the team of the My Team career being created in this wizard run. request: {"team", "teammate"},
+// each a stat id or a database label.
+inline int adopt(std::string_view request)
+{
+    auto t = detail::table();
+    return t ? detail::text(t->adopt, request) : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+inline int adopt(const std::string &team, const std::string &teammate)
+{
+    std::string request = "{\"team\":\"" + team + "\",\"teammate\":\"" + teammate + "\"}";
+    return adopt(std::string_view(request));
+}
+
+// The pending adoption (wizard) or the loaded career's: {"team", "teammate", "data_group", "state"}.
+inline std::optional<std::string> adoption()
+{
+    auto t = detail::table();
+    if (!t || !t->adoption)
+        return std::nullopt;
+    return detail::json([&](char *out, size_t cap, size_t *len) { return t->adoption(out, cap, len); });
+}
+
+inline bool clear_adoption()
+{
+    auto t = detail::table();
+    return t && t->clear_adoption && t->clear_adoption() == SWOFTY_ASSET_OK;
+}
+
+// Opens the game's team select (and its teammate screen) from the My Team wizard.
+inline int pick_team(std::string_view request)
+{
+    auto t = detail::table();
+    return t ? detail::text(t->pick_team, request) : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+// Hides (on) or shows a My Team overview tile: "team", "corporate", ...
+inline bool hide_setup_tile(const std::string &tile, bool on)
+{
+    auto t = detail::table();
+    return t && t->hide_setup_tile && t->hide_setup_tile(tile.c_str(), on ? 1 : 0) == SWOFTY_ASSET_OK;
+}
+
+inline std::optional<int64_t> cash()
+{
+    auto t = detail::table();
+    int64_t v = 0;
+    if (!t || !t->cash || t->cash(&v) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return v;
+}
+
+inline bool add_cash(int64_t amount)
+{
+    auto t = detail::table();
+    return t && t->add_cash && t->add_cash(amount) == SWOFTY_ASSET_OK;
+}
+
+inline std::optional<int64_t> resource_points()
+{
+    auto t = detail::table();
+    int64_t v = 0;
+    if (!t || !t->resource_points || t->resource_points(&v) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return v;
+}
+
+inline bool add_resource_points(int64_t amount)
+{
+    auto t = detail::table();
+    return t && t->add_resource_points && t->add_resource_points(amount) == SWOFTY_ASSET_OK;
+}
+
+inline std::optional<std::string> facilities()
+{
+    auto t = detail::table();
+    if (!t || !t->facilities)
+        return std::nullopt;
+    return detail::json([&](char *out, size_t cap, size_t *len) { return t->facilities(out, cap, len); });
+}
+
+inline int set_facility(std::string_view request)
+{
+    auto t = detail::table();
+    return t ? detail::text(t->set_facility, request) : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+inline std::optional<int32_t> renown()
+{
+    auto t = detail::table();
+    int32_t v = 0;
+    if (!t || !t->renown || t->renown(&v) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return v;
+}
+
+inline bool add_renown(int32_t delta)
+{
+    auto t = detail::table();
+    return t && t->add_renown && t->add_renown(delta) == SWOFTY_ASSET_OK;
+}
+
+inline std::optional<std::string> snapshot()
+{
+    auto t = detail::table();
+    if (!t || !t->snapshot)
+        return std::nullopt;
+    return detail::json([&](char *out, size_t cap, size_t *len) { return t->snapshot(out, cap, len); });
+}
+
+}
