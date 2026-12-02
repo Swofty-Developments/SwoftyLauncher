@@ -30,6 +30,7 @@ struct Model {
     std::vector<Item> items;
     Library lib;
     uint64_t lib_serial = 0;
+    size_t undo = 0, redo = 0;
     std::string note;
     uint64_t note_at = 0;
 };
@@ -47,6 +48,9 @@ enum class Op : uint8_t {
     clear_edits,
     rename,
     copy_from,
+    step,
+    undo,
+    redo,
 };
 
 struct Cmd {

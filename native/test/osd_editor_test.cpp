@@ -551,6 +551,146 @@ static void ui_interaction()
     d.click("toggle.toolbox", m);
     expect(d.ui.left_open, "and opens again");
 
+    expect(d.target("button.undo") && d.target("button.redo"), "the tab bar has undo and redo buttons");
+    size_t undos = d.env.count(o::Op::undo), redos = d.env.count(o::Op::redo);
+    d.click("button.undo", m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, true);
+    d.key(o::view::K_Z, m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
+    expect(d.env.count(o::Op::undo) == undos, "with nothing to undo, the button and Ctrl+Z do nothing");
+    m.undo = 2;
+    m.redo = 1;
+    d.click("button.undo", m);
+    expect(d.env.count(o::Op::undo) == undos + 1, "the undo button undoes");
+    d.click("button.redo", m);
+    expect(d.env.count(o::Op::redo) == redos + 1, "the redo button redoes");
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, true);
+    d.key(o::view::K_Z, m);
+    expect(d.env.count(o::Op::undo) == undos + 2, "Ctrl+Z undoes");
+    d.key(o::view::K_Y, m);
+    expect(d.env.count(o::Op::redo) == redos + 2, "Ctrl+Y redoes");
+    hud::input::set_bit(d.in.keys_down, o::view::K_SHIFT, true);
+    d.key(o::view::K_Z, m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_SHIFT, false);
+    expect(d.env.count(o::Op::redo) == redos + 3 && d.env.count(o::Op::undo) == undos + 2, "Ctrl+Shift+Z redoes");
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
+    d.key(o::view::K_Z, m);
+    expect(d.env.count(o::Op::undo) == undos + 2, "Z alone does nothing");
+    d.click("layer.0.rename", m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, true);
+    d.key(o::view::K_Z, m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
+    expect(d.env.count(o::Op::undo) == undos + 2, "Ctrl+Z in a name field leaves the history alone");
+    d.key(o::view::K_ESCAPE, m);
+}
+
+// The flow's bookkeeping over a Library, for the scripted run: places become edits, and step, undo and redo go
+// through the History as the flow sends them.
+struct FakeFlow {
+    o::Library lib;
+    o::History h;
+    int profile = 0;
+
+    void run(const std::vector<o::Cmd> &cmds)
+    {
+        for (const o::Cmd &c : cmds) {
+            if (c.op == o::Op::step) {
+                if (c.a)
+                    h.begin(lib, profile);
+                else
+                    h.end_all(lib);
+                continue;
+            }
+            if (c.op == o::Op::undo || c.op == o::Op::redo) {
+                c.op == o::Op::undo ? h.undo(lib, profile) : h.redo(lib, profile);
+                continue;
+            }
+            bool tracked = c.op != o::Op::profile && !h.in_gesture(profile);
+            o::Snapshot before = o::snapshot_of(lib, profile);
+            if (c.op == o::Op::place)
+                o::merge(lib.profiles[size_t(profile)].edits[c.comp], c.patch);
+            else if (c.op == o::Op::profile)
+                profile = c.a;
+            if (tracked)
+                h.change(profile, std::move(before), o::snapshot_of(lib, profile));
+        }
+    }
+    o::Model model(o::Model m) const
+    {
+        m.profile = profile;
+        m.undo = h.undo_count(profile);
+        m.redo = h.redo_count(profile);
+        for (o::Item &it : m.items) {
+            auto e = lib.profiles[size_t(profile)].edits.find(it.comp);
+            if (e != lib.profiles[size_t(profile)].edits.end())
+                o::apply(it.place, e->second);
+        }
+        return m;
+    }
+};
+
+static void scripted_undo()
+{
+    o::Model base = race_model();
+    base.lib = {};
+    FakeFlow fl;
+    fl.profile = base.profile;
+    Driver d;
+    size_t seen = 0;
+    auto sync = [&] {
+        std::vector<o::Cmd> fresh(d.env.cmds.begin() + long(seen), d.env.cmds.end());
+        seen = d.env.cmds.size();
+        fl.run(fresh);
+        return fl.model(base);
+    };
+    o::Model m = sync();
+    d.move(960, 600, m);
+    o::Rect dial = *d.target("element.dial_f1");
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, true);
+    d.move(dial.cx(), dial.cy(), m);
+    d.down(dial.cx(), dial.cy(), m);
+    for (int i = 1; i <= 6; i++) {
+        d.move(dial.cx() + 20.0f * float(i), dial.cy(), m);
+        m = sync();
+    }
+    d.up(dial.cx() + 120, dial.cy(), m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, false);
+    m = sync();
+    expect(d.env.count(o::Op::step) == 2 && d.env.count(o::Op::place) >= 6, "a drag sends one step around its moves");
+    expect(m.undo == 1, "the drag is one undo step");
+    const o::Item *it = o::view::item(m, "dial_f1");
+    expect(it && near(it->place.x, 1.2f, 0.02f), "the dial moved 120 px");
+
+    d.click("element.dial_f1", m);
+    d.key(o::view::K_DELETE, m);
+    m = sync();
+    it = o::view::item(m, "dial_f1");
+    expect(m.undo == 2 && it && !it->place.enabled, "Delete is a second step");
+
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, true);
+    d.key(o::view::K_Z, m);
+    m = sync();
+    it = o::view::item(m, "dial_f1");
+    expect(it && it->place.enabled && near(it->place.x, 1.2f, 0.02f) && m.undo == 1 && m.redo == 1,
+           "Ctrl+Z puts the dial back on the HUD where the drag left it");
+    d.key(o::view::K_Z, m);
+    m = sync();
+    it = o::view::item(m, "dial_f1");
+    expect(it && near(it->place.x, 0, 0.02f) && m.undo == 0 && m.redo == 2, "Ctrl+Z again undoes the whole drag");
+
+    d.click("tab.practice", m);
+    m = sync();
+    expect(m.profile == o::profile_of("practice") && m.undo == 0 && m.redo == 0, "Practice has a history of its own");
+    d.click("tab.race", m);
+    m = sync();
+    expect(m.redo == 2, "and Race keeps its own");
+    d.key(o::view::K_Y, m);
+    m = sync();
+    d.key(o::view::K_Y, m);
+    m = sync();
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
+    it = o::view::item(m, "dial_f1");
+    expect(it && !it->place.enabled && m.undo == 2 && m.redo == 0, "Ctrl+Y twice redoes the drag and the Delete");
 }
 
 static std::string slurp(const char *path)
@@ -650,6 +790,103 @@ static void session_layouts()
     expect(!no_default.known && why.find("default") != std::string::npos, "a package without the default layout is not trusted");
 }
 
+static void history()
+{
+    int race = o::profile_of("race"), prac = o::profile_of("practice");
+    o::Library lib;
+    lib.presets = {{"p1", "Low dials", {{"dial_f1", patch(o::POS, 0, -1)}}}, {"p2", "Minimal", {}}};
+    lib.profiles[size_t(race)].layers = {{"p1", true}, {"p2", true}};
+    lib.profiles[size_t(prac)].layers = {{"p1", true}};
+    lib.next_id = 3;
+    o::History h;
+    auto edit = [&](int p, const char *comp, float x) {
+        o::Snapshot before = o::snapshot_of(lib, p);
+        lib.profiles[size_t(p)].edits[comp] = patch(o::POS, x, 0);
+        h.change(p, std::move(before), o::snapshot_of(lib, p));
+    };
+    auto x_of = [&](int p, const char *comp) {
+        auto it = lib.profiles[size_t(p)].edits.find(comp);
+        return it == lib.profiles[size_t(p)].edits.end() ? -99.0f : it->second.p.x;
+    };
+
+    edit(race, "minimap", 1);
+    edit(prac, "minimap", 5);
+    edit(race, "minimap", 2);
+    expect(h.undo_count(race) == 2 && h.undo_count(prac) == 1, "each tab keeps its own steps");
+    expect(h.undo(lib, race) && near(x_of(race, "minimap"), 1) && near(x_of(prac, "minimap"), 5),
+           "undo on Race changes Race only");
+    expect(h.redo_count(race) == 1 && h.redo(lib, race) && near(x_of(race, "minimap"), 2), "redo puts it back");
+    h.undo(lib, race);
+    edit(race, "lap_counter", 3);
+    expect(h.redo_count(race) == 0, "a new edit drops the steps to redo");
+    expect(h.undo(lib, prac) && x_of(prac, "minimap") < -98 && !h.undo(lib, prac), "Practice undoes its own edit and no more");
+
+    size_t steps = h.undo_count(race);
+    h.begin(lib, race);
+    for (float x : {4.0f, 4.5f, 5.0f, 6.0f})
+        lib.profiles[size_t(race)].edits["minimap"] = patch(o::POS, x, 0);
+    h.end_all(lib);
+    expect(h.undo_count(race) == steps + 1, "a drag is one step");
+    h.undo(lib, race);
+    expect(near(x_of(race, "minimap"), 1), "undoing the drag puts the element where the drag started");
+    h.redo(lib, race);
+    h.begin(lib, race);
+    h.end_all(lib);
+    expect(h.undo_count(race) == steps + 1, "a press that moves nothing adds no step");
+    h.begin(lib, race);
+    lib.profiles[size_t(race)].edits["minimap"] = patch(o::POS, 7, 0);
+    expect(h.undo(lib, race) && near(x_of(race, "minimap"), 6), "undo mid-drag ends the drag and undoes it");
+
+    {
+        o::Snapshot before = o::snapshot_of(lib, race);
+        o::remove_layer(lib, race, 1);
+        h.change(race, std::move(before), o::snapshot_of(lib, race));
+    }
+    expect(!o::find(lib, "p2"), "removing the only use of a preset deletes it");
+    h.undo(lib, race);
+    expect(o::find(lib, "p2") && lib.profiles[size_t(race)].layers.size() == 2 &&
+               lib.profiles[size_t(race)].layers[1].preset == "p2",
+           "undo brings the layer and its preset back");
+    {
+        o::Snapshot before = o::snapshot_of(lib, race);
+        o::find(lib, "p1")->name = "Wet";
+        h.change(race, std::move(before), o::snapshot_of(lib, race));
+    }
+    h.undo(lib, race);
+    expect(o::find(lib, "p1")->name == "Low dials", "undo takes a rename back");
+    {
+        o::Snapshot before = o::snapshot_of(lib, race);
+        lib.profiles[size_t(race)].layers[0].on = false;
+        o::move_layer(lib, race, 0, 1);
+        h.change(race, std::move(before), o::snapshot_of(lib, race));
+    }
+    h.undo(lib, race);
+    expect(lib.profiles[size_t(race)].layers[0].preset == "p1" && lib.profiles[size_t(race)].layers[0].on,
+           "undo takes a toggle and a reorder back");
+    {
+        o::Snapshot before = o::snapshot_of(lib, race);
+        std::string id = o::save_edits(lib, race, "Race preset");
+        h.change(race, std::move(before), o::snapshot_of(lib, race));
+        expect(o::find(lib, id) != nullptr, "saving edits makes a preset");
+        h.undo(lib, race);
+        expect(!o::find(lib, id) && !lib.profiles[size_t(race)].edits.empty(),
+               "undoing a save puts the edits back and drops the preset no stack uses");
+        h.redo(lib, race);
+        expect(o::find(lib, id) && lib.profiles[size_t(race)].edits.empty(), "redo saves it again");
+    }
+
+    o::History cap;
+    o::Library one;
+    for (int i = 0; i < int(o::HISTORY_MAX) + 20; i++) {
+        o::Snapshot before = o::snapshot_of(one, race);
+        one.profiles[size_t(race)].edits["minimap"] = patch(o::POS, float(i), 0);
+        cap.change(race, std::move(before), o::snapshot_of(one, race));
+    }
+    expect(cap.undo_count(race) == o::HISTORY_MAX, "a tab keeps the last 100 steps");
+    cap.clear();
+    expect(cap.undo_count(race) == 0 && cap.redo_count(race) == 0, "clearing drops every step");
+}
+
 static void preview(const char *out_dir)
 {
     hud::drawlist::Registry reg;
@@ -661,6 +898,7 @@ static void preview(const char *out_dir)
     if (const char *p = std::getenv("OSD_FONT_BOLD"))
         bold = hud::ttf::TtfFace::open(slurp(p), reg, lock, "bold:", 250, why);
     o::Model m = race_model();
+    m.undo = 3;
     Driver d;
     d.display = display.get();
     d.bold = bold.get();
@@ -718,6 +956,8 @@ int main(int argc, char **argv)
     fonts();
     ui_interaction();
     session_layouts();
+    history();
+    scripted_undo();
     if (argc > 1)
         preview(argv[1]);
     std::printf("%s\n", failed ? "FAILED" : "all passed");

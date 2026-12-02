@@ -98,6 +98,7 @@ struct Flow {
     bool told_open = false;
     SessionComponents sessions;
     std::atomic<int> sessions_state{0};
+    History history;
 };
 
 Flow &flow()
@@ -482,6 +483,10 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
         dirty_profiles[size_t(profile)] = true;
         tell(fl, "Copied " + profile_label(c.a) + " to " + profile_label(profile));
         return true;
+    case Op::step:
+    case Op::undo:
+    case Op::redo:
+        return false;
     }
     (void)ctrl;
     return false;
@@ -514,6 +519,7 @@ void frame(double, void *)
                 swofty::log("[osd-editor] the HUD editor closed%s", how == CMD_SAVE ? " saving its changes" : "");
             }
             save(fl);
+            fl.history.clear();
             std::lock_guard<std::mutex> g(fl.lock);
             fl.model.open = false;
             fl.cmds.clear();
@@ -555,6 +561,7 @@ void frame(double, void *)
         fl.at_open = fl.lib;
         fl.lib_serial++;
         fl.pending.clear();
+        fl.history.clear();
         size_t defaults = v.defs.size(), live = v.live.size();
         swofty::log("[osd-editor] the HUD editor opened on layout %d (%s): %zu live and %zu default placements, view model "
                     "%s",
@@ -570,14 +577,55 @@ void frame(double, void *)
     bool wrote = false;
     std::array<bool, PROFILES> dirty_profiles{};
     bool lib_changed = false;
+    Patches edits_before = profile >= 0 ? fl.lib.profiles[size_t(profile)].edits : Patches{};
+    auto flush = [&] {
+        for (int p = 0; p < PROFILES; p++)
+            if (dirty_profiles[size_t(p)]) {
+                dirty_profiles[size_t(p)] = false;
+                if (recompose(fl, v, p) && p == profile)
+                    wrote = true;
+            }
+    };
+    auto settle = [&] {
+        if (profile >= 0)
+            reconcile(fl.lib, profile, v.def_places[size_t(profile)], v.live_places[size_t(profile)]);
+    };
     for (const Cmd &c : cmds) {
+        if (profile < 0 && (c.op == Op::step || c.op == Op::undo || c.op == Op::redo))
+            continue;
+        if (c.op == Op::step) {
+            settle();
+            if (c.a)
+                fl.history.begin(fl.lib, profile);
+            else
+                fl.history.end_all(fl.lib);
+            continue;
+        }
+        if (c.op == Op::undo || c.op == Op::redo) {
+            settle();
+            if (c.op == Op::undo ? fl.history.undo(fl.lib, profile) : fl.history.redo(fl.lib, profile)) {
+                dirty_profiles[size_t(profile)] = true;
+                lib_changed = true;
+                fl.pending.clear();
+                flush();
+            }
+            continue;
+        }
+        bool tracked = profile >= 0 && c.op != Op::profile && !fl.history.in_gesture(profile);
+        Snapshot before;
+        if (tracked) {
+            settle();
+            before = snapshot_of(fl.lib, profile);
+        }
         bool library = c.op != Op::place && c.op != Op::show_at && c.op != Op::profile;
         if (run(fl, v, c, profile, ctrl, wrote, dirty_profiles) && library)
             lib_changed = true;
+        flush();
+        if (tracked) {
+            settle();
+            fl.history.change(profile, std::move(before), snapshot_of(fl.lib, profile));
+        }
     }
-    for (int p = 0; p < PROFILES; p++)
-        if (dirty_profiles[size_t(p)] && recompose(fl, v, p) && p == profile)
-            wrote = true;
     if (profile >= 0) {
         ULONGLONG now = GetTickCount64();
         for (size_t i = 0; i < fl.pending.size();) {
@@ -605,14 +653,8 @@ void frame(double, void *)
     if (wrote && fl.apply)
         fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
     if (profile >= 0) {
-        Patches before = fl.lib.profiles[size_t(profile)].edits;
-        reconcile(fl.lib, profile, v.def_places[size_t(profile)], v.live_places[size_t(profile)]);
-        const Patches &after = fl.lib.profiles[size_t(profile)].edits;
-        bool same_edits = before.size() == after.size();
-        auto b = after.cbegin();
-        for (auto a = before.cbegin(); same_edits && a != before.cend(); ++a, ++b)
-            same_edits = a->first == b->first && a->second.fields == b->second.fields && same(a->second.p, b->second.p);
-        if (!same_edits)
+        settle();
+        if (!same(edits_before, fl.lib.profiles[size_t(profile)].edits))
             fl.lib_serial++;
     }
     if (lib_changed)
@@ -625,6 +667,8 @@ void frame(double, void *)
     next.profile = profile;
     next.layout = layout;
     next.layout_of = layout_of;
+    next.undo = fl.history.undo_count(profile);
+    next.redo = fl.history.redo_count(profile);
     if (profile >= 0)
         for (const Elem &e : fl.elems) {
             if (e.profile != profile || !in_session(fl, profile, e.comp))
@@ -704,6 +748,8 @@ Model snapshot(uint64_t known_serial, bool &lib_changed)
     m.note = fl.model.note;
     m.note_at = fl.model.note_at;
     m.lib_serial = fl.model.lib_serial;
+    m.undo = fl.model.undo;
+    m.redo = fl.model.redo;
     lib_changed = known_serial != fl.model.lib_serial;
     if (lib_changed)
         m.lib = fl.model.lib;
@@ -777,6 +823,7 @@ std::string state_json()
     o += ",\"hooked\":" + std::string(fl.hooked ? "true" : "false");
     o += ",\"vm\":" + std::string(fl.vm.load() ? "true" : "false");
     o += ",\"profile\":" + json_str(m.profile >= 0 ? kProfiles[m.profile].layout : "");
+    o += ",\"undo\":" + std::to_string(m.undo) + ",\"redo\":" + std::to_string(m.redo);
     o += ",\"layout\":" + std::to_string(m.layout);
     o += ",\"layouts\":{";
     for (int i = 0; i < PROFILES; i++)

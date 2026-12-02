@@ -299,11 +299,20 @@ bool test_set(const std::string &path, const json::Value &v, std::string &out, s
     } else if (path == "osd.key") {
         uint32_t vk = uint32_t(v.type == json::Value::Num ? v.n : v["vk"].num(0));
         if (!vk || vk > 255) {
-            why = "osd.key takes a virtual key code (46 is Delete)";
+            why = "osd.key takes a virtual key code (46 is Delete), or {\"vk\", \"ctrl\", \"shift\"}";
             return false;
         }
+        std::vector<uint32_t> mods;
+        if (v["ctrl"].type == json::Value::Bool && v["ctrl"].b)
+            mods.push_back(view::K_CONTROL);
+        if (v["shift"].type == json::Value::Bool && v["shift"].b)
+            mods.push_back(view::K_SHIFT);
+        for (uint32_t m : mods)
+            steps.push_back({{Ev::key_down, m, 0, 0}});
         steps.push_back({{Ev::key_down, vk, 0, 0}});
         steps.push_back({{Ev::key_up, vk, 0, 0}});
+        for (uint32_t m : mods)
+            steps.push_back({{Ev::key_up, m, 0, 0}});
     } else if (path == "osd.text") {
         for (char c : v.str())
             steps.push_back({{Ev::chr, uint32_t(uint8_t(c)), 0, 0}});

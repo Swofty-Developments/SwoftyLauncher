@@ -353,6 +353,149 @@ inline void copy_profile(Library &lib, int from, int to, const Places &from_comp
     lib.profiles[size_t(to)].edits = diff(want, compose(to_defaults, lib, to, false));
 }
 
+inline bool same(const Patches &a, const Patches &b)
+{
+    if (a.size() != b.size())
+        return false;
+    auto j = b.cbegin();
+    for (auto i = a.cbegin(); i != a.cend(); ++i, ++j)
+        if (i->first != j->first || i->second.fields != j->second.fields || !same(i->second.p, j->second.p))
+            return false;
+    return true;
+}
+
+// One session tab's state for undo: its stack and edits, and the presets its layers use as they were.
+struct Snapshot {
+    Profile profile;
+    std::vector<Preset> presets;
+};
+
+inline Snapshot snapshot_of(const Library &lib, int profile)
+{
+    Snapshot s;
+    if (profile < 0 || profile >= PROFILES)
+        return s;
+    s.profile = lib.profiles[size_t(profile)];
+    for (const Layer &l : s.profile.layers)
+        if (const Preset *p = find(lib, l.preset))
+            s.presets.push_back(*p);
+    return s;
+}
+
+inline bool same(const Snapshot &a, const Snapshot &b)
+{
+    if (a.profile.layers.size() != b.profile.layers.size() || a.presets.size() != b.presets.size() ||
+        !same(a.profile.edits, b.profile.edits))
+        return false;
+    for (size_t i = 0; i < a.profile.layers.size(); i++)
+        if (a.profile.layers[i].preset != b.profile.layers[i].preset || a.profile.layers[i].on != b.profile.layers[i].on)
+            return false;
+    for (size_t i = 0; i < a.presets.size(); i++)
+        if (a.presets[i].id != b.presets[i].id || a.presets[i].name != b.presets[i].name ||
+            !same(a.presets[i].items, b.presets[i].items))
+            return false;
+    return true;
+}
+
+// Puts a tab back as a snapshot had it. The presets it used come back as they were (a deleted one is added again),
+// and a preset only its newer layers used is deleted once no stack uses it, as removing a layer does.
+inline void restore(Library &lib, int profile, const Snapshot &s)
+{
+    if (profile < 0 || profile >= PROFILES)
+        return;
+    std::vector<std::string> had;
+    for (const Layer &l : lib.profiles[size_t(profile)].layers)
+        had.push_back(l.preset);
+    lib.profiles[size_t(profile)] = s.profile;
+    for (const Preset &p : s.presets) {
+        if (Preset *cur = find(lib, p.id)) {
+            cur->name = p.name;
+            cur->items = p.items;
+        } else {
+            lib.presets.push_back(p);
+        }
+    }
+    for (const std::string &id : had)
+        if (!used(lib, id))
+            lib.presets.erase(std::remove_if(lib.presets.begin(), lib.presets.end(), [&](const Preset &p) { return p.id == id; }),
+                              lib.presets.end());
+}
+
+inline constexpr size_t HISTORY_MAX = 100;
+
+// The undo and redo steps of each session tab. A change records the state before it; a gesture (a drag) records the
+// state at its start once, when it ends, if it changed anything.
+struct History {
+    std::array<std::vector<Snapshot>, PROFILES> undos, redos;
+    std::array<bool, PROFILES> open{};
+    std::array<Snapshot, PROFILES> start;
+
+    static bool valid(int p) { return p >= 0 && p < PROFILES; }
+
+    void clear() { *this = History{}; }
+
+    size_t undo_count(int p) const { return valid(p) ? undos[size_t(p)].size() : 0; }
+    size_t redo_count(int p) const { return valid(p) ? redos[size_t(p)].size() : 0; }
+    bool in_gesture(int p) const { return valid(p) && open[size_t(p)]; }
+
+    void record(int p, Snapshot before)
+    {
+        if (!valid(p))
+            return;
+        auto &u = undos[size_t(p)];
+        if (u.size() >= HISTORY_MAX)
+            u.erase(u.begin());
+        u.push_back(std::move(before));
+        redos[size_t(p)].clear();
+    }
+
+    void change(int p, Snapshot before, const Snapshot &after)
+    {
+        if (!same(before, after))
+            record(p, std::move(before));
+    }
+
+    void end_all(const Library &lib)
+    {
+        for (int p = 0; p < PROFILES; p++)
+            if (open[size_t(p)]) {
+                open[size_t(p)] = false;
+                change(p, std::move(start[size_t(p)]), snapshot_of(lib, p));
+            }
+    }
+
+    void begin(const Library &lib, int p)
+    {
+        end_all(lib);
+        if (!valid(p))
+            return;
+        open[size_t(p)] = true;
+        start[size_t(p)] = snapshot_of(lib, p);
+    }
+
+    bool undo(Library &lib, int p)
+    {
+        end_all(lib);
+        if (!valid(p) || undos[size_t(p)].empty())
+            return false;
+        redos[size_t(p)].push_back(snapshot_of(lib, p));
+        restore(lib, p, undos[size_t(p)].back());
+        undos[size_t(p)].pop_back();
+        return true;
+    }
+
+    bool redo(Library &lib, int p)
+    {
+        end_all(lib);
+        if (!valid(p) || redos[size_t(p)].empty())
+            return false;
+        undos[size_t(p)].push_back(snapshot_of(lib, p));
+        restore(lib, p, redos[size_t(p)].back());
+        redos[size_t(p)].pop_back();
+        return true;
+    }
+};
+
 inline std::string json_str(std::string_view s)
 {
     std::string o = "\"";

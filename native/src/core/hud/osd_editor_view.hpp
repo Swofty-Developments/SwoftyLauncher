@@ -37,6 +37,7 @@ inline constexpr uint32_t SHADOW = 0x00000080u;
 inline constexpr uint64_t SETTLE_MS = 300, NOTE_MS = 3500;
 inline constexpr float STEP_SCALE = 0.05f, STEP_OPACITY = 0.05f;
 inline constexpr uint32_t K_DELETE = 0x2e, K_ENTER = 0x0d, K_ESCAPE = 0x1b, K_BACKSPACE = 0x08, K_SHIFT = 0x10, K_ALT = 0x12;
+inline constexpr uint32_t K_CONTROL = 0x11, K_Y = 0x59, K_Z = 0x5a;
 
 struct Hit {
     std::string name;
@@ -61,7 +62,7 @@ struct Ui {
     Place start;
     Rect start_box;
     float dx = 0, dy = 0;
-    bool moved = false;
+    bool moved = false, gesture = false;
     std::vector<Guide> guides;
     std::string settle_comp;
     Rect settle_box;
@@ -171,6 +172,14 @@ inline void icon_button(dl::Frame &f, Ui &s, const Rect &r, const char *what, bo
     } else if (w == "rename") {
         dl::line(f, cx - k, cy + k, cx + k * 0.8f, cy - k * 0.8f, 2.4f * u, c);
         dl::rect(f, cx - k - u, cy + k - u, 3 * u, 2 * u, c);
+    } else if (w == "undo" || w == "redo") {
+        float m = w == "undo" ? 1.0f : -1.0f;
+        k *= 1.3f;
+        const float p[] = {cx + m * k, cy + k * 0.9f,  cx + m * k, cy + k * 0.1f, cx + m * k * 0.55f, cy - k * 0.45f,
+                           cx,         cy - k * 0.55f, cx - m * k, cy - k * 0.55f};
+        dl::polyline(f, p, 5, 2 * u, c, 0);
+        dl::line(f, cx - m * k, cy - k * 0.55f, cx - m * k * 0.35f, cy - k * 1.15f, 2 * u, c);
+        dl::line(f, cx - m * k, cy - k * 0.55f, cx - m * k * 0.35f, cy + k * 0.05f, 2 * u, c);
     }
     (void)s;
 }
@@ -223,6 +232,22 @@ inline void cmd_simple(Op op, int a = 0, int b = 0, const std::string &text = {}
     c.b = b;
     c.text = text;
     env_now->push(c);
+}
+
+inline void begin_gesture(Ui &s)
+{
+    if (s.gesture)
+        return;
+    s.gesture = true;
+    cmd_simple(Op::step, 1);
+}
+
+inline void end_gesture(Ui &s)
+{
+    if (!s.gesture)
+        return;
+    s.gesture = false;
+    cmd_simple(Op::step, 0);
 }
 
 inline void cmd_place(const std::string &comp, uint8_t fields, const Place &p)
@@ -294,8 +319,8 @@ inline void draw_tabs(dl::Frame &f, Ui &s, const Pointer &p, bool click)
     dl::TextStyle tab = style(17 * u, TEXT, true, 0.08f);
     dl::TextStyle title = style(17 * u, TEXT, true, 0.12f);
     std::string head = "HUD EDITOR";
-    float pad = 22 * u, h = 48 * u, y = 18 * u;
-    float total = width_of(title, head) + pad * 2 + 10 * u;
+    float pad = 22 * u, h = 48 * u, y = 18 * u, btn = 40 * u;
+    float total = width_of(title, head) + pad * 2 + 10 * u + btn * 2 + 14 * u;
     std::array<float, PROFILES> widths{};
     for (int i = 0; i < PROFILES; i++) {
         widths[size_t(i)] = width_of(tab, kProfiles[i].label) + pad * 2;
@@ -328,6 +353,33 @@ inline void draw_tabs(dl::Frame &f, Ui &s, const Pointer &p, bool click)
         if (click && hot && !active)
             cmd_simple(Op::profile, i);
         x += widths[size_t(i)];
+    }
+    dl::rect(f, x + 2 * u, y + 12 * u, u, h - 24 * u, LINE);
+    x += 6 * u;
+    struct Step {
+        const char *name, *icon, *tip;
+        size_t count;
+        Op op;
+    };
+    for (const Step &st : {Step{"button.undo", "undo", "UNDO  CTRL+Z", s.m.undo, Op::undo},
+                           Step{"button.redo", "redo", "REDO  CTRL+Y", s.m.redo, Op::redo}}) {
+        Rect r = rect_xywh(x, y + 6 * u, btn, h - 12 * u);
+        bool enabled = st.count > 0, hot = inside(r, p.x, p.y);
+        icon_button(f, s, r, st.icon, hot, enabled, u);
+        add_hit(s, st.name, r);
+        if (hot && s.drag == Drag::none) {
+            dl::TextStyle ts = style(12 * u, enabled ? TEXT : MUTED, true, 0.1f);
+            float tw = width_of(ts, st.tip) + 20 * u;
+            Rect tip = rect_xywh(r.cx() - tw * 0.5f, s.bar.y1 + 8 * u, tw, 26 * u);
+            dl::rect_rounded(f, tip.x0, tip.y0, tip.w(), tip.h(), 4 * u, PANEL_HEAD);
+            dl::rect_rounded_outline(f, tip.x0, tip.y0, tip.w(), tip.h(), 4 * u, u, BORDER);
+            text_center(f, tip, ts, st.tip);
+        }
+        if (click && hot && enabled) {
+            cmd_simple(st.op);
+            s.settle_until = 0;
+        }
+        x += btn;
     }
 }
 
@@ -420,8 +472,10 @@ inline void slider(dl::Frame &f, Ui &s, const Pointer &p, bool click, const char
     bool hot = inside(track, p.x, p.y) || s.drag == kind;
     dl::circle(f, track.x0 + track.w() * k, track.cy(), (hot ? 8 : 7) * u, TEXT);
     add_hit(s, name, track);
-    if (click && inside(track, p.x, p.y))
+    if (click && inside(track, p.x, p.y)) {
         s.drag = kind;
+        begin_gesture(s);
+    }
 }
 
 inline float slider_value(const Rect &track, float x, float lo, float hi)
@@ -601,7 +655,7 @@ inline void draw_layers(dl::Frame &f, Ui &s, const Pointer &p, bool click)
         hint.line_height = 1.35f;
         dl::text(f, x0 + 4 * u, y, hint,
                  "Click an element to select it. Drag to move, drag a corner or scroll to resize, Shift+scroll for "
-                 "opacity. Delete or drag it onto the toolbox to take it off the HUD.");
+                 "opacity. Delete or drag it onto the toolbox to take it off the HUD. Ctrl+Z undoes, Ctrl+Y redoes.");
     }
 
     if (s.menu != Ui::Menu::none) {
@@ -746,6 +800,16 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
             finish_rename(s, false);
     }
 
+    bool ctrl = hud::input::bit(in.keys_down, K_CONTROL);
+    if (!s.renaming && s.drag == Drag::none && ctrl) {
+        bool z = hud::input::bit(in.keys_pressed, K_Z), y = hud::input::bit(in.keys_pressed, K_Y);
+        bool undo = z && !p.shift && s.m.undo > 0, redo = (y || (z && p.shift)) && s.m.redo > 0;
+        if (undo || redo) {
+            cmd_simple(undo ? Op::undo : Op::redo);
+            s.settle_until = 0;
+        }
+    }
+
     std::vector<Rect> boxes;
     std::vector<const Item *> placed;
     for (const Item &it : s.m.items) {
@@ -789,12 +853,14 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
             s.drag_comp = s.selected;
             s.start = placed[size_t(sel_index)]->place;
             s.start_box = boxes[size_t(sel_index)];
+            begin_gesture(s);
         } else if (hovered_index >= 0) {
             s.selected = placed[size_t(hovered_index)]->comp;
             s.drag = Drag::move;
             s.drag_comp = s.selected;
             s.start = placed[size_t(hovered_index)]->place;
             s.start_box = boxes[size_t(hovered_index)];
+            begin_gesture(s);
         } else {
             s.selected.clear();
         }
@@ -876,6 +942,7 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
         }
         s.drag = Drag::none;
         s.guides.clear();
+        end_gesture(s);
     }
 
     if (!over_ui && s.drag == Drag::none && p.wheel != 0 && !s.selected.empty()) {
