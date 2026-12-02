@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "core/apply/moments.hpp"
 #include "core/career/career_state.hpp"
@@ -104,7 +105,7 @@ const char *mode_name(uint32_t m)
     return m == SWOFTY_CAREER_MY_TEAM ? "my_team" : m == SWOFTY_CAREER_DRIVER ? "driver_career" : "none";
 }
 
-void publish(const career::state::Edges &e, const SwoftyCareerState &s)
+void publish(const career::state::Edges &e, const SwoftyCareerState &s, const std::vector<std::string> &aliases)
 {
     if (e.hub == 0) {
         perf::mark("career", "hub left");
@@ -129,6 +130,9 @@ void publish(const career::state::Edges &e, const SwoftyCareerState &s)
         if (s.mode == SWOFTY_CAREER_MY_TEAM)
             career::game::heal_my_team();
         std::string id = runtime::snapshots_career_loaded(s.key, s.mode);
+        if (id == s.key)
+            for (const std::string &was : aliases)
+                runtime::snapshots_career_alias(was, id);
         swofty_core::apply::moments::career_loaded(id.c_str(), s.mode);
         fire(SWOFTY_EVENT_CAREER_LOADED, s.mode, 0, &s);
     }
@@ -144,13 +148,17 @@ void settle_and_publish()
 {
     career::state::Edges e;
     SwoftyCareerState s;
+    std::vector<std::string> aliases;
     {
         std::lock_guard<std::mutex> g(lock);
         e = tracker.settle();
         s = tracker.state();
+        char keys[career::state::Components::MAX_SEATS][32];
+        for (size_t i = 0, n = tracker.aliases(keys); i < n; ++i)
+            aliases.emplace_back(keys[i]);
     }
     if (e.loaded || e.unloaded || e.hub >= 0)
-        publish(e, s);
+        publish(e, s, aliases);
 }
 
 template <class S = g::FlowState> bool read_state(uintptr_t at, uint32_t &hash, int32_t &status, uint64_t &size, uintptr_t &name)
