@@ -1,4 +1,5 @@
 #include "core/frontend/ui_vm.hpp"
+#include "core/hud/slots.hpp"
 #include "core/hud/slots_logic.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
@@ -124,6 +125,13 @@ void note_fallback(const std::string &slot_key, const Pick &p)
 }
 
 }
+
+uintptr_t flow_data()
+{
+    flow_tid.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    return data();
+}
+
 }
 
 extern "C" __declspec(dllexport) int SwoftyCoreHudSlotRead(const char *slot, const void *caller, SwoftyHudSlotState *out)
