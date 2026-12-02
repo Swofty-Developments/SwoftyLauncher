@@ -44,6 +44,17 @@ SwoftyMod splits the era picker of **Grand Prix** and **Time Trial** into two ro
 
 Some addons, such as imported season mods, replace this menu with their own copy. When SwoftyMod can't edit that copy, the menu stays as the addon made it, without the Addons row, while the addon is on. The build shows a warning that names the addon.
 
+## HUD editor
+
+SwoftyMod adds mouse tools, a toolbox, preset layers and session tabs to the game's own HUD editor (**Settings**, **On-Screen Display**, then **OSD Customisation**). The game's controller and keyboard controls work as before.
+
+- **Session tabs**: **PRACTICE**, **QUALIFYING**, **RACE**, **TIME TRIAL** and **ELIMINATION** each keep their own HUD. Click a tab to edit it; each session uses its own.
+- **Mouse**: click an element to select it, drag it to move it, drag a corner or scroll to resize it, and hold **Shift** while scrolling to change its opacity. Moving an element snaps it to the screen's centre lines and to other elements' edges; hold **Alt** to move it freely.
+- **Toolbox**: lists the elements that are off the HUD. Drag one onto the HUD to place it where you drop it. Press **Delete**, click **Remove from HUD**, or drag an element onto the toolbox to take it off.
+- **Layers**: **Game default** sits at the bottom, with your presets above it; a higher layer wins. Your changes since the last save show as **Unsaved edits** at the top: **Save as preset** turns them into a new preset, and **Discard** undoes them. Use the eye to turn a preset off, the arrows to reorder, the pencil to rename it and the cross to remove it. **Add preset** puts a preset you saved on another tab onto this one, and **Copy from...** makes this tab look like another.
+
+Leave the editor with **Back** and save as usual. Leaving without saving also puts the layers back as they were. The game stores the HUD itself; SwoftyMod keeps the presets in `hud/osd-layers.json` in the launcher's data folder, so they survive restores. The arrows on each panel fold it away to reach the elements under it.
+
 ## Loading waits
 
 The game holds a track's loading screen, the story hub's loading screen and the change from one session to the next for at least 3 seconds. SwoftyMod skips that minimum, so each one ends as soon as its loading is done. A load that takes longer than 3 seconds takes as long as before.
