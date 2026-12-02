@@ -1,6 +1,7 @@
 #include "core/hud/hud_font_atlas.hpp"
 #include "core/hud/hud_ttf.hpp"
 #include "core/hud/osd_editor_layouts.hpp"
+#include "core/hud/osd_editor_live.hpp"
 #include "core/hud/osd_editor_logic.hpp"
 #include "core/hud/osd_editor_view.hpp"
 #include "lib/raster.hpp"
@@ -790,6 +791,62 @@ static void session_layouts()
     expect(!no_default.known && why.find("default") != std::string::npos, "a package without the default layout is not trusted");
 }
 
+struct LiveHeap {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(0x1000);
+    static constexpr uintptr_t BASE = 0x10000;
+    bool readable(uintptr_t a, size_t n) const { return a >= BASE && a + n <= BASE + bytes.size(); }
+    uintptr_t translate(uintptr_t a) const { return reinterpret_cast<uintptr_t>(bytes.data()) + (a - BASE); }
+    template <class T> void put(uintptr_t a, T v) { std::memcpy(bytes.data() + (a - BASE), &v, sizeof v); }
+    void text(uintptr_t a, const char *t) { std::memcpy(bytes.data() + (a - BASE) + o::STR_CHARS, t, std::strlen(t) + 1); }
+};
+
+static void live_layout()
+{
+    constexpr uintptr_t PATH = 0x10100, ROOT = 0x10200, RACE = 0x10280, DEF = 0x10300;
+    LiveHeap h;
+    hud::slots::Reader<LiveHeap> r{h};
+    h.text(ROOT, "hud_layouts");
+    h.text(RACE, "race");
+    h.text(DEF, "default");
+    h.put(PATH + o::PATH_ROOT, ROOT);
+    h.put(PATH + o::PATH_PARTS, RACE);
+    h.put(PATH + o::PATH_PARTS + 8, DEF);
+    h.put<uint64_t>(PATH + o::PATH_COUNT, 2);
+    o::LivePath p;
+    expect(o::read_path(r, PATH, p) && p.text() == "hud_layouts/race/default" && p.layout() == "race",
+           "live: the HUD screen's path reads as root and parts");
+    expect(p == o::live_path("hud_layouts", "race"), "live: a tab's path is the session path's shape");
+    h.put<uint64_t>(PATH + o::PATH_COUNT, 1);
+    h.put(PATH + o::PATH_PARTS, DEF);
+    expect(o::read_path(r, PATH, p) && p.layout().empty() && p == o::live_path("hud_layouts", ""),
+           "live: a session without its own layout builds default alone");
+    h.put<uint64_t>(PATH + o::PATH_COUNT, 5);
+    expect(!o::read_path(r, PATH, p), "live: a path of more parts than the game's is refused");
+    h.put<uint64_t>(PATH + o::PATH_COUNT, 2);
+    h.put(PATH + o::PATH_PARTS + 8, uintptr_t(0x90000));
+    expect(!o::read_path(r, PATH, p), "live: a part that does not read is refused");
+
+    expect(o::is_live_hud(0x5440, 0x5740, false), "live: the HUD screen's own build is recognised");
+    expect(!o::is_live_hud(0x52b0, 0, true), "live: the editor's layout switch is not the HUD screen");
+    expect(!o::is_live_hud(0x5440, 0x5740, true) && !o::is_live_hud(0x5440, 0x5700, false),
+           "live: another caller is not the HUD screen");
+
+    o::LiveHud hud;
+    o::LivePath want;
+    expect(!o::steer(hud, true, "qualifying", want), "live: nothing is rebuilt before the game built the HUD screen");
+    hud.dynamic = 0x5440;
+    hud.session = hud.shown = o::live_path("hud_layouts", "race");
+    expect(!o::steer(hud, true, "race", want), "live: the session's own tab leaves the HUD as built");
+    expect(o::steer(hud, true, "qualifying", want) && want.text() == "hud_layouts/qualifying/default",
+           "live: another tab rebuilds the HUD for that layout");
+    hud.shown = want;
+    expect(!o::steer(hud, true, "qualifying", want), "live: a tab already shown is not rebuilt again");
+    expect(o::steer(hud, false, "", want) && want == hud.session, "live: closing the editor builds the session's layout again");
+    expect(o::steer(hud, true, "", want) && want == hud.session, "live: an unread editor layout keeps the session's");
+    hud.shown = hud.session;
+    expect(!o::steer(hud, false, "", want), "live: a closed editor over the session's layout does nothing");
+}
+
 static void history()
 {
     int race = o::profile_of("race"), prac = o::profile_of("practice");
@@ -958,6 +1015,7 @@ int main(int argc, char **argv)
     session_layouts();
     history();
     scripted_undo();
+    live_layout();
     if (argc > 1)
         preview(argv[1]);
     std::printf("%s\n", failed ? "FAILED" : "all passed");

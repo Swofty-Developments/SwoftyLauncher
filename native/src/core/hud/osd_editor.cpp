@@ -1,6 +1,7 @@
 #include "core/hud/osd_editor.hpp"
 
 #include "core/hud/osd_editor_layouts.hpp"
+#include "core/hud/osd_editor_live.hpp"
 #include "core/hud/slots.hpp"
 #include "core/hud/slots_logic.hpp"
 #include "core/runtime/build.hpp"
@@ -10,6 +11,7 @@
 #include <windows.h>
 
 #include <safetyhook.hpp>
+#include <swofty/game.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
@@ -49,6 +51,15 @@ const runtime::Sig S_COMMAND{"Game_HudCustomisation_LeaveScreen",
                              0x1c10810};
 const runtime::Sig S_APPLY{"Game_HudCustomisation_ApplyData", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 58 89 D7 48 89 CE",
                            0x380fe20};
+const runtime::Sig S_DYNAMIC{"Game_Read_MfdConfig",
+                             "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 88 01 00 00 C5 78 29 84 24 70 01 00 00 C5 F8 29 BC 24 "
+                             "60 01 00 00 C5 F8 29 B4 24 50 01 00 00 44 89 CB",
+                             0x14c7cd0};
+const runtime::Sig S_SET_INT{
+    "Ne_Property_SetS32IfChanged",
+    "41 56 56 57 55 53 48 81 EC 20 03 00 00 F6 41 26 01 0F 85 ?? ?? ?? ?? 44 89 CB 44 89 C7 49 89 D6 48 89 "
+    "CE 48 8B 49 58 48 8B 01 FF 50 38 84 DB 75 0D 8B 08 B0",
+    0x972de0};
 
 struct Mem {
     bool readable(uintptr_t a, size_t n) const { return swofty::mem::readable(a, n); }
@@ -60,6 +71,17 @@ using Apply_t = void (*)(void *, uint32_t);
 using Activated_t = void (*)(void *);
 using Command_t = void *(*)(void *, void *);
 using Elements_t = uintptr_t (*)(uintptr_t);
+using SetInt_t = void (*)(void *, const int32_t *, uint64_t, uint64_t);
+
+struct GamePath {
+    swofty::game::NeStr *root = nullptr;
+    void *spare = nullptr;
+    swofty::game::NeStr *parts[PATH_MAX_PARTS] = {};
+    uint64_t count = 0;
+};
+static_assert(sizeof(GamePath) == PATH_SIZE);
+constexpr uintptr_t NODE_FLAGS = 0x26;
+constexpr ULONGLONG REAPPLY_MS = 250;
 
 struct Elem {
     uint32_t key = 0;
@@ -99,6 +121,14 @@ struct Flow {
     SessionComponents sessions;
     std::atomic<int> sessions_state{0};
     History history;
+
+    safetyhook::InlineHook dynamic;
+    SetInt_t set_int = nullptr;
+    bool live_off = false;
+    std::mutex live_lock;
+    LiveHud live;
+    std::string live_why;
+    ULONGLONG reapply_at = 0;
 };
 
 Flow &flow()
@@ -208,6 +238,32 @@ void *command_hook(void *vm, void *msg)
     if (hash == CMD_DISCARD || hash == CMD_SAVE)
         fl.leave.store(hash, std::memory_order_release);
     return fl.command.call<void *>(vm, msg);
+}
+
+uint64_t dynamic_hook(void *dynamic, void *path, void *ctx, char attach_only)
+{
+    Flow &fl = flow();
+    auto d = reinterpret_cast<uintptr_t>(dynamic);
+    Mem m;
+    sl::Reader<Mem> r{m};
+    LivePath p;
+    if (is_live_hud(d, reinterpret_cast<uintptr_t>(ctx), attach_only != 0) &&
+        read_path(r, reinterpret_cast<uintptr_t>(path), p)) {
+        {
+            std::lock_guard<std::mutex> g(fl.live_lock);
+            fl.live.dynamic = d;
+            fl.live.ctx = reinterpret_cast<uintptr_t>(ctx);
+            fl.live.dynamic_vt = r.ptr(d);
+            fl.live.screen_vt = r.ptr(d - LIVE_DYNAMIC);
+            fl.live.serial = runtime::session_serial();
+            fl.live.session = p;
+            fl.live.shown = p;
+        }
+        swofty::log("[osd-editor] the HUD screen built its layout from %s", p.text().c_str());
+    } else if (attach_only && read_path(r, reinterpret_cast<uintptr_t>(path), p)) {
+        swofty::log("[osd-editor] the HUD editor's own layout is %s", p.text().c_str());
+    }
+    return fl.dynamic.call<uint64_t>(dynamic, path, ctx, attach_only);
 }
 
 void refresh_elements(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
@@ -492,6 +548,100 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
     return false;
 }
 
+int32_t layout_index(const sl::Reader<Mem> &r, uintptr_t data, const std::string &name)
+{
+    uintptr_t list = r.ptr(data + sl::LAYOUT_LIST), end = r.ptr(data + sl::LAYOUT_LIST_END);
+    if (name.empty() || !list || end <= list || (end - list) / 8 > 32)
+        return -1;
+    for (size_t i = 0; i < (end - list) / 8; i++) {
+        uintptr_t rec = r.ptr(list + i * 8);
+        uintptr_t name_at = rec ? r.ptr(rec + L_NAME) : 0;
+        if (name_at && nestr(r, r.ptr(name_at)) == name)
+            return int32_t(i);
+    }
+    return -1;
+}
+
+bool live_ok(const sl::Reader<Mem> &r, const LiveHud &h, uintptr_t data, std::string &why)
+{
+    if (!runtime::session_life::session_live(runtime::session_kind()) || runtime::session_serial() != h.serial) {
+        why = "the HUD screen belongs to another session";
+        return false;
+    }
+    if (r.ptr(h.dynamic) != h.dynamic_vt || r.ptr(h.screen()) != h.screen_vt) {
+        why = "the HUD screen is gone";
+        return false;
+    }
+    if (r.ptr(h.screen() + LIVE_DATA) != data) {
+        why = "the HUD screen reads other customisation data";
+        return false;
+    }
+    return true;
+}
+
+bool build_live(Flow &fl, const sl::Reader<Mem> &r, const LiveHud &h, const LivePath &want, int32_t index)
+{
+    namespace g = swofty::game;
+    if (!fl.dynamic || !g::Ne_Make_StrFromCStr.address() || want.parts.empty() || want.parts.size() > PATH_MAX_PARTS)
+        return false;
+    GamePath p;
+    g::Ne_Make_StrFromCStr(&p.root, want.root.c_str(), 0, 0);
+    for (const std::string &part : want.parts)
+        g::Ne_Make_StrFromCStr(&p.parts[p.count++], part.c_str(), 0, 0);
+    uintptr_t node = r.ptr(h.screen() + LIVE_INDEX_NODE);
+    uint8_t flags = 1;
+    if (fl.set_int && node && r.get(node + NODE_FLAGS, flags) && !(flags & 1))
+        fl.set_int(reinterpret_cast<void *>(node), &index, 0, 0);
+    fl.dynamic.call<uint64_t>(reinterpret_cast<void *>(h.dynamic), &p, reinterpret_cast<void *>(h.ctx), char(0));
+    g::Ne_Make_StrFromCStr(&p.root, nullptr, 0, 0);
+    for (uint64_t i = 0; i < p.count; i++)
+        g::Ne_Make_StrFromCStr(&p.parts[i], nullptr, 0, 0);
+    return true;
+}
+
+void steer_live(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, bool open, const std::string &editor_layout)
+{
+    if (fl.live_off)
+        return;
+    LiveHud h;
+    LivePath want;
+    {
+        std::lock_guard<std::mutex> g(fl.live_lock);
+        if (!steer(fl.live, open, editor_layout, want))
+            return;
+        h = fl.live;
+    }
+    std::string why;
+    if (!live_ok(r, h, data, why)) {
+        if (why != fl.live_why)
+            swofty::log("[osd-editor] the HUD art stays on %s: %s", h.shown.text().c_str(), why.c_str());
+        fl.live_why = why;
+        if (!open) {
+            std::lock_guard<std::mutex> g(fl.live_lock);
+            if (fl.live.dynamic == h.dynamic)
+                fl.live = LiveHud{};
+        }
+        return;
+    }
+    int32_t index = layout_index(r, data, want.layout());
+    if (!build_live(fl, r, h, want, index)) {
+        why = "the game's string or layout function is missing";
+        if (why != fl.live_why)
+            swofty::log("[osd-editor] the HUD art stays on %s: %s", h.shown.text().c_str(), why.c_str());
+        fl.live_why = why;
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> g(fl.live_lock);
+        if (fl.live.dynamic == h.dynamic)
+            fl.live.shown = want;
+    }
+    fl.live_why.clear();
+    swofty::log("[osd-editor] the HUD screen now shows %s (layout %d)%s", want.text().c_str(), index,
+                open ? " for the editor's tab" : ", the session's own");
+    fl.reapply_at = open ? GetTickCount64() + REAPPLY_MS : 0;
+}
+
 void frame(double, void *)
 {
     Flow &fl = flow();
@@ -503,6 +653,7 @@ void frame(double, void *)
     uintptr_t ctrl = r.editor(data);
     bool open = ctrl != 0;
     if (!open) {
+        steer_live(fl, r, data, false, {});
         if (fl.was_open) {
             fl.was_open = false;
             fl.open.store(false, std::memory_order_release);
@@ -533,6 +684,7 @@ void frame(double, void *)
     r.get(ctrl + sl::C_LAYOUT, layout);
     std::array<int, PROFILES> layout_of{-1, -1, -1, -1, -1};
     int profile = -1;
+    std::string editor_layout;
     uintptr_t list = r.ptr(data + sl::LAYOUT_LIST), end = r.ptr(data + sl::LAYOUT_LIST_END);
     if (list && end > list && (end - list) / 8 <= 32)
         for (size_t i = 0; i < (end - list) / 8; i++) {
@@ -541,6 +693,8 @@ void frame(double, void *)
                 continue;
             uintptr_t name_at = r.ptr(rec + L_NAME);
             std::string name = name_at ? nestr(r, r.ptr(name_at)) : std::string();
+            if (int(i) == layout)
+                editor_layout = name;
             if (profile_of(name) < 0)
                 name = after_prefix(nestr(r, r.ptr(rec + L_LABEL)), LAYOUT_LABEL);
             int p = profile_of(name);
@@ -550,6 +704,12 @@ void frame(double, void *)
             if (int(i) == layout)
                 profile = p;
         }
+    steer_live(fl, r, data, true, editor_layout);
+    if (fl.reapply_at && GetTickCount64() >= fl.reapply_at) {
+        fl.reapply_at = 0;
+        if (fl.apply)
+            fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
+    }
     View v;
     read_view(fl, r, data, v);
     if (!fl.was_open) {
@@ -710,11 +870,43 @@ void frame(double, void *)
     }
 }
 
-bool env_off()
+bool env_off(const char *name)
 {
     char v[8] = {};
-    DWORD n = GetEnvironmentVariableA("SWOFTY_OSD_EDITOR", v, sizeof v);
+    DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
     return n && n < sizeof v && v[0] == '0';
+}
+
+void hook_live(Flow &fl)
+{
+    fl.live_off = true;
+    if (env_off("SWOFTY_OSD_LIVE")) {
+        swofty::log("[osd-editor] the HUD art keeps the session's layout: SWOFTY_OSD_LIVE=0");
+        return;
+    }
+    uintptr_t dynamic = swofty::api->resolve("Game_Read_MfdConfig");
+    if (!dynamic)
+        dynamic = runtime::find(S_DYNAMIC, "HUD editor", "osd-editor");
+    uintptr_t set_int = swofty::api->resolve("Ne_Property_SetS32IfChanged");
+    if (!set_int)
+        set_int = runtime::find(S_SET_INT, "HUD editor", "osd-editor");
+    if (!dynamic || !swofty::mem::in_image(dynamic) || !swofty::game::Ne_Make_StrFromCStr.address()) {
+        swofty::log("[osd-editor] the HUD screen's layout function did not resolve; the HUD art keeps the session's layout and "
+                    "only the boxes follow the tabs");
+        return;
+    }
+    auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(dynamic), reinterpret_cast<void *>(&dynamic_hook));
+    if (!h) {
+        swofty::log("[osd-editor] hooking the HUD screen's layout function failed; the HUD art keeps the session's layout");
+        return;
+    }
+    fl.dynamic = std::move(*h);
+    if (set_int && swofty::mem::in_image(set_int))
+        fl.set_int = reinterpret_cast<SetInt_t>(set_int);
+    fl.live_off = false;
+    uintptr_t base = swofty::api->module_base();
+    swofty::log("[osd-editor] the HUD art follows the tabs: layouts base+0x%llx, layout index setter base+0x%llx",
+                (unsigned long long)(dynamic - base), (unsigned long long)(fl.set_int ? set_int - base : 0));
 }
 
 }
@@ -759,7 +951,7 @@ Model snapshot(uint64_t known_serial, bool &lib_changed)
 void setup()
 {
     Flow &fl = flow();
-    if (env_off()) {
+    if (env_off("SWOFTY_OSD_EDITOR")) {
         swofty::log("[osd-editor] off: SWOFTY_OSD_EDITOR=0");
         return;
     }
@@ -792,6 +984,7 @@ void setup()
     fl.select = reinterpret_cast<Select_t>(select);
     fl.apply = reinterpret_cast<Apply_t>(apply);
     fl.hooked = true;
+    hook_live(fl);
     uintptr_t base = swofty::api->module_base();
     swofty::log("[osd-editor] HUD editor hooked: screen base+0x%llx, commands base+0x%llx, layout base+0x%llx, apply base+0x%llx",
                 (unsigned long long)(activated - base), (unsigned long long)(command - base), (unsigned long long)(select - base),
