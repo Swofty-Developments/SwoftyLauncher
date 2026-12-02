@@ -340,7 +340,9 @@ pub(super) fn write_frontend(
         &mut career_warnings,
     )?;
     let track_select = tracks.is_some();
-    if let Some(e) = tracks {
+    let mut track_rows = Vec::new();
+    if let Some(mut e) = tracks {
+        track_rows = std::mem::take(&mut e.rows);
         frontend.extend(e.patches());
     }
     let mut home_lines = Vec::new();
@@ -402,7 +404,7 @@ pub(super) fn write_frontend(
             Box::new(move |_| Ok(templates)),
         ));
     }
-    write_archive_copying(src_h, dst_h, frontend, Vec::new(), copied, archives)?;
+    write_archive_copying(src_h, dst_h, frontend, track_rows, copied, archives)?;
     if tile_images_built {
         let name = ui_file("flow_frontend.erp");
         let report = check::archive_files(&[(name.as_str(), src_h.as_path(), dst_h.as_path())])?;

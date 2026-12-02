@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::ErpFile;
-use swofty_formats::pkg::{Node, Pkg, Val};
+use swofty_formats::pkg::{Node, Pkg, Val, Value};
 
-use super::archives::{ArchiveWriter, read_frag, write_archive_copying};
+use super::archives::{Added, ArchiveWriter, read_frag, write_archive_copying};
 use super::era::{first_root, set_dbentry, set_layout};
 use super::node::*;
 use super::{Patch, Writer, check, hub, idf, ui_file};
@@ -20,6 +20,16 @@ pub const GP_UI: &str = "eaid://ui_package/screens/home_solo.ui";
 pub const GP_FRAGMENT: usize = 1;
 pub const STACK: &str =
     "eaid://ui_package/art/components/leaderboards/custom_track_select/custom_track_select_stack.idf";
+pub const PILL: &str =
+    "eaid://ui_package/art/components/leaderboards/custom_track_select/custom_track_select_pill.idf";
+pub const HEADER: &str =
+    "eaid://ui_package/art/components/leaderboards/custom_track_select/custom_track_select_header.idf";
+pub const TT_STACK: &str =
+    "eaid://ui_package/art/components/leaderboards/custom_track_select/swofty_tt_track_stack.idf";
+pub const TT_PILL: &str =
+    "eaid://ui_package/art/components/leaderboards/custom_track_select/swofty_tt_track_pill.idf";
+pub const TT_HEADER: &str =
+    "eaid://ui_package/art/components/leaderboards/custom_track_select/swofty_tt_track_header.idf";
 pub const SHARED: [&str; 2] = ["persistent.erp", "flow_persistent.erp"];
 
 pub const ROWS: &str = "track_tab_list";
@@ -45,6 +55,12 @@ const EMPTY_NODE: &str = "track_tab_empty_state";
 pub const TAB_SCENE: &str = "track_tab_navigation";
 const EMPTY_SCENE: &str = "track_tab_empty_label";
 const ROW_KEEP: [&str; 5] = ["round", "flag", "track", "circuit", "icon"];
+pub const CIRCUIT: &str = "circuit";
+pub const LENGTH: &str = "base_track.stats.CircuitLength_kilometers.value";
+const NO_CIRCUIT: &str = "circuit_empty";
+const TAB_TOOLTIPS: [&str; 2] = ["tooltip_left", "tooltip_right"];
+const WEATHER_CHOICE: &str = "weather.weather_selector.pages.entry_2.is_visible";
+const WEATHER_SELECTOR: &str = "track_select.weather.weather_selector";
 const WEATHER_KEYS: [(&str, &str, &str); 2] = [
     ("weather_trigger_left", "Menu Trigger Left", "decrement"),
     ("weather_trigger_right", "Menu Trigger Right", "increment"),
@@ -63,6 +79,11 @@ const INSTRUCTION_Y: f64 = 3.5;
 const CONTEXTUAL_Y: f64 = 2.84;
 const PREVIEW_Y: f64 = 2.3;
 const PREVIEW_SCALE: f64 = 1.35;
+const ROW_SHIFT: f64 = 0.9;
+const LENGTH_X: f64 = 5.68;
+const LENGTH_WIDTH: f64 = 2.3;
+const LENGTH_GAP: f64 = 0.12;
+const LENGTH_STYLE: &str = "17_regular";
 const GUIDS: [(&str, &str); 2] = [
     (TAB_SCENE, "7c3e9a51-2b4d-4f60-8e1a-5d2c7b9f0e31"),
     (EMPTY_SCENE, "1a8f4c2e-6d3b-4e7a-9c05-b2e4f6a8d142"),
@@ -133,13 +154,23 @@ pub fn taken(ui: &[u8], scene: &[u8]) -> Result<bool> {
 }
 
 fn row(entry: &mut Node) -> Result<()> {
+    let at = format!("{LIST}.{}.content", entry.name());
     let content = entry.child_mut("content")?;
     content
         .slot_mut(CHILDREN)?
         .retain(|k| !k.is_node() || ROW_KEEP.contains(&k.name()));
     let round = content.child_mut("round")?;
-    literal_text(round, "")?;
-    set_bool(round, "visible", false)?;
+    set_prop(
+        round,
+        "text",
+        obj(vec![
+            ("value", s("")),
+            ("dbentry", s(LENGTH)),
+            ("isloctag", boolv(true)),
+        ]),
+    )?;
+    set_prop_value(round, "localise", Val::bool(true))?;
+    set_bool(round, "visible", true)?;
     let flag = content.child_mut("flag")?;
     set_dbentry(flag, "textureOverride", "textures.flag_rectangle_small")?;
     set_bool(flag, "visible", true)?;
@@ -156,12 +187,27 @@ fn row(entry: &mut Node) -> Result<()> {
         .o_mut()?
         .at_mut("circuit")?
         .o_mut()?;
-    set_str(replacement, "dbentry", "circuit_title")?;
+    set_str(replacement, "dbentry", CIRCUIT)?;
     set_bool(content.child_mut("icon")?, "visible", false)?;
+    let circuit = format!("{at}.circuit");
+    let check = format!("{at}.{NO_CIRCUIT}");
     content.slot_mut(CHILDREN)?.extend([
         hidden("arrows", &["toggles"]),
         hidden("next_label", &["next_track_text"]),
+        svcd_node(
+            NO_CIRCUIT,
+            *b"stri",
+            "",
+            CIRCUIT,
+            vec![
+                event("yes", vec![sig(&circuit, "hide", "yes")]),
+                event("no", vec![sig(&circuit, "show", "no")]),
+            ],
+        ),
     ]);
+    for pin in ["register", "query"] {
+        wire_command(content, "on_initialise", &check, pin)?;
+    }
     Ok(())
 }
 
@@ -170,6 +216,7 @@ fn rows(gp: &Pkg, stock: &Node) -> Result<Node> {
     rename_refs(&mut list, GP_LIST, LIST);
     rename_refs(&mut list, GP_GROUP, CAROUSEL);
     rename(&mut list, "carousel")?;
+    set_bool(&mut list, "handleInput", true)?;
     set_bool(&mut list, "canPressSelect", true)?;
     set_bool(&mut list, "canPressBack", true)?;
     for key in ["data", "dataContext"] {
@@ -203,6 +250,9 @@ fn tab_bar(weather: &Node) -> Result<Node> {
     set_layout(&mut bar, &[TAB_SCENE])?;
     let selector = bar.child_mut("weather_selector")?;
     selector.props_mut()?.drop_key("dataContext");
+    for tip in TAB_TOOLTIPS {
+        set_bool(selector.child_mut(tip)?, "visible", true)?;
+    }
     let pages = selector.child_mut("pages")?;
     for key in ["data", "dataContext"] {
         set_dbentry(pages, key, TABS)?;
@@ -234,6 +284,16 @@ fn weather_keys(screen: &mut Node) -> Result<Vec<Node>> {
     for (tip, name) in WEATHER_TOOLTIPS {
         set_prop_value(selector.child_mut(tip)?, "tooltipsName", Val::str(name))?;
     }
+    let tips = |pin: &str, from: &str| -> Vec<Node> {
+        WEATHER_TOOLTIPS
+            .iter()
+            .map(|(tip, _)| sig(&format!("{WEATHER_SELECTOR}.{tip}"), pin, from))
+            .collect()
+    };
+    add_events(
+        screen.find_mut(WEATHER_CHOICE)?,
+        vec![event("yes", tips("show", "yes")), event("no", tips("hide", "no"))],
+    )?;
     let stock = screen.child("leaderboard_pressed")?.clone();
     WEATHER_KEYS
         .into_iter()
@@ -416,9 +476,12 @@ pub fn build_scene(data: &[u8]) -> Result<Vec<u8>> {
     if idf::find(root, TAB_SCENE).is_some() {
         return Err(err(format!("{SCENE} already has {TAB_SCENE}")));
     }
-    idf::retarget(
-        idf::find_mut(root, "carousel").ok_or_else(|| err("the scene has no carousel"))?,
-        STACK,
+    let carousel = idf::find_mut(root, "carousel").ok_or_else(|| err("the scene has no carousel"))?;
+    idf::retarget(carousel, TT_STACK)?;
+    idf::set_param(
+        carousel,
+        "XrefMaterialBinding",
+        Val::str(idf::material_binding(STACK)),
     )?;
     move_to(
         root,
@@ -453,15 +516,141 @@ pub fn build_scene(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// The edited track_select.ui and track_select.idf of one archive.
+fn param_f(e: &Node, name: &str) -> Result<f64> {
+    match idf::param(e, name).map(|v| &v.value) {
+        Some(Value::Raw(b)) if b.len() == 4 => {
+            Ok(f32::from_le_bytes(b[..4].try_into().expect("4 bytes")) as f64)
+        }
+        _ => Err(err(format!("{} has no float {name}", idf::elem_name(e)))),
+    }
+}
+
+fn x_of(root: &Node, name: &str) -> Result<f64> {
+    Ok(idf::position(idf::expect(root, name)?).map_or(0.0, |p| p[0]))
+}
+
+fn set_x(root: &mut Node, name: &str, x: f64) -> Result<()> {
+    let e = idf::find_mut(root, name).ok_or_else(|| err(format!("the scene has no element {name}")))?;
+    let [_, y, z] = idf::position(e).unwrap_or([0.0; 3]);
+    e.o_mut()?.set("position", Node::Val(idf::vec3([x, y, z, 0.0])));
+    Ok(())
+}
+
+/// TT_PILL from the Grand Prix row scene: the row's content moved left by the round column it drops, so the
+/// flag starts at the row's edge, and the round label moved to the right end to show the circuit length. The
+/// circuit name ends before it.
+pub fn pill_scene(stock: &[u8]) -> Result<Vec<u8>> {
+    idf::renamed_scene(stock, PILL, TT_PILL, |root| {
+        let column = x_of(root, "track_flag")? - x_of(root, "round_stacker")?;
+        if (column - ROW_SHIFT).abs() > 0.01 {
+            return Err(err(format!(
+                "{PILL}: the flag is {column:.2} right of the round column, not {ROW_SHIFT}"
+            )));
+        }
+        let fade = x_of(root, "transition_fade_content")?;
+        set_x(root, "transition_fade_content", fade - ROW_SHIFT)?;
+        let origin: f64 = [
+            "reaction_boundless",
+            "reaction_anim_null",
+            "transition_fade_content",
+            "transition_content",
+        ]
+        .into_iter()
+        .map(|name| x_of(root, name))
+        .sum::<Result<f64>>()?;
+        let stacker = idf::expect(root, "track_text_stacker")?;
+        let text_x = origin + idf::position(stacker).map_or(0.0, |p| p[0]);
+        let gap = param_f(stacker, "gap")?;
+        let name = param_f(idf::expect(root, "track_name_text")?, "boxWidth")?;
+        let circuit = LENGTH_X - LENGTH_GAP - (text_x + name + gap);
+        if circuit < 1.0 {
+            return Err(err(format!(
+                "{PILL}: only {circuit:.2} left for the circuit name"
+            )));
+        }
+        let c = idf::find_mut(root, "circuit_name_text")
+            .ok_or_else(|| err(format!("{PILL} has no circuit_name_text")))?;
+        idf::set_param(c, "boxWidth", idf::fp32(circuit))?;
+        set_x(root, "round_stacker", LENGTH_X - origin)?;
+        let length =
+            idf::find_mut(root, "round text").ok_or_else(|| err(format!("{PILL} has no round text")))?;
+        idf::set_param(length, "boxWidth", idf::fp32(LENGTH_WIDTH))?;
+        idf::set_param_like(length, "style", Val::str(LENGTH_STYLE))
+    })
+}
+
+/// TT_HEADER from the Grand Prix rows' header, its titles moved left with the rows.
+pub fn header_scene(stock: &[u8]) -> Result<Vec<u8>> {
+    idf::renamed_scene(stock, HEADER, TT_HEADER, |root| {
+        let fade = x_of(root, "transition_fade_content")?;
+        set_x(root, "transition_fade_content", fade - ROW_SHIFT)
+    })
+}
+
+fn swap_refs(e: &mut Node, swaps: &[(&str, &str)], found: &mut BTreeSet<String>) -> Result<()> {
+    let swap = idf::param_str(e, "fileRef").and_then(|f| swaps.iter().copied().find(|(a, _)| *a == f));
+    if let Some((from, to)) = swap {
+        idf::retarget(e, to)?;
+        idf::set_param(e, "XrefMaterialBinding", Val::str(idf::material_binding(from)))?;
+        found.insert(from.to_owned());
+    }
+    if e.as_obj()
+        .and_then(|o| o.get("children"))
+        .and_then(Node::as_arr)
+        .is_some()
+    {
+        for c in idf::children_mut(e)? {
+            swap_refs(c, swaps, found)?;
+        }
+    }
+    Ok(())
+}
+
+/// TT_STACK from the Grand Prix rows' stack, its header and pills pointed at TT_HEADER and TT_PILL. They keep
+/// the stock scenes' material bindings, clips and meshes, which they name by path.
+pub fn stack_scene(stock: &[u8]) -> Result<Vec<u8>> {
+    idf::renamed_scene(stock, STACK, TT_STACK, |root| {
+        let swaps = [(PILL, TT_PILL), (HEADER, TT_HEADER)];
+        let mut found = BTreeSet::new();
+        swap_refs(root, &swaps, &mut found)?;
+        match swaps.iter().find(|(from, _)| !found.contains(*from)) {
+            Some((from, _)) => Err(err(format!("{STACK} has no reference to {from}"))),
+            None => Ok(()),
+        }
+    })
+}
+
+/// The three row scenes, built from the Grand Prix ones in `src`.
+pub(super) fn row_scenes(src: &Path) -> Result<Vec<Added>> {
+    Ok(vec![
+        (
+            TT_STACK.to_owned(),
+            "UILayout",
+            vec![stack_scene(&read_frag(src, STACK, 0)?)?],
+        ),
+        (
+            TT_PILL.to_owned(),
+            "UILayout",
+            vec![pill_scene(&read_frag(src, PILL, 0)?)?],
+        ),
+        (
+            TT_HEADER.to_owned(),
+            "UILayout",
+            vec![header_scene(&read_frag(src, HEADER, 0)?)?],
+        ),
+    ])
+}
+
+/// The edited track_select.ui and track_select.idf of one archive, and the row scenes the idf points at.
 pub(super) struct Edit {
     pub(super) ui: Vec<u8>,
     pub(super) scene: Vec<u8>,
+    pub(super) rows: Vec<Added>,
 }
 
 impl Edit {
     pub(super) fn patches<'a>(self) -> Vec<(&'static str, usize, Patch<'a>)> {
-        let Edit { ui, scene } = self;
+        let Edit { ui, scene, .. } = self;
         vec![
             (UI, 0, Box::new(move |_: &[u8]| Ok(ui)) as Patch),
             (SCENE, 0, Box::new(move |_: &[u8]| Ok(scene)) as Patch),
@@ -485,10 +674,12 @@ pub(super) fn edit(
         if taken(&ui, &scene)? {
             return Ok(None);
         }
-        let gp = read_frag(&input(&ui_file(GP_ARCHIVE)), GP_UI, GP_FRAGMENT)?;
+        let gp_src = input(&ui_file(GP_ARCHIVE));
+        let gp = read_frag(&gp_src, GP_UI, GP_FRAGMENT)?;
         Ok(Some(Edit {
             ui: build_ui(&ui, &gp)?,
             scene: build_scene(&scene)?,
+            rows: row_scenes(&gp_src)?,
         }))
     })();
     match built {
@@ -526,7 +717,8 @@ pub(super) fn write_screen(
 ) -> Result<Vec<&'static str>> {
     let rel = ARCHIVES[1];
     let mut written = Vec::new();
-    if let Some(e) = edit(input, writer, rel, lines, warnings)? {
+    if let Some(mut e) = edit(input, writer, rel, lines, warnings)? {
+        let rows = std::mem::take(&mut e.rows);
         let src = input(&ui_file(rel));
         let mut have = BTreeSet::new();
         for shared in SHARED.iter().chain([&rel]) {
@@ -542,7 +734,7 @@ pub(super) fn write_screen(
             &src,
             &out.join(ui_file(rel)),
             e.patches(),
-            Vec::new(),
+            rows,
             plan.add,
             archives,
         )?;
