@@ -1,0 +1,633 @@
+#include "core/hud/hud_font_atlas.hpp"
+#include "core/hud/hud_ttf.hpp"
+#include "core/hud/osd_editor_logic.hpp"
+#include "core/hud/osd_editor_view.hpp"
+#include "lib/raster.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+
+namespace o = hud::osd;
+
+static int failed = 0;
+static void expect(bool ok, const char *what)
+{
+    std::printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok)
+        failed++;
+}
+
+static bool near(float a, float b, float eps = 0.001f) { return std::fabs(a - b) <= eps; }
+
+static o::Patch patch(uint8_t fields, float x, float y, bool enabled = true, float opacity = 1, float scale = 1)
+{
+    o::Patch p;
+    p.fields = fields;
+    p.p = {x, y, opacity, scale, enabled};
+    return p;
+}
+
+static o::Places defaults()
+{
+    o::Places d;
+    d["dial_f1"] = {1, -4, 1, 1, true};
+    d["minimap"] = {-8, -4, 1, 1, true};
+    d["speed_trap"] = {0, 3, 1, 1, false};
+    return d;
+}
+
+static void keys()
+{
+    expect(o::element_key("race", "dial_f1") == 647083312u, "race + dial_f1 is the key in hud_customisation.xml");
+    expect(o::element_key("qualifying", "minimap") == 1516591561u, "qualifying + minimap is the key in hud_customisation.xml");
+    expect(o::element_key("time_trial", "dial_f1") == 1952319071u, "time_trial + dial_f1 is the key in hud_customisation.xml");
+    expect(o::profile_of_key(647083312u, "dial_f1") == o::profile_of("race"), "a key maps back to its session layout");
+    expect(o::profile_of_key(647083312u, "minimap") == -1, "a key under another component maps to no layout");
+    expect(o::profile_of("practice") == 0 && o::profile_of("elimination") == 4 && o::profile_of("default") == -1,
+           "profiles are the five session layouts");
+    expect(o::after_prefix("lng_hud_component_pit_message", o::COMPONENT_LABEL) == "pit_message",
+           "component label prefix strips");
+    expect(o::after_prefix("lng_hud_layout_time_trial", o::LAYOUT_LABEL) == "time_trial", "layout label prefix strips");
+    expect(o::after_prefix("hud_component_x", o::COMPONENT_LABEL).empty(), "a label without the prefix names nothing");
+    expect(o::pretty("timing_pill_stack") == "Timing Pill Stack", "component names read as words");
+    expect(o::pretty("swofty_my_addon_radio") == "Radio", "an addon slot reads as its slot name");
+}
+
+static void composition()
+{
+    o::Library lib;
+    o::Preset a{"p1", "Low dials", {}}, b{"p2", "Minimal", {}};
+    a.items["dial_f1"] = patch(o::POS, 1, -5);
+    a.items["minimap"] = patch(o::POS, -9, -4.5f);
+    b.items["dial_f1"] = patch(o::POS | o::SCALE, 2, -5, true, 1, 0.8f);
+    b.items["speed_trap"] = patch(o::SHOWN, 0, 0, true);
+    lib.presets = {a, b};
+    int race = o::profile_of("race");
+    lib.profiles[size_t(race)].layers = {{"p1", true}, {"p2", true}};
+
+    o::Places c = o::compose(defaults(), lib, race);
+    expect(near(c["dial_f1"].x, 2) && near(c["dial_f1"].scale, 0.8f), "the top preset overrides the one below it");
+    expect(near(c["minimap"].x, -9), "a field only the lower preset sets shows through");
+    expect(c["speed_trap"].enabled, "a preset can put an element on the HUD");
+    expect(near(c["dial_f1"].opacity, 1), "a field no layer sets keeps the game default");
+
+    lib.profiles[size_t(race)].layers[1].on = false;
+    c = o::compose(defaults(), lib, race);
+    expect(near(c["dial_f1"].x, 1) && near(c["dial_f1"].y, -5) && near(c["dial_f1"].scale, 1), "a layer turned off drops out");
+    expect(!c["speed_trap"].enabled, "turning the layer off takes its element back off");
+    lib.profiles[size_t(race)].layers[1].on = true;
+
+    expect(o::move_layer(lib, race, 1, -1), "the top layer moves down");
+    c = o::compose(defaults(), lib, race);
+    expect(near(c["dial_f1"].x, 1) && near(c["dial_f1"].scale, 0.8f), "after the move the old bottom layer wins its fields");
+    expect(!o::move_layer(lib, race, 0, -1), "the bottom layer cannot move further down");
+    o::move_layer(lib, race, 0, 1);
+
+    lib.profiles[size_t(race)].edits["minimap"] = patch(o::POS, -7, -3);
+    c = o::compose(defaults(), lib, race);
+    expect(near(c["minimap"].x, -7), "unsaved edits sit above every layer");
+    expect(near(o::compose(defaults(), lib, race, false)["minimap"].x, -9), "composing without edits leaves them out");
+
+    int practice = o::profile_of("practice");
+    c = o::compose(defaults(), lib, practice);
+    expect(near(c["dial_f1"].x, 1) && near(c["minimap"].x, -8), "another profile's stack does not touch this one");
+
+    o::Places live = o::compose(defaults(), lib, race);
+    live["dial_f1"].opacity = 0.5f;
+    o::reconcile(lib, race, defaults(), live);
+    const o::Patches &e = lib.profiles[size_t(race)].edits;
+    expect(e.size() == 2 && e.count("dial_f1") && e.at("dial_f1").fields == o::OPACITY,
+           "reconcile keeps only the changed fields");
+    expect(e.count("minimap") && e.at("minimap").fields == o::POS, "reconcile keeps the earlier edit");
+    expect(o::diff(live, o::compose(defaults(), lib, race)).empty(), "after reconcile the profile composes to the live places");
+
+    std::string id = o::save_edits(lib, race, "Race preset");
+    expect(!id.empty() && lib.profiles[size_t(race)].edits.empty(), "saving moves the edits into a preset");
+    expect(lib.profiles[size_t(race)].layers.back().preset == id, "the new preset goes on top of the stack");
+    expect(o::diff(live, o::compose(defaults(), lib, race)).empty(), "saving does not move anything");
+    expect(o::find(lib, id)->name == "Race preset", "the preset takes the name asked for");
+    lib.profiles[size_t(race)].edits["minimap"] = patch(o::POS, -6, -3);
+    std::string id2 = o::save_edits(lib, race, "Race preset");
+    expect(o::find(lib, id2)->name == "Race preset 2", "a taken name gets a number");
+    expect(o::save_edits(lib, race, "x").empty(), "with no edits nothing is saved");
+
+    expect(o::add_layer(lib, practice, "p2"), "a saved preset can go on another profile's stack");
+    expect(!o::add_layer(lib, practice, "p2"), "a preset is on a stack once");
+    expect(!o::add_layer(lib, practice, "nope"), "an unknown preset cannot be added");
+    size_t presets = lib.presets.size();
+    expect(o::remove_layer(lib, race, 1) && lib.presets.size() == presets, "a layer another stack uses keeps its preset");
+    expect(o::remove_layer(lib, practice, 0), "removing the last use of a preset works");
+    expect(lib.presets.size() == presets - 1 && !o::find(lib, "p2"), "and deletes that preset");
+}
+
+static void copying()
+{
+    o::Library lib;
+    int race = o::profile_of("race"), practice = o::profile_of("practice");
+    o::Preset a{"p1", "Wide", {}};
+    a.items["minimap"] = patch(o::POS, -9.5f, -5);
+    lib.presets = {a};
+    lib.profiles[size_t(race)].layers = {{"p1", true}};
+    lib.profiles[size_t(race)].edits["dial_f1"] = patch(o::SCALE, 0, 0, true, 1, 1.4f);
+    o::Places race_defaults = defaults(), practice_defaults = defaults();
+    practice_defaults["dial_f1"].x = 3;
+    practice_defaults.erase("speed_trap");
+    practice_defaults["practice_programme"] = {4, 4, 1, 1, true};
+    o::Places from = o::compose(race_defaults, lib, race);
+    o::copy_profile(lib, race, practice, from, practice_defaults);
+    o::Places to = o::compose(practice_defaults, lib, practice);
+    expect(lib.profiles[size_t(practice)].layers.size() == 1, "copying takes the layers");
+    expect(o::same(to["dial_f1"], from["dial_f1"]) && o::same(to["minimap"], from["minimap"]),
+           "copying makes every shared element compose like the source");
+    expect(near(to["practice_programme"].x, 4), "an element only the target has keeps its place");
+    expect(!to.count("speed_trap"), "an element only the source has is not added");
+}
+
+static void files()
+{
+    o::Library lib;
+    o::Preset a{"p1", "Name \"quoted\"", {}};
+    a.items["dial_f1"] = patch(o::POS | o::OPACITY, 1.25f, -4.5f, true, 0.4f);
+    a.items["minimap"] = patch(o::SHOWN, 0, 0, false);
+    lib.presets = {a};
+    lib.next_id = 7;
+    lib.profiles[2].layers = {{"p1", false}};
+    lib.profiles[2].edits["minimap"] = patch(o::SCALE, 0, 0, true, 1, 1.5f);
+    std::string text = o::to_json(lib);
+    o::Library back;
+    std::string why;
+    expect(o::from_json(text, back, why), "the layer file reads back");
+    expect(back.next_id == 7 && back.presets.size() == 1 && back.presets[0].name == "Name \"quoted\"", "presets round trip");
+    const o::Patch &d = back.presets[0].items["dial_f1"];
+    expect(d.fields == (o::POS | o::OPACITY) && near(d.p.x, 1.25f) && near(d.p.y, -4.5f) && near(d.p.opacity, 0.4f),
+           "a patch keeps exactly its fields");
+    expect(back.presets[0].items["minimap"].fields == o::SHOWN && !back.presets[0].items["minimap"].p.enabled,
+           "visibility round trips");
+    expect(back.profiles[2].layers.size() == 1 && !back.profiles[2].layers[0].on, "a layer that is off stays off");
+    expect(near(back.profiles[2].edits["minimap"].p.scale, 1.5f), "edits round trip");
+    expect(o::to_json(back) == text, "writing what was read gives the same file");
+
+    expect(!o::from_json("[]", back, why), "a list is not a layer file");
+    expect(!o::from_json("{\"schema\":2}", back, why) && why.find("schema") != std::string::npos, "another schema is refused");
+    expect(
+        o::from_json("{\"schema\":1,\"presets\":[{\"id\":\"a\",\"name\":\"A\",\"items\":{\"x\":{\"scale\":9,\"opacity\":-1}}},"
+                     "{\"id\":\"a\",\"name\":\"dup\"}],\"profiles\":{\"race\":{\"layers\":[{\"preset\":\"a\"},{\"preset\":\"a\"},"
+                     "{\"preset\":\"gone\"}]}}}",
+                     back, why),
+        "a hand-edited file reads");
+    expect(back.presets.size() == 1 && near(back.presets[0].items["x"].p.scale, 2) &&
+               near(back.presets[0].items["x"].p.opacity, 0),
+           "duplicate presets drop and values clamp to the game's limits");
+    expect(back.profiles[2].layers.size() == 1 && back.profiles[2].layers[0].on,
+           "unknown and repeated layers drop; on defaults to true");
+}
+
+static void canvas()
+{
+    o::Canvas c{1920, 1080};
+    o::Rect r = c.box(-9.6f, -5.4f, 9.6f, 5.4f);
+    expect(near(r.x0, 0) && near(r.y0, 0) && near(r.x1, 1920) && near(r.y1, 1080), "the HUD scene fills the frame");
+    r = c.box(0, 0, 1, 1);
+    expect(near(r.x0, 960) && near(r.y0, 440) && near(r.x1, 1060) && near(r.y1, 540), "one unit is 100 px at 1080p and y is up");
+    expect(near(c.to_ux(100), 1) && near(c.to_uy(100), -1), "pixel moves turn into unit moves");
+    o::Canvas k{3840, 2160};
+    expect(near(k.box(0, 0, 1, 1).w(), 200), "the mapping scales with the framebuffer");
+
+    std::vector<o::Rect> boxes = {{0, 0, 500, 500}, {100, 100, 200, 200}, {0, 0, 0, 0}};
+    expect(o::hit(boxes, 150, 150) == 1, "the smaller box inside a bigger one wins the click");
+    expect(o::hit(boxes, 400, 400) == 0, "the bigger box takes clicks outside the smaller one");
+    expect(o::hit(boxes, 900, 900) == -1, "a click on nothing hits nothing");
+
+    o::Rect b{100, 100, 300, 200};
+    expect(o::handle_at(b, 104, 97, 8) == o::Handle::tl && o::handle_at(b, 298, 203, 8) == o::Handle::br, "corners grab handles");
+    expect(o::handle_at(b, 200, 150, 8) == o::Handle::none, "the middle is not a handle");
+    expect(near(o::drag_scale(1, b, 300, 200, 400, 250), 2), "dragging a corner twice as far doubles the scale");
+    expect(near(o::drag_scale(1, b, 300, 200, 1000, 900), 2) && near(o::drag_scale(1, b, 300, 200, 200, 150), 0.5f),
+           "the scale stays within the game's 0.5 to 2");
+
+    o::Snap s = o::snap({700, 300, 800, 400}, {}, c, 8);
+    expect(near(s.dx, 0) && near(s.dy, 0) && s.guides.empty(), "a box far from every line does not snap");
+    s = o::snap({905, 300, 1013, 400}, {}, c, 8);
+    expect(near(s.dx, 1) && s.guides.size() == 1 && s.guides[0].vertical && near(s.guides[0].at, 960),
+           "a centre near the middle snaps to it");
+    s = o::snap({500, 197, 600, 297}, {{100, 100, 400, 200}}, c, 8);
+    expect(near(s.dy, 3) && !s.guides.empty() && !s.guides.back().vertical, "a top edge near another box's bottom snaps to it");
+
+    size_t first = 0, count = 0;
+    o::visible_rows(100, 40, 400, 85, first, count);
+    expect(first == 2 && count == 11, "a scrolled list draws only its visible rows");
+    o::visible_rows(3, 40, 400, 500, first, count);
+    expect(first == 0 && count == 3, "a short list ignores the scroll");
+}
+
+static void fonts()
+{
+    std::string ttf("\x00\x01\x00\x00\x00\x04\x00\x40\x00\x02\x00\x00", 12);
+    for (int t = 0; t < 4; t++) {
+        char rec[16] = {'t', 'a', 'b', char('0' + t), 0, 0, 0, 0, 0, 0, 0, 76, 0, 0, 0, 4};
+        ttf.append(rec, 16);
+    }
+    ttf.append(std::string(4, 'x'));
+    std::string font = std::string("header....\x50\x00", 12);
+    uint32_t len = uint32_t(ttf.size());
+    font.append(reinterpret_cast<const char *>(&len), 4);
+    font += ttf;
+    font += std::string(32, '\xcd');
+    expect(o::embedded_ttf(font) == ttf, "the TrueType inside a game font is carved out by its length");
+    expect(o::embedded_ttf(std::string(64, '\0')).empty(), "bytes without a font give nothing");
+    std::string bad = font;
+    bad[12] = char(0xff);
+    expect(o::embedded_ttf(bad).empty(), "a length past the end gives nothing");
+}
+
+struct FakeEnv final : o::view::Env {
+    std::vector<o::Cmd> cmds;
+    bool focused = false;
+    void push(const o::Cmd &c) override { cmds.push_back(c); }
+    void focus(bool on) override { focused = on; }
+    size_t count(o::Op op) const
+    {
+        size_t n = 0;
+        for (const o::Cmd &c : cmds)
+            n += c.op == op;
+        return n;
+    }
+    const o::Cmd *last(o::Op op) const
+    {
+        for (size_t i = cmds.size(); i-- > 0;)
+            if (cmds[i].op == op)
+                return &cmds[i];
+        return nullptr;
+    }
+};
+
+static o::Item element(const char *comp, bool on, float x0, float y0, float x1, float y1)
+{
+    o::Item it;
+    it.comp = comp;
+    it.label = o::pretty(comp);
+    it.key = o::element_key("race", comp);
+    it.place.enabled = on;
+    it.editable = true;
+    it.has_box = true;
+    it.box[0] = x0;
+    it.box[1] = y0;
+    it.box[2] = x1;
+    it.box[3] = y1;
+    return it;
+}
+
+static o::Model race_model()
+{
+    o::Model m;
+    m.open = true;
+    m.profile = o::profile_of("race");
+    m.layout = 0;
+    m.layout_of = {2, 1, 0, 3, 4};
+    m.items = {element("dial_f1", true, -1.6f, -5.3f, 1.6f, -3.3f),
+               element("minimap", true, -6.0f, -5.2f, -3.2f, -2.4f),
+               element("lap_counter", true, -9.4f, 3.0f, -6.3f, 5.2f),
+               element("timing_tower", true, -9.4f, -1.4f, -6.3f, 2.8f),
+               element("pit_window", true, 2.6f, -2.5f, 5.4f, 0.0f),
+               element("sector_timing", true, 5.6f, 3.4f, 9.4f, 5.2f),
+               element("speed_trap", false, 0, 0, 1, 1),
+               element("strategy_data", false, 0, 0, 1, 1),
+               element("track_acclimatisation", false, 0, 0, 1, 1)};
+    m.lib.presets = {{"p1", "Low dials", {}}, {"p2", "Minimal", {}}, {"p3", "Practice wide", {}}};
+    m.lib.profiles[size_t(m.profile)].layers = {{"p1", true}, {"p2", false}};
+    m.lib.profiles[size_t(m.profile)].edits["minimap"] = patch(o::POS, -8, -4);
+    m.lib.profiles[size_t(m.profile)].edits["dial_f1"] = patch(o::SCALE, 0, 0, true, 1, 1.1f);
+    m.lib_serial = 1;
+    return m;
+}
+
+struct Driver {
+    o::view::Ui ui;
+    FakeEnv env;
+    hud::drawlist::Frame f;
+    hud::input::Snapshot in;
+    uint64_t now = 1000;
+    hud::drawlist::Face *display = nullptr, *bold = nullptr;
+
+    void step(o::Model m)
+    {
+        in.pressed = in.released = 0;
+        in.wheel = 0;
+        std::memset(in.keys_pressed, 0, sizeof in.keys_pressed);
+        frame(std::move(m));
+    }
+    void frame(o::Model m)
+    {
+        ui.m = std::move(m);
+        hud::drawlist::begin(f, 1920, 1080);
+        o::view::frame(ui, env, f, in, now, display, bold);
+        now += 16;
+        in.chars.clear();
+    }
+    const o::Rect *target(const std::string &name) const
+    {
+        for (const auto &h : ui.hits)
+            if (h.name == name)
+                return &h.r;
+        return nullptr;
+    }
+    void move(float x, float y, const o::Model &m)
+    {
+        in.x = x;
+        in.y = y;
+        step(m);
+    }
+    void down(float x, float y, const o::Model &m)
+    {
+        in.x = x;
+        in.y = y;
+        in.buttons |= SWOFTY_MOUSE_LEFT;
+        in.pressed = SWOFTY_MOUSE_LEFT;
+        in.released = 0;
+        in.wheel = 0;
+        frame(m);
+    }
+    void up(float x, float y, const o::Model &m)
+    {
+        in.x = x;
+        in.y = y;
+        in.buttons &= ~uint32_t(SWOFTY_MOUSE_LEFT);
+        in.released = SWOFTY_MOUSE_LEFT;
+        in.pressed = 0;
+        frame(m);
+    }
+    void click(const std::string &name, const o::Model &m)
+    {
+        const o::Rect *r = target(name);
+        if (!r)
+            return;
+        float x = r->cx(), y = r->cy();
+        move(x, y, m);
+        down(x, y, m);
+        up(x, y, m);
+    }
+    void key(uint32_t vk, const o::Model &m)
+    {
+        hud::input::set_bit(in.keys_pressed, vk, true);
+        hud::input::set_bit(in.keys_down, vk, true);
+        in.pressed = in.released = 0;
+        frame(m);
+        hud::input::set_bit(in.keys_pressed, vk, false);
+        hud::input::set_bit(in.keys_down, vk, false);
+    }
+};
+
+static void ui_interaction()
+{
+    o::Model m = race_model();
+    Driver d;
+    d.move(960, 600, m);
+    expect(d.target("tab.race") && d.target("tab.practice") && d.target("toolbox.speed_trap") && d.target("element.dial_f1"),
+           "the editor draws tabs, toolbox rows and element boxes");
+    expect(!d.target("toolbox.dial_f1"), "an element on the HUD is not in the toolbox");
+    expect(d.target("layer.0.eye") && d.target("layer.1.eye") && d.target("layer.base") && d.target("edits.save"),
+           "the layers panel lists both presets, the game default and the unsaved edits");
+
+    d.click("tab.practice", m);
+    const o::Cmd *c = d.env.last(o::Op::profile);
+    expect(c && c->a == o::profile_of("practice"), "clicking a session tab asks for that profile");
+    d.click("tab.race", m);
+    expect(d.env.count(o::Op::profile) == 1, "clicking the active tab does nothing");
+
+    o::Rect dial = *d.target("element.dial_f1");
+    d.move(dial.cx(), dial.cy(), m);
+    d.down(dial.cx(), dial.cy(), m);
+    expect(d.ui.selected == "dial_f1", "pressing on an element selects it");
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, true);
+    d.move(dial.cx() + 50, dial.cy() - 100, m);
+    d.move(dial.cx() + 100, dial.cy() - 200, m);
+    d.up(dial.cx() + 100, dial.cy() - 200, m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, false);
+    c = d.env.last(o::Op::place);
+    expect(c && c->comp == "dial_f1" && c->patch.fields == o::POS, "dragging an element sends its new position");
+    expect(c && near(c->patch.p.x, 1.0f, 0.01f) && near(c->patch.p.y, 2.0f, 0.01f), "100 px right and 200 px up is +1, +2 units");
+    expect(d.ui.drag == o::view::Drag::none, "releasing ends the drag");
+
+    size_t places = d.env.count(o::Op::place);
+    dial = *d.target("element.dial_f1");
+    d.move(dial.cx(), dial.cy(), m);
+    d.down(dial.cx(), dial.cy(), m);
+    d.move(dial.cx() + 963 - dial.cx() + 0.5f, dial.cy() - 30, m);
+    c = d.env.last(o::Op::place);
+    expect(c && near(c->patch.p.x, (960 - dial.cx()) / 100, 0.02f), "a centre close to the middle snaps to it");
+    expect(!d.ui.guides.empty() && d.ui.guides[0].vertical, "a snapping guide shows while it snaps");
+    d.up(dial.cx() + 963 - dial.cx() + 0.5f, dial.cy() - 30, m);
+    expect(d.env.count(o::Op::place) > places, "the snapped move was sent");
+
+    o::Rect row = *d.target("toolbox.speed_trap");
+    d.move(row.cx(), row.cy(), m);
+    d.down(row.cx(), row.cy(), m);
+    expect(d.ui.drag == o::view::Drag::toolbox, "pressing a toolbox row starts dragging it");
+    d.move(800, 500, m);
+    d.move(760, 440, m);
+    d.up(760, 440, m);
+    c = d.env.last(o::Op::show_at);
+    expect(c && c->comp == "speed_trap" && near(c->x, -2, 0.01f) && near(c->y, 1, 0.01f),
+           "dropping it on the HUD places it there");
+    expect(d.ui.selected == "speed_trap", "the placed element is selected");
+
+    row = *d.target("toolbox.strategy_data");
+    d.move(row.cx(), row.cy(), m);
+    d.down(row.cx(), row.cy(), m);
+    d.move(row.cx() + 40, row.cy() + 10, m);
+    size_t shows = d.env.count(o::Op::show_at);
+    d.up(row.cx() + 40, row.cy() + 10, m);
+    expect(d.env.count(o::Op::show_at) == shows, "dropping a row back on the toolbox places nothing");
+
+    o::Rect mm = *d.target("element.minimap");
+    d.move(mm.cx(), mm.cy(), m);
+    d.down(mm.cx(), mm.cy(), m);
+    d.move(mm.cx() + 20, mm.cy() - 20, m);
+    o::Rect panel = *d.target("panel.toolbox");
+    d.move(panel.cx(), panel.cy(), m);
+    d.up(panel.cx(), panel.cy(), m);
+    c = d.env.last(o::Op::place);
+    expect(c && c->comp == "minimap" && (c->patch.fields & o::SHOWN) && !c->patch.p.enabled,
+           "dragging an element onto the toolbox takes it off the HUD");
+
+    dial = *d.target("element.dial_f1");
+    d.click("element.dial_f1", m);
+    d.key(o::view::K_DELETE, m);
+    c = d.env.last(o::Op::place);
+    expect(c && c->comp == "dial_f1" && c->patch.fields == o::SHOWN && !c->patch.p.enabled,
+           "Delete takes the selected element off");
+
+    d.click("element.pit_window", m);
+    d.in.wheel = 1;
+    d.frame(m);
+    d.in.wheel = 0;
+    c = d.env.last(o::Op::place);
+    expect(c && c->comp == "pit_window" && c->patch.fields == o::SCALE && near(c->patch.p.scale, 1.05f),
+           "the wheel scales the selection");
+    hud::input::set_bit(d.in.keys_down, o::view::K_SHIFT, true);
+    d.in.wheel = -2;
+    d.frame(m);
+    d.in.wheel = 0;
+    hud::input::set_bit(d.in.keys_down, o::view::K_SHIFT, false);
+    c = d.env.last(o::Op::place);
+    expect(c && c->patch.fields == o::OPACITY && near(c->patch.p.opacity, 0.9f), "Shift and the wheel change its opacity");
+
+    o::Rect pw = *d.target("element.pit_window");
+    const o::Rect *br = d.target("handle.br");
+    expect(br != nullptr, "the selection has corner handles");
+    if (br) {
+        float hx = br->cx(), hy = br->cy();
+        d.move(hx, hy, m);
+        d.down(hx, hy, m);
+        expect(d.ui.drag == o::view::Drag::scale, "pressing a corner starts a resize");
+        float cx = pw.cx(), cy = pw.cy();
+        d.move(cx + (hx - cx) * 1.5f, cy + (hy - cy) * 1.5f, m);
+        c = d.env.last(o::Op::place);
+        expect(c && c->patch.fields == o::SCALE && near(c->patch.p.scale, 1.5f, 0.02f), "pulling the corner out scales up");
+        d.up(cx + (hx - cx) * 1.5f, cy + (hy - cy) * 1.5f, m);
+    }
+
+    const o::Rect *op = d.target("slider.opacity");
+    expect(op != nullptr, "the inspector shows an opacity slider for the selection");
+    if (op) {
+        d.move(op->x0 + op->w() * 0.25f, op->cy(), m);
+        d.down(op->x0 + op->w() * 0.25f, op->cy(), m);
+        d.move(op->x0 + op->w() * 0.25f, op->cy(), m);
+        d.up(op->x0 + op->w() * 0.25f, op->cy(), m);
+        c = d.env.last(o::Op::place);
+        expect(c && c->patch.fields == o::OPACITY && near(c->patch.p.opacity, 0.25f, 0.02f), "the slider sets the opacity");
+    }
+
+    d.click("layer.1.eye", m);
+    c = d.env.last(o::Op::toggle_layer);
+    expect(c && c->a == 1, "the eye toggles that layer");
+    d.click("layer.0.up", m);
+    c = d.env.last(o::Op::move_layer);
+    expect(c && c->a == 0 && c->b == 1, "the up arrow moves a layer up");
+    d.click("layer.1.delete", m);
+    c = d.env.last(o::Op::remove_layer);
+    expect(c && c->a == 1, "the cross removes that layer");
+    d.click("edits.save", m);
+    c = d.env.last(o::Op::save_edits);
+    expect(c && c->text == "Race preset", "Save as preset names the preset after the session");
+    d.click("edits.clear", m);
+    expect(d.env.count(o::Op::clear_edits) == 1, "Discard drops the unsaved edits");
+
+    d.click("button.copy", m);
+    expect(d.target("menu.copy.practice") && !d.target("menu.copy.race"), "Copy from lists the other sessions");
+    d.click("menu.copy.practice", m);
+    c = d.env.last(o::Op::copy_from);
+    expect(c && c->a == o::profile_of("practice"), "choosing one copies it");
+    expect(!d.target("menu.copy.practice") || d.ui.menu == o::view::Ui::Menu::none, "the menu closes");
+
+    d.click("button.add", m);
+    expect(d.target("menu.add.p3") && !d.target("menu.add.p1"), "Add preset lists the presets not on this stack");
+    d.click("menu.add.p3", m);
+    c = d.env.last(o::Op::add_layer);
+    expect(c && c->text == "p3", "choosing one adds it");
+
+    d.click("layer.0.rename", m);
+    expect(d.ui.renaming && d.env.focused, "the pencil opens a name field that takes the keyboard");
+    for (int i = 0; i < 9; i++)
+        d.key(o::view::K_BACKSPACE, m);
+    d.in.chars = {'W', 'e', 't'};
+    d.frame(m);
+    d.key(o::view::K_ENTER, m);
+    c = d.env.last(o::Op::rename);
+    expect(c && c->comp == "p1" && c->text == "Wet", "typing a name and Enter renames the preset");
+    expect(!d.ui.renaming && !d.env.focused, "the keyboard goes back to the game");
+
+    d.click("toggle.toolbox", m);
+    expect(!d.ui.left_open && !d.target("toolbox.speed_trap"), "the toolbox folds away");
+    d.click("toggle.toolbox", m);
+    expect(d.ui.left_open, "and opens again");
+}
+
+static std::string slurp(const char *path)
+{
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+static void preview(const char *out_dir)
+{
+    hud::drawlist::Registry reg;
+    std::mutex lock;
+    std::shared_ptr<hud::ttf::TtfFace> display, bold;
+    std::string why;
+    if (const char *p = std::getenv("OSD_FONT_DISPLAY"))
+        display = hud::ttf::TtfFace::open(slurp(p), reg, lock, "display:", 250, why);
+    if (const char *p = std::getenv("OSD_FONT_BOLD"))
+        bold = hud::ttf::TtfFace::open(slurp(p), reg, lock, "bold:", 250, why);
+    o::Model m = race_model();
+    Driver d;
+    d.display = display.get();
+    d.bold = bold.get();
+    d.move(960, 600, m);
+    d.click("element.pit_window", m);
+    const o::Rect *row = d.target("toolbox.speed_trap");
+    if (row) {
+        d.move(row->cx(), row->cy(), m);
+        d.down(row->cx(), row->cy(), m);
+        d.move(1100, 520, m);
+    }
+    const int W = 1920, H = 1080;
+    std::vector<float> px(size_t(W) * H * 3);
+    hud::img::Pixels bg;
+    std::string bg_why;
+    const char *bg_path = std::getenv("OSD_BACKGROUND");
+    if (bg_path && hud::img::decode(slurp(bg_path), bg, bg_why) && bg.width == uint32_t(W) && bg.height == uint32_t(H)) {
+        for (size_t i = 0; i < size_t(W) * H; i++)
+            for (int k = 0; k < 3; k++)
+                px[i * 3 + size_t(k)] = float(bg.rgba[i * 4 + size_t(k)]) / 255.0f;
+    } else {
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                float t = float(y) / H;
+                float *p = &px[(size_t(y) * W + size_t(x)) * 3];
+                p[0] = 0.18f + 0.1f * t;
+                p[1] = 0.22f + 0.08f * t;
+                p[2] = 0.28f + 0.02f * t;
+            }
+    }
+    hud::img::Pixels builtin;
+    hud::img::grey(hud::font::ATLAS_PNG, hud::font::ATLAS_PNG_SIZE, builtin);
+    std::vector<hud::img::Pixels> pages(reg.image_count());
+    std::map<int, const hud::img::Pixels *> tex{{hud::drawlist::TEX_FONT, &builtin}};
+    for (size_t i = 0; i < pages.size(); i++)
+        if (const hud::drawlist::Image *im = reg.image(int(i)); im && im->channels == 1) {
+            pages[i].width = im->width;
+            pages[i].height = im->height;
+            pages[i].rgba = im->rgba;
+            tex[int(i) + 1] = &pages[i];
+        }
+    test_raster::raster(d.f, tex, px, W, H);
+    std::string path = std::string(out_dir) + "/osd-editor-preview.png";
+    if (test_raster::write_png(px, W, H, path))
+        std::printf("wrote %s\n", path.c_str());
+}
+
+int main(int argc, char **argv)
+{
+    keys();
+    composition();
+    copying();
+    files();
+    canvas();
+    fonts();
+    ui_interaction();
+    if (argc > 1)
+        preview(argv[1]);
+    std::printf("%s\n", failed ? "FAILED" : "all passed");
+    return failed ? 1 : 0;
+}
