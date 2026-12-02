@@ -98,11 +98,9 @@ struct StartWatch {
     size_t started = 0;
 };
 
-struct Elem {
-    uint32_t key = 0;
-    std::string comp;
-    int profile = -1;
-};
+using Elem = ElementKey;
+constexpr uintptr_t C_DATA = 0x68;
+constexpr float MASK_OPACITY = 0.0f;
 
 struct Pending {
     std::string comp;
@@ -149,6 +147,20 @@ struct Flow {
     Dispatch_t dispatch = nullptr;
     uintptr_t msg_vt = 0;
     StartWatch start;
+
+    safetyhook::InlineHook apply_inline;
+    std::mutex mask_lock;
+    bool masking = false;
+    HiddenKeys masked;
+    std::atomic<uintptr_t> ctrl_vt{0};
+    std::atomic<bool> game_applied{false};
+};
+
+thread_local bool in_frame = false;
+
+struct InFrame {
+    InFrame() { in_frame = true; }
+    ~InFrame() { in_frame = false; }
 };
 
 Flow &flow()
@@ -235,6 +247,7 @@ void changed(Flow &fl)
 }
 
 void want_sessions(Flow &fl);
+void unmask(Flow &fl, uintptr_t data, const char *why);
 
 void activated_hook(void *vm)
 {
@@ -255,8 +268,13 @@ void *command_hook(void *vm, void *msg)
         if (name && swofty::mem::readable(name, 4))
             hash = *reinterpret_cast<uint32_t *>(name);
     }
-    if (hash == CMD_DISCARD || hash == CMD_SAVE)
+    if (hash == CMD_DISCARD || hash == CMD_SAVE) {
         fl.leave.store(hash, std::memory_order_release);
+        uintptr_t data = 0;
+        if (vm && swofty::mem::readable(reinterpret_cast<uintptr_t>(vm) + VM_DATA, sizeof(uintptr_t)))
+            data = *reinterpret_cast<uintptr_t *>(reinterpret_cast<uintptr_t>(vm) + VM_DATA);
+        unmask(fl, data, hash == CMD_SAVE ? "the editor saves" : "the editor discards");
+    }
     return fl.command.call<void *>(vm, msg);
 }
 
@@ -351,6 +369,87 @@ bool write_place(uintptr_t at, const Place &p)
     *reinterpret_cast<float *>(at + sl::E_OPACITY) = p.opacity;
     *reinterpret_cast<float *>(at + sl::E_SCALE) = p.scale;
     return true;
+}
+
+bool stop_masking(Flow &fl, const char *why)
+{
+    std::lock_guard<std::mutex> g(fl.mask_lock);
+    if (!fl.masking)
+        return false;
+    fl.masking = false;
+    size_t n = fl.masked.stock.size() + fl.masked.slots.size();
+    fl.masked = HiddenKeys{};
+    if (n)
+        swofty::log("[osd-editor] %zu hidden element(s) show again: %s", n, why);
+    return n != 0;
+}
+
+size_t apply_everywhere(Flow &fl, uintptr_t data)
+{
+    Mem m;
+    sl::Reader<Mem> r{m};
+    uintptr_t vt = fl.ctrl_vt.load(std::memory_order_acquire);
+    uintptr_t b = r.ptr(data + sl::LISTENERS), e = r.ptr(data + sl::LISTENERS_END);
+    if (!fl.apply || !vt || !b || e <= b || (e - b) / sl::LISTENER > 64)
+        return 0;
+    std::vector<uintptr_t> ctrls;
+    for (uintptr_t at = b; at < e; at += sl::LISTENER) {
+        uintptr_t ctrl = r.ptr(at + 8);
+        if (ctrl && r.ptr(ctrl) == vt && r.ptr(ctrl + C_DATA) == data)
+            ctrls.push_back(ctrl);
+    }
+    for (uintptr_t ctrl : ctrls)
+        fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
+    return ctrls.size();
+}
+
+void unmask(Flow &fl, uintptr_t data, const char *why)
+{
+    if (!stop_masking(fl, why) || !data)
+        return;
+    size_t n = apply_everywhere(fl, data);
+    swofty::log("[osd-editor] the HUD customisation applied again on %zu controller(s) with the hidden elements' own opacity", n);
+}
+
+void apply_hook(void *ctrl, uint32_t mask)
+{
+    Flow &fl = flow();
+    std::vector<uint32_t> keys;
+    {
+        std::lock_guard<std::mutex> g(fl.mask_lock);
+        if (fl.masking)
+            keys = fl.masked.stock;
+    }
+    Mem m;
+    sl::Reader<Mem> r{m};
+    uintptr_t data = keys.empty() ? 0 : r.ptr(reinterpret_cast<uintptr_t>(ctrl) + C_DATA);
+    if (!data || !r.editor(data)) {
+        fl.apply_inline.call<void>(ctrl, mask);
+        return;
+    }
+    if (!in_frame) {
+        fl.game_applied.store(true, std::memory_order_release);
+        fl.apply_inline.call<void>(ctrl, mask);
+        return;
+    }
+    std::unordered_map<uint32_t, uintptr_t> map;
+    read_map(r, data, sl::MAP, map);
+    std::vector<std::pair<uint32_t, float>> kept;
+    for (uint32_t k : keys) {
+        auto it = map.find(k);
+        float o = 0;
+        if (it == map.end() || !r.get(it->second + sl::E_OPACITY, o))
+            continue;
+        kept.push_back({k, o});
+        *reinterpret_cast<float *>(it->second + sl::E_OPACITY) = MASK_OPACITY;
+    }
+    fl.apply_inline.call<void>(ctrl, mask);
+    read_map(r, data, sl::MAP, map);
+    for (const auto &[k, o] : kept) {
+        auto it = map.find(k);
+        if (it != map.end() && swofty::mem::readable(it->second, sl::ENTRY))
+            *reinterpret_cast<float *>(it->second + sl::E_OPACITY) = o;
+    }
 }
 
 struct View {
@@ -466,6 +565,8 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
         if (c.op == Op::show_at) {
             p.enabled = true;
             fl.pending.push_back({c.comp, c.x, c.y, GetTickCount64() + PLACE_WAIT_MS});
+            if (set_hidden(fl.lib, profile, c.comp, false))
+                changed(fl);
         } else {
             apply(p, c.patch);
         }
@@ -562,6 +663,11 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
                      v.base_places[size_t(profile)]);
         dirty_profiles[size_t(profile)] = true;
         tell(fl, "Copied " + profile_label(c.a) + " to " + profile_label(profile));
+        return true;
+    case Op::hide:
+        if (!set_hidden(fl.lib, profile, c.comp, c.a != 0))
+            return false;
+        swofty::log("[osd-editor] %s %s on the %s tab", c.a ? "hid" : "showed", c.comp.c_str(), profile_label(profile).c_str());
         return true;
     case Op::step:
     case Op::undo:
@@ -671,6 +777,19 @@ void steer_live(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, bool open, c
     fl.reapply_at = open ? GetTickCount64() + REAPPLY_MS : 0;
 }
 
+bool update_masks(Flow &fl)
+{
+    HiddenKeys want = fl.leave.load(std::memory_order_acquire) ? HiddenKeys{} : hidden_keys(fl.lib, fl.elems);
+    std::lock_guard<std::mutex> g(fl.mask_lock);
+    bool was = fl.masking;
+    fl.masking = !want.empty();
+    if (want == fl.masked && was == fl.masking)
+        return false;
+    bool art = !(want.stock == fl.masked.stock);
+    fl.masked = std::move(want);
+    return art;
+}
+
 void start_children(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
 {
     StartWatch &st = fl.start;
@@ -719,6 +838,7 @@ void start_children(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
 
 void frame(double, void *)
 {
+    InFrame scope;
     Flow &fl = flow();
     uintptr_t data = sl::flow_data();
     if (!data)
@@ -729,13 +849,16 @@ void frame(double, void *)
     bool open = ctrl != 0;
     start_children(fl, r, data);
     if (!open) {
+        unmask(fl, data, "the editor closed");
         steer_live(fl, r, data, false, {});
         if (fl.was_open) {
             fl.was_open = false;
             fl.open.store(false, std::memory_order_release);
             uint32_t how = fl.leave.exchange(0);
             if (how == CMD_DISCARD) {
+                Hidden hidden = fl.lib.hidden;
                 fl.lib = fl.at_open;
+                fl.lib.hidden = std::move(hidden);
                 fl.lib_serial++;
                 swofty::log("[osd-editor] the HUD editor closed discarding its changes; the preset layers are back as they were");
             } else {
@@ -757,6 +880,7 @@ void frame(double, void *)
         }
         return;
     }
+    fl.ctrl_vt.store(r.ptr(ctrl), std::memory_order_release);
     refresh_elements(fl, r, data);
     int32_t layout = -1;
     r.get(ctrl + sl::C_LAYOUT, layout);
@@ -896,6 +1020,12 @@ void frame(double, void *)
             i++;
         }
     }
+    if (update_masks(fl) && fl.apply)
+        wrote = true;
+    if (fl.game_applied.exchange(false, std::memory_order_acq_rel) && fl.apply) {
+        std::lock_guard<std::mutex> g(fl.mask_lock);
+        wrote = wrote || (fl.masking && !fl.masked.stock.empty());
+    }
     if (wrote && fl.apply)
         fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
     if (profile >= 0) {
@@ -929,6 +1059,7 @@ void frame(double, void *)
             it.key = e.key;
             it.place = lp->second;
             it.editable = r.layout_has(data, ctrl, e.key);
+            it.hidden = is_hidden(fl.lib, profile, e.comp);
             sl::Box b = r.box(ctrl, e.key);
             if (b.valid) {
                 it.has_box = true;
@@ -1020,6 +1151,13 @@ bool wants_overlay() { return flow().hooked; }
 
 bool drawing() { return flow().open.load(std::memory_order_acquire); }
 
+bool slot_hidden(uint32_t element_key)
+{
+    Flow &fl = flow();
+    std::lock_guard<std::mutex> g(fl.mask_lock);
+    return fl.masking && std::binary_search(fl.masked.slots.begin(), fl.masked.slots.end(), element_key);
+}
+
 void push(const Cmd &c)
 {
     Flow &fl = flow();
@@ -1089,6 +1227,12 @@ void setup()
     fl.command = std::move(*c);
     fl.select = reinterpret_cast<Select_t>(select);
     fl.apply = reinterpret_cast<Apply_t>(apply);
+    auto ap = safetyhook::InlineHook::create(reinterpret_cast<void *>(apply), reinterpret_cast<void *>(&apply_hook));
+    if (ap)
+        fl.apply_inline = std::move(*ap);
+    else
+        swofty::log("[osd-editor] hooking the HUD customisation's apply failed; a hidden stock element keeps its art on the "
+                    "editor's canvas");
     fl.hooked = true;
     hook_live(fl);
     uintptr_t base = swofty::api->module_base();
@@ -1138,7 +1282,7 @@ std::string state_json()
         items += std::string(items.empty() ? "" : ",") + "{\"comp\":" + json_str(it.comp) + ",\"x\":" + json_num(it.place.x) +
                  ",\"y\":" + json_num(it.place.y) + ",\"enabled\":" + (it.place.enabled ? "true" : "false") +
                  ",\"opacity\":" + json_num(it.place.opacity) + ",\"scale\":" + json_num(it.place.scale) +
-                 ",\"editable\":" + (it.editable ? "true" : "false");
+                 ",\"editable\":" + (it.editable ? "true" : "false") + ",\"hidden\":" + (it.hidden ? "true" : "false");
         if (it.has_box)
             items += ",\"box\":[" + json_num(it.box[0]) + "," + json_num(it.box[1]) + "," + json_num(it.box[2]) + "," +
                      json_num(it.box[3]) + "]";

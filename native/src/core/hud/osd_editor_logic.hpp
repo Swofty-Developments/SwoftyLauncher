@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,10 +71,12 @@ inline int profile_of_key(uint32_t key, std::string_view component)
     return -1;
 }
 
+inline bool addon_slot(std::string_view component) { return component.substr(0, 7) == "swofty_"; }
+
 inline std::string pretty(std::string_view component)
 {
     std::string_view c = component;
-    if (c.substr(0, 7) == "swofty_") {
+    if (addon_slot(c)) {
         c.remove_prefix(7);
         size_t a = c.find('_');
         size_t b = a == std::string_view::npos ? a : c.find('_', a + 1);
@@ -173,11 +176,55 @@ struct Profile {
     Patches edits;
 };
 
+// The elements each session tab hides from the editor's canvas so the ones under them can be worked on. Hidden is not
+// an edit: it stays out of undo, presets and the HUD in a session, and the layer file keeps it between openings.
+using Hidden = std::array<std::set<std::string>, PROFILES>;
+
 struct Library {
     std::vector<Preset> presets;
     std::array<Profile, PROFILES> profiles;
+    Hidden hidden;
     int next_id = 1;
 };
+
+inline bool is_hidden(const Library &lib, int profile, const std::string &comp)
+{
+    return profile >= 0 && profile < PROFILES && lib.hidden[size_t(profile)].count(comp);
+}
+
+inline bool set_hidden(Library &lib, int profile, const std::string &comp, bool hide)
+{
+    if (profile < 0 || profile >= PROFILES || comp.empty())
+        return false;
+    auto &h = lib.hidden[size_t(profile)];
+    return hide ? h.insert(comp).second : h.erase(comp) > 0;
+}
+
+struct ElementKey {
+    uint32_t key = 0;
+    std::string comp;
+    int profile = -1;
+};
+
+// What hiding asks of the game while the editor is open: the keys of hidden stock elements, whose art the editor
+// draws at no opacity, and of hidden addon slots, whose read tells the addon to draw nothing.
+struct HiddenKeys {
+    std::vector<uint32_t> stock, slots;
+
+    bool empty() const { return stock.empty() && slots.empty(); }
+    bool operator==(const HiddenKeys &o) const { return stock == o.stock && slots == o.slots; }
+};
+
+inline HiddenKeys hidden_keys(const Library &lib, const std::vector<ElementKey> &elems)
+{
+    HiddenKeys out;
+    for (const ElementKey &e : elems)
+        if (is_hidden(lib, e.profile, e.comp))
+            (addon_slot(e.comp) ? out.slots : out.stock).push_back(e.key);
+    std::sort(out.stock.begin(), out.stock.end());
+    std::sort(out.slots.begin(), out.slots.end());
+    return out;
+}
 
 inline const Preset *find(const Library &lib, const std::string &id)
 {
@@ -620,7 +667,18 @@ inline std::string to_json(const Library &lib)
         for (size_t k = 0; k < pr.layers.size(); k++)
             o += (k ? ", " : "") + std::string("{\"preset\": ") + json_str(pr.layers[k].preset) +
                  ", \"on\": " + (pr.layers[k].on ? "true" : "false") + "}";
-        o += "], \"edits\": " + patches_json(pr.edits, "    ") + "}";
+        o += "], \"edits\": " + patches_json(pr.edits, "    ");
+        const auto &hid = lib.hidden[size_t(i)];
+        if (!hid.empty()) {
+            o += ", \"hidden\": [";
+            bool first = true;
+            for (const std::string &c : hid) {
+                o += (first ? "" : ", ") + json_str(c);
+                first = false;
+            }
+            o += "]";
+        }
+        o += "}";
     }
     return o + "\n  }\n}\n";
 }
@@ -702,6 +760,9 @@ inline bool from_json(const std::string &text, Library &out, std::string &why)
                 pr.layers.push_back(l);
         }
         patches_of(pv["edits"], pr.edits);
+        for (const json::Value &hv : pv["hidden"].a)
+            if (hv.type == json::Value::Str && !hv.s.empty())
+                lib.hidden[size_t(i)].insert(hv.s);
     }
     out = std::move(lib);
     return true;

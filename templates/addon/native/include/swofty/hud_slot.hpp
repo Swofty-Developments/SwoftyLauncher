@@ -16,7 +16,8 @@
 // reads the placement the game applies, live while the player edits it, so a native overlay
 // draws at the slot's rect. Describe the slot here with the same id, rect and anchor as the record. While the editor is
 // open the read answers for the layout on the editor's tab; a slot that layout lacks reads switched off and not in the
-// editor, so draw nothing for it.
+// editor, so draw nothing for it. A slot the player hides on the editor's canvas reads switched off while the editor
+// is open, so draw no preview for it; in a session it reads as placed.
 
 extern "C" {
 

@@ -18,7 +18,7 @@ struct Item {
     std::string comp, label;
     uint32_t key = 0;
     Place place;
-    bool editable = false, has_box = false;
+    bool editable = false, has_box = false, hidden = false;
     float box[4] = {};
 };
 
@@ -52,6 +52,7 @@ enum class Op : uint8_t {
     step,
     undo,
     redo,
+    hide,
 };
 
 struct Cmd {
@@ -70,6 +71,9 @@ void paint(hud::drawlist::Frame &f, uint64_t now);
 
 void push(const Cmd &c);
 Model snapshot(uint64_t known_serial, bool &lib_changed);
+
+// True while the editor is open and hides the addon slot element with this key from its canvas.
+bool slot_hidden(uint32_t element_key);
 
 bool test_read(const std::string &path, std::string &out, std::string &why);
 bool test_set(const std::string &path, const json::Value &v, std::string &out, std::string &why);

@@ -208,6 +208,15 @@ inline bool placed(const Entry &e, const Default &d)
     return far(e.x, d.x) || far(e.y, d.y) || far(e.scale, 1.0f) || !e.enabled;
 }
 
+// A slot the HUD editor hides from its canvas reads switched off while the editor is open, so the addon draws no
+// preview over the elements under it; in a session it reads as placed.
+inline Entry shown_in_editor(Entry e, bool editor_open, bool hidden)
+{
+    if (editor_open && hidden)
+        e.enabled = false;
+    return e;
+}
+
 struct Pick {
     uint32_t key = 0;
     const char *layout = nullptr;

@@ -34,7 +34,7 @@ inline constexpr uint32_t OUTLINE = 0xffffff4cu;
 inline constexpr uint32_t OUTLINE_HOVER = 0xffffffb0u;
 inline constexpr uint32_t SHADOW = 0x00000080u;
 
-inline constexpr uint64_t SETTLE_MS = 300, NOTE_MS = 3500;
+inline constexpr uint64_t SETTLE_MS = 300, NOTE_MS = 3500, REVEAL_MS = 1000;
 inline constexpr float STEP_SCALE = 0.05f, STEP_OPACITY = 0.05f;
 inline constexpr uint32_t K_DELETE = 0x2e, K_ENTER = 0x0d, K_ESCAPE = 0x1b, K_BACKSPACE = 0x08, K_SHIFT = 0x10, K_ALT = 0x12;
 inline constexpr uint32_t K_CONTROL = 0x11, K_Y = 0x59, K_Z = 0x5a;
@@ -66,7 +66,7 @@ struct Ui {
     std::vector<Guide> guides;
     std::string settle_comp;
     Rect settle_box;
-    uint64_t settle_until = 0;
+    uint64_t settle_until = 0, reveal_until = 0;
     float tool_scroll = 0;
     bool left_open = true, right_open = true;
     bool renaming = false;
@@ -153,6 +153,22 @@ inline void eye(dl::Frame &f, const Rect &r, bool on, float u)
     }
 }
 
+inline void eye_glyph(dl::Frame &f, float cx, float cy, float k, bool crossed, uint32_t rgba, float u)
+{
+    float top[18], bottom[18];
+    for (int i = 0; i < 9; i++) {
+        float t = float(i) / 8.0f, x = cx - k + 2 * k * t, bulge = 4 * t * (1 - t) * k * 0.62f;
+        top[2 * i] = bottom[2 * i] = x;
+        top[2 * i + 1] = cy - bulge;
+        bottom[2 * i + 1] = cy + bulge;
+    }
+    dl::polyline(f, top, 9, 1.8f * u, rgba, 0);
+    dl::polyline(f, bottom, 9, 1.8f * u, rgba, 0);
+    dl::circle(f, cx, cy, k * 0.3f, rgba);
+    if (crossed)
+        dl::line(f, cx - k * 0.85f, cy + k * 0.85f, cx + k * 0.85f, cy - k * 0.85f, 2 * u, rgba);
+}
+
 inline void icon_button(dl::Frame &f, Ui &s, const Rect &r, const char *what, bool hot, bool enabled, float u)
 {
     if (hot && enabled)
@@ -202,7 +218,25 @@ inline const Item *item(const Model &m, const std::string &comp)
     return nullptr;
 }
 
-inline bool on_canvas(const Item &it) { return it.editable && it.place.enabled && it.has_box; }
+inline bool on_canvas(const Item &it) { return it.editable && it.place.enabled && it.has_box && !it.hidden; }
+
+inline std::vector<const Item *> hidden_items(const Model &m)
+{
+    std::vector<const Item *> out;
+    for (const Item &it : m.items)
+        if (it.editable && it.place.enabled && it.hidden)
+            out.push_back(&it);
+    return out;
+}
+
+inline void cmd_hide(const std::string &comp, bool hide)
+{
+    Cmd c;
+    c.op = Op::hide;
+    c.comp = comp;
+    c.a = hide ? 1 : 0;
+    env_now->push(c);
+}
 
 inline void begin_rename(Ui &s, const Preset &p)
 {
@@ -409,7 +443,9 @@ inline void draw_toolbox(dl::Frame &f, Ui &s, const Pointer &p, bool click, bool
     if (removing)
         dl::rect_rounded_outline(f, r.x0, r.y0, r.w(), r.h(), 6 * u, 3 * u, RED_HI);
     auto items = toolbox_items(s.m);
-    std::string sub = items.empty() ? "Every element is on the HUD" : std::to_string(items.size()) + " off the HUD - drag one on";
+    auto hidden = hidden_items(s.m);
+    std::string sub = items.empty() ? "Every element is on the HUD" : std::to_string(items.size()) + " off the HUD";
+    sub += hidden.empty() ? (items.empty() ? "" : " - drag one on") : ", " + std::to_string(hidden.size()) + " hidden";
     float y = header(f, s, r, "Toolbox", sub, "toggle.toolbox", false, p, click, s.left_open);
     add_hit(s, "panel.toolbox", r);
     Rect list = {r.x0 + 8 * u, y, r.x1 - 8 * u, r.y1 - 10 * u};
@@ -419,18 +455,47 @@ inline void draw_toolbox(dl::Frame &f, Ui &s, const Pointer &p, bool click, bool
         return;
     }
     float row = 40 * u;
-    float max_scroll = std::max(0.0f, float(items.size()) * row - list.h());
+    size_t group = hidden.empty() ? 0 : 1;
+    size_t rows = items.size() + group + hidden.size();
+    float max_scroll = std::max(0.0f, float(rows) * row - list.h());
     if (inside(list, p.x, p.y) && p.wheel != 0)
         s.tool_scroll = std::clamp(s.tool_scroll - p.wheel * row * 2, 0.0f, max_scroll);
     s.tool_scroll = std::clamp(s.tool_scroll, 0.0f, max_scroll);
     size_t first = 0, count = 0;
-    visible_rows(items.size(), row, list.h(), s.tool_scroll, first, count);
+    visible_rows(rows, row, list.h(), s.tool_scroll, first, count);
     dl::push_clip(f, list.x0, list.y0, list.w(), list.h());
     dl::TextStyle name = style(16 * u, TEXT);
-    for (size_t i = first; i < first + count && i < items.size(); i++) {
-        const Item &it = *items[i];
+    for (size_t i = first; i < first + count && i < rows; i++) {
         Rect rr = rect_xywh(list.x0, list.y0 + float(i) * row - s.tool_scroll, list.w(), row - 2 * u);
+        bool visible = rr.y1 > list.y0 && rr.y0 < list.y1;
         bool hot = inside(rr, p.x, p.y) && inside(list, p.x, p.y) && s.drag == Drag::none;
+        if (i >= items.size()) {
+            if (i == items.size()) {
+                dl::rect(f, rr.x0 + 4 * u, rr.y0 + 8 * u, rr.w() - 8 * u, u, LINE);
+                eye_glyph(f, rr.x0 + 17 * u, rr.cy() + 4 * u, 8 * u, true, FAINT, u);
+                dl::TextStyle h = style(13 * u, MUTED, true, 0.12f);
+                text_at(f, rr.x0 + 34 * u, rr.cy() + 4 * u, h, "HIDDEN - CLICK TO SHOW");
+                if (visible)
+                    add_hit(s, "toolbox.hidden", rr);
+                continue;
+            }
+            const Item &it = *hidden[i - items.size() - group];
+            if (hot)
+                dl::rect_rounded(f, rr.x0, rr.y0, rr.w(), rr.h(), 4 * u, ROW_HOVER);
+            eye_glyph(f, rr.x0 + 17 * u, rr.cy(), 8 * u, !hot, hot ? TEXT : FAINT, u);
+            dl::TextStyle st = name;
+            st.rgba = hot ? TEXT : MUTED;
+            text_at(f, rr.x0 + 34 * u, rr.cy(), st, fit(st, it.label, rr.w() - 44 * u));
+            if (visible)
+                add_hit(s, "hidden." + it.comp, rr);
+            if (click && hot) {
+                cmd_hide(it.comp, false);
+                s.selected = it.comp;
+                s.reveal_until = s.now + REVEAL_MS;
+            }
+            continue;
+        }
+        const Item &it = *items[i];
         bool dragging = s.drag == Drag::toolbox && s.drag_comp == it.comp;
         if (hot || dragging)
             dl::rect_rounded(f, rr.x0, rr.y0, rr.w(), rr.h(), 4 * u, dragging ? ROW_ACTIVE : ROW_HOVER);
@@ -439,7 +504,7 @@ inline void draw_toolbox(dl::Frame &f, Ui &s, const Pointer &p, bool click, bool
                 dl::circle(f, rr.x0 + 14 * u + float(gx) * 6 * u, rr.cy() - 6 * u + float(gy) * 6 * u, 1.6f * u,
                            hot ? TEXT : FAINT);
         text_at(f, rr.x0 + 34 * u, rr.cy(), name, fit(name, it.label, rr.w() - 44 * u));
-        if (rr.y1 > list.y0 && rr.y0 < list.y1)
+        if (visible)
             add_hit(s, "toolbox." + it.comp, rr);
         if (click && hot) {
             s.drag = Drag::toolbox;
@@ -625,7 +690,7 @@ inline void draw_layers(dl::Frame &f, Ui &s, const Pointer &p, bool click)
     y = add.y1 + 14 * u;
 
     const Item *sel = item(s.m, s.selected);
-    if (sel && sel->place.enabled) {
+    if (sel && sel->place.enabled && !sel->hidden) {
         dl::rect(f, r.x0 + 12 * u, y, r.w() - 24 * u, u, LINE);
         y += 12 * u;
         dl::TextStyle h = style(13 * u, MUTED, true, 0.12f);
@@ -655,7 +720,8 @@ inline void draw_layers(dl::Frame &f, Ui &s, const Pointer &p, bool click)
         hint.line_height = 1.35f;
         dl::text(f, x0 + 4 * u, y, hint,
                  "Click an element to select it. Drag to move, drag a corner or scroll to resize, Shift+scroll for "
-                 "opacity. Delete or drag it onto the toolbox to take it off the HUD. Ctrl+Z undoes, Ctrl+Y redoes.");
+                 "opacity. The eye hides it here so you can work under it. Delete or drag it onto the toolbox to take it "
+                 "off the HUD. Ctrl+Z undoes, Ctrl+Y redoes.");
     }
 
     if (s.menu != Ui::Menu::none) {
@@ -726,7 +792,17 @@ inline void draw_note(dl::Frame &f, Ui &s, uint64_t now)
     dl::pop_opacity(f);
 }
 
-inline void draw_selection(dl::Frame &f, Ui &s, const Rect &b, const Item &it, bool selected, bool hovered)
+// The eye that hides the selected element from the canvas: inside the box's top right corner, clear of the resize
+// handle, or just right of that corner when the box is too small to hold it.
+inline Rect eye_rect(const Ui &s, const Rect &b)
+{
+    float u = s.u, e = 26 * u;
+    if (b.w() >= 3 * e && b.h() >= 2 * e)
+        return rect_xywh(b.x1 - 10 * u - e, b.y0 + 10 * u, e, e);
+    return rect_xywh(b.x1 + 10 * u, b.y0, e, e);
+}
+
+inline void draw_selection(dl::Frame &f, Ui &s, const Pointer &p, const Rect &b, const Item &it, bool selected, bool hovered)
 {
     float u = s.u;
     if (!selected) {
@@ -759,6 +835,11 @@ inline void draw_selection(dl::Frame &f, Ui &s, const Rect &b, const Item &it, b
     text_at(f, b.x0 + 9 * u, ty + 12 * u, st, t);
     dl::rect(f, b.x0 - u + w, ty, wi, 24 * u, 0x000000d0u);
     text_at(f, b.x0 + w + 7 * u, ty + 12 * u, si, info);
+    Rect eye = eye_rect(s, b);
+    bool eye_hot = inside(eye, p.x, p.y) && s.drag == Drag::none;
+    dl::rect_rounded(f, eye.x0, eye.y0, eye.w(), eye.h(), 4 * u, eye_hot ? RED : 0x000000c8u);
+    eye_glyph(f, eye.cx(), eye.cy(), 8 * u, false, TEXT, u);
+    add_hit(s, "hide." + it.comp, eye);
     add_hit(s, "handle.br", rect_xywh(b.x1 - hs, b.y1 - hs, hs * 2, hs * 2));
     add_hit(s, "handle.tl", rect_xywh(b.x0 - hs, b.y0 - hs, hs * 2, hs * 2));
 }
@@ -826,7 +907,8 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
     }
     if (!s.selected.empty()) {
         const Item *sel = item(s.m, s.selected);
-        if (!sel || !sel->place.enabled)
+        bool revealing = sel && sel->hidden && now < s.reveal_until;
+        if (!sel || !sel->place.enabled || (sel->hidden && !revealing))
             s.selected.clear();
     }
 
@@ -848,7 +930,11 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
             if (placed[i]->comp == s.selected)
                 sel_index = int(i);
         Handle h = sel_index >= 0 ? handle_at(boxes[size_t(sel_index)], p.x, p.y, 9 * u) : Handle::none;
-        if (h != Handle::none) {
+        bool eye_hit = sel_index >= 0 && h == Handle::none && inside(eye_rect(s, boxes[size_t(sel_index)]), p.x, p.y);
+        if (eye_hit) {
+            cmd_hide(s.selected, true);
+            s.selected.clear();
+        } else if (h != Handle::none) {
             s.drag = Drag::scale;
             s.drag_comp = s.selected;
             s.start = placed[size_t(sel_index)]->place;
@@ -972,7 +1058,7 @@ inline void frame(Ui &s, Env &env, dl::Frame &f, const hud::input::Snapshot &in,
     for (size_t i = 0; i < placed.size(); i++) {
         const Item &it = *placed[i];
         bool sel = it.comp == s.selected;
-        draw_selection(f, s, boxes[i], it, sel, it.comp == s.hovered);
+        draw_selection(f, s, p, boxes[i], it, sel, it.comp == s.hovered);
         add_hit(s, "element." + it.comp, boxes[i]);
     }
     for (const Guide &g : s.guides) {

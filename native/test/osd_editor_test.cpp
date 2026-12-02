@@ -655,6 +655,8 @@ struct FakeFlow {
                 o::merge(lib.profiles[size_t(profile)].edits[c.comp], c.patch);
             else if (c.op == o::Op::profile)
                 profile = c.a;
+            else if (c.op == o::Op::hide)
+                o::set_hidden(lib, profile, c.comp, c.a != 0);
             if (tracked)
                 h.change(profile, std::move(before), o::snapshot_of(lib, profile));
         }
@@ -668,7 +670,9 @@ struct FakeFlow {
             auto e = lib.profiles[size_t(profile)].edits.find(it.comp);
             if (e != lib.profiles[size_t(profile)].edits.end())
                 o::apply(it.place, e->second);
+            it.hidden = o::is_hidden(lib, profile, it.comp);
         }
+        m.lib = lib;
         return m;
     }
 };
@@ -735,6 +739,111 @@ static void scripted_undo()
     hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
     it = o::view::item(m, "dial_f1");
     expect(it && !it->place.enabled && m.undo == 2 && m.redo == 0, "Ctrl+Y twice redoes the drag and the Delete");
+}
+
+static void hidden_logic()
+{
+    int race = o::profile_of("race"), practice = o::profile_of("practice");
+    o::Library lib;
+    expect(o::set_hidden(lib, race, "minimap", true) && o::is_hidden(lib, race, "minimap"), "an element can be hidden on a tab");
+    expect(!o::set_hidden(lib, race, "minimap", true), "hiding it again changes nothing");
+    expect(!o::is_hidden(lib, practice, "minimap"), "hiding is per session tab");
+    expect(!o::set_hidden(lib, -1, "minimap", true) && !o::set_hidden(lib, race, "", true), "no tab or no element hides nothing");
+
+    lib.profiles[size_t(race)].edits["dial_f1"] = patch(o::POS, 1, 1);
+    o::Snapshot before = o::snapshot_of(lib, race);
+    o::set_hidden(lib, race, "dial_f1", true);
+    expect(o::same(before, o::snapshot_of(lib, race)), "hiding is not an undo step");
+    o::restore(lib, race, before);
+    expect(o::is_hidden(lib, race, "dial_f1"), "undo leaves hidden elements hidden");
+    std::string id = o::save_edits(lib, race, "Race");
+    expect(!id.empty() && !o::find(lib, id)->items.count("minimap"), "a hidden element does not go into a preset");
+
+    o::Library back;
+    std::string why;
+    expect(o::from_json(o::to_json(lib), back, why) && back.hidden[size_t(race)] == lib.hidden[size_t(race)] &&
+               back.hidden[size_t(practice)].empty(),
+           "hidden elements are kept in the layer file between openings");
+
+    o::set_hidden(lib, race, "swofty_fbo_pit_box", true);
+    std::vector<o::ElementKey> elems = {{o::element_key("race", "minimap"), "minimap", race},
+                                        {o::element_key("race", "dial_f1"), "dial_f1", race},
+                                        {o::element_key("practice", "minimap"), "minimap", practice},
+                                        {o::element_key("race", "swofty_fbo_pit_box"), "swofty_fbo_pit_box", race}};
+    o::HiddenKeys k = o::hidden_keys(lib, elems);
+    expect(k.stock.size() == 2 && std::is_sorted(k.stock.begin(), k.stock.end()) &&
+               std::count(k.stock.begin(), k.stock.end(), o::element_key("race", "minimap")) == 1,
+           "the hidden stock elements of each tab are masked by key");
+    expect(k.slots == std::vector<uint32_t>{o::element_key("race", "swofty_fbo_pit_box")},
+           "a hidden addon slot is told to the addon, not masked");
+    o::set_hidden(lib, race, "minimap", false);
+    o::set_hidden(lib, race, "dial_f1", false);
+    o::set_hidden(lib, race, "swofty_fbo_pit_box", false);
+    expect(o::hidden_keys(lib, elems).empty(), "showing them again masks nothing");
+}
+
+static void scripted_hide()
+{
+    o::Model base = race_model();
+    base.lib = {};
+    FakeFlow fl;
+    fl.profile = base.profile;
+    Driver d;
+    size_t seen = 0;
+    auto sync = [&] {
+        std::vector<o::Cmd> fresh(d.env.cmds.begin() + long(seen), d.env.cmds.end());
+        seen = d.env.cmds.size();
+        fl.run(fresh);
+        return fl.model(base);
+    };
+    o::Model m = sync();
+    d.move(960, 600, m);
+    expect(!d.target("toolbox.hidden"), "with nothing hidden the toolbox has no Hidden group");
+    d.click("element.dial_f1", m);
+    m = sync();
+    const o::Rect *eye = d.target("hide.dial_f1");
+    const o::Rect *box = d.target("element.dial_f1");
+    expect(eye && box && eye->x1 <= box->x1 && eye->x0 > box->cx() && eye->y0 >= box->y0 && eye->y1 < box->cy(),
+           "the selected element has an eye inside the top right of its box");
+    o::view::Ui small;
+    o::Rect tiny = o::view::eye_rect(small, o::Rect{100, 100, 140, 120});
+    expect(tiny.x0 > 140 && tiny.y0 == 100, "a box too small for it has the eye just right of its top right corner");
+    d.click("hide.dial_f1", m);
+    m = sync();
+    const o::Item *it = o::view::item(m, "dial_f1");
+    expect(it && it->hidden && it->place.enabled && d.ui.selected.empty(), "clicking the eye hides the element, still placed");
+    expect(m.undo == 0 && m.lib.profiles[size_t(m.profile)].edits.empty(), "hiding is neither an edit nor an undo step");
+    d.move(960, 600, m);
+    expect(!d.target("element.dial_f1") && !d.target("hide.dial_f1"), "a hidden element leaves the canvas");
+    expect(d.target("toolbox.hidden") && d.target("hidden.dial_f1") && !d.target("toolbox.dial_f1"),
+           "it is listed in the toolbox's Hidden group");
+
+    o::Rect map = *d.target("element.minimap");
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, true);
+    d.move(map.cx(), map.cy(), m);
+    d.down(map.cx(), map.cy(), m);
+    for (int i = 1; i <= 3; i++) {
+        d.move(map.cx() + 20.0f * float(i), map.cy(), m);
+        m = sync();
+    }
+    d.up(map.cx() + 60, map.cy(), m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_ALT, false);
+    m = sync();
+    expect(m.undo == 1, "the element under it can be worked on");
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, true);
+    d.key(o::view::K_Z, m);
+    hud::input::set_bit(d.in.keys_down, o::view::K_CONTROL, false);
+    m = sync();
+    it = o::view::item(m, "dial_f1");
+    expect(m.undo == 0 && it && it->hidden, "undo takes back the move and leaves the element hidden");
+
+    d.click("hidden.dial_f1", m);
+    m = sync();
+    it = o::view::item(m, "dial_f1");
+    expect(it && !it->hidden && it->place.enabled, "clicking it in the Hidden group shows it again");
+    d.move(960, 600, m);
+    expect(d.target("element.dial_f1") && !d.target("toolbox.hidden") && d.ui.selected == "dial_f1",
+           "it is back on the canvas, selected, and the Hidden group is gone");
 }
 
 static std::string slurp(const char *path)
@@ -1044,6 +1153,8 @@ static void preview(const char *out_dir)
         bold = hud::ttf::TtfFace::open(slurp(p), reg, lock, "bold:", 250, why);
     o::Model m = race_model();
     m.undo = 3;
+    for (o::Item &it : m.items)
+        it.hidden = it.comp == "timing_tower";
     Driver d;
     d.display = display.get();
     d.bold = bold.get();
@@ -1104,6 +1215,8 @@ int main(int argc, char **argv)
     session_layouts();
     history();
     scripted_undo();
+    hidden_logic();
+    scripted_hide();
     live_layout();
     live_starts();
     if (argc > 1)

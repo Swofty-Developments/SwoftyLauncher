@@ -1,4 +1,5 @@
 #include "core/frontend/ui_vm.hpp"
+#include "core/hud/osd_editor.hpp"
 #include "core/hud/slots.hpp"
 #include "core/hud/slots_logic.hpp"
 #include "core/runtime/runtime.hpp"
@@ -179,6 +180,7 @@ extern "C" __declspec(dllexport) int SwoftyCoreHudSlotRead(const char *slot, con
     s::Entry e = r.entry(d, ek);
     if (!e.found)
         return 1;
+    e = s::shown_in_editor(e, editor != 0, editor && hud::osd::slot_hidden(ek));
     out->found = 1;
     out->element_key = ek;
     out->x = e.x;

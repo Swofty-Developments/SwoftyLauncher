@@ -265,9 +265,23 @@ void test_place()
     CHECK(!hs::place(slot, st, 1920, 1080).visible);
 }
 
+void test_hidden_in_editor()
+{
+    s::Entry e;
+    e.found = true;
+    e.x = 2;
+    CHECK(!s::shown_in_editor(e, true, true).enabled);
+    CHECK(s::shown_in_editor(e, true, true).found && near(s::shown_in_editor(e, true, true).x, 2));
+    CHECK(s::shown_in_editor(e, true, false).enabled);
+    CHECK(s::shown_in_editor(e, false, true).enabled);
+    e.enabled = false;
+    CHECK(!s::shown_in_editor(e, false, false).enabled);
+}
+
 int main()
 {
     test_keys();
+    test_hidden_in_editor();
     test_reader();
     test_pick();
     test_pick_defaults();
