@@ -1,5 +1,6 @@
 #include "core/hud/hud_font_atlas.hpp"
 #include "core/hud/hud_ttf.hpp"
+#include "core/hud/osd_editor_layouts.hpp"
 #include "core/hud/osd_editor_logic.hpp"
 #include "core/hud/osd_editor_view.hpp"
 #include "lib/raster.hpp"
@@ -549,6 +550,7 @@ static void ui_interaction()
     expect(!d.ui.left_open && !d.target("toolbox.speed_trap"), "the toolbox folds away");
     d.click("toggle.toolbox", m);
     expect(d.ui.left_open, "and opens again");
+
 }
 
 static std::string slurp(const char *path)
@@ -557,6 +559,95 @@ static std::string slurp(const char *path)
     std::stringstream s;
     s << f.rdbuf();
     return s.str();
+}
+
+namespace uidb = swofty_core::apply::content::uidb;
+
+static uidb::Node u_text(const std::string &t)
+{
+    uidb::Node n;
+    n.val.type = "stri";
+    n.val.value = t;
+    return n;
+}
+
+static void u_put(uidb::Node &n, const std::string &key, uidb::Node value)
+{
+    uidb::Val k;
+    k.type = "stri";
+    k.value = key;
+    n.items.emplace_back(std::move(k), std::move(value));
+}
+
+static uidb::Node u_layout(const std::string &id, const std::vector<std::array<const char *, 3>> &comps)
+{
+    uidb::Node list;
+    list.kind = uidb::Node::array;
+    list.tag = "!ili";
+    for (const auto &[name, key, tmpl] : comps) {
+        uidb::Node c;
+        c.kind = uidb::Node::object;
+        u_put(c, "nameId", u_text(name));
+        u_put(c, "eDynamicLayout.dynamicKey", u_text(key));
+        u_put(c, "eDynamicLayout.dynamicTemplate", u_text(tmpl));
+        list.list.push_back(std::move(c));
+    }
+    uidb::Node l;
+    l.kind = uidb::Node::object;
+    u_put(l, "id", u_text(id));
+    u_put(l, "components", std::move(list));
+    return l;
+}
+
+static std::string layouts_pkg(bool with_default)
+{
+    uidb::Node layouts;
+    layouts.kind = uidb::Node::array;
+    layouts.tag = "!ili";
+    layouts.list.push_back(u_layout("race", {{{"race_objective", "dynamic_race_objectives", "hud_dynamic_race_objectives"}},
+                                             {{"swofty_fbo_winner", "swofty_fbo_winner", "swofty_fbo_winner"}}}));
+    layouts.list.push_back(u_layout("qualifying", {{{"timing_pill_stack_qualifying", "timing_pill_stack", "hud_q"}}}));
+    layouts.list.push_back(u_layout("practice", {{{"speed_trap", "speed_trap", "hud_speed_trap"}}}));
+    layouts.list.push_back(u_layout("time_trial", {}));
+    layouts.list.push_back(u_layout("elimination", {{{"timing_pill_stack_default", "timing_pill_stack", "excluded"}},
+                                                    {{"swofty_fbo_winner", "swofty_fbo_winner", "swofty_fbo_winner"}}}));
+    if (with_default)
+        layouts.list.push_back(u_layout("default", {{{"map", "minimap", "hud_dynamic_minimap"}},
+                                                    {{"timing_pill_stack_default", "timing_pill_stack", "hud_t"}},
+                                                    {{"swofty_fbo_tower", "swofty_fbo_tower", "swofty_fbo_tower"}}}));
+    uidb::Pkg pkg;
+    uidb::Data strings;
+    strings.type = "stri";
+    pkg.tables.push_back(std::move(strings));
+    pkg.root.kind = uidb::Node::object;
+    u_put(pkg.root, "layouts", std::move(layouts));
+    return pkg.write();
+}
+
+static void session_layouts()
+{
+    std::string why;
+    o::SessionComponents sc = o::session_components(layouts_pkg(true), why);
+    expect(sc.known, "the session layouts read from hud_layouts.uidl");
+    int race = o::profile_of("race"), quali = o::profile_of("qualifying"), prac = o::profile_of("practice"),
+        tt = o::profile_of("time_trial"), elim = o::profile_of("elimination");
+    expect(sc.has(race, "minimap") && sc.has(tt, "minimap") && sc.has(elim, "minimap"),
+           "a default component is in every session, by its dynamic key");
+    expect(sc.has(race, "swofty_fbo_tower") && sc.has(prac, "swofty_fbo_tower"), "a slot of every session is in each tab");
+    expect(sc.has(race, "swofty_fbo_winner") && sc.has(elim, "swofty_fbo_winner"), "a race slot is in race and elimination");
+    expect(!sc.has(quali, "swofty_fbo_winner") && !sc.has(prac, "swofty_fbo_winner") && !sc.has(tt, "swofty_fbo_winner"),
+           "and in no other tab");
+    expect(sc.has(prac, "speed_trap") && !sc.has(race, "speed_trap"), "a session's own component is only in that session");
+    expect(sc.has(quali, "timing_pill_stack") && sc.has(race, "timing_pill_stack"),
+           "a session that swaps a default component's template keeps it");
+    expect(!sc.has(elim, "timing_pill_stack"), "an excluded template takes a default component out of that session");
+    expect(!sc.has(race, "map"), "a component is named by its dynamic key, not its nameId");
+
+    o::SessionComponents none = o::session_components("not a package", why);
+    expect(!none.known && none.has(quali, "swofty_fbo_winner") && !why.empty(),
+           "bytes that do not read leave every element in every tab");
+    o::SessionComponents no_default = o::session_components(layouts_pkg(false), why);
+    expect(!no_default.known && why.find("default") != std::string::npos, "a package without the default layout is not trusted");
 }
 
 static void preview(const char *out_dir)
@@ -626,6 +717,7 @@ int main(int argc, char **argv)
     canvas();
     fonts();
     ui_interaction();
+    session_layouts();
     if (argc > 1)
         preview(argv[1]);
     std::printf("%s\n", failed ? "FAILED" : "all passed");

@@ -1,5 +1,6 @@
 #include "core/hud/osd_editor.hpp"
 
+#include "core/hud/osd_editor_layouts.hpp"
 #include "core/hud/slots.hpp"
 #include "core/hud/slots_logic.hpp"
 #include "core/runtime/build.hpp"
@@ -18,6 +19,8 @@
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
+
+extern "C" const SwoftyGameAssets *SwoftyCoreGameAssets(void);
 
 namespace hud::osd {
 
@@ -93,6 +96,8 @@ struct Flow {
     ULONGLONG note_at = 0;
     std::wstring file;
     bool told_open = false;
+    SessionComponents sessions;
+    std::atomic<int> sessions_state{0};
 };
 
 Flow &flow()
@@ -178,10 +183,13 @@ void changed(Flow &fl)
     fl.save_after = GetTickCount64() + SAVE_DELAY_MS;
 }
 
+void want_sessions(Flow &fl);
+
 void activated_hook(void *vm)
 {
     Flow &fl = flow();
     fl.vm.store(vm, std::memory_order_release);
+    want_sessions(fl);
     fl.activated.call<void>(vm);
 }
 
@@ -274,11 +282,61 @@ struct View {
     std::array<std::unordered_map<std::string, uintptr_t>, PROFILES> at;
 };
 
+DWORD WINAPI read_sessions(void *)
+{
+    Flow &fl = flow();
+    ULONGLONG t0 = GetTickCount64();
+    const SwoftyGameAssets *ga = SwoftyCoreGameAssets();
+    size_t len = 0;
+    std::string bytes, why;
+    if (!ga || !ga->available())
+        why = "the game assets are unavailable";
+    else if (ga->read(LAYOUTS_URI, SWOFTY_GAME_ALL_FRAGMENTS, nullptr, 0, &len) != SWOFTY_TOO_SMALL || !len)
+        why = "hud_layouts.uidl is not in the game's archives";
+    else {
+        bytes.resize(len);
+        if (ga->read(LAYOUTS_URI, SWOFTY_GAME_ALL_FRAGMENTS, bytes.data(), bytes.size(), &len) != SWOFTY_ASSET_OK)
+            why = "hud_layouts.uidl could not be read";
+        else
+            fl.sessions = session_components(bytes, why);
+    }
+    if (!fl.sessions.known) {
+        swofty::log("[osd-editor] %s; every tab lists each element the game's layout has", why.c_str());
+    } else {
+        std::string counts;
+        for (int p = 0; p < PROFILES; p++)
+            counts += std::string(p ? ", " : "") + kProfiles[p].layout + " " + std::to_string(fl.sessions.of[size_t(p)].size());
+        swofty::log("[osd-editor] session layouts from hud_layouts.uidl: %s components (%llu ms)", counts.c_str(),
+                    (unsigned long long)(GetTickCount64() - t0));
+    }
+    fl.sessions_state.store(2, std::memory_order_release);
+    return 0;
+}
+
+void want_sessions(Flow &fl)
+{
+    int expect = 0;
+    if (!fl.sessions_state.compare_exchange_strong(expect, 1))
+        return;
+    HANDLE t = CreateThread(nullptr, 0, read_sessions, nullptr, 0, nullptr);
+    if (t)
+        CloseHandle(t);
+    else
+        fl.sessions_state.store(2, std::memory_order_release);
+}
+
+bool in_session(const Flow &fl, int profile, const std::string &comp)
+{
+    return fl.sessions_state.load(std::memory_order_acquire) != 2 || fl.sessions.has(profile, comp);
+}
+
 void read_view(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, View &v)
 {
     read_map(r, data, sl::MAP, v.live);
     read_map(r, data, DEFAULTS_MAP, v.defs);
     for (const Elem &e : fl.elems) {
+        if (!in_session(fl, e.profile, e.comp))
+            continue;
         auto l = v.live.find(e.key);
         if (l == v.live.end())
             continue;
@@ -569,7 +627,7 @@ void frame(double, void *)
     next.layout_of = layout_of;
     if (profile >= 0)
         for (const Elem &e : fl.elems) {
-            if (e.profile != profile)
+            if (e.profile != profile || !in_session(fl, profile, e.comp))
                 continue;
             auto lp = v.live_places[size_t(profile)].find(e.comp);
             if (lp == v.live_places[size_t(profile)].end())
