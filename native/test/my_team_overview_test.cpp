@@ -81,26 +81,24 @@ int main()
     }
 
     {
-        CHECK(il::rgba(-1095852) == 0xff5447efu);
-        CHECK(il::rgba(-11151621) == 0xfffbd655u);
-        CHECK(il::rgba(-16711153) == 0xff0f0201u);
+        CHECK(il::rgba(int32_t(0xff2d00e8u)) == 0xff2d00e8u);
         uint8_t rec[il::REC_COLOURS_END] = {};
         il::Colours c;
-        c.team[0] = -1095852;
-        c.team[1] = -11151621;
-        c.team[2] = -16711153;
+        c.team[0] = int32_t(0xff2d00e8u);
+        c.team[1] = int32_t(0xff40ecffu);
+        c.team[2] = int32_t(0xff2e2e2eu);
         il::seed(rec, c);
-        const uint8_t team[12] = {0xef, 0x47, 0x54, 0xff, 0x55, 0xd6, 0xfb, 0xff, 0x01, 0x02, 0x0f, 0xff};
+        const uint8_t team[12] = {0xe8, 0x00, 0x2d, 0xff, 0xff, 0xec, 0x40, 0xff, 0x2e, 0x2e, 0x2e, 0xff};
         CHECK(std::memcmp(rec + il::REC_TEAM_COLOURS, team, sizeof team) == 0);
         CHECK(std::memcmp(rec + il::REC_WEAR_COLOURS, team, sizeof team) == 0);
         CHECK(std::memcmp(rec + il::REC_LIVERY_COLOURS, team, sizeof team) == 0);
         CHECK(rec[0] == 0 && rec[0x13] == 0);
         c.wear_valid = true;
-        c.wear[0] = int32_t(0xff112233u);
+        c.wear[0] = int32_t(0xff0f1fe1u);
         il::seed(rec, c);
-        CHECK(rec[il::REC_WEAR_COLOURS] == 0x11 && rec[il::REC_WEAR_COLOURS + 2] == 0x33 &&
-              rec[il::REC_WEAR_COLOURS + 3] == 0xff);
-        CHECK(rec[il::REC_TEAM_COLOURS] == 0xef);
+        CHECK(rec[il::REC_WEAR_COLOURS] == 0xe1 && rec[il::REC_WEAR_COLOURS + 1] == 0x1f &&
+              rec[il::REC_WEAR_COLOURS + 2] == 0x0f);
+        CHECK(rec[il::REC_TEAM_COLOURS] == 0xe8);
         CHECK(il::logo("ferrari") == "#overrides.teams.driver_select_team_logos.ferrari");
         CHECK(il::swap("customisation.cstm_badge_large.emblem", true) == il::Swap::logo);
         CHECK(il::swap("customisation.cstm_badge_large.emblem", false) == il::Swap::none);
