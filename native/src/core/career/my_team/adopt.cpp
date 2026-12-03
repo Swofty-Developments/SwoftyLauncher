@@ -201,7 +201,7 @@ void log_rows(const char *when, const std::vector<live::Row> &rows, uint32_t tea
                      r.rec.badge_stat_id, r.rec.team_position, unsigned(r.rec.car_number));
             out += b;
         }
-    swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(team, true).c_str(), out.empty() ? " none" : out.c_str());
+    swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(live::stat_of(team), true).c_str(), out.empty() ? " none" : out.c_str());
 }
 
 bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
@@ -218,7 +218,7 @@ bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
     al::Plan plan = al::plan(seats, team, teammate, kind1);
     if (plan.player < 0 || plan.seat < 0) {
         swofty::log("[myteam] adopt: %s has no %s row after the build; the line-up is left as the game built it",
-                    label(team, true).c_str(), plan.player < 0 ? "player" : "real car");
+                    label(live::stat_of(team), true).c_str(), plan.player < 0 ? "player" : "real car");
         return false;
     }
     const live::Row seat = rows[size_t(plan.seat)];
@@ -228,10 +228,16 @@ bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
             return false;
         for (auto &r : now)
             if (live::human(r.rec) == human && al::same_driver(live::driver_of(r.rec), driver) &&
-                al::same_team(r.rec.team_stat_id, team))
+                (al::same_team(r.rec.team_stat_id, team) || (!human && plan.recruit >= 0 && live::teamless(r.rec))))
                 return out = r, true;
         return false;
     };
+    if (plan.recruit >= 0)
+        swofty::log("[myteam] adopt: the game seated the player in %s's place; he is brought back as the teammate",
+                    label(live::stat_of(plan.keep), false).c_str());
+    else if (teammate != al::NONE && !al::same_driver(plan.keep, teammate))
+        swofty::log("[myteam] adopt: %s is not on the grid to keep; %s stays as the teammate",
+                    label(live::stat_of(teammate), false).c_str(), label(live::stat_of(plan.keep), false).c_str());
     bool ok = true;
     for (uint32_t d : plan.release) {
         live::Row r;

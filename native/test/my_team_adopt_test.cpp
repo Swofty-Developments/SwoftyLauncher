@@ -59,6 +59,22 @@ int main()
     CHECK(s.seat == 1 && same_driver(s.keep, leclerc) && s.release.size() == 1 && released(s, hamilton),
           "a teammate the setup seeded onto the created car keeps the seat and takes the real car from the other row");
 
+    const uint32_t no_team = 0x3fff0000u;
+    std::vector<Seat> displaced = {
+        {ferrari, leclerc, ferrari_car, false},
+        {no_team, hamilton, no_team, false},
+        {ferrari, player, ferrari_car, true},
+        {mclaren, driver_key(20), 3u << 16, false},
+    };
+    Plan d = plan(displaced, ferrari, hamilton, created_car);
+    CHECK(d.recruit == 1 && same_driver(d.keep, hamilton) && d.seat == 0 && d.release.size() == 1 && released(d, leclerc),
+          "a requested teammate the game unseated for the player comes back and the other real driver leaves");
+    std::vector<Seat> elsewhere = {
+        {ferrari, leclerc, ferrari_car, false}, {mclaren, hamilton, 3u << 16, false}, {ferrari, player, ferrari_car, true}};
+    CHECK(plan(elsewhere, ferrari, hamilton, created_car).recruit < 0 &&
+              same_driver(plan(elsewhere, ferrari, hamilton, created_car).keep, leclerc),
+          "a requested teammate who drives for another team is not taken from it");
+
     std::vector<Seat> no_car = {{ferrari, player, created_car, true}, {ferrari, market, created_car, false}};
     CHECK(plan(no_car, ferrari, NONE, created_car).seat < 0, "with no real car on the team there is no seat to copy");
 
@@ -92,8 +108,8 @@ int main()
           "a test adoption's label finds the grid's label: the same, a prefix, then a part");
 
     CHECK(other_seat(0x0100, 0, 0) == 0x0101 && other_seat(0x0101, 1, 0) == 0x0101 && other_seat(0x0101, 1, 1) == 0x0100 &&
-              other_seat(0x0000, -1, 0) == 0x0000 && other_seat(0x0100, 0, -1) == 0x0100,
-          "the teammate takes the other seat when his clashes with the player's");
+              other_seat(0x0000, -1, 0) == 0x0101 && other_seat(0x0000, -1, 1) == 0x0100 && other_seat(0x0100, 0, -1) == 0x0100,
+          "the teammate takes the other seat when his clashes with the player's or he has none");
 
     if (failures)
         printf("%d failure(s)\n", failures);

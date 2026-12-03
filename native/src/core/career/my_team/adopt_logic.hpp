@@ -27,6 +27,7 @@ struct Seat {
 struct Plan {
     int player = -1;
     int seat = -1;
+    int recruit = -1;
     uint32_t player_driver = NO_KEY;
     uint32_t keep = NO_KEY;
     std::vector<uint32_t> release;
@@ -34,7 +35,8 @@ struct Plan {
 
 // player: the team's human row. seat: the first other row on the team that holds a game database car (kind 0), not the
 // created My Team car the game added for the career: its car, livery and badge become the team's. keep: the requested
-// teammate's row when the team has one, else the seat row's driver. Every other row on the team is released.
+// teammate's row when the team has one, else his teamless row (recruit: the game seated the player in his place), else
+// the seat row's driver. Every other row on the team is released.
 inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate, uint32_t created_vehicle)
 {
     Plan p;
@@ -55,6 +57,13 @@ inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate
                 p.keep = r.driver;
                 break;
             }
+    if (teammate != NONE && none(p.keep))
+        for (size_t i = 0; i < rows.size(); i++)
+            if (!rows[i].human && none(rows[i].team) && same_driver(rows[i].driver, teammate)) {
+                p.recruit = int(i);
+                p.keep = rows[i].driver;
+                break;
+            }
     if (none(p.keep) && p.seat >= 0)
         p.keep = rows[size_t(p.seat)].driver;
     for (auto &r : rows)
@@ -64,12 +73,12 @@ inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate
 }
 
 // The team position field (high byte set = valid, low byte = seat 0 or 1) for the teammate: the other seat when the
-// player already holds his.
+// player already holds his or the teammate has none.
 inline uint16_t other_seat(uint16_t field, int pos, int player_pos)
 {
-    if (pos < 0 || player_pos < 0 || pos != player_pos || player_pos > 1)
+    if (player_pos < 0 || player_pos > 1 || (pos >= 0 && pos != player_pos))
         return field;
-    return uint16_t((field & 0xff00u) | uint16_t(player_pos ^ 1));
+    return uint16_t((pos < 0 ? 0x0100u : field & 0xff00u) | uint16_t(player_pos ^ 1));
 }
 
 // A kind-0 team is a game database team; the stock team icons (Konnersport, Zenith) are database teams too but are the

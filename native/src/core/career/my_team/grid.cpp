@@ -4,6 +4,8 @@
 #include "core/career/ops/tables.hpp"
 #include "core/runtime/runtime.hpp"
 
+#include <swofty/mixin.hpp>
+
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -130,6 +132,15 @@ int grid_teams(const char *data_group, char *json, size_t cap, size_t *len)
         al::GridTeam t{stat_of(live::resolve_team("game/" + team)), team, team_name(db, team), {}};
         al::GridDriver d{stat_of(live::resolve_driver("game/" + driver)), driver, driver_name(db, driver)};
         al::add_seat(teams, t, d);
+    }
+    if (teams.empty()) {
+        std::string key = base + ".entrant_0.team";
+        const char *raw = nullptr;
+        SwoftyDbValue v{};
+        int at = db->string_at(key.c_str(), &raw), got = db->get(key.c_str(), &v);
+        swofty::log("[myteam] grid: %s (list %s, entrant list %d) has %lld entrant(s) but no seat read; %s: string_at %d "
+                    "\"%s\", get %d tag %u",
+                    data_group, list.c_str(), r, (long long)n, key.c_str(), at, raw ? raw : "", got, unsigned(v.tag));
     }
     std::string out = al::grid_json(teams);
     if (len)
