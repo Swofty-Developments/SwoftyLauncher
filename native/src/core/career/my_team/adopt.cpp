@@ -47,11 +47,11 @@
 // every other row on the team (the real driver who leaves, a market teammate the game added) is released as the game
 // releases a driver (Career_Set_EntrantData_Thunk with no team, career/ops/entrants.cpp).
 //
-// The player's driver: CreateTeamAndVehicle builds the player's record from the driver at [setup +0x298] +0x260, which
-// the race gear tile copies from the setup record's +0xe0 (Game_MyTeamSetup_FlowMain case 4) only when +0xe0 names a
-// driver. The corporate tile sets +0xe0; with it left out (the Existing Team pick) +0xe0 is still empty at race gear and
-// AdvanceFadeOut fills it from the driver market just before this call, too late for +0x260. The wrap makes the copy
-// again with the final +0xe0 before the call.
+// The player's driver: the player races as the adopted team's race driver who is not the picked teammate (seat 0
+// when none was picked), so the team keeps its real line-up and no market driver is brought in. CreateTeamAndVehicle
+// builds the player's record from the driver at [setup +0x298] +0x260, which the race gear tile copies from the setup
+// record's +0xe0 (Game_MyTeamSetup_FlowMain case 4); AdvanceFadeOut fills an empty +0xe0 from the driver market just
+// before the call. The wrap sets both to the team's driver before the call.
 //
 // The player's car: the call makes the created car from the stock My Team car whose engine byte (+0xce9) is the setup
 // record's +0xfe, which the corporate tile's engine pick sets. Left at 0xff no stock car matches, no car is made, and
@@ -64,11 +64,15 @@
 // test_customisation) and the player's row takes it from the seat; 2026 real-team rows carry none (y6 crash at Team
 // HQ, the y25b site). The player's row is given key 0 when the seat has none, as in 2025.
 //
-// The teammate: on an adopted (database) team BuildEntrants seats the player in the team's last race seat whose driver
-// is not the setup record's +0xf0 (the second driver the corporate tile picks; AdvanceFadeOut also keeps the market
-// pick off it). Left unset, the player took the picked teammate's seat when he sat in seat 1 (y25b, Hamilton). For the
-// call the wrap sets +0xf0 to the picked teammate, so the game seats the player in the other driver's place, and puts
-// it back after.
+// The teammate: on an adopted (database) team BuildEntrants releases the driver of the team's last race seat whose
+// driver is not the setup record's +0xf0 (the second driver the corporate tile picks) and gives that seat to the
+// player's driver (140c2a870.c 296-760). For the call the wrap sets +0xf0 to the picked teammate (or the seat 1 driver),
+// so the seat the player takes is his own driver's, and puts it back after.
+//
+// The engine deal: the call records the player's team in the engine suppliers' history ([setup +0x438] +0xe18, team ->
+// (date, engine +0xfe)), which the bank charges as a new power unit deal (lead e2e3: "Mercedes Power Unit Deal $2.8m"
+// on an adopted Williams). A real team keeps its own supply, so for the call the wrap clears [setup +0x438], whose only
+// use in the call is that record, and puts it back after.
 //
 // Isolation: adopt() binds the adoption to the running wizard and the wizard choice it holds (the Existing Team pick);
 // the build applies it only while that wizard still holds that option, so a new content tile press, Back past the team
@@ -93,7 +97,7 @@ constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
 constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
 constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE = 0xf0, RECORD_ENGINE = 0xfe;
 constexpr uintptr_t SETUP_ENTRANTS = 0x290;
-constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8;
+constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8, SETUP_ENGINE_SUPPLIERS = 0x438;
 constexpr uint32_t REAL_TEAM_LIVERY = 0x00000000u;
 constexpr uint8_t NO_ENGINE = 0xff;
 constexpr size_t MAX_STOCK_CARS = 64;
@@ -353,21 +357,52 @@ void trim_world(uintptr_t comp, const std::string &team)
     *reinterpret_cast<uint64_t *>(list + LAYER_COUNT) = 0;
 }
 
-void seat_player_driver(uintptr_t setup, uintptr_t data)
+struct Seats {
+    uint32_t seat0 = al::NO_KEY;
+    uint32_t seat1 = al::NO_KEY;
+};
+
+Seats race_seats(uintptr_t setup, uint32_t team)
+{
+    Seats out;
+    uintptr_t e = 0;
+    std::vector<live::Row> rows;
+    if (!mem::read(setup + SETUP_ENTITY, e) || !e || !live::entrant_rows(e, rows))
+        return out;
+    for (auto &r : rows) {
+        if (!al::same_team(r.rec.team_stat_id, team) || !live::has_car(r.rec) || live::human(r.rec))
+            continue;
+        int pos = live::position_of(r.rec);
+        if (pos == 0 && al::none(out.seat0))
+            out.seat0 = live::driver_of(r.rec);
+        else if (pos == 1 && al::none(out.seat1))
+            out.seat1 = live::driver_of(r.rec);
+    }
+    return out;
+}
+
+void set_player_driver(uintptr_t setup, uintptr_t data, uint32_t player)
 {
     uintptr_t cs = 0;
-    uint32_t want = 0, have = 0;
-    if (!mem::read(setup + SETUP_CUSTOMISATION, cs) || !cs || !mem::read(data + RECORD_DRIVER, want) ||
-        !mem::read(cs + PLAYER_DRIVER, have) || !mem::readable(cs + PLAYER_DRIVER, sizeof have))
+    uint32_t was = al::NO_KEY;
+    mem::read(data + RECORD_DRIVER, was);
+    *reinterpret_cast<volatile uint32_t *>(data + RECORD_DRIVER) = player;
+    if (mem::read(setup + SETUP_CUSTOMISATION, cs) && cs && mem::readable(cs + PLAYER_DRIVER, sizeof player))
+        *reinterpret_cast<volatile uint32_t *>(cs + PLAYER_DRIVER) = player;
+    swofty::log("[myteam] adopt: the player's driver is %s (the team's other race driver; the setup record had %s)",
+                label(live::stat_of(player), false).c_str(), al::none(was) ? "none" : label(live::stat_of(was), false).c_str());
+}
+
+void copy_market_driver(uintptr_t setup, uintptr_t data)
+{
+    uintptr_t cs = 0;
+    uint32_t want = 0;
+    if (!mem::read(setup + SETUP_CUSTOMISATION, cs) || !cs || !mem::read(data + RECORD_DRIVER, want) || al::none(want) ||
+        !mem::readable(cs + PLAYER_DRIVER, sizeof want))
         return;
-    if (al::none(want) || want == have) {
-        swofty::log("[myteam] adopt: the player's driver is %s (setup record +0xe0 %08x, [setup +0x298] +0x260 %08x)",
-                    al::none(have) ? "none" : label(live::stat_of(have), false).c_str(), want, have);
-        return;
-    }
     *reinterpret_cast<volatile uint32_t *>(cs + PLAYER_DRIVER) = want;
-    swofty::log("[myteam] adopt: the player's driver is %s from the setup record's +0xe0 (race gear had %s)",
-                label(live::stat_of(want), false).c_str(), al::none(have) ? "none" : label(live::stat_of(have), false).c_str());
+    swofty::log("[myteam] adopt: the team has no race driver for the player; the player's driver is the market's %s",
+                label(live::stat_of(want), false).c_str());
 }
 
 struct Game {
@@ -408,17 +443,6 @@ uint8_t team_engine(uintptr_t setup, uint32_t team)
                 std::find(stock.begin(), stock.end(), engine) != stock.end())
                 return engine;
     return stock.front();
-}
-
-bool set_teammate(uintptr_t data, uint32_t teammate)
-{
-    uint32_t was = 0;
-    if (teammate == al::NONE || !mem::read(data + RECORD_TEAMMATE, was) || !al::none(was))
-        return false;
-    *reinterpret_cast<volatile uint32_t *>(data + RECORD_TEAMMATE) = al::driver_key(teammate);
-    swofty::log("[myteam] adopt: the player's seat is picked around %s (setup record +0xf0 was unset)",
-                label(teammate, false).c_str());
-    return true;
 }
 
 bool set_engine(uintptr_t setup, uintptr_t data, uint32_t team)
@@ -480,14 +504,34 @@ void create(void *setup, void *data)
     swofty::log("[myteam] adopt: %s career takes %s through the %s path", group.empty() ? "this" : group.c_str(),
                 label(a.team, true).c_str(), path);
     auto d = reinterpret_cast<uintptr_t>(data);
-    seat_player_driver(s, d);
-    bool engine = set_engine(s, d, key), mate = set_teammate(d, a.teammate);
+    Seats seats = race_seats(s, key);
+    al::Drivers who = al::drivers(seats.seat0, seats.seat1, a.teammate == al::NONE ? al::NONE : al::driver_key(a.teammate));
+    if (al::none(who.player))
+        copy_market_driver(s, d);
+    else
+        set_player_driver(s, d, who.player);
+    uint32_t mate_was = al::NO_KEY;
+    bool mate = !al::none(who.teammate) && mem::read(d + RECORD_TEAMMATE, mate_was);
+    if (mate) {
+        *reinterpret_cast<volatile uint32_t *>(d + RECORD_TEAMMATE) = who.teammate;
+        swofty::log("[myteam] adopt: the player's seat is picked around %s, who stays in his own seat",
+                    label(live::stat_of(who.teammate), false).c_str());
+    }
+    bool engine = set_engine(s, d, key);
+    uintptr_t suppliers = 0;
+    if (mem::read(s + SETUP_ENGINE_SUPPLIERS, suppliers) && suppliers) {
+        *reinterpret_cast<volatile uintptr_t *>(s + SETUP_ENGINE_SUPPLIERS) = 0;
+        swofty::log("[myteam] adopt: %s keeps its own engine supply; no new power unit deal is recorded for it",
+                    label(a.team, true).c_str());
+    }
     orig_create(setup, data);
     substitute = 0;
+    if (suppliers)
+        *reinterpret_cast<volatile uintptr_t *>(s + SETUP_ENGINE_SUPPLIERS) = suppliers;
     if (engine)
         *reinterpret_cast<volatile uint8_t *>(d + RECORD_ENGINE) = NO_ENGINE;
     if (mate)
-        *reinterpret_cast<volatile uint32_t *>(d + RECORD_TEAMMATE) = al::NO_KEY;
+        *reinterpret_cast<volatile uint32_t *>(d + RECORD_TEAMMATE) = mate_was;
     if (swapped)
         icon_restore(icons, saved, picked);
     bool ok = line_up(s, key, a.teammate == al::NONE ? al::NONE : al::driver_key(a.teammate));

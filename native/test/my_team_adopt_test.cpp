@@ -85,6 +85,21 @@ int main()
     CHECK(r.release.size() == 1 && released(r, leclerc) && !released(r, driver_key(40)),
           "the team's reserve driver stays on the team; only the other race driver is released");
 
+    Drivers mate1 = drivers(leclerc, hamilton, hamilton);
+    CHECK(same_driver(mate1.player, leclerc) && same_driver(mate1.teammate, hamilton),
+          "with the seat 1 driver picked as teammate the player races as the seat 0 driver");
+    Drivers mate0 = drivers(leclerc, hamilton, leclerc);
+    CHECK(same_driver(mate0.player, hamilton) && same_driver(mate0.teammate, leclerc),
+          "with the seat 0 driver picked as teammate the player races as the seat 1 driver");
+    Drivers nomate = drivers(leclerc, hamilton, NONE);
+    CHECK(same_driver(nomate.player, leclerc) && same_driver(nomate.teammate, hamilton),
+          "with no teammate picked the player takes seat 0 and seat 1 stays");
+    Drivers outside = drivers(leclerc, hamilton, driver_key(99));
+    CHECK(same_driver(outside.player, leclerc) && same_driver(outside.teammate, hamilton),
+          "a teammate from outside the team leaves the player in seat 0");
+    Drivers lone = drivers(no_team, hamilton, leclerc);
+    CHECK(same_driver(lone.player, hamilton) && none(lone.teammate), "a team with one race driver makes him the player");
+
     std::vector<Seat> no_car = {{ferrari, player, created_car, true}, {ferrari, market, created_car, false}};
     CHECK(plan(no_car, ferrari, NONE, created_car).seat < 0, "with no real car on the team there is no seat to copy");
 
