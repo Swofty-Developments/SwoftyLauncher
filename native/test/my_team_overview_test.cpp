@@ -1,13 +1,17 @@
 // Host-native unit test for the My Team overview's tile rules (native/src/core/career/my_team/overview_logic.hpp):
 // tile names, the done flag offsets the overview reads (setup record +0x3c owner, +0x3d team, +0x3e corporate, +0x3f
-// race gear) and that a hidden tile counts as done for the tiles after it.
+// race gear), that a hidden tile counts as done for the tiles after it, and the team picker's naming rule
+// (picker_logic.hpp: the live label and display text, else the season grid's entry, never a "?(7)" placeholder).
 // Built and run by native/test/run_tests.sh my_team_overview.
 
 #include "core/career/my_team/overview_logic.hpp"
+#include <cstring>
+#include "core/career/my_team/picker_logic.hpp"
 
 #include <cstdio>
 
 namespace ol = career::my_team::overview_logic;
+namespace pl = career::my_team::picker_logic;
 
 static int g_fail;
 
@@ -56,6 +60,23 @@ int main()
     CHECK(ol::hidden(team_corporate, 2));
     CHECK(!ol::hidden(team_corporate, 4));
     CHECK(!ol::hidden(0xffffffffu, 7));
+
+    {
+        const char *grid = "[{\"team\":7,\"label\":\"haas\",\"name\":\"MoneyGram Haas F1 Team\",\"drivers\":[]},"
+                           "{\"team\":2,\"label\":\"ferrari\",\"name\":\"Scuderia Ferrari HP\",\"drivers\":[]}]";
+        pl::Named g7 = pl::grid_entry(grid, 7), g9 = pl::grid_entry(grid, 9);
+        CHECK(g7.label == "haas" && g7.name == "MoneyGram Haas F1 Team");
+        CHECK(g9.label.empty() && g9.name.empty());
+        CHECK(pl::grid_entry("not json", 7).label.empty());
+        pl::Named live{"haas", "MoneyGram Haas F1 Team"};
+        CHECK(pl::picked(live, {}).name == "MoneyGram Haas F1 Team");
+        CHECK(pl::picked({"", "?(7)"}, g7).label == "haas");
+        CHECK(pl::picked({"", "?(7)"}, g7).name == "MoneyGram Haas F1 Team");
+        CHECK(pl::picked({"haas", "haas"}, g7).name == "MoneyGram Haas F1 Team");
+        CHECK(pl::picked({"haas", "haas"}, {}).name == "haas");
+        CHECK(pl::picked({"", "?(7)"}, {}).name.empty());
+        CHECK(pl::picked({"?", ""}, {"", "?(7)"}).label.empty());
+    }
 
     if (g_fail)
         return 1;

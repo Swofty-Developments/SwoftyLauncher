@@ -1,5 +1,6 @@
 #include "core/career/my_team/my_team.hpp"
 #include "core/career/my_team/overview_logic.hpp"
+#include "core/career/my_team/picker_logic.hpp"
 
 #include "core/career/ops/tables.hpp"
 #include "core/career/wizard_state.hpp"
@@ -174,9 +175,21 @@ bool picker_route(const std::string &route, void *name)
     memcpy(&key, block + STATE_TEAM, sizeof key);
     memcpy(&mate, block + STATE_TEAMMATE, sizeof mate);
     uint32_t team = (key >> 16) & NO_STAT, teammate = (mate >> 16) & NO_STAT;
+    namespace pl = picker_logic;
     career::ops::live::labels();
-    std::string label = team < NO_STAT ? career::ops::live::team_label(team) : std::string();
-    std::string tname = label.empty() ? std::string() : team_display_name(label);
+    pl::Named live, grid;
+    if (team < NO_STAT) {
+        live.label = career::ops::live::team_label(team);
+        live.name = live.label.empty() ? std::string() : team_display_name(live.label);
+        if (pl::placeholder(live.label) || pl::placeholder(live.name) || live.name == live.label) {
+            std::string group = wz::wizard_group(wizard), json(16384, '\0');
+            size_t len = 0;
+            if (grid_teams(group.c_str(), json.data(), json.size(), &len) == SWOFTY_ASSET_OK)
+                grid = pl::grid_entry(json.substr(0, len), team);
+        }
+    }
+    pl::Named named = pl::picked(live, grid);
+    const std::string &label = named.label, &tname = named.name;
     std::string to = wz::last_step_route(wizard);
     if (to.empty())
         to = FALLBACK_NEXT;
