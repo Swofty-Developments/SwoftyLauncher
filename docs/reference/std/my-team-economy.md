@@ -96,7 +96,7 @@ A level request builds the facility's unlocked nodes up to that level, pass afte
 
 ## Testing
 
-`swofty test shell` reads and writes them through the test agent: `read my_team.snapshot` (or `cash`, `resource_points`, `renown`, `facilities`), and `{"cmd": "set", "args": {"path": "my_team.add_cash", "value": 1000000}}` (`add_resource_points`, `add_renown`, or `set_facility` with the request as a JSON string). A set answers with the snapshot after it.
+`swofty test shell` reads and writes them through the test agent: `read my_team.snapshot` (or `cash`, `resource_points`, `renown`, `facilities`), and `{"cmd": "set", "args": {"path": "my_team.add_cash", "value": 1000000}}` (`add_resource_points`, `add_renown`, or `set_facility` with the request as its value: `set my_team.set_facility {"facility":"engineering","level":2}`). A set answers with the snapshot after it.
 
 ## C table
 
