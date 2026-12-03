@@ -258,6 +258,45 @@ bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
     return ok;
 }
 
+constexpr uintptr_t LAYER_LIST_SLOT = 0x270, LAYER_COUNT = 0x100, LAYER_MORE_COUNT = 0x4d0;
+constexpr uint64_t MAX_LAYERS = 32;
+
+struct Trim {
+    uintptr_t list;
+    uint64_t count;
+};
+constinit Trim trimmed{0, 0};
+
+uintptr_t layer_list(uintptr_t comp)
+{
+    using Get = void *(void *component);
+    uintptr_t vt = 0, fn = 0;
+    if (!comp || !mem::read(comp, vt) || !mem::read(vt + LAYER_LIST_SLOT, fn) || !mem::in_image(fn))
+        return 0;
+    auto list = reinterpret_cast<uintptr_t>(reinterpret_cast<Get *>(fn)(reinterpret_cast<void *>(comp)));
+    return mem::readable(list, LAYER_MORE_COUNT + 8) ? list : 0;
+}
+
+void trim_world(uintptr_t comp, const std::string &team)
+{
+    uintptr_t list = layer_list(comp);
+    uint64_t n = 0, more = 0;
+    if (!list || !mem::read(list + LAYER_COUNT, n) || !mem::read(list + LAYER_MORE_COUNT, more) || n > MAX_LAYERS) {
+        swofty::log("[myteam] world: %s is adopted but its career setup's layer list is not readable; the My Team world stays",
+                    team.c_str());
+        return;
+    }
+    swofty::log("[myteam] world: %s is adopted; the career setup's team layers (component +0x%llx, %llu, %llu after) are "
+                "dropped so its sessions load the stock world",
+                team.c_str(), (unsigned long long)(list - comp), (unsigned long long)n, (unsigned long long)more);
+    if (!n)
+        return;
+    std::lock_guard<std::mutex> g(lock);
+    if (!trimmed.list)
+        trimmed = {list, n};
+    *reinterpret_cast<uint64_t *>(list + LAYER_COUNT) = 0;
+}
+
 void create(void *setup, void *data)
 {
     if (!armed.load() || !setup || !data)
@@ -297,6 +336,7 @@ void create(void *setup, void *data)
         state.applied = ok;
         state.path = path;
     }
+    trim_world(s, label(a.team, true));
     if (!a.applied)
         swofty_core::hooks::events::my_team_adopted(a.team, group.c_str());
 }
@@ -382,58 +422,20 @@ int team(SwoftyMyTeamInfo *out)
     return SWOFTY_ASSET_LATE;
 }
 
-namespace {
-
-constexpr uintptr_t LAYER_LIST_SLOT = 0x270, LAYER_COUNT = 0x100, LAYER_MORE_COUNT = 0x4d0;
-constexpr uint64_t MAX_LAYERS = 32;
-
-struct Trim {
-    uintptr_t list;
-    uint64_t count;
-};
-constinit Trim trimmed{0, 0};
-
-uintptr_t layer_list(uintptr_t comp)
-{
-    using Get = void *(void *component);
-    uintptr_t vt = 0, fn = 0;
-    if (!comp || !mem::read(comp, vt) || !mem::read(vt + LAYER_LIST_SLOT, fn) || !mem::in_image(fn))
-        return 0;
-    auto list = reinterpret_cast<uintptr_t>(reinterpret_cast<Get *>(fn)(reinterpret_cast<void *>(comp)));
-    return mem::readable(list, LAYER_MORE_COUNT + 8) ? list : 0;
-}
-
-}
-
 void career_loaded()
 {
     {
         std::lock_guard<std::mutex> g(lock);
-        if (state.pending && !state.path.empty()) {
-            swofty::log("[myteam] adopt: the career built with %s loaded; the adoption is done", label(state.team, true).c_str());
+        if (state.pending) {
+            swofty::log("[myteam] adopt: a career loaded; the adoption of %s is %s", label(state.team, true).c_str(),
+                        state.path.empty() ? "dropped (a new career run)" : "done");
             state = {};
         }
     }
     SwoftyMyTeamInfo info{};
     info.size = sizeof info;
-    if (!armed.load() || team(&info) != SWOFTY_ASSET_OK || !(info.flags & SWOFTY_MY_TEAM_EXISTING))
-        return;
-    uintptr_t comp = career::ui::loaded_setup_component(), list = layer_list(comp);
-    uint64_t n = 0, more = 0;
-    if (!list || !mem::read(list + LAYER_COUNT, n) || !mem::read(list + LAYER_MORE_COUNT, more) || n > MAX_LAYERS) {
-        swofty::log("[myteam] world: %s is adopted but its career setup's layer list is not readable; the My Team world "
-                    "stays",
-                    info.team_label);
-        return;
-    }
-    swofty::log("[myteam] world: %s is adopted; the career setup's team layers (component +0x%llx, %llu, %llu after) "
-                "are dropped so its sessions load the stock world",
-                info.team_label, (unsigned long long)(list - comp), (unsigned long long)n, (unsigned long long)more);
-    if (!n)
-        return;
-    std::lock_guard<std::mutex> g(lock);
-    *reinterpret_cast<uint64_t *>(list + LAYER_COUNT) = 0;
-    trimmed = {list, n};
+    if (armed.load() && team(&info) == SWOFTY_ASSET_OK && (info.flags & SWOFTY_MY_TEAM_EXISTING))
+        trim_world(career::ui::loaded_setup_component(), info.team_label);
 }
 
 bool editor_route(const std::string &route)
@@ -459,6 +461,10 @@ bool editor_route(const std::string &route)
 void career_unloaded()
 {
     std::lock_guard<std::mutex> g(lock);
+    if (state.pending && !state.path.empty()) {
+        swofty::log("[myteam] adopt: the career built with %s unloaded; the adoption is done", label(state.team, true).c_str());
+        state = {};
+    }
     uint64_t n = 1;
     if (trimmed.list && mem::read(trimmed.list + LAYER_COUNT, n) && n == 0)
         *reinterpret_cast<uint64_t *>(trimmed.list + LAYER_COUNT) = trimmed.count;
