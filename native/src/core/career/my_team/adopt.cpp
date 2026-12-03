@@ -116,6 +116,11 @@ void test_adoption()
     DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_MYTEAM_ADOPT", v, sizeof v);
     if (!n || n >= sizeof v)
         return;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        if (state.pending)
+            return;
+    }
     std::string s(v), team = s, mate, group = wizard_group();
     if (size_t c = s.find(','); c != std::string::npos)
         team = s.substr(0, c), mate = s.substr(c + 1);
