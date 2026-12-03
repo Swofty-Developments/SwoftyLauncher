@@ -297,6 +297,13 @@ static void test_requests()
     CHECK(!fits("0123456789", buf, sizeof buf, &len) && len == 10, "too small reports the length needed");
     CHECK(fits("0123", buf, sizeof buf, &len) && len == 4 && std::string(buf) == "0123", "fits copies with the terminator");
 
+    json::Value v;
+    json::parse("{\"facility\":\"engineering\",\"level\":2,\"x\":[true,null,0.5]}", v);
+    CHECK(request_text(v) == "{\"facility\":\"engineering\",\"level\":2,\"x\":[true,null,0.5]}",
+          "an object set value goes back to JSON text");
+    json::parse("\"{\\\"complete\\\":true}\"", v);
+    CHECK(request_text(v) == "{\"complete\":true}", "a string set value is the request as it is");
+
     Json w;
     w.begin_object();
     w.key("a").num(3500.0).key("b").num(0.125).key("s").str("q\"\\\n").key("n").null();

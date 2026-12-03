@@ -788,6 +788,48 @@ inline std::vector<size_t> level_pass(const Facility &f, int level)
     return out;
 }
 
+inline void write_value(Json &w, const json::Value &v)
+{
+    switch (v.type) {
+    case json::Value::Null:
+        w.null();
+        break;
+    case json::Value::Bool:
+        w.boolean(v.b);
+        break;
+    case json::Value::Num:
+        v.n == double(int64_t(v.n)) ? (void)w.integer(int64_t(v.n)) : (void)w.num(v.n);
+        break;
+    case json::Value::Str:
+        w.str(v.s);
+        break;
+    case json::Value::Arr:
+        w.begin_array();
+        for (auto &x : v.a)
+            write_value(w, x);
+        w.end_array();
+        break;
+    case json::Value::Obj:
+        w.begin_object();
+        for (auto &[k, x] : v.o) {
+            w.key(k.c_str());
+            write_value(w, x);
+        }
+        w.end_object();
+        break;
+    }
+}
+
+// The request text the test agent's set passes on: a JSON string as it is, any other value written back as JSON.
+inline std::string request_text(const json::Value &v)
+{
+    if (v.type == json::Value::Str)
+        return v.s;
+    Json w;
+    write_value(w, v);
+    return w.text();
+}
+
 inline bool fits(const std::string &s, char *out, size_t cap, size_t *len)
 {
     if (len)
