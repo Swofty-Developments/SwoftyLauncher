@@ -10,7 +10,8 @@
 // team colour editor writes the team triple at +0x14 (and the livery triple at +0x2c when the livery follows the team),
 // its second slot the livery triple at +0x2c, and the team wear triple sits between them at +0x20
 // (Career_MyTeamColour_ApplyEditedColour 0x14225d7a0, InitDefault 0x142268640 fills all three from
-// entrants.teams.default_my_team_colours). The game database keeps a team's colours as signed ARGB integers.
+// entrants.teams.default_my_team_colours). The game database keeps a team's colours as signed 0xAABBGGRR integers
+// (ferrari_26 primary 0xff2d00e8 is #E8002D), so an integer's little-endian bytes are the record's R, G, B, A.
 // Badge: the render badge asks its texture loader for the emblem ("customisation.cstm_badge_large.emblem" + the
 // emblem's name) and the emblem's style mask ("...emblem_style" + "<emblem>_style_<style>" or "emblem_style_blank");
 // for an adopted team the emblem layer shows the team's logo slice instead and the style mask is the blank one.
@@ -18,11 +19,7 @@ namespace career::my_team::identity_logic {
 
 inline constexpr uintptr_t REC_TEAM_COLOURS = 0x14, REC_WEAR_COLOURS = 0x20, REC_LIVERY_COLOURS = 0x2c, REC_COLOURS_END = 0x38;
 
-inline uint32_t rgba(int64_t argb)
-{
-    uint32_t v = uint32_t(argb);
-    return (v >> 16 & 0xffu) | (v >> 8 & 0xffu) << 8 | (v & 0xffu) << 16 | (v >> 24 & 0xffu) << 24;
-}
+inline uint32_t rgba(int64_t abgr) { return uint32_t(abgr); }
 
 struct Colours {
     int64_t team[3] = {};
