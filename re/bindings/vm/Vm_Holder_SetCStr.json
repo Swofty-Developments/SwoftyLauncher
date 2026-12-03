@@ -48,5 +48,44 @@
    "notes": "V7324 name matches log/pretty-function string and body; sibling-consistent"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ac0d7",
+    "target": "0x1407b10c0"
+   },
+   "sigcheck": "passed",
+   "digest": "6a73d0d2157b6a8ce9b8826da9264bb29f68978a691aa1a6a856963100facec0"
+  },
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ac117",
+    "target": "0x1407b1100"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "567cfefa6d9d8ac8896746051ae305b6d1947fe3f23776470b15b40e37dc616d"
+  }
+ ]
 }

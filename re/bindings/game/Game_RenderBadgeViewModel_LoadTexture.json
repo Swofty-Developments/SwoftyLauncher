@@ -47,5 +47,44 @@
    "notes": "V5201 name/cxx or log string and body match; body size consistent with name"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141d78970",
+    "target": "0x141d78970"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "e4f2b2da057af21b600c9bcadb8a4a3d287396d5639f7d1511b9cea5118dec81"
+  },
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141d76d70",
+    "target": "0x141d76d70"
+   },
+   "sigcheck": "passed",
+   "digest": "a743cd1c772b8baec8f6a08a4e5e382a35058ebe70963f7de908baa4b718d953"
+  }
+ ]
 }
