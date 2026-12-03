@@ -11,8 +11,9 @@
 #include <vector>
 
 // The real grid of a career data group, read from the game database: the career's entrant list (labelled as its data
-// group) names its season grid first in entrant_list_references (f1_2025, f1_2026); each of that list's entrants is a
-// seat {team, driver}. Names are the game's own text for the rows' display keys in the current language.
+// group) names its season grid first in entrant_list_references (f1_2025, f1_2026; when the references are not
+// readable, the list named as the group without "career_"); each of that list's entrants is a seat {team, driver}.
+// Names are the game's own text for the rows' display keys in the current language.
 
 namespace career::my_team {
 
@@ -76,8 +77,12 @@ std::string grid_list(const SwoftyDb *db, const std::string &group)
     int r = find_row(db, "entrants.entrant_lists", "entrant_list", group);
     std::string refs;
     if (r < 0 ||
-        !live::db_text(db, "entrants.entrant_lists.entrant_list_" + std::to_string(r) + ".entrant_list_references", refs))
-        return group;
+        !live::db_text(db, "entrants.entrant_lists.entrant_list_" + std::to_string(r) + ".entrant_list_references", refs)) {
+        std::string season = group;
+        if (size_t c = season.find("career_"); c != std::string::npos)
+            season.erase(c, 7);
+        return season;
+    }
     std::string first = refs.substr(0, refs.find(','));
     return first.empty() ? group : first;
 }
