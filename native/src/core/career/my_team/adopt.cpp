@@ -23,8 +23,8 @@
 #include <vector>
 
 // My Team adoption: a real grid team becomes the team of the My Team career created in this wizard run
-// (re/db/functions.tsv Career_MyTeamSetup_CreateTeamAndVehicle, Ent_EntrantsSystem_AddTeam; research in
-// docs/reference/std/my-team.md).
+// (re/db/functions.tsv Career_MyTeamSetup_CreateTeamAndVehicle, Ent_EntrantsSystem_AddTeam;
+// docs/std/systems/my-team.md).
 //
 // Career_MyTeamSetup_CreateTeamAndVehicle(setup, data) is the one place a new My Team career gets its team: with a
 // team icon picked (ComTeamIcons at setup +0x480, its 0x30-byte entries {u32 key, allocator, u32 drivers vector} at
@@ -168,10 +168,9 @@ void log_rows(const char *when, const std::vector<live::Row> &rows, uint32_t tea
     for (auto &r : rows)
         if (al::same_team(r.rec.team_stat_id, team)) {
             char b[160];
-            snprintf(b, sizeof b, " [%s%s veh %08x liv %08x badge %08x pos %04x #%u]",
-                     live::human(r.rec) ? "player " : "", label(live::stat_of(live::driver_of(r.rec)), false).c_str(),
-                     r.rec.vehicle_ref, r.rec.vehicle_customisation, r.rec.badge_stat_id, r.rec.team_position,
-                     unsigned(r.rec.car_number));
+            snprintf(b, sizeof b, " [%s%s veh %08x liv %08x badge %08x pos %04x #%u]", live::human(r.rec) ? "player " : "",
+                     label(live::stat_of(live::driver_of(r.rec)), false).c_str(), r.rec.vehicle_ref, r.rec.vehicle_customisation,
+                     r.rec.badge_stat_id, r.rec.team_position, unsigned(r.rec.car_number));
             out += b;
         }
     swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(team, true).c_str(), out.empty() ? " none" : out.c_str());
@@ -433,8 +432,8 @@ int adopt(SwoftyText request_json)
     state.team = uint32_t(t);
     state.teammate = m < 0 ? al::NONE : uint32_t(m);
     state.group = wizard_group();
-    swofty::log("[myteam] adopt: %s (team %d) for the %s career being created, teammate %s", label(uint32_t(t), true).c_str(),
-                t, state.group.empty() ? "next" : state.group.c_str(), m < 0 ? "-" : label(uint32_t(m), false).c_str());
+    swofty::log("[myteam] adopt: %s (team %d) for the %s career being created, teammate %s", label(uint32_t(t), true).c_str(), t,
+                state.group.empty() ? "next" : state.group.c_str(), m < 0 ? "-" : label(uint32_t(m), false).c_str());
     return SWOFTY_ASSET_OK;
 }
 

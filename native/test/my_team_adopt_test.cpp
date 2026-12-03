@@ -32,10 +32,8 @@ int main()
     const uint32_t ferrari_car = 7u << 16, created_car = (40u << 16) | 1;
 
     std::vector<Seat> built = {
-        {mclaren, driver_key(20), 3u << 16, false},
-        {ferrari, leclerc, ferrari_car, false},
-        {ferrari, hamilton, ferrari_car, false},
-        {ferrari, player, created_car, true},
+        {mclaren, driver_key(20), 3u << 16, false}, {ferrari, leclerc, ferrari_car, false},
+        {ferrari, hamilton, ferrari_car, false},    {ferrari, player, created_car, true},
         {ferrari, market, created_car, false},
     };
     Plan p = plan(built, ferrari, hamilton, created_car);

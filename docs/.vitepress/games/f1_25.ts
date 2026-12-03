@@ -206,6 +206,7 @@ export default {
             { text: "Weather", link: "/std/systems/weather", icon: "file" },
             { text: "AI", link: "/std/systems/ai", icon: "file" },
             { text: "Career", link: "/std/systems/career", icon: "file" },
+            { text: "My Team", link: "/std/systems/my-team", icon: "file" },
             { text: "UI and strings", link: "/std/systems/ui", icon: "file" },
             { text: "Graphics, replays and telemetry", link: "/std/systems/graphics", icon: "file" },
             { text: "Your own systems", link: "/std/systems/custom", icon: "file" },
