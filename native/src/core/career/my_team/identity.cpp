@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -21,12 +22,12 @@
 // Colours: when the setup record is made while an adoption is pending, its team, team wear and livery colour triples
 // take the team's colours from the game database, so what the wizard's Team identity tile would have set (HQ stripes,
 // flags, teamwear) follows the real team.
-// Badge: every My Team career's HQ shows the career's render badge (render_badges_flow, RenderBadgeViewModel). A real
-// team has no badge record, only a UI logo slice (#overrides.teams.driver_select_team_logos.<team>). While an adopted
-// career's badge is set up (Game_RenderBadgeViewModel_SetupBadgeData), the emblem is not handed to the badge texture
-// loader; the emblem layer's texture takes the team's logo slice instead, and the emblem style mask is the blank one,
-// so no My Team emblem shape is drawn over it. The adopted state is the core's own (adoption(): pending in the wizard,
-// else the loaded career's team), so a reload shows it with no addon.
+// Badge (SWOFTY_MYTEAM_BADGE=1 until it is proven in game): every My Team career's HQ shows the career's render badge
+// (render_badges_flow, RenderBadgeViewModel). A real team has no badge record and its UI logo slice can't be drawn in a
+// render badge layer, so while an adopted career's badge is set up (Game_RenderBadgeViewModel_SetupBadgeData) its
+// record's background and emblem colours take the team's colours, and they are put back when the setup returns, so the
+// save keeps the stock badge. The adopted state is the core's own (adoption(): pending in the wizard, else the loaded
+// career's team), so a reload shows it with no addon.
 
 namespace career::my_team {
 
@@ -39,25 +40,22 @@ namespace mem = swofty::mem;
 
 constexpr const char *MIXIN = "swofty_core.dll (my team badge)";
 constexpr const char *SETUP_BADGE = "Game_RenderBadgeViewModel_SetupBadgeData";
-constexpr const char *LOAD_TEXTURE = "Game_RenderBadgeViewModel_LoadTexture";
-constexpr const char *HOLDER_SET = "Vm_Holder_SetCStr";
-constexpr uintptr_t VM_UI = 0x2f0, VM_LAYERS = 0x2d8, LAYER_SIZE = 0x140, LAYER_TEXTURE = 0x80, EMBLEM_LAYER = 1;
-constexpr uintptr_t NESTR_CHARS = 9;
 constexpr int64_t MAX_ROWS = 8192;
-constexpr int DIAG_CALLS = 24;
+constexpr uintptr_t MAX_BADGES = 4096;
 
 using SetupBadge = void(void *vm, uint32_t stat);
-using LoadTexture = bool(void *vm, void *mods, uintptr_t *path);
-using HolderSet = void(uintptr_t holder, const char *text);
 
 SetupBadge *orig_setup_badge = nullptr;
-LoadTexture *orig_load_texture = nullptr;
 std::atomic<bool> armed{false};
-std::atomic<int> diag{0};
-thread_local const std::string *badge_team = nullptr;
-thread_local bool logo_due = false;
 std::mutex logged_lock;
 std::set<std::string> logged;
+
+void log_once(const std::string &key, const std::string &line)
+{
+    std::lock_guard<std::mutex> g(logged_lock);
+    if (logged.insert(key).second)
+        swofty::log("%s", line.c_str());
+}
 
 std::string adopted_label(std::string *state = nullptr)
 {
@@ -106,19 +104,27 @@ bool team_colours(const std::string &label, il::Colours &out)
     return true;
 }
 
-std::string nestr(uintptr_t s)
+uintptr_t badge_record(uintptr_t vm, uint32_t stat)
 {
-    std::string out;
-    if (s)
-        mem::c_string(s + NESTR_CHARS, out, 128);
-    return out;
+    il::BadgeSlot slot = il::badge_slot(stat);
+    uintptr_t entrants = 0, list = 0, begin = 0, end = 0, rec = 0;
+    if (!slot.valid || !mem::read(vm + il::VM_ENTRANTS, entrants) || !entrants ||
+        !mem::read(entrants + il::ENTRANTS_BADGES + slot.kind * il::BADGE_LIST_STRIDE, list) || !list ||
+        !mem::read(list + 8, begin) || !mem::read(list + 0x10, end) || !begin || end < begin ||
+        (end - begin) / il::BADGE_ENTRY > MAX_BADGES || slot.index >= (end - begin) / il::BADGE_ENTRY ||
+        !mem::read(begin + slot.index * il::BADGE_ENTRY + 8, rec) || !rec || !mem::readable(rec, il::BADGE_RECORD_END))
+        return 0;
+    uint32_t key = 0;
+    if (!mem::read(rec + il::BADGE_KEY, key) || key != stat)
+        return 0;
+    return rec;
 }
 
-swofty::game::NeStr *make_nestr(const char *text)
+std::string hex3(const uint32_t (&v)[3])
 {
-    swofty::game::NeStr *s = nullptr;
-    swofty::game::Ne_Make_StrFromCStr(&s, text, 0, 0);
-    return s;
+    char b[32];
+    snprintf(b, sizeof b, "%08x %08x %08x", v[0], v[1], v[2]);
+    return b;
 }
 
 void setup_badge(void *vm, uint32_t stat)
@@ -126,66 +132,27 @@ void setup_badge(void *vm, uint32_t stat)
     std::string state, label = armed.load() ? adopted_label(&state) : std::string();
     if (label.empty())
         return orig_setup_badge(vm, stat);
-    badge_team = &label;
-    logo_due = false;
-    orig_setup_badge(vm, stat);
-    badge_team = nullptr;
-    bool due = logo_due;
-    logo_due = false;
-    auto v = reinterpret_cast<uintptr_t>(vm);
-    uintptr_t ui = 0, layers = 0;
-    static auto *set = reinterpret_cast<HolderSet *>(swofty::api->resolve(HOLDER_SET));
-    bool drawn = due && set && mem::read(v + VM_UI, ui) && ui && mem::read(v + VM_LAYERS, layers) &&
-                 mem::readable(layers + EMBLEM_LAYER * LAYER_SIZE + LAYER_TEXTURE, 8);
-    std::string logo = il::logo(label);
-    if (drawn)
-        set(layers + EMBLEM_LAYER * LAYER_SIZE + LAYER_TEXTURE, logo.c_str());
     char key[96];
-    snprintf(key, sizeof key, "%08x %s %d", stat, label.c_str(), drawn ? 1 : 0);
-    std::lock_guard<std::mutex> g(logged_lock);
-    if (logged.insert(key).second)
-        swofty::log("[myteam] badge %08x of the adopted %s (%s): %s", stat, label.c_str(), state.c_str(),
-                    drawn ? ("emblem layer given " + logo +
-                             ", which a render badge does not draw, so no emblem shows; emblem style blank")
-                                .c_str()
-                    : !due ? "the badge asked for no emblem; left as the game drew it"
-                           : "the emblem layer was not reachable; the emblem is left out");
-}
-
-bool load_texture(void *vm, void *mods, uintptr_t *path)
-{
-    uintptr_t atlas = 0, slice = 0;
-    if (path) {
-        mem::read(reinterpret_cast<uintptr_t>(path), atlas);
-        mem::read(reinterpret_cast<uintptr_t>(path) + 8, slice);
+    snprintf(key, sizeof key, "%08x %s", stat, label.c_str());
+    il::Colours c;
+    uintptr_t rec = badge_record(reinterpret_cast<uintptr_t>(vm), stat);
+    if (!rec || !team_colours(label, c)) {
+        log_once(key, std::string("[myteam] badge ") + key + ": " +
+                          (rec ? "no colours for the team in the game database" : "no badge record for this key") +
+                          "; the stock badge is drawn");
+        return orig_setup_badge(vm, stat);
     }
-    std::string a = nestr(atlas);
-    il::Swap swap = il::swap(a, badge_team != nullptr);
-    if (swap == il::Swap::logo) {
-        logo_due = true;
-        if (diag.fetch_add(1) < DIAG_CALLS)
-            swofty::log("[myteam] badge: emblem request %s / %s not loaded; the My Team emblem is left off", a.c_str(),
-                        nestr(slice).c_str());
-        return false;
-    }
-    if (swap == il::Swap::blank_style) {
-        static swofty::game::NeStr *blank = make_nestr(std::string(il::BLANK_STYLE).c_str());
-        if (blank) {
-            std::string was = nestr(slice);
-            path[1] = reinterpret_cast<uintptr_t>(blank);
-            bool r = orig_load_texture(vm, mods, path);
-            path[1] = slice;
-            if (diag.fetch_add(1) < DIAG_CALLS)
-                swofty::log("[myteam] badge: emblem style %s / %s asked as %s: %d", a.c_str(), was.c_str(),
-                            std::string(il::BLANK_STYLE).c_str(), r ? 1 : 0);
-            return r;
-        }
-    }
-    bool r = orig_load_texture(vm, mods, path);
-    if (badge_team && diag.fetch_add(1) < DIAG_CALLS)
-        swofty::log("[myteam] badge: texture %s / %s type %d: %d", a.c_str(), nestr(slice).c_str(),
-                    path ? int(path[2] & 0xffffffff) : -1, r ? 1 : 0);
-    return r;
+    il::BadgeColours team = il::badge_colours(c);
+    uint32_t bg[3], emblem[3];
+    std::memcpy(bg, reinterpret_cast<const void *>(rec + il::BADGE_BG_COLOURS), sizeof bg);
+    std::memcpy(emblem, reinterpret_cast<const void *>(rec + il::BADGE_EMBLEM_COLOURS), sizeof emblem);
+    std::memcpy(reinterpret_cast<void *>(rec + il::BADGE_BG_COLOURS), team.bg, sizeof team.bg);
+    std::memcpy(reinterpret_cast<void *>(rec + il::BADGE_EMBLEM_COLOURS), team.emblem, sizeof team.emblem);
+    orig_setup_badge(vm, stat);
+    std::memcpy(reinterpret_cast<void *>(rec + il::BADGE_BG_COLOURS), bg, sizeof bg);
+    std::memcpy(reinterpret_cast<void *>(rec + il::BADGE_EMBLEM_COLOURS), emblem, sizeof emblem);
+    log_once(key, "[myteam] badge " + std::string(key) + " (" + state + "): background " + hex3(team.bg) + ", emblem " +
+                      hex3(team.emblem) + " for the setup (the record's " + hex3(bg) + " / " + hex3(emblem) + " put back after)");
 }
 
 class BadgeGuard final : public guards::Guard {
@@ -195,21 +162,19 @@ public:
 private:
     void build(std::vector<runtime::CoreMixins> &out) override
     {
-        char v[16] = {};
-        if (guards::env_off("SWOFTY_MYTEAM_BADGE", v)) {
-            swofty::log("[myteam] badge off (SWOFTY_MYTEAM_BADGE=%s)", v);
+        const char *on = std::getenv("SWOFTY_MYTEAM_BADGE");
+        if (!on || std::strcmp(on, "1") != 0) {
+            swofty::log("[myteam] badge: an adopted career keeps the stock My Team badge (SWOFTY_MYTEAM_BADGE=1 tries "
+                        "the team's colours)");
             return;
         }
         if (!runtime::enabled("career", nullptr))
             return;
-        if (!swofty::api->resolve(SETUP_BADGE) || !swofty::api->resolve(LOAD_TEXTURE) || !swofty::api->resolve(HOLDER_SET)) {
-            swofty::log("[myteam] badge off: needs %s, %s and %s, which this build does not all resolve", SETUP_BADGE,
-                        LOAD_TEXTURE, HOLDER_SET);
+        if (!swofty::api->resolve(SETUP_BADGE)) {
+            swofty::log("[myteam] badge off: needs %s, which this build does not resolve", SETUP_BADGE);
             return;
         }
-        out.push_back({MIXIN,
-                       {{SETUP_BADGE, SWOFTY_MIXIN_WRAP, 100, (void *)&setup_badge, (void **)&orig_setup_badge},
-                        {LOAD_TEXTURE, SWOFTY_MIXIN_WRAP, 100, (void *)&load_texture, (void **)&orig_load_texture}}});
+        out.push_back({MIXIN, {{SETUP_BADGE, SWOFTY_MIXIN_WRAP, 100, (void *)&setup_badge, (void **)&orig_setup_badge}}});
     }
 
     void settle() override
@@ -218,7 +183,7 @@ private:
             return;
         armed = runtime::core_mixins_active(MIXIN);
         swofty::log("[myteam] badge %s",
-                    guards::install_state(armed, "armed: an adopted team's HQ badge leaves the My Team emblem off"));
+                    guards::install_state(armed, "armed: an adopted team's HQ badge takes the team's colours"));
     }
 };
 

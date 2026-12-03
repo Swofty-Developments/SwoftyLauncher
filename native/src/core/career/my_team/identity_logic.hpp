@@ -12,9 +12,12 @@
 // (Career_MyTeamColour_ApplyEditedColour 0x14225d7a0, InitDefault 0x142268640 fills all three from
 // entrants.teams.default_my_team_colours). The game database keeps a team's colours as signed 0xAABBGGRR integers
 // (ferrari_26 primary 0xff2d00e8 is #E8002D), so an integer's little-endian bytes are the record's R, G, B, A.
-// Badge: the render badge asks its texture loader for the emblem ("customisation.cstm_badge_large.emblem" + the
-// emblem's name) and the emblem's style mask ("...emblem_style" + "<emblem>_style_<style>" or "emblem_style_blank");
-// for an adopted team the emblem layer shows the team's logo slice instead and the style mask is the blank one.
+// Badge: Game_RenderBadgeViewModel_SetupBadgeData (0x141d77e70) finds the career's badge record with
+// Ent_Get_Badge_Thunk([vm+0x308], &stat) (0x14246d820: kind = the key's low byte (< 3), index = its high 16 bits, list
+// [entrants+0x3b8+kind*0x10] with begin +8, end +0x10, 16-byte entries holding the record at +8; the record keeps its
+// key at +0x160) and hands the record's emblem colours (+0xc0, +0xc4, +0xc8) and background colours (+0x118, +0x11c,
+// +0x120) to the badge's layers. For an adopted team the background takes the team's three colours and the emblem the
+// secondary, primary and tertiary, so the stock emblem reads in the team's colours.
 namespace career::my_team::identity_logic {
 
 inline constexpr uintptr_t REC_TEAM_COLOURS = 0x14, REC_WEAR_COLOURS = 0x20, REC_LIVERY_COLOURS = 0x2c, REC_COLOURS_END = 0x38;
@@ -37,23 +40,37 @@ inline void seed(uint8_t *rec, const Colours &c)
     }
 }
 
-inline constexpr std::string_view EMBLEM = "customisation.cstm_badge_large.emblem",
-                                  EMBLEM_STYLE = "customisation.cstm_badge_large.emblem_style",
-                                  BLANK_STYLE = "emblem_style_blank";
+inline constexpr uintptr_t VM_ENTRANTS = 0x308, ENTRANTS_BADGES = 0x3b8, BADGE_LIST_STRIDE = 0x10, BADGE_ENTRY = 0x10,
+                           BADGE_EMBLEM_COLOURS = 0xc0, BADGE_BG_COLOURS = 0x118, BADGE_KEY = 0x160, BADGE_RECORD_END = 0x164;
 
-inline std::string logo(const std::string &label) { return "#overrides.teams.driver_select_team_logos." + label; }
+struct BadgeSlot {
+    uint32_t kind = 0, index = 0;
+    bool valid = false;
+};
 
-enum class Swap { none, logo, blank_style };
-
-inline Swap swap(std::string_view atlas, bool adopted)
+inline BadgeSlot badge_slot(uint32_t stat)
 {
-    if (!adopted)
-        return Swap::none;
-    if (atlas == EMBLEM)
-        return Swap::logo;
-    if (atlas == EMBLEM_STYLE)
-        return Swap::blank_style;
-    return Swap::none;
+    BadgeSlot s;
+    s.kind = stat & 0xffu;
+    s.index = stat >> 16;
+    s.valid = s.kind < 3 && s.index != 0x3fffu;
+    return s;
+}
+
+struct BadgeColours {
+    uint32_t bg[3] = {};
+    uint32_t emblem[3] = {};
+};
+
+inline BadgeColours badge_colours(const Colours &c)
+{
+    BadgeColours b;
+    for (int i = 0; i < 3; i++)
+        b.bg[i] = rgba(c.team[i]);
+    b.emblem[0] = rgba(c.team[1]);
+    b.emblem[1] = rgba(c.team[0]);
+    b.emblem[2] = rgba(c.team[2]);
+    return b;
 }
 
 }
