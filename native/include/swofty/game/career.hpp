@@ -1631,6 +1631,7 @@ inline constexpr address<"Career_SponsorsVM_Refresh"> Career_SponsorsVM_Refresh{
 using Career_Sponsors_AppendRecordField_t = void(void **vec, void *rec);
 inline constexpr fn<"Career_Sponsors_AppendRecordField", Career_Sponsors_AppendRecordField_t> Career_Sponsors_AppendRecordField{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_DeserialiseGoals"> Career_Sponsors_DeserialiseGoals{}; // L2 experimental
+inline constexpr address<"Career_Sponsors_Discover"> Career_Sponsors_Discover{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SerialiseGoalDriverIds"> Career_Sponsors_SerialiseGoalDriverIds{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SerialiseLoyaltyTrack"> Career_Sponsors_SerialiseLoyaltyTrack{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SumGoalRewardsForTeam"> Career_Sponsors_SumGoalRewardsForTeam{}; // L2 experimental
