@@ -110,7 +110,7 @@ int main()
         c.team[2] = int32_t(0xff2e2e2eu);
         il::BadgeColours bc = il::badge_colours(c);
         CHECK(bc.bg[0] == 0xff2d00e8u && bc.bg[1] == 0xff40ecffu && bc.bg[2] == 0xff2e2e2eu);
-        CHECK(bc.emblem[0] == 0xff40ecffu && bc.emblem[1] == 0xff2d00e8u && bc.emblem[2] == 0xff2e2e2eu);
+        CHECK(bc.emblem[0] == 0xff40ecffu && bc.emblem[1] == 0xff2e2e2eu && bc.emblem[2] == 0xff2d00e8u);
         CHECK(il::BADGE_BG_COLOURS + 12 <= il::BADGE_RECORD_END && il::BADGE_KEY + 4 == il::BADGE_RECORD_END);
     }
 

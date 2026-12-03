@@ -12,7 +12,6 @@
 
 #include <atomic>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -22,7 +21,7 @@
 // Colours: when the setup record is made while an adoption is pending, its team, team wear and livery colour triples
 // take the team's colours from the game database, so what the wizard's Team identity tile would have set (HQ stripes,
 // flags, teamwear) follows the real team.
-// Badge (SWOFTY_MYTEAM_BADGE=1 until it is proven in game): every My Team career's HQ shows the career's render badge
+// Badge: every My Team career's HQ shows the career's render badge
 // (render_badges_flow, RenderBadgeViewModel). A real team has no badge record and its UI logo slice can't be drawn in a
 // render badge layer, so while an adopted career's badge is set up (Game_RenderBadgeViewModel_SetupBadgeData) its
 // record's background and emblem colours take the team's colours, and they are put back when the setup returns, so the
@@ -162,10 +161,9 @@ public:
 private:
     void build(std::vector<runtime::CoreMixins> &out) override
     {
-        const char *on = std::getenv("SWOFTY_MYTEAM_BADGE");
-        if (!on || std::strcmp(on, "1") != 0) {
-            swofty::log("[myteam] badge: an adopted career keeps the stock My Team badge (SWOFTY_MYTEAM_BADGE=1 tries "
-                        "the team's colours)");
+        char v[16] = {};
+        if (guards::env_off("SWOFTY_MYTEAM_BADGE", v)) {
+            swofty::log("[myteam] badge off (SWOFTY_MYTEAM_BADGE=%s): an adopted career keeps the stock badge colours", v);
             return;
         }
         if (!runtime::enabled("career", nullptr))
