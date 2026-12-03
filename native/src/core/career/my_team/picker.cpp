@@ -247,6 +247,12 @@ void setup_init(void *record)
             return;
         mate = seed_teammate;
     }
+    char json[512] = {};
+    size_t len = 0;
+    bool adopting = adoption(json, sizeof json, &len) == SWOFTY_ASSET_OK &&
+                    std::string(json, len).find("\"state\":\"pending\"") != std::string::npos;
+    if (adopting)
+        mate = NO_STAT << 16;
     if ((mate >> 16 & NO_STAT) != NO_STAT && swofty::mem::readable(rec + REC_TEAMMATE, sizeof mate))
         *reinterpret_cast<volatile uint32_t *>(rec + REC_TEAMMATE) = mate;
     std::string done;
@@ -259,9 +265,10 @@ void setup_init(void *record)
     for (size_t i = 0; i < sizeof head; i++)
         swofty::mem::read(rec + i, head[i]);
     auto opts = wizard ? wz::bytes(reinterpret_cast<void *>(wizard), wz::OPTIONS) : std::vector<uint8_t>();
-    swofty::log("[my-team] overview: setup record seeded: teammate key %08x at +0xe0, done %s; wizard options %s; record "
+    swofty::log("[my-team] overview: setup record seeded: teammate key %08x at +0xe0%s, done %s; wizard options %s; record "
                 "+0x00..+0xff %s",
-                mate, done.empty() ? "none" : done.c_str(), hex_block(opts.data(), opts.size()).c_str(),
+                mate, adopting ? " (left to the adoption, which lines up the teammate)" : "",
+                done.empty() ? "none" : done.c_str(), hex_block(opts.data(), opts.size()).c_str(),
                 hex_block(head, sizeof head).c_str());
 }
 
