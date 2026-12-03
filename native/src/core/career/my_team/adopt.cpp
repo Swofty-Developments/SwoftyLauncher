@@ -46,6 +46,12 @@
 // every other row on the team (the real driver who leaves, a market teammate the game added) is released as the game
 // releases a driver (Career_Set_EntrantData_Thunk with no team, career/ops/entrants.cpp).
 //
+// The player's driver: CreateTeamAndVehicle builds the player's record from the driver at [setup +0x298] +0x260, which
+// the race gear tile copies from the setup record's +0xe0 (Game_MyTeamSetup_FlowMain case 4) only when +0xe0 names a
+// driver. The corporate tile sets +0xe0; with it left out (the Existing Team pick) +0xe0 is still empty at race gear and
+// AdvanceFadeOut fills it from the driver market just before this call, too late for +0x260, so the player had no
+// record and no row (y4). The wrap makes the copy again with the final +0xe0 before the call.
+//
 // Isolation: adopt() binds the adoption to the running wizard and the wizard choice it holds (the Existing Team pick);
 // the build applies it only while that wizard still holds that option, so a new content tile press, Back past the team
 // icons step or another pick on that step drops it.
@@ -66,7 +72,8 @@ namespace wz = career::wizard;
 constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
 constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
 constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
-constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8;
+constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
+constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0;
 constexpr uintptr_t ICON_BEGIN = 0x298, ICON_END = 0x2a0, ICON_CAP = 0x2a8, ICON_PICKED = 0x2b0;
 constexpr size_t ICON_ENTRY = 0x30, MAX_ICONS = 16;
 
@@ -319,6 +326,23 @@ void trim_world(uintptr_t comp, const std::string &team)
     *reinterpret_cast<uint64_t *>(list + LAYER_COUNT) = 0;
 }
 
+void seat_player_driver(uintptr_t setup, uintptr_t data)
+{
+    uintptr_t cs = 0;
+    uint32_t want = 0, have = 0;
+    if (!mem::read(setup + SETUP_CUSTOMISATION, cs) || !cs || !mem::read(data + RECORD_DRIVER, want) ||
+        !mem::read(cs + PLAYER_DRIVER, have) || !mem::readable(cs + PLAYER_DRIVER, sizeof have))
+        return;
+    if (al::none(want) || want == have) {
+        swofty::log("[myteam] adopt: the player's driver is %s (setup record +0xe0 %08x, [setup +0x298] +0x260 %08x)",
+                    al::none(have) ? "none" : label(live::stat_of(have), false).c_str(), want, have);
+        return;
+    }
+    *reinterpret_cast<volatile uint32_t *>(cs + PLAYER_DRIVER) = want;
+    swofty::log("[myteam] adopt: the player's driver is %s from the setup record's +0xe0 (race gear had %s)",
+                label(live::stat_of(want), false).c_str(), al::none(have) ? "none" : label(live::stat_of(have), false).c_str());
+}
+
 void create(void *setup, void *data)
 {
     if (!armed.load() || !setup || !data)
@@ -359,6 +383,7 @@ void create(void *setup, void *data)
         substitute = key;
     swofty::log("[myteam] adopt: %s career takes %s through the %s path", group.empty() ? "this" : group.c_str(),
                 label(a.team, true).c_str(), path);
+    seat_player_driver(s, reinterpret_cast<uintptr_t>(data));
     orig_create(setup, data);
     substitute = 0;
     if (swapped)
