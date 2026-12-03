@@ -38,8 +38,9 @@
 //   entries plus one entry for the adopted team, with an empty driver list, and the pick is that entry. The stock icon
 //   teams stay unpicked, so BuildEntrants removes them as it does for Create a Team. The list and the pick are put back
 //   when the call returns, so nothing of it outlives the call.
-// - a career without one (my_team_career_26 has none in the game data): Ent_EntrantsSystem_AddTeam returns the adopted
-//   team's key for the call instead of adding a team.
+// - a career without one (my_team_career_26 has none in the game data): Ent_EntrantsSystem_AddTeam adds the created team
+//   as the game asked (the created car, its livery and the sponsor decals key on it during the call) and hands the
+//   caller the adopted team's key, so the career's team is the adopted one and the created team is left unused.
 // After the call the adopted team's rows are made the team's real line-up: the player's row and the kept teammate get
 // the team's own car, livery and badge (from a real driver's row, which BuildEntrants built from the entrant list), and
 // every other row on the team (the real driver who leaves, a market teammate the game added) is released as the game
@@ -356,12 +357,17 @@ void create(void *setup, void *data)
 void *add_team(void *entrants, void *record, uint32_t *result)
 {
     uint32_t key = substitute.load();
+    void *added = orig_add_team(entrants, record, result);
     if (!key)
-        return orig_add_team(entrants, record, result);
+        return added;
+    uint32_t created = 0;
+    if (!added || !mem::read(reinterpret_cast<uintptr_t>(added), created)) {
+        swofty::log("[myteam] adopt: the game added no created team; %s is not substituted", label(key >> 16, true).c_str());
+        return added;
+    }
     substitute_entry[0] = key;
-    if (result)
-        *result = 0;
-    swofty::log("[myteam] adopt: the created team is %s, no team is added", label(key >> 16, true).c_str());
+    swofty::log("[myteam] adopt: the game added the created team %08x; the career takes %s in its place", created,
+                label(key >> 16, true).c_str());
     return substitute_entry;
 }
 
