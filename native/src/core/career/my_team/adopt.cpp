@@ -46,6 +46,10 @@
 // every other row on the team (the real driver who leaves, a market teammate the game added) is released as the game
 // releases a driver (Career_Set_EntrantData_Thunk with no team, career/ops/entrants.cpp).
 //
+// Isolation: adopt() binds the adoption to the running wizard and the wizard choice it holds (the Existing Team pick);
+// the build applies it only while that wizard still holds that option, so a new content tile press, Back past the team
+// icons step or another pick on that step drops it.
+//
 // SWOFTY_MYTEAM_ADOPT=0 turns it off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
 // stat ids) for a career created with no adoption pending (tests).
 
@@ -57,6 +61,7 @@ namespace live = career::ops::live;
 namespace guards = swofty_core::guards;
 namespace mem = swofty::mem;
 namespace al = adopt_logic;
+namespace wz = career::wizard;
 
 constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
 constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
@@ -81,6 +86,9 @@ struct Adoption {
     uint32_t teammate = al::NONE;
     std::string group;
     std::string path;
+    uintptr_t wizard = 0;
+    uint32_t option = 0;
+    bool test = false;
 };
 
 std::mutex lock;
@@ -161,6 +169,7 @@ void test_adoption()
     state.team = uint32_t(t);
     state.teammate = m < 0 ? al::NONE : uint32_t(m);
     state.group = group;
+    state.test = true;
     swofty::log("[myteam] adopt: test adoption %s (team %d), teammate %s", team.c_str(), t, mate.empty() ? "-" : mate.c_str());
 }
 
@@ -326,6 +335,17 @@ void create(void *setup, void *data)
             swofty::log("[myteam] adopt: %s was adopted for %s; this career is %s, so it creates its own team",
                         label(a.team, true).c_str(), a.group.c_str(), group.c_str());
         return orig_create(setup, data);
+    }
+    if (!a.test) {
+        void *w = wz::running_wizard();
+        if (w && (reinterpret_cast<uintptr_t>(w) != a.wizard || !wz::choice_logic::has(wz::bytes(w, wz::OPTIONS), a.option))) {
+            swofty::log("[myteam] adopt: %s was adopted for wizard option 0x%x, which the wizard no longer holds; this career "
+                        "creates its own team",
+                        label(a.team, true).c_str(), unsigned(a.option));
+            std::lock_guard<std::mutex> g(lock);
+            state = {};
+            return orig_create(setup, data);
+        }
     }
     uintptr_t s = reinterpret_cast<uintptr_t>(setup), icons = 0;
     mem::read(s + SETUP_ICONS, icons);
@@ -500,14 +520,24 @@ int adopt(SwoftyText request_json)
     int m = mate.empty() ? -1 : resolve(mate, false);
     if (t < 0 || (!mate.empty() && m < 0))
         return SWOFTY_ASSET_INVALID;
+    void *w = wz::running_wizard();
+    uint32_t option = w ? wz::choice_logic::held_choice(wz::bytes(w, wz::OPTIONS)) : 0;
+    if (!option) {
+        swofty::log("[myteam] adopt: %s is refused: no My Team wizard holds a wizard choice's pick",
+                    label(uint32_t(t), true).c_str());
+        return SWOFTY_ASSET_LATE;
+    }
     std::lock_guard<std::mutex> g(lock);
     state = {};
     state.pending = true;
     state.team = uint32_t(t);
     state.teammate = m < 0 ? al::NONE : uint32_t(m);
     state.group = wizard_group();
-    swofty::log("[myteam] adopt: %s (team %d) for the %s career being created, teammate %s", label(uint32_t(t), true).c_str(), t,
-                state.group.empty() ? "next" : state.group.c_str(), m < 0 ? "-" : label(uint32_t(m), false).c_str());
+    state.wizard = reinterpret_cast<uintptr_t>(w);
+    state.option = option;
+    swofty::log("[myteam] adopt: %s (team %d) for the %s career being created (wizard option 0x%x), teammate %s",
+                label(uint32_t(t), true).c_str(), t, state.group.empty() ? "next" : state.group.c_str(), unsigned(option),
+                m < 0 ? "-" : label(uint32_t(m), false).c_str());
     return SWOFTY_ASSET_OK;
 }
 

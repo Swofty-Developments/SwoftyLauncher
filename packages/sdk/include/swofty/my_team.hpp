@@ -127,7 +127,8 @@ inline std::optional<std::string> grid_teams(const std::string &data_group)
 }
 
 // Makes a real team the team of the My Team career being created in this wizard run. request: {"team", "teammate"},
-// each a stat id or a database label.
+// each a stat id or a database label. Call it from a wizard choice's pick (my_team.team_picked): it holds while the
+// wizard holds that pick, and returns SWOFTY_ASSET_LATE outside one.
 inline int adopt(std::string_view request)
 {
     auto t = detail::table();
