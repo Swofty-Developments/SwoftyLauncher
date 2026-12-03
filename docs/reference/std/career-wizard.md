@@ -313,10 +313,11 @@ SWOFTY_ON_LOAD
 [wizard] f1_career_2025: choice existing_team pressed: option 0x20, step 14, opens career_wizard_classic_drivers
 ```
 
-Back from the step the choice pushed (classic drivers or confirm) takes the option off as the game does for its own tiles. Back from a screen the choice opened (the team select of `pick_team`) returns to the team icons step, which takes the option and its step off:
+Back from the step the choice pushed (classic drivers or confirm) takes the option off as the game does for its own tiles. Back from a screen the choice opened (the team select of `pick_team`) returns to the team icons step. The option and its step come off when the team select's Back route runs, before the screens switch, so the setup header reads the team icons step's title again; the team icons step takes them off too if they are still there:
 
 ```text
-[wizard] f1_career_2025: back on the team icons step from the screens of choice option 0x20; the option and step 14 are taken off
+[wizard] f1_career_2025: the team select's back_6 to the team icons step from the screens of choice option 0x20; the option and step 14 are taken off
+[my-team] picker: back_6 from the team select; the picker ends
 ```
 
 ### The team picker

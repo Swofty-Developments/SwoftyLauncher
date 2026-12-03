@@ -205,6 +205,21 @@ void note_wizard(void *wizard)
         running = reinterpret_cast<uintptr_t>(wizard);
 }
 
+bool leave_choice(void *wizard, const char *why)
+{
+    if (!wizard)
+        return false;
+    std::string group = wizard_group(wizard);
+    auto options = bytes(wizard, OPTIONS);
+    auto steps = bytes(wizard, STEPS);
+    if (options.empty() || steps.empty() || steps.back() == cl::STEP_TEAM_ICONS || !is_icons_choice(group, options.back()) ||
+        !pop_last(wizard, OPTIONS) || !pop_last(wizard, STEPS))
+        return false;
+    swofty::log("[wizard] %s: %s from the screens of choice option %s; the option and step %u are taken off", group.c_str(), why,
+                hex(options.back()).c_str(), unsigned(steps.back()));
+    return true;
+}
+
 void team_icons_build(void *vm)
 {
     orig_team_icons(vm);
@@ -214,16 +229,9 @@ void team_icons_build(void *vm)
     note_wizard(wizard);
     icons_vm = reinterpret_cast<uintptr_t>(vm);
     std::string group = wizard_group(wizard);
-    auto options = bytes(wizard, OPTIONS);
-    auto steps = bytes(wizard, STEPS);
-    if (!options.empty() && !steps.empty() && steps.back() != cl::STEP_TEAM_ICONS && is_icons_choice(group, options.back()) &&
-        pop_last(wizard, OPTIONS) && pop_last(wizard, STEPS)) {
+    if (leave_choice(wizard, "back on the team icons step"))
         career::my_team::picker_back();
-        swofty::log("[wizard] %s: back on the team icons step from the screens of choice option %s; the option and step "
-                    "%u are taken off",
-                    group.c_str(), hex(options.back()).c_str(), unsigned(steps.back()));
-        options.pop_back();
-    }
+    auto options = bytes(wizard, OPTIONS);
     choice_sweep(wizard);
     std::vector<ChoiceEntry> shown;
     {
