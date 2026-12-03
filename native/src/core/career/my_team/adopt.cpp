@@ -86,8 +86,9 @@
 // Career_MyTeam_ApplyLiveryDriverCustomisations(team): for the human row it reads the row's vehicle customisation and
 // rewrites the team's driver customisations (suits, helmets) from it. A 2026 real-team row has no customisation, so it
 // faults reading 0xe0 (y8, Steam 0x14144b3c0+0x4b8); a 2025 one would repaint the real drivers' kit from the shared
-// first customisation. The wrap skips it for the adopted team, during the call and in a loaded adopted career, so the
-// real drivers keep their own kit. Without that binding an adopted team signs no sponsor.
+// first customisation. The wrap skips it for any team while an adopted career is created (in 2026 the pass gets the
+// game's created team, not the adopted one) and for the adopted team in a loaded adopted career, so the real drivers
+// keep their own kit. Without that binding an adopted team signs no sponsor.
 //
 // The economy log, for any My Team career this wrap sees created and any My Team career that loads: the starting cash
 // inputs the bank reads in the call (Career_Unk_140c63160: the setup cash row [[setup +0x430] +0x2f0] +0x4b0 in the rows
@@ -711,8 +712,6 @@ void log_economy(uintptr_t e, uint32_t team, const char *when)
 
 bool adopted_key(uint32_t key)
 {
-    if (uint32_t b = building.load(); b && al::same_team(b, key))
-        return true;
     SwoftyMyTeamInfo info{};
     info.size = sizeof info;
     return team(&info) == SWOFTY_ASSET_OK && (info.flags & SWOFTY_MY_TEAM_EXISTING) &&
@@ -721,13 +720,14 @@ bool adopted_key(uint32_t key)
 
 void driver_kit(void *self, uint32_t key)
 {
-    if (!armed.load() || !adopted_key(key))
+    uint32_t b = building.load();
+    if (!armed.load() || (!b && !adopted_key(key)))
         return orig_driver_kit(self, key);
     static std::atomic<uint32_t> told{0};
     if (told.exchange(key) != key)
-        swofty::log("[myteam] adopt: %s keeps its drivers' own kit; the My Team livery pass that rewrites the team's driver "
-                    "customisations is skipped for it",
-                    team_tag(key).c_str());
+        swofty::log("[myteam] adopt: %s keeps its drivers' own kit; the My Team livery pass that rewrites the driver "
+                    "customisations of team %08x is skipped%s",
+                    team_tag(b ? b : key).c_str(), key, b ? " while its career is created" : "");
 }
 
 void create_own(void *setup, void *data)
