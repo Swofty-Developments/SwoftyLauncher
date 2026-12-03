@@ -458,9 +458,7 @@ void career_loaded()
 
 bool editor_route(const std::string &route)
 {
-    static constexpr const char *EDITORS[] = {"customisation_my_team_colours_editor", "customisation_my_team_decal_catalogue",
-                                              "customisation_my_team_decal_editor", "customisation_my_team_decal_menu",
-                                              "t_my_team_badge_select"};
+    static constexpr const char *EDITORS[] = {"team_colours", "team_badge", "team_wear", "car_area"};
     bool editor = false;
     for (const char *e : EDITORS)
         editor |= route == e;
