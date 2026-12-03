@@ -409,7 +409,7 @@ void career_loaded()
 {
     {
         std::lock_guard<std::mutex> g(lock);
-        if (state.pending && state.applied) {
+        if (state.pending && !state.path.empty()) {
             swofty::log("[myteam] adopt: the career built with %s loaded; the adoption is done", label(state.team, true).c_str());
             state = {};
         }
