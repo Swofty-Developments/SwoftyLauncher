@@ -75,6 +75,16 @@ int main()
               same_driver(plan(elsewhere, ferrari, hamilton, created_car).keep, leclerc),
           "a requested teammate who drives for another team is not taken from it");
 
+    std::vector<Seat> reserves = {
+        {ferrari, leclerc, ferrari_car, false},
+        {ferrari, hamilton, ferrari_car, false},
+        {ferrari, driver_key(40), no_team, false, true},
+        {ferrari, player, ferrari_car, true},
+    };
+    Plan r = plan(reserves, ferrari, hamilton, created_car);
+    CHECK(r.release.size() == 1 && released(r, leclerc) && !released(r, driver_key(40)),
+          "the team's reserve driver stays on the team; only the other race driver is released");
+
     std::vector<Seat> no_car = {{ferrari, player, created_car, true}, {ferrari, market, created_car, false}};
     CHECK(plan(no_car, ferrari, NONE, created_car).seat < 0, "with no real car on the team there is no seat to copy");
 
