@@ -302,7 +302,8 @@ SWOFTY_ON_LOAD
 - **Showing the step:** the game shows the team icons step only when a feature flag is on and the career does not start in F1. While a group has a choice there that shows, the core pushes step 16 in place of the step the game pushes after the settings step (classic drivers or confirm), so the step shows in both years.
 - **Registering:** `add_choice` replaces your choice with the same `id` or `option` in the group; `remove_choice(group, id)` drops it, `clear(group)` drops it with the rest. Choices are recorded in the group's `career.wizard` record (`choices`, schema 1.1).
 - **picked(option):** whether the running wizard's options hold the option (a choice's or the game's).
-- **chosen_text(option, text):** the confirm summary row of the option reads `text` in this wizard run, through a runtime lang override; `""` goes back to the choice's `chosen` key.
+- **chosen_text(option, text):** the confirm summary row of the option reads `text` while the running wizard holds the option, through a runtime lang override; `""` goes back to the choice's `chosen` key. It returns `late` when the running wizard does not hold the option.
+- **What a pick sets holds only for that pick:** a chosen text, hidden overview tiles and the picked team's seed apply while the wizard they were set in still holds the choice's option. A new content tile press, Back past the team icons step, or Create a Team or an icon picked instead drops them; an addon never undoes them itself.
 - **step_route(vm):** opens the route of the running wizard's last step from the screen whose view model is `vm`, for a screen a choice opened that hands back to the wizard.
 - **Table:** the core export `SwoftyCoreCareerWizardChoices` (`SwoftyCareerWizardChoices`, `SWOFTY_CAREER_WIZARD_CHOICES_VERSION` 1). On a core without it every call returns `unavailable` and `picked` returns `false`.
 
@@ -320,7 +321,7 @@ Back from the step the choice pushed (classic drivers or confirm) takes the opti
 
 ### The team picker
 
-`swofty::career::my_team::pick_team()` (`swofty/my_team.hpp`) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
+`swofty::career::my_team::pick_team()` (`swofty/my_team.hpp`) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; when the player later goes back to the team icons step, it fires again with team 16383 (none), so a handler can undo what it did for the pick (`clear_adoption()`); Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
 
 ```text
 [my-team] picker: opens driver_career_team_select for wizard option 0x20 (f1_career_2025)
@@ -329,7 +330,7 @@ Back from the step the choice pushed (classic drivers or confirm) takes the opti
 
 ### My Team overview tiles
 
-After the wizard confirm a My Team career opens the overview: Owner, Background, Team identity, Corporate, Race gear and the advance tile. `swofty::career::my_team::hide_setup_tile(tile, on)` leaves a tile out of it for this wizard run: `"owner"`, `"background"`, `"team"`, `"corporate"` or `"race_gear"`. Call it after the pick (in the `my_team.team_picked` handler); the team icons step clears it when it shows again, as it clears the picked team.
+After the wizard confirm a My Team career opens the overview: Owner, Background, Team identity, Corporate, Race gear and the advance tile. `swofty::career::my_team::hide_setup_tile(tile, on)` leaves a tile out of it: `"owner"`, `"background"`, `"team"`, `"corporate"` or `"race_gear"`. Call it after the pick (in the `my_team.team_picked` handler). It holds while the running wizard holds the choice's option it was set under, and the core drops it once the wizard no longer does (see above).
 
 ```cpp
 swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPicked &, const swofty::events::Context &) {
@@ -340,7 +341,7 @@ swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPick
 
 - **Order:** each overview tile opens when the tiles before it are done. A hidden tile counts as done: the core sets its done flag in the setup record and leaves it out of the order, so Race gear and the advance open once Owner and Background are done.
 - **Seeding:** with a team picked in this wizard run, the setup record (`g_Game_MyTeamSetupData`, initialised when the wizard confirm continues) gets the picked teammate's driver key at +0xe0.
-- **Returns:** `false` for an unknown tile, or when the core has no wizard choices (their hooks also carry the overview's).
+- **Returns:** `false` for an unknown tile, when the running wizard holds no choice's option, or when the core has no wizard choices (their hooks also carry the overview's).
 
 ```text
 [my-team] overview: tile team hidden

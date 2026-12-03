@@ -170,7 +170,8 @@ inline int pick_team(std::string_view request = {})
 namespace events {
 
 // my_team.team_picked (notify): the player picked a team (and teammate) in the team select pick_team opened. team and
-// teammate are stat ids (0x3fff: none); team_label and team_name are the team's database label and name.
+// teammate are stat ids (0x3fff: none); team_label and team_name are the team's database label and name. When the
+// player goes back to the team icons step after a pick, it fires again with team 0x3fff: the pick is withdrawn.
 struct TeamPicked {
     static constexpr const char *point = "my_team.team_picked";
     static constexpr uint32_t version = 1;
@@ -183,9 +184,10 @@ struct TeamPicked {
 
 }
 
-// Hides (on) or shows a My Team overview tile for this wizard run: "owner", "background", "team", "corporate" or
-// "race_gear". A hidden tile counts as done, so the tiles after it open. Call it once the team is picked
-// (my_team.team_picked); the team icons step clears it when it shows again. false: an unknown tile, or no wizard choices.
+// Hides (on) or shows a My Team overview tile: "owner", "background", "team", "corporate" or "race_gear". A hidden tile
+// counts as done, so the tiles after it open. Call it once the team is picked (my_team.team_picked); it holds while the
+// wizard holds the choice's option and the core drops it after. false: an unknown tile, no choice option held, or no
+// wizard choices.
 inline bool hide_setup_tile(const std::string &tile, bool on)
 {
     auto t = detail::table();

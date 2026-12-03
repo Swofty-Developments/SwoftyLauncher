@@ -48,7 +48,7 @@ using FireRoute = void(void *router, void *vm, g::NeStr **name, uint64_t flag);
 std::atomic<uintptr_t> running{0}, icons_vm{0};
 std::atomic<bool> pressing{false}, press_routed{false};
 std::mutex text_lock;
-std::map<uint32_t, std::string> texts;
+std::map<uint32_t, cl::Hold> texts;
 
 template <class T> T *resolved(const char *name)
 {
@@ -91,6 +91,14 @@ std::string hex(uint32_t v)
 }
 
 std::string text_key(uint32_t option) { return "lng_swofty_wizard_choice_" + hex(option).substr(2); }
+
+void drop_text(uint32_t option, const char *why)
+{
+    texts.erase(option);
+    if (const SwoftyLang *lang = runtime::lang_table())
+        lang->override_clear("*", text_key(option).c_str());
+    swofty::log("[wizard] chosen text of option %s dropped: %s", hex(option).c_str(), why);
+}
 
 bool fire_raw(void *vm, const char *route)
 {
@@ -159,7 +167,6 @@ void team_icons_build(void *vm)
     if (!any.load() || !vm || !mem::read(reinterpret_cast<uintptr_t>(vm) + VM_WIZARD, wizard) || !wizard)
         return;
     note_wizard(wizard);
-    career::my_team::overview_reset();
     icons_vm = reinterpret_cast<uintptr_t>(vm);
     std::string group = wizard_group(wizard);
     auto options = bytes(wizard, OPTIONS);
@@ -172,6 +179,7 @@ void team_icons_build(void *vm)
                     group.c_str(), hex(options.back()).c_str(), unsigned(steps.back()));
         options.pop_back();
     }
+    choice_sweep(wizard);
     std::vector<ChoiceEntry> shown;
     {
         std::lock_guard<std::mutex> lk(lock);
@@ -251,8 +259,11 @@ void chosen_text(void *wizard, uint8_t option, void **label, void **value)
     std::string key = e.chosen;
     {
         std::lock_guard<std::mutex> lk(text_lock);
-        if (texts.count(option))
+        auto it = texts.find(option);
+        if (it != texts.end() && cl::holds(it->second, reinterpret_cast<uintptr_t>(wizard), bytes(wizard, OPTIONS)))
             key = text_key(option);
+        else if (it != texts.end())
+            drop_text(option, "another wizard run");
     }
     if (!key.empty())
         g::Ne_Make_StrFromCStr(reinterpret_cast<g::NeStr **>(label), key.c_str(), 0, 0);
@@ -316,10 +327,30 @@ int choice_chosen_text(uint32_t option, const char *text)
             lang->override_clear("*", key.c_str());
         return SWOFTY_ASSET_OK;
     }
+    void *wizard = reinterpret_cast<void *>(running.load());
+    if (!wizard || !cl::has(bytes(wizard, OPTIONS), option))
+        return SWOFTY_ASSET_LATE;
     if (!lang || lang->override_set("*", key.c_str(), text) != SWOFTY_ASSET_OK)
         return SWOFTY_ASSET_UNAVAILABLE;
-    texts[option] = text;
+    texts[option] = {reinterpret_cast<uintptr_t>(wizard), option};
     return SWOFTY_ASSET_OK;
+}
+
+void choice_sweep(void *wizard)
+{
+    if (!wizard)
+        return;
+    auto options = bytes(wizard, OPTIONS);
+    {
+        std::lock_guard<std::mutex> lk(text_lock);
+        std::vector<uint32_t> gone;
+        for (auto &[option, hold] : texts)
+            if (!cl::holds(hold, reinterpret_cast<uintptr_t>(wizard), options))
+                gone.push_back(option);
+        for (uint32_t option : gone)
+            drop_text(option, "the wizard no longer holds the option");
+    }
+    career::my_team::overview_sweep(reinterpret_cast<uintptr_t>(wizard), options);
 }
 
 int choice_step_route(void *vm)

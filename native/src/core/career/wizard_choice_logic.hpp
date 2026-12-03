@@ -68,6 +68,27 @@ inline const Choice *by_hash(const std::vector<Choice> &choices, const std::stri
     return nullptr;
 }
 
+// A setting an addon makes for a choice's pick (a chosen text, hidden overview tiles, the picked team's seed) holds
+// while the wizard it was made in still holds the choice's option. A new content tile press resets the options, Back
+// past the team icons step takes the option off, and Create a Team or an icon pushes another option on that step.
+struct Hold {
+    uintptr_t wizard = 0;
+    uint32_t option = 0;
+};
+
+inline uint32_t held_choice(const std::vector<uint8_t> &options)
+{
+    for (auto it = options.rbegin(); it != options.rend(); ++it)
+        if (*it >= FIRST_CHOICE_OPTION)
+            return *it;
+    return 0;
+}
+
+inline bool holds(const Hold &h, uintptr_t wizard, const std::vector<uint8_t> &options)
+{
+    return h.wizard && h.option && h.wizard == wizard && has(options, h.option);
+}
+
 inline bool force_team_icons(const std::vector<Choice> &choices, const std::string &group, uint8_t pushed,
                              const std::vector<uint8_t> &steps_before, const std::vector<uint8_t> &options)
 {

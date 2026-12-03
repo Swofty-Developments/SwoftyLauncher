@@ -111,6 +111,9 @@ void note_wizard(void *wizard);
 // SwoftyCareerWizardChoices' calls on the running wizard.
 int choice_picked(uint32_t option);
 int choice_chosen_text(uint32_t option, const char *text);
+// Drops what addons set for a choice's pick (chosen texts, the My Team overview's hidden tiles and seed) once the
+// wizard no longer holds the choice's option; push_step and the team icons build call it.
+void choice_sweep(void *wizard);
 int choice_step_route(void *vm);
 
 // For the My Team team picker (my_team/picker.cpp): the running wizard, the team icons step's view model (the one whose

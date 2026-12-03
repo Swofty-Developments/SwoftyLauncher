@@ -1,6 +1,8 @@
 // Host-native unit test for the wizard choices' rules (native/src/core/career/wizard_choice_logic.hpp): the tile id
 // hash the team icons step raises, the step a choice leads to, which wizard shows a choice and when a My Team wizard
-// goes through the team icons step the game would skip (only when it leaves the settings steps).
+// goes through the team icons step the game would skip (only when it leaves the settings steps), and that what an
+// addon sets for a pick holds only while the same wizard holds the choice's option (reset, Back past step 16, Create a
+// Team or an icon drop it).
 // Built and run by native/test/run_tests.sh wizard_choices.
 
 #include "core/career/wizard_choice_logic.hpp"
@@ -67,6 +69,23 @@ int main()
     CHECK(!cl::force_team_icons(choices, "f1_career_2025", cl::STEP_CLASSIC_DRIVERS, {1, 4, 5}, created));
     std::vector<uint8_t> chose{0, cl::OPT_MY_TEAM, 0x05, 0x20};
     CHECK(!cl::force_team_icons(choices, "f1_career_2025", cl::STEP_CLASSIC_DRIVERS, {1, 4, 5}, chose));
+
+    {
+        const uintptr_t w = 0x1000, other = 0x2000;
+        std::vector<uint8_t> picked = {0, 3, 9, 0xb, 0x20};
+        cl::Hold h{w, cl::held_choice(picked)};
+        CHECK(h.option == 0x20);
+        CHECK(cl::holds(h, w, picked));
+        CHECK(!cl::holds(h, other, picked));
+        CHECK(!cl::holds(h, w, {0, 3}));
+        CHECK(!cl::holds(h, w, {0, 3, 9, 0xb}));
+        CHECK(!cl::holds(h, w, {0, 3, 9, 0xb, cl::OPT_CREATE_TEAM}));
+        CHECK(!cl::holds(h, w, {0, 3, 9, 0xb, cl::OPT_KONNERSPORT}));
+        CHECK(!cl::holds(h, w, {0, 3, 9, 0xc, cl::OPT_ZENITH}));
+        CHECK(!cl::holds(cl::Hold{}, w, picked));
+        CHECK(cl::held_choice({0, 3, 9, 0xb}) == 0);
+        CHECK(cl::held_choice({0, 3, 0x21, 0xb}) == 0x21);
+    }
 
     if (g_fail) {
         std::printf("wizard_choices: %d failure(s)\n", g_fail);

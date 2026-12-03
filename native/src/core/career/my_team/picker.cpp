@@ -10,6 +10,7 @@
 #include <swofty/mem.hpp>
 
 #include <atomic>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -56,10 +57,14 @@ namespace ol = career::my_team::overview_logic;
 constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240, REC_ANSWER_COUNT = 0x260;
 constexpr uint32_t MAX_ANSWERS = (REC_ANSWER_COUNT - REC_ANSWERS) / 8;
 
+namespace cl = career::wizard::choice_logic;
+
 std::atomic<bool> armed{false};
-std::atomic<uint32_t> hidden{0};
-std::atomic<uint32_t> seed_teammate{0};
-std::atomic<bool> seed{false};
+std::mutex hold_lock;
+uint32_t hidden = 0;
+cl::Hold hidden_hold, seed_hold;
+uint32_t seed_teammate = 0;
+bool seed = false;
 std::atomic<uintptr_t> setup_record{0};
 std::atomic<uintptr_t> armed_wizard{0};
 std::atomic<uint32_t> armed_option{0};
@@ -134,7 +139,10 @@ int pick_team(SwoftyText request)
     }
     if (swofty::mem::readable(state_block() + STATE_TEAMMATE, sizeof(uint32_t)))
         *reinterpret_cast<volatile uint32_t *>(state_block() + STATE_TEAMMATE) = NO_KEY;
-    seed = false;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        seed = false;
+    }
     armed_wizard = reinterpret_cast<uintptr_t>(wizard);
     armed_option = options.back();
     armed = true;
@@ -173,8 +181,12 @@ bool picker_route(const std::string &route, void *name)
         to = FALLBACK_NEXT;
     swofty::log("[my-team] picker: picked team %u (%s, %s), teammate %u; driver career ui state %s; %s runs as %s", team,
                 label.c_str(), tname.c_str(), teammate, hex_block(block, STATE_SIZE).c_str(), route.c_str(), to.c_str());
-    seed_teammate = mate;
-    seed = true;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        seed_teammate = mate;
+        seed = true;
+        seed_hold = {reinterpret_cast<uintptr_t>(wizard), armed_option.load()};
+    }
     swofty_core::hooks::events::my_team_team_picked(team, teammate, label.c_str(), tname.c_str());
     swofty::game::Ne_Make_StrFromCStr(static_cast<swofty::game::NeStr **>(name), to.c_str(), 0, 0);
     return true;
@@ -186,11 +198,36 @@ void picker_back()
         swofty::log("[my-team] picker: Back to the team icons step; the picker ends");
 }
 
-void overview_reset()
+void overview_sweep(uintptr_t wizard, const std::vector<uint8_t> &options)
 {
-    uint32_t was = hidden.exchange(0);
-    if (seed.exchange(false) || was)
-        swofty::log("[my-team] overview: the team icons step builds; hidden tiles and the picked team's seed are cleared");
+    bool withdrawn = false;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        if (hidden && !cl::holds(hidden_hold, wizard, options)) {
+            hidden = 0;
+            swofty::log("[my-team] overview: hidden tiles dropped: the wizard no longer holds option 0x%x",
+                        unsigned(hidden_hold.option));
+        }
+        if (seed && !cl::holds(seed_hold, wizard, options)) {
+            seed = false;
+            withdrawn = true;
+        }
+    }
+    if (withdrawn) {
+        swofty::log("[my-team] picker: the pick is withdrawn (the wizard no longer holds its option); my_team.team_picked "
+                    "fires with no team");
+        swofty_core::hooks::events::my_team_team_picked(NO_STAT, NO_STAT, "", "");
+    }
+}
+
+uint32_t live_hidden(uintptr_t &wizard)
+{
+    void *w = wz::running_wizard();
+    wizard = reinterpret_cast<uintptr_t>(w);
+    if (w)
+        overview_sweep(wizard, wz::bytes(w, wz::OPTIONS));
+    std::lock_guard<std::mutex> g(hold_lock);
+    return w ? hidden : 0;
 }
 
 void setup_init(void *record)
@@ -200,9 +237,14 @@ void setup_init(void *record)
     if (!rec || !swofty::mem::in_image(rec))
         return;
     setup_record = rec;
-    if (!seed.load())
-        return;
-    uint32_t mate = seed_teammate.load(), mask = hidden.load();
+    uintptr_t wizard = 0;
+    uint32_t mask = live_hidden(wizard), mate = 0;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        if (!seed)
+            return;
+        mate = seed_teammate;
+    }
     if ((mate >> 16 & NO_STAT) != NO_STAT && swofty::mem::readable(rec + REC_TEAMMATE, sizeof mate))
         *reinterpret_cast<volatile uint32_t *>(rec + REC_TEAMMATE) = mate;
     std::string done;
@@ -214,13 +256,17 @@ void setup_init(void *record)
     uint8_t head[0x100];
     for (size_t i = 0; i < sizeof head; i++)
         swofty::mem::read(rec + i, head[i]);
-    swofty::log("[my-team] overview: setup record seeded: teammate key %08x at +0xe0, done %s; record +0x00..+0xff %s", mate,
-                done.empty() ? "none" : done.c_str(), hex_block(head, sizeof head).c_str());
+    auto opts = wizard ? wz::bytes(reinterpret_cast<void *>(wizard), wz::OPTIONS) : std::vector<uint8_t>();
+    swofty::log("[my-team] overview: setup record seeded: teammate key %08x at +0xe0, done %s; wizard options %s; record "
+                "+0x00..+0xff %s",
+                mate, done.empty() ? "none" : done.c_str(), hex_block(opts.data(), opts.size()).c_str(),
+                hex_block(head, sizeof head).c_str());
 }
 
 void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled)
 {
-    uint32_t mask = hidden.load();
+    uintptr_t wizard = 0;
+    uint32_t mask = live_hidden(wizard);
     auto pg = reinterpret_cast<uintptr_t>(page);
     uintptr_t rec = setup_record.load();
     if (!mask || !pg || at<uint8_t>(pg, PAGE_EDIT)) {
@@ -251,10 +297,24 @@ int hide_setup_tile(const char *tile, int on)
         return SWOFTY_ASSET_INVALID;
     if (!wz::choices_live())
         return SWOFTY_ASSET_UNAVAILABLE;
-    uint32_t bit = 1u << i;
-    uint32_t was = on ? hidden.fetch_or(bit) : hidden.fetch_and(~bit);
+    void *w = wz::running_wizard();
+    auto options = w ? wz::bytes(w, wz::OPTIONS) : std::vector<uint8_t>();
+    uint32_t option = cl::held_choice(options);
+    if (!option)
+        return SWOFTY_ASSET_LATE;
+    cl::Hold now{reinterpret_cast<uintptr_t>(w), option};
+    uint32_t bit = 1u << i, was;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        if (hidden_hold.wizard != now.wizard || hidden_hold.option != now.option)
+            hidden = 0;
+        hidden_hold = now;
+        was = hidden;
+        hidden = on ? hidden | bit : hidden & ~bit;
+    }
     if (bool(was & bit) != bool(on))
-        swofty::log("[my-team] overview: tile %s %s", tile, on ? "hidden" : "shown");
+        swofty::log("[my-team] overview: tile %s %s while the wizard holds option 0x%x", tile, on ? "hidden" : "shown",
+                    unsigned(option));
     return SWOFTY_ASSET_OK;
 }
 

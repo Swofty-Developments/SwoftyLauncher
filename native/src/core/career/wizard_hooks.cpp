@@ -107,6 +107,7 @@ void push_step(void *wizard)
     if (!any.load() || !wizard)
         return orig_push(wizard);
     note_wizard(wizard);
+    choice_sweep(wizard);
     std::string g = wizard_group(wizard);
     if (choice_push(wizard, g))
         return;

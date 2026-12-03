@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <swofty_api.h>
 
@@ -40,7 +41,8 @@ extern OverviewTile *orig_overview_tile;
 extern SetupInit *orig_setup_init;
 void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled);
 void setup_init(void *record);
-void overview_reset();
+// Drops the hidden tiles and the picked team's seed once the wizard no longer holds the choice option they were set for.
+void overview_sweep(uintptr_t wizard, const std::vector<uint8_t> &options);
 
 int cash(int64_t *balance);
 int add_cash(int64_t amount);
