@@ -30,10 +30,8 @@
 //   While the picker runs, open_confirm_selections (from the team select or the teammate screen) runs as the route
 //   of the wizard's last step (career_wizard_classic_drivers or career_wizard_confirm), a link the routes patch adds
 //   to both groups; my_team.team_picked fires with the picked keys first.
-// - Back: the team select's added back_N link returns to the team icons step. The option and step the press pushed come
-//   off when that route runs (before the screens switch, so the wizard summary's header is the team icons step's), and
-//   the team icons build takes them off too if they are still there. The teammate screen's own back_N (after
-//   open_team_mate_select) returns to the team select and keeps the picker open.
+// - Back: the team select's added back_N link returns to the team icons step, which takes the choice's option off
+//   (wizard_choices.cpp team_icons_build) and ends the picker.
 // - Overview (hide_setup_tile): Game_CustomisationMyTeamOverviewVM_Init builds one tile per call of
 //   Career_Build_MyTeamSetupSummaryPage(page, id, index, enabled), index 0 owner, 1 background, 2 team identity,
 //   3 corporate, 4 race gear, 5 advance; a press reads the index the tile stores, so a tile left out moves no other.
@@ -58,7 +56,6 @@ namespace wz = career::wizard;
 
 constexpr const char *TEAM_SELECT = "driver_career_team_select";
 constexpr const char *CONFIRM_SELECTIONS = "open_confirm_selections";
-constexpr const char *OPEN_TEAM_MATE = "open_team_mate_select";
 constexpr const char *FALLBACK_NEXT = "career_wizard_confirm";
 constexpr uintptr_t STATE_TEAMMATE = 0x0c, STATE_TEAM = 0x14, STATE_SIZE = 0x1d;
 constexpr uint32_t NO_STAT = 0x3fff, NO_KEY = NO_STAT << 16;
@@ -70,7 +67,7 @@ constexpr uint32_t MAX_ANSWERS = (REC_ANSWER_COUNT - REC_ANSWERS) / 8;
 
 namespace cl = career::wizard::choice_logic;
 
-std::atomic<bool> armed{false}, on_team_mate{false};
+std::atomic<bool> armed{false};
 std::mutex hold_lock;
 uint32_t hidden = 0, skipped = 0;
 cl::Hold hidden_hold, seed_hold;
@@ -157,7 +154,6 @@ int pick_team(SwoftyText request)
     }
     armed_wizard = reinterpret_cast<uintptr_t>(wizard);
     armed_option = options.back();
-    on_team_mate = false;
     armed = true;
     uint64_t before = runtime::route_runs();
     if (!wz::fire_route(vm, TEAM_SELECT)) {
@@ -180,23 +176,7 @@ int pick_team(SwoftyText request)
 
 bool picker_route(const std::string &route, void *name)
 {
-    if (!armed.load() || !name)
-        return false;
-    if (route == OPEN_TEAM_MATE) {
-        on_team_mate = true;
-        return false;
-    }
-    if (route.rfind("back_", 0) == 0) {
-        if (on_team_mate.exchange(false))
-            return false;
-        void *wizard = reinterpret_cast<void *>(armed_wizard.load());
-        armed = false;
-        if (wz::running_wizard() == wizard)
-            wz::leave_choice(wizard, ("the team select's " + route + " to the team icons step").c_str());
-        swofty::log("[my-team] picker: %s from the team select; the picker ends", route.c_str());
-        return false;
-    }
-    if (route != CONFIRM_SELECTIONS)
+    if (!armed.load() || route != CONFIRM_SELECTIONS || !name)
         return false;
     void *wizard = reinterpret_cast<void *>(armed_wizard.load());
     if (wz::running_wizard() != wizard || !wz::choice_logic::has(wz::bytes(wizard, wz::OPTIONS), armed_option.load())) {

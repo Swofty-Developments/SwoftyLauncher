@@ -1,11 +1,13 @@
 //! The My Team team picker's routes: the wizard's team icons step opens the Driver Career team select, the team
 //! select's Back returns to the team icons step, and the team and teammate selects go on to the wizard's next step
 //! (classic drivers or confirm). The links are inert until the core's team picker (my_team::pick_team) fires the
-//! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs.
+//! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs. The links into
+//! wizard steps (Back to the team icons step, the next steps) refresh the wizard summary between closing one screen and
+//! opening the next, as the game's own step links do, so the setup header shows the step's title.
 
 use swofty_formats::pkg::Node;
 
-use super::routes::{id_of, subpage_route};
+use super::routes::{id_of, route, route_cmd, subpage_route};
 use super::setup::{Placed, add_route};
 use crate::Result;
 use crate::ui::node::*;
@@ -14,6 +16,38 @@ pub const TEAM_ICONS: &str = "career_wizard_team_icons_select";
 pub const TEAM_SELECT: &str = "driver_career_team_select";
 pub const TEAM_MATE_SELECT: &str = "driver_career_team_mate_select";
 pub const NEXT_STEPS: [&str; 2] = ["career_wizard_classic_drivers", "career_wizard_confirm"];
+const SUMMARY: &str = "career_wizard_summary";
+
+/// A link into a wizard step, shaped like the game's own (`routes_career_wizard.uir`): close `src`, refresh the wizard
+/// summary, open `dst`.
+pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> Node {
+    route(
+        id,
+        vec![
+            route_cmd(
+                "TriggerSubRoute",
+                1,
+                &[("SubRoute", "close"), ("Target", src), ("To", dst)],
+                None,
+            ),
+            route_cmd(
+                "ViewModelCallback",
+                2,
+                &[("Message", "refresh"), ("Target", SUMMARY)],
+                Some("1"),
+            ),
+            route_cmd(
+                "TriggerSubRoute",
+                3,
+                &[("SubRoute", "open"), ("Target", dst), ("From", src)],
+                Some("1"),
+            ),
+        ],
+        "3",
+        kind,
+        Some(dst),
+    )
+}
 
 fn group<'a>(gs: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
     gs.iter_mut().find(|g| id_of(g) == Some(id))
@@ -60,15 +94,15 @@ pub fn team_picker_select_routes(data: &[u8], placed: &mut Placed) -> Result<Vec
         let gs = root_obj(p)?.at_mut("RouteGroupings")?.a_mut()?;
         if let Some(g) = group(gs, TEAM_SELECT) {
             let back = free_back(g)?;
-            place(g, subpage_route(&back, TEAM_SELECT, TEAM_ICONS, 2), placed)?;
+            place(g, wizard_step_route(&back, TEAM_SELECT, TEAM_ICONS, 2), placed)?;
             for next in NEXT_STEPS {
-                place(g, subpage_route(next, TEAM_SELECT, next, 1), placed)?;
+                place(g, wizard_step_route(next, TEAM_SELECT, next, 1), placed)?;
             }
             placed.screens.push(TEAM_SELECT.to_owned());
         }
         if let Some(g) = group(gs, TEAM_MATE_SELECT) {
             for next in NEXT_STEPS {
-                place(g, subpage_route(next, TEAM_MATE_SELECT, next, 1), placed)?;
+                place(g, wizard_step_route(next, TEAM_MATE_SELECT, next, 1), placed)?;
             }
             placed.screens.push(TEAM_MATE_SELECT.to_owned());
         }

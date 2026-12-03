@@ -129,9 +129,6 @@ bool fire_route(void *vm, const char *route);
 void refuse_press();
 void prefetch_picker_routes();
 std::string last_step_route(void *wizard);
-// Takes a team icons choice's option and the step it pushed off the wizard when they are its last ones (the player
-// left the choice's screens for the team icons step); true when it did.
-bool leave_choice(void *wizard, const char *why);
 // Whether the choices part (its hooks and the My Team overview hooks) is installed.
 bool choices_live();
 
