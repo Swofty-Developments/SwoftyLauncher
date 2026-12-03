@@ -251,6 +251,20 @@ inline bool add_renown(int32_t delta)
     return t && t->add_renown && t->add_renown(delta) == SWOFTY_ASSET_OK;
 }
 
+namespace events {
+
+// my_team.adopted (notify): the career being created was built with an adopted grid team (adopt()); team is its stat id
+// and data_group the career's data group.
+struct Adopted {
+    static constexpr const char *point = "my_team.adopted";
+    static constexpr uint32_t version = 1;
+    uint32_t size, payload_version;
+    uint32_t team;
+    const char *data_group;
+};
+
+}
+
 inline std::optional<std::string> snapshot()
 {
     auto t = detail::table();

@@ -138,5 +138,6 @@ bool voice_command(swofty::voice::events::Command &payload);
 bool laps_sealing(swofty::laps::events::Sealing &payload);
 bool weather_setup(swofty::weather::events::Setup &payload);
 bool laps_recorded(const char *path, int32_t time_ms, int32_t valid);
+bool my_team_adopted(uint32_t team, const char *data_group);
 
 }

@@ -167,6 +167,7 @@ src/core/guards/frontend/fe_tile_guard.cpp
 src/core/guards/career/myteam_vehicle_guard.cpp
 src/core/guards/career/myteam_vehicle_heal.cpp
 src/core/guards/career/myteam_vehicle_keep.cpp
+src/core/career/my_team/adopt.cpp
 src/core/guards/engine/watchdog_grace.cpp
 src/core/diagnostics/load_stall.cpp
 src/core/guards/cars/tyre_slots.cpp

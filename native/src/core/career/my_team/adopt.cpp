@@ -1,15 +1,528 @@
 #include "core/career/my_team/my_team.hpp"
 
+#include "core/career/career_ui.hpp"
+#include "core/career/my_team/adopt_logic.hpp"
+#include "core/career/ops/entrants.hpp"
+#include "core/career/ops/tables.hpp"
+#include "core/career/wizard_state.hpp"
+#include "core/guards/guard.hpp"
+#include "core/hooks/core_events.hpp"
+#include "core/runtime/json.hpp"
+#include "core/runtime/runtime.hpp"
+
+#include <windows.h>
+
+#include <swofty/mem.hpp>
+#include <swofty/mixin.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+// My Team adoption: a real grid team becomes the team of the My Team career created in this wizard run
+// (re/db/functions.tsv Career_MyTeamSetup_CreateTeamAndVehicle, Ent_EntrantsSystem_AddTeam;
+// docs/std/systems/my-team.md).
+//
+// Career_MyTeamSetup_CreateTeamAndVehicle(setup, data) is the one place a new My Team career gets its team: with a
+// team icon picked (ComTeamIcons at setup +0x480, its 0x30-byte entries {u32 key, allocator, u32 drivers vector} at
+// +0x298..+0x2a0 and the pick at +0x2b0) it takes that icon's existing team as setup +0x2e4; with none it adds a created
+// team through Ent_EntrantsSystem_AddTeam. Either way the key then goes into the owner map, the owner record, the team
+// attribute set, the human entrant row BuildEntrants inserts and the sponsor, which is everything the running career
+// keys the player's team on. The wrap runs the game's own function with the adopted team in place of the icon or the
+// created team:
+// - a career with a ComTeamIcons component (my_team_career_25): for the call the icon list is a copy of the stock
+//   entries plus one entry for the adopted team, with an empty driver list, and the pick is that entry. The stock icon
+//   teams stay unpicked, so BuildEntrants removes them as it does for Create a Team. The list and the pick are put back
+//   when the call returns, so nothing of it outlives the call.
+// - a career without one (my_team_career_26 has none in the game data): Ent_EntrantsSystem_AddTeam returns the adopted
+//   team's key for the call instead of adding a team.
+// After the call the adopted team's rows are made the team's real line-up: the player's row and the kept teammate get
+// the team's own car, livery and badge (from a real driver's row, which BuildEntrants built from the entrant list), and
+// every other row on the team (the real driver who leaves, a market teammate the game added) is released as the game
+// releases a driver (Career_Set_EntrantData_Thunk with no team, career/ops/entrants.cpp).
+//
+// SWOFTY_MYTEAM_ADOPT=0 turns it off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
+// stat ids) for a career created with no adoption pending (tests).
+
 namespace career::my_team {
 
-int team(SwoftyMyTeamInfo *) { return SWOFTY_ASSET_UNAVAILABLE; }
+namespace {
 
-int grid_teams(const char *, char *, size_t, size_t *) { return SWOFTY_ASSET_UNAVAILABLE; }
+namespace live = career::ops::live;
+namespace guards = swofty_core::guards;
+namespace mem = swofty::mem;
+namespace al = adopt_logic;
 
-int adopt(SwoftyText) { return SWOFTY_ASSET_UNAVAILABLE; }
+constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
+constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
+constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
+constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8;
+constexpr uintptr_t ICON_BEGIN = 0x298, ICON_END = 0x2a0, ICON_CAP = 0x2a8, ICON_PICKED = 0x2b0;
+constexpr size_t ICON_ENTRY = 0x30, MAX_ICONS = 16;
 
-int adoption(char *, size_t, size_t *) { return SWOFTY_ASSET_UNAVAILABLE; }
+using Create = void(void *setup, void *data);
+using AddTeam = void *(void *entrants, void *record, uint32_t *result);
 
-int clear_adoption() { return SWOFTY_ASSET_UNAVAILABLE; }
+Create *orig_create = nullptr;
+AddTeam *orig_add_team = nullptr;
+std::atomic<bool> armed{false};
+std::atomic<uint32_t> substitute{0};
+uint32_t substitute_entry[4] = {};
+
+struct Adoption {
+    bool pending = false;
+    bool applied = false;
+    uint32_t team = 0;
+    uint32_t teammate = al::NONE;
+    std::string group;
+    std::string path;
+};
+
+std::mutex lock;
+Adoption state;
+
+std::string wizard_group()
+{
+    std::lock_guard<std::mutex> g(career::wizard::lock);
+    return career::wizard::last_tile;
+}
+
+int resolve(const std::string &ref, bool team)
+{
+    if (ref.empty())
+        return -1;
+    char *end = nullptr;
+    long n = strtol(ref.c_str(), &end, 10);
+    if (end && !*end && n >= 0 && n < 0x3fff)
+        return int(n);
+    std::string game = ref.find('/') == std::string::npos ? "game/" + ref : ref;
+    return team ? live::resolve_team(game) : live::resolve_driver(game);
+}
+
+std::string label(uint32_t stat, bool team)
+{
+    live::labels();
+    std::string l = team ? live::team_label(stat) : live::driver_label(stat);
+    return l.empty() ? std::to_string(stat) : l;
+}
+
+void test_adoption()
+{
+    char v[96] = {};
+    DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_MYTEAM_ADOPT", v, sizeof v);
+    if (!n || n >= sizeof v)
+        return;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        if (state.pending)
+            return;
+    }
+    std::string s(v), team = s, mate, group = wizard_group();
+    if (size_t c = s.find(','); c != std::string::npos)
+        team = s.substr(0, c), mate = s.substr(c + 1);
+    json::Value grid;
+    std::vector<char> buf(32768);
+    size_t len = 0;
+    if (!group.empty() && grid_teams(group.c_str(), buf.data(), buf.size(), &len) == SWOFTY_ASSET_OK &&
+        json::parse(std::string(buf.data(), len), grid) && grid.type == json::Value::Arr) {
+        std::vector<std::string> teams;
+        for (auto &t : grid.a)
+            teams.push_back(t["label"].str());
+        std::string want = al::closest(teams, team);
+        std::vector<std::string> drivers;
+        for (auto &t : grid.a)
+            if (t["label"].str() == want)
+                for (auto &d : t["drivers"].a)
+                    drivers.push_back(d["label"].str());
+        std::string mate_label = mate.empty() ? std::string() : al::closest(drivers, mate);
+        swofty::log("[myteam] adopt: test grid of %s: %s", group.c_str(),
+                    std::string(buf.data(), std::min<size_t>(len, 900)).c_str());
+        if (!want.empty())
+            team = want;
+        if (!mate_label.empty())
+            mate = mate_label;
+    }
+    int t = resolve(team, true), m = mate.empty() ? -1 : resolve(mate, false);
+    std::lock_guard<std::mutex> g(lock);
+    if (state.pending || t < 0)
+        return;
+    state = {};
+    state.pending = true;
+    state.team = uint32_t(t);
+    state.teammate = m < 0 ? al::NONE : uint32_t(m);
+    state.group = group;
+    swofty::log("[myteam] adopt: test adoption %s (team %d), teammate %s", team.c_str(), t, mate.empty() ? "-" : mate.c_str());
+}
+
+bool icon_swap(uintptr_t icons, uint32_t key, std::vector<uint8_t> &list, uintptr_t (&saved)[3], uint32_t &picked)
+{
+    uintptr_t b = 0, e = 0, c = 0;
+    if (!mem::read(icons + ICON_BEGIN, b) || !mem::read(icons + ICON_END, e) || !mem::read(icons + ICON_CAP, c) ||
+        !mem::read(icons + ICON_PICKED, picked) || e < b || (e - b) % ICON_ENTRY || (e - b) / ICON_ENTRY >= MAX_ICONS ||
+        (b && !mem::readable(b, e - b)))
+        return false;
+    size_t n = (e - b) / ICON_ENTRY;
+    list.assign((n + 1) * ICON_ENTRY, 0);
+    if (n)
+        std::memcpy(list.data(), reinterpret_cast<const void *>(b), n * ICON_ENTRY);
+    uint8_t *mine = list.data() + n * ICON_ENTRY;
+    std::memcpy(mine, &key, sizeof key);
+    if (n)
+        std::memcpy(mine + 8, list.data() + 8, sizeof(uintptr_t));
+    saved[0] = b, saved[1] = e, saved[2] = c;
+    uintptr_t nb = reinterpret_cast<uintptr_t>(list.data()), ne = nb + list.size();
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_BEGIN), &nb, sizeof nb);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_END), &ne, sizeof ne);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_CAP), &ne, sizeof ne);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_PICKED), &key, sizeof key);
+    return true;
+}
+
+void icon_restore(uintptr_t icons, const uintptr_t (&saved)[3], uint32_t picked)
+{
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_BEGIN), &saved[0], sizeof saved[0]);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_END), &saved[1], sizeof saved[1]);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_CAP), &saved[2], sizeof saved[2]);
+    std::memcpy(reinterpret_cast<void *>(icons + ICON_PICKED), &picked, sizeof picked);
+}
+
+void log_rows(const char *when, const std::vector<live::Row> &rows, uint32_t team)
+{
+    std::string out;
+    for (auto &r : rows)
+        if (al::same_team(r.rec.team_stat_id, team)) {
+            char b[160];
+            snprintf(b, sizeof b, " [%s%s veh %08x liv %08x badge %08x pos %04x #%u]", live::human(r.rec) ? "player " : "",
+                     label(live::stat_of(live::driver_of(r.rec)), false).c_str(), r.rec.vehicle_ref, r.rec.vehicle_customisation,
+                     r.rec.badge_stat_id, r.rec.team_position, unsigned(r.rec.car_number));
+            out += b;
+        }
+    swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(team, true).c_str(), out.empty() ? " none" : out.c_str());
+}
+
+bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
+{
+    uintptr_t e = 0;
+    uint32_t kind1 = 0;
+    std::vector<live::Row> rows;
+    if (!mem::read(setup + SETUP_ENTITY, e) || !e || !mem::read(setup + SETUP_VEHICLE, kind1) || !live::entrant_rows(e, rows))
+        return false;
+    log_rows("built", rows, team);
+    std::vector<al::Seat> seats;
+    for (auto &r : rows)
+        seats.push_back({r.rec.team_stat_id, live::driver_of(r.rec), r.rec.vehicle_ref, live::human(r.rec)});
+    al::Plan plan = al::plan(seats, team, teammate, kind1);
+    if (plan.player < 0 || plan.seat < 0) {
+        swofty::log("[myteam] adopt: %s has no %s row after the build; the line-up is left as the game built it",
+                    label(team, true).c_str(), plan.player < 0 ? "player" : "real car");
+        return false;
+    }
+    const live::Row seat = rows[size_t(plan.seat)];
+    auto row_of = [&](uint32_t driver, bool human, live::Row &out) {
+        std::vector<live::Row> now;
+        if (!live::entrant_rows(e, now))
+            return false;
+        for (auto &r : now)
+            if (live::human(r.rec) == human && al::same_driver(live::driver_of(r.rec), driver) &&
+                al::same_team(r.rec.team_stat_id, team))
+                return out = r, true;
+        return false;
+    };
+    bool ok = true;
+    for (uint32_t d : plan.release) {
+        live::Row r;
+        if (row_of(d, false, r))
+            ok &= live::write_row(e, r, live::released_data(r), 0, r.rec.car_number);
+    }
+    int player_pos = -1;
+    for (auto [d, human] : {std::pair{plan.player_driver, true}, std::pair{plan.keep, false}}) {
+        live::Row r;
+        if (al::none(d) || !row_of(d, human, r))
+            continue;
+        int pos = live::position_of(r.rec);
+        uint16_t field = al::other_seat(r.rec.team_position, pos, player_pos);
+        if (human)
+            player_pos = pos;
+        if (field == r.rec.team_position && r.rec.vehicle_ref == seat.rec.vehicle_ref &&
+            r.rec.vehicle_customisation == seat.rec.vehicle_customisation)
+            continue;
+        ok &= live::write_row(e, r, live::seat_data(r, seat), field, r.rec.car_number);
+    }
+    std::vector<live::Row> after;
+    if (live::entrant_rows(e, after))
+        log_rows(ok ? "lined up" : "lined up with a failed write", after, team);
+    return ok;
+}
+
+void create(void *setup, void *data)
+{
+    if (!armed.load() || !setup || !data)
+        return orig_create(setup, data);
+    test_adoption();
+    Adoption a;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        a = state;
+    }
+    std::string group = wizard_group();
+    if (!a.pending || (!a.group.empty() && !group.empty() && a.group != group)) {
+        if (a.pending)
+            swofty::log("[myteam] adopt: %s was adopted for %s; this career is %s, so it creates its own team",
+                        label(a.team, true).c_str(), a.group.c_str(), group.c_str());
+        return orig_create(setup, data);
+    }
+    uintptr_t s = reinterpret_cast<uintptr_t>(setup), icons = 0;
+    mem::read(s + SETUP_ICONS, icons);
+    uint32_t key = al::team_key(a.team);
+    std::vector<uint8_t> list;
+    uintptr_t saved[3] = {};
+    uint32_t picked = 0;
+    bool swapped = icons && mem::object_like(icons) && icon_swap(icons, key, list, saved, picked);
+    const char *path = swapped ? "team icon" : "created team";
+    if (!swapped)
+        substitute = key;
+    swofty::log("[myteam] adopt: %s career takes %s through the %s path", group.empty() ? "this" : group.c_str(),
+                label(a.team, true).c_str(), path);
+    orig_create(setup, data);
+    substitute = 0;
+    if (swapped)
+        icon_restore(icons, saved, picked);
+    bool ok = line_up(s, key, a.teammate == al::NONE ? al::NONE : al::driver_key(a.teammate));
+    {
+        std::lock_guard<std::mutex> g(lock);
+        state.applied = ok;
+        state.path = path;
+    }
+    if (!a.applied)
+        swofty_core::hooks::events::my_team_adopted(a.team, group.c_str());
+}
+
+void *add_team(void *entrants, void *record, uint32_t *result)
+{
+    uint32_t key = substitute.load();
+    if (!key)
+        return orig_add_team(entrants, record, result);
+    substitute_entry[0] = key;
+    if (result)
+        *result = 0;
+    swofty::log("[myteam] adopt: the created team is %s, no team is added", label(key >> 16, true).c_str());
+    return substitute_entry;
+}
+
+class AdoptGuard final : public guards::Guard {
+public:
+    AdoptGuard() : Guard(guards::CoreSetId::my_team_adopt) {}
+
+private:
+    void build(std::vector<runtime::CoreMixins> &out) override
+    {
+        char v[16] = {};
+        if (guards::env_off("SWOFTY_MYTEAM_ADOPT", v)) {
+            swofty::log("[myteam] adopt off (SWOFTY_MYTEAM_ADOPT=%s)", v);
+            return;
+        }
+        if (!runtime::enabled("career", nullptr))
+            return;
+        if (!swofty::api->resolve(CREATE) || !swofty::api->resolve(ADD_TEAM) ||
+            !swofty::api->resolve("Career_Set_EntrantData_Thunk")) {
+            swofty::log("[myteam] adopt off: needs %s, %s and Career_Set_EntrantData_Thunk, which this build does not all "
+                        "resolve",
+                        CREATE, ADD_TEAM);
+            return;
+        }
+        out.push_back({MIXIN,
+                       {{CREATE, SWOFTY_MIXIN_WRAP, 100, (void *)&create, (void **)&orig_create},
+                        {ADD_TEAM, SWOFTY_MIXIN_WRAP, 100, (void *)&add_team, (void **)&orig_add_team}}});
+    }
+
+    void settle() override
+    {
+        if (!offered_set(MIXIN))
+            return;
+        armed = runtime::core_mixins_active(MIXIN);
+        swofty::log("[myteam] adopt %s", guards::install_state(armed, "armed: a My Team career can run a real grid team"));
+    }
+};
+
+AdoptGuard guard;
+
+}
+
+int team(SwoftyMyTeamInfo *out)
+{
+    if (!out || out->size < sizeof(SwoftyMyTeamInfo))
+        return SWOFTY_ASSET_INVALID;
+    const SwoftyCareer *c = runtime::career_table();
+    SwoftyCareerState st{};
+    if (!c || !c->state || c->state(&st) != SWOFTY_ASSET_OK || !st.loaded || st.mode != SWOFTY_CAREER_MY_TEAM)
+        return SWOFTY_ASSET_LATE;
+    uintptr_t e = live::entity();
+    std::vector<live::Row> rows;
+    if (!e || !live::entrant_rows(e, rows))
+        return SWOFTY_ASSET_LATE;
+    for (auto &r : rows) {
+        if (!live::human(r.rec))
+            continue;
+        std::memset(reinterpret_cast<char *>(out) + sizeof out->size, 0, sizeof *out - sizeof out->size);
+        out->team_stat = live::stat_of(r.rec.team_stat_id);
+        out->team_kind = r.rec.team_stat_id & 0xff;
+        out->vehicle_stat = live::stat_of(r.rec.vehicle_ref);
+        out->vehicle_kind = r.rec.vehicle_ref & 0xff;
+        std::string l = out->team_kind == 0 ? label(out->team_stat, true) : std::string();
+        out->flags = al::existing(out->team_kind, l) ? SWOFTY_MY_TEAM_EXISTING : 0;
+        snprintf(out->data_group, sizeof out->data_group, "%s", career::ui::loaded_group().c_str());
+        snprintf(out->team_label, sizeof out->team_label, "%s", l.c_str());
+        snprintf(out->team_name, sizeof out->team_name, "%s", l.empty() ? "" : team_display_name(l).c_str());
+        return SWOFTY_ASSET_OK;
+    }
+    return SWOFTY_ASSET_LATE;
+}
+
+namespace {
+
+constexpr uintptr_t LAYER_LIST_SLOT = 0x270, LAYER_COUNT = 0x100, LAYER_MORE_COUNT = 0x4d0;
+constexpr uint64_t MAX_LAYERS = 32;
+
+struct Trim {
+    uintptr_t list;
+    uint64_t count;
+};
+constinit Trim trimmed{0, 0};
+
+uintptr_t layer_list(uintptr_t comp)
+{
+    using Get = void *(void *component);
+    uintptr_t vt = 0, fn = 0;
+    if (!comp || !mem::read(comp, vt) || !mem::read(vt + LAYER_LIST_SLOT, fn) || !mem::in_image(fn))
+        return 0;
+    auto list = reinterpret_cast<uintptr_t>(reinterpret_cast<Get *>(fn)(reinterpret_cast<void *>(comp)));
+    return mem::readable(list, LAYER_MORE_COUNT + 8) ? list : 0;
+}
+
+}
+
+void career_loaded()
+{
+    {
+        std::lock_guard<std::mutex> g(lock);
+        if (state.pending && !state.path.empty()) {
+            swofty::log("[myteam] adopt: the career built with %s loaded; the adoption is done", label(state.team, true).c_str());
+            state = {};
+        }
+    }
+    SwoftyMyTeamInfo info{};
+    info.size = sizeof info;
+    if (!armed.load() || team(&info) != SWOFTY_ASSET_OK || !(info.flags & SWOFTY_MY_TEAM_EXISTING))
+        return;
+    uintptr_t comp = career::ui::loaded_setup_component(), list = layer_list(comp);
+    uint64_t n = 0, more = 0;
+    if (!list || !mem::read(list + LAYER_COUNT, n) || !mem::read(list + LAYER_MORE_COUNT, more) || n > MAX_LAYERS) {
+        swofty::log("[myteam] world: %s is adopted but its career setup's layer list is not readable; the My Team world "
+                    "stays",
+                    info.team_label);
+        return;
+    }
+    swofty::log("[myteam] world: %s is adopted; the career setup's team layers (component +0x%llx, %llu, %llu after) "
+                "are dropped so its sessions load the stock world",
+                info.team_label, (unsigned long long)(list - comp), (unsigned long long)n, (unsigned long long)more);
+    if (!n)
+        return;
+    std::lock_guard<std::mutex> g(lock);
+    *reinterpret_cast<uint64_t *>(list + LAYER_COUNT) = 0;
+    trimmed = {list, n};
+}
+
+bool editor_route(const std::string &route)
+{
+    static constexpr const char *EDITORS[] = {"customisation_my_team_colours_editor", "customisation_my_team_decal_catalogue",
+                                              "customisation_my_team_decal_editor", "customisation_my_team_decal_menu",
+                                              "t_my_team_badge_select"};
+    bool editor = false;
+    for (const char *e : EDITORS)
+        editor |= route == e;
+    SwoftyMyTeamInfo info{};
+    info.size = sizeof info;
+    if (!editor || !armed.load() || team(&info) != SWOFTY_ASSET_OK || !(info.flags & SWOFTY_MY_TEAM_EXISTING))
+        return false;
+    std::string name = info.team_name[0] ? info.team_name : info.team_label;
+    int rc = runtime::popup_show(name, name + " races in its own livery, colours and badge, which a real team cannot change.",
+                                 "swofty.core");
+    swofty::log("[myteam] %s is a real team: route '%s' (a created team's editor) is refused%s", info.team_label, route.c_str(),
+                rc == SWOFTY_ASSET_OK ? " with a popup" : "");
+    return true;
+}
+
+void career_unloaded()
+{
+    std::lock_guard<std::mutex> g(lock);
+    uint64_t n = 1;
+    if (trimmed.list && mem::read(trimmed.list + LAYER_COUNT, n) && n == 0)
+        *reinterpret_cast<uint64_t *>(trimmed.list + LAYER_COUNT) = trimmed.count;
+    trimmed = {0, 0};
+}
+
+int adopt(SwoftyText request_json)
+{
+    if (!armed.load())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    json::Value v;
+    if (!request_json.data || !json::parse(std::string(request_json.data, request_json.size), v) || v.type != json::Value::Obj)
+        return SWOFTY_ASSET_INVALID;
+    auto ref = [](const json::Value &x) { return x.type == json::Value::Num ? std::to_string(x.num()) : x.str(); };
+    int t = resolve(ref(v["team"]), true);
+    std::string mate = ref(v["teammate"]);
+    int m = mate.empty() ? -1 : resolve(mate, false);
+    if (t < 0 || (!mate.empty() && m < 0))
+        return SWOFTY_ASSET_INVALID;
+    std::lock_guard<std::mutex> g(lock);
+    state = {};
+    state.pending = true;
+    state.team = uint32_t(t);
+    state.teammate = m < 0 ? al::NONE : uint32_t(m);
+    state.group = wizard_group();
+    swofty::log("[myteam] adopt: %s (team %d) for the %s career being created, teammate %s", label(uint32_t(t), true).c_str(), t,
+                state.group.empty() ? "next" : state.group.c_str(), m < 0 ? "-" : label(uint32_t(m), false).c_str());
+    return SWOFTY_ASSET_OK;
+}
+
+int adoption(char *json, size_t cap, size_t *len)
+{
+    Adoption a;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        a = state;
+    }
+    std::string out;
+    if (a.pending) {
+        out = al::adoption_json(a.team, label(a.team, true), a.teammate,
+                                a.teammate == al::NONE ? std::string() : label(a.teammate, false), a.group,
+                                a.applied ? "applied" : "pending");
+    } else {
+        SwoftyMyTeamInfo info{};
+        info.size = sizeof info;
+        if (team(&info) != SWOFTY_ASSET_OK || !(info.flags & SWOFTY_MY_TEAM_EXISTING))
+            return SWOFTY_ASSET_LATE;
+        out = al::adoption_json(info.team_stat, info.team_label, al::NONE, "", info.data_group, "loaded");
+    }
+    if (len)
+        *len = out.size();
+    if (!json || cap < out.size() + 1)
+        return SWOFTY_TOO_SMALL;
+    std::memcpy(json, out.c_str(), out.size() + 1);
+    return SWOFTY_ASSET_OK;
+}
+
+int clear_adoption()
+{
+    std::lock_guard<std::mutex> g(lock);
+    if (state.pending)
+        swofty::log("[myteam] adopt: %s adoption cleared", label(state.team, true).c_str());
+    state = {};
+    return SWOFTY_ASSET_OK;
+}
 
 }

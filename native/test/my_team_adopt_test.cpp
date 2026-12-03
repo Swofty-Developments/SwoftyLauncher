@@ -1,0 +1,103 @@
+#include "core/career/my_team/adopt_logic.hpp"
+
+#include <cstdio>
+#include <vector>
+
+static int failures;
+
+#define CHECK(cond, msg)                                                                                                         \
+    do {                                                                                                                         \
+        if (cond) {                                                                                                              \
+            printf("ok  : %s\n", msg);                                                                                           \
+        } else {                                                                                                                 \
+            printf("FAIL: %s\n", msg);                                                                                           \
+            failures++;                                                                                                          \
+        }                                                                                                                        \
+    } while (0)
+
+using namespace career::my_team::adopt_logic;
+
+static bool released(const Plan &p, uint32_t driver)
+{
+    for (uint32_t d : p.release)
+        if (same_driver(d, driver))
+            return true;
+    return false;
+}
+
+int main()
+{
+    const uint32_t ferrari = team_key(5), mclaren = team_key(2);
+    const uint32_t leclerc = driver_key(10), hamilton = driver_key(11), player = driver_key(900) | 1, market = driver_key(60);
+    const uint32_t ferrari_car = 7u << 16, created_car = (40u << 16) | 1;
+
+    std::vector<Seat> built = {
+        {mclaren, driver_key(20), 3u << 16, false}, {ferrari, leclerc, ferrari_car, false},
+        {ferrari, hamilton, ferrari_car, false},    {ferrari, player, created_car, true},
+        {ferrari, market, created_car, false},
+    };
+    Plan p = plan(built, ferrari, hamilton, created_car);
+    CHECK(p.player == 3 && same_driver(p.player_driver, player), "the player's row is the human row on the adopted team");
+    CHECK(p.seat == 1, "the seat is the first real driver's row with the team's database car");
+    CHECK(same_driver(p.keep, hamilton), "the requested teammate keeps his seat");
+    CHECK(p.release.size() == 2 && released(p, leclerc) && released(p, market),
+          "the other real driver and the market teammate the game added are released");
+    CHECK(!released(p, driver_key(20)), "another team's drivers are untouched");
+
+    Plan any = plan(built, ferrari, NONE, created_car);
+    CHECK(same_driver(any.keep, leclerc) && released(any, hamilton), "with no teammate requested the seat row's driver stays");
+
+    Plan missing = plan(built, ferrari, driver_key(99), created_car);
+    CHECK(same_driver(missing.keep, leclerc), "a teammate who is not on the team falls back to the seat row's driver");
+
+    std::vector<Seat> seeded = {
+        {ferrari, leclerc, created_car, false},
+        {ferrari, hamilton, ferrari_car, false},
+        {ferrari, player, created_car, true},
+    };
+    Plan s = plan(seeded, ferrari, leclerc, created_car);
+    CHECK(s.seat == 1 && same_driver(s.keep, leclerc) && s.release.size() == 1 && released(s, hamilton),
+          "a teammate the setup seeded onto the created car keeps the seat and takes the real car from the other row");
+
+    std::vector<Seat> no_car = {{ferrari, player, created_car, true}, {ferrari, market, created_car, false}};
+    CHECK(plan(no_car, ferrari, NONE, created_car).seat < 0, "with no real car on the team there is no seat to copy");
+
+    CHECK(existing(0, "ferrari") && existing(0, "williams_26"), "a database grid team is an existing team");
+    CHECK(!existing(0, "konnersport") && !existing(0, "zenith_25"), "the stock team icons are not adopted teams");
+    CHECK(!existing(1, "ferrari"), "a created team is not an existing team");
+
+    CHECK(adoption_json(5, "ferrari", 11, "lewis \"lh\"", "f1_career_2025", "pending") ==
+              "{\"team\":5,\"team_label\":\"ferrari\",\"teammate\":11,\"teammate_label\":\"lewis \\\"lh\\\"\","
+              "\"data_group\":\"f1_career_2025\",\"state\":\"pending\"}",
+          "the adoption JSON carries the team, the teammate, the group and the state");
+    CHECK(adoption_json(5, "ferrari", NONE, "", "f1_career_2026", "loaded").find("teammate") == std::string::npos,
+          "no teammate field without a teammate");
+
+    std::vector<GridTeam> grid;
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {10, "charles_leclerc", "Charles Leclerc"});
+    add_seat(grid, {2, "mclaren", "McLaren", {}}, {20, "lando_norris", "Lando Norris"});
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {11, "lewis_hamilton", "Lewis Hamilton"});
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {11, "lewis_hamilton", "Lewis Hamilton"});
+    add_seat(grid, {NONE, "", "", {}}, {30, "free_agent", "Free Agent"});
+    CHECK(grid.size() == 2 && grid[0].label == "ferrari" && grid[0].drivers.size() == 2 && grid[1].drivers.size() == 1,
+          "the grid groups seats by team in list order, each driver once, and skips a seat with no team");
+    CHECK(grid_json({grid[1]}) == "[{\"team\":2,\"label\":\"mclaren\",\"name\":\"McLaren\",\"drivers\":[{\"driver\":20,\"label\":"
+                                  "\"lando_norris\",\"name\":\"Lando Norris\"}]}]",
+          "the grid JSON lists each team with its drivers");
+    CHECK(grid_json({{NONE, "x", "X", {}}}).find("\"team\":null") != std::string::npos, "an unresolved stat is null");
+
+    std::vector<std::string> labels = {"ferrari_26", "mclaren_26", "ferrari"};
+    CHECK(closest(labels, "ferrari") == "ferrari" && closest(labels, "mclaren") == "mclaren_26" &&
+              closest({"lewis_hamilton"}, "hamilton") == "lewis_hamilton" && closest(labels, "audi").empty(),
+          "a test adoption's label finds the grid's label: the same, a prefix, then a part");
+
+    CHECK(other_seat(0x0100, 0, 0) == 0x0101 && other_seat(0x0101, 1, 0) == 0x0101 && other_seat(0x0101, 1, 1) == 0x0100 &&
+              other_seat(0x0000, -1, 0) == 0x0000 && other_seat(0x0100, 0, -1) == 0x0100,
+          "the teammate takes the other seat when his clashes with the player's");
+
+    if (failures)
+        printf("%d failure(s)\n", failures);
+    else
+        printf("all passed\n");
+    return failures ? 1 : 0;
+}
