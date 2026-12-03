@@ -22,6 +22,7 @@ struct Seat {
     uint32_t driver = NO_KEY;
     uint32_t vehicle = NO_KEY;
     bool human = false;
+    bool reserve = false;
 };
 
 struct Plan {
@@ -36,7 +37,8 @@ struct Plan {
 // player: the team's human row. seat: the first other row on the team that holds a game database car (kind 0), not the
 // created My Team car the game added for the career: its car, livery and badge become the team's. keep: the requested
 // teammate's row when the team has one, else his teamless row (recruit: the game seated the player in his place), else
-// the seat row's driver. Every other row on the team is released.
+// the seat row's driver. Every other race row on the team is released; a reserve row (no car, team position 2 or more)
+// stays.
 inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate, uint32_t created_vehicle)
 {
     Plan p;
@@ -67,7 +69,7 @@ inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate
     if (none(p.keep) && p.seat >= 0)
         p.keep = rows[size_t(p.seat)].driver;
     for (auto &r : rows)
-        if (same_team(r.team, team) && !r.human && !same_driver(r.driver, p.keep))
+        if (same_team(r.team, team) && !r.human && !r.reserve && !same_driver(r.driver, p.keep))
             p.release.push_back(r.driver);
     return p;
 }
