@@ -171,7 +171,8 @@ namespace events {
 
 // my_team.team_picked (notify): the player picked a team (and teammate) in the team select pick_team opened. team and
 // teammate are stat ids (0x3fff: none); team_label and team_name are the team's database label and name. When the
-// player goes back to the team icons step after a pick, it fires again with team 0x3fff: the pick is withdrawn.
+// wizard no longer holds the choice's option after a pick, the core clears the adoption, chosen text and hidden tiles
+// made for it and fires this again with team 0x3fff: the pick is withdrawn, nothing is left to undo.
 struct TeamPicked {
     static constexpr const char *point = "my_team.team_picked";
     static constexpr uint32_t version = 1;

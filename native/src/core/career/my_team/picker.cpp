@@ -215,8 +215,9 @@ void overview_sweep(uintptr_t wizard, const std::vector<uint8_t> &options)
         }
     }
     if (withdrawn) {
-        swofty::log("[my-team] picker: the pick is withdrawn (the wizard no longer holds its option); my_team.team_picked "
-                    "fires with no team");
+        clear_adoption();
+        swofty::log("[my-team] picker: the pick is withdrawn (the wizard no longer holds its option); the adoption is "
+                    "cleared and my_team.team_picked fires with no team");
         swofty_core::hooks::events::my_team_team_picked(NO_STAT, NO_STAT, "", "");
     }
 }
