@@ -101,7 +101,7 @@ A phase request builds the upgrades a player could buy at the facility's current
 
 ## Testing
 
-`swofty test shell` reads and writes them through the test agent: `read my_team.snapshot` (or `cash`, `resource_points`, `renown`, `facilities`), and `{"cmd": "set", "args": {"path": "my_team.add_cash", "value": 1000000}}` (`add_resource_points`, `add_renown`, or `set_facility` with the request as its value: `set my_team.set_facility {"facility":"engineering","phase":3}`). A set answers with the snapshot after it.
+`swofty test shell` reads and writes them through the test agent: `read my_team.snapshot` (or `cash`, `resource_points`, `renown`, `facilities`), and `{"cmd": "set", "args": {"path": "my_team.add_cash", "value": 1000000}}` (`add_resource_points`, `add_renown`, `add_sponsor_loyalty` with a number or `{"amount", "reason"}`, or `set_facility` with the request as its value: `set my_team.set_facility {"facility":"engineering","phase":3}`). A set answers with the snapshot after it.
 
 ## C table
 
