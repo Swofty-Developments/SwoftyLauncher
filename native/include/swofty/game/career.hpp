@@ -1249,6 +1249,8 @@ inline constexpr address<"Career_DeptEvent_ReadRandomParameters"> Career_DeptEve
 inline constexpr address<"Career_DeptEvent_RegisterMessageHandlersA"> Career_DeptEvent_RegisterMessageHandlersA{}; // L2 experimental
 using Career_DeptEvent_SimulateOutcomeInsert_t = int64_t(void *mgr, uint32_t *key, int count);
 inline constexpr fn<"Career_DeptEvent_SimulateOutcomeInsert", Career_DeptEvent_SimulateOutcomeInsert_t> Career_DeptEvent_SimulateOutcomeInsert{}; // L2 experimental
+using Career_DeptEvents_DayTick_t = void(void *events, char flag);
+inline constexpr fn<"Career_DeptEvents_DayTick", Career_DeptEvents_DayTick_t> Career_DeptEvents_DayTick{}; // L2 experimental
 using Career_Deserialise_ClaimedFlag_t = uint32_t(void *obj, void *json_value);
 inline constexpr fn<"Career_Deserialise_ClaimedFlag", Career_Deserialise_ClaimedFlag_t> Career_Deserialise_ClaimedFlag{}; // L2 experimental
 using Career_Despawn_UpgradeList_A_t = void(void *self);
