@@ -8,6 +8,8 @@
 
 #include <cstdio>
 #include <map>
+#include <set>
+#include <thread>
 
 // Wizard choices: tiles the core adds to a stock wizard step for an addon (SwoftyCoreCareerWizardChoices). Version 1
 // adds them to the team icons step (16), whose view model CareerWizardTeamIconsSelectViewModel keeps the wizard state
@@ -25,6 +27,8 @@
 //   step 16 (its team icons feature flag off), the core pushes step 16 instead while a choice shows there.
 // - Career_MyTeamEntryPoint_ChosenText(wizard, option, &label, &value) gives each option's breadcrumb row on the
 //   confirm step; for a choice's option the label is the choice's chosen key, or the key chosen_text overrode.
+
+extern "C" __declspec(dllexport) const SwoftyGameAssets *SwoftyCoreGameAssets(void);
 
 namespace career::wizard {
 
@@ -46,7 +50,12 @@ using AddOption = void(void *wizard, uint8_t option);
 using FireRoute = void(void *router, void *vm, g::NeStr **name, uint64_t flag);
 
 std::atomic<uintptr_t> running{0}, icons_vm{0};
-std::atomic<bool> pressing{false}, press_routed{false};
+std::atomic<bool> pressing{false}, press_routed{false}, press_refused{false};
+constexpr const char *PICKER_ROUTES_URI = "eaid://ui_package/routes/routes_career_customisation.uir";
+std::once_flag picker_once;
+std::atomic<int> picker_state{-1};
+std::mutex hidden_lock;
+std::set<std::string> hidden_logged;
 std::mutex text_lock;
 std::map<uint32_t, cl::Hold> texts;
 
@@ -61,6 +70,42 @@ template <class T> T *resolved(const char *name)
     return reinterpret_cast<T *>(it->second);
 }
 
+bool picker_ok()
+{
+    std::call_once(picker_once, [] {
+        const SwoftyGameAssets *ga = SwoftyCoreGameAssets();
+        size_t len = 0;
+        std::string data;
+        int r = ga && ga->available() ? ga->read(PICKER_ROUTES_URI, ~0u, nullptr, 0, &len) : SWOFTY_ASSET_UNAVAILABLE;
+        if (r == SWOFTY_TOO_SMALL || r == SWOFTY_ASSET_OK) {
+            data.resize(len);
+            r = ga->read(PICKER_ROUTES_URI, ~0u, data.data(), data.size(), &len);
+        }
+        if (r != SWOFTY_ASSET_OK) {
+            picker_state = 1;
+            swofty::log("[wizard] team picker routes: %s did not read (%d); the team icons step's choices show",
+                        PICKER_ROUTES_URI, r);
+            return;
+        }
+        picker_state = cl::picker_routes_in(data) ? 1 : 0;
+        swofty::log("[wizard] team picker routes: %s", picker_state.load() ? "in the game's UI files"
+                                                                           : "not in the game's UI files (a launcher older "
+                                                                             "than the team picker built them)");
+    });
+    return picker_state.load() != 0;
+}
+
+bool hidden_for_picker(const cl::Choice &c)
+{
+    if (!cl::needs_picker(c) || picker_ok())
+        return false;
+    std::lock_guard<std::mutex> lk(hidden_lock);
+    if (hidden_logged.insert(c.group + "/" + c.id).second)
+        swofty::log("[career-wizard] choice %s hidden: the team picker route is not in this build; update the launcher",
+                    c.id.c_str());
+    return true;
+}
+
 std::vector<cl::Choice> choices_of(const std::string &group)
 {
     std::vector<cl::Choice> out;
@@ -69,7 +114,7 @@ std::vector<cl::Choice> choices_of(const std::string &group)
     std::lock_guard<std::mutex> lk(lock);
     rebuild_effective();
     for (auto &e : effective_choices)
-        if (e.c.group == group)
+        if (e.c.group == group && !hidden_for_picker(e.c))
             out.push_back(e.c);
     return out;
 }
@@ -185,7 +230,7 @@ void team_icons_build(void *vm)
         std::lock_guard<std::mutex> lk(lock);
         rebuild_effective();
         for (auto &e : effective_choices)
-            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options))
+            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options) && !hidden_for_picker(e.c))
                 shown.push_back(e);
     }
     if (shown.empty())
@@ -235,13 +280,28 @@ void team_icons_command(SwoftyContext *c)
     swofty::log("[wizard] %s: choice %s pressed: option %s, step %u, opens %s", group.c_str(), e.c.id.c_str(),
                 hex(e.c.option).c_str(), steps.empty() ? 0u : unsigned(steps.back()), route.c_str());
     press_routed = false;
+    press_refused = false;
     pressing = true;
     swofty_core::hooks::events::career_wizard_choice(group.c_str(), e.c.id.c_str(), e.c.option);
     pressing = false;
-    if (press_routed.load()) {
+    switch (cl::after_press(press_routed.load(), press_refused.load())) {
+    case cl::Press::routed:
         swofty::log("[wizard] %s: choice %s: a handler opened its own screen; %s is not opened", group.c_str(), e.c.id.c_str(),
                     route.c_str());
         return;
+    case cl::Press::stay: {
+        auto now = bytes(wizard, STEPS);
+        bool step_off = !now.empty() && now.back() != cl::STEP_TEAM_ICONS && pop_last(wizard, STEPS);
+        pop_last(wizard, OPTIONS);
+        choice_sweep(wizard);
+        swofty::log("[wizard] %s: choice %s: its handler's screen did not open; option %s%s come off and the team icons "
+                    "step stays",
+                    group.c_str(), e.c.id.c_str(), hex(e.c.option).c_str(),
+                    step_off ? (" and step " + std::to_string(now.back())).c_str() : "");
+        return;
+    }
+    case cl::Press::own_route:
+        break;
     }
     if (!fire_raw(vm, route.c_str()))
         swofty::log("[wizard] %s: choice %s: route %s did not fire", group.c_str(), e.c.id.c_str(), route.c_str());
@@ -374,7 +434,18 @@ void *team_icons_vm() { return reinterpret_cast<void *>(icons_vm.load()); }
 
 bool in_choice_press() { return pressing.load(); }
 
-void press_not_routed() { press_routed = false; }
+void refuse_press()
+{
+    press_routed = false;
+    press_refused = true;
+}
+
+void prefetch_picker_routes()
+{
+    static std::atomic<bool> started{false};
+    if (!started.exchange(true))
+        std::thread([] { picker_ok(); }).detach();
+}
 
 bool fire_route(void *vm, const char *route)
 {

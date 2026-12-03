@@ -387,6 +387,8 @@ static void wizard_commit()
         if (i != ROUTE || tile_route_state() != TileRoute::pending)
             any |= parts[i].settle(
                 [i] { return i == ROUTE ? tile_route_state() == TileRoute::live : core_mixins_active(parts[i].name); });
+    if (parts[CHOICES].live.load())
+        prefetch_picker_routes();
     if (any)
         swofty::log("[wizard] setup: start in F1 %s, tile route %s, steps and options %s, confirm route %s, driver tabs %s, "
                     "choices %s",

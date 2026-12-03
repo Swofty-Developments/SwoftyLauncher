@@ -7,7 +7,8 @@
 
 // The decisions behind wizard choices (wizard_choices.cpp), apart from the game so the host test can run them: the tile
 // id hash the game raises, the step a choice's option leads to and when a My Team wizard is sent through the team
-// icons step the game would skip.
+// icons step the game would skip, whether the launcher that built the game's UI files placed the team picker's
+// routes, and what a press does when its handler's screen did not open.
 namespace career::wizard::choice_logic {
 
 inline constexpr uint8_t STEP_SETTINGS = 5, STEP_CONFIRM = 6, STEP_SETTINGS_A = 7, STEP_SETTINGS_B = 8, STEP_CLASSIC_DRIVERS = 14,
@@ -88,6 +89,29 @@ inline bool holds(const Hold &h, uintptr_t wizard, const std::vector<uint8_t> &o
 {
     return h.wizard && h.option && h.wizard == wizard && has(options, h.option);
 }
+
+// The team picker's routes (packages/core .../ui/patch/team_picker.rs) give the Driver Career selects of
+// routes_career_customisation.uir links back to and on from the team icons step; the stock file names no wizard screen.
+// A choice on the team icons step opens the picker, so it shows only when they are in the game's files.
+inline constexpr std::string_view PICKER_MARK = "career_wizard_team_icons_select";
+
+inline bool picker_routes_in(std::string_view customisation_routes)
+{
+    return customisation_routes.find(PICKER_MARK) != std::string_view::npos;
+}
+
+inline bool needs_picker(const Choice &c) { return c.step == STEP_TEAM_ICONS; }
+
+// A fired route runs through Vm_Run_Route once, and a route the screen's group has runs its first sub-route (close or
+// open) inside that call. Exactly one run means no route of that name; no run at all means the hook does not count.
+inline bool route_found(uint64_t runs_before, uint64_t runs_after) { return runs_after != runs_before + 1; }
+
+enum class Press { routed, stay, own_route };
+
+// After a choice's handlers ran: a handler opened its screen (routed); a handler's screen did not open, so the
+// option and step it pushed come off and the player stays on the step (stay); or no handler opened one, so the
+// choice's own route opens (own_route).
+inline Press after_press(bool routed, bool refused) { return routed ? Press::routed : refused ? Press::stay : Press::own_route; }
 
 inline bool force_team_icons(const std::vector<Choice> &choices, const std::string &group, uint8_t pushed,
                              const std::vector<uint8_t> &steps_before, const std::vector<uint8_t> &options)

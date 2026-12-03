@@ -8,6 +8,7 @@
 #include "core/career/wizard_choice_logic.hpp"
 
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace cl = career::wizard::choice_logic;
@@ -85,6 +86,24 @@ int main()
         CHECK(!cl::holds(cl::Hold{}, w, picked));
         CHECK(cl::held_choice({0, 3, 9, 0xb}) == 0);
         CHECK(cl::held_choice({0, 3, 0x21, 0xb}) == 0x21);
+    }
+
+    {
+        CHECK(cl::picker_routes_in(std::string("..back_6\0career_wizard_team_icons_select\0..", 43)));
+        CHECK(!cl::picker_routes_in("driver_career_team_select driver_career_team_mate_select"));
+        CHECK(!cl::picker_routes_in(""));
+        cl::Choice icons{"f1_career_2026", "existing_team", cl::STEP_TEAM_ICONS, 0x20, 0, 0};
+        cl::Choice other{"f1_career_2026", "x", cl::STEP_CONFIRM, 0x21, 0, 0};
+        CHECK(cl::needs_picker(icons));
+        CHECK(!cl::needs_picker(other));
+        CHECK(!cl::route_found(10, 11));
+        CHECK(cl::route_found(10, 12));
+        CHECK(cl::route_found(10, 14));
+        CHECK(cl::route_found(0, 0));
+        CHECK(cl::after_press(true, false) == cl::Press::routed);
+        CHECK(cl::after_press(false, true) == cl::Press::stay);
+        CHECK(cl::after_press(false, false) == cl::Press::own_route);
+        CHECK(cl::after_press(true, true) == cl::Press::routed);
     }
 
     if (g_fail) {

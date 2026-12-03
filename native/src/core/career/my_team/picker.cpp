@@ -153,11 +153,11 @@ int pick_team(SwoftyText request)
         swofty::log("[my-team] picker: route %s did not fire from the team icons step", TEAM_SELECT);
         return SWOFTY_ASSET_UNAVAILABLE;
     }
-    if (runtime::route_runs() == before + 1) {
+    if (!wz::choice_logic::route_found(before, runtime::route_runs())) {
         armed = false;
-        wz::press_not_routed();
-        swofty::log("[my-team] picker: the team icons step has no route %s (a profile built without the picker's "
-                    "routes); pick_team answers unavailable and the choice goes on to its own step",
+        wz::refuse_press();
+        swofty::log("[my-team] picker: the team icons step has no route %s (game files built by a launcher without "
+                    "the picker's routes); pick_team answers unavailable and the player stays on the step",
                     TEAM_SELECT);
         return SWOFTY_ASSET_UNAVAILABLE;
     }
