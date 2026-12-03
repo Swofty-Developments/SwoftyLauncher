@@ -2,8 +2,8 @@
 //! select's Back returns to the team icons step, and the team and teammate selects go on to the wizard's next step
 //! (classic drivers or confirm). The links are inert until the core's team picker (my_team::pick_team) fires the
 //! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs. The links into
-//! wizard steps (Back to the team icons step, the next steps) refresh the wizard summary once the step is open, so the
-//! setup header shows the step's title: the summary is a slice of the wizard steps, closed while a select is up.
+//! wizard steps (Back to the team icons step, the next steps) build the step again once its slices are back, so the
+//! setup header shows the step's title: the summary and title slices are closed while a select is up.
 
 use swofty_formats::pkg::Node;
 
@@ -17,11 +17,13 @@ pub const TEAM_SELECT: &str = "driver_career_team_select";
 pub const TEAM_MATE_SELECT: &str = "driver_career_team_mate_select";
 pub const NEXT_STEPS: [&str; 2] = ["career_wizard_classic_drivers", "career_wizard_confirm"];
 const SUMMARY: &str = "career_wizard_summary";
+const SLICES_SETTLE: &str = "0.2f";
 
-/// A link from a select into a wizard step: close `src`, open `dst` (whose open brings the wizard summary back as one
-/// of its slices), then refresh the summary. The game's own step links refresh before the open, because between two
-/// steps the summary stays open; from a select it is not, and a refresh then fails with "Screen career_wizard_summary
-/// is not active".
+/// A link from a select into a wizard step: close `src`, open `dst`, wait a moment, then refresh the wizard summary and
+/// run `dst`'s view model callback again. The select closed the wizard's slices (the summary and the screen title), and
+/// `dst`'s open brings them back at the same time as `dst` builds, so the title `dst` posts reaches no title slice and
+/// the header shows CAREER SETUP (the game's first wizard step does the same). The game's own step-to-step links keep
+/// the slices open and refresh before the open.
 pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> Node {
     route(
         id,
@@ -43,14 +45,21 @@ pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> No
                 ],
                 Some("1"),
             ),
+            route_cmd("Wait", 3, &[("Time", SLICES_SETTLE)], Some("2")),
             route_cmd(
                 "ViewModelCallback",
-                3,
+                4,
                 &[("Message", "refresh"), ("Target", SUMMARY)],
-                Some("2"),
+                Some("3"),
+            ),
+            route_cmd(
+                "ViewModelCallback",
+                5,
+                &[("Target", dst), ("Message", "")],
+                Some("3"),
             ),
         ],
-        "3",
+        "4,5",
         kind,
         Some(dst),
     )
