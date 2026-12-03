@@ -146,6 +146,9 @@ int main()
     std::vector<Offer> tie = {{7, 8000000, false, 0.0f}, {8, 8000000, false, 0.0f}, {-1, 9000000, false, 0.0f}};
     CHECK(first_offer(tie) == 0, "a tie goes to the earlier offer and an offer with no id is skipped");
     CHECK(first_offer({}) < 0, "no offers, no title sponsor");
+    std::vector<Offer> locked = {{11, 8089000, true, 0.0f, true}, {12, 8070000, true, 0.0f}, {13, 7950000, true, 0.0f}};
+    CHECK(first_offer(locked) == 1, "a sponsor the Corporate screen does not offer (+0x110 set) is never signed");
+    CHECK(first_offer({{11, 8089000, true, 0.0f, true}}) < 0, "only locked sponsors, no title sponsor");
 
     if (failures)
         printf("%d failure(s)\n", failures);

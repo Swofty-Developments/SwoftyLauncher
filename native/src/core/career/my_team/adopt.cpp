@@ -76,10 +76,18 @@
 // The title sponsor: the call ends in Game_CareerSetup_AttachSponsorToEntrant(setup, record +0xfc, team), which signs
 // the corporate tile's sponsor pick: the signing bonus, the weekly payment and the seasonal goal. Left at -1 it signs
 // none. For the call the wrap sets +0xfc to the sponsor the stock Corporate screen offers first: its cards
-// (Career_MyTeamSetupVM_RefreshSelection) are the sponsors component's offers ([setup +0x428] +0x520..+0x528) sorted by
-// the signing bonus (+0xd4, scaled by the offer's modifier 7, Career_SponsorGoal_GetScaledRewardD4), highest first. The
+// (Career_MyTeamCorporateSetupVM_BuildCards through Career_Sponsors_GatherAvailableForTeam) are the sponsors
+// component's offers ([setup +0x428] +0x520..+0x528) whose +0x110 is 0, sorted by the signing bonus (+0xd4, scaled by
+// the offer's modifier 7, Career_SponsorGoal_GetScaledRewardD4), highest first. The
 // wrap signs it only when the component's definitions (+0x500..+0x508), where the call looks it up, hold its id, and
 // puts +0xfc back after.
+//
+// The sponsor's livery pass: activating the title sponsor ends in Career_Sponsors_GetDecalsWithLocked, which calls
+// Career_MyTeam_ApplyLiveryDriverCustomisations(team): for the human row it reads the row's vehicle customisation and
+// rewrites the team's driver customisations (suits, helmets) from it. A 2026 real-team row has no customisation, so it
+// faults reading 0xe0 (y8, Steam 0x14144b3c0+0x4b8); a 2025 one would repaint the real drivers' kit from the shared
+// first customisation. The wrap skips it for the adopted team, during the call and in a loaded adopted career, so the
+// real drivers keep their own kit. Without that binding an adopted team signs no sponsor.
 //
 // The economy log, for any My Team career this wrap sees created and any My Team career that loads: the starting cash
 // inputs the bank reads in the call (Career_Unk_140c63160: the setup cash row [[setup +0x430] +0x2f0] +0x4b0 in the rows
@@ -107,12 +115,13 @@ namespace wz = career::wizard;
 constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
 constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
 constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
+constexpr const char *DRIVER_KIT = "Career_MyTeam_ApplyLiveryDriverCustomisations";
 constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
 constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE = 0xf0, RECORD_ENGINE = 0xfe;
 constexpr uintptr_t SETUP_ENTRANTS = 0x290, SETUP_TEAM = 0x2e4;
 constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8, SETUP_SPONSORS = 0x428, RECORD_SPONSOR = 0xfc;
 constexpr uintptr_t SPONSOR_DEFS = 0x500, SPONSOR_OFFERS = 0x520, DEF_NAME = 0x10, DEF_ID = 0x28, DEF_BONUS = 0xd4,
-                    DEF_MODIFIERS = 0x130;
+                    DEF_MODIFIERS = 0x130, DEF_LOCKED = 0x110;
 constexpr uint8_t MODIFIER_SIGNING = 7;
 constexpr const char *BANK = "CareerBankComponent", *RP = "ResourcePointsComponent", *RP_WALLET = "Career_Get_RpWallet";
 constexpr uintptr_t BANK_TEAMS = 0x298, BANK_TEAM_KEY = 0x28, BANK_ACCOUNTS = 0x10, ACCOUNT_BALANCE = 0x10;
@@ -132,9 +141,12 @@ constexpr size_t ICON_ENTRY = 0x30, MAX_ICONS = 16;
 
 using Create = void(void *setup, void *data);
 using AddTeam = void *(void *entrants, void *record, uint32_t *result);
+using DriverKit = void(void *self, uint32_t team);
 
 Create *orig_create = nullptr;
 AddTeam *orig_add_team = nullptr;
+DriverKit *orig_driver_kit = nullptr;
+std::atomic<uint32_t> building{0};
 std::atomic<bool> armed{false};
 std::atomic<uint32_t> substitute{0};
 uint32_t substitute_entry[4] = {};
@@ -506,8 +518,10 @@ std::vector<uintptr_t> sponsor_defs(uintptr_t comp, uintptr_t at)
 al::Offer offer_of(uintptr_t def)
 {
     al::Offer o;
+    int32_t locked = 0;
     mem::read(def + DEF_ID, o.id);
     mem::read(def + DEF_BONUS, o.bonus);
+    o.locked = !mem::read(def + DEF_LOCKED, locked) || locked != 0;
     uintptr_t list = 0, ctrl = 0, b = 0, e = 0;
     int32_t uses = 0;
     if (!mem::read(def + DEF_MODIFIERS, list) || !mem::read(def + DEF_MODIFIERS + 8, ctrl) || !list || !ctrl ||
@@ -532,14 +546,23 @@ bool set_sponsor(uintptr_t setup, uintptr_t data, uint32_t team)
     if (!mem::read(data + RECORD_SPONSOR, was) || was != NO_SPONSOR)
         return false;
     std::string name = label(live::stat_of(team), true);
+    if (!orig_driver_kit) {
+        swofty::log("[myteam] adopt: %s signs no title sponsor: this build does not resolve %s, which the sponsor's "
+                    "livery pass runs on the real team's drivers",
+                    name.c_str(), DRIVER_KIT);
+        return false;
+    }
     if (!mem::read(setup + SETUP_SPONSORS, comp) || !mem::object_like(comp)) {
         swofty::log("[myteam] adopt: the setup has no sponsors component; %s starts with no title sponsor", name.c_str());
         return false;
     }
     std::vector<uintptr_t> defs = sponsor_defs(comp, SPONSOR_OFFERS);
     std::vector<al::Offer> offers;
-    for (uintptr_t def : defs)
+    size_t open = 0;
+    for (uintptr_t def : defs) {
         offers.push_back(offer_of(def));
+        open += offers.back().locked ? 0 : 1;
+    }
     int pick = al::first_offer(offers);
     if (pick < 0) {
         swofty::log("[myteam] adopt: the sponsors component offers no title sponsor; %s starts with none", name.c_str());
@@ -567,7 +590,7 @@ bool set_sponsor(uintptr_t setup, uintptr_t data, uint32_t team)
         sponsor = "?";
     swofty::log("[myteam] adopt: %s signs title sponsor %s (%d), the first of the %zu the Corporate screen offers (signing "
                 "bonus %lld)",
-                name.c_str(), sponsor.c_str(), int(o.id), offers.size(), static_cast<long long>(al::offer_bonus(o)));
+                name.c_str(), sponsor.c_str(), int(o.id), open, static_cast<long long>(al::offer_bonus(o)));
     return true;
 }
 
@@ -686,6 +709,27 @@ void log_economy(uintptr_t e, uint32_t team, const char *when)
                 rp_wallets(e).c_str());
 }
 
+bool adopted_key(uint32_t key)
+{
+    if (uint32_t b = building.load(); b && al::same_team(b, key))
+        return true;
+    SwoftyMyTeamInfo info{};
+    info.size = sizeof info;
+    return team(&info) == SWOFTY_ASSET_OK && (info.flags & SWOFTY_MY_TEAM_EXISTING) &&
+           al::same_team(al::team_key(info.team_stat) | info.team_kind, key);
+}
+
+void driver_kit(void *self, uint32_t key)
+{
+    if (!armed.load() || !adopted_key(key))
+        return orig_driver_kit(self, key);
+    static std::atomic<uint32_t> told{0};
+    if (told.exchange(key) != key)
+        swofty::log("[myteam] adopt: %s keeps its drivers' own kit; the My Team livery pass that rewrites the team's driver "
+                    "customisations is skipped for it",
+                    team_tag(key).c_str());
+}
+
 void create_own(void *setup, void *data)
 {
     log_cash(reinterpret_cast<uintptr_t>(setup), reinterpret_cast<uintptr_t>(data));
@@ -753,7 +797,9 @@ void create(void *setup, void *data)
     bool engine = set_engine(s, d, key);
     bool sponsor = set_sponsor(s, d, key);
     log_cash(s, d);
+    building = key;
     orig_create(setup, data);
+    building = 0;
     substitute = 0;
     if (sponsor)
         *reinterpret_cast<volatile int16_t *>(d + RECORD_SPONSOR) = NO_SPONSOR;
@@ -815,9 +861,14 @@ private:
                         CREATE, ADD_TEAM);
             return;
         }
-        out.push_back({MIXIN,
-                       {{CREATE, SWOFTY_MIXIN_WRAP, 100, (void *)&create, (void **)&orig_create},
-                        {ADD_TEAM, SWOFTY_MIXIN_WRAP, 100, (void *)&add_team, (void **)&orig_add_team}}});
+        runtime::CoreMixins set{MIXIN,
+                                {{CREATE, SWOFTY_MIXIN_WRAP, 100, (void *)&create, (void **)&orig_create},
+                                 {ADD_TEAM, SWOFTY_MIXIN_WRAP, 100, (void *)&add_team, (void **)&orig_add_team}}};
+        if (swofty::api->resolve(DRIVER_KIT))
+            set.mixins.push_back({DRIVER_KIT, SWOFTY_MIXIN_WRAP, 100, (void *)&driver_kit, (void **)&orig_driver_kit});
+        else
+            swofty::log("[myteam] adopt: %s does not resolve; an adopted team signs no title sponsor", DRIVER_KIT);
+        out.push_back(set);
     }
 
     void settle() override
