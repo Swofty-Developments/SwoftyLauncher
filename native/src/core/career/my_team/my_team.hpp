@@ -20,6 +20,9 @@ int clear_adoption();
 // load and unload edges.
 void career_loaded();
 void career_unloaded();
+// True when route opens one of a created team's livery, colour, badge or decal editors and the loaded career runs an
+// adopted team; the route is refused with a popup (career_start.cpp's route wrap).
+bool editor_route(const std::string &route);
 // The game's name for a database team label in the current language (grid.cpp); the label when it has none.
 std::string team_display_name(const std::string &label);
 

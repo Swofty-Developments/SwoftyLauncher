@@ -402,6 +402,26 @@ void career_loaded()
     trimmed = {list, n};
 }
 
+bool editor_route(const std::string &route)
+{
+    static constexpr const char *EDITORS[] = {"customisation_my_team_colours_editor", "customisation_my_team_decal_catalogue",
+                                              "customisation_my_team_decal_editor", "customisation_my_team_decal_menu",
+                                              "t_my_team_badge_select"};
+    bool editor = false;
+    for (const char *e : EDITORS)
+        editor |= route == e;
+    SwoftyMyTeamInfo info{};
+    info.size = sizeof info;
+    if (!editor || !armed.load() || team(&info) != SWOFTY_ASSET_OK || !(info.flags & SWOFTY_MY_TEAM_EXISTING))
+        return false;
+    std::string name = info.team_name[0] ? info.team_name : info.team_label;
+    int rc = runtime::popup_show(name, name + " races in its own livery, colours and badge, which a real team cannot change.",
+                                 "swofty.core");
+    swofty::log("[myteam] %s is a real team: route '%s' (a created team's editor) is refused%s", info.team_label, route.c_str(),
+                rc == SWOFTY_ASSET_OK ? " with a popup" : "");
+    return true;
+}
+
 void career_unloaded()
 {
     std::lock_guard<std::mutex> g(lock);
