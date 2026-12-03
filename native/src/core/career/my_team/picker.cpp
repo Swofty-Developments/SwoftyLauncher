@@ -147,9 +147,18 @@ int pick_team(SwoftyText request)
     armed_wizard = reinterpret_cast<uintptr_t>(wizard);
     armed_option = options.back();
     armed = true;
+    uint64_t before = runtime::route_runs();
     if (!wz::fire_route(vm, TEAM_SELECT)) {
         armed = false;
         swofty::log("[my-team] picker: route %s did not fire from the team icons step", TEAM_SELECT);
+        return SWOFTY_ASSET_UNAVAILABLE;
+    }
+    if (runtime::route_runs() == before + 1) {
+        armed = false;
+        wz::press_not_routed();
+        swofty::log("[my-team] picker: the team icons step has no route %s (a profile built without the picker's "
+                    "routes); pick_team answers unavailable and the choice goes on to its own step",
+                    TEAM_SELECT);
         return SWOFTY_ASSET_UNAVAILABLE;
     }
     swofty::log("[my-team] picker: opens %s for wizard option 0x%x (%s)", TEAM_SELECT, unsigned(options.back()),

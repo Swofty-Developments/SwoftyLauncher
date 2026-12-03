@@ -118,11 +118,13 @@ int choice_step_route(void *vm);
 
 // For the My Team team picker (my_team/picker.cpp): the running wizard, the team icons step's view model (the one whose
 // press is being handled, else the last one built), whether a choice's press is being handled, a route fired from a
-// view model (it counts as the press's route), and the route of the wizard's last step.
+// view model (it counts as the press's route; press_not_routed takes that back when the route found no screen to
+// open, so the press goes on to the choice's own step), and the route of the wizard's last step.
 void *running_wizard();
 void *team_icons_vm();
 bool in_choice_press();
 bool fire_route(void *vm, const char *route);
+void press_not_routed();
 std::string last_step_route(void *wizard);
 // Whether the choices part (its hooks and the My Team overview hooks) is installed.
 bool choices_live();

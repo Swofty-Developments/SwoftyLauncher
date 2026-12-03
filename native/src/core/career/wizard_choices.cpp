@@ -374,6 +374,8 @@ void *team_icons_vm() { return reinterpret_cast<void *>(icons_vm.load()); }
 
 bool in_choice_press() { return pressing.load(); }
 
+void press_not_routed() { press_routed = false; }
+
 bool fire_route(void *vm, const char *route)
 {
     if (!fire_raw(vm, route))
