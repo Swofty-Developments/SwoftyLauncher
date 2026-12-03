@@ -1515,17 +1515,21 @@ typedef struct SwoftyStandings {
    Career). cash: the bank balance Team HQ shows. add_cash: a non-zero 32-bit amount, the balance clamped to
    0..INT32_MAX. resource_points / add_resource_points: the spendable RP wallet, clamped to 0..999999 (SWOFTY_REFUSED
    for a wallet the game marks unlimited). facilities: {"team", "team_kind", "facilities": [{"facility":
-   "engineering" | "personnel" | "corporate", "level", "highest_phase_seen", "workforce_cap", "nodes_total",
-   "nodes_built", "nodes_available", "building": [{"node", "name", "days", "days_left"}], "nodes": [{"node", "name",
-   "status": "locked" | "available" | "building" | "built", "phase", "cost", "days", "days_left"}]}], "teams":
-   [{"team", "team_kind", "player", "levels": {"engineering": n, ...}}]}. set_facility: {"facility": name or 0..2,
-   "level": 1..4} builds every upgrade of that facility up to that level; {"complete": true} (with an optional
-   "facility" and "node") finishes the builds in progress. renown: the team's renown points and level (the renown
+   "engineering" | "personnel" | "corporate", "phase", "workforce": {"used", "cap"}, "next_phase_at", "level",
+   "highest_phase_seen", "workforce_cap_override", "nodes_total", "nodes_built", "nodes_available", "building":
+   [{"node", "name", "days", "days_left"}], "nodes": [{"node", "name", "status": "locked" | "available" | "building" |
+   "built", "phase", "workforce", "cost", "days", "days_left"}]}], "teams": [{"team", "team_kind", "player", "phases":
+   {"engineering": n, ...}, "levels": {"engineering": n, ...}}]}; "phase" and "workforce" are the Phase and workforce
+   used / cap Team HQ shows, "level" the highest node phase built. set_facility: {"facility": name or 0..2, "phase":
+   n} builds that facility's upgrades, lowest phase first, until Team HQ shows Phase n; {"facility", "level": 1..4}
+   builds every upgrade up to that node phase; {"complete": true} (with an optional "facility" and "node") finishes
+   the builds in progress. renown: the team's renown points and level (the renown
    tiers they reach). add_renown: points to add (clamped to 0..100000). add_sponsor_loyalty: loyalty for the primary
    sponsor, 1..100000, reason 0..5 (race weekend primary, race weekend secondary, seasonal goal, facility request,
    department event, activity). snapshot: {"mode", "team", "team_kind", "driver", "cash": {"balance", "accounts":
    [{"category", "balance", "minimum"}], "history": [{"type", "amount", "day"}]}, "resource_points": {"points", "per":
-   "team" | "driver", "unlimited"}, "renown": {"points", "level", "tiers"}, "facilities": {"engineering": level, ...},
+   "team" | "driver", "unlimited"}, "renown": {"points", "level", "tiers"}, "facilities": {"engineering": phase, ...},
+   "facility_levels": {"engineering": level, ...},
    "sponsors": {"primary", "list": [{"sponsor", "name", "active", "slot", "loyalty", "level", "max_loyalty"}]},
    "cost_cap": {"season", "seasons": [{"season", "expenses", "cost_cap", "modifier"}]}}, null for a part the mode
    does not have. */

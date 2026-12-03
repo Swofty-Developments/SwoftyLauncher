@@ -24,11 +24,19 @@
 //
 // Facilities (MyTeamFacilitiesComponent +0x2b8 slots, +0x2c0 one control byte per slot, +0x2c8 count): FacilityTeamEntry
 // +0x8 -> FacilityTeamData (facilities +0x10..+0x18 as {object, control} pairs, packed team key +0x28) -> MyTeamFacility
-// (type +0 0 engineering / 1 personnel / 2 corporate, perk tree +0x8, workforce cap +0x50 when +0x54, highest phase seen
-// +0x1d8) -> FacilityPerkTree (nodes +0x8..+0x10, pairs) -> FacilityNode (vt_Career_FacilityNode; state +0x8 0 locked /
-// 1 unlocked / 2 complete, stat id +0xc, children +0x20..+0x28, phase +0x40, cost +0x80, name tag +0x88, days
-// +0xa8, days left +0xac, purchased +0xb0, seen +0xb3). A facility's level is the highest phase among its completed
-// nodes; a node is building while unlocked and purchased.
+// (type +0 0 engineering / 1 personnel / 2 corporate, perk tree +0x8, team key +0x18, career +0x20, workforce cap
+// override +0x50 when +0x54, workforce attribute name +0x88, phase thresholds +0x110..+0x118 u32, base workforce +0x148,
+// highest phase seen +0x1d8) -> FacilityPerkTree (nodes +0x8..+0x10, pairs) -> FacilityNode (vt_Career_FacilityNode;
+// state +0x8 0 locked / 1 unlocked / 2 complete, stat id +0xc, children +0x20..+0x28, phase +0x40, cost +0x80, name tag
+// +0x88, workforce increase +0xa4, days +0xa8, days left +0xac, purchased +0xb0, seen +0xb3). A facility's level is the
+// highest phase among its completed nodes; a node is building while unlocked and purchased.
+// Team HQ's numbers (Career_Format_FacilityPhaseCapacityText 0x14197ee60): the workforce cap is the base workforce plus
+// the workforce increase of every completed node (Career_Sum_FacilityNodesCompleted_A4), the Phase is how many
+// thresholds the cap reaches, and the next Phase unlocks at the first threshold above it. The workforce in use is the
+// team attribute the facility names (Career_Calc_WorkforceUsageForTeam 0x140f88ed0): career +0x2c8..+0x2d0 holds 0x30
+// byte team entries (key byte +0, key high half +2, attributes +0x20, control +0x28), the attributes hold {instance,
+// control} pairs at +0x28..+0x30, an instance's definition is at +0 (name +0, min f32 +0xc, max f32 +0x10, has min +0x14,
+// has max +0x15) and its value is the f32 at +0x7c, clamped.
 //
 // Renown (TeamRenownData from Career_Get_TeamRenownData): points f32 +0x4, RenownConfig +0x18 whose tiers +0x8..+0x10
 // are u32 thresholds; the level counts the thresholds the points reach.
@@ -67,10 +75,17 @@ constexpr size_t RP_WALLET_STORE_BYTES = 0x78;
 constexpr size_t RENOWN_POINTS = 0x4, RENOWN_CONFIG = 0x18, RENOWN_TIERS = 0x8;
 constexpr size_t FAC_SLOTS = 0x2b8, FAC_CTRL = 0x2c0, FAC_COUNT = 0x2c8, FAC_ENTRY_DATA = 0x8;
 constexpr size_t FAC_DATA_LIST = 0x10, FAC_DATA_TEAM = 0x28;
-constexpr size_t FAC_TYPE = 0x0, FAC_TREE = 0x8, FAC_WORKFORCE = 0x50, FAC_WORKFORCE_SET = 0x54, FAC_HIGHEST = 0x1d8;
+constexpr size_t FAC_TYPE = 0x0, FAC_TREE = 0x8, FAC_KEY = 0x18, FAC_CAREER = 0x20, FAC_WORKFORCE = 0x50,
+                 FAC_WORKFORCE_SET = 0x54, FAC_ATTRIBUTE = 0x88, FAC_THRESHOLDS = 0x110, FAC_BASE_WORKFORCE = 0x148,
+                 FAC_HIGHEST = 0x1d8;
+constexpr size_t CAREER_TEAM_ATTRS = 0x2c8, TEAM_ATTRS_SIZE = 0x30, TEAM_ATTRS_OBJ = 0x20, TEAM_ATTRS_CTRL = 0x28;
+constexpr size_t ATTRS_LIST = 0x28, ATTR_VALUE = 0x7c, ATTR_DEF_MIN = 0xc, ATTR_DEF_MAX = 0x10, ATTR_DEF_HAS_MIN = 0x14,
+                 ATTR_DEF_HAS_MAX = 0x15;
+constexpr size_t MAX_TEAM_ATTRS = 1024, MAX_ATTRS = 4096, MAX_PHASES = 16;
 constexpr size_t FAC_OBJECT_SIZE = 0x1f8, TREE_NODES = 0x8;
 constexpr size_t NODE_STATE = 0x8, NODE_STAT = 0xc, NODE_CHILDREN = 0x20, NODE_PHASE = 0x40, NODE_COST = 0x80, NODE_NAME = 0x88,
-                 NODE_DAYS = 0xa8, NODE_DAYS_LEFT = 0xac, NODE_PURCHASED = 0xb0, NODE_SEEN = 0xb3, NODE_SIZE = 0xe8;
+                 NODE_WORKFORCE = 0xa4, NODE_DAYS = 0xa8, NODE_DAYS_LEFT = 0xac, NODE_PURCHASED = 0xb0, NODE_SEEN = 0xb3,
+                 NODE_SIZE = 0xe8;
 constexpr size_t SPONSOR_TEAMS = 0x298, SPONSOR_TEAM_SIZE = 0x88, SPONSOR_TEAM_KEY = 0x8, SPONSOR_LIST = 0x18;
 constexpr size_t SPONSOR_SIZE = 0x160, SPONSOR_NAME = 0x10, SPONSOR_STAT = 0x28, SPONSOR_LEVELS = 0x98, SPONSOR_SLOT = 0xd8,
                  SPONSOR_XP = 0x114, SPONSOR_ACTIVE = 0x158;
@@ -246,7 +261,7 @@ struct Node {
     uint64_t at = 0;
     uint8_t state = 0;
     uint32_t stat = 0;
-    int32_t phase = 0, cost = 0, days = 0, days_left = 0, ui_level = 0, ui_max = 0;
+    int32_t phase = 0, cost = 0, days = 0, days_left = 0, ui_level = 0, ui_max = 0, workforce = 0;
     uint8_t purchased = 0;
     std::string name;
 
@@ -262,8 +277,10 @@ struct Node {
 struct Facility {
     uint64_t at = 0;
     uint8_t type = 0;
-    int32_t workforce_cap = 0, highest_phase = 0;
-    bool workforce_set = false;
+    int32_t workforce_cap = 0, highest_phase = 0, base_workforce = 0;
+    bool workforce_set = false, has_used = false;
+    double workforce_used = 0;
+    std::vector<uint32_t> thresholds;
     std::vector<Node> nodes;
 
     int level() const
@@ -273,6 +290,30 @@ struct Facility {
             if (n.state == NODE_COMPLETE)
                 lv = std::max(lv, int(n.phase));
         return lv;
+    }
+    int64_t capacity() const
+    {
+        int64_t c = base_workforce;
+        for (auto &n : nodes)
+            if (n.state == NODE_COMPLETE)
+                c += n.workforce;
+        return c;
+    }
+    int phase_at(int64_t cap) const
+    {
+        int p = 0;
+        for (uint32_t t : thresholds) {
+            if (cap < int64_t(t))
+                break;
+            ++p;
+        }
+        return p;
+    }
+    int phase() const { return phase_at(capacity()); }
+    int64_t next_phase_at() const
+    {
+        size_t p = size_t(phase());
+        return p < thresholds.size() ? int64_t(thresholds[p]) : -1;
     }
 };
 
@@ -316,6 +357,7 @@ inline bool read_node(const Mem &m, uint64_t at, Node &n)
         !m.get(at + NODE_COST, n.cost) || !m.get(at + NODE_DAYS, n.days) || !m.get(at + NODE_DAYS_LEFT, n.days_left) ||
         !m.get(at + NODE_PURCHASED, n.purchased))
         return false;
+    m.get(at + NODE_WORKFORCE, n.workforce);
     m.get(at + 0xdc, n.ui_level);
     m.get(at + 0xe0, n.ui_max);
     if (m.get(at + NODE_NAME, name))
@@ -342,6 +384,50 @@ inline void collect_nodes(const Mem &m, uint64_t list, uint64_t node_vtable, int
         out.push_back(node);
         collect_nodes(m, obj + NODE_CHILDREN, node_vtable, depth + 1, out);
     }
+}
+
+inline bool workforce_used(const Mem &m, uint64_t fac, double &out)
+{
+    uint64_t career = 0, name_at = 0, b = 0;
+    uint32_t key = 0;
+    size_t n = 0;
+    if (!m.get(fac + FAC_CAREER, career) || !m.get(fac + FAC_KEY, key) || !m.get(fac + FAC_ATTRIBUTE, name_at) || !name_at ||
+        !array(m, career + CAREER_TEAM_ATTRS, TEAM_ATTRS_SIZE, MAX_TEAM_ATTRS, b, n))
+        return false;
+    std::string name = c_string(m, name_at);
+    if (name.empty())
+        return false;
+    for (size_t i = 0; i < n; ++i) {
+        uint64_t e = b + i * TEAM_ATTRS_SIZE, attrs = 0, ctrl = 0, ab = 0;
+        uint8_t lo = 0;
+        uint16_t hi = 0;
+        if (!m.get(e, lo) || !m.get(e + 2, hi) || lo != uint8_t(key) || hi != uint16_t(key >> 16))
+            continue;
+        size_t an = 0;
+        if (!m.get(e + TEAM_ATTRS_OBJ, attrs) || !m.get(e + TEAM_ATTRS_CTRL, ctrl) || !attrs || !live_ctrl(m, ctrl) ||
+            !array(m, attrs + ATTRS_LIST, PAIR, MAX_ATTRS, ab, an))
+            return false;
+        for (size_t k = 0; k < an; ++k) {
+            uint64_t inst = 0, def = 0, def_name = 0;
+            if (!m.get(ab + k * PAIR, inst) || !inst || !m.get(inst, def) || !def || !m.get(def, def_name) ||
+                c_string(m, def_name) != name)
+                continue;
+            float v = 0, mn = 0, mx = 0;
+            uint8_t has_min = 0, has_max = 0;
+            if (!m.get(inst + ATTR_VALUE, v))
+                return false;
+            m.get(def + ATTR_DEF_HAS_MIN, has_min);
+            m.get(def + ATTR_DEF_HAS_MAX, has_max);
+            if (has_max && m.get(def + ATTR_DEF_MAX, mx))
+                v = std::min(v, mx);
+            if (has_min && m.get(def + ATTR_DEF_MIN, mn))
+                v = std::max(v, mn);
+            out = v;
+            return true;
+        }
+        return false;
+    }
+    return false;
 }
 
 inline bool read_facilities(const Mem &m, uint64_t comp, uint64_t node_vtable, uint32_t player, bool have_player,
@@ -391,6 +477,17 @@ inline bool read_facilities(const Mem &m, uint64_t comp, uint64_t node_vtable, u
             m.get(f + FAC_WORKFORCE_SET, set);
             fac.workforce_set = set != 0;
             m.get(f + FAC_HIGHEST, fac.highest_phase);
+            m.get(f + FAC_BASE_WORKFORCE, fac.base_workforce);
+            uint64_t tb = 0;
+            size_t tn = 0;
+            if (array(m, f + FAC_THRESHOLDS, 4, MAX_PHASES, tb, tn))
+                for (size_t q = 0; q < tn; ++q) {
+                    uint32_t v = 0;
+                    if (!m.get(tb + q * 4, v))
+                        break;
+                    fac.thresholds.push_back(v);
+                }
+            fac.has_used = workforce_used(m, f, fac.workforce_used);
             if (m.get(f + FAC_TREE, tree) && tree)
                 collect_nodes(m, tree + TREE_NODES, node_vtable, 0, fac.nodes);
             t.facilities.push_back(std::move(fac));
@@ -628,10 +725,21 @@ inline void facility_json(Json &w, const Facility &f, bool nodes)
     }
     w.begin_object();
     w.key("facility").str(facility_name(f.type));
+    w.key("phase").integer(f.phase());
+    w.key("workforce").begin_object();
+    if (f.has_used)
+        w.key("used").integer(int64_t(std::lround(f.workforce_used)));
+    else
+        w.key("used").null();
+    w.key("cap").integer(f.capacity());
+    w.end_object();
+    int64_t next = f.next_phase_at();
+    if (next >= 0)
+        w.key("next_phase_at").integer(next);
     w.key("level").integer(f.level());
     w.key("highest_phase_seen").integer(f.highest_phase);
     if (f.workforce_set)
-        w.key("workforce_cap").integer(f.workforce_cap);
+        w.key("workforce_cap_override").integer(f.workforce_cap);
     w.key("nodes_total").integer(int64_t(f.nodes.size()));
     w.key("nodes_built").integer(built);
     w.key("nodes_available").integer(available);
@@ -654,6 +762,7 @@ inline void facility_json(Json &w, const Facility &f, bool nodes)
             w.key("name").str(n.name);
             w.key("status").str(n.status());
             w.key("phase").integer(n.phase);
+            w.key("workforce").integer(n.workforce);
             w.key("cost").integer(n.cost);
             w.key("days").integer(n.days);
             if (n.building())
@@ -670,6 +779,14 @@ inline void levels_json(Json &w, const TeamFacilities &t)
     w.begin_object();
     for (auto &f : t.facilities)
         w.key(facility_name(f.type)).integer(f.level());
+    w.end_object();
+}
+
+inline void phases_json(Json &w, const TeamFacilities &t)
+{
+    w.begin_object();
+    for (auto &f : t.facilities)
+        w.key(facility_name(f.type)).integer(f.phase());
     w.end_object();
 }
 
@@ -693,6 +810,8 @@ inline std::string facilities_json(const std::vector<TeamFacilities> &teams, boo
         w.begin_object();
         team_fields(w, t.team);
         w.key("player").boolean(t.player);
+        w.key("phases");
+        phases_json(w, t);
         w.key("levels");
         levels_json(w, t);
         w.end_object();
@@ -702,12 +821,14 @@ inline std::string facilities_json(const std::vector<TeamFacilities> &teams, boo
     return w.text();
 }
 
-// set_facility's request: {"facility": "engineering"|"personnel"|"corporate"|0..2, "level": 1..4} completes every node
-// of that facility up to that phase, as a finished build; {"complete": true} finishes what is building (in "facility",
-// or in every facility without it), {"node": stat id} with "complete" finishes that one node.
+// set_facility's request: {"facility": "engineering"|"personnel"|"corporate"|0..2, "phase": 1..} builds that facility's
+// upgrades a player could buy, lowest phase first, until Team HQ shows that Phase; "level": 1..4 instead completes every
+// node up to that node phase; {"complete": true} finishes what is building (in "facility", or in every facility without
+// it), {"node": stat id} with "complete" finishes that one node.
 struct FacilityRequest {
     int type = -1;
     int level = 0;
+    int phase = 0;
     bool complete = false;
     int64_t node = -1;
 };
@@ -738,7 +859,7 @@ inline bool parse_facility_request(const std::string &text, FacilityRequest &r, 
         why = "facility is \"engineering\", \"personnel\", \"corporate\" or 0..2";
         return false;
     }
-    const json::Value &lv = j["level"], &done = j["complete"], &node = j["node"];
+    const json::Value &lv = j["level"], &ph = j["phase"], &done = j["complete"], &node = j["node"];
     if (done.type != json::Value::Null && done.type != json::Value::Bool) {
         why = "complete is true or false";
         return false;
@@ -758,16 +879,27 @@ inline bool parse_facility_request(const std::string &text, FacilityRequest &r, 
         }
         r.level = int(lv.n);
     }
-    if (r.level && (r.complete || r.node >= 0)) {
-        why = "level and complete/node are separate requests";
+    if (ph.type != json::Value::Null) {
+        if (ph.type != json::Value::Num || ph.n != double(int(ph.n)) || ph.n < 1 || ph.n > int(MAX_PHASES)) {
+            why = "phase is 1.." + std::to_string(MAX_PHASES);
+            return false;
+        }
+        r.phase = int(ph.n);
+    }
+    if (r.level && r.phase) {
+        why = "phase and level are separate requests";
         return false;
     }
-    if (r.level && r.type < 0) {
-        why = "level needs a facility";
+    if ((r.level || r.phase) && (r.complete || r.node >= 0)) {
+        why = std::string(r.phase ? "phase" : "level") + " and complete/node are separate requests";
         return false;
     }
-    if (!r.level && !r.complete) {
-        why = "the request needs level or complete";
+    if ((r.level || r.phase) && r.type < 0) {
+        why = std::string(r.phase ? "phase" : "level") + " needs a facility";
+        return false;
+    }
+    if (!r.level && !r.phase && !r.complete) {
+        why = "the request needs phase, level or complete";
         return false;
     }
     if (r.node >= 0 && !r.complete) {
@@ -785,6 +917,26 @@ inline std::vector<size_t> level_pass(const Facility &f, int level)
     for (size_t i = 0; i < f.nodes.size(); ++i)
         if (f.nodes[i].state == NODE_UNLOCKED && f.nodes[i].phase <= level)
             out.push_back(i);
+    return out;
+}
+
+// The nodes a phase request builds next: unlocked nodes a player could buy at the facility's current Phase, lowest node
+// phase first, cut once their workforce takes the cap to the requested Phase.
+inline std::vector<size_t> phase_pass(const Facility &f, int phase)
+{
+    std::vector<size_t> c, out;
+    int now = f.phase();
+    for (size_t i = 0; i < f.nodes.size(); ++i)
+        if (f.nodes[i].state == NODE_UNLOCKED && f.nodes[i].phase <= std::max(now, 1))
+            c.push_back(i);
+    std::stable_sort(c.begin(), c.end(), [&](size_t a, size_t b) { return f.nodes[a].phase < f.nodes[b].phase; });
+    int64_t cap = f.capacity();
+    for (size_t i : c) {
+        if (f.phase_at(cap) >= phase)
+            break;
+        out.push_back(i);
+        cap += f.nodes[i].workforce;
+    }
     return out;
 }
 

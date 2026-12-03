@@ -1703,6 +1703,7 @@ void testagent_setup()
     CreateDirectoryW(mbox.c_str(), nullptr);
     swofty::log("[test] test run %s: arming the test agent (mailbox %s)", run->id.c_str(), runtime::narrow(mbox).c_str());
     std::thread(watch).detach();
+    career::my_team::econ_test_arm();
 }
 
 void testagent_tick()

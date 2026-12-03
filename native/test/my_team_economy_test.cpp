@@ -104,6 +104,7 @@ static uint64_t make_node(Fake &f, uint64_t vt, uint32_t stat, uint8_t state, in
     f.put<int32_t>(n + NODE_PHASE, phase);
     f.put<int32_t>(n + NODE_COST, 1000 * phase);
     f.put<int32_t>(n + NODE_DAYS, 10);
+    f.put<int32_t>(n + NODE_WORKFORCE, 10 * phase);
     f.put<int32_t>(n + NODE_DAYS_LEFT, purchased ? 4 : 0);
     f.put<uint8_t>(n + NODE_PURCHASED, purchased);
     f.put<uint64_t>(n + NODE_NAME, f.cstr(name));
@@ -146,6 +147,33 @@ static void test_facilities()
     f.put<int32_t>(eng + FAC_WORKFORCE, 12);
     f.put<uint8_t>(eng + FAC_WORKFORCE_SET, 1);
     f.put<int32_t>(eng + FAC_HIGHEST, 2);
+    f.put<int32_t>(eng + FAC_BASE_WORKFORCE, 160);
+    uint64_t th = f.alloc(4 * 4);
+    f.put<uint32_t>(th, 0);
+    f.put<uint32_t>(th + 4, 175);
+    f.put<uint32_t>(th + 8, 190);
+    f.put<uint32_t>(th + 12, 600);
+    f.span(eng + FAC_THRESHOLDS, th, th + 16);
+    uint64_t career = f.alloc(0x2d8), entries = f.alloc(2 * TEAM_ATTRS_SIZE), attrs = f.alloc(0x40);
+    uint64_t def_other = f.alloc(0x18), def_wf = f.alloc(0x18), inst_other = f.alloc(0x80), inst_wf = f.alloc(0x80);
+    f.put<uint64_t>(def_other, f.cstr("PersonnelWorkforce"));
+    f.put<uint64_t>(def_wf, f.cstr("EngineeringWorkforce"));
+    f.put<float>(def_wf + ATTR_DEF_MAX, 150.0f);
+    f.put<uint8_t>(def_wf + ATTR_DEF_HAS_MAX, 1);
+    f.put<uint64_t>(inst_other, def_other);
+    f.put<uint64_t>(inst_wf, def_wf);
+    f.put<float>(inst_wf + ATTR_VALUE, 152.6f);
+    pairs(f, attrs + ATTRS_LIST, {inst_other, inst_wf}, ctrl);
+    f.put<uint8_t>(entries, 1);
+    f.put<uint16_t>(entries + 2, 3);
+    f.put<uint8_t>(entries + TEAM_ATTRS_SIZE, 1);
+    f.put<uint16_t>(entries + TEAM_ATTRS_SIZE + 2, 7);
+    f.put<uint64_t>(entries + TEAM_ATTRS_SIZE + TEAM_ATTRS_OBJ, attrs);
+    f.put<uint64_t>(entries + TEAM_ATTRS_SIZE + TEAM_ATTRS_CTRL, ctrl);
+    f.span(career + CAREER_TEAM_ATTRS, entries, entries + 2 * TEAM_ATTRS_SIZE);
+    f.put<uint64_t>(eng + FAC_CAREER, career);
+    f.put<uint32_t>(eng + FAC_KEY, key(7, 1));
+    f.put<uint64_t>(eng + FAC_ATTRIBUTE, f.cstr("EngineeringWorkforce"));
     uint64_t corp_tree = f.alloc(0x28);
     uint64_t corp_node = make_node(f, vt, 200, NODE_UNLOCKED, 1, 0, "corp_1");
     pairs(f, corp_tree + TREE_NODES, {corp_node}, ctrl);
@@ -186,12 +214,33 @@ static void test_facilities()
     auto pass = level_pass(*e, 2);
     CHECK(pass.size() == 1 && pass[0] == 1, "a level 2 pass completes the unlocked phase 2 node");
     CHECK(level_pass(*e, 1).empty(), "a level 1 pass has nothing left");
+    CHECK(e && e->capacity() == 170 && e->phase() == 1 && e->next_phase_at() == 175,
+          "the cap is the base workforce plus completed upgrades and the Phase counts the thresholds it reaches");
+    CHECK(e && e->has_used && e->workforce_used == 150.0, "workforce in use is the team attribute, clamped");
+    CHECK(phase_pass(*e, 2).empty(), "a Phase 2 pass does not build an upgrade above the current Phase");
+    Facility g;
+    g.base_workforce = 160;
+    g.thresholds = {0, 215, 300, 600};
+    auto node = [](uint8_t state, int32_t phase, int32_t wf) {
+        Node n;
+        n.state = state;
+        n.phase = phase;
+        n.workforce = wf;
+        return n;
+    };
+    g.nodes = {node(NODE_UNLOCKED, 2, 50), node(NODE_UNLOCKED, 1, 30), node(NODE_UNLOCKED, 1, 30), node(NODE_UNLOCKED, 1, 30),
+               node(NODE_LOCKED, 1, 30)};
+    auto ph = phase_pass(g, 2);
+    CHECK(ph.size() == 2 && ph[0] == 1 && ph[1] == 2, "a Phase 2 pass builds Phase 1 upgrades until the cap reaches 215");
+    CHECK(phase_pass(g, 1).empty(), "a facility already at the Phase builds nothing");
     std::string j = facilities_json(teams, false);
-    CHECK(j.find("{\"team\":7,\"team_kind\":1,\"facilities\":[{\"facility\":\"engineering\",\"level\":1") == 0,
-          "facilities JSON leads with the player's team and its facilities");
+    CHECK(j.find("{\"team\":7,\"team_kind\":1,\"facilities\":[{\"facility\":\"engineering\",\"phase\":1,"
+                 "\"workforce\":{\"used\":150,\"cap\":170},\"next_phase_at\":175,\"level\":1,") == 0,
+          "facilities JSON leads with the player's team and its facilities in Team HQ's terms");
     CHECK(j.find("\"building\":[{\"node\":101,\"name\":\"eng_2\",\"days\":10,\"days_left\":4}]") != std::string::npos,
           "facilities JSON lists the builds in progress");
-    CHECK(j.find("{\"team\":3,\"team_kind\":0,\"player\":false,\"levels\":{\"corporate\":0}}") != std::string::npos,
+    CHECK(j.find("{\"team\":3,\"team_kind\":0,\"player\":false,\"phases\":{\"corporate\":0},\"levels\":{\"corporate\":0}}") !=
+              std::string::npos,
           "facilities JSON has every team's levels");
 
     f.put<uint64_t>(comp + FAC_COUNT, 3);
@@ -290,6 +339,11 @@ static void test_requests()
     CHECK(!parse_facility_request("{\"facility\":\"engineering\"}", r, why), "a request with nothing to do");
     CHECK(!parse_facility_request("{\"facility\":0,\"level\":2,\"complete\":true}", r, why), "level and complete together");
     CHECK(!parse_facility_request("{\"node\":5}", r, why), "node needs complete");
+    CHECK(parse_facility_request("{\"facility\":\"engineering\",\"phase\":3}", r, why) && r.type == 0 && r.phase == 3 && !r.level,
+          "a phase request");
+    CHECK(!parse_facility_request("{\"phase\":3}", r, why), "a phase needs a facility");
+    CHECK(!parse_facility_request("{\"facility\":0,\"phase\":0}", r, why), "phase is 1 or more");
+    CHECK(!parse_facility_request("{\"facility\":0,\"phase\":2,\"level\":2}", r, why), "phase and level together");
     CHECK(!parse_facility_request("[1]", r, why), "not an object");
 
     char buf[8];

@@ -2,12 +2,14 @@
 #include "core/career/my_team/economy_logic.hpp"
 #include "core/career/my_team/my_team.hpp"
 #include "core/career/ops/entrants.hpp"
+#include "core/runtime/flow_thread.hpp"
 
 #include "core/runtime/runtime.hpp"
 
 #include <swofty/game.hpp>
 #include <swofty/mem.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -139,7 +141,7 @@ struct Fail {
 
 bool player(Player &p, Fail &f)
 {
-    if (!live::on_flow_thread())
+    if (!runtime::on_flow_thread())
         return f.set(SWOFTY_ASSET_LATE, "called off the game's flow thread");
     p.e = live::entity();
     if (!p.e)
@@ -568,6 +570,58 @@ int set_facility(SwoftyText request)
         return done("set_facility", f);
     }
     size_t completed = 0, refused = 0;
+    if (req.phase) {
+        auto find = [&](TeamFacilities *tt) -> Facility * {
+            for (auto &ff : tt->facilities)
+                if (ff.type == req.type)
+                    return &ff;
+            return nullptr;
+        };
+        Facility *fac = find(t);
+        if (!fac) {
+            f.set(SWOFTY_ASSET_INVALID, std::string("the team has no ") + facility_name(req.type) + " facility");
+            return done("set_facility", f);
+        }
+        int from = fac->phase();
+        if (from > req.phase) {
+            f.set(SWOFTY_REFUSED, std::string(facility_name(req.type)) + " is at Phase " + std::to_string(from) +
+                                      "; built upgrades cannot be taken down");
+            return done("set_facility", f);
+        }
+        for (int pass = 0; pass < int(MAX_NODES) && fac->phase() < req.phase; ++pass) {
+            size_t moved = 0;
+            for (size_t i : phase_pass(*fac, req.phase)) {
+                Node &n = fac->nodes[i];
+                bool ok = complete_node(n, true, !n.purchased);
+                log_node("set_facility", t->team, *fac, n, ok);
+                if (ok)
+                    ++completed, ++moved;
+                else
+                    ++refused;
+            }
+            if (!moved)
+                break;
+            Facilities again;
+            Fail ignore;
+            if (!facilities_read(again, ignore) || !player_facilities(again))
+                break;
+            x = std::move(again);
+            t = player_facilities(x);
+            fac = find(t);
+            if (!fac)
+                break;
+        }
+        int now = fac ? fac->phase() : 0;
+        swofty::log("[my-team] set_facility team 0x%08x %s phase %d: %zu node(s) built, %zu refused, Phase %d -> %d, "
+                    "workforce cap %lld",
+                    t->team, facility_name(req.type), req.phase, completed, refused, from, now,
+                    fac ? (long long)fac->capacity() : -1LL);
+        if (now < req.phase) {
+            f.set(SWOFTY_REFUSED, std::string(facility_name(req.type)) + " reached Phase " + std::to_string(now));
+            return done("set_facility", f);
+        }
+        return SWOFTY_ASSET_OK;
+    }
     if (req.level) {
         Facility *fac = nullptr;
         for (auto &ff : t->facilities)
@@ -753,6 +807,11 @@ int snapshot(char *json, size_t cap, size_t *len)
     Fail ff;
     const TeamFacilities *mine = facilities_read(fx, ff) ? player_facilities(fx) : nullptr;
     if (mine)
+        phases_json(w, *mine);
+    else
+        w.null();
+    w.key("facility_levels");
+    if (mine)
         levels_json(w, *mine);
     else
         w.null();
@@ -842,6 +901,38 @@ bool text_call(int (*fn)(char *, size_t, size_t *), std::string &out, std::strin
     return false;
 }
 
+}
+
+namespace {
+
+void hub_probe(const SwoftyEvent *ev, void *)
+{
+    if (!ev || ev->a != 1)
+        return;
+    static std::atomic<uint32_t> calls{0};
+    uint32_t n = ++calls;
+    bool flow = runtime::on_flow_thread();
+    int64_t c = 0, rp = 0;
+    double pts = 0;
+    int32_t lv = 0;
+    int rc = cash(&c), rr = resource_points(&rp), rn = renown(&pts, &lv);
+    std::string fj, sj, why;
+    bool fo = text_call(facilities, fj, why), so = text_call(snapshot, sj, why);
+    int late = (rc == SWOFTY_ASSET_LATE) + (rr == SWOFTY_ASSET_LATE) + (rn == SWOFTY_ASSET_LATE) + !fo + !so;
+    swofty::log("[my-team] career.hub probe %u: on the flow thread %s; cash %s %lld, resource_points %s %lld, renown %s "
+                "%.0f (level %d), facilities %s, snapshot %s; %d of 5 calls not ok",
+                n, flow ? "yes" : "no", result_name(rc), (long long)c, result_name(rr), (long long)rp, result_name(rn), pts, lv,
+                fo ? "ok" : "failed", so ? "ok" : "failed", late);
+}
+
+}
+
+void econ_test_arm()
+{
+    const SwoftyEvents *ev = runtime::events_table();
+    uint32_t token = 0;
+    int r = ev && ev->subscribe ? ev->subscribe(SWOFTY_EVENT_CAREER_HUB, hub_probe, nullptr, &token) : SWOFTY_ASSET_UNAVAILABLE;
+    swofty::log("[my-team] test run: career.hub probe subscribed (result %d, token %u)", r, token);
 }
 
 bool econ_test_read(const std::string &path, std::string &out, std::string &why)

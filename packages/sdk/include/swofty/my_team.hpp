@@ -207,7 +207,8 @@ inline bool add_resource_points(int64_t amount)
     return t && t->add_resource_points && t->add_resource_points(amount) == SWOFTY_ASSET_OK;
 }
 
-// The player team's facilities with every upgrade node, and every team's facility levels (swofty_api.h has the shape).
+// The player team's facilities in Team HQ's terms (Phase, workforce used / cap) with every upgrade node, and every
+// team's facility phases and levels (swofty_api.h has the shape).
 inline std::optional<std::string> facilities()
 {
     auto t = detail::table();
@@ -216,15 +217,22 @@ inline std::optional<std::string> facilities()
     return detail::json([&](char *out, size_t cap, size_t *len) { return t->facilities(out, cap, len); });
 }
 
-// {"facility": "engineering", "level": 3} builds every upgrade up to that level; {"complete": true} finishes the
-// builds in progress. Returns the SWOFTY_ASSET_* code (SWOFTY_REFUSED when the game refused a build).
+// {"facility": "engineering", "phase": 3} builds upgrades until Team HQ shows Phase 3; {"facility": "engineering",
+// "level": 2} builds every upgrade up to node phase 2; {"complete": true} finishes the builds in progress. Returns the SWOFTY_ASSET_* code (SWOFTY_REFUSED when the game refused a build).
 inline int set_facility(std::string_view request)
 {
     auto t = detail::table();
     return t ? detail::text(t->set_facility, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-// "engineering", "personnel" or "corporate", level 1..4.
+// "engineering", "personnel" or "corporate", to the Phase Team HQ shows.
+inline int set_facility_phase(std::string_view facility, int phase)
+{
+    std::string request = "{\"facility\":\"" + std::string(facility) + "\",\"phase\":" + std::to_string(phase) + "}";
+    return set_facility(request);
+}
+
+// "engineering", "personnel" or "corporate", every upgrade up to node phase 1..4.
 inline int set_facility_level(std::string_view facility, int level)
 {
     std::string request = "{\"facility\":\"" + std::string(facility) + "\",\"level\":" + std::to_string(level) + "}";
