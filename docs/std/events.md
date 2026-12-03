@@ -117,6 +117,8 @@ game
 │
 ├─ career
 │  ├─ career.starting              cancel    a career route; replace = career::block
+│  ├─ career.wizard.choice         notify    a wizard choice's tile was pressed (career_wizard.hpp); its option is pushed
+│  ├─ my_team.team_picked          notify    the player picked a team in the team select my_team::pick_team opened
 │  ├─ career.created               notify    a new career exists; the core gives it an id and records each season's box
 │  ├─ career.loaded                notify
 │  ├─ career.hub                   notify    Team HQ is idle

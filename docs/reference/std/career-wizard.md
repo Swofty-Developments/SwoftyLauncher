@@ -1,6 +1,6 @@
 ---
 title: Career wizard
-description: Control the new-career wizard for one career data group with swofty/career_wizard.hpp — start in F1, skip or replace steps, force a season length and route a content tile.
+description: Control the new-career wizard for one career data group with swofty/career_wizard.hpp — start in F1, skip or replace steps, force a season length, route a content tile and add choices to a stock step.
 ---
 
 # Career wizard
@@ -259,6 +259,73 @@ wz::hide_driver_tab(group, "header_icon");
 wz::clear(group); // drops every wizard entry your addon registered for group
 ```
 
+## Choices
+
+A choice is a tile the core adds to a stock wizard step. Pressing it pushes the choice's own option byte, fires `career.wizard.choice`, and opens the choice's route. Version 1 adds choices to the team icons step (step 16, `career_wizard_team_icons_select`), the "Your team / Choose your team" step of My Team with Create a Team and the icon teams:
+
+```cpp
+namespace mt = swofty::career::my_team;
+
+constexpr uint32_t kExisting = 0x20;
+
+SWOFTY_ON_LOAD
+{
+    for (const char *group : {"f1_career_2025", "f1_career_2026"})
+        wz::add_choice(group, {.id = "existing_team",
+                               .option = kExisting,                 // 0x20..0xff
+                               .needs_option = wz::option::my_team, // My Team wizards only
+                               .title = "lng_my_existing_team",
+                               .description = "lng_my_existing_team_desc",
+                               .chosen = "lng_my_existing_team_chosen"});
+    swofty::events::on<wz::events::Choice>().after([](const wz::events::Choice &e, const swofty::events::Context &) {
+        if (e.option == kExisting)
+            mt::pick_team(); // the team select opens instead of the choice's route
+    });
+    swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPicked &e, const swofty::events::Context &) {
+        wz::chosen_text(kExisting, std::string("Existing team: ") + e.team_name);
+    });
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | the tile id, `[a-z0-9_]`; the step's command handler matches its djb2 hash |
+| `step` | the step the tile is added to; version 1 takes `step::team_icons` (16) only |
+| `option` | the option byte pushed on press, `0x20` to `0xff` (the game's own stop at `0x1e`) |
+| `next_step` | the step pushed after the option; `0` pushes what the game pushes after Create a Team (classic drivers in My Team and two-player careers, else confirm) |
+| `needs_option` | the tile shows only in wizards whose options hold it; `0` shows it in every wizard of the group, `option::my_team` (3) only in My Team |
+| `title`, `description` | the tile's lng keys |
+| `chosen` | the lng key of the option's row on the confirm step's summary; empty: no row |
+| `route` | the route opened after the press, a link of the step's route group; empty: the route of `next_step` |
+
+- **Showing the step:** the game shows the team icons step only when a feature flag is on and the career does not start in F1. While a group has a choice there that shows, the core pushes step 16 in place of the step the game pushes after the settings step (classic drivers or confirm), so the step shows in both years.
+- **Registering:** `add_choice` replaces your choice with the same `id` or `option` in the group; `remove_choice(group, id)` drops it, `clear(group)` drops it with the rest. Choices are recorded in the group's `career.wizard` record (`choices`, schema 1.1).
+- **picked(option):** whether the running wizard's options hold the option (a choice's or the game's).
+- **chosen_text(option, text):** the confirm summary row of the option reads `text` in this wizard run, through a runtime lang override; `""` goes back to the choice's `chosen` key.
+- **step_route(vm):** opens the route of the running wizard's last step from the screen whose view model is `vm`, for a screen a choice opened that hands back to the wizard.
+- **Table:** the core export `SwoftyCoreCareerWizardChoices` (`SwoftyCareerWizardChoices`, `SWOFTY_CAREER_WIZARD_CHOICES_VERSION` 1). On a core without it every call returns `unavailable` and `picked` returns `false`.
+
+```text
+[wizard] f1_career_2025: the game left out the team icons step (its feature flag is off); step 14 replaced by step 16 for the wizard's choices
+[wizard] f1_career_2025: team icons step shows choice existing_team (option 0x20, from author.my-team)
+[wizard] f1_career_2025: choice existing_team pressed: option 0x20, step 14, opens career_wizard_classic_drivers
+```
+
+Back from the step the choice pushed (classic drivers or confirm) takes the option off as the game does for its own tiles. Back from a screen the choice opened (the team select of `pick_team`) returns to the team icons step, which takes the option and its step off:
+
+```text
+[wizard] f1_career_2025: back on the team icons step from the screens of choice option 0x20; the option and step 14 are taken off
+```
+
+### The team picker
+
+`swofty::career::my_team::pick_team()` ([My Team](./my-team)) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires and the wizard goes on to its next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
+
+```text
+[my-team] picker: opens driver_career_team_select for wizard option 0x20 (f1_career_2025)
+[my-team] picker: picked team 3 (ferrari, Ferrari), teammate 16383; ...; open_confirm_selections runs as career_wizard_classic_drivers
+```
+
 ## Routes the tile opens
 
 `tile_route` only changes which route the tile fires: the route has to exist in the front end's routes. To skip the season length step, add a copy of `career_wizard_driver_career_to_f1` that goes to the settings step with an [erp operation](/reference/addons/asset-api). The F1 1990 addon's `erp/wizard.json`:
@@ -303,6 +370,14 @@ tile route       FeTile_Route_CareerItem (wrap, swofty_core.dll (career tile rou
 steps, options   Game_CareerWizard_PushNextStep (wrap)
                  runs after the player's option byte is pushed on wizard +0x100..+0x108; a forced option
                  rewrites it before the step machine runs, a replaced step rewrites the step byte it pushed on +0xe0..+0xe8
+                 the game pushes nothing for an option above 0x1f: for a choice's option the core lets it push
+                 step 6 for option 0xf and puts the choice's next step there
+choices          Ui_MyTeamTeamIcons_Select (wrap), site_Game_CareerWizardTeamIcons_Command (site),
+                 Career_MyTeamEntryPoint_ChosenText (wrap); needs steps, options too
+                 the team icons build adds each choice's tile with Vm_Unk_141a22240 (the call the step makes for its
+                 own tiles); the command site sees the pressed tile's djb2 in edx (rsi the view model, +0x270 the
+                 wizard) and pushes the option with Game_CareerWizard_AddOption; the summary text wrap gives the
+                 option's row (label = the chosen key)
 confirm route    site_Game_CareerWizardConfirm_NextRoute (site)
                  rdx is the route the confirm step picked, rsi the view model (+0x270 the wizard)
 driver tabs      site_Game_DriverSelectHeader_BuildTabs (redirect), Game_DriverSelectHeader_SetTabState (wrap)
@@ -323,7 +398,7 @@ The wizard state holds the data group at `+0x128`, copied from the tile item's `
 After each commit that installs a control, one setup line. Each control is `armed`, `off` (its hook did not install) or `not used`:
 
 ```text
-[wizard] setup: start in F1 armed, tile route armed, steps and options not used, confirm route armed, driver tabs armed
+[wizard] setup: start in F1 armed, tile route armed, steps and options not used, confirm route armed, driver tabs armed, choices not used
 ```
 
 Then up to six lines of each kind, as the wizard runs:
