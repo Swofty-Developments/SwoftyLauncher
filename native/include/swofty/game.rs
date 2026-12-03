@@ -12827,6 +12827,16 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_RenderBadgeViewModel_LoadTexture: Binding = Binding {
+        id: "Game_RenderBadgeViewModel_LoadTexture",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_RenderBadgeViewModel_SetupBadgeData: Binding = Binding {
+        id: "Game_RenderBadgeViewModel_SetupBadgeData",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_RendererModule_Initialise: Binding = Binding {
         id: "Game_RendererModule_Initialise",
         kind: "func",
@@ -21274,6 +21284,11 @@ pub mod bindings {
     };
     pub const Vm_Get_VirtualHelpPromptVisible: Binding = Binding {
         id: "Vm_Get_VirtualHelpPromptVisible",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Holder_SetCStr: Binding = Binding {
+        id: "Vm_Holder_SetCStr",
         kind: "func",
         status: Status::Experimental,
     };

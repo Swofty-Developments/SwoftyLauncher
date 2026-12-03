@@ -1169,6 +1169,8 @@ using Game_Read_UIMovieBuildSetting_t = uint64_t(void *self);
 inline constexpr fn<"Game_Read_UIMovieBuildSetting", Game_Read_UIMovieBuildSetting_t> Game_Read_UIMovieBuildSetting{}; // L2 experimental
 using Game_Refresh_PerformanceComparison_t = void(void *comparison);
 inline constexpr fn<"Game_Refresh_PerformanceComparison", Game_Refresh_PerformanceComparison_t> Game_Refresh_PerformanceComparison{}; // L2 experimental
+inline constexpr address<"Game_RenderBadgeViewModel_LoadTexture"> Game_RenderBadgeViewModel_LoadTexture{}; // L2 experimental
+inline constexpr address<"Game_RenderBadgeViewModel_SetupBadgeData"> Game_RenderBadgeViewModel_SetupBadgeData{}; // L2 experimental
 using Game_RendererModule_Initialise_t = int(void *module);
 inline constexpr fn<"Game_RendererModule_Initialise", Game_RendererModule_Initialise_t> Game_RendererModule_Initialise{}; // L2 experimental
 inline constexpr address<"Game_Renderer_CreateRenderPasses"> Game_Renderer_CreateRenderPasses{}; // L2 experimental

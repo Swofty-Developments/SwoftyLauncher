@@ -38,6 +38,7 @@ inline constexpr address<"Vm_Format_LoyaltyRewardIncomeText"> Vm_Format_LoyaltyR
 using Vm_GetOrCreate_ListChild_t = void **(void *registry, void *parent, const uint32_t *hash);
 inline constexpr fn<"Vm_GetOrCreate_ListChild", Vm_GetOrCreate_ListChild_t> Vm_GetOrCreate_ListChild{}; // L2 experimental
 inline constexpr address<"Vm_Get_VirtualHelpPromptVisible"> Vm_Get_VirtualHelpPromptVisible{}; // L2 experimental
+inline constexpr address<"Vm_Holder_SetCStr"> Vm_Holder_SetCStr{}; // L2 experimental
 using Vm_Init_UpgradeLoadoutSlot_t = void *(void *self);
 inline constexpr fn<"Vm_Init_UpgradeLoadoutSlot", Vm_Init_UpgradeLoadoutSlot_t> Vm_Init_UpgradeLoadoutSlot{}; // L2 experimental
 using Vm_List_AppendChild_t = void **(void *list);
