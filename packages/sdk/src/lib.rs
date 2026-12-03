@@ -18,6 +18,7 @@ mod my_team;
 mod overlay;
 mod popup;
 mod radio;
+mod rnd;
 mod settings;
 mod speech;
 mod storage;
@@ -73,6 +74,7 @@ pub use radio::{
     RADIO_STRATEGY, RADIO_TEXT_BYTES, RADIO_TOO_LONG, RADIO_TRANSCRIPT, RADIO_UNKNOWN, RADIO_VERSION,
     RADIO_WAIT_MS, SwoftyRadio, SwoftyRadioLine,
 };
+pub use rnd::{CAREER_RND_VERSION, SwoftyCareerRnd};
 pub use settings::{
     SETTING_CHOICE, SETTING_SLIDER, SETTING_TOGGLE, SettingChangedFn, SettingFn, SwoftySettingValue,
     WatchSettingFn,

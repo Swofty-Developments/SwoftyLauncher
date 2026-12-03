@@ -216,6 +216,24 @@ static_assert(sizeof(SwoftyMyTeam) == 152 && alignof(SwoftyMyTeam) == 8 && SWOFT
 MY_TEAM_TABLE
 #undef X
 
+// SwoftyCareerRnd (SwoftyCoreCareerRnd, table version 1).
+#define CAREER_RND_TABLE                                                                                                         \
+    X(size, 0)                                                                                                                   \
+    X(version, 4)                                                                                                                \
+    X(teams, 8)                                                                                                                  \
+    X(upgrades, 16)                                                                                                              \
+    X(research, 24)                                                                                                              \
+    X(develop, 32)                                                                                                               \
+    X(fit, 40)                                                                                                                   \
+    X(unfit, 48)                                                                                                                 \
+    X(cancel, 56)                                                                                                                \
+    X(reset, 64)                                                                                                                 \
+    X(last, 72)
+static_assert(sizeof(SwoftyCareerRnd) == 80 && alignof(SwoftyCareerRnd) == 8 && SWOFTY_CAREER_RND_VERSION == 1);
+#define X(f, at) static_assert(offsetof(SwoftyCareerRnd, f) == (at), #f);
+CAREER_RND_TABLE
+#undef X
+
 int main()
 {
     expect(sizeof(SwoftyLiveCar) == 208, "SwoftyLiveCar is 208 bytes, as in every earlier release");

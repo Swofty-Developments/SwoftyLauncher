@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/career/walk.hpp"
 #include "core/runtime/json.hpp"
 
 // The My Team economy as the game holds it, read through a read callback so the walks run on fake memory in the host
@@ -51,19 +52,13 @@
 // map the slot array ends where its control bytes start, one byte per slot, 0 empty.
 namespace career::my_team::econ {
 
-using Read = bool (*)(uint64_t at, void *out, size_t n, void *user);
-
-struct Mem {
-    Read fn = nullptr;
-    void *user = nullptr;
-    bool bytes(uint64_t at, void *out, size_t n) const { return at && fn && fn(at, out, n, user); }
-    template <class T> bool get(uint64_t at, T &out) const { return bytes(at, &out, sizeof out); }
-    template <class T> T val(uint64_t at, T def = T{}) const
-    {
-        T v{};
-        return get(at, v) ? v : def;
-    }
-};
+using walk::array;
+using walk::c_string;
+using walk::fits;
+using walk::Json;
+using walk::live_ctrl;
+using walk::Mem;
+using walk::Read;
 
 constexpr uint32_t NO_KEY = 0x3fff0000u;
 
@@ -149,22 +144,6 @@ inline const char *facility_name(unsigned type) { return type < 3 ? FACILITY_NAM
 inline bool same_key(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
 
 inline uint16_t bank_account_id(uint32_t team) { return uint16_t(((team & 0x3u) << 14) | ((team >> 16) & 0x3fffu)); }
-
-inline bool array(const Mem &m, uint64_t field, size_t size, size_t max, uint64_t &begin, size_t &n)
-{
-    uint64_t b = 0, e = 0;
-    n = 0;
-    begin = 0;
-    if (!m.get(field, b) || !m.get(field + 8, e))
-        return false;
-    if (!b && !e)
-        return true;
-    if (!b || e < b || (e - b) % size || (e - b) / size > max)
-        return false;
-    begin = b;
-    n = size_t((e - b) / size);
-    return true;
-}
 
 struct Tx {
     uint8_t type = 0;
@@ -330,24 +309,6 @@ struct TeamFacilities {
         return nullptr;
     }
 };
-
-inline bool live_ctrl(const Mem &m, uint64_t ctrl)
-{
-    int32_t uses = 0;
-    return ctrl && m.get(ctrl + CTRL_USES, uses) && uses > 0;
-}
-
-inline std::string c_string(const Mem &m, uint64_t s, size_t max = 64)
-{
-    std::string out;
-    for (size_t i = 0; s && i < max; ++i) {
-        char c = 0;
-        if (!m.get(s + i, c) || !c)
-            break;
-        out.push_back(c);
-    }
-    return out;
-}
 
 inline bool read_node(const Mem &m, uint64_t at, Node &n)
 {
@@ -643,73 +604,6 @@ inline bool read_cost_cap(const Mem &m, uint64_t comp, uint32_t team, std::vecto
     return true;
 }
 
-// A small JSON writer for the API's outputs.
-class Json {
-public:
-    Json &begin_object() { return sep(), s_ += '{', first_ = true, *this; }
-    Json &end_object() { return s_ += '}', first_ = false, *this; }
-    Json &begin_array() { return sep(), s_ += '[', first_ = true, *this; }
-    Json &end_array() { return s_ += ']', first_ = false, *this; }
-    Json &key(const char *k)
-    {
-        sep();
-        quote(k);
-        s_ += ':';
-        first_ = true;
-        return *this;
-    }
-    Json &str(const std::string &v) { return sep(), quote(v), *this; }
-    Json &integer(int64_t v) { return sep(), s_ += std::to_string(v), *this; }
-    Json &boolean(bool v) { return sep(), s_ += v ? "true" : "false", *this; }
-    Json &null() { return sep(), s_ += "null", *this; }
-    Json &num(double v)
-    {
-        sep();
-        if (!std::isfinite(v)) {
-            s_ += "null";
-            return *this;
-        }
-        char b[32];
-        snprintf(b, sizeof b, "%.3f", v);
-        std::string t = b;
-        while (!t.empty() && t.back() == '0')
-            t.pop_back();
-        if (!t.empty() && t.back() == '.')
-            t.pop_back();
-        s_ += t;
-        return *this;
-    }
-    Json &raw(const std::string &v) { return sep(), s_ += v, *this; }
-    const std::string &text() const { return s_; }
-
-private:
-    void sep()
-    {
-        if (!first_)
-            s_ += ',';
-        first_ = false;
-    }
-    void quote(const std::string &v)
-    {
-        s_ += '"';
-        for (unsigned char c : v) {
-            if (c == '"' || c == '\\') {
-                s_ += '\\';
-                s_ += char(c);
-            } else if (c < 0x20) {
-                char b[8];
-                snprintf(b, sizeof b, "\\u%04x", c);
-                s_ += b;
-            } else {
-                s_ += char(c);
-            }
-        }
-        s_ += '"';
-    }
-    std::string s_;
-    bool first_ = true;
-};
-
 inline void team_fields(Json &w, uint32_t key)
 {
     w.key("team").integer(key >> 16);
@@ -980,16 +874,6 @@ inline std::string request_text(const json::Value &v)
     Json w;
     write_value(w, v);
     return w.text();
-}
-
-inline bool fits(const std::string &s, char *out, size_t cap, size_t *len)
-{
-    if (len)
-        *len = s.size();
-    if (!out || cap < s.size() + 1)
-        return false;
-    std::memcpy(out, s.c_str(), s.size() + 1);
-    return true;
 }
 
 }

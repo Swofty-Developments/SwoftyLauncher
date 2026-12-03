@@ -977,8 +977,13 @@ bool econ_test_set(const std::string &path, double number, const std::string &te
         r = add_renown(number);
     else if (p == "set_facility")
         r = set_facility(SwoftyText{text.data(), text.size()});
-    else {
-        why = "my_team sets add_cash, add_resource_points, add_renown (a number) and set_facility (a JSON string)";
+    else if (p == "add_sponsor_loyalty") {
+        json::Value j;
+        bool obj = json::parse(text, j) && j.type == json::Value::Obj;
+        r = add_sponsor_loyalty(int32_t(obj ? j["amount"].num(0) : int64_t(number)), uint32_t(obj ? j["reason"].num(0) : 0));
+    } else {
+        why = "my_team sets add_cash, add_resource_points, add_renown, add_sponsor_loyalty (a number, or {\"amount\", "
+              "\"reason\"}) and set_facility (a JSON string)";
         return false;
     }
     if (r != SWOFTY_ASSET_OK) {
