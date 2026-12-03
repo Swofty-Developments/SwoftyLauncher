@@ -68,7 +68,7 @@ Call them on the game's flow thread: an events callback or `on_frame`. From anot
  "teams": [{"team": 51, "team_kind": 1, "player": true, "levels": {"engineering": 1, "personnel": 1, "corporate": 0}}]}
 ```
 
-A facility's level is the highest phase among its built nodes. `status` is `locked`, `available`, `building` or `built`. `teams` has every team's levels, the AI teams' included.
+A facility's `level` is the highest phase among its built upgrades. `highest_phase_seen` is the Phase Team HQ shows. The game moves it on as built upgrades raise the workforce, so it can be past `level`: a level 2 request on a new team's Engineering built 50 upgrades, and Team HQ then showed Phase 3. `status` is `locked`, `available`, `building` or `built`. `teams` has every team's levels, the AI teams' included.
 
 ```cpp
 my_team::set_facility(R"({"facility": "personnel", "level": 3})");   // build every personnel upgrade up to level 3
@@ -76,7 +76,7 @@ my_team::set_facility(R"({"complete": true})");                      // finish e
 my_team::set_facility(R"({"facility": "engineering", "complete": true, "node": 4021})");   // one node
 ```
 
-A level request builds the facility's unlocked nodes up to that level, pass after pass as each build unlocks the next. It never takes a facility down.
+A level request builds the facility's unlocked upgrades up to that phase, pass after pass as each build unlocks the next. It never takes a facility down.
 
 ## Snapshot
 
@@ -92,7 +92,7 @@ A level request builds the facility's unlocked nodes up to that level, pass afte
  "cost_cap": {"season": 0, "seasons": [{"season": 0, "expenses": 0, "cost_cap": 140000000, "modifier": 1}]}}
 ```
 
-`history` is the last 20 cash transactions. A part the mode does not have is `null`.
+`history` is the last 20 cash transactions. `facilities` has each facility's `level`. A part the mode does not have is `null`.
 
 ## Testing
 
