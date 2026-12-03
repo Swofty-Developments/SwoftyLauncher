@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -17,8 +18,11 @@
 // [entrants+0x3b8+kind*0x10] with begin +8, end +0x10, 16-byte entries holding the record at +8; the record keeps its
 // key at +0x160) and hands the record's emblem colours (+0xc0, +0xc4, +0xc8) and background colours (+0x118, +0x11c,
 // +0x120) to the badge's layers, as R, G, B, A bytes like the setup record (the stock emblem red reads ff5447ef). For an
-// adopted team the background takes the team's three colours and the emblem the secondary, tertiary and primary: the
-// emblem's first colour is its larger half and its second the other half, which would vanish into a primary background.
+// adopted team the background takes the team's three colours. The HQ wall behind the badge is the team's primary, so the
+// emblem's first colour (its larger half) is the team or team wear colour with the most contrast against the primary
+// when that reaches 3:1 (WCAG non-text contrast), else white or black, whichever stands out more; its second colour (the
+// other half) is the next best team colour when that reaches 2:1, else the neutral left over. The third stays the
+// primary. Williams (all blues) gets white and navy on its blue wall, Ferrari yellow and dark grey on red.
 namespace career::my_team::identity_logic {
 
 inline constexpr uintptr_t REC_TEAM_COLOURS = 0x14, REC_WEAR_COLOURS = 0x20, REC_LIVERY_COLOURS = 0x2c, REC_COLOURS_END = 0x38;
@@ -63,14 +67,62 @@ struct BadgeColours {
     uint32_t emblem[3] = {};
 };
 
+inline constexpr uint32_t WHITE = 0xffffffffu, BLACK = 0xff000000u;
+inline constexpr double EMBLEM_CONTRAST = 3.0, ACCENT_CONTRAST = 2.0;
+
+inline double luminance(uint32_t c)
+{
+    double l[3];
+    for (int i = 0; i < 3; i++) {
+        double v = double(c >> (8 * i) & 0xffu) / 255.0;
+        l[i] = v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+}
+
+inline double contrast(uint32_t a, uint32_t b)
+{
+    double x = luminance(a), y = luminance(b);
+    return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+}
+
+inline bool same_rgb(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffffffu) == 0; }
+
 inline BadgeColours badge_colours(const Colours &c)
 {
     BadgeColours b;
     for (int i = 0; i < 3; i++)
         b.bg[i] = rgba(c.team[i]);
-    b.emblem[0] = rgba(c.team[1]);
-    b.emblem[1] = rgba(c.team[2]);
-    b.emblem[2] = rgba(c.team[0]);
+    uint32_t wall = b.bg[0], picks[6];
+    int n = 0;
+    auto offer = [&](int64_t v) {
+        uint32_t x = rgba(v) | 0xff000000u;
+        if (same_rgb(x, wall))
+            return;
+        for (int i = 0; i < n; i++)
+            if (same_rgb(picks[i], x))
+                return;
+        picks[n++] = x;
+    };
+    for (int i = 1; i < 3; i++)
+        offer(c.team[i]);
+    if (c.wear_valid)
+        for (int i = 0; i < 3; i++)
+            offer(c.wear[i]);
+    auto best = [&](uint32_t skip, bool skipping) {
+        int at = -1;
+        for (int i = 0; i < n; i++)
+            if ((!skipping || !same_rgb(picks[i], skip)) && (at < 0 || contrast(picks[i], wall) > contrast(picks[at], wall)))
+                at = i;
+        return at;
+    };
+    uint32_t neutral = contrast(WHITE, wall) >= contrast(BLACK, wall) ? WHITE : BLACK;
+    int first = best(0, false);
+    b.emblem[0] = first >= 0 && contrast(picks[first], wall) >= EMBLEM_CONTRAST ? picks[first] : neutral;
+    int second = best(b.emblem[0], true);
+    uint32_t other = same_rgb(b.emblem[0], neutral) ? (neutral == WHITE ? BLACK : WHITE) : neutral;
+    b.emblem[1] = second >= 0 && contrast(picks[second], wall) >= ACCENT_CONTRAST ? picks[second] : other;
+    b.emblem[2] = wall;
     return b;
 }
 

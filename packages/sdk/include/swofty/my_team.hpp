@@ -196,6 +196,27 @@ inline bool hide_setup_tile(const std::string &tile, bool on)
     return t && t->hide_setup_tile && t->hide_setup_tile(tile.c_str(), on ? 1 : 0) == SWOFTY_ASSET_OK;
 }
 
+// Skips (on) or asks again a question of the overview's Background tile: "facilities" (the starting facility
+// investment) or "car_development" (the starting car development). A skipped question takes its first card (Basic, No
+// Development) as the answer and the screen goes on to the next question; the professional background and the starting
+// cash always show. Same hold as hide_setup_tile. false: another name, no choice option held, or a build where the
+// Background screen's hook does not install.
+inline bool skip_setup_question(const std::string &question, bool on)
+{
+    auto t = detail::table();
+    return t && t->skip_setup_question && t->skip_setup_question(question.c_str(), on ? 1 : 0) == SWOFTY_ASSET_OK;
+}
+
+// Shows text for a lng_* key while the setup of the picked team runs, for example a Background card's description
+// that would not fit the team: the core sets it as a lang override for every language and clears it with the hold
+// (same hold as hide_setup_tile). Empty text drops the key. false: a key that is not lng_*, no choice option held, or
+// no string overrides.
+inline bool setup_text(const std::string &key, const std::string &text)
+{
+    auto t = detail::table();
+    return t && t->setup_text && t->setup_text(key.c_str(), text.c_str()) == SWOFTY_ASSET_OK;
+}
+
 // The economy of the loaded career's player team. Flow thread only (an events or on_frame callback); empty or false
 // with no career loaded, in the wrong mode, or when the game did not apply a write as asked. Cash, facilities, renown
 // and sponsors are My Team only; resource points work in Driver Career too (the driver's wallet).

@@ -34,4 +34,32 @@ inline bool enabled(uint32_t mask, const bool (&done)[TILE_COUNT], int index)
     return on;
 }
 
+// The Background tile asks four questions in turn (Career_MyTeamOwnerBackgroundVM_OnAction): the professional
+// background, the facility investment, the starting car development and the starting cash. A select stores the picked
+// card's index as the question's answer at setup record +0x240 + question * 8 and moves the view model's question
+// (+0x2b8) on; the next screen is bound from the question then held. The first question opens the screen and the last
+// one ends it, so only the two between can be skipped: a skipped question takes the first card (Basic, No
+// Development) as its answer and the screen moves on to the next question that is not skipped.
+inline constexpr int QUESTION_COUNT = 4;
+inline constexpr const char *QUESTIONS[QUESTION_COUNT] = {"owner", "facilities", "car_development", "cash"};
+inline constexpr uintptr_t REC_ANSWERS = 0x240, VM_QUESTION = 0x2b8;
+inline constexpr int64_t SKIPPED_ANSWER = 0;
+
+inline int question_index(const char *name)
+{
+    for (int i = 0; name && i < QUESTION_COUNT; i++)
+        if (!std::strcmp(name, QUESTIONS[i]))
+            return i;
+    return -1;
+}
+
+inline bool skippable(int question) { return question > 0 && question < QUESTION_COUNT - 1; }
+
+inline int shown_question(uint32_t skipped, int question)
+{
+    while (skippable(question) && (skipped >> question & 1))
+        question++;
+    return question;
+}
+
 }

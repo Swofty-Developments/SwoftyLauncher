@@ -1570,7 +1570,12 @@ typedef struct SwoftyStandings {
    "facility_levels": {"engineering": level, ...},
    "sponsors": {"primary", "list": [{"sponsor", "name", "active", "slot", "loyalty", "level", "max_loyalty"}]},
    "cost_cap": {"season", "seasons": [{"season", "expenses", "cost_cap", "modifier"}]}}, null for a part the mode
-   does not have. */
+   does not have.
+   The setup calls (hide_setup_tile, skip_setup_question, setup_text) shape the My Team setup after a wizard choice's
+   pick and hold while the running wizard holds that choice's option (SWOFTY_ASSET_LATE when it holds none);
+   the core drops them once it no longer does. skip_setup_question: "facilities" or "car_development", the Background
+   tile's middle questions (SWOFTY_ASSET_INVALID for another name); a skipped question takes its first card as the
+   answer. setup_text: a lng_* key the game shows with text while the hold lasts; NULL or "" text drops it. */
 #define SWOFTY_MY_TEAM_VERSION 1
 enum { SWOFTY_MY_TEAM_EXISTING = 1 };
 
@@ -1606,6 +1611,8 @@ typedef struct SwoftyMyTeam {
     int (*add_renown)(double delta);
     int (*add_sponsor_loyalty)(int32_t amount, uint32_t reason);
     int (*snapshot)(char *json, size_t cap, size_t *len);
+    int (*skip_setup_question)(const char *question, int on);
+    int (*setup_text)(const char *key, const char *text);
 } SwoftyMyTeam;
 
 /* Career R&D (standard library 1.11, experimental), from the core export SwoftyCoreCareerRnd; not a SwoftyApi field.

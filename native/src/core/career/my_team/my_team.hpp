@@ -30,6 +30,8 @@ std::string team_display_name(const std::string &label);
 
 int pick_team(SwoftyText request_json);
 int hide_setup_tile(const char *tile, int on);
+int skip_setup_question(const char *question, int on);
+int setup_text(const char *key, const char *text);
 // The team picker's hooks (picker.cpp): a route the game runs while the picker is open (true when renamed), and Back
 // to the team icons step.
 bool picker_route(const std::string &route, void *name);
@@ -42,6 +44,11 @@ extern OverviewTile *orig_overview_tile;
 extern SetupInit *orig_setup_init;
 void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled);
 void setup_init(void *record);
+// The Background tile's view model action (Career_MyTeamOwnerBackgroundVM_OnAction, installed with the wizard
+// choices): after a select moves the question on, a skipped question is answered and passed over.
+using BackgroundAction = void(void *vm, void *message, void *args);
+extern BackgroundAction *orig_background_action;
+void background_action(void *vm, void *message, void *args);
 // Drops the hidden tiles and the picked team's seed once the wizard no longer holds the choice option they were set for.
 // Gives the setup record the adopted team's colours while an adoption is pending (identity.cpp).
 void seed_identity(uintptr_t rec);

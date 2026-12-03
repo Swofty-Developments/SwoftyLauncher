@@ -27,6 +27,8 @@ constexpr SwoftyMyTeam table = {
     add_renown,
     add_sponsor_loyalty,
     snapshot,
+    skip_setup_question,
+    setup_text,
 };
 
 }

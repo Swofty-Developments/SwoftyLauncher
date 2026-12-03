@@ -321,7 +321,7 @@ Back from the step the choice pushed (classic drivers or confirm) takes the opti
 
 ### The team picker
 
-`swofty::career::my_team::pick_team()` (`swofty/my_team.hpp`) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; when the wizard no longer holds the choice's option (Back to the team icons step, a new wizard), the core clears an adoption made for the pick and drops the chosen text and hidden tiles, then fires the event again with team 16383 (none); a handler has nothing to undo. Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups). When the game's UI files were built by a launcher without these routes, the core hides the team icons step's choices (log `[career-wizard] choice <id> hidden: the team picker route is not in this build; update the launcher`), and a `pick_team()` whose route finds no screen returns `SWOFTY_ASSET_UNAVAILABLE`, takes the option and step the press pushed back off and leaves the player on the team icons step.
+`swofty::career::my_team::pick_team()` (`swofty/my_team.hpp`) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; when the wizard no longer holds the choice's option (Back to the team icons step, a new wizard), the core clears an adoption made for the pick and drops the chosen text and hidden tiles, then fires the event again with team 16383 (none); a handler has nothing to undo. Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups). After Back from the team select, and on the confirm step after a pick, the setup header reads CAREER SETUP, as on the game's own first wizard step: the select closes the wizard's summary and title slices, and the step's title does not reach them when they open again. When the game's UI files were built by a launcher without these routes, the core hides the team icons step's choices (log `[career-wizard] choice <id> hidden: the team picker route is not in this build; update the launcher`), and a `pick_team()` whose route finds no screen returns `SWOFTY_ASSET_UNAVAILABLE`, takes the option and step the press pushed back off and leaves the player on the team icons step.
 
 ```text
 [my-team] picker: opens driver_career_team_select for wizard option 0x20 (f1_career_2025)
@@ -348,6 +348,25 @@ swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPick
 [my-team] overview: setup record seeded: teammate key 00090000 at +0xe0, done team, corporate; record +0x00..+0xff ...
 [my-team] overview: tile team left out
 [my-team] overview: tile 4 enabled (the hidden tiles count as done)
+```
+
+The Background tile asks four questions in turn: the professional background, the starting facility investment, the starting car development and the starting cash. `swofty::career::my_team::skip_setup_question(question, on)` skips `"facilities"` or `"car_development"`: the skipped question takes its first card (Basic, No Development) as the answer and the screen goes on to the next question. The professional background opens the screen and the cash ends it, so those two always show. `swofty::career::my_team::setup_text(key, text)` shows `text` for a `lng_*` key, such as a card's description, while the setup runs; empty text drops it. Both hold like `hide_setup_tile`: call them after the pick, and the core drops them once the wizard no longer holds the choice's option.
+
+```cpp
+swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPicked &, const swofty::events::Context &) {
+    mt::hide_setup_tile("race_gear", true);           // the drivers wear the team's kit and race its livery
+    mt::skip_setup_question("facilities", true);      // the team keeps its own facilities
+    mt::skip_setup_question("car_development", true); // and its own car
+    mt::setup_text("lng_my_team_cash_reserves_option_1_desc", "Buying the team has taken all your budget, ...");
+});
+```
+
+- **Returns:** `false` for another question name or a key that is not `lng_*`, when the running wizard holds no choice's option, or when the core has no wizard choices (or, for `setup_text`, no string overrides).
+
+```text
+[my-team] background: question facilities skipped while the wizard holds option 0x20
+[my-team] setup text lng_my_team_cash_reserves_option_1_desc set while the wizard holds option 0x20
+[my-team] background: facilities, car_development skipped (first card as the answer); the screen goes on to cash
 ```
 
 ## Routes the tile opens

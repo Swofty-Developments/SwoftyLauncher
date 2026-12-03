@@ -11,6 +11,7 @@
 #include <swofty/mem.hpp>
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <cstdio>
 #include <cstring>
@@ -40,6 +41,12 @@
 // - Seeding: Career_MyTeamSetupRecord_InitDefault (the wizard confirm's continue, before the overview) inits the
 //   setup record g_Game_MyTeamSetupData; after it, with a team picked in this wizard run, the picked teammate's key
 //   goes to +0xe0 and each hidden tile's done flag is set, so the overview opens on the tiles that are left.
+// - Background (skip_setup_question): Career_MyTeamOwnerBackgroundVM_OnAction asks the Background tile's questions
+//   (overview_logic.hpp). After a select has stored its answer and moved the question (vm +0x2b8) on, while the moved-to
+//   question is skipped its answer is set to the first card and the question moves on again; the next screen is bound
+//   later from the question then held, so it opens on the first question that is not skipped.
+// - Texts (setup_text): lng_* keys the setup shows another way while the choice is held, as core lang overrides that
+//   the sweep clears with the hold.
 
 namespace career::my_team {
 
@@ -62,7 +69,7 @@ namespace cl = career::wizard::choice_logic;
 
 std::atomic<bool> armed{false};
 std::mutex hold_lock;
-uint32_t hidden = 0;
+uint32_t hidden = 0, skipped = 0;
 cl::Hold hidden_hold, seed_hold;
 uint32_t seed_teammate = 0;
 bool seed = false;
@@ -123,6 +130,7 @@ bool text_ok(SwoftyText r)
 
 OverviewTile *orig_overview_tile = nullptr;
 SetupInit *orig_setup_init = nullptr;
+BackgroundAction *orig_background_action = nullptr;
 
 int pick_team(SwoftyText request)
 {
@@ -221,14 +229,59 @@ void picker_back()
         swofty::log("[my-team] picker: Back to the team icons step; the picker ends");
 }
 
+namespace {
+
+std::map<std::string, std::string> &texts()
+{
+    static std::map<std::string, std::string> held;
+    return held;
+}
+
+void drop_texts()
+{
+    const SwoftyLang *lang = runtime::lang_table();
+    for (auto &[key, text] : texts())
+        if (lang)
+            lang->override_clear("*", key.c_str());
+    texts().clear();
+}
+
+int hold_now(cl::Hold &now)
+{
+    if (!wz::choices_live())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    void *w = wz::running_wizard();
+    auto options = w ? wz::bytes(w, wz::OPTIONS) : std::vector<uint8_t>();
+    uint32_t option = cl::held_choice(options);
+    if (!option)
+        return SWOFTY_ASSET_LATE;
+    now = {reinterpret_cast<uintptr_t>(w), option};
+    return SWOFTY_ASSET_OK;
+}
+
+void take_hold(const cl::Hold &now)
+{
+    if (hidden_hold.wizard != now.wizard || hidden_hold.option != now.option) {
+        hidden = 0;
+        skipped = 0;
+        drop_texts();
+    }
+    hidden_hold = now;
+}
+
+}
+
 void overview_sweep(uintptr_t wizard, const std::vector<uint8_t> &options)
 {
     bool withdrawn = false;
     {
         std::lock_guard<std::mutex> g(hold_lock);
-        if (hidden && !cl::holds(hidden_hold, wizard, options)) {
+        if ((hidden || skipped || !texts().empty()) && !cl::holds(hidden_hold, wizard, options)) {
             hidden = 0;
-            swofty::log("[my-team] overview: hidden tiles dropped: the wizard no longer holds option 0x%x",
+            skipped = 0;
+            drop_texts();
+            swofty::log("[my-team] overview: hidden tiles, skipped questions and setup texts dropped: the wizard no "
+                        "longer holds option 0x%x",
                         unsigned(hidden_hold.option));
         }
         if (seed && !cl::holds(seed_hold, wizard, options)) {
@@ -252,6 +305,36 @@ uint32_t live_hidden(uintptr_t &wizard)
         overview_sweep(wizard, wz::bytes(w, wz::OPTIONS));
     std::lock_guard<std::mutex> g(hold_lock);
     return w ? hidden : 0;
+}
+
+void background_action(void *vm, void *message, void *args)
+{
+    auto v = reinterpret_cast<uintptr_t>(vm);
+    uint32_t before = 0;
+    bool readable = v && swofty::mem::read(v + ol::VM_QUESTION, before);
+    orig_background_action(vm, message, args);
+    uint32_t after = 0;
+    if (!readable || !swofty::mem::read(v + ol::VM_QUESTION, after) || after == before || !ol::skippable(int(after)))
+        return;
+    uintptr_t wizard = 0;
+    live_hidden(wizard);
+    uint32_t mask = 0;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        mask = wizard ? skipped : 0;
+    }
+    uintptr_t rec = setup_record.load();
+    int to = ol::shown_question(mask, int(after));
+    if (to == int(after) || !rec || !swofty::mem::readable(rec + ol::REC_ANSWERS, 8 * ol::QUESTION_COUNT))
+        return;
+    std::string passed;
+    for (int q = int(after); q < to; q++) {
+        *reinterpret_cast<volatile int64_t *>(rec + ol::REC_ANSWERS + 8 * q) = ol::SKIPPED_ANSWER;
+        passed += std::string(passed.empty() ? "" : ", ") + ol::QUESTIONS[q];
+    }
+    *reinterpret_cast<volatile uint32_t *>(v + ol::VM_QUESTION) = uint32_t(to);
+    swofty::log("[my-team] background: %s skipped (first card as the answer); the screen goes on to %s", passed.c_str(),
+                ol::QUESTIONS[to]);
 }
 
 void setup_init(void *record)
@@ -327,26 +410,66 @@ int hide_setup_tile(const char *tile, int on)
     int i = ol::tile_index(tile);
     if (i < 0)
         return SWOFTY_ASSET_INVALID;
-    if (!wz::choices_live())
-        return SWOFTY_ASSET_UNAVAILABLE;
-    void *w = wz::running_wizard();
-    auto options = w ? wz::bytes(w, wz::OPTIONS) : std::vector<uint8_t>();
-    uint32_t option = cl::held_choice(options);
-    if (!option)
-        return SWOFTY_ASSET_LATE;
-    cl::Hold now{reinterpret_cast<uintptr_t>(w), option};
+    cl::Hold now;
+    if (int r = hold_now(now); r != SWOFTY_ASSET_OK)
+        return r;
     uint32_t bit = 1u << i, was;
     {
         std::lock_guard<std::mutex> g(hold_lock);
-        if (hidden_hold.wizard != now.wizard || hidden_hold.option != now.option)
-            hidden = 0;
-        hidden_hold = now;
+        take_hold(now);
         was = hidden;
         hidden = on ? hidden | bit : hidden & ~bit;
     }
     if (bool(was & bit) != bool(on))
         swofty::log("[my-team] overview: tile %s %s while the wizard holds option 0x%x", tile, on ? "hidden" : "shown",
-                    unsigned(option));
+                    unsigned(now.option));
+    return SWOFTY_ASSET_OK;
+}
+
+int skip_setup_question(const char *question, int on)
+{
+    int i = ol::question_index(question);
+    if (!ol::skippable(i))
+        return SWOFTY_ASSET_INVALID;
+    cl::Hold now;
+    if (int r = hold_now(now); r != SWOFTY_ASSET_OK)
+        return r;
+    uint32_t bit = 1u << i, was;
+    {
+        std::lock_guard<std::mutex> g(hold_lock);
+        take_hold(now);
+        was = skipped;
+        skipped = on ? skipped | bit : skipped & ~bit;
+    }
+    if (bool(was & bit) != bool(on))
+        swofty::log("[my-team] background: question %s %s while the wizard holds option 0x%x", question, on ? "skipped" : "asked",
+                    unsigned(now.option));
+    return SWOFTY_ASSET_OK;
+}
+
+int setup_text(const char *key, const char *text)
+{
+    if (!key || std::strncmp(key, "lng_", 4) || std::strlen(key) > 256 || (text && std::strlen(text) > 4096))
+        return SWOFTY_ASSET_INVALID;
+    cl::Hold now;
+    if (int r = hold_now(now); r != SWOFTY_ASSET_OK)
+        return r;
+    const SwoftyLang *lang = runtime::lang_table();
+    if (!lang || !lang->available || !lang->available())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    std::lock_guard<std::mutex> g(hold_lock);
+    take_hold(now);
+    if (!text || !*text) {
+        if (texts().erase(key))
+            lang->override_clear("*", key);
+        return SWOFTY_ASSET_OK;
+    }
+    if (lang->override_set("*", key, text) != SWOFTY_ASSET_OK)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    bool fresh = texts().find(key) == texts().end();
+    texts()[key] = text;
+    if (fresh)
+        swofty::log("[my-team] setup text %s set while the wizard holds option 0x%x", key, unsigned(now.option));
     return SWOFTY_ASSET_OK;
 }
 

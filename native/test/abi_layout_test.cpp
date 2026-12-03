@@ -209,8 +209,10 @@ MY_TEAM_INFO
     X(renown, 120)                                                                                                               \
     X(add_renown, 128)                                                                                                           \
     X(add_sponsor_loyalty, 136)                                                                                                  \
-    X(snapshot, 144)
-static_assert(sizeof(SwoftyMyTeam) == 152 && alignof(SwoftyMyTeam) == 8 && SWOFTY_MY_TEAM_VERSION == 1 &&
+    X(snapshot, 144)                                                                                                             \
+    X(skip_setup_question, 152)                                                                                                  \
+    X(setup_text, 160)
+static_assert(sizeof(SwoftyMyTeam) == 168 && alignof(SwoftyMyTeam) == 8 && SWOFTY_MY_TEAM_VERSION == 1 &&
               SWOFTY_MY_TEAM_EXISTING == 1);
 #define X(f, at) static_assert(offsetof(SwoftyMyTeam, f) == (at), #f);
 MY_TEAM_TABLE
