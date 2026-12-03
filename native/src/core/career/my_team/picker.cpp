@@ -1,4 +1,5 @@
 #include "core/career/my_team/my_team.hpp"
+#include "core/career/my_team/overview_logic.hpp"
 
 #include "core/career/ops/tables.hpp"
 #include "core/career/wizard_state.hpp"
@@ -50,9 +51,9 @@ constexpr const char *FALLBACK_NEXT = "career_wizard_confirm";
 constexpr uintptr_t STATE_TEAMMATE = 0x0c, STATE_TEAM = 0x14, STATE_SIZE = 0x1d;
 constexpr uint32_t NO_STAT = 0x3fff, NO_KEY = NO_STAT << 16;
 
-constexpr const char *TILES[] = {"owner", "background", "team", "corporate", "race_gear"};
-constexpr int TILE_COUNT = 5, TILE_ADVANCE = 5;
-constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_DONE = 0x3c, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240,
+namespace ol = career::my_team::overview_logic;
+
+constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240,
                     REC_ANSWER_COUNT = 0x260;
 constexpr uint32_t MAX_ANSWERS = 16;
 
@@ -83,14 +84,6 @@ std::string hex_block(const uint8_t *b, size_t n)
     return out;
 }
 
-int tile_index(const char *name)
-{
-    for (int i = 0; name && i < TILE_COUNT; i++)
-        if (!strcmp(name, TILES[i]))
-            return i;
-    return -1;
-}
-
 template <class T> T at(uintptr_t base, uintptr_t off)
 {
     T v{};
@@ -100,15 +93,15 @@ template <class T> T at(uintptr_t base, uintptr_t off)
 
 bool tile_done(uintptr_t rec, uintptr_t page, int i)
 {
-    if (i == 1) {
+    if (i == ol::BACKGROUND) {
         uint64_t n = at<uint64_t>(rec, REC_ANSWER_COUNT);
         for (uint64_t k = 0; k < n && k < MAX_ANSWERS; k++)
             if (at<int64_t>(rec, REC_ANSWERS + 8 * k) == -1)
                 return false;
         return true;
     }
-    uint8_t flag = at<uint8_t>(rec, REC_DONE + (i == 0 ? 0 : i - 1));
-    return i == 3 ? flag && at<uint8_t>(page, PAGE_BUDGET) : flag != 0;
+    uint8_t flag = at<uint8_t>(rec, ol::done_flag(i));
+    return i == ol::CORPORATE ? flag && at<uint8_t>(page, PAGE_BUDGET) : flag != 0;
 }
 
 bool text_ok(SwoftyText r)
@@ -214,10 +207,10 @@ void setup_init(void *record)
     if ((mate >> 16 & NO_STAT) != NO_STAT && swofty::mem::readable(rec + REC_TEAMMATE, sizeof mate))
         *reinterpret_cast<volatile uint32_t *>(rec + REC_TEAMMATE) = mate;
     std::string done;
-    for (int i : {0, 2, 3, 4})
-        if (mask >> i & 1) {
-            *reinterpret_cast<volatile uint8_t *>(rec + REC_DONE + (i == 0 ? 0 : i - 1)) = 1;
-            done += std::string(done.empty() ? "" : ", ") + TILES[i];
+    for (int i = 0; i < ol::TILE_COUNT; i++)
+        if (ol::hidden(mask, i) && ol::has_flag(i)) {
+            *reinterpret_cast<volatile uint8_t *>(rec + ol::done_flag(i)) = 1;
+            done += std::string(done.empty() ? "" : ", ") + ol::TILES[i];
         }
     uint8_t head[0x100];
     for (size_t i = 0; i < sizeof head; i++)
@@ -235,15 +228,15 @@ void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled)
         orig_overview_tile(page, id, index, enabled);
         return;
     }
-    if (index < TILE_COUNT && (mask >> index & 1)) {
-        swofty::log("[my-team] overview: tile %s left out", TILES[index]);
+    if (ol::hidden(mask, index)) {
+        swofty::log("[my-team] overview: tile %s left out", ol::TILES[index]);
         return;
     }
-    if (rec && index <= TILE_ADVANCE) {
-        bool on = true;
-        for (int i = 0; i < index && i < TILE_COUNT; i++)
-            if (!(mask >> i & 1))
-                on = on && tile_done(rec, pg, i);
+    if (rec && index <= ol::TILE_ADVANCE) {
+        bool done[ol::TILE_COUNT];
+        for (int i = 0; i < ol::TILE_COUNT; i++)
+            done[i] = i < index && !ol::hidden(mask, i) && tile_done(rec, pg, i);
+        bool on = ol::enabled(mask, done, index);
         if (uint8_t(on) != enabled)
             swofty::log("[my-team] overview: tile %u %s (the hidden tiles count as done)", unsigned(index),
                         on ? "enabled" : "disabled");
@@ -254,7 +247,7 @@ void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled)
 
 int hide_setup_tile(const char *tile, int on)
 {
-    int i = tile_index(tile);
+    int i = ol::tile_index(tile);
     if (i < 0)
         return SWOFTY_ASSET_INVALID;
     if (!wz::choices_live())
