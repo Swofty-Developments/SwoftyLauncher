@@ -95,7 +95,6 @@ static void test_bank()
     CHECK(TX_NAME_COUNT == 31 && std::string(TX_NAMES[27]) == "my_team_reward", "transaction type names");
 }
 
-
 static uint64_t make_node(Fake &f, uint64_t vt, uint32_t stat, uint8_t state, int32_t phase, uint8_t purchased, const char *name)
 {
     uint64_t n = f.alloc(NODE_SIZE);

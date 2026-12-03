@@ -78,16 +78,15 @@ static_assert(offsetof(g::FacilityTeamData, facilities_begin) == FAC_DATA_LIST &
 static_assert(sizeof(g::MyTeamFacility) == FAC_OBJECT_SIZE && offsetof(g::MyTeamFacility, tree) == FAC_TREE &&
               offsetof(g::MyTeamFacility, workforce_cap) == FAC_WORKFORCE &&
               offsetof(g::MyTeamFacility, workforce_cap_set) == FAC_WORKFORCE_SET &&
-              offsetof(g::MyTeamFacility, highest_phase_seen) == FAC_HIGHEST && offsetof(g::FacilityPerkTree, nodes_begin) == TREE_NODES);
+              offsetof(g::MyTeamFacility, highest_phase_seen) == FAC_HIGHEST &&
+              offsetof(g::FacilityPerkTree, nodes_begin) == TREE_NODES);
 static_assert(sizeof(g::FacilityNode) == NODE_SIZE && offsetof(g::FacilityNode, state) == NODE_STATE &&
               offsetof(g::FacilityNode, stat_id) == NODE_STAT && offsetof(g::FacilityNode, children_begin) == NODE_CHILDREN &&
               offsetof(g::FacilityNode, phase) == NODE_PHASE && offsetof(g::FacilityNode, cost) == NODE_COST &&
-              offsetof(g::FacilityNode, name_loc_tag) == NODE_NAME &&
-              offsetof(g::FacilityNode, days_to_complete) == NODE_DAYS &&
+              offsetof(g::FacilityNode, name_loc_tag) == NODE_NAME && offsetof(g::FacilityNode, days_to_complete) == NODE_DAYS &&
               offsetof(g::FacilityNode, days_remaining) == NODE_DAYS_LEFT &&
-              offsetof(g::FacilityNode, purchased) == NODE_PURCHASED &&
-              offsetof(g::FacilityNode, seen_completed) == NODE_SEEN && offsetof(g::FacilityNode, ui_level) == 0xdc &&
-              offsetof(g::FacilityNode, ui_max_level) == 0xe0);
+              offsetof(g::FacilityNode, purchased) == NODE_PURCHASED && offsetof(g::FacilityNode, seen_completed) == NODE_SEEN &&
+              offsetof(g::FacilityNode, ui_level) == 0xdc && offsetof(g::FacilityNode, ui_max_level) == 0xe0);
 static_assert(offsetof(g::CareerSponsorsComponent, teams_begin) == SPONSOR_TEAMS &&
               offsetof(g::SponsorTeamRecord, team) == SPONSOR_TEAM_KEY &&
               offsetof(g::SponsorTeamRecord, sponsors_begin) == SPONSOR_LIST);
@@ -96,9 +95,11 @@ static_assert(sizeof(g::SponsorEntry) == SPONSOR_SIZE && offsetof(g::SponsorEntr
               offsetof(g::SponsorEntry, slot) == SPONSOR_SLOT && offsetof(g::SponsorEntry, loyalty_xp) == SPONSOR_XP &&
               offsetof(g::SponsorEntry, active) == SPONSOR_ACTIVE);
 static_assert(sizeof(g::SponsorLoyaltyLevel) == LEVEL_SIZE && offsetof(g::SponsorLoyaltyLevel, xp_threshold) == LEVEL_THRESHOLD);
-static_assert(offsetof(g::CostCapComponent, team_slots) == COSTCAP_SLOTS && offsetof(g::CostCapComponent, team_ctrl) == COSTCAP_CTRL &&
+static_assert(offsetof(g::CostCapComponent, team_slots) == COSTCAP_SLOTS &&
+              offsetof(g::CostCapComponent, team_ctrl) == COSTCAP_CTRL &&
               offsetof(g::CostCapTeam, season_slots) == COSTCAP_TEAM_SEASONS &&
-              offsetof(g::CostCapSeason, cached_expenses) == SEASON_EXPENSES && offsetof(g::CostCapSeason, cost_cap) == SEASON_CAP &&
+              offsetof(g::CostCapSeason, cached_expenses) == SEASON_EXPENSES &&
+              offsetof(g::CostCapSeason, cost_cap) == SEASON_CAP &&
               offsetof(g::CostCapSeason, cached_modifier) == SEASON_MODIFIER);
 
 constexpr const char *BANK = "k_Career_CareerBankComponentDesc";
@@ -197,7 +198,8 @@ bool post(void *msg, Fail &f)
     int r = live::post(msg);
     if (r == SWOFTY_ASSET_OK)
         return true;
-    return f.set(r == SWOFTY_ASSET_UNAVAILABLE ? SWOFTY_ASSET_UNAVAILABLE : SWOFTY_ASSET_LATE, "the game's message bus is not active");
+    return f.set(r == SWOFTY_ASSET_UNAVAILABLE ? SWOFTY_ASSET_UNAVAILABLE : SWOFTY_ASSET_LATE,
+                 "the game's message bus is not active");
 }
 
 struct Cash {
@@ -530,8 +532,8 @@ int add_renown(double delta)
     RenownRead after;
     Fail ignore;
     bool ok = renown_read(after, ignore);
-    swofty::log("[my-team] add_renown team 0x%08x %.2f (level %d) -> %.2f (level %d) (RenownAwardedMessage %+.2f)",
-                before.p.team, before.r.points, before.r.level, ok ? after.r.points : -1.0, ok ? after.r.level : -1, d);
+    swofty::log("[my-team] add_renown team 0x%08x %.2f (level %d) -> %.2f (level %d) (RenownAwardedMessage %+.2f)", before.p.team,
+                before.r.points, before.r.level, ok ? after.r.points : -1.0, ok ? after.r.level : -1, d);
     if (!ok || std::fabs(after.r.points - target) > 0.05) {
         f.set(SWOFTY_REFUSED, "renown is " + std::to_string(after.r.points) + ", wanted " + std::to_string(target));
         return done("add_renown", f);

@@ -69,12 +69,11 @@ constexpr size_t FAC_SLOTS = 0x2b8, FAC_CTRL = 0x2c0, FAC_COUNT = 0x2c8, FAC_ENT
 constexpr size_t FAC_DATA_LIST = 0x10, FAC_DATA_TEAM = 0x28;
 constexpr size_t FAC_TYPE = 0x0, FAC_TREE = 0x8, FAC_WORKFORCE = 0x50, FAC_WORKFORCE_SET = 0x54, FAC_HIGHEST = 0x1d8;
 constexpr size_t FAC_OBJECT_SIZE = 0x1f8, TREE_NODES = 0x8;
-constexpr size_t NODE_STATE = 0x8, NODE_STAT = 0xc, NODE_CHILDREN = 0x20, NODE_PHASE = 0x40, NODE_COST = 0x80,
-                 NODE_NAME = 0x88, NODE_DAYS = 0xa8, NODE_DAYS_LEFT = 0xac, NODE_PURCHASED = 0xb0, NODE_SEEN = 0xb3,
-                 NODE_SIZE = 0xe8;
+constexpr size_t NODE_STATE = 0x8, NODE_STAT = 0xc, NODE_CHILDREN = 0x20, NODE_PHASE = 0x40, NODE_COST = 0x80, NODE_NAME = 0x88,
+                 NODE_DAYS = 0xa8, NODE_DAYS_LEFT = 0xac, NODE_PURCHASED = 0xb0, NODE_SEEN = 0xb3, NODE_SIZE = 0xe8;
 constexpr size_t SPONSOR_TEAMS = 0x298, SPONSOR_TEAM_SIZE = 0x88, SPONSOR_TEAM_KEY = 0x8, SPONSOR_LIST = 0x18;
-constexpr size_t SPONSOR_SIZE = 0x160, SPONSOR_NAME = 0x10, SPONSOR_STAT = 0x28, SPONSOR_LEVELS = 0x98,
-                 SPONSOR_SLOT = 0xd8, SPONSOR_XP = 0x114, SPONSOR_ACTIVE = 0x158;
+constexpr size_t SPONSOR_SIZE = 0x160, SPONSOR_NAME = 0x10, SPONSOR_STAT = 0x28, SPONSOR_LEVELS = 0x98, SPONSOR_SLOT = 0xd8,
+                 SPONSOR_XP = 0x114, SPONSOR_ACTIVE = 0x158;
 constexpr size_t LEVEL_SIZE = 0x78, LEVEL_THRESHOLD = 0x4;
 constexpr size_t COSTCAP_SLOTS = 0x2d8, COSTCAP_CTRL = 0x2e0, COSTCAP_TEAM_SEASONS = 0x30;
 constexpr size_t SEASON_EXPENSES = 0x8, SEASON_CAP = 0xc, SEASON_MODIFIER = 0x10;
@@ -94,13 +93,37 @@ constexpr double RENOWN_MAX = 100000.0;
 constexpr int SPONSOR_REASONS = 6;
 
 inline const char *const TX_NAMES[] = {
-    "none", "season_prize", "corporate_facility_income", "sponsor_signing_bonus", "primary_sponsor_payment",
-    "secondary_sponsor_payment", "damage_refund", "activity_income", "debug", "engine_deal", "personal_development",
-    "facility_running_cost", "facility_upgrade_engineering", "facility_upgrade_personnel", "facility_upgrade_corporate",
-    "facility_onboarding_gift", "driver_signing_bonus", "driver_salary", "driver_clause_penalty", "activity_cost",
-    "driver_contract_negotiation", "initial_cash", "primary_sponsor_objectives", "invitational_reward",
-    "secondary_sponsor_objectives", "department_event", "entry_status_bonus", "my_team_reward", "upgrade_development",
-    "sponsor_press_payout", "facility_upgrade",
+    "none",
+    "season_prize",
+    "corporate_facility_income",
+    "sponsor_signing_bonus",
+    "primary_sponsor_payment",
+    "secondary_sponsor_payment",
+    "damage_refund",
+    "activity_income",
+    "debug",
+    "engine_deal",
+    "personal_development",
+    "facility_running_cost",
+    "facility_upgrade_engineering",
+    "facility_upgrade_personnel",
+    "facility_upgrade_corporate",
+    "facility_onboarding_gift",
+    "driver_signing_bonus",
+    "driver_salary",
+    "driver_clause_penalty",
+    "activity_cost",
+    "driver_contract_negotiation",
+    "initial_cash",
+    "primary_sponsor_objectives",
+    "invitational_reward",
+    "secondary_sponsor_objectives",
+    "department_event",
+    "entry_status_bonus",
+    "my_team_reward",
+    "upgrade_development",
+    "sponsor_press_payout",
+    "facility_upgrade",
 };
 constexpr size_t TX_NAME_COUNT = sizeof TX_NAMES / sizeof TX_NAMES[0];
 
