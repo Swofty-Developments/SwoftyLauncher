@@ -108,6 +108,7 @@ init
   src/core/boxes/car_category.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/era_picker.cpp
+  src/core/career/wizard_choices.cpp
   src/core/career/career_wizard.cpp
   src/core/career/characters.cpp
   src/core/assets/lang_override.cpp
@@ -294,6 +295,7 @@ exit
   src/core/assets/lang_override.cpp
   src/core/career/characters.cpp
   src/core/career/career_wizard.cpp
+  src/core/career/wizard_choices.cpp
   src/core/boxes/era_picker.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/car_category.cpp

@@ -39,7 +39,9 @@ pub use career_content::{
     EVENT_CAREER_CONTENT_PRESSED, SwoftyCareerContent, SwoftyCareerContentDesc, SwoftyCareerContentInfo,
 };
 pub use career_saves::{CAREER_SAVES_VERSION, SwoftyCareerSaves, SwoftyText};
-pub use career_wizard::SwoftyCareerWizard;
+pub use career_wizard::{
+    CAREER_WIZARD_CHOICES_VERSION, SwoftyCareerWizard, SwoftyCareerWizardChoices, SwoftyWizardChoice,
+};
 pub use characters::SwoftyCharacters;
 pub use db::{DB_BOOL, DB_ENUM, DB_FLOAT, DB_ID, DB_INT, DB_STRING, SwoftyDb, SwoftyDbCursor, SwoftyDbValue};
 pub use era::{SwoftyEra, SwoftyEraBox};

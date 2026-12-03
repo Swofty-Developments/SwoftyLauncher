@@ -84,6 +84,8 @@ bool career_season_break();
 bool career_saving();
 bool career_saved();
 bool career_missing();
+bool career_wizard_choice(const char *group, const char *id, uint32_t option);
+bool my_team_team_picked(uint32_t team, uint32_t teammate, const char *team_label, const char *team_name);
 bool career_add_activity(swofty::career::events::AddActivity &payload);
 bool career_standings_rebuild(swofty::career::events::StandingsRebuild &payload);
 bool car_upgrades_fit(swofty::cars::events::UpgradesFit &payload);

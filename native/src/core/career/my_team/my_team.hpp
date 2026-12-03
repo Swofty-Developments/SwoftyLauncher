@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include <swofty_api.h>
 
@@ -17,6 +18,10 @@ int clear_adoption();
 
 int pick_team(SwoftyText request_json);
 int hide_setup_tile(const char *tile, int on);
+// The team picker's hooks (picker.cpp): a route the game runs while the picker is open (true when renamed), and Back
+// to the team icons step.
+bool picker_route(const std::string &route, void *name);
+void picker_back();
 
 int cash(int64_t *balance);
 int add_cash(int64_t amount);
