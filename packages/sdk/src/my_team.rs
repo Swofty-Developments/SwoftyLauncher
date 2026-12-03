@@ -44,7 +44,8 @@ pub struct SwoftyMyTeam {
     pub add_resource_points: Option<unsafe extern "C" fn(amount: i64) -> c_int>,
     pub facilities: Option<unsafe extern "C" fn(json: *mut c_char, cap: usize, len: *mut usize) -> c_int>,
     pub set_facility: Option<unsafe extern "C" fn(request_json: SwoftyText) -> c_int>,
-    pub renown: Option<unsafe extern "C" fn(value: *mut i32) -> c_int>,
-    pub add_renown: Option<unsafe extern "C" fn(delta: i32) -> c_int>,
+    pub renown: Option<unsafe extern "C" fn(points: *mut f64, level: *mut i32) -> c_int>,
+    pub add_renown: Option<unsafe extern "C" fn(delta: f64) -> c_int>,
+    pub add_sponsor_loyalty: Option<unsafe extern "C" fn(amount: i32, reason: u32) -> c_int>,
     pub snapshot: Option<unsafe extern "C" fn(json: *mut c_char, cap: usize, len: *mut usize) -> c_int>,
 }

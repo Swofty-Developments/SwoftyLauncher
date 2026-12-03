@@ -52,8 +52,9 @@ int resource_points(int64_t *points);
 int add_resource_points(int64_t amount);
 int facilities(char *json, size_t cap, size_t *len);
 int set_facility(SwoftyText request_json);
-int renown(int32_t *value);
-int add_renown(int32_t delta);
+int renown(double *points, int32_t *level);
+int add_renown(double delta);
+int add_sponsor_loyalty(int32_t amount, uint32_t reason);
 int snapshot(char *json, size_t cap, size_t *len);
 
 }

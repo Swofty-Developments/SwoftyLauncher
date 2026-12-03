@@ -196,6 +196,11 @@ inline bool hide_setup_tile(const std::string &tile, bool on)
     return t && t->hide_setup_tile && t->hide_setup_tile(tile.c_str(), on ? 1 : 0) == SWOFTY_ASSET_OK;
 }
 
+// The economy of the loaded career's player team. Flow thread only (an events or on_frame callback); empty or false
+// with no career loaded, in the wrong mode, or when the game did not apply a write as asked. Cash, facilities, renown
+// and sponsors are My Team only; resource points work in Driver Career too (the driver's wallet).
+
+// The bank balance Team HQ shows.
 inline std::optional<int64_t> cash()
 {
     auto t = detail::table();
@@ -205,12 +210,14 @@ inline std::optional<int64_t> cash()
     return v;
 }
 
+// A My Team reward bank transaction: a non-zero 32-bit amount, the balance clamped to 0..INT32_MAX.
 inline bool add_cash(int64_t amount)
 {
     auto t = detail::table();
     return t && t->add_cash && t->add_cash(amount) == SWOFTY_ASSET_OK;
 }
 
+// The spendable resource points wallet (the team's in My Team, the driver's in Driver Career).
 inline std::optional<int64_t> resource_points()
 {
     auto t = detail::table();
@@ -220,12 +227,15 @@ inline std::optional<int64_t> resource_points()
     return v;
 }
 
+// Through the game's wallet adjust, clamped to 0..999999; false for a wallet the game marks unlimited.
 inline bool add_resource_points(int64_t amount)
 {
     auto t = detail::table();
     return t && t->add_resource_points && t->add_resource_points(amount) == SWOFTY_ASSET_OK;
 }
 
+// The player team's facilities in Team HQ's terms (Phase, workforce used / cap) with every upgrade node, and every
+// team's facility phases and levels (swofty_api.h has the shape).
 inline std::optional<std::string> facilities()
 {
     auto t = detail::table();
@@ -234,22 +244,52 @@ inline std::optional<std::string> facilities()
     return detail::json([&](char *out, size_t cap, size_t *len) { return t->facilities(out, cap, len); });
 }
 
+// {"facility": "engineering", "phase": 3} builds upgrades until Team HQ shows Phase 3; {"facility": "engineering",
+// "level": 2} builds every upgrade up to node phase 2; {"complete": true} finishes the builds in progress. Returns the SWOFTY_ASSET_* code (SWOFTY_REFUSED when the game refused a build).
 inline int set_facility(std::string_view request)
 {
     auto t = detail::table();
     return t ? detail::text(t->set_facility, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline std::optional<int32_t> renown()
+// "engineering", "personnel" or "corporate", to the Phase Team HQ shows.
+inline int set_facility_phase(std::string_view facility, int phase)
 {
-    auto t = detail::table();
-    int32_t v = 0;
-    if (!t || !t->renown || t->renown(&v) != SWOFTY_ASSET_OK)
-        return std::nullopt;
-    return v;
+    std::string request = "{\"facility\":\"" + std::string(facility) + "\",\"phase\":" + std::to_string(phase) + "}";
+    return set_facility(request);
 }
 
-inline bool add_renown(int32_t delta)
+// "engineering", "personnel" or "corporate", every upgrade up to node phase 1..4.
+inline int set_facility_level(std::string_view facility, int level)
+{
+    std::string request = "{\"facility\":\"" + std::string(facility) + "\",\"level\":" + std::to_string(level) + "}";
+    return set_facility(request);
+}
+
+// Finishes what is building in one facility, or in all of them with an empty name.
+inline int complete_facility_builds(std::string_view facility = {})
+{
+    std::string request = facility.empty() ? std::string("{\"complete\":true}")
+                                           : "{\"facility\":\"" + std::string(facility) + "\",\"complete\":true}";
+    return set_facility(request);
+}
+
+struct Renown {
+    double points = 0;
+    int32_t level = 0;
+};
+
+inline std::optional<Renown> renown()
+{
+    auto t = detail::table();
+    Renown r;
+    if (!t || !t->renown || t->renown(&r.points, &r.level) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return r;
+}
+
+// As the game's renown award, clamped to 0..100000.
+inline bool add_renown(double delta)
 {
     auto t = detail::table();
     return t && t->add_renown && t->add_renown(delta) == SWOFTY_ASSET_OK;
@@ -269,6 +309,24 @@ struct Adopted {
 
 }
 
+enum class LoyaltyReason : uint32_t {
+    race_weekend_primary,
+    race_weekend_secondary,
+    seasonal_goal,
+    facility_request,
+    department_event,
+    activity,
+};
+
+// Loyalty for the active primary sponsor, 1..100000, as the game's loyalty award.
+inline bool add_sponsor_loyalty(int32_t amount, LoyaltyReason reason = LoyaltyReason::race_weekend_primary)
+{
+    auto t = detail::table();
+    return t && t->add_sponsor_loyalty && t->add_sponsor_loyalty(amount, static_cast<uint32_t>(reason)) == SWOFTY_ASSET_OK;
+}
+
+// Cash with its sub-accounts and recent transactions, resource points, renown, facility levels, sponsors and the cost
+// cap, as one JSON object (null for a part the mode does not have).
 inline std::optional<std::string> snapshot()
 {
     auto t = detail::table();

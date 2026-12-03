@@ -208,8 +208,9 @@ MY_TEAM_INFO
     X(set_facility, 112)                                                                                                         \
     X(renown, 120)                                                                                                               \
     X(add_renown, 128)                                                                                                           \
-    X(snapshot, 136)
-static_assert(sizeof(SwoftyMyTeam) == 144 && alignof(SwoftyMyTeam) == 8 && SWOFTY_MY_TEAM_VERSION == 1 &&
+    X(add_sponsor_loyalty, 136)                                                                                                  \
+    X(snapshot, 144)
+static_assert(sizeof(SwoftyMyTeam) == 152 && alignof(SwoftyMyTeam) == 8 && SWOFTY_MY_TEAM_VERSION == 1 &&
               SWOFTY_MY_TEAM_EXISTING == 1);
 #define X(f, at) static_assert(offsetof(SwoftyMyTeam, f) == (at), #f);
 MY_TEAM_TABLE
@@ -244,6 +245,22 @@ static_assert(sizeof(SwoftyCareerWizardChoices) == 56 && alignof(SwoftyCareerWiz
               SWOFTY_CAREER_WIZARD_CHOICES_VERSION == 1);
 #define X(f, at) static_assert(offsetof(SwoftyCareerWizardChoices, f) == (at), #f);
 WIZARD_CHOICES_TABLE
+// SwoftyCareerRnd (SwoftyCoreCareerRnd, table version 1).
+#define CAREER_RND_TABLE                                                                                                         \
+    X(size, 0)                                                                                                                   \
+    X(version, 4)                                                                                                                \
+    X(teams, 8)                                                                                                                  \
+    X(upgrades, 16)                                                                                                              \
+    X(research, 24)                                                                                                              \
+    X(develop, 32)                                                                                                               \
+    X(fit, 40)                                                                                                                   \
+    X(unfit, 48)                                                                                                                 \
+    X(cancel, 56)                                                                                                                \
+    X(reset, 64)                                                                                                                 \
+    X(last, 72)
+static_assert(sizeof(SwoftyCareerRnd) == 80 && alignof(SwoftyCareerRnd) == 8 && SWOFTY_CAREER_RND_VERSION == 1);
+#define X(f, at) static_assert(offsetof(SwoftyCareerRnd, f) == (at), #f);
+CAREER_RND_TABLE
 #undef X
 
 int main()

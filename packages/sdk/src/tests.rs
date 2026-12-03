@@ -134,6 +134,9 @@ fn layout_matches_header() {
         "} SwoftyWizardChoice;",
         "} SwoftyCareerWizardChoices;",
         "SwoftyCoreCareerWizardChoices(void);",
+        "#define SWOFTY_CAREER_RND_VERSION 1",
+        "} SwoftyCareerRnd;",
+        "SwoftyCoreCareerRnd(void);",
         "#define SWOFTY_EVENT_CAREER_STARTING \"career.starting\"",
         "SWOFTY_CAREER_START_CONTINUE = 2",
         "} SwoftyCareerStart;",
@@ -621,6 +624,13 @@ fn voice_constants_match_header() {
         assert!(HEADER.contains(name), "{name}");
         assert_eq!(name.rsplit("= ").next().unwrap().parse::<i32>().unwrap(), value);
     }
+}
+
+#[test]
+fn career_rnd_table_matches_header() {
+    assert!(HEADER.contains(&format!(
+        "#define SWOFTY_CAREER_RND_VERSION {CAREER_RND_VERSION}\n"
+    )));
 }
 
 #[test]
