@@ -255,7 +255,8 @@ inline const Team *find_team(const Ctx &c, int64_t team)
 inline uint32_t owner_for(const Team &t, const Last &l) { return l.count && owner_valid(l.owner) ? l.owner : t.owner; }
 
 // A request: {"team": "player" | team key, "upgrade": node hash | "name": upgrade name | "department": name or 0..4
-// with "all": true, "days": 0..365 (research and develop; 0 or none is instant)}.
+// with "all": true, "car": 0 | 1 (one of the team's two cars; both when missing), "days": 0..365 (research and develop;
+// 0 or none is instant)}. Each car has its own tree: tree k is the team's car k.
 struct Request {
     int64_t team = -1;
     int64_t upgrade = -1;
@@ -263,6 +264,7 @@ struct Request {
     int dept = -1;
     bool all = false;
     int days = 0;
+    int car = -1;
 };
 
 inline int dept_of(const json::Value &v)
@@ -286,7 +288,8 @@ inline bool parse_request(const std::string &text, Request &r, std::string &why)
         why = "the request is not a JSON object";
         return false;
     }
-    const json::Value &team = j["team"], &up = j["upgrade"], &name = j["name"], &all = j["all"], &days = j["days"];
+    const json::Value &team = j["team"], &up = j["upgrade"], &name = j["name"], &all = j["all"], &days = j["days"],
+                      &car = j["car"];
     if (team.type == json::Value::Num) {
         if (team.n != double(int64_t(team.n)) || team.n < 0 || team.n > 4294967295.0) {
             why = "team is \"player\" or a team key";
@@ -328,6 +331,13 @@ inline bool parse_request(const std::string &text, Request &r, std::string &why)
         }
         r.days = int(days.n);
     }
+    if (car.type != json::Value::Null) {
+        if (car.type != json::Value::Num || (car.n != 0 && car.n != 1)) {
+            why = "car is 0 or 1";
+            return false;
+        }
+        r.car = int(car.n);
+    }
     int picks = (r.upgrade >= 0) + !r.name.empty() + r.all;
     if (picks != 1) {
         why = "name one upgrade (upgrade or name), or all with an optional department";
@@ -349,6 +359,8 @@ inline std::vector<Inst> pick(const Mem &m, const Team &t, const Request &r)
         if (!r.name.empty() && i.name != r.name)
             return;
         if (r.all && r.dept >= 0 && i.dept != r.dept)
+            return;
+        if (r.car >= 0 && i.tree != r.car)
             return;
         out.push_back(i);
     });
@@ -420,6 +432,7 @@ inline void upgrade_json(Json &w, const Inst &i, const Last &l, uint16_t day, co
     uint8_t s = l.count ? l.state : uint8_t(Invalid);
     w.begin_object();
     w.key("upgrade").integer(i.hash);
+    w.key("car").integer(i.tree);
     w.key("name").str(i.name);
     w.key("department").str(dept_name(i.dept));
     w.key("department_id").integer(i.dept);
@@ -450,8 +463,6 @@ inline void upgrade_json(Json &w, const Inst &i, const Last &l, uint16_t day, co
         w.key("facility_level").integer(i.unlock);
     if (i.row != TEAM_ROW)
         w.key("shared").boolean(true);
-    if (i.tree)
-        w.key("tree").integer(i.tree);
     if (!why.empty())
         w.key("reason").str(why);
     else if (const char *r = blocked_reason(l))

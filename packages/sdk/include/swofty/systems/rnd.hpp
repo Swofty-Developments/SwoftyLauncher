@@ -76,11 +76,13 @@ inline int text(int (*fn)(SwoftyText), std::string_view request)
     return fn ? fn({request.data(), request.size()}) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline std::string request(int64_t team, uint32_t upgrade, int days)
+inline std::string request(int64_t team, uint32_t upgrade, int days, int car = -1)
 {
     std::string r = "{\"team\":";
     r += team < 0 ? std::string("\"player\"") : std::to_string(team);
     r += ",\"upgrade\":" + std::to_string(upgrade);
+    if (car == 0 || car == 1)
+        r += ",\"car\":" + std::to_string(car);
     if (days > 0)
         r += ",\"days\":" + std::to_string(days);
     return r + "}";
@@ -98,8 +100,9 @@ inline std::optional<std::string> teams()
     return detail::json([&](char *out, size_t cap, size_t *len) { return t->teams(out, cap, len); });
 }
 
-// One team's upgrades (player, or a packed team key from teams()): {"team", ..., "upgrades": [{"upgrade", "name",
-// "department", "state", "fitted", "cost", "days", ...}]}.
+// One team's upgrades (player, or a packed team key from teams()): {"team", ..., "upgrades": [{"upgrade", "car",
+// "name", "department", "state", "fitted", "cost", "days", ...}]}. Each of the team's two cars has its own tree, so an
+// upgrade is listed once per car.
 inline std::optional<std::string> upgrades(int64_t team = player)
 {
     auto t = detail::table();
@@ -118,7 +121,7 @@ inline std::optional<std::string> last()
 }
 
 // The writes take the request JSON: {"team": "player" | key, "upgrade": hash | "name": upgrade name | "all": true with
-// an optional "department", "days": 0..365}.
+// an optional "department", "car": 0 | 1 (both cars when missing), "days": 0..365}.
 inline int research(std::string_view request)
 {
     auto t = detail::table();
@@ -142,7 +145,8 @@ inline int fit(std::string_view request)
     return t ? detail::text(t->fit, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline int fit(int64_t team, uint32_t upgrade) { return fit(detail::request(team, upgrade, 0)); }
+// Fits a developed upgrade onto one car (0 or 1).
+inline int fit(int64_t team, uint32_t upgrade, int car) { return fit(detail::request(team, upgrade, 0, car)); }
 
 inline int unfit(std::string_view request)
 {
@@ -150,7 +154,7 @@ inline int unfit(std::string_view request)
     return t ? detail::text(t->unfit, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline int unfit(int64_t team, uint32_t upgrade) { return unfit(detail::request(team, upgrade, 0)); }
+inline int unfit(int64_t team, uint32_t upgrade, int car) { return unfit(detail::request(team, upgrade, 0, car)); }
 
 // Cancels research or development in progress, with the game's refund.
 inline int cancel(std::string_view request)
@@ -159,7 +163,7 @@ inline int cancel(std::string_view request)
     return t ? detail::text(t->cancel, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline int cancel(int64_t team, uint32_t upgrade) { return cancel(detail::request(team, upgrade, 0)); }
+inline int cancel(int64_t team, uint32_t upgrade, int car = -1) { return cancel(detail::request(team, upgrade, 0, car)); }
 
 // Puts upgrades back to their unresearched state.
 inline int reset(std::string_view request)

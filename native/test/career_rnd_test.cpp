@@ -134,10 +134,11 @@ static void test_walk()
           "teams are found by -1 (the player's) or their key");
 
     std::string j = upgrades_json(f.mem(), c, c.teams[0], true);
-    CHECK(j.find("\"upgrade\":4369,\"name\":\"Front Wing\",\"department\":\"aerodynamics\",\"department_id\":0,"
+    CHECK(j.find("\"upgrade\":4369,\"car\":0,\"name\":\"Front Wing\",\"department\":\"aerodynamics\",\"department_id\":0,"
                  "\"state\":\"available\",\"state_id\":1,\"fitted\":false") != std::string::npos,
           "an upgrade lists its department, state and fitted");
-    CHECK(j.find("\"name\":\"Turbo\",\"department\":\"powertrain\",\"department_id\":3,\"state\":\"in_progress\",\"state_id\":2,"
+    CHECK(j.find("\"car\":0,\"name\":\"Turbo\",\"department\":\"powertrain\",\"department_id\":3,\"state\":\"in_progress\","
+                 "\"state_id\":2,"
                  "\"fitted\":false,\"start_day\":36,\"end_day\":46,\"progress\":0.4") != std::string::npos,
           "research in progress shows its days and progress");
     CHECK(j.find("Thermal") == std::string::npos, "a Tyres upgrade the Tyres addon has not enabled is not listed");
@@ -211,6 +212,8 @@ static void test_requests()
     CHECK(!parse_request("{\"upgrade\":5,\"department\":1}", r, why), "a department goes with all");
     CHECK(!parse_request("{\"team\":-3,\"upgrade\":5}", r, why), "a team key is not negative");
     CHECK(!parse_request("[1]", r, why), "a request is an object");
+    CHECK(parse_request("{\"upgrade\":5,\"car\":1}", r, why) && r.car == 1, "one car");
+    CHECK(!parse_request("{\"upgrade\":5,\"car\":2}", r, why), "car is 0 or 1");
     CHECK(nothing_moved({"prerequisites", "", "prerequisites", "facility_locked"}) ==
               "prerequisites: 2 upgrades; facility_locked: 1 upgrade",
           "the reasons nothing moved, most common first");

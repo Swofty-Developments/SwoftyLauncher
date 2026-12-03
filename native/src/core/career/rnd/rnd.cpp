@@ -245,8 +245,8 @@ const char *run(const Ctx &c, const Team &t, uint64_t inst, Stage st, bool dev, 
 
 void log_move(const char *op, const Team &t, const Inst &i, uint8_t from, uint8_t to, const char *note)
 {
-    swofty::log("[rnd] %s team 0x%08x \"%s\" 0x%08x %s: %s -> %s%s%s", op, t.key, i.name.c_str(), i.hash, dept_name(i.dept),
-                state_name(from), state_name(to), note ? ", " : "", note ? note : "");
+    swofty::log("[rnd] %s team 0x%08x car %u \"%s\" 0x%08x %s: %s -> %s%s%s", op, t.key, unsigned(i.tree), i.name.c_str(), i.hash,
+                dept_name(i.dept), state_name(from), state_name(to), note ? ", " : "", note ? note : "");
 }
 
 std::mutex &last_lock()
@@ -392,7 +392,7 @@ int press(const char *op, SwoftyText request, Button b)
     if (!prepare(request, p, f, true))
         return done(op, f);
     if (p.is.size() != 1) {
-        f.set(SWOFTY_ASSET_INVALID, "the request names more than one upgrade");
+        f.set(SWOFTY_ASSET_INVALID, "the upgrade is on both cars: name the car (0 or 1)");
         return done(op, f);
     }
     const Inst &i = p.is[0];

@@ -1578,16 +1578,18 @@ typedef struct SwoftyMyTeam {
    "player_team", "teams": [{"team" (packed key), "team_stat", "player", "mode", "owner", "counts": {"total",
    "unavailable", "available", "in_progress", "pending_development", "in_development", "pending_fitting",
    "completed", "failed", "facility_locked"}}]}. upgrades: team -1 for the player's team or a packed team key;
-   {"team", "team_stat", "player", "mode", "owner", "day", "lifecycle", "upgrades": [{"upgrade" (node hash), "name",
+   {"team", "team_stat", "player", "mode", "owner", "day", "lifecycle", "upgrades": [{"upgrade" (node hash), "car" (0 or
+   1: each of the team's two cars has its own tree, so an upgrade is listed once per car), "name",
    "department": "aerodynamics" | "chassis" | "durability" | "powertrain" | "tyres", "department_id", "state":
    "unavailable" | "available" | "in_progress" | "completed" | "failed" | "invalid" | "pending_development" |
    "in_development" | "pending_fitting", "state_id", "fitted", "start_day", "end_day", "progress" (0..1, while in
    progress or in development), "cost", "days", "develop_cost", "develop_days", "adaptation", "facility_locked",
-   "facility_level", "shared", "tree", "reason"}]}. A request is JSON: {"team": "player" | key, "upgrade": hash |
-   "name": upgrade name | "all": true with an optional "department", "days": 0..365}. research and develop run the
+   "facility_level", "shared", "reason"}]}. A request is JSON: {"team": "player" | key, "upgrade": hash | "name":
+   upgrade name | "all": true with an optional "department", "car": 0 | 1 (both cars when missing), "days": 0..365}. research and develop run the
    game's start (instant when days is 0 or missing, else ending that many days on) and, for an upgrade already in
    progress, its cancel first; RP is not charged. fit, unfit and cancel (with the game's refund) go through the R&D
-   screen's purchase request handler, one upgrade each. reset puts upgrades back to their unresearched state, as the
+   screen's purchase request handler, one upgrade on one car each (SWOFTY_ASSET_INVALID without "car" when the
+   upgrade is on both cars). reset puts upgrades back to their unresearched state, as the
    game's reset does. A write returns SWOFTY_ASSET_OK when every named upgrade reached the stage, SWOFTY_REFUSED when
    one did not (the game refused, or prerequisites, a facility lock, adaptation, Tyres without the Tyres addon), and
    SWOFTY_ASSET_INVALID for a bad request; last answers the touched upgrades after the latest write on this thread,
