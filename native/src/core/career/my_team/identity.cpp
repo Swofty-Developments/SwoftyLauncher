@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -195,9 +196,10 @@ public:
 private:
     void build(std::vector<runtime::CoreMixins> &out) override
     {
-        char v[16] = {};
-        if (guards::env_off("SWOFTY_MYTEAM_BADGE", v)) {
-            swofty::log("[myteam] badge off (SWOFTY_MYTEAM_BADGE=%s)", v);
+        const char *on = std::getenv("SWOFTY_MYTEAM_BADGE");
+        if (!on || std::strcmp(on, "1") != 0) {
+            swofty::log("[myteam] badge: an adopted career keeps the stock My Team badge (SWOFTY_MYTEAM_BADGE=1 tries the "
+                        "team's badge)");
             return;
         }
         if (!runtime::enabled("career", nullptr))
