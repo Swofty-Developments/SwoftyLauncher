@@ -5,6 +5,7 @@
 #include "core/career/ops/entrants.hpp"
 #include "core/career/ops/tables.hpp"
 #include "core/career/wizard_state.hpp"
+#include "core/guards/career/myteam_vehicle_heal_logic.hpp"
 #include "core/guards/guard.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/runtime/json.hpp"
@@ -49,8 +50,14 @@
 // The player's driver: CreateTeamAndVehicle builds the player's record from the driver at [setup +0x298] +0x260, which
 // the race gear tile copies from the setup record's +0xe0 (Game_MyTeamSetup_FlowMain case 4) only when +0xe0 names a
 // driver. The corporate tile sets +0xe0; with it left out (the Existing Team pick) +0xe0 is still empty at race gear and
-// AdvanceFadeOut fills it from the driver market just before this call, too late for +0x260, so the player had no
-// record and no row (y4). The wrap makes the copy again with the final +0xe0 before the call.
+// AdvanceFadeOut fills it from the driver market just before this call, too late for +0x260. The wrap makes the copy
+// again with the final +0xe0 before the call.
+//
+// The player's car: the call makes the created car from the stock My Team car whose engine byte (+0xce9) is the setup
+// record's +0xfe, which the corporate tile's engine pick sets. Left at 0xff no stock car matches, no car is made, and
+// the call skips the player's record, BuildEntrants and the sponsor (y4, y5: no player row). For the call the wrap sets
+// +0xfe to the adopted team's own engine, read from its car as Career_MyTeamSetup_CommitTeamIdentity does
+// (Ui_Unk_141220930), and puts it back after. The player still ends up in the team's own car (line_up).
 //
 // Isolation: adopt() binds the adoption to the running wizard and the wizard choice it holds (the Existing Team pick);
 // the build applies it only while that wizard still holds that option, so a new content tile press, Back past the team
@@ -73,7 +80,10 @@ constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
 constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
 constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
 constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
-constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0;
+constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_ENGINE = 0xfe, SETUP_ENTRANTS = 0x290;
+constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8;
+constexpr uint8_t NO_ENGINE = 0xff;
+constexpr size_t MAX_STOCK_CARS = 64;
 constexpr uintptr_t ICON_BEGIN = 0x298, ICON_END = 0x2a0, ICON_CAP = 0x2a8, ICON_PICKED = 0x2b0;
 constexpr size_t ICON_ENTRY = 0x30, MAX_ICONS = 16;
 
@@ -343,6 +353,64 @@ void seat_player_driver(uintptr_t setup, uintptr_t data)
                 label(live::stat_of(want), false).c_str(), al::none(have) ? "none" : label(live::stat_of(have), false).c_str());
 }
 
+struct Game {
+    bool u64(uint64_t a, uint64_t &out) { return mem::read(static_cast<uintptr_t>(a), out); }
+};
+
+uint8_t engine_of(Game &game, uintptr_t entrants, uint32_t handle)
+{
+    namespace mh = runtime::myteam_heal;
+    uint8_t engine = NO_ENGINE;
+    uint64_t car = mh::vehicle(game, entrants, handle);
+    if (!car || !mem::read(static_cast<uintptr_t>(car + mh::VEHICLE_ENGINE), engine))
+        return NO_ENGINE;
+    return engine;
+}
+
+uint8_t team_engine(uintptr_t setup, uint32_t team)
+{
+    uintptr_t e = 0, entrants = 0, begin = 0, end = 0;
+    std::vector<live::Row> rows;
+    if (!mem::read(setup + SETUP_ENTITY, e) || !mem::read(setup + SETUP_ENTRANTS, entrants) || !entrants ||
+        !mem::read(setup + SETUP_STOCK_CARS, begin) || !mem::read(setup + SETUP_STOCK_CARS + 8, end) || end <= begin ||
+        (end - begin) / sizeof(uint32_t) > MAX_STOCK_CARS || !live::entrant_rows(e, rows))
+        return NO_ENGINE;
+    Game game;
+    std::vector<uint8_t> stock;
+    for (uintptr_t at = begin; at < end; at += sizeof(uint32_t)) {
+        uint32_t handle = 0;
+        if (mem::read(at, handle))
+            if (uint8_t engine = engine_of(game, entrants, handle); engine != NO_ENGINE)
+                stock.push_back(engine);
+    }
+    if (stock.empty())
+        return NO_ENGINE;
+    for (auto &r : rows)
+        if (al::same_team(r.rec.team_stat_id, team) && live::has_car(r.rec) && live::position_of(r.rec) <= 1)
+            if (uint8_t engine = engine_of(game, entrants, r.rec.vehicle_ref);
+                std::find(stock.begin(), stock.end(), engine) != stock.end())
+                return engine;
+    return stock.front();
+}
+
+uint8_t set_engine(uintptr_t setup, uintptr_t data, uint32_t team)
+{
+    uint8_t was = NO_ENGINE;
+    if (!mem::read(data + RECORD_ENGINE, was) || was != NO_ENGINE)
+        return was;
+    uint8_t engine = team_engine(setup, team);
+    if (engine == NO_ENGINE) {
+        swofty::log("[myteam] adopt: the setup offers no stock My Team car to build %s's car from; the game makes no car "
+                    "for the player",
+                    label(live::stat_of(team), true).c_str());
+        return was;
+    }
+    *reinterpret_cast<volatile uint8_t *>(data + RECORD_ENGINE) = engine;
+    swofty::log("[myteam] adopt: the created car for %s is built on engine %u (setup record +0xfe was unset)",
+                label(live::stat_of(team), true).c_str(), unsigned(engine));
+    return was;
+}
+
 void create(void *setup, void *data)
 {
     if (!armed.load() || !setup || !data)
@@ -383,9 +451,13 @@ void create(void *setup, void *data)
         substitute = key;
     swofty::log("[myteam] adopt: %s career takes %s through the %s path", group.empty() ? "this" : group.c_str(),
                 label(a.team, true).c_str(), path);
-    seat_player_driver(s, reinterpret_cast<uintptr_t>(data));
+    auto d = reinterpret_cast<uintptr_t>(data);
+    seat_player_driver(s, d);
+    uint8_t engine = set_engine(s, d, key);
     orig_create(setup, data);
     substitute = 0;
+    if (engine == NO_ENGINE)
+        *reinterpret_cast<volatile uint8_t *>(d + RECORD_ENGINE) = NO_ENGINE;
     if (swapped)
         icon_restore(icons, saved, picked);
     bool ok = line_up(s, key, a.teammate == al::NONE ? al::NONE : al::driver_key(a.teammate));
