@@ -155,14 +155,40 @@ inline bool clear_adoption()
     return t && t->clear_adoption && t->clear_adoption() == SWOFTY_ASSET_OK;
 }
 
-// Opens the game's team select (and its teammate screen) from the My Team wizard.
-inline int pick_team(std::string_view request)
+// Opens the game's Driver Career team select (the content's grid teams, with the car preview) and then its teammate
+// screen from the My Team wizard's team icons step. Call it while a wizard choice's press is handled (the
+// career.wizard.choice event); the choice's own route is then not opened. request is "" or a JSON object (no fields in
+// table version 1). When the player has picked, my_team.team_picked fires and the wizard goes on to its next step
+// (classic drivers or confirm); Back on the team select returns to the team icons step and takes the choice's option
+// off. LATE outside a choice's press.
+inline int pick_team(std::string_view request = {})
 {
     auto t = detail::table();
     return t ? detail::text(t->pick_team, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-// Hides (on) or shows a My Team overview tile: "team", "corporate", ...
+namespace events {
+
+// my_team.team_picked (notify): the player picked a team (and teammate) in the team select pick_team opened. team and
+// teammate are stat ids (0x3fff: none); team_label and team_name are the team's database label and name. When the
+// wizard no longer holds the choice's option after a pick, the core clears the adoption, chosen text and hidden tiles
+// made for it and fires this again with team 0x3fff: the pick is withdrawn, nothing is left to undo.
+struct TeamPicked {
+    static constexpr const char *point = "my_team.team_picked";
+    static constexpr uint32_t version = 1;
+    uint32_t size, payload_version;
+    uint32_t team;
+    uint32_t teammate;
+    const char *team_label;
+    const char *team_name;
+};
+
+}
+
+// Hides (on) or shows a My Team overview tile: "owner", "background", "team", "corporate" or "race_gear". A hidden tile
+// counts as done, so the tiles after it open. Call it once the team is picked (my_team.team_picked); it holds while the
+// wizard holds the choice's option and the core drops it after. false: an unknown tile, no choice option held, or no
+// wizard choices.
 inline bool hide_setup_tile(const std::string &tile, bool on)
 {
     auto t = detail::table();

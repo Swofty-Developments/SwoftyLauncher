@@ -136,6 +136,8 @@ inline constexpr address<"Vm_TeamHq_BuildTabs"> Vm_TeamHq_BuildTabs{}; // L2 exp
 inline constexpr address<"Vm_TitleSponsorsItem_SetIcon"> Vm_TitleSponsorsItem_SetIcon{}; // L2 experimental
 using Vm_TitleSponsorsLoyalty_RefreshFlags_t = void(void *vm);
 inline constexpr fn<"Vm_TitleSponsorsLoyalty_RefreshFlags", Vm_TitleSponsorsLoyalty_RefreshFlags_t> Vm_TitleSponsorsLoyalty_RefreshFlags{}; // L2 experimental
+using Vm_Unk_141a22240_t = void(void *vm, const void *item);
+inline constexpr fn<"Vm_Unk_141a22240", Vm_Unk_141a22240_t> Vm_Unk_141a22240{}; // L2 experimental
 using Vm_WizardTitleSlice_DestroyRange_t = void(void *begin, void *end);
 inline constexpr fn<"Vm_WizardTitleSlice_DestroyRange", Vm_WizardTitleSlice_DestroyRange_t> Vm_WizardTitleSlice_DestroyRange{}; // L2 experimental
 inline constexpr data<"g_Vm_Registry", void *> g_Vm_Registry{}; // L3 stable

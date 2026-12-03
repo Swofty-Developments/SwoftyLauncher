@@ -36,6 +36,8 @@ fn layout_matches_header() {
     assert_eq!(std::mem::offset_of!(SwoftyApi, career_wizard), 160);
     assert_eq!(std::mem::size_of::<SwoftyCharacters>(), 64);
     assert_eq!(std::mem::size_of::<SwoftyCareerWizard>(), 72);
+    assert_eq!(std::mem::size_of::<SwoftyWizardChoice>(), 72);
+    assert_eq!(std::mem::size_of::<SwoftyCareerWizardChoices>(), 56);
     assert_eq!(std::mem::offset_of!(SwoftyApi, career), 120);
     assert_eq!(std::mem::offset_of!(SwoftyApi, popup), 128);
     assert_eq!(std::mem::offset_of!(SwoftyApi, lang), 136);
@@ -128,6 +130,10 @@ fn layout_matches_header() {
         "} SwoftyMyTeamInfo;",
         "} SwoftyMyTeam;",
         "SwoftyCoreMyTeam(void);",
+        "#define SWOFTY_CAREER_WIZARD_CHOICES_VERSION 1",
+        "} SwoftyWizardChoice;",
+        "} SwoftyCareerWizardChoices;",
+        "SwoftyCoreCareerWizardChoices(void);",
         "#define SWOFTY_EVENT_CAREER_STARTING \"career.starting\"",
         "SWOFTY_CAREER_START_CONTINUE = 2",
         "} SwoftyCareerStart;",

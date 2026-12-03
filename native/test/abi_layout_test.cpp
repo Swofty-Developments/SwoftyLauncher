@@ -215,6 +215,37 @@ static_assert(sizeof(SwoftyMyTeam) == 144 && alignof(SwoftyMyTeam) == 8 && SWOFT
 MY_TEAM_TABLE
 #undef X
 
+// SwoftyWizardChoice and SwoftyCareerWizardChoices (SwoftyCoreCareerWizardChoices, table version 1).
+#define WIZARD_CHOICE                                                                                                            \
+    X(size, 0)                                                                                                                   \
+    X(step, 4)                                                                                                                   \
+    X(option, 8)                                                                                                                 \
+    X(next_step, 12)                                                                                                             \
+    X(group, 16)                                                                                                                 \
+    X(id, 24)                                                                                                                    \
+    X(title, 32)                                                                                                                 \
+    X(description, 40)                                                                                                           \
+    X(chosen, 48)                                                                                                                \
+    X(route, 56)                                                                                                                 \
+    X(needs_option, 64)
+static_assert(sizeof(SwoftyWizardChoice) == 72 && alignof(SwoftyWizardChoice) == 8);
+#define X(f, at) static_assert(offsetof(SwoftyWizardChoice, f) == (at), #f);
+WIZARD_CHOICE
+#undef X
+#define WIZARD_CHOICES_TABLE                                                                                                     \
+    X(version, 0)                                                                                                                \
+    X(available, 8)                                                                                                              \
+    X(add, 16)                                                                                                                   \
+    X(remove, 24)                                                                                                                \
+    X(picked, 32)                                                                                                                \
+    X(chosen_text, 40)                                                                                                           \
+    X(step_route, 48)
+static_assert(sizeof(SwoftyCareerWizardChoices) == 56 && alignof(SwoftyCareerWizardChoices) == 8 &&
+              SWOFTY_CAREER_WIZARD_CHOICES_VERSION == 1);
+#define X(f, at) static_assert(offsetof(SwoftyCareerWizardChoices, f) == (at), #f);
+WIZARD_CHOICES_TABLE
+#undef X
+
 int main()
 {
     expect(sizeof(SwoftyLiveCar) == 208, "SwoftyLiveCar is 208 bytes, as in every earlier release");

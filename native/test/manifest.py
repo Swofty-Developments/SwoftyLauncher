@@ -77,6 +77,8 @@ UNITS = [
     Unit('direct_start', 'Direct start unit test'),
     Unit('direct_start_tt', 'Direct start Time Trial unit test'),
     Unit('characters_logic', 'Character override rules unit test'),
+    Unit('wizard_choices', 'Career wizard choice rules unit test'),
+    Unit('my_team_overview', 'My Team overview tile rules unit test'),
     Unit('dred', 'GPU device removal report unit test'),
     Unit('report_text', 'Crash report section text unit test'),
     Unit('hook_set', 'Core mixin set state unit test'),

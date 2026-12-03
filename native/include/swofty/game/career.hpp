@@ -1401,6 +1401,8 @@ inline constexpr fn<"Career_MyTeamDriverComms_UpdateDriverCard", Career_MyTeamDr
 using Career_MyTeamDriverDetails_BuildScreen_t = uint64_t(void *screen);
 inline constexpr fn<"Career_MyTeamDriverDetails_BuildScreen", Career_MyTeamDriverDetails_BuildScreen_t> Career_MyTeamDriverDetails_BuildScreen{}; // L2 experimental
 inline constexpr address<"Career_MyTeamDriverDetails_RefreshOffer"> Career_MyTeamDriverDetails_RefreshOffer{}; // L2 experimental
+using Career_MyTeamEntryPoint_ChosenText_t = void(void *wizard, uint8_t option, NeStr **label, NeStr **value);
+inline constexpr fn<"Career_MyTeamEntryPoint_ChosenText", Career_MyTeamEntryPoint_ChosenText_t> Career_MyTeamEntryPoint_ChosenText{}; // L2 experimental
 inline constexpr address<"Career_MyTeamF1Length_ChoiceTable"> Career_MyTeamF1Length_ChoiceTable{}; // L2 experimental
 inline constexpr address<"Career_MyTeamInitialEntryActivities_Event"> Career_MyTeamInitialEntryActivities_Event{}; // L2 experimental
 inline constexpr address<"Career_MyTeamLeftWithoutResearch_Check"> Career_MyTeamLeftWithoutResearch_Check{}; // L2 experimental

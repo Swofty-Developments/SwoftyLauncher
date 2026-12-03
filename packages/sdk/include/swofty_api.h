@@ -1109,6 +1109,44 @@ typedef struct SwoftyCareerWizard {
     int (*clear)(const char *group);
 } SwoftyCareerWizard;
 
+/* Wizard choices (swofty/career_wizard.hpp, standard library 1.11, experimental), from the core export
+   SwoftyCoreCareerWizardChoices; not a SwoftyApi field. Table version 1. A choice is a tile added to a stock step of
+   one data group's career wizard. Its press pushes option (0x20..0xff, bytes the game's own options never use), fires
+   career.wizard.choice, then opens route (a link of the step's route group; NULL or "" for the route of the step the
+   wizard pushed). The wizard pushes next_step after option (0: the step the game pushes after its own Create a Team
+   option). id is the tile id ([a-z0-9_]); title and description are the tile's lng keys; chosen is the lng key of
+   its breadcrumb row on the confirm step (NULL or "": none). The tile shows only in wizards whose options hold
+   needs_option (0: every wizard of the group; 3: My Team). Version 1 takes choices on step 16 (team icons) only;
+   while a group has one there that shows, the wizard shows step 16 even where the game would skip it.
+   remove drops the calling addon's choice. picked: 1 when the running wizard's options hold option, 0 when not.
+   chosen_text: the breadcrumb row of option reads text (UTF-8) for the running wizard; NULL or "" goes back to the
+   choice's chosen key. step_route fires the route of the running wizard's last step from the screen whose view
+   model is vm (a wizard step or a screen a choice opened). */
+#define SWOFTY_CAREER_WIZARD_CHOICES_VERSION 1
+typedef struct SwoftyWizardChoice {
+    uint32_t size;
+    uint32_t step;
+    uint32_t option;
+    uint32_t next_step;
+    const char *group;
+    const char *id;
+    const char *title;
+    const char *description;
+    const char *chosen;
+    const char *route;
+    uint32_t needs_option;
+} SwoftyWizardChoice;
+
+typedef struct SwoftyCareerWizardChoices {
+    uint32_t version;
+    int (*available)(void);
+    int (*add)(const SwoftyWizardChoice *choice);
+    int (*remove)(const char *group, const char *id);
+    int (*picked)(uint32_t option);
+    int (*chosen_text)(uint32_t option, const char *text);
+    int (*step_route)(void *vm);
+} SwoftyCareerWizardChoices;
+
 /* Era picker boxes (swofty/era.hpp). Present on cores that have them, NULL otherwise; the table is read
    only when the core exports SwoftyCoreEra, and SWOFTY_API_ERA marks a header that declares it. A box
    is a box in the Addons row of the Grand Prix / Time Trial era picker that selects entrant_list, which
@@ -2569,6 +2607,7 @@ typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
 typedef const SwoftyMfd *(*SwoftyCoreMfdFn)(void);
 typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
 typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
+typedef const SwoftyCareerWizardChoices *(*SwoftyCoreCareerWizardChoicesFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2603,6 +2642,7 @@ SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
 SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
 SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
 SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
+SWOFTY_EXPORT const SwoftyCareerWizardChoices *SwoftyCoreCareerWizardChoices(void);
 
 #ifdef __cplusplus
 }

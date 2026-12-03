@@ -53,6 +53,8 @@ fn every_c_type_keeps_its_size_alignment_and_field_offsets() {
     layout!(SwoftyCareerContent, 40, 8, [available: 0, add: 8, info: 16, data_group: 24, pressed: 32]);
     layout!(SwoftyCharacters, 64, 8, [available: 0, career_group: 8, swap: 16, mute: 24, string_set: 32, strings_json: 40, clear: 48, refresh: 56]);
     layout!(SwoftyCareerWizard, 72, 8, [available: 0, group: 8, starts_in_f1: 16, tile_route: 24, replace_step: 32, force_option: 40, confirm_route: 48, hide_driver_tab: 56, clear: 64]);
+    layout!(SwoftyWizardChoice, 72, 8, [size: 0, step: 4, option: 8, next_step: 12, group: 16, id: 24, title: 32, description: 40, chosen: 48, route: 56, needs_option: 64]);
+    layout!(SwoftyCareerWizardChoices, 56, 8, [version: 0, available: 8, add: 16, remove: 24, picked: 32, chosen_text: 40, step_route: 48]);
     layout!(SwoftyEraBox, 56, 8, [size: 0, entrant_list: 8, title: 16, image: 24, order: 32, time_trial_entrant_list: 40, only: 48]);
     layout!(SwoftyHud, 32, 8, [version: 0, available: 8, toast: 16, set: 24]);
     layout!(SwoftyEra, 24, 8, [available: 0, add_box: 8, count: 16]);
