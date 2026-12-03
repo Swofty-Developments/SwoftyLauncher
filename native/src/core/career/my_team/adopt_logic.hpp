@@ -63,6 +63,15 @@ inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate
     return p;
 }
 
+// The team position field (high byte set = valid, low byte = seat 0 or 1) for the teammate: the other seat when the
+// player already holds his.
+inline uint16_t other_seat(uint16_t field, int pos, int player_pos)
+{
+    if (pos < 0 || player_pos < 0 || pos != player_pos || player_pos > 1)
+        return field;
+    return uint16_t((field & 0xff00u) | uint16_t(player_pos ^ 1));
+}
+
 // A kind-0 team is a game database team; the stock team icons (Konnersport, Zenith) are database teams too but are the
 // game's own My Team picks, not an adopted grid team.
 inline bool existing(uint32_t kind, const std::string &label)

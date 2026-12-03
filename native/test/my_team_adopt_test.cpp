@@ -91,6 +91,10 @@ int main()
               closest({"lewis_hamilton"}, "hamilton") == "lewis_hamilton" && closest(labels, "audi").empty(),
           "a test adoption's label finds the grid's label: the same, a prefix, then a part");
 
+    CHECK(other_seat(0x0100, 0, 0) == 0x0101 && other_seat(0x0101, 1, 0) == 0x0101 && other_seat(0x0101, 1, 1) == 0x0100 &&
+              other_seat(0x0000, -1, 0) == 0x0000 && other_seat(0x0100, 0, -1) == 0x0100,
+          "the teammate takes the other seat when his clashes with the player's");
+
     if (failures)
         printf("%d failure(s)\n", failures);
     else

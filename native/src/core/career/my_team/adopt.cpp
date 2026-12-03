@@ -238,13 +238,19 @@ bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
         if (row_of(d, false, r))
             ok &= live::write_row(e, r, live::released_data(r), 0, r.rec.car_number);
     }
+    int player_pos = -1;
     for (auto [d, human] : {std::pair{plan.player_driver, true}, std::pair{plan.keep, false}}) {
         live::Row r;
         if (al::none(d) || !row_of(d, human, r))
             continue;
-        if (r.rec.vehicle_ref == seat.rec.vehicle_ref && r.rec.vehicle_customisation == seat.rec.vehicle_customisation)
+        int pos = live::position_of(r.rec);
+        uint16_t field = al::other_seat(r.rec.team_position, pos, player_pos);
+        if (human)
+            player_pos = pos;
+        if (field == r.rec.team_position && r.rec.vehicle_ref == seat.rec.vehicle_ref &&
+            r.rec.vehicle_customisation == seat.rec.vehicle_customisation)
             continue;
-        ok &= live::write_row(e, r, live::seat_data(r, seat), r.rec.team_position, r.rec.car_number);
+        ok &= live::write_row(e, r, live::seat_data(r, seat), field, r.rec.car_number);
     }
     std::vector<live::Row> after;
     if (live::entrant_rows(e, after))
