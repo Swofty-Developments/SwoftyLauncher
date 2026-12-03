@@ -69,10 +69,16 @@
 // player's driver (140c2a870.c 296-760). For the call the wrap sets +0xf0 to the picked teammate (or the seat 1 driver),
 // so the seat the player takes is his own driver's, and puts it back after.
 //
-// The engine deal: the call records the player's team in the engine suppliers' history ([setup +0x438] +0xe18, team ->
-// (date, engine +0xfe)), which the bank charges as a new power unit deal (lead e2e3: "Mercedes Power Unit Deal $2.8m"
-// on an adopted Williams). A real team keeps its own supply, so for the call the wrap clears [setup +0x438], whose only
-// use in the call is that record, and puts it back after.
+// The engine deal: the bank charges the power unit deal of the engine in +0xfe, as for a stock start with that engine
+// pick (Mercedes $4.2m in 2026 for both).
+//
+// The title sponsor: the call ends in Game_CareerSetup_AttachSponsorToEntrant(setup, record +0xfc, team), which signs
+// the corporate tile's sponsor pick: the signing bonus, the weekly payment and the seasonal goal. Left at -1 it signs
+// none. For the call the wrap sets +0xfc to the sponsor the stock Corporate screen offers first: its cards
+// (Career_MyTeamSetupVM_RefreshSelection) are the sponsors component's offers ([setup +0x428] +0x520..+0x528) sorted by
+// the signing bonus (+0xd4, scaled by the offer's modifier 7, Career_SponsorGoal_GetScaledRewardD4), highest first. The
+// wrap signs it only when the component's definitions (+0x500..+0x508), where the call looks it up, hold its id, and
+// puts +0xfc back after.
 //
 // Isolation: adopt() binds the adoption to the running wizard and the wizard choice it holds (the Existing Team pick);
 // the build applies it only while that wizard still holds that option, so a new content tile press, Back past the team
@@ -97,7 +103,12 @@ constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
 constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
 constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE = 0xf0, RECORD_ENGINE = 0xfe;
 constexpr uintptr_t SETUP_ENTRANTS = 0x290;
-constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8, SETUP_ENGINE_SUPPLIERS = 0x438;
+constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8, SETUP_SPONSORS = 0x428, RECORD_SPONSOR = 0xfc;
+constexpr uintptr_t SPONSOR_DEFS = 0x500, SPONSOR_OFFERS = 0x520, DEF_NAME = 0x10, DEF_ID = 0x28, DEF_BONUS = 0xd4,
+                    DEF_MODIFIERS = 0x130;
+constexpr uint8_t MODIFIER_SIGNING = 7;
+constexpr int16_t NO_SPONSOR = -1;
+constexpr size_t MAX_SPONSORS = 256, MAX_MODIFIERS = 64;
 constexpr uint32_t REAL_TEAM_LIVERY = 0x00000000u;
 constexpr uint8_t NO_ENGINE = 0xff;
 constexpr size_t MAX_STOCK_CARS = 64;
@@ -463,6 +474,88 @@ bool set_engine(uintptr_t setup, uintptr_t data, uint32_t team)
     return true;
 }
 
+std::vector<uintptr_t> sponsor_defs(uintptr_t comp, uintptr_t at)
+{
+    std::vector<uintptr_t> out;
+    uintptr_t b = 0, e = 0;
+    if (!mem::read(comp + at, b) || !mem::read(comp + at + 8, e) || e < b || (e - b) / sizeof(uintptr_t) > MAX_SPONSORS)
+        return out;
+    for (uintptr_t p = b; p < e; p += sizeof(uintptr_t)) {
+        uintptr_t def = 0;
+        if (mem::read(p, def) && mem::object_like(def))
+            out.push_back(def);
+    }
+    return out;
+}
+
+al::Offer offer_of(uintptr_t def)
+{
+    al::Offer o;
+    mem::read(def + DEF_ID, o.id);
+    mem::read(def + DEF_BONUS, o.bonus);
+    uintptr_t list = 0, ctrl = 0, b = 0, e = 0;
+    int32_t uses = 0;
+    if (!mem::read(def + DEF_MODIFIERS, list) || !mem::read(def + DEF_MODIFIERS + 8, ctrl) || !list || !ctrl ||
+        !mem::read(ctrl + 8, uses) || uses == 0 || !mem::read(list + 8, b) || !mem::read(list + 0x10, e) || e < b ||
+        (e - b) / 8 > MAX_MODIFIERS)
+        return o;
+    o.scaled = true;
+    for (uintptr_t p = b; p < e; p += 8) {
+        uint8_t id = 0;
+        if (mem::read(p, id) && id == MODIFIER_SIGNING) {
+            mem::read(p + 4, o.modifier);
+            break;
+        }
+    }
+    return o;
+}
+
+bool set_sponsor(uintptr_t setup, uintptr_t data, uint32_t team)
+{
+    int16_t was = 0;
+    uintptr_t comp = 0;
+    if (!mem::read(data + RECORD_SPONSOR, was) || was != NO_SPONSOR)
+        return false;
+    std::string name = label(live::stat_of(team), true);
+    if (!mem::read(setup + SETUP_SPONSORS, comp) || !mem::object_like(comp)) {
+        swofty::log("[myteam] adopt: the setup has no sponsors component; %s starts with no title sponsor", name.c_str());
+        return false;
+    }
+    std::vector<uintptr_t> defs = sponsor_defs(comp, SPONSOR_OFFERS);
+    std::vector<al::Offer> offers;
+    for (uintptr_t def : defs)
+        offers.push_back(offer_of(def));
+    int pick = al::first_offer(offers);
+    if (pick < 0) {
+        swofty::log("[myteam] adopt: the sponsors component offers no title sponsor; %s starts with none", name.c_str());
+        return false;
+    }
+    const al::Offer &o = offers[size_t(pick)];
+    bool defined = false;
+    for (uintptr_t def : sponsor_defs(comp, SPONSOR_DEFS)) {
+        int16_t id = NO_SPONSOR;
+        if (mem::read(def + DEF_ID, id) && id == o.id) {
+            defined = true;
+            break;
+        }
+    }
+    if (!defined) {
+        swofty::log("[myteam] adopt: the first title sponsor offered (%d) has no definition the setup signs; %s starts with "
+                    "none",
+                    int(o.id), name.c_str());
+        return false;
+    }
+    *reinterpret_cast<volatile int16_t *>(data + RECORD_SPONSOR) = o.id;
+    uintptr_t text = 0;
+    std::string sponsor;
+    if (!mem::read(defs[size_t(pick)] + DEF_NAME, text) || !mem::c_string(text, sponsor))
+        sponsor = "?";
+    swofty::log("[myteam] adopt: %s signs title sponsor %s (%d), the first of the %zu the Corporate screen offers (signing "
+                "bonus %lld)",
+                name.c_str(), sponsor.c_str(), int(o.id), offers.size(), static_cast<long long>(al::offer_bonus(o)));
+    return true;
+}
+
 void create(void *setup, void *data)
 {
     if (!armed.load() || !setup || !data)
@@ -518,16 +611,11 @@ void create(void *setup, void *data)
                     label(live::stat_of(who.teammate), false).c_str());
     }
     bool engine = set_engine(s, d, key);
-    uintptr_t suppliers = 0;
-    if (mem::read(s + SETUP_ENGINE_SUPPLIERS, suppliers) && suppliers) {
-        *reinterpret_cast<volatile uintptr_t *>(s + SETUP_ENGINE_SUPPLIERS) = 0;
-        swofty::log("[myteam] adopt: %s keeps its own engine supply; no new power unit deal is recorded for it",
-                    label(a.team, true).c_str());
-    }
+    bool sponsor = set_sponsor(s, d, key);
     orig_create(setup, data);
     substitute = 0;
-    if (suppliers)
-        *reinterpret_cast<volatile uintptr_t *>(s + SETUP_ENGINE_SUPPLIERS) = suppliers;
+    if (sponsor)
+        *reinterpret_cast<volatile int16_t *>(d + RECORD_SPONSOR) = NO_SPONSOR;
     if (engine)
         *reinterpret_cast<volatile uint8_t *>(d + RECORD_ENGINE) = NO_ENGINE;
     if (mate)

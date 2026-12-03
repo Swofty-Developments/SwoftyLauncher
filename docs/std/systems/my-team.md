@@ -77,13 +77,15 @@ The adoption belongs to the career being created in that wizard run, for the dat
 ## What changes
 
 - **The team.** The game builds the career with the adopted team as the player's team, the way it builds one of its own icon teams: the owner, the sponsor, R&D, facilities and standings all key on the real team. My Team 2025 goes through the game's team icons; My Team 2026 has none, so the game adds its created team as usual and the career takes the adopted team in its place.
-- **The line-up.** The player's row and the kept teammate get the team's car, livery and badge. Every other driver of the team, and any market teammate the wizard picked, is released.
+- **The line-up.** The player races as the team's race driver who is not the picked teammate (the seat 0 driver when no teammate is picked), in the team's car, livery and badge. The teammate and the reserves stay; only a market driver the game added is released.
+- **Money.** The career starts as a stock start with the same picks does: it signs the title sponsor the Corporate screen offers first (signing bonus, weekly payment and seasonal goal), and the bank charges the power unit deal for the team's own engine.
 - **The world.** An adopted career's sessions load the stock world (10 garages in 2025, 11 in 2026), not the 12-garage My Team world, so no garage is empty.
 - **Saves.** The career's team is the game database team. The created car, and in 2026 the created team, stay in the save unused. A loaded career is recognised as adopted from its own entrants, so it loads and plays without the addon that adopted it.
 
 ```text
 [myteam] adopt armed: a My Team career can run a real grid team
 [myteam] adopt: f1_career_2025 career takes ferrari through the team icon path
+[myteam] adopt: ferrari signs title sponsor ... (...), the first of the ... the Corporate screen offers (signing bonus ...)
 [myteam] adopt: lined up, ferrari rows: [player ... veh ...] [lewis_hamilton veh ...]
 [myteam] world: ferrari is adopted; the career setup's team layers (...) are dropped so its sessions load the stock world
 ```

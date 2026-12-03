@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -176,6 +177,30 @@ inline std::string grid_json(const std::vector<GridTeam> &teams)
         out += "]}";
     }
     return out + "]";
+}
+
+struct Offer {
+    int16_t id = -1;
+    uint32_t bonus = 0;
+    bool scaled = false;
+    float modifier = 0.0f;
+};
+
+inline int64_t offer_bonus(const Offer &o)
+{
+    if (!o.scaled)
+        return o.bonus;
+    float v = (o.modifier * float(o.bonus) + float(o.bonus)) / 1000.0f;
+    return int64_t(std::trunc(v + std::copysign(0.49999997f, v))) * 1000;
+}
+
+inline int first_offer(const std::vector<Offer> &offers)
+{
+    int best = -1;
+    for (size_t i = 0; i < offers.size(); i++)
+        if (offers[i].id >= 0 && (best < 0 || offer_bonus(offers[i]) > offer_bonus(offers[size_t(best)])))
+            best = int(i);
+    return best;
 }
 
 inline std::string adoption_json(uint32_t team, const std::string &team_label, uint32_t teammate,
