@@ -16,8 +16,9 @@
 // Ent_Get_Badge_Thunk([vm+0x308], &stat) (0x14246d820: kind = the key's low byte (< 3), index = its high 16 bits, list
 // [entrants+0x3b8+kind*0x10] with begin +8, end +0x10, 16-byte entries holding the record at +8; the record keeps its
 // key at +0x160) and hands the record's emblem colours (+0xc0, +0xc4, +0xc8) and background colours (+0x118, +0x11c,
-// +0x120) to the badge's layers. For an adopted team the background takes the team's three colours and the emblem the
-// secondary, primary and tertiary, so the stock emblem reads in the team's colours.
+// +0x120) to the badge's layers, as R, G, B, A bytes like the setup record (the stock emblem red reads ff5447ef). For an
+// adopted team the background takes the team's three colours and the emblem the secondary, tertiary and primary: the
+// emblem's first colour is its larger half and its second the other half, which would vanish into a primary background.
 namespace career::my_team::identity_logic {
 
 inline constexpr uintptr_t REC_TEAM_COLOURS = 0x14, REC_WEAR_COLOURS = 0x20, REC_LIVERY_COLOURS = 0x2c, REC_COLOURS_END = 0x38;
@@ -68,8 +69,8 @@ inline BadgeColours badge_colours(const Colours &c)
     for (int i = 0; i < 3; i++)
         b.bg[i] = rgba(c.team[i]);
     b.emblem[0] = rgba(c.team[1]);
-    b.emblem[1] = rgba(c.team[0]);
-    b.emblem[2] = rgba(c.team[2]);
+    b.emblem[1] = rgba(c.team[2]);
+    b.emblem[2] = rgba(c.team[0]);
     return b;
 }
 
