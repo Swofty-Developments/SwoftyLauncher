@@ -90,6 +90,15 @@
 // game's created team, not the adopted one) and for the adopted team in a loaded adopted career, so the real drivers
 // keep their own kit. Without that binding an adopted team signs no sponsor.
 //
+// The drivers' signing bonuses: after the call, Career_DriverContractsMyTeam_AppendMovesAndPostQuotes quotes a contract
+// for each race seat of the player's team (rows +0x81 set, +0x80 below 2) and posts its signing bonus to the team's bank
+// as a funds-checked type 16 transaction, as it does for a stock start's market teammate ($180k, y7-58). For an adopted
+// team those are its own drivers, already under contract (y10: $7.6m for Piastri and Norris with the sponsor's $8.07m in
+// the bank; y7, with no sponsor, failed the funds check and paid none). From the call until Team HQ first opens, the wrap
+// on Career_Bank_ApplyTransactionToBalance drops type 16 transactions on the adopted team's bank accounts, so neither the
+// balance nor the ledger the Finances screen lists carries them. Signings after that (the Driver Market, renewals) and
+// the weekly salaries are charged as usual. Without that binding the adopted team pays them.
+//
 // The economy log, for any My Team career this wrap sees created and any My Team career that loads: the starting cash
 // inputs the bank reads in the call (Career_Unk_140c63160: the setup cash row [[setup +0x430] +0x2f0] +0x4b0 in the rows
 // at +0x498, else the background values at +0x4c0, posted as type 26), the team's bank ledger (type:amount per account,
@@ -117,6 +126,7 @@ constexpr const char *MIXIN = "swofty_core.dll (my team adopt)";
 constexpr const char *CREATE = "Career_MyTeamSetup_CreateTeamAndVehicle";
 constexpr const char *ADD_TEAM = "Ent_EntrantsSystem_AddTeam";
 constexpr const char *DRIVER_KIT = "Career_MyTeam_ApplyLiveryDriverCustomisations";
+constexpr const char *APPLY_TXN = "Career_Bank_ApplyTransactionToBalance";
 constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0x2e8, SETUP_CUSTOMISATION = 0x298;
 constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE = 0xf0, RECORD_ENGINE = 0xfe;
 constexpr uintptr_t SETUP_ENTRANTS = 0x290, SETUP_TEAM = 0x2e4;
@@ -143,10 +153,15 @@ constexpr size_t ICON_ENTRY = 0x30, MAX_ICONS = 16;
 using Create = void(void *setup, void *data);
 using AddTeam = void *(void *entrants, void *record, uint32_t *result);
 using DriverKit = void(void *self, uint32_t team);
+using ApplyTxn = void(void *account, void *txn);
 
 Create *orig_create = nullptr;
 AddTeam *orig_add_team = nullptr;
 DriverKit *orig_driver_kit = nullptr;
+ApplyTxn *orig_apply_txn = nullptr;
+std::atomic<uintptr_t> waive_from{0}, waive_to{0};
+std::atomic<uint32_t> waive_team{0}, waived_count{0};
+std::atomic<int64_t> waived_sum{0};
 std::atomic<uint32_t> building{0};
 std::atomic<bool> armed{false};
 std::atomic<uint32_t> substitute{0};
@@ -710,6 +725,55 @@ void log_economy(uintptr_t e, uint32_t team, const char *when)
                 rp_wallets(e).c_str());
 }
 
+void open_waiver(uintptr_t e, uint32_t team)
+{
+    uintptr_t bank = e ? career::game::component(e, BANK) : 0, b = 0, end = 0;
+    if (!orig_apply_txn || !mem::object_like(bank) || !span(bank + BANK_TEAMS, BANK_TEAM, MAX_BANK_TEAMS, b, end))
+        return;
+    for (uintptr_t t = b; t < end; t += BANK_TEAM) {
+        uint32_t key = 0;
+        uintptr_t ab = 0, ae = 0;
+        if (!mem::read(t + BANK_TEAM_KEY, key) || !al::same_team(key, team))
+            continue;
+        if (!span(t + BANK_ACCOUNTS, BANK_ACCOUNT, MAX_ACCOUNTS, ab, ae) || ab == ae)
+            break;
+        waived_count = 0;
+        waived_sum = 0;
+        waive_team = team;
+        waive_from = 0;
+        waive_to = ae;
+        waive_from = ab;
+        return;
+    }
+    swofty::log("[myteam] adopt: %s has no bank accounts to read; it pays its drivers' signing bonuses",
+                team_tag(team).c_str());
+}
+
+void close_waiver(const char *when)
+{
+    if (!waive_from.exchange(0))
+        return;
+    waive_to = 0;
+    swofty::log("[myteam] adopt: %s paid no driver signing bonus at its start (%u waived, %lld in all); %s, so its later "
+                "signings pay as usual",
+                team_tag(waive_team.load()).c_str(), waived_count.load(), (long long)waived_sum.load(), when);
+}
+
+void apply_txn(void *account, void *txn)
+{
+    uintptr_t from = waive_from.load(), t = reinterpret_cast<uintptr_t>(txn);
+    uint8_t type = 0;
+    int32_t amount = 0;
+    if (!from || !mem::read(t, type) ||
+        !al::waived(type, reinterpret_cast<uintptr_t>(account), from, waive_to.load()) ||
+        !mem::read(t + LEDGER_AMOUNT, amount))
+        return orig_apply_txn(account, txn);
+    waived_count++;
+    waived_sum += amount;
+    swofty::log("[myteam] adopt: %s pays no driver signing bonus of %d: its own drivers are already under contract",
+                team_tag(waive_team.load()).c_str(), amount);
+}
+
 bool adopted_key(uint32_t key)
 {
     SwoftyMyTeamInfo info{};
@@ -817,8 +881,10 @@ void create(void *setup, void *data)
     }
     trim_world(s, label(a.team, true));
     uintptr_t e = 0;
-    if (mem::read(s + SETUP_ENTITY, e))
+    if (mem::read(s + SETUP_ENTITY, e)) {
         log_economy(e, key, "after create");
+        open_waiver(e, key);
+    }
     if (!a.applied)
         swofty_core::hooks::events::my_team_adopted(a.team, group.c_str());
 }
@@ -868,6 +934,12 @@ private:
             set.mixins.push_back({DRIVER_KIT, SWOFTY_MIXIN_WRAP, 100, (void *)&driver_kit, (void **)&orig_driver_kit});
         else
             swofty::log("[myteam] adopt: %s does not resolve; an adopted team signs no title sponsor", DRIVER_KIT);
+        if (swofty::api->resolve(APPLY_TXN))
+            set.mixins.push_back({APPLY_TXN, SWOFTY_MIXIN_WRAP, 100, (void *)&apply_txn, (void **)&orig_apply_txn});
+        else
+            swofty::log("[myteam] adopt: %s does not resolve; an adopted team pays its own drivers' signing bonuses at its "
+                        "start",
+                        APPLY_TXN);
         out.push_back(set);
     }
 
@@ -951,8 +1023,11 @@ bool editor_route(const std::string &route)
     return true;
 }
 
+void hub_entered() { close_waiver("Team HQ opened"); }
+
 void career_unloaded()
 {
+    close_waiver("the career unloaded");
     std::lock_guard<std::mutex> g(lock);
     if (state.pending && !state.path.empty()) {
         swofty::log("[myteam] adopt: the career built with %s unloaded; the adoption is done", label(state.team, true).c_str());

@@ -204,6 +204,13 @@ inline int first_offer(const std::vector<Offer> &offers)
     return best;
 }
 
+constexpr uint8_t DRIVER_SIGNING_BONUS = 16;
+
+inline bool waived(uint8_t type, uintptr_t account, uintptr_t from, uintptr_t to)
+{
+    return type == DRIVER_SIGNING_BONUS && from && account >= from && account < to;
+}
+
 inline std::string adoption_json(uint32_t team, const std::string &team_label, uint32_t teammate,
                                  const std::string &teammate_label, const std::string &group, const std::string &state)
 {

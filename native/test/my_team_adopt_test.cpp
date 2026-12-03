@@ -150,6 +150,14 @@ int main()
     CHECK(first_offer(locked) == 1, "a sponsor the Corporate screen does not offer (+0x110 set) is never signed");
     CHECK(first_offer({{11, 8089000, true, 0.0f, true}}) < 0, "only locked sponsors, no title sponsor");
 
+    CHECK(waived(DRIVER_SIGNING_BONUS, 0x2000, 0x2000, 0x2360) && waived(16, 0x21b0, 0x2000, 0x2360),
+          "a driver signing bonus on the adopted team's accounts is waived");
+    CHECK(!waived(17, 0x2000, 0x2000, 0x2360) && !waived(9, 0x2000, 0x2000, 0x2360) && !waived(3, 0x2000, 0x2000, 0x2360),
+          "salaries, the power unit deal and the sponsor's signing bonus are not waived");
+    CHECK(!waived(16, 0x2360, 0x2000, 0x2360) && !waived(16, 0x1e50, 0x2000, 0x2360),
+          "another team's driver signing bonus is not waived");
+    CHECK(!waived(16, 0x2000, 0, 0) && !waived(16, 0, 0, 0), "with no adopted start open nothing is waived");
+
     if (failures)
         printf("%d failure(s)\n", failures);
     else
