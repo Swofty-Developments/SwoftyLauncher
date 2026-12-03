@@ -1,0 +1,94 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// What the adoption decides from plain values (adopt.cpp; native/test/my_team_adopt_test.cpp): the keys, which rows of
+// the adopted team keep a seat, which one carries the team's real car, and the adoption's JSON.
+namespace career::my_team::adopt_logic {
+
+constexpr uint32_t NONE = 0xffffffffu;
+constexpr uint32_t NO_KEY = 0x3fff0000u;
+
+inline uint32_t team_key(uint32_t stat) { return stat << 16; }
+inline uint32_t driver_key(uint32_t stat) { return stat << 16; }
+inline bool same_team(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
+inline bool same_driver(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
+inline bool none(uint32_t key) { return (key & 0xffff0000u) == NO_KEY; }
+
+struct Seat {
+    uint32_t team = NO_KEY;
+    uint32_t driver = NO_KEY;
+    uint32_t vehicle = NO_KEY;
+    bool human = false;
+};
+
+struct Plan {
+    int player = -1;
+    int seat = -1;
+    uint32_t player_driver = NO_KEY;
+    uint32_t keep = NO_KEY;
+    std::vector<uint32_t> release;
+};
+
+// player: the team's human row. seat: the first other row on the team that holds a game database car (kind 0), not the
+// created My Team car the game added for the career: its car, livery and badge become the team's. keep: the requested
+// teammate's row when the team has one, else the seat row's driver. Every other row on the team is released.
+inline Plan plan(const std::vector<Seat> &rows, uint32_t team, uint32_t teammate, uint32_t created_vehicle)
+{
+    Plan p;
+    for (size_t i = 0; i < rows.size(); i++) {
+        const Seat &r = rows[i];
+        if (!same_team(r.team, team))
+            continue;
+        if (r.human && p.player < 0) {
+            p.player = int(i);
+            p.player_driver = r.driver;
+        } else if (!r.human && p.seat < 0 && !none(r.vehicle) && (r.vehicle & 0xff) == 0 && r.vehicle != created_vehicle) {
+            p.seat = int(i);
+        }
+    }
+    if (teammate != NONE)
+        for (auto &r : rows)
+            if (same_team(r.team, team) && !r.human && same_driver(r.driver, teammate)) {
+                p.keep = r.driver;
+                break;
+            }
+    if (none(p.keep) && p.seat >= 0)
+        p.keep = rows[size_t(p.seat)].driver;
+    for (auto &r : rows)
+        if (same_team(r.team, team) && !r.human && !same_driver(r.driver, p.keep))
+            p.release.push_back(r.driver);
+    return p;
+}
+
+// A kind-0 team is a game database team; the stock team icons (Konnersport, Zenith) are database teams too but are the
+// game's own My Team picks, not an adopted grid team.
+inline bool existing(uint32_t kind, const std::string &label)
+{
+    return kind == 0 && !label.empty() && label.rfind("konnersport", 0) != 0 && label.rfind("zenith", 0) != 0;
+}
+
+inline std::string quoted(const std::string &s)
+{
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\')
+            out += '\\';
+        if (static_cast<unsigned char>(c) >= 0x20)
+            out += c;
+    }
+    return out + "\"";
+}
+
+inline std::string adoption_json(uint32_t team, const std::string &team_label, uint32_t teammate,
+                                 const std::string &teammate_label, const std::string &group, const std::string &state)
+{
+    std::string out = "{\"team\":" + std::to_string(team) + ",\"team_label\":" + quoted(team_label);
+    if (teammate != NONE)
+        out += ",\"teammate\":" + std::to_string(teammate) + ",\"teammate_label\":" + quoted(teammate_label);
+    return out + ",\"data_group\":" + quoted(group) + ",\"state\":" + quoted(state) + "}";
+}
+
+}
