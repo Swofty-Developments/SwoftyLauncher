@@ -174,8 +174,9 @@ bool picker_route(const std::string &route, void *name)
     memcpy(&key, block + STATE_TEAM, sizeof key);
     memcpy(&mate, block + STATE_TEAMMATE, sizeof mate);
     uint32_t team = (key >> 16) & NO_STAT, teammate = (mate >> 16) & NO_STAT;
+    career::ops::live::labels();
     std::string label = team < NO_STAT ? career::ops::live::team_label(team) : std::string();
-    std::string tname = team < NO_STAT ? career::ops::live::team_name(team) : std::string();
+    std::string tname = label.empty() ? std::string() : team_display_name(label);
     std::string to = wz::last_step_route(wizard);
     if (to.empty())
         to = FALLBACK_NEXT;
