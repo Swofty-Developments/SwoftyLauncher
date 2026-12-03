@@ -2,8 +2,8 @@
 //! select's Back returns to the team icons step, and the team and teammate selects go on to the wizard's next step
 //! (classic drivers or confirm). The links are inert until the core's team picker (my_team::pick_team) fires the
 //! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs. The links into
-//! wizard steps (Back to the team icons step, the next steps) refresh the wizard summary between closing one screen and
-//! opening the next, as the game's own step links do, so the setup header shows the step's title.
+//! wizard steps (Back to the team icons step, the next steps) refresh the wizard summary once the step is open, so the
+//! setup header shows the step's title: the summary is a slice of the wizard steps, closed while a select is up.
 
 use swofty_formats::pkg::Node;
 
@@ -18,8 +18,10 @@ pub const TEAM_MATE_SELECT: &str = "driver_career_team_mate_select";
 pub const NEXT_STEPS: [&str; 2] = ["career_wizard_classic_drivers", "career_wizard_confirm"];
 const SUMMARY: &str = "career_wizard_summary";
 
-/// A link into a wizard step, shaped like the game's own (`routes_career_wizard.uir`): close `src`, refresh the wizard
-/// summary, open `dst`.
+/// A link from a select into a wizard step: close `src`, open `dst` (whose open brings the wizard summary back as one
+/// of its slices), then refresh the summary. The game's own step links refresh before the open, because between two
+/// steps the summary stays open; from a select it is not, and a refresh then fails with "Screen career_wizard_summary
+/// is not active".
 pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> Node {
     route(
         id,
@@ -31,16 +33,21 @@ pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> No
                 None,
             ),
             route_cmd(
-                "ViewModelCallback",
+                "TriggerSubRoute",
                 2,
-                &[("Message", "refresh"), ("Target", SUMMARY)],
+                &[
+                    ("SubRoute", "open"),
+                    ("Target", dst),
+                    ("From", src),
+                    ("Message", ""),
+                ],
                 Some("1"),
             ),
             route_cmd(
-                "TriggerSubRoute",
+                "ViewModelCallback",
                 3,
-                &[("SubRoute", "open"), ("Target", dst), ("From", src)],
-                Some("1"),
+                &[("Message", "refresh"), ("Target", SUMMARY)],
+                Some("2"),
             ),
         ],
         "3",
