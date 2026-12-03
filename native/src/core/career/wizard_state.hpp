@@ -121,5 +121,7 @@ void *team_icons_vm();
 bool in_choice_press();
 bool fire_route(void *vm, const char *route);
 std::string last_step_route(void *wizard);
+// Whether the choices part (its hooks and the My Team overview hooks) is installed.
+bool choices_live();
 
 }

@@ -28,6 +28,15 @@
 //   to both groups; my_team.team_picked fires with the picked keys first.
 // - Back: the team select's added back_N link returns to the team icons step, which takes the choice's option off
 //   (wizard_choices.cpp team_icons_build) and ends the picker.
+// - Overview (hide_setup_tile): Game_CustomisationMyTeamOverviewVM_Init builds one tile per call of
+//   Career_Build_MyTeamSetupSummaryPage(page, id, index, enabled), index 0 owner, 1 background, 2 team identity,
+//   3 corporate, 4 race gear, 5 advance; a press reads the index the tile stores, so a tile left out moves no other.
+//   A tile is enabled when every tile before it is done: setup record +0x3c owner, the background answers at
+//   +0x240 (count +0x260, none -1), +0x3d team, +0x3e corporate (and the budget check page +0x2ec), +0x3f race gear;
+//   page +0x2e8 set (the Team HQ edit) enables all. With tiles hidden the enabled flag skips the hidden ones.
+// - Seeding: Career_MyTeamSetupRecord_InitDefault (the wizard confirm's continue, before the overview) inits the
+//   setup record g_Game_MyTeamSetupData; after it, with a team picked in this wizard run, the picked teammate's key
+//   goes to +0xe0 and each hidden tile's done flag is set, so the overview opens on the tiles that are left.
 
 namespace career::my_team {
 
@@ -41,7 +50,17 @@ constexpr const char *FALLBACK_NEXT = "career_wizard_confirm";
 constexpr uintptr_t STATE_TEAMMATE = 0x0c, STATE_TEAM = 0x14, STATE_SIZE = 0x1d;
 constexpr uint32_t NO_STAT = 0x3fff, NO_KEY = NO_STAT << 16;
 
+constexpr const char *TILES[] = {"owner", "background", "team", "corporate", "race_gear"};
+constexpr int TILE_COUNT = 5, TILE_ADVANCE = 5;
+constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_DONE = 0x3c, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240,
+                    REC_ANSWER_COUNT = 0x260;
+constexpr uint32_t MAX_ANSWERS = 16;
+
 std::atomic<bool> armed{false};
+std::atomic<uint32_t> hidden{0};
+std::atomic<uint32_t> seed_teammate{0};
+std::atomic<bool> seed{false};
+std::atomic<uintptr_t> setup_record{0};
 std::atomic<uintptr_t> armed_wizard{0};
 std::atomic<uint32_t> armed_option{0};
 
@@ -64,6 +83,34 @@ std::string hex_block(const uint8_t *b, size_t n)
     return out;
 }
 
+int tile_index(const char *name)
+{
+    for (int i = 0; name && i < TILE_COUNT; i++)
+        if (!strcmp(name, TILES[i]))
+            return i;
+    return -1;
+}
+
+template <class T> T at(uintptr_t base, uintptr_t off)
+{
+    T v{};
+    swofty::mem::read(base + off, v);
+    return v;
+}
+
+bool tile_done(uintptr_t rec, uintptr_t page, int i)
+{
+    if (i == 1) {
+        uint64_t n = at<uint64_t>(rec, REC_ANSWER_COUNT);
+        for (uint64_t k = 0; k < n && k < MAX_ANSWERS; k++)
+            if (at<int64_t>(rec, REC_ANSWERS + 8 * k) == -1)
+                return false;
+        return true;
+    }
+    uint8_t flag = at<uint8_t>(rec, REC_DONE + (i == 0 ? 0 : i - 1));
+    return i == 3 ? flag && at<uint8_t>(page, PAGE_BUDGET) : flag != 0;
+}
+
 bool text_ok(SwoftyText r)
 {
     if (!r.data || !r.size)
@@ -75,6 +122,9 @@ bool text_ok(SwoftyText r)
 }
 
 }
+
+OverviewTile *orig_overview_tile = nullptr;
+SetupInit *orig_setup_init = nullptr;
 
 int pick_team(SwoftyText request)
 {
@@ -92,6 +142,7 @@ int pick_team(SwoftyText request)
     }
     if (swofty::mem::readable(state_block() + STATE_TEAMMATE, sizeof(uint32_t)))
         *reinterpret_cast<volatile uint32_t *>(state_block() + STATE_TEAMMATE) = NO_KEY;
+    seed = false;
     armed_wizard = reinterpret_cast<uintptr_t>(wizard);
     armed_option = options.back();
     armed = true;
@@ -130,6 +181,8 @@ bool picker_route(const std::string &route, void *name)
         to = FALLBACK_NEXT;
     swofty::log("[my-team] picker: picked team %u (%s, %s), teammate %u; driver career ui state %s; %s runs as %s", team,
                 label.c_str(), tname.c_str(), teammate, hex_block(block, STATE_SIZE).c_str(), route.c_str(), to.c_str());
+    seed_teammate = mate;
+    seed = true;
     swofty_core::hooks::events::my_team_team_picked(team, teammate, label.c_str(), tname.c_str());
     swofty::game::Ne_Make_StrFromCStr(static_cast<swofty::game::NeStr **>(name), to.c_str(), 0, 0);
     return true;
@@ -141,6 +194,76 @@ void picker_back()
         swofty::log("[my-team] picker: Back to the team icons step; the picker ends");
 }
 
-int hide_setup_tile(const char *, int) { return SWOFTY_ASSET_UNAVAILABLE; }
+void overview_reset()
+{
+    uint32_t was = hidden.exchange(0);
+    if (seed.exchange(false) || was)
+        swofty::log("[my-team] overview: the team icons step builds; hidden tiles and the picked team's seed are cleared");
+}
+
+void setup_init(void *record)
+{
+    orig_setup_init(record);
+    auto rec = reinterpret_cast<uintptr_t>(record);
+    if (!rec || !swofty::mem::in_image(rec))
+        return;
+    setup_record = rec;
+    if (!seed.load())
+        return;
+    uint32_t mate = seed_teammate.load(), mask = hidden.load();
+    if ((mate >> 16 & NO_STAT) != NO_STAT && swofty::mem::readable(rec + REC_TEAMMATE, sizeof mate))
+        *reinterpret_cast<volatile uint32_t *>(rec + REC_TEAMMATE) = mate;
+    std::string done;
+    for (int i : {0, 2, 3, 4})
+        if (mask >> i & 1) {
+            *reinterpret_cast<volatile uint8_t *>(rec + REC_DONE + (i == 0 ? 0 : i - 1)) = 1;
+            done += std::string(done.empty() ? "" : ", ") + TILES[i];
+        }
+    uint8_t head[0x100];
+    for (size_t i = 0; i < sizeof head; i++)
+        swofty::mem::read(rec + i, head[i]);
+    swofty::log("[my-team] overview: setup record seeded: teammate key %08x at +0xe0, done %s; record +0x00..+0xff %s", mate,
+                done.empty() ? "none" : done.c_str(), hex_block(head, sizeof head).c_str());
+}
+
+void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled)
+{
+    uint32_t mask = hidden.load();
+    auto pg = reinterpret_cast<uintptr_t>(page);
+    uintptr_t rec = setup_record.load();
+    if (!mask || !pg || at<uint8_t>(pg, PAGE_EDIT)) {
+        orig_overview_tile(page, id, index, enabled);
+        return;
+    }
+    if (index < TILE_COUNT && (mask >> index & 1)) {
+        swofty::log("[my-team] overview: tile %s left out", TILES[index]);
+        return;
+    }
+    if (rec && index <= TILE_ADVANCE) {
+        bool on = true;
+        for (int i = 0; i < index && i < TILE_COUNT; i++)
+            if (!(mask >> i & 1))
+                on = on && tile_done(rec, pg, i);
+        if (uint8_t(on) != enabled)
+            swofty::log("[my-team] overview: tile %u %s (the hidden tiles count as done)", unsigned(index),
+                        on ? "enabled" : "disabled");
+        enabled = on;
+    }
+    orig_overview_tile(page, id, index, enabled);
+}
+
+int hide_setup_tile(const char *tile, int on)
+{
+    int i = tile_index(tile);
+    if (i < 0)
+        return SWOFTY_ASSET_INVALID;
+    if (!wz::choices_live())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    uint32_t bit = 1u << i;
+    uint32_t was = on ? hidden.fetch_or(bit) : hidden.fetch_and(~bit);
+    if (bool(was & bit) != bool(on))
+        swofty::log("[my-team] overview: tile %s %s", tile, on ? "hidden" : "shown");
+    return SWOFTY_ASSET_OK;
+}
 
 }

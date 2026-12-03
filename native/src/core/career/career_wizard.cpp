@@ -340,6 +340,8 @@ const SwoftyCareerWizardChoices choices_table = {SWOFTY_CAREER_WIZARD_CHOICES_VE
 
 }
 
+bool career::wizard::choices_live() { return parts[CHOICES].live.load(); }
+
 extern "C" __declspec(dllexport) const SwoftyCareerWizardChoices *SwoftyCoreCareerWizardChoices(void) { return &choices_table; }
 
 namespace runtime {
@@ -367,7 +369,11 @@ static std::vector<CoreMixins> wizard_mixins()
                         {"site_Game_CareerWizardTeamIcons_Command", SWOFTY_MIXIN_SITE, 100, (void *)&team_icons_command,
                          nullptr},
                         {"Career_MyTeamEntryPoint_ChosenText", SWOFTY_MIXIN_WRAP, 100, (void *)&chosen_text,
-                         (void **)&orig_chosen}}});
+                         (void **)&orig_chosen},
+                        {"Career_Build_MyTeamSetupSummaryPage", SWOFTY_MIXIN_WRAP, 100,
+                         (void *)&career::my_team::overview_tile, (void **)&career::my_team::orig_overview_tile},
+                        {"Career_MyTeamSetupRecord_InitDefault", SWOFTY_MIXIN_WRAP, 100,
+                         (void *)&career::my_team::setup_init, (void **)&career::my_team::orig_setup_init}}});
     if (parts[4].offer())
         out.push_back(
             {TABS_MIXIN,

@@ -320,11 +320,33 @@ Back from the step the choice pushed (classic drivers or confirm) takes the opti
 
 ### The team picker
 
-`swofty::career::my_team::pick_team()` ([My Team](./my-team)) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
+`swofty::career::my_team::pick_team()` (`swofty/my_team.hpp`) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
 
 ```text
 [my-team] picker: opens driver_career_team_select for wizard option 0x20 (f1_career_2025)
 [my-team] picker: picked team 3 (ferrari, Ferrari), teammate 9; ...; open_confirm_selections runs as career_wizard_confirm
+```
+
+### My Team overview tiles
+
+After the wizard confirm a My Team career opens the overview: Owner, Background, Team identity, Corporate, Race gear and the advance tile. `swofty::career::my_team::hide_setup_tile(tile, on)` leaves a tile out of it for this wizard run: `"owner"`, `"background"`, `"team"`, `"corporate"` or `"race_gear"`. Call it after the pick (in the `my_team.team_picked` handler); the team icons step clears it when it shows again, as it clears the picked team.
+
+```cpp
+swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPicked &, const swofty::events::Context &) {
+    mt::hide_setup_tile("team", true);      // the team keeps its name, colours and livery
+    mt::hide_setup_tile("corporate", true); // and its drivers, sponsor and supplier
+});
+```
+
+- **Order:** each overview tile opens when the tiles before it are done. A hidden tile counts as done: the core sets its done flag in the setup record and leaves it out of the order, so Race gear and the advance open once Owner and Background are done.
+- **Seeding:** with a team picked in this wizard run, the setup record (`g_Game_MyTeamSetupData`, initialised when the wizard confirm continues) gets the picked teammate's driver key at +0xe0.
+- **Returns:** `false` for an unknown tile, or when the core has no wizard choices (their hooks also carry the overview's).
+
+```text
+[my-team] overview: tile team hidden
+[my-team] overview: setup record seeded: teammate key 00090000 at +0xe0, done team, corporate; record +0x00..+0xff ...
+[my-team] overview: tile team left out
+[my-team] overview: tile 4 enabled (the hidden tiles count as done)
 ```
 
 ## Routes the tile opens
@@ -379,6 +401,8 @@ choices          Ui_MyTeamTeamIcons_Select (wrap), site_Game_CareerWizardTeamIco
                  own tiles); the command site sees the pressed tile's djb2 in edx (rsi the view model, +0x270 the
                  wizard) and pushes the option with Game_CareerWizard_AddOption; the summary text wrap gives the
                  option's row (label = the chosen key)
+                 My Team overview: Career_Build_MyTeamSetupSummaryPage (wrap) leaves hidden tiles out and enables
+                 the tiles after them; Career_MyTeamSetupRecord_InitDefault (wrap) seeds the setup record
 confirm route    site_Game_CareerWizardConfirm_NextRoute (site)
                  rdx is the route the confirm step picked, rsi the view model (+0x270 the wizard)
 driver tabs      site_Game_DriverSelectHeader_BuildTabs (redirect), Game_DriverSelectHeader_SetTabState (wrap)

@@ -183,7 +183,9 @@ struct TeamPicked {
 
 }
 
-// Hides (on) or shows a My Team overview tile: "team", "corporate", ...
+// Hides (on) or shows a My Team overview tile for this wizard run: "owner", "background", "team", "corporate" or
+// "race_gear". A hidden tile counts as done, so the tiles after it open. Call it once the team is picked
+// (my_team.team_picked); the team icons step clears it when it shows again. false: an unknown tile, or no wizard choices.
 inline bool hide_setup_tile(const std::string &tile, bool on)
 {
     auto t = detail::table();

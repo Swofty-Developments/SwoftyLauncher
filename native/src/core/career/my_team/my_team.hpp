@@ -22,6 +22,15 @@ int hide_setup_tile(const char *tile, int on);
 // to the team icons step.
 bool picker_route(const std::string &route, void *name);
 void picker_back();
+// The My Team overview (picker.cpp, installed with the wizard choices): each tile's build (Career_Build_MyTeamSetupSummaryPage)
+// and the setup record's init (Career_MyTeamSetupRecord_InitDefault), and the reset when the team icons step builds.
+using OverviewTile = void(void *page, const void *id, uint8_t index, uint8_t enabled);
+using SetupInit = void(void *record);
+extern OverviewTile *orig_overview_tile;
+extern SetupInit *orig_setup_init;
+void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled);
+void setup_init(void *record);
+void overview_reset();
 
 int cash(int64_t *balance);
 int add_cash(int64_t amount);

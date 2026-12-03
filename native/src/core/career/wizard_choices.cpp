@@ -159,6 +159,7 @@ void team_icons_build(void *vm)
     if (!any.load() || !vm || !mem::read(reinterpret_cast<uintptr_t>(vm) + VM_WIZARD, wizard) || !wizard)
         return;
     note_wizard(wizard);
+    career::my_team::overview_reset();
     icons_vm = reinterpret_cast<uintptr_t>(vm);
     std::string group = wizard_group(wizard);
     auto options = bytes(wizard, OPTIONS);
