@@ -48,4 +48,6 @@ pub struct SwoftyMyTeam {
     pub add_renown: Option<unsafe extern "C" fn(delta: f64) -> c_int>,
     pub add_sponsor_loyalty: Option<unsafe extern "C" fn(amount: i32, reason: u32) -> c_int>,
     pub snapshot: Option<unsafe extern "C" fn(json: *mut c_char, cap: usize, len: *mut usize) -> c_int>,
+    pub skip_setup_question: Option<unsafe extern "C" fn(question: *const c_char, on: c_int) -> c_int>,
+    pub setup_text: Option<unsafe extern "C" fn(key: *const c_char, text: *const c_char) -> c_int>,
 }

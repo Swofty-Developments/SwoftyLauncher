@@ -55,6 +55,30 @@ int main()
     bool all_but_hidden[ol::TILE_COUNT] = {true, true, false, false, true};
     CHECK(ol::enabled(team_corporate, all_but_hidden, ol::TILE_ADVANCE));
 
+    uint32_t adopted = team_corporate | 1u << 4;
+    bool owner_background_only[ol::TILE_COUNT] = {true, true, false, false, false};
+    CHECK(ol::enabled(adopted, owner_background_only, ol::TILE_ADVANCE));
+    bool owner_done[ol::TILE_COUNT] = {true, false, false, false, false};
+    CHECK(!ol::enabled(adopted, owner_done, ol::TILE_ADVANCE));
+
+    CHECK(ol::question_index("owner") == 0);
+    CHECK(ol::question_index("facilities") == 1);
+    CHECK(ol::question_index("car_development") == 2);
+    CHECK(ol::question_index("cash") == 3);
+    CHECK(ol::question_index("rnd") == -1);
+    CHECK(ol::question_index(nullptr) == -1);
+    CHECK(!ol::skippable(0) && ol::skippable(1) && ol::skippable(2) && !ol::skippable(3) && !ol::skippable(4));
+    CHECK(ol::REC_ANSWERS + 8 * ol::QUESTION_COUNT == 0x260);
+    uint32_t both = 1u << 1 | 1u << 2;
+    CHECK(ol::shown_question(both, 1) == 3);
+    CHECK(ol::shown_question(both, 2) == 3);
+    CHECK(ol::shown_question(both, 3) == 3);
+    CHECK(ol::shown_question(both, 0) == 0);
+    CHECK(ol::shown_question(1u << 2, 1) == 1);
+    CHECK(ol::shown_question(1u << 2, 2) == 3);
+    CHECK(ol::shown_question(0xfu, 3) == 3);
+    CHECK(ol::shown_question(0xfu, 4) == 4);
+
     bool owner_only[ol::TILE_COUNT] = {true, false, false, false, false};
     CHECK(!ol::enabled(team_corporate, owner_only, 4));
     CHECK(ol::enabled(1u << 1, owner_only, 2));

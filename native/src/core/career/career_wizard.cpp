@@ -370,7 +370,9 @@ static std::vector<CoreMixins> wizard_mixins()
               {"Career_Build_MyTeamSetupSummaryPage", SWOFTY_MIXIN_WRAP, 100, (void *)&career::my_team::overview_tile,
                (void **)&career::my_team::orig_overview_tile},
               {"Career_MyTeamSetupRecord_InitDefault", SWOFTY_MIXIN_WRAP, 100, (void *)&career::my_team::setup_init,
-               (void **)&career::my_team::orig_setup_init}}});
+               (void **)&career::my_team::orig_setup_init},
+              {"Career_MyTeamOwnerBackgroundVM_OnAction", SWOFTY_MIXIN_WRAP, 100, (void *)&career::my_team::background_action,
+               (void **)&career::my_team::orig_background_action}}});
     if (parts[4].offer())
         out.push_back(
             {TABS_MIXIN,

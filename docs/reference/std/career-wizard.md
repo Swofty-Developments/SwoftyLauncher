@@ -350,6 +350,25 @@ swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPick
 [my-team] overview: tile 4 enabled (the hidden tiles count as done)
 ```
 
+The Background tile asks four questions in turn: the professional background, the starting facility investment, the starting car development and the starting cash. `swofty::career::my_team::skip_setup_question(question, on)` skips `"facilities"` or `"car_development"`: the skipped question takes its first card (Basic, No Development) as the answer and the screen goes on to the next question. The professional background opens the screen and the cash ends it, so those two always show. `swofty::career::my_team::setup_text(key, text)` shows `text` for a `lng_*` key, such as a card's description, while the setup runs; empty text drops it. Both hold like `hide_setup_tile`: call them after the pick, and the core drops them once the wizard no longer holds the choice's option.
+
+```cpp
+swofty::events::on<mt::events::TeamPicked>().after([](const mt::events::TeamPicked &, const swofty::events::Context &) {
+    mt::hide_setup_tile("race_gear", true);           // the drivers wear the team's kit and race its livery
+    mt::skip_setup_question("facilities", true);      // the team keeps its own facilities
+    mt::skip_setup_question("car_development", true); // and its own car
+    mt::setup_text("lng_my_team_cash_reserves_option_1_desc", "Buying the team has taken all your budget, ...");
+});
+```
+
+- **Returns:** `false` for another question name or a key that is not `lng_*`, when the running wizard holds no choice's option, or when the core has no wizard choices (or, for `setup_text`, no string overrides).
+
+```text
+[my-team] background: question facilities skipped while the wizard holds option 0x20
+[my-team] setup text lng_my_team_cash_reserves_option_1_desc set while the wizard holds option 0x20
+[my-team] background: facilities, car_development skipped (first card as the answer); the screen goes on to cash
+```
+
 ## Routes the tile opens
 
 `tile_route` only changes which route the tile fires: the route has to exist in the front end's routes. To skip the season length step, add a copy of `career_wizard_driver_career_to_f1` that goes to the settings step with an [erp operation](/reference/addons/asset-api). The F1 1990 addon's `erp/wizard.json`:
