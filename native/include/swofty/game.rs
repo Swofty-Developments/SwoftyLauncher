@@ -4277,6 +4277,8 @@ pub type Career_MyTeamDriverComms_UpdateDriverCard_t =
 pub type Career_MyTeamDriverDetails_BuildScreen_t = unsafe extern "C" fn(screen: *mut c_void) -> u64;
 pub type Career_MyTeamEntryPoint_ChosenText_t =
     unsafe extern "C" fn(wizard: *mut c_void, option: u8, label: *mut *mut NeStr, value: *mut *mut NeStr);
+pub type Career_MyTeam_ApplyLiveryDriverCustomisations_t =
+    unsafe extern "C" fn(self_: *mut c_void, packed_id: u32);
 pub type Career_Needs_DriverContract_t = unsafe extern "C" fn(contracts: *mut c_void) -> bool;
 pub type Career_OnlineNegotiations_CheckPlayerTurnGate_t = unsafe extern "C" fn(neg: *mut c_void) -> u64;
 pub type Career_OnlineNegotiations_RegisterMessageHandlers_Alloc_t = unsafe extern "C" fn(neg: *mut c_void);
@@ -7569,6 +7571,11 @@ pub mod bindings {
     };
     pub const Career_MyTeamYoungDriverProgramme_SelectDriver: Binding = Binding {
         id: "Career_MyTeamYoungDriverProgramme_SelectDriver",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Career_MyTeam_ApplyLiveryDriverCustomisations: Binding = Binding {
+        id: "Career_MyTeam_ApplyLiveryDriverCustomisations",
         kind: "func",
         status: Status::Experimental,
     };

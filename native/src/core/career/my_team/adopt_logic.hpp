@@ -184,6 +184,7 @@ struct Offer {
     uint32_t bonus = 0;
     bool scaled = false;
     float modifier = 0.0f;
+    bool locked = false;
 };
 
 inline int64_t offer_bonus(const Offer &o)
@@ -198,7 +199,7 @@ inline int first_offer(const std::vector<Offer> &offers)
 {
     int best = -1;
     for (size_t i = 0; i < offers.size(); i++)
-        if (offers[i].id >= 0 && (best < 0 || offer_bonus(offers[i]) > offer_bonus(offers[size_t(best)])))
+        if (offers[i].id >= 0 && !offers[i].locked && (best < 0 || offer_bonus(offers[i]) > offer_bonus(offers[size_t(best)])))
             best = int(i);
     return best;
 }
