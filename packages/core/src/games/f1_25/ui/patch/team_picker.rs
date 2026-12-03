@@ -1,13 +1,11 @@
 //! The My Team team picker's routes: the wizard's team icons step opens the Driver Career team select, the team
 //! select's Back returns to the team icons step, and the team and teammate selects go on to the wizard's next step
 //! (classic drivers or confirm). The links are inert until the core's team picker (my_team::pick_team) fires the
-//! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs. The links into
-//! wizard steps (Back to the team icons step, the next steps) build the step again once its slices are back, so the
-//! setup header shows the step's title: the summary and title slices are closed while a select is up.
+//! first one and renames the selects' `open_confirm_selections` to the wizard's next step while it runs.
 
 use swofty_formats::pkg::Node;
 
-use super::routes::{id_of, route, route_cmd, subpage_route};
+use super::routes::{id_of, subpage_route};
 use super::setup::{Placed, add_route};
 use crate::Result;
 use crate::ui::node::*;
@@ -16,54 +14,6 @@ pub const TEAM_ICONS: &str = "career_wizard_team_icons_select";
 pub const TEAM_SELECT: &str = "driver_career_team_select";
 pub const TEAM_MATE_SELECT: &str = "driver_career_team_mate_select";
 pub const NEXT_STEPS: [&str; 2] = ["career_wizard_classic_drivers", "career_wizard_confirm"];
-const SUMMARY: &str = "career_wizard_summary";
-const SLICES_SETTLE: &str = "0.2f";
-
-/// A link from a select into a wizard step: close `src`, open `dst`, wait a moment, then refresh the wizard summary and
-/// run `dst`'s view model callback again. The select closed the wizard's slices (the summary and the screen title), and
-/// `dst`'s open brings them back at the same time as `dst` builds, so the title `dst` posts reaches no title slice and
-/// the header shows CAREER SETUP (the game's first wizard step does the same). The game's own step-to-step links keep
-/// the slices open and refresh before the open.
-pub(super) fn wizard_step_route(id: &str, src: &str, dst: &str, kind: i32) -> Node {
-    route(
-        id,
-        vec![
-            route_cmd(
-                "TriggerSubRoute",
-                1,
-                &[("SubRoute", "close"), ("Target", src), ("To", dst)],
-                None,
-            ),
-            route_cmd(
-                "TriggerSubRoute",
-                2,
-                &[
-                    ("SubRoute", "open"),
-                    ("Target", dst),
-                    ("From", src),
-                    ("Message", ""),
-                ],
-                Some("1"),
-            ),
-            route_cmd("Wait", 3, &[("Time", SLICES_SETTLE)], Some("2")),
-            route_cmd(
-                "ViewModelCallback",
-                4,
-                &[("Message", "refresh"), ("Target", SUMMARY)],
-                Some("3"),
-            ),
-            route_cmd(
-                "ViewModelCallback",
-                5,
-                &[("Target", dst), ("Message", "")],
-                Some("3"),
-            ),
-        ],
-        "4,5",
-        kind,
-        Some(dst),
-    )
-}
 
 fn group<'a>(gs: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
     gs.iter_mut().find(|g| id_of(g) == Some(id))
@@ -110,15 +60,15 @@ pub fn team_picker_select_routes(data: &[u8], placed: &mut Placed) -> Result<Vec
         let gs = root_obj(p)?.at_mut("RouteGroupings")?.a_mut()?;
         if let Some(g) = group(gs, TEAM_SELECT) {
             let back = free_back(g)?;
-            place(g, wizard_step_route(&back, TEAM_SELECT, TEAM_ICONS, 2), placed)?;
+            place(g, subpage_route(&back, TEAM_SELECT, TEAM_ICONS, 2), placed)?;
             for next in NEXT_STEPS {
-                place(g, wizard_step_route(next, TEAM_SELECT, next, 1), placed)?;
+                place(g, subpage_route(next, TEAM_SELECT, next, 1), placed)?;
             }
             placed.screens.push(TEAM_SELECT.to_owned());
         }
         if let Some(g) = group(gs, TEAM_MATE_SELECT) {
             for next in NEXT_STEPS {
-                place(g, wizard_step_route(next, TEAM_MATE_SELECT, next, 1), placed)?;
+                place(g, subpage_route(next, TEAM_MATE_SELECT, next, 1), placed)?;
             }
             placed.screens.push(TEAM_MATE_SELECT.to_owned());
         }

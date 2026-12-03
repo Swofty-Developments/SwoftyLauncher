@@ -6,7 +6,6 @@ use super::messages::*;
 use super::persistent::*;
 use super::routes::*;
 use super::setup::*;
-use super::team_picker::wizard_step_route;
 use super::*;
 use crate::ui::check::stock_kept;
 use crate::ui::node::*;
@@ -1921,20 +1920,6 @@ fn the_team_picker_links_the_team_icons_step_and_the_driver_career_selects() {
     for next in NEXT_STEPS {
         assert!(has_route(&selects, TEAM_SELECT, next));
         assert!(has_route(&selects, TEAM_MATE_SELECT, next));
-    }
-    let p = Pkg::parse(&selects).unwrap();
-    let gs = p.root.o().unwrap().at("RouteGroupings").unwrap().a().unwrap();
-    let step = |g: &str, id: &str, dst: &str, kind: i32| {
-        assert_eq!(
-            canonical(&group_route(gs, g, id).unwrap()),
-            canonical(&wizard_step_route(id, g, dst, kind)),
-            "{g}.{id}"
-        );
-    };
-    step(TEAM_SELECT, "back_6", TEAM_ICONS, 2);
-    for next in NEXT_STEPS {
-        step(TEAM_SELECT, next, next, 1);
-        step(TEAM_MATE_SELECT, next, next, 1);
     }
     assert_eq!(placed.picker.len(), 6);
     assert!(placed.screens.iter().any(|s| s == TEAM_MATE_SELECT));
