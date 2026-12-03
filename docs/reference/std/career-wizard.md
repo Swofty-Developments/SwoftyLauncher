@@ -273,6 +273,7 @@ SWOFTY_ON_LOAD
     for (const char *group : {"f1_career_2025", "f1_career_2026"})
         wz::add_choice(group, {.id = "existing_team",
                                .option = kExisting,                 // 0x20..0xff
+                               .next_step = wz::step::confirm,      // the wizard confirm after the pick
                                .needs_option = wz::option::my_team, // My Team wizards only
                                .title = "lng_my_existing_team",
                                .description = "lng_my_existing_team_desc",
@@ -319,11 +320,11 @@ Back from the step the choice pushed (classic drivers or confirm) takes the opti
 
 ### The team picker
 
-`swofty::career::my_team::pick_team()` ([My Team](./my-team)) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires and the wizard goes on to its next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
+`swofty::career::my_team::pick_team()` ([My Team](./my-team)) opens the game's Driver Career team select from the team icons step, with the car preview and the career world's teams, then its teammate screen. Call it from the `career.wizard.choice` handler. When the player has picked, `my_team.team_picked` fires with the team and teammate stat ids and the wizard goes on to the choice's next step; Back on the team select returns to the team icons step. The launcher adds the routes it needs to the front end's routes (`routes_career_wizard.uir`: `career_wizard_team_icons_select.driver_career_team_select`; `routes_career_customisation.uir`: a `back_N` of `driver_career_team_select` to the team icons step, and `career_wizard_classic_drivers` and `career_wizard_confirm` in the team select and teammate groups).
 
 ```text
 [my-team] picker: opens driver_career_team_select for wizard option 0x20 (f1_career_2025)
-[my-team] picker: picked team 3 (ferrari, Ferrari), teammate 16383; ...; open_confirm_selections runs as career_wizard_classic_drivers
+[my-team] picker: picked team 3 (ferrari, Ferrari), teammate 9; ...; open_confirm_selections runs as career_wizard_confirm
 ```
 
 ## Routes the tile opens

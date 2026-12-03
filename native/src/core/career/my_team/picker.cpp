@@ -20,6 +20,9 @@
 //   opened. The team select lists the career world's teams (Game_TeamSelect_RebuildTeamList).
 // - Pick: on team_selected the team select's handler (Game_DriverCareerTeamSelect_OnMessage) writes the team key to
 //   g_Game_DriverCareerUi_State +0x14 and routes open_team_mate_select (teammate screen) or open_confirm_selections.
+//   The teammate screen (Game_DriverCareer_TeamMateSelectSpawn) writes the picked driver's keys to +0x0c (teammate),
+//   +0x10 and +0x14 (its team) before it routes open_confirm_selections. Keys are (stat << 16) | series; the picker
+//   sets +0x0c to the game's empty key when it opens, so a career that skips the teammate screen reports none.
 //   While the picker runs, open_confirm_selections (from the team select or the teammate screen) runs as the route
 //   of the wizard's last step (career_wizard_classic_drivers or career_wizard_confirm), a link the routes patch adds
 //   to both groups; my_team.team_picked fires with the picked keys first.
@@ -35,8 +38,8 @@ namespace wz = career::wizard;
 constexpr const char *TEAM_SELECT = "driver_career_team_select";
 constexpr const char *CONFIRM_SELECTIONS = "open_confirm_selections";
 constexpr const char *FALLBACK_NEXT = "career_wizard_confirm";
-constexpr uintptr_t STATE_TEAM = 0x14, STATE_SIZE = 0x1d;
-constexpr uint32_t NO_STAT = 0x3fff;
+constexpr uintptr_t STATE_TEAMMATE = 0x0c, STATE_TEAM = 0x14, STATE_SIZE = 0x1d;
+constexpr uint32_t NO_STAT = 0x3fff, NO_KEY = NO_STAT << 16;
 
 std::atomic<bool> armed{false};
 std::atomic<uintptr_t> armed_wizard{0};
@@ -87,6 +90,8 @@ int pick_team(SwoftyText request)
         swofty::log("[my-team] picker: g_Game_DriverCareerUi_State does not resolve on this build; pick_team is off");
         return SWOFTY_ASSET_UNAVAILABLE;
     }
+    if (swofty::mem::readable(state_block() + STATE_TEAMMATE, sizeof(uint32_t)))
+        *reinterpret_cast<volatile uint32_t *>(state_block() + STATE_TEAMMATE) = NO_KEY;
     armed_wizard = reinterpret_cast<uintptr_t>(wizard);
     armed_option = options.back();
     armed = true;
@@ -114,9 +119,10 @@ bool picker_route(const std::string &route, void *name)
     uint8_t block[STATE_SIZE] = {};
     for (size_t i = 0; i < STATE_SIZE; i++)
         swofty::mem::read(state_block() + i, block[i]);
-    uint32_t key = 0;
+    uint32_t key = 0, mate = 0;
     memcpy(&key, block + STATE_TEAM, sizeof key);
-    uint32_t team = key >> 16, teammate = NO_STAT;
+    memcpy(&mate, block + STATE_TEAMMATE, sizeof mate);
+    uint32_t team = (key >> 16) & NO_STAT, teammate = (mate >> 16) & NO_STAT;
     std::string label = team < NO_STAT ? career::ops::live::team_label(team) : std::string();
     std::string tname = team < NO_STAT ? career::ops::live::team_name(team) : std::string();
     std::string to = wz::last_step_route(wizard);
