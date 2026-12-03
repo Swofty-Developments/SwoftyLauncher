@@ -136,6 +136,17 @@ int main()
               other_seat(0x0000, -1, 0) == 0x0101 && other_seat(0x0000, -1, 1) == 0x0100 && other_seat(0x0100, 0, -1) == 0x0100,
           "the teammate takes the other seat when his clashes with the player's or he has none");
 
+    std::vector<Offer> offers = {{31, 7950000, false, 0.0f}, {12, 8070000, false, 0.0f}, {40, 8050000, false, 0.0f}};
+    CHECK(first_offer(offers) == 1, "the first title sponsor offered is the one with the highest signing bonus");
+    CHECK(offer_bonus({5, 8000000, true, 0.25f}) == 10000000 && offer_bonus({5, 8070400, true, 0.0f}) == 8070000 &&
+              offer_bonus({5, 8070400, false, 0.0f}) == 8070400,
+          "a signing bonus with a modifier list is scaled by modifier 7 and rounded to thousands");
+    std::vector<Offer> scaled = {{1, 8000000, true, 0.0f}, {2, 7000000, true, 0.25f}};
+    CHECK(first_offer(scaled) == 1, "the offers are ranked by the scaled bonus");
+    std::vector<Offer> tie = {{7, 8000000, false, 0.0f}, {8, 8000000, false, 0.0f}, {-1, 9000000, false, 0.0f}};
+    CHECK(first_offer(tie) == 0, "a tie goes to the earlier offer and an offer with no id is skipped");
+    CHECK(first_offer({}) < 0, "no offers, no title sponsor");
+
     if (failures)
         printf("%d failure(s)\n", failures);
     else
