@@ -252,6 +252,7 @@ void setup_init(void *record)
     if (!rec || !swofty::mem::in_image(rec))
         return;
     setup_record = rec;
+    seed_identity(rec);
     uintptr_t wizard = 0;
     uint32_t mask = live_hidden(wizard), mate = 0;
     {

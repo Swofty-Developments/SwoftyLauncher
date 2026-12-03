@@ -5,6 +5,7 @@
 // Built and run by native/test/run_tests.sh my_team_overview.
 
 #include "core/career/my_team/overview_logic.hpp"
+#include "core/career/my_team/identity_logic.hpp"
 #include <cstring>
 #include "core/career/my_team/picker_logic.hpp"
 
@@ -12,6 +13,7 @@
 
 namespace ol = career::my_team::overview_logic;
 namespace pl = career::my_team::picker_logic;
+namespace il = career::my_team::identity_logic;
 
 static int g_fail;
 
@@ -76,6 +78,34 @@ int main()
         CHECK(pl::picked({"haas", "haas"}, {}).name == "haas");
         CHECK(pl::picked({"", "?(7)"}, {}).name.empty());
         CHECK(pl::picked({"?", ""}, {"", "?(7)"}).label.empty());
+    }
+
+    {
+        CHECK(il::rgba(-1095852) == 0xff5447efu);
+        CHECK(il::rgba(-11151621) == 0xfffbd655u);
+        CHECK(il::rgba(-16711153) == 0xff0f0201u);
+        uint8_t rec[il::REC_COLOURS_END] = {};
+        il::Colours c;
+        c.team[0] = -1095852;
+        c.team[1] = -11151621;
+        c.team[2] = -16711153;
+        il::seed(rec, c);
+        const uint8_t team[12] = {0xef, 0x47, 0x54, 0xff, 0x55, 0xd6, 0xfb, 0xff, 0x01, 0x02, 0x0f, 0xff};
+        CHECK(std::memcmp(rec + il::REC_TEAM_COLOURS, team, sizeof team) == 0);
+        CHECK(std::memcmp(rec + il::REC_WEAR_COLOURS, team, sizeof team) == 0);
+        CHECK(std::memcmp(rec + il::REC_LIVERY_COLOURS, team, sizeof team) == 0);
+        CHECK(rec[0] == 0 && rec[0x13] == 0);
+        c.wear_valid = true;
+        c.wear[0] = int32_t(0xff112233u);
+        il::seed(rec, c);
+        CHECK(rec[il::REC_WEAR_COLOURS] == 0x11 && rec[il::REC_WEAR_COLOURS + 2] == 0x33 &&
+              rec[il::REC_WEAR_COLOURS + 3] == 0xff);
+        CHECK(rec[il::REC_TEAM_COLOURS] == 0xef);
+        CHECK(il::logo("ferrari") == "#overrides.teams.driver_select_team_logos.ferrari");
+        CHECK(il::swap("customisation.cstm_badge_large.emblem", true) == il::Swap::logo);
+        CHECK(il::swap("customisation.cstm_badge_large.emblem", false) == il::Swap::none);
+        CHECK(il::swap("customisation.cstm_badge_large.emblem_style", true) == il::Swap::blank_style);
+        CHECK(il::swap("customisation.cstm_badge_large.bg", true) == il::Swap::none);
     }
 
     if (g_fail)

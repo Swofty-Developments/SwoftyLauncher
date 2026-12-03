@@ -42,6 +42,8 @@ extern SetupInit *orig_setup_init;
 void overview_tile(void *page, const void *id, uint8_t index, uint8_t enabled);
 void setup_init(void *record);
 // Drops the hidden tiles and the picked team's seed once the wizard no longer holds the choice option they were set for.
+// Gives the setup record the adopted team's colours while an adoption is pending (identity.cpp).
+void seed_identity(uintptr_t rec);
 void overview_sweep(uintptr_t wizard, const std::vector<uint8_t> &options);
 
 int cash(int64_t *balance);

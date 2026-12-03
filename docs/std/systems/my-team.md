@@ -79,6 +79,7 @@ The adoption belongs to the career being created in that wizard run, for the dat
 - **The team.** The game builds the career with the adopted team as the player's team, the way it builds one of its own icon teams: the owner, the sponsor, R&D, facilities and standings all key on the real team. My Team 2025 goes through the game's team icons; My Team 2026 has none, so the game adds its created team as usual and the career takes the adopted team in its place.
 - **The line-up.** The player's row and the kept teammate get the team's car, livery and badge. Every other driver of the team, and any market teammate the wizard picked, is released.
 - **The world.** An adopted career's sessions load the stock world (10 garages in 2025, 11 in 2026), not the 12-garage My Team world, so no garage is empty.
+- **The Team HQ.** The setup made while the adoption is pending takes the team's colours, team wear colours and livery colours from the game database, so the HQ stripes, flags and teamwear follow the real team. The career's badge on the HQ building and lobby shows the team's logo (`#overrides.teams.driver_select_team_logos.<team>`) with no My Team emblem shape over it. The badge keys off the core's adopted state, so a reload shows it without the addon.
 - **Saves.** The career's team is the game database team. The created car, and in 2026 the created team, stay in the save unused. A loaded career is recognised as adopted from its own entrants, so it loads and plays without the addon that adopted it.
 
 ```text
@@ -100,4 +101,4 @@ if (auto t = mt::team(); t && t->adopted())
 ## Limits
 
 - Team HQ refuses its colours, badge, teamwear and car editors for an adopted team: the game edits only created teams.
-- `SWOFTY_MYTEAM_ADOPT=0` turns adoption off.
+- `SWOFTY_MYTEAM_ADOPT=0` turns adoption off. `SWOFTY_MYTEAM_BADGE=0` keeps the game's own badge for an adopted team.
