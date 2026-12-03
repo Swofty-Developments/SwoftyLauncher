@@ -112,6 +112,16 @@ inline void add_seat(std::vector<GridTeam> &teams, const GridTeam &team, const G
     t->drivers.push_back(driver);
 }
 
+// The label of labels that names want: the same label, else the first that starts with it, else the first that holds it.
+inline std::string closest(const std::vector<std::string> &labels, const std::string &want)
+{
+    for (int pass = 0; pass < 3; pass++)
+        for (auto &l : labels)
+            if (pass == 0 ? l == want : pass == 1 ? l.rfind(want, 0) == 0 : l.find(want) != std::string::npos)
+                return l;
+    return {};
+}
+
 inline std::string grid_json(const std::vector<GridTeam> &teams)
 {
     auto stat = [](uint32_t s) { return s == NONE ? std::string("null") : std::to_string(s); };

@@ -86,6 +86,11 @@ int main()
           "the grid JSON lists each team with its drivers");
     CHECK(grid_json({{NONE, "x", "X", {}}}).find("\"team\":null") != std::string::npos, "an unresolved stat is null");
 
+    std::vector<std::string> labels = {"ferrari_26", "mclaren_26", "ferrari"};
+    CHECK(closest(labels, "ferrari") == "ferrari" && closest(labels, "mclaren") == "mclaren_26" &&
+              closest({"lewis_hamilton"}, "hamilton") == "lewis_hamilton" && closest(labels, "audi").empty(),
+          "a test adoption's label finds the grid's label: the same, a prefix, then a part");
+
     if (failures)
         printf("%d failure(s)\n", failures);
     else

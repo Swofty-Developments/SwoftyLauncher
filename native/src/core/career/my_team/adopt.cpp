@@ -15,6 +15,7 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -115,9 +116,31 @@ void test_adoption()
     DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_MYTEAM_ADOPT", v, sizeof v);
     if (!n || n >= sizeof v)
         return;
-    std::string s(v), team = s, mate;
+    std::string s(v), team = s, mate, group = wizard_group();
     if (size_t c = s.find(','); c != std::string::npos)
         team = s.substr(0, c), mate = s.substr(c + 1);
+    json::Value grid;
+    std::vector<char> buf(32768);
+    size_t len = 0;
+    if (!group.empty() && grid_teams(group.c_str(), buf.data(), buf.size(), &len) == SWOFTY_ASSET_OK &&
+        json::parse(std::string(buf.data(), len), grid) && grid.type == json::Value::Arr) {
+        std::vector<std::string> teams;
+        for (auto &t : grid.a)
+            teams.push_back(t["label"].str());
+        std::string want = al::closest(teams, team);
+        std::vector<std::string> drivers;
+        for (auto &t : grid.a)
+            if (t["label"].str() == want)
+                for (auto &d : t["drivers"].a)
+                    drivers.push_back(d["label"].str());
+        std::string mate_label = mate.empty() ? std::string() : al::closest(drivers, mate);
+        swofty::log("[myteam] adopt: test grid of %s: %s", group.c_str(),
+                    std::string(buf.data(), std::min<size_t>(len, 900)).c_str());
+        if (!want.empty())
+            team = want;
+        if (!mate_label.empty())
+            mate = mate_label;
+    }
     int t = resolve(team, true), m = mate.empty() ? -1 : resolve(mate, false);
     std::lock_guard<std::mutex> g(lock);
     if (state.pending || t < 0)
@@ -126,7 +149,7 @@ void test_adoption()
     state.pending = true;
     state.team = uint32_t(t);
     state.teammate = m < 0 ? al::NONE : uint32_t(m);
-    state.group = wizard_group();
+    state.group = group;
     swofty::log("[myteam] adopt: test adoption %s (team %d), teammate %s", team.c_str(), t, mate.empty() ? "-" : mate.c_str());
 }
 
