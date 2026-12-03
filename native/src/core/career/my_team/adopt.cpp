@@ -124,6 +124,7 @@ void test_adoption()
     std::string s(v), team = s, mate, group = wizard_group();
     if (size_t c = s.find(','); c != std::string::npos)
         team = s.substr(0, c), mate = s.substr(c + 1);
+    bool gridded = false;
     json::Value grid;
     std::vector<char> buf(32768);
     size_t len = 0;
@@ -142,10 +143,14 @@ void test_adoption()
         swofty::log("[myteam] adopt: test grid of %s: %s", group.c_str(),
                     std::string(buf.data(), std::min<size_t>(len, 900)).c_str());
         if (!want.empty())
-            team = want;
+            team = want, gridded = true;
         if (!mate_label.empty())
             mate = mate_label;
     }
+    if (size_t y = group.find_last_of('_'); !gridded && y != std::string::npos && group.size() - y == 5 &&
+                                            team.find('_') == std::string::npos &&
+                                            resolve(team + "_" + group.substr(y + 3), true) >= 0)
+        team += "_" + group.substr(y + 3);
     int t = resolve(team, true), m = mate.empty() ? -1 : resolve(mate, false);
     std::lock_guard<std::mutex> g(lock);
     if (state.pending || t < 0)
@@ -201,7 +206,8 @@ void log_rows(const char *when, const std::vector<live::Row> &rows, uint32_t tea
                      r.rec.badge_stat_id, r.rec.team_position, unsigned(r.rec.car_number));
             out += b;
         }
-    swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(live::stat_of(team), true).c_str(), out.empty() ? " none" : out.c_str());
+    swofty::log("[myteam] adopt: %s, %s rows:%s", when, label(live::stat_of(team), true).c_str(),
+                out.empty() ? " none" : out.c_str());
 }
 
 bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
