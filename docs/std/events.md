@@ -192,6 +192,7 @@ career.calendar.add_activity     swofty/systems/career.hpp   career::events::Add
 career.contract.decide           swofty/systems/career.hpp   career::events::ContractDecide
 career.contract.sign             swofty/systems/career.hpp   career::events::ContractSign
 career.standings.rebuild         swofty/systems/career.hpp   career::events::StandingsRebuild
+my_team.adopted                  swofty/my_team.hpp          career::my_team::events::Adopted
 session.fuel.load                swofty/systems/tracks.hpp   tracks::events::FuelLoad
 session.player.control           swofty/systems/sessions.hpp sessions::events::PlayerControl
 session.lap                      swofty/systems/sessions.hpp sessions::events::Lap

@@ -1,4 +1,5 @@
 #include <swofty/mfd.hpp>
+#include <swofty/my_team.hpp>
 #include <swofty/systems/career.hpp>
 #include <swofty/systems/ai.hpp>
 #include <swofty/systems/cars.hpp>
@@ -98,6 +99,7 @@ static_assert(declared<swofty::voice::events::Command>(SWOFTY_POINT_CANCEL));
 static_assert(declared<swofty::laps::events::Sealing>(SWOFTY_POINT_MODIFY));
 static_assert(declared<swofty::weather::events::Setup>(SWOFTY_POINT_MODIFY));
 static_assert(declared<swofty::laps::events::Recorded>(SWOFTY_POINT_NOTIFY));
+static_assert(declared<swofty::career::my_team::events::Adopted>(SWOFTY_POINT_NOTIFY));
 static_assert(declared<swofty::spectator::events::HudVisible>(SWOFTY_POINT_MODIFY));
 static_assert(declared<so::BundleResolve>(SWOFTY_POINT_MODIFY));
 static_assert(declared<swofty::ui::events::EraTiles>(SWOFTY_POINT_MODIFY));
@@ -224,6 +226,14 @@ bool voice_command(swofty::voice::events::Command &payload) { return fire(payloa
 
 bool laps_sealing(swofty::laps::events::Sealing &payload) { return fire(payload); }
 bool weather_setup(swofty::weather::events::Setup &payload) { return fire(payload); }
+
+bool my_team_adopted(uint32_t team, const char *data_group)
+{
+    swofty::career::my_team::events::Adopted e{};
+    e.team = team;
+    e.data_group = data_group;
+    return fire(e);
+}
 
 bool laps_recorded(const char *path, int32_t time_ms, int32_t valid)
 {

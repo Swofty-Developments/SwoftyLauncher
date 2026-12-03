@@ -6,6 +6,7 @@
 #include "core/career/ops/tables.hpp"
 #include "core/career/wizard_state.hpp"
 #include "core/guards/guard.hpp"
+#include "core/hooks/core_events.hpp"
 #include "core/runtime/json.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -258,9 +259,12 @@ void create(void *setup, void *data)
     if (swapped)
         icon_restore(icons, saved, picked);
     bool ok = line_up(s, key, a.teammate == al::NONE ? al::NONE : al::driver_key(a.teammate));
-    std::lock_guard<std::mutex> g(lock);
-    state.applied = ok;
-    state.path = path;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        state.applied = ok;
+        state.path = path;
+    }
+    swofty_core::hooks::events::my_team_adopted(a.team, group.c_str());
 }
 
 void *add_team(void *entrants, void *record, uint32_t *result)
