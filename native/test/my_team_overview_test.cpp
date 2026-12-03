@@ -105,12 +105,33 @@ int main()
         CHECK(slot.valid && slot.kind == 2 && slot.index == 5);
         CHECK(!il::badge_slot(0x3fff0000u).valid);
         CHECK(!il::badge_slot(0x00000003u).valid);
-        c.team[0] = int32_t(0xff2d00e8u);
-        c.team[1] = int32_t(0xff40ecffu);
-        c.team[2] = int32_t(0xff2e2e2eu);
-        il::BadgeColours bc = il::badge_colours(c);
+        il::Colours ferrari;
+        const uint32_t ft[3] = {0xff2d00e8u, 0xff40ecffu, 0xff2e2e2eu}, fw[3] = {0xff0f1fe1u, 0xff40ecffu, 0xff2e2e2eu};
+        for (int i = 0; i < 3; i++) {
+            ferrari.team[i] = int32_t(ft[i]);
+            ferrari.wear[i] = int32_t(fw[i]);
+        }
+        ferrari.wear_valid = true;
+        il::BadgeColours bc = il::badge_colours(ferrari);
         CHECK(bc.bg[0] == 0xff2d00e8u && bc.bg[1] == 0xff40ecffu && bc.bg[2] == 0xff2e2e2eu);
         CHECK(bc.emblem[0] == 0xff40ecffu && bc.emblem[1] == 0xff2e2e2eu && bc.emblem[2] == 0xff2d00e8u);
+        il::Colours williams;
+        const uint32_t wt[3] = {0xffd86818u, 0xffbf1d00u, 0xff651b1bu}, ww[3] = {0xff692c2cu, 0xffbf1d00u, 0xff651b1bu};
+        for (int i = 0; i < 3; i++) {
+            williams.team[i] = int32_t(wt[i]);
+            williams.wear[i] = int32_t(ww[i]);
+        }
+        williams.wear_valid = true;
+        CHECK(il::contrast(0xff651b1bu, 0xffd86818u) < il::EMBLEM_CONTRAST);
+        CHECK(il::contrast(il::WHITE, 0xffd86818u) > il::contrast(il::BLACK, 0xffd86818u));
+        bc = il::badge_colours(williams);
+        CHECK(bc.emblem[0] == il::WHITE && bc.emblem[1] == 0xff651b1bu && bc.emblem[2] == 0xffd86818u);
+        il::Colours flat;
+        for (int i = 0; i < 3; i++)
+            flat.team[i] = int32_t(0xff808080u);
+        bc = il::badge_colours(flat);
+        CHECK(bc.emblem[0] == il::BLACK && bc.emblem[1] == il::WHITE);
+        CHECK(il::contrast(il::WHITE, il::BLACK) > 20.9 && il::contrast(il::WHITE, il::BLACK) < 21.1);
         CHECK(il::BADGE_BG_COLOURS + 12 <= il::BADGE_RECORD_END && il::BADGE_KEY + 4 == il::BADGE_RECORD_END);
     }
 
