@@ -64,11 +64,13 @@ pub fn team_picker_select_routes(data: &[u8], placed: &mut Placed) -> Result<Vec
             for next in NEXT_STEPS {
                 place(g, subpage_route(next, TEAM_SELECT, next, 1), placed)?;
             }
+            placed.screens.push(TEAM_SELECT.to_owned());
         }
         if let Some(g) = group(gs, TEAM_MATE_SELECT) {
             for next in NEXT_STEPS {
                 place(g, subpage_route(next, TEAM_MATE_SELECT, next, 1), placed)?;
             }
+            placed.screens.push(TEAM_MATE_SELECT.to_owned());
         }
         placed.screens.push(TEAM_ICONS.to_owned());
         placed.screens.extend(NEXT_STEPS.iter().map(|s| (*s).to_owned()));

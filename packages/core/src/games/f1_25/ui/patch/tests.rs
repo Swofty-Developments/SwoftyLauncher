@@ -1922,6 +1922,7 @@ fn the_team_picker_links_the_team_icons_step_and_the_driver_career_selects() {
         assert!(has_route(&selects, TEAM_MATE_SELECT, next));
     }
     assert_eq!(placed.picker.len(), 6);
+    assert!(placed.screens.iter().any(|s| s == TEAM_MATE_SELECT));
     assert!(placed.routes.is_empty());
     let mut again = Placed::default();
     assert!(team_picker_wizard_routes(&wizard, &mut again).is_err());
