@@ -76,8 +76,9 @@
 // The title sponsor: the call ends in Game_CareerSetup_AttachSponsorToEntrant(setup, record +0xfc, team), which signs
 // the corporate tile's sponsor pick: the signing bonus, the weekly payment and the seasonal goal. Left at -1 it signs
 // none. For the call the wrap sets +0xfc to the sponsor the stock Corporate screen offers first: its cards
-// (Career_MyTeamSetupVM_RefreshSelection) are the sponsors component's offers ([setup +0x428] +0x520..+0x528) sorted by
-// the signing bonus (+0xd4, scaled by the offer's modifier 7, Career_SponsorGoal_GetScaledRewardD4), highest first. The
+// (Career_MyTeamCorporateSetupVM_BuildCards through Career_Sponsors_GatherAvailableForTeam) are the sponsors
+// component's offers ([setup +0x428] +0x520..+0x528) whose +0x110 is 0, sorted by the signing bonus (+0xd4, scaled by
+// the offer's modifier 7, Career_SponsorGoal_GetScaledRewardD4), highest first. The
 // wrap signs it only when the component's definitions (+0x500..+0x508), where the call looks it up, hold its id, and
 // puts +0xfc back after.
 //
@@ -120,7 +121,7 @@ constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE
 constexpr uintptr_t SETUP_ENTRANTS = 0x290, SETUP_TEAM = 0x2e4;
 constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8, SETUP_SPONSORS = 0x428, RECORD_SPONSOR = 0xfc;
 constexpr uintptr_t SPONSOR_DEFS = 0x500, SPONSOR_OFFERS = 0x520, DEF_NAME = 0x10, DEF_ID = 0x28, DEF_BONUS = 0xd4,
-                    DEF_MODIFIERS = 0x130;
+                    DEF_MODIFIERS = 0x130, DEF_LOCKED = 0x110;
 constexpr uint8_t MODIFIER_SIGNING = 7;
 constexpr const char *BANK = "CareerBankComponent", *RP = "ResourcePointsComponent", *RP_WALLET = "Career_Get_RpWallet";
 constexpr uintptr_t BANK_TEAMS = 0x298, BANK_TEAM_KEY = 0x28, BANK_ACCOUNTS = 0x10, ACCOUNT_BALANCE = 0x10;
@@ -517,8 +518,10 @@ std::vector<uintptr_t> sponsor_defs(uintptr_t comp, uintptr_t at)
 al::Offer offer_of(uintptr_t def)
 {
     al::Offer o;
+    int32_t locked = 0;
     mem::read(def + DEF_ID, o.id);
     mem::read(def + DEF_BONUS, o.bonus);
+    o.locked = !mem::read(def + DEF_LOCKED, locked) || locked != 0;
     uintptr_t list = 0, ctrl = 0, b = 0, e = 0;
     int32_t uses = 0;
     if (!mem::read(def + DEF_MODIFIERS, list) || !mem::read(def + DEF_MODIFIERS + 8, ctrl) || !list || !ctrl ||
@@ -555,8 +558,11 @@ bool set_sponsor(uintptr_t setup, uintptr_t data, uint32_t team)
     }
     std::vector<uintptr_t> defs = sponsor_defs(comp, SPONSOR_OFFERS);
     std::vector<al::Offer> offers;
-    for (uintptr_t def : defs)
+    size_t open = 0;
+    for (uintptr_t def : defs) {
         offers.push_back(offer_of(def));
+        open += offers.back().locked ? 0 : 1;
+    }
     int pick = al::first_offer(offers);
     if (pick < 0) {
         swofty::log("[myteam] adopt: the sponsors component offers no title sponsor; %s starts with none", name.c_str());
@@ -584,7 +590,7 @@ bool set_sponsor(uintptr_t setup, uintptr_t data, uint32_t team)
         sponsor = "?";
     swofty::log("[myteam] adopt: %s signs title sponsor %s (%d), the first of the %zu the Corporate screen offers (signing "
                 "bonus %lld)",
-                name.c_str(), sponsor.c_str(), int(o.id), offers.size(), static_cast<long long>(al::offer_bonus(o)));
+                name.c_str(), sponsor.c_str(), int(o.id), open, static_cast<long long>(al::offer_bonus(o)));
     return true;
 }
 
