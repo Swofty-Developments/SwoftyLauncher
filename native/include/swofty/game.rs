@@ -7513,6 +7513,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Career_MyTeamSetup_CreateTeamAndVehicle: Binding = Binding {
+        id: "Career_MyTeamSetup_CreateTeamAndVehicle",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Career_MyTeamSetup_IsSelectionComplete: Binding = Binding {
         id: "Career_MyTeamSetup_IsSelectionComplete",
         kind: "func",
@@ -8795,6 +8800,11 @@ pub mod bindings {
     };
     pub const Ent_Deserialise_EntrantVector: Binding = Binding {
         id: "Ent_Deserialise_EntrantVector",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ent_EntrantsSystem_AddTeam: Binding = Binding {
+        id: "Ent_EntrantsSystem_AddTeam",
         kind: "func",
         status: Status::Experimental,
     };

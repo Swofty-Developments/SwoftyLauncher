@@ -1420,6 +1420,7 @@ inline constexpr address<"Career_MyTeamSetupVM_UpdateCostIcon"> Career_MyTeamSet
 inline constexpr address<"Career_MyTeamSetup_AdvanceFadeOut"> Career_MyTeamSetup_AdvanceFadeOut{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_CommitTeamIdentity"> Career_MyTeamSetup_CommitTeamIdentity{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_CopyOptionIdList"> Career_MyTeamSetup_CopyOptionIdList{}; // L2 experimental
+inline constexpr address<"Career_MyTeamSetup_CreateTeamAndVehicle"> Career_MyTeamSetup_CreateTeamAndVehicle{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_IsSelectionComplete"> Career_MyTeamSetup_IsSelectionComplete{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_StageSet"> Career_MyTeamSetup_StageSet{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSponsorDiscoveryReward_Describe"> Career_MyTeamSponsorDiscoveryReward_Describe{}; // L2 experimental
