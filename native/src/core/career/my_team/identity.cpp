@@ -145,7 +145,9 @@ void setup_badge(void *vm, uint32_t stat)
     std::lock_guard<std::mutex> g(logged_lock);
     if (logged.insert(key).second)
         swofty::log("[myteam] badge %08x of the adopted %s (%s): %s", stat, label.c_str(), state.c_str(),
-                    drawn  ? ("emblem layer shows " + logo + ", emblem style blank").c_str()
+                    drawn ? ("emblem layer given " + logo +
+                             ", which a render badge does not draw, so no emblem shows; emblem style blank")
+                                .c_str()
                     : !due ? "the badge asked for no emblem; left as the game drew it"
                            : "the emblem layer was not reachable; the emblem is left out");
 }
@@ -162,7 +164,7 @@ bool load_texture(void *vm, void *mods, uintptr_t *path)
     if (swap == il::Swap::logo) {
         logo_due = true;
         if (diag.fetch_add(1) < DIAG_CALLS)
-            swofty::log("[myteam] badge: emblem request %s / %s not loaded; the team's logo takes the layer", a.c_str(),
+            swofty::log("[myteam] badge: emblem request %s / %s not loaded; the My Team emblem is left off", a.c_str(),
                         nestr(slice).c_str());
         return false;
     }
@@ -215,7 +217,8 @@ private:
         if (!offered_set(MIXIN))
             return;
         armed = runtime::core_mixins_active(MIXIN);
-        swofty::log("[myteam] badge %s", guards::install_state(armed, "armed: an adopted team's HQ badge shows the team's logo"));
+        swofty::log("[myteam] badge %s",
+                    guards::install_state(armed, "armed: an adopted team's HQ badge leaves the My Team emblem off"));
     }
 };
 
