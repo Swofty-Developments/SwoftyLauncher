@@ -10,10 +10,10 @@
 // icons step the game would skip.
 namespace career::wizard::choice_logic {
 
-inline constexpr uint8_t STEP_SETTINGS = 5, STEP_CONFIRM = 6, STEP_SETTINGS_A = 7, STEP_SETTINGS_B = 8,
-                         STEP_CLASSIC_DRIVERS = 14, STEP_TEAM_ICONS = 16;
-inline constexpr uint8_t OPT_TWO_PLAYER = 1, OPT_MY_TEAM = 3, OPT_CREATE_TEAM = 0x1b, OPT_KONNERSPORT = 0x1c,
-                         OPT_ZENITH = 0x1d, OPT_TO_CONFIRM = 0xf, FIRST_CHOICE_OPTION = 0x20;
+inline constexpr uint8_t STEP_SETTINGS = 5, STEP_CONFIRM = 6, STEP_SETTINGS_A = 7, STEP_SETTINGS_B = 8, STEP_CLASSIC_DRIVERS = 14,
+                         STEP_TEAM_ICONS = 16;
+inline constexpr uint8_t OPT_TWO_PLAYER = 1, OPT_MY_TEAM = 3, OPT_CREATE_TEAM = 0x1b, OPT_KONNERSPORT = 0x1c, OPT_ZENITH = 0x1d,
+                         OPT_TO_CONFIRM = 0xf, FIRST_CHOICE_OPTION = 0x20;
 
 struct Choice {
     std::string group, id;

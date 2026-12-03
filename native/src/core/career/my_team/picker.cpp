@@ -53,8 +53,7 @@ constexpr uint32_t NO_STAT = 0x3fff, NO_KEY = NO_STAT << 16;
 
 namespace ol = career::my_team::overview_logic;
 
-constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240,
-                    REC_ANSWER_COUNT = 0x260;
+constexpr uintptr_t PAGE_EDIT = 0x2e8, PAGE_BUDGET = 0x2ec, REC_TEAMMATE = 0xe0, REC_ANSWERS = 0x240, REC_ANSWER_COUNT = 0x260;
 constexpr uint32_t MAX_ANSWERS = 16;
 
 std::atomic<bool> armed{false};

@@ -147,9 +147,9 @@ void store_record(const std::string &addon, const std::string &group)
 }
 
 constexpr int ROUTE = 1, STEPS = 2, TABS = 4, CHOICES = 5, PARTS = 6;
-runtime::loader::MixinPart parts[PARTS] = {{START_MIXIN, "start in F1"},   {nullptr, "tile route"},
+runtime::loader::MixinPart parts[PARTS] = {{START_MIXIN, "start in F1"},      {nullptr, "tile route"},
                                            {STEP_MIXIN, "steps and options"}, {CONFIRM_MIXIN, "confirm route"},
-                                           {TABS_MIXIN, "driver tabs"},     {CHOICES_MIXIN, "choices"}};
+                                           {TABS_MIXIN, "driver tabs"},       {CHOICES_MIXIN, "choices"}};
 
 bool part_live(int i) { return i == ROUTE ? runtime::tile_route_state() == runtime::TileRoute::live : parts[i].live.load(); }
 
@@ -314,8 +314,7 @@ int api_choice_remove(const char *group, const char *id)
     HMODULE owner = cu::caller(__builtin_return_address(0));
     std::string addon = runtime::older_addon(__builtin_return_address(0));
     std::lock_guard<std::mutex> g(lock);
-    std::erase_if(choice_entries,
-                  [&](const ChoiceEntry &e) { return e.c.group == group && e.c.id == id && e.owner == owner; });
+    std::erase_if(choice_entries, [&](const ChoiceEntry &e) { return e.c.group == group && e.c.id == id && e.owner == owner; });
     store_record(addon, group);
     any = any_effective();
     return SWOFTY_ASSET_OK;
@@ -363,17 +362,15 @@ static std::vector<CoreMixins> wizard_mixins()
         out.push_back({CONFIRM_MIXIN,
                        {{"site_Game_CareerWizardConfirm_NextRoute", SWOFTY_MIXIN_SITE, 100, (void *)&confirm_route, nullptr}}});
     if (parts[CHOICES].offer())
-        out.push_back({CHOICES_MIXIN,
-                       {{"Ui_MyTeamTeamIcons_Select", SWOFTY_MIXIN_WRAP, 100, (void *)&team_icons_build,
-                         (void **)&orig_team_icons},
-                        {"site_Game_CareerWizardTeamIcons_Command", SWOFTY_MIXIN_SITE, 100, (void *)&team_icons_command,
-                         nullptr},
-                        {"Career_MyTeamEntryPoint_ChosenText", SWOFTY_MIXIN_WRAP, 100, (void *)&chosen_text,
-                         (void **)&orig_chosen},
-                        {"Career_Build_MyTeamSetupSummaryPage", SWOFTY_MIXIN_WRAP, 100,
-                         (void *)&career::my_team::overview_tile, (void **)&career::my_team::orig_overview_tile},
-                        {"Career_MyTeamSetupRecord_InitDefault", SWOFTY_MIXIN_WRAP, 100,
-                         (void *)&career::my_team::setup_init, (void **)&career::my_team::orig_setup_init}}});
+        out.push_back(
+            {CHOICES_MIXIN,
+             {{"Ui_MyTeamTeamIcons_Select", SWOFTY_MIXIN_WRAP, 100, (void *)&team_icons_build, (void **)&orig_team_icons},
+              {"site_Game_CareerWizardTeamIcons_Command", SWOFTY_MIXIN_SITE, 100, (void *)&team_icons_command, nullptr},
+              {"Career_MyTeamEntryPoint_ChosenText", SWOFTY_MIXIN_WRAP, 100, (void *)&chosen_text, (void **)&orig_chosen},
+              {"Career_Build_MyTeamSetupSummaryPage", SWOFTY_MIXIN_WRAP, 100, (void *)&career::my_team::overview_tile,
+               (void **)&career::my_team::orig_overview_tile},
+              {"Career_MyTeamSetupRecord_InitDefault", SWOFTY_MIXIN_WRAP, 100, (void *)&career::my_team::setup_init,
+               (void **)&career::my_team::orig_setup_init}}});
     if (parts[4].offer())
         out.push_back(
             {TABS_MIXIN,

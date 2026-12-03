@@ -250,8 +250,7 @@ HubTab hub_from(const std::string &id, const Value &rec)
     return t;
 }
 
-Value wizard_record(const std::string &group, const std::vector<WizardEntry> &given,
-                    const std::vector<WizardChoice> &choices)
+Value wizard_record(const std::string &group, const std::vector<WizardEntry> &given, const std::vector<WizardChoice> &choices)
 {
     Value v = Value::object();
     v["content"] = nullptr;
@@ -317,8 +316,7 @@ std::vector<WizardChoice> wizard_choices(const Value &rec)
                 continue;
             int64_t step = c["step"].as_int(-1), option = c["option"].as_int(-1), next = c["next_step"].as_int(0),
                     needs = c["needs_option"].as_int(0);
-            if (step < 1 || step > 0xff || option < 0x20 || option > 0xff || next < 0 || next > 0xff || needs < 0 ||
-                needs > 0xff)
+            if (step < 1 || step > 0xff || option < 0x20 || option > 0xff || next < 0 || next > 0xff || needs < 0 || needs > 0xff)
                 continue;
             out.push_back({str(c, "id"), str(c, "title"), str(c, "description"), str(c, "chosen"), str(c, "route"),
                            uint32_t(step), uint32_t(option), uint32_t(next), uint32_t(needs)});

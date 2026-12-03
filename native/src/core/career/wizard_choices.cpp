@@ -164,8 +164,8 @@ void team_icons_build(void *vm)
     std::string group = wizard_group(wizard);
     auto options = bytes(wizard, OPTIONS);
     auto steps = bytes(wizard, STEPS);
-    if (!options.empty() && !steps.empty() && steps.back() != cl::STEP_TEAM_ICONS &&
-        is_icons_choice(group, options.back()) && pop_last(wizard, OPTIONS) && pop_last(wizard, STEPS)) {
+    if (!options.empty() && !steps.empty() && steps.back() != cl::STEP_TEAM_ICONS && is_icons_choice(group, options.back()) &&
+        pop_last(wizard, OPTIONS) && pop_last(wizard, STEPS)) {
         career::my_team::picker_back();
         swofty::log("[wizard] %s: back on the team icons step from the screens of choice option %s; the option and step "
                     "%u are taken off",
@@ -188,12 +188,9 @@ void team_icons_build(void *vm)
         return;
     }
     for (auto &e : shown) {
-        TileItem item{e.c.id.c_str(),
-                      "fe_tile_button_default",
-                      e.title.c_str(),
-                      e.description.empty() ? "" : e.description.c_str(),
-                      nullptr,
-                      nullptr,
+        TileItem item{e.c.id.c_str(),  "fe_tile_button_default",
+                      e.title.c_str(), e.description.empty() ? "" : e.description.c_str(),
+                      nullptr,         nullptr,
                       nullptr};
         add(vm, &item);
         swofty::log("[wizard] %s: team icons step shows choice %s (option %s, from %s)", group.c_str(), e.c.id.c_str(),
@@ -234,8 +231,8 @@ void team_icons_command(SwoftyContext *c)
     swofty_core::hooks::events::career_wizard_choice(group.c_str(), e.c.id.c_str(), e.c.option);
     pressing = false;
     if (press_routed.load()) {
-        swofty::log("[wizard] %s: choice %s: a handler opened its own screen; %s is not opened", group.c_str(),
-                    e.c.id.c_str(), route.c_str());
+        swofty::log("[wizard] %s: choice %s: a handler opened its own screen; %s is not opened", group.c_str(), e.c.id.c_str(),
+                    route.c_str());
         return;
     }
     if (!fire_raw(vm, route.c_str()))
