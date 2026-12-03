@@ -59,6 +59,11 @@
 // +0xfe to the adopted team's own engine, read from its car as Career_MyTeamSetup_CommitTeamIdentity does
 // (Ui_Unk_141220930), and puts it back after. The player still ends up in the team's own car (line_up).
 //
+// The player's livery: the human row's sponsor decals (0x14144b3c0) read the row's vehicle customisation and fault on
+// one that resolves to nothing. 2025 real-team rows carry the database's first vehicle customisation (key 0,
+// test_customisation) and the player's row takes it from the seat; 2026 real-team rows carry none (y6 crash at Team
+// HQ, the y25b site). The player's row is given key 0 when the seat has none, as in 2025.
+//
 // The teammate: on an adopted (database) team BuildEntrants seats the player in the team's last race seat whose driver
 // is not the setup record's +0xf0 (the second driver the corporate tile picks; AdvanceFadeOut also keeps the market
 // pick off it). Left unset, the player took the picked teammate's seat when he sat in seat 1 (y25b, Hamilton). For the
@@ -89,6 +94,7 @@ constexpr uintptr_t SETUP_ENTITY = 0x278, SETUP_ICONS = 0x480, SETUP_VEHICLE = 0
 constexpr uintptr_t PLAYER_DRIVER = 0x260, RECORD_DRIVER = 0xe0, RECORD_TEAMMATE = 0xf0, RECORD_ENGINE = 0xfe;
 constexpr uintptr_t SETUP_ENTRANTS = 0x290;
 constexpr uintptr_t SETUP_STOCK_CARS = 0x2f8;
+constexpr uint32_t REAL_TEAM_LIVERY = 0x00000000u;
 constexpr uint8_t NO_ENGINE = 0xff;
 constexpr size_t MAX_STOCK_CARS = 64;
 constexpr uintptr_t ICON_BEGIN = 0x298, ICON_END = 0x2a0, ICON_CAP = 0x2a8, ICON_PICKED = 0x2b0;
@@ -294,10 +300,13 @@ bool line_up(uintptr_t setup, uint32_t team, uint32_t teammate)
         uint16_t field = al::other_seat(r.rec.team_position, pos, player_pos);
         if (human)
             player_pos = pos;
-        if (field == r.rec.team_position && r.rec.vehicle_ref == seat.rec.vehicle_ref &&
-            r.rec.vehicle_customisation == seat.rec.vehicle_customisation)
+        live::EntrantWriteData data = live::seat_data(r, seat);
+        if (human && al::none(data.vehicle_customisation))
+            data.vehicle_customisation = REAL_TEAM_LIVERY;
+        if (field == r.rec.team_position && r.rec.vehicle_ref == data.vehicle_ref &&
+            r.rec.vehicle_customisation == data.vehicle_customisation)
             continue;
-        ok &= live::write_row(e, r, live::seat_data(r, seat), field, r.rec.car_number);
+        ok &= live::write_row(e, r, data, field, r.rec.car_number);
     }
     std::vector<live::Row> after;
     if (live::entrant_rows(e, after))
