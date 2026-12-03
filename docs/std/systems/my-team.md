@@ -24,6 +24,7 @@ struct Team {
 
 bool available();
 std::optional<Team> team();                                    // the loaded My Team career's team
+std::optional<std::string> grid_teams(const std::string &data_group);   // the teams a career can adopt
 int adopt(std::string_view request);                           // {"team": ..., "teammate": ...}
 int adopt(const std::string &team, const std::string &teammate);
 std::optional<std::string> adoption();                         // pending, applied or loaded
@@ -42,13 +43,26 @@ struct Adopted {                                               // my_team.adopte
 
 `team` and `teammate` are stat ids or game database labels (`"ferrari"`, `"lewis_hamilton"`). The teammate is optional: without one the team's first listed driver stays.
 
+## The teams on offer
+
+```cpp
+namespace mt = swofty::career::my_team;
+
+auto teams = mt::grid_teams("f1_career_2025");
+```
+
+```json
+[{"team":1,"label":"ferrari","name":"Ferrari","drivers":[{"driver":9,"label":"charles_leclerc","name":"Charles Leclerc"},
+                                                       {"driver":7,"label":"lewis_hamilton","name":"Lewis Hamilton"}]}, ...]
+```
+
+The list is the career's season grid (the first list its entrant list references: `f1_2025`, `f1_2026`), with the game's names in the current language.
+
 ## Adopting a team
 
 Call `adopt()` while the player is in the My Team wizard, any time before the overview's Advance:
 
 ```cpp
-namespace mt = swofty::career::my_team;
-
 if (mt::adopt("ferrari", "lewis_hamilton") != SWOFTY_ASSET_OK)
     swofty::log("no adoption: %s", mt::available() ? "unknown team or driver" : "this build has no My Team support");
 ```
