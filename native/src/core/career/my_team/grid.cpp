@@ -14,7 +14,9 @@
 
 // The real grid of a career data group, read from the game database: the career's entrant list (labelled as its data
 // group) names its season grid first in entrant_list_references (f1_2025, f1_2026; when the references are not
-// readable, the list named as the group without "career_"); each of that list's entrants is a seat {team, driver}.
+// readable, the list named as the group without "career_"); each of that list's entrants is a seat {team, driver}. A
+// seat with no driver names an entrant template (entrant_reference, a row of entrants.entrant_lists.entrants such as
+// f1_2026-lando_norris) whose driver it takes, as the game's entrant loader does.
 // Names are the game's own text for the rows' display keys in the current language.
 
 namespace career::my_team {
@@ -91,6 +93,21 @@ std::string grid_list(const SwoftyDb *db, const std::string &group)
 
 uint32_t stat_of(int s) { return s < 0 ? al::NONE : uint32_t(s); }
 
+std::map<std::string, std::string> template_drivers(const SwoftyDb *db)
+{
+    std::map<std::string, std::string> out;
+    int64_t n = 0;
+    const std::string table = "entrants.entrant_lists.entrants";
+    if (!live::db_int(db, table + "._entrant_instancecount_", n) || n <= 0 || n > MAX_ROWS)
+        return out;
+    for (int64_t i = 0; i < n; i++) {
+        std::string row = table + ".entrant_" + std::to_string(i), name, driver;
+        if (live::db_text(db, row + "._metadata_", name) && live::db_text(db, row + ".driver", driver))
+            out[name] = driver;
+    }
+    return out;
+}
+
 }
 
 std::string team_display_name(const std::string &label)
@@ -125,9 +142,19 @@ int grid_teams(const char *data_group, char *json, size_t cap, size_t *len)
     if (r < 0 || !live::db_int(db, base + "._entrant_instancecount_", n) || n <= 0 || n > MAX_ROWS)
         return SWOFTY_ASSET_INVALID;
     std::vector<al::GridTeam> teams;
+    std::map<std::string, std::string> templates;
+    bool templates_read = false;
     for (int64_t i = 0; i < n; i++) {
-        std::string row = base + ".entrant_" + std::to_string(i), team, driver;
-        if (!live::db_text(db, row + ".team", team) || !live::db_text(db, row + ".driver", driver))
+        std::string row = base + ".entrant_" + std::to_string(i), team, driver, ref;
+        if (!live::db_text(db, row + ".team", team))
+            continue;
+        if (!live::db_text(db, row + ".driver", driver) && live::db_text(db, row + ".entrant_reference", ref)) {
+            if (!templates_read)
+                templates = template_drivers(db), templates_read = true;
+            if (auto it = templates.find(ref); it != templates.end())
+                driver = it->second;
+        }
+        if (driver.empty())
             continue;
         al::GridTeam t{stat_of(live::resolve_team("game/" + team)), team, team_name(db, team), {}};
         al::GridDriver d{stat_of(live::resolve_driver("game/" + driver)), driver, driver_name(db, driver)};
