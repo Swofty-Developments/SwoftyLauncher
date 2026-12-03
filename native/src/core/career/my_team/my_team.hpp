@@ -21,6 +21,7 @@ int clear_adoption();
 // load and unload edges.
 void career_loaded();
 void career_unloaded();
+void hub_entered();
 // True when route opens one of a created team's livery, colour, badge or decal editors and the loaded career runs an
 // adopted team; the route is refused with a popup (career_start.cpp's route wrap).
 bool editor_route(const std::string &route);
