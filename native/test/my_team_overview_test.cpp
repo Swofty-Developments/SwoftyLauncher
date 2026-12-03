@@ -99,11 +99,19 @@ int main()
         CHECK(rec[il::REC_WEAR_COLOURS] == 0xe1 && rec[il::REC_WEAR_COLOURS + 1] == 0x1f &&
               rec[il::REC_WEAR_COLOURS + 2] == 0x0f);
         CHECK(rec[il::REC_TEAM_COLOURS] == 0xe8);
-        CHECK(il::logo("ferrari") == "#overrides.teams.driver_select_team_logos.ferrari");
-        CHECK(il::swap("customisation.cstm_badge_large.emblem", true) == il::Swap::logo);
-        CHECK(il::swap("customisation.cstm_badge_large.emblem", false) == il::Swap::none);
-        CHECK(il::swap("customisation.cstm_badge_large.emblem_style", true) == il::Swap::blank_style);
-        CHECK(il::swap("customisation.cstm_badge_large.bg", true) == il::Swap::none);
+        il::BadgeSlot slot = il::badge_slot(0x00000001u);
+        CHECK(slot.valid && slot.kind == 1 && slot.index == 0);
+        slot = il::badge_slot(0x00050002u);
+        CHECK(slot.valid && slot.kind == 2 && slot.index == 5);
+        CHECK(!il::badge_slot(0x3fff0000u).valid);
+        CHECK(!il::badge_slot(0x00000003u).valid);
+        c.team[0] = int32_t(0xff2d00e8u);
+        c.team[1] = int32_t(0xff40ecffu);
+        c.team[2] = int32_t(0xff2e2e2eu);
+        il::BadgeColours bc = il::badge_colours(c);
+        CHECK(bc.bg[0] == 0xff2d00e8u && bc.bg[1] == 0xff40ecffu && bc.bg[2] == 0xff2e2e2eu);
+        CHECK(bc.emblem[0] == 0xff40ecffu && bc.emblem[1] == 0xff2d00e8u && bc.emblem[2] == 0xff2e2e2eu);
+        CHECK(il::BADGE_BG_COLOURS + 12 <= il::BADGE_RECORD_END && il::BADGE_KEY + 4 == il::BADGE_RECORD_END);
     }
 
     if (g_fail)
