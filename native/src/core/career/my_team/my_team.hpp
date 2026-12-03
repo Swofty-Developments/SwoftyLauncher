@@ -14,6 +14,10 @@ int grid_teams(const char *data_group, char *json, size_t cap, size_t *len);
 int adopt(SwoftyText request_json);
 int adoption(char *json, size_t cap, size_t *len);
 int clear_adoption();
+// An adopted career's sessions load the stock world, not the My Team one (adopt.cpp); career.cpp calls these on the
+// load and unload edges.
+void career_loaded();
+void career_unloaded();
 
 int pick_team(SwoftyText request_json);
 int hide_setup_tile(const char *tile, int on);
