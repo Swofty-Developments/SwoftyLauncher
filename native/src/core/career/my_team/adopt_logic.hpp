@@ -82,6 +82,51 @@ inline std::string quoted(const std::string &s)
     return out + "\"";
 }
 
+struct GridDriver {
+    uint32_t stat = NONE;
+    std::string label, name;
+};
+
+struct GridTeam {
+    uint32_t stat = NONE;
+    std::string label, name;
+    std::vector<GridDriver> drivers;
+};
+
+// One seat of an entrant list: its team gets a row the first time it appears, and each driver is listed once.
+inline void add_seat(std::vector<GridTeam> &teams, const GridTeam &team, const GridDriver &driver)
+{
+    if (team.label.empty() || driver.label.empty())
+        return;
+    GridTeam *t = nullptr;
+    for (auto &x : teams)
+        if (x.label == team.label)
+            t = &x;
+    if (!t) {
+        teams.push_back({team.stat, team.label, team.name, {}});
+        t = &teams.back();
+    }
+    for (auto &d : t->drivers)
+        if (d.label == driver.label)
+            return;
+    t->drivers.push_back(driver);
+}
+
+inline std::string grid_json(const std::vector<GridTeam> &teams)
+{
+    auto stat = [](uint32_t s) { return s == NONE ? std::string("null") : std::to_string(s); };
+    std::string out = "[";
+    for (auto &t : teams) {
+        out += std::string(out.size() > 1 ? "," : "") + "{\"team\":" + stat(t.stat) + ",\"label\":" + quoted(t.label) +
+               ",\"name\":" + quoted(t.name) + ",\"drivers\":[";
+        for (size_t i = 0; i < t.drivers.size(); i++)
+            out += std::string(i ? "," : "") + "{\"driver\":" + stat(t.drivers[i].stat) +
+                   ",\"label\":" + quoted(t.drivers[i].label) + ",\"name\":" + quoted(t.drivers[i].name) + "}";
+        out += "]}";
+    }
+    return out + "]";
+}
+
 inline std::string adoption_json(uint32_t team, const std::string &team_label, uint32_t teammate,
                                  const std::string &teammate_label, const std::string &group, const std::string &state)
 {

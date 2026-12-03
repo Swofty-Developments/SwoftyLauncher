@@ -73,6 +73,19 @@ int main()
     CHECK(adoption_json(5, "ferrari", NONE, "", "f1_career_2026", "loaded").find("teammate") == std::string::npos,
           "no teammate field without a teammate");
 
+    std::vector<GridTeam> grid;
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {10, "charles_leclerc", "Charles Leclerc"});
+    add_seat(grid, {2, "mclaren", "McLaren", {}}, {20, "lando_norris", "Lando Norris"});
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {11, "lewis_hamilton", "Lewis Hamilton"});
+    add_seat(grid, {5, "ferrari", "Ferrari", {}}, {11, "lewis_hamilton", "Lewis Hamilton"});
+    add_seat(grid, {NONE, "", "", {}}, {30, "free_agent", "Free Agent"});
+    CHECK(grid.size() == 2 && grid[0].label == "ferrari" && grid[0].drivers.size() == 2 && grid[1].drivers.size() == 1,
+          "the grid groups seats by team in list order, each driver once, and skips a seat with no team");
+    CHECK(grid_json({grid[1]}) == "[{\"team\":2,\"label\":\"mclaren\",\"name\":\"McLaren\",\"drivers\":[{\"driver\":20,\"label\":"
+                                  "\"lando_norris\",\"name\":\"Lando Norris\"}]}]",
+          "the grid JSON lists each team with its drivers");
+    CHECK(grid_json({{NONE, "x", "X", {}}}).find("\"team\":null") != std::string::npos, "an unresolved stat is null");
+
     if (failures)
         printf("%d failure(s)\n", failures);
     else

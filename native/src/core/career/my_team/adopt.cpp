@@ -342,7 +342,7 @@ int team(SwoftyMyTeamInfo *out)
         out->flags = al::existing(out->team_kind, l) ? SWOFTY_MY_TEAM_EXISTING : 0;
         snprintf(out->data_group, sizeof out->data_group, "%s", career::ui::loaded_group().c_str());
         snprintf(out->team_label, sizeof out->team_label, "%s", l.c_str());
-        snprintf(out->team_name, sizeof out->team_name, "%s", l.c_str());
+        snprintf(out->team_name, sizeof out->team_name, "%s", l.empty() ? "" : team_display_name(l).c_str());
         return SWOFTY_ASSET_OK;
     }
     return SWOFTY_ASSET_LATE;
@@ -410,8 +410,6 @@ void career_unloaded()
         *reinterpret_cast<uint64_t *>(trimmed.list + LAYER_COUNT) = trimmed.count;
     trimmed = {0, 0};
 }
-
-int grid_teams(const char *, char *, size_t, size_t *) { return SWOFTY_ASSET_UNAVAILABLE; }
 
 int adopt(SwoftyText request_json)
 {

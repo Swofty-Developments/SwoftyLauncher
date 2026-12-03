@@ -1,6 +1,8 @@
 #pragma once
+
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include <swofty_api.h>
 
@@ -18,6 +20,8 @@ int clear_adoption();
 // load and unload edges.
 void career_loaded();
 void career_unloaded();
+// The game's name for a database team label in the current language (grid.cpp); the label when it has none.
+std::string team_display_name(const std::string &label);
 
 int pick_team(SwoftyText request_json);
 int hide_setup_tile(const char *tile, int on);
