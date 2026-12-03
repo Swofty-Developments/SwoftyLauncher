@@ -8309,6 +8309,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Career_Sponsors_Discover: Binding = Binding {
+        id: "Career_Sponsors_Discover",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Career_Sponsors_SerialiseGoalDriverIds: Binding = Binding {
         id: "Career_Sponsors_SerialiseGoalDriverIds",
         kind: "func",
