@@ -33,7 +33,9 @@
     "how": "static"
    }
   ],
-  "used_by": []
+  "used_by": [
+   "native/src/core/career/career_wizard.cpp"
+  ]
  },
  "verify": [
   {
@@ -76,6 +78,44 @@
    },
    "sigcheck": "passed",
    "digest": "5f15b615a00d3752f216a1361634b94a3a8d08c01a9d0158ccada512ebe14553"
+  },
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14386e590",
+    "target": "0x14386e590"
+   },
+   "sigcheck": "passed",
+   "digest": "5f15b615a00d3752f216a1361634b94a3a8d08c01a9d0158ccada512ebe14553"
+  },
+  {
+   "by": "myteam-wizard",
+   "date": "2026-12-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x143870b20",
+    "target": "0x143870b20"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "bfc4afaa18f8aec859c9c43e59e00aa0d0b2ba4b0bc9fc141cc3c1bbe2e7d4f4"
   }
  ]
 }
