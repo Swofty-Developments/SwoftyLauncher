@@ -63,7 +63,7 @@ Call them on the game's flow thread: an events callback or `on_frame`. From anot
 ```json
 {"team": 51, "team_kind": 1,
  "facilities": [{"facility": "engineering", "phase": 1, "workforce": {"used": 160, "cap": 160}, "next_phase_at": 215,
-                 "level": 1, "highest_phase_seen": 1, "nodes_total": 120, "nodes_built": 3, "nodes_available": 2,
+                 "level": 1, "highest_phase_seen": 1, "nodes_total": 93, "nodes_built": 3, "nodes_available": 17,
                  "building": [{"node": 4021, "name": "...", "days": 14, "days_left": 6}],
                  "nodes": [{"node": 4020, "name": "...", "status": "built", "phase": 1, "workforce": 9,
                             "cost": 500000, "days": 14}]}],
