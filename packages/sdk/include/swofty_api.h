@@ -1579,7 +1579,8 @@ typedef struct SwoftyMyTeam {
    "unavailable", "available", "in_progress", "pending_development", "in_development", "pending_fitting",
    "completed", "failed", "facility_locked"}}]}. upgrades: team -1 for the player's team or a packed team key;
    {"team", "team_stat", "player", "mode", "owner", "day", "lifecycle", "upgrades": [{"upgrade" (node hash), "car" (0 or
-   1: each of the team's two cars has its own tree, so an upgrade is listed once per car), "name",
+   1: in My Team each of the team's two cars has its own tree, so an upgrade is listed once per car; Driver Career
+   has one tree, car 0), "name",
    "department": "aerodynamics" | "chassis" | "durability" | "powertrain" | "tyres", "department_id", "state":
    "unavailable" | "available" | "in_progress" | "completed" | "failed" | "invalid" | "pending_development" |
    "in_development" | "pending_fitting", "state_id", "fitted", "start_day", "end_day", "progress" (0..1, while in

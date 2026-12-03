@@ -65,7 +65,7 @@ Call them on the game's flow thread: an events callback or `on_frame`. From anot
 {"team": "player", "upgrade": 2528654595, "car": 0}
 ```
 
-A request names one upgrade by its `upgrade` hash or its `name`, or every upgrade with `"all": true`, optionally in one `department`. Each of the team's two cars has its own R&D tree, the same upgrades in each: `car` (0 or 1) picks one, and without it a request takes both. The game researches and develops an upgrade for both cars together and fits it one car at a time, as ASSIGN UPGRADES does, so `fit` and `unfit` need `car`. `days` (0..365) is how long research or development runs; 0 or none finishes it now. Research and development do not charge resource points: use `swofty/my_team.hpp` for the wallet. An upgrade already in progress is cancelled and started again with the new length. `fit`, `unfit` and `cancel` take one upgrade on one car.
+A request names one upgrade by its `upgrade` hash or its `name`, or every upgrade with `"all": true`, optionally in one `department`. In My Team each of the team's two cars has its own R&D tree, the same upgrades in each: `car` (0 or 1) picks one, and without it a request takes both. In Driver Career a team has one tree, car 0. The game researches and develops an upgrade for both cars together and fits it one car at a time, as ASSIGN UPGRADES does, so `fit` and `unfit` need `car`. `days` (0..365) is how long research or development runs; 0 or none finishes it now. Research and development do not charge resource points: use `swofty/my_team.hpp` for the wallet. An upgrade already in progress is cancelled and started again with the new length. `fit`, `unfit` and `cancel` take one upgrade on one car.
 
 The R&D lifecycle is the career's. In My Team an upgrade is researched, then developed, then fitted: `research` stops at `pending_development`, `develop` at `pending_fitting`, and `fit` puts it on the car (`completed`). In Driver Career research is the only step and the game fits the upgrade itself, so `research` ends at `completed` and `develop`, `fit` and `unfit` are refused.
 
@@ -95,7 +95,7 @@ An upgrade does not move when the game would not move it either. The reasons in 
 
 `state` is `unavailable`, `available`, `in_progress` (research), `pending_development`, `in_development`, `pending_fitting`, `completed` (fitted), `failed` or `invalid`. `start_day`, `end_day` and `progress` appear while research or development runs, in career days. `name` is the game's internal upgrade name. `cost` is the research cost in resource points and `develop_cost` the development cost in cash, `facility_level` the facility level the upgrade needs when it needs one, and `reason` why it cannot move now, as above. `department` is `aerodynamics`, `chassis`, `durability`, `powertrain` or `tyres`; Tyres upgrades are listed only when an addon such as the Tyres R&D addon has enabled them.
 
-`teams()` lists each team with its key, `player`, `mode` (0 Driver Career, 1 or 2 My Team), `owner` and `counts` of its upgrades by state, both cars counted. A new My Team career lists 302 upgrades per team, 151 per car; the rows marked `shared` come with the team's engine supplier.
+`teams()` lists each team with its key, `player`, `mode` (0 Driver Career, 1 or 2 My Team), `owner` and `counts` of its upgrades by state, both cars counted. A new My Team career lists 302 upgrades per team, 151 per car, and a Driver Career 151 per team; the rows marked `shared` come with the team's engine supplier.
 
 ## Testing
 
