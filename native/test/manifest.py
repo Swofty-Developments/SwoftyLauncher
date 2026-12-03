@@ -174,6 +174,7 @@ UNITS = [
     Unit('f1_world_logic', 'F1 World list append logic unit test'),
     Unit('tile_image', 'ui.tile image template and leaf choice unit test'),
     Unit('tile_records', 'ui.tile record logic unit test', args=['content/tiles/tiles.json'], inputs=['test/content/tiles/*.json']),
+    Unit('my_team_economy', 'My Team economy reads and requests unit test'),
     Unit('stall_order', 'Load-stall report running-threads order unit test'),
     Unit('standings_drop', 'Standings dropped scores unit test'),
     Unit('standings_read', 'Season standings read unit test'),

@@ -839,7 +839,7 @@ struct InGame : ta::Game {
         }
         if (path.rfind("my_team.", 0) == 0) {
             std::string out, why;
-            if (!career::my_team::econ::test_read(path, out, why))
+            if (!career::my_team::econ_test_read(path, out, why))
                 return ta::Outcome::unavailable(why);
             return ta::Outcome::ok(out);
         }
@@ -874,7 +874,7 @@ struct InGame : ta::Game {
         }
         if (path.rfind("my_team.", 0) == 0) {
             std::string out, why;
-            if (!career::my_team::econ::test_set(path, value.type == json::Value::Num ? value.n : 0.0, value.str(), out, why))
+            if (!career::my_team::econ_test_set(path, value.type == json::Value::Num ? value.n : 0.0, value.str(), out, why))
                 return ta::Outcome::unavailable(why);
             swofty::log("[test] set %s: %s", path.c_str(), out.c_str());
             return ta::Outcome::ok(out);

@@ -14,6 +14,7 @@ mod hud;
 mod lang;
 mod mfd;
 mod mixin;
+mod my_team;
 mod overlay;
 mod popup;
 mod radio;
@@ -61,6 +62,7 @@ pub use mixin::{
     MIXIN_ON_LOAD, MIXIN_OVERWRITE, MIXIN_PATCH, MIXIN_REDIRECT, MIXIN_SITE, MIXIN_VTABLE, MIXIN_WRAP,
     RegisterMixinsFn, SwoftyMixin,
 };
+pub use my_team::{MY_TEAM_EXISTING, MY_TEAM_VERSION, SwoftyMyTeam, SwoftyMyTeamInfo};
 pub use overlay::{SwoftyOverlay, SwoftyPaint, SwoftyPaintFn};
 pub use popup::SwoftyPopup;
 pub use radio::{

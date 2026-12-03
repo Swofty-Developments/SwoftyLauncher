@@ -295,8 +295,8 @@ static void test_requests()
 
     char buf[8];
     size_t len = 0;
-    CHECK(!fits("0123456789", buf, sizeof buf, &len) && len == 11, "too small reports the size needed");
-    CHECK(fits("0123", buf, sizeof buf, &len) && len == 5 && std::string(buf) == "0123", "fits copies with the terminator");
+    CHECK(!fits("0123456789", buf, sizeof buf, &len) && len == 10, "too small reports the length needed");
+    CHECK(fits("0123", buf, sizeof buf, &len) && len == 4 && std::string(buf) == "0123", "fits copies with the terminator");
 
     Json w;
     w.begin_object();

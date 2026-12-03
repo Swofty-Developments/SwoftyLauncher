@@ -1,5 +1,6 @@
 #include "core/career/my_team/economy.hpp"
 #include "core/career/my_team/economy_logic.hpp"
+#include "core/career/my_team/my_team.hpp"
 #include "core/career/ops/entrants.hpp"
 
 #include "core/runtime/runtime.hpp"
@@ -44,7 +45,9 @@
 //   (0x141106870) credits the first active primary sponsor.
 //
 // Every call runs on the game's flow thread (SWOFTY_ASSET_LATE elsewhere).
-namespace career::my_team::econ {
+namespace career::my_team {
+
+using namespace econ;
 
 namespace {
 
@@ -826,7 +829,7 @@ bool text_call(int (*fn)(char *, size_t, size_t *), std::string &out, std::strin
     size_t len = 0;
     int r = fn(nullptr, 0, &len);
     if (r == SWOFTY_TOO_SMALL) {
-        std::string buf(len, '\0');
+        std::string buf(len + 1, '\0');
         r = fn(buf.data(), buf.size(), &len);
         if (r == SWOFTY_ASSET_OK) {
             out = buf.c_str();
@@ -839,7 +842,7 @@ bool text_call(int (*fn)(char *, size_t, size_t *), std::string &out, std::strin
 
 }
 
-bool test_read(const std::string &path, std::string &out, std::string &why)
+bool econ_test_read(const std::string &path, std::string &out, std::string &why)
 {
     std::string p = path.substr(std::string("my_team.").size());
     if (p == "snapshot")
@@ -869,7 +872,7 @@ bool test_read(const std::string &path, std::string &out, std::string &why)
     return true;
 }
 
-bool test_set(const std::string &path, double number, const std::string &text, std::string &out, std::string &why)
+bool econ_test_set(const std::string &path, double number, const std::string &text, std::string &out, std::string &why)
 {
     std::string p = path.substr(std::string("my_team.").size());
     int r = SWOFTY_ASSET_INVALID;

@@ -768,7 +768,7 @@ inline std::vector<size_t> level_pass(const Facility &f, int level)
 inline bool fits(const std::string &s, char *out, size_t cap, size_t *len)
 {
     if (len)
-        *len = s.size() + 1;
+        *len = s.size();
     if (!out || cap < s.size() + 1)
         return false;
     std::memcpy(out, s.c_str(), s.size() + 1);

@@ -1493,6 +1493,79 @@ typedef struct SwoftyStandings {
     int (*constructors)(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count);
 } SwoftyStandings;
 
+/* My Team (standard library 1.11, experimental), from the core export SwoftyCoreMyTeam; not a SwoftyApi field.
+   Table version 1. Every call returns SWOFTY_ASSET_OK, SWOFTY_ASSET_LATE (no My Team career loaded or being created),
+   SWOFTY_ASSET_UNAVAILABLE (a game function it needs does not resolve on the running build) or SWOFTY_ASSET_INVALID.
+   The json calls write UTF-8 JSON into json (cap bytes) and its length into *len; a cap too small (or json NULL)
+   returns SWOFTY_TOO_SMALL with *len set.
+   team: the loaded My Team career's team. team_kind 0 is a game database team (an adopted team or an icon team), 1 a
+   created team; flags has SWOFTY_MY_TEAM_EXISTING when the career runs an adopted existing team.
+   grid_teams: the real teams of a career data group (f1_career_2025, f1_career_2026):
+   [{"team": stat, "label": "...", "name": "...", "drivers": [{"driver": stat, "label": "...", "name": "..."}]}].
+   adopt: makes a real team the team of the My Team career being created in this wizard run:
+   {"team": stat or label, "teammate": stat or label}; the teammate is the real driver who stays.
+   adoption: the pending adoption (wizard) or the loaded career's, as {"team", "teammate", "data_group", "state"}.
+   clear_adoption: drops a pending adoption.
+   The economy calls (cash .. snapshot) act on the loaded career's player team (its one human entrant) and run on the
+   game's flow thread (SWOFTY_ASSET_LATE from another thread or with no career loaded); a write the game did not apply
+   as asked returns SWOFTY_REFUSED. Writes go the game's way: cash as a My Team reward bank transaction, resource points
+   through the game's wallet adjust, renown and sponsor loyalty as the game's award messages, facilities by completing
+   upgrade nodes as a finished build does. Cash, facilities, renown and sponsors are My Team only
+   (SWOFTY_ASSET_UNAVAILABLE in Driver Career); resource points work in both modes (the driver's wallet in Driver
+   Career). cash: the bank balance Team HQ shows. add_cash: a non-zero 32-bit amount, the balance clamped to
+   0..INT32_MAX. resource_points / add_resource_points: the spendable RP wallet, clamped to 0..999999 (SWOFTY_REFUSED
+   for a wallet the game marks unlimited). facilities: {"team", "team_kind", "facilities": [{"facility":
+   "engineering" | "personnel" | "corporate", "level", "highest_phase_seen", "workforce_cap", "nodes_total",
+   "nodes_built", "nodes_available", "building": [{"node", "name", "days", "days_left"}], "nodes": [{"node", "name",
+   "status": "locked" | "available" | "building" | "built", "phase", "cost", "days", "days_left"}]}], "teams":
+   [{"team", "team_kind", "player", "levels": {"engineering": n, ...}}]}. set_facility: {"facility": name or 0..2,
+   "level": 1..4} builds every upgrade of that facility up to that level; {"complete": true} (with an optional
+   "facility" and "node") finishes the builds in progress. renown: the team's renown points and level (the renown
+   tiers they reach). add_renown: points to add (clamped to 0..100000). add_sponsor_loyalty: loyalty for the primary
+   sponsor, 1..100000, reason 0..5 (race weekend primary, race weekend secondary, seasonal goal, facility request,
+   department event, activity). snapshot: {"mode", "team", "team_kind", "driver", "cash": {"balance", "accounts":
+   [{"category", "balance", "minimum"}], "history": [{"type", "amount", "day"}]}, "resource_points": {"points", "per":
+   "team" | "driver", "unlimited"}, "renown": {"points", "level", "tiers"}, "facilities": {"engineering": level, ...},
+   "sponsors": {"primary", "list": [{"sponsor", "name", "active", "slot", "loyalty", "level", "max_loyalty"}]},
+   "cost_cap": {"season", "seasons": [{"season", "expenses", "cost_cap", "modifier"}]}}, null for a part the mode
+   does not have. */
+#define SWOFTY_MY_TEAM_VERSION 1
+enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+
+typedef struct SwoftyMyTeamInfo {
+    uint32_t size;
+    uint32_t team_stat;
+    uint32_t team_kind;
+    uint32_t vehicle_stat;
+    uint32_t vehicle_kind;
+    uint32_t flags;
+    char data_group[64];
+    char team_label[64];
+    char team_name[64];
+} SwoftyMyTeamInfo;
+
+typedef struct SwoftyMyTeam {
+    uint32_t version;
+    int (*available)(void);
+    int (*team)(SwoftyMyTeamInfo *out);
+    int (*grid_teams)(const char *data_group, char *json, size_t cap, size_t *len);
+    int (*adopt)(SwoftyText request_json);
+    int (*adoption)(char *json, size_t cap, size_t *len);
+    int (*clear_adoption)(void);
+    int (*pick_team)(SwoftyText request_json);
+    int (*hide_setup_tile)(const char *tile, int on);
+    int (*cash)(int64_t *balance);
+    int (*add_cash)(int64_t amount);
+    int (*resource_points)(int64_t *points);
+    int (*add_resource_points)(int64_t amount);
+    int (*facilities)(char *json, size_t cap, size_t *len);
+    int (*set_facility)(SwoftyText request_json);
+    int (*renown)(double *points, int32_t *level);
+    int (*add_renown)(double delta);
+    int (*add_sponsor_loyalty)(int32_t amount, uint32_t reason);
+    int (*snapshot)(char *json, size_t cap, size_t *len);
+} SwoftyMyTeam;
+
 /* Session operations (standard library 1.6), from the core export SwoftyCoreSessionOps; not a SwoftyApi
    field. Table version 1. Every call runs on the game's flow thread and reports SWOFTY_ASSET_UNAVAILABLE
    when a game function it needs does not resolve on the running build. control: the mode (0 human, 1 AI)
@@ -2519,6 +2592,7 @@ typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
 typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
 typedef const SwoftyMfd *(*SwoftyCoreMfdFn)(void);
 typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
+typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2552,6 +2626,7 @@ SWOFTY_EXPORT const SwoftyRadio *SwoftyCoreRadio(void);
 SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
 SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
 SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
+SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
 
 #ifdef __cplusplus
 }
