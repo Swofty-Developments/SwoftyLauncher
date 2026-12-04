@@ -133,6 +133,8 @@ void push_impl(Wizard *w)
     *w->steps_e++ = last == 9 || last == 10 ? 5 : last == 0xb ? 14 : 6;
 }
 
+void push_after_settings_impl(Wizard *w) { *w->steps_e++ = 14; }
+
 static char confirm_seen[64];
 void record_confirm(const char *route) { snprintf(confirm_seen, sizeof confirm_seen, "%s", route); }
 
@@ -170,6 +172,7 @@ uint8_t setup_desc[0x20];
 _Bool fake_starts(void *, void *, const char *);
 Action *fake_route(uint8_t *item, Action *out);
 void fake_push(Wizard *w);
+void fake_push_after_settings(Wizard *w);
 void fake_confirm(const char *route, void *vm);
 int64_t fake_header_build(void *tabs, void *alloc, void *node, const void *group);
 void fake_tab_state(void *header, uint64_t tab, uint8_t visible, uint8_t enabled);
@@ -191,6 +194,7 @@ __asm__(".section .xtls,\"xr\"\n"
                                                                                                                                                              "0x52,0x4F,0x55,0x54") "jmp route_impl\n"
                                                                                                                                                                                     ".globl fake_push\nfake_push:\n" TAG(
                                                                                                                                                                                         "0x50,0x55,0x53,0x48") "jmp push_impl\n"
+        ".globl fake_push_after_settings\nfake_push_after_settings:\n" TAG("0x50,0x53,0x45,0x54") "jmp push_after_settings_impl\n"
                                                                                                                                                                                                                ".globl fake_tab_state\nfake_tab_state:\n" TAG(
                                                                                                                                                                                                                    "0x54,0x53,0x54,0x41") "jmp tab_state_impl\n"
                                                                                                                                                                                                                                           ".globl fake_nestr\nfake_nestr:\n" TAG("0x4E,0x53,0x54,0x52") "jmp nestr_impl\n"
