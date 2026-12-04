@@ -40305,6 +40305,7 @@ addr	name
 0x14386c810	Ne_StaticDtor_14386c810
 0x14386cc30	Game_CareerUISetupManager_VSlot2
 0x14386d350	Ui_CareerWizard_ResetItemWidgets
+0x14386d780	Game_CareerWizard_AddOption
 0x14386d890	Game_CareerWizard_PushNextStep
 0x14386e590	Career_MyTeamEntryPoint_ChosenText
 0x14386f120	Game_Unk_14386f120
