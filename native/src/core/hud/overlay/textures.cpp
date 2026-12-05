@@ -37,8 +37,8 @@ D3D12_RESOURCE_DESC desc_for(DXGI_FORMAT fmt, UINT w, UINT h)
 
 }
 
-ID3D12Resource *Textures::stage(Renderer &r, ID3D12GraphicsCommandList *l, ID3D12Resource *tex,
-                                const D3D12_RESOURCE_DESC &rd, UINT w, UINT h, UINT bpp, const uint8_t *pixels)
+ID3D12Resource *Textures::stage(Renderer &r, ID3D12GraphicsCommandList *l, ID3D12Resource *tex, const D3D12_RESOURCE_DESC &rd,
+                                UINT w, UINT h, UINT bpp, const uint8_t *pixels)
 {
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
     UINT64 total = 0;
@@ -187,11 +187,9 @@ void Textures::verify(Renderer &r, ID3D12GraphicsCommandList *l)
             if (!c.due)
                 c.due = now + CHECK_DELAY_MS;
             if (now >= c.due) {
-                Renderer::transition(l, c.tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                                     D3D12_RESOURCE_STATE_COPY_SOURCE);
+                Renderer::transition(l, c.tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
                 record_readback(l, c);
-                Renderer::transition(l, c.tex, D3D12_RESOURCE_STATE_COPY_SOURCE,
-                                     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                Renderer::transition(l, c.tex, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 c.fence = r.fence_val + 1;
                 c.reading = true;
             }
@@ -206,12 +204,11 @@ void Textures::verify(Renderer &r, ID3D12GraphicsCommandList *l)
             D3D12_RANGE range{0, bytes};
             uint8_t *mapped = nullptr;
             if (FAILED(c.readback->Map(0, &range, reinterpret_cast<void **>(&mapped))) || !mapped) {
-                swofty::log("[overlay] texture check: %s (%ux%u) could not map its readback buffer; not checked",
-                            c.name.c_str(), c.w, c.h);
+                swofty::log("[overlay] texture check: %s (%ux%u) could not map its readback buffer; not checked", c.name.c_str(),
+                            c.w, c.h);
                 batch_skipped++;
             } else {
-                texcheck::Verdict v = texcheck::compare_band(c.src.data(), c.w, c.bpp, c.band, mapped,
-                                                             c.fp.Footprint.RowPitch);
+                texcheck::Verdict v = texcheck::compare_band(c.src.data(), c.w, c.bpp, c.band, mapped, c.fp.Footprint.RowPitch);
                 D3D12_RANGE none{0, 0};
                 c.readback->Unmap(0, &none);
                 if (v == texcheck::Verdict::match) {
@@ -222,13 +219,12 @@ void Textures::verify(Renderer &r, ID3D12GraphicsCommandList *l)
                         swofty::log("[overlay] texture check: %s (%ux%u) read back %s after %s (upload %u of %u); "
                                     "healed",
                                     c.name.c_str(), c.w, c.h, texcheck::verdict_name(v),
-                                    c.attempt == 2 ? "copying it again" : "creating it again", c.attempt,
-                                    CHECK_ATTEMPTS);
+                                    c.attempt == 2 ? "copying it again" : "creating it again", c.attempt, CHECK_ATTEMPTS);
                     }
                 } else {
                     swofty::log("[overlay] texture check: %s (%ux%u) read back %s in rows %u-%u (upload %u of %u)%s",
-                                c.name.c_str(), c.w, c.h, texcheck::verdict_name(v), c.band.y,
-                                c.band.y + c.band.rows - 1, c.attempt, CHECK_ATTEMPTS,
+                                c.name.c_str(), c.w, c.h, texcheck::verdict_name(v), c.band.y, c.band.y + c.band.rows - 1,
+                                c.attempt, CHECK_ATTEMPTS,
                                 c.attempt < CHECK_ATTEMPTS ? "; uploading it again" : "; giving up, it draws wrong");
                     if (c.attempt < CHECK_ATTEMPTS) {
                         retry(r, l, c);
@@ -270,8 +266,7 @@ void Textures::sync(Renderer &r, ID3D12GraphicsCommandList *l)
     if (!checks.empty())
         verify(r, l);
     if (const hud::img::Pixels *px = font.pending(decode_font)) {
-        if (upload(r, l, hud::drawlist::TEX_FONT, DXGI_FORMAT_R8_UNORM, px->width, px->height, 1, px->rgba.data(),
-                   "font atlas"))
+        if (upload(r, l, hud::drawlist::TEX_FONT, DXGI_FORMAT_R8_UNORM, px->width, px->height, 1, px->rgba.data(), "font atlas"))
             swofty::log("[overlay] font atlas uploaded: %s, %ux%u SDF", hud::font::NAME, px->width, px->height);
         else
             swofty::log("[overlay] uploading the font atlas failed; text draws nothing");

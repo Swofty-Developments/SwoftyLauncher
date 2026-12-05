@@ -49,8 +49,7 @@ inline Band pick_band(const uint8_t *px, unsigned w, unsigned h, unsigned bpp)
     return {at, rows};
 }
 
-inline Verdict compare_band(const uint8_t *src, unsigned w, unsigned bpp, const Band &band, const uint8_t *read,
-                            unsigned pitch)
+inline Verdict compare_band(const uint8_t *src, unsigned w, unsigned bpp, const Band &band, const uint8_t *read, unsigned pitch)
 {
     size_t row_bytes = size_t(w) * bpp;
     bool same = true, zero = true;

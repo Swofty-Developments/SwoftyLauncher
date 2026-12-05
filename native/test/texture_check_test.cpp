@@ -20,8 +20,7 @@ static int failures;
         }                                                                                                                        \
     } while (0)
 
-static std::vector<uint8_t> readback(const std::vector<uint8_t> &src, unsigned w, unsigned bpp, const Band &b,
-                                     unsigned pitch)
+static std::vector<uint8_t> readback(const std::vector<uint8_t> &src, unsigned w, unsigned bpp, const Band &b, unsigned pitch)
 {
     std::vector<uint8_t> out(size_t(pitch) * b.rows, 0xCD);
     for (unsigned r = 0; r < b.rows; r++)
@@ -61,7 +60,8 @@ int main()
 
     unsigned pitch = aligned_pitch(16, 4);
     std::vector<uint8_t> good = readback(img, 16, 4, b, pitch);
-    CHECK(compare_band(img.data(), 16, 4, b, good.data(), pitch) == Verdict::match, "a faithful readback matches, padding ignored");
+    CHECK(compare_band(img.data(), 16, 4, b, good.data(), pitch) == Verdict::match,
+          "a faithful readback matches, padding ignored");
 
     std::vector<uint8_t> zero(good.size(), 0);
     CHECK(compare_band(img.data(), 16, 4, b, zero.data(), pitch) == Verdict::zero, "a zero readback is reported as zero");
@@ -73,7 +73,8 @@ int main()
     std::vector<uint8_t> half = good;
     for (size_t i = 0; i < size_t(16) * 4; i++)
         half[size_t(2) * pitch + i] = 0;
-    CHECK(compare_band(img.data(), 16, 4, b, half.data(), pitch) == Verdict::differs, "a readback with one row zero is not a match");
+    CHECK(compare_band(img.data(), 16, 4, b, half.data(), pitch) == Verdict::differs,
+          "a readback with one row zero is not a match");
 
     printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

@@ -56,8 +56,8 @@ private:
                 const uint8_t *pixels, const std::string &name);
     ID3D12Resource *fill(Renderer &r, ID3D12GraphicsCommandList *l, DXGI_FORMAT fmt, UINT w, UINT h, UINT bpp,
                          const uint8_t *pixels);
-    ID3D12Resource *stage(Renderer &r, ID3D12GraphicsCommandList *l, ID3D12Resource *tex, const D3D12_RESOURCE_DESC &rd,
-                          UINT w, UINT h, UINT bpp, const uint8_t *pixels);
+    ID3D12Resource *stage(Renderer &r, ID3D12GraphicsCommandList *l, ID3D12Resource *tex, const D3D12_RESOURCE_DESC &rd, UINT w,
+                          UINT h, UINT bpp, const uint8_t *pixels);
     void adopt(Renderer &r, UINT index, ID3D12Resource *tex, DXGI_FORMAT fmt);
     bool begin_check(Renderer &r, UINT index, DXGI_FORMAT fmt, UINT w, UINT h, UINT bpp, const uint8_t *pixels,
                      const std::string &name, Check &c);
