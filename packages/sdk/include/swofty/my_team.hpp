@@ -68,6 +68,24 @@ inline const SwoftyMyTeam *table()
 #endif
 }
 
+inline const SwoftyMyTeamGroups *groups_table()
+{
+    static std::atomic<const SwoftyMyTeamGroups *> found{nullptr};
+    if (auto t = found.load())
+        return t;
+#if defined(_WIN32)
+    HMODULE core = GetModuleHandleW(L"swofty_core.dll");
+    auto get = core ? reinterpret_cast<SwoftyCoreMyTeamGroupsFn>(GetProcAddress(core, "SwoftyCoreMyTeamGroups")) : nullptr;
+    const SwoftyMyTeamGroups *t = get ? get() : nullptr;
+    if (t && t->version < 1)
+        t = nullptr;
+    found = t;
+    return t;
+#else
+    return nullptr;
+#endif
+}
+
 template <class Fn> inline std::optional<std::string> json(Fn &&fn)
 {
     std::string out(4096, '\0');
@@ -355,6 +373,18 @@ inline std::optional<std::string> snapshot()
     if (!t || !t->snapshot)
         return std::nullopt;
     return detail::json([&](char *out, size_t cap, size_t *len) { return t->snapshot(out, cap, len); });
+}
+
+
+// Every career data group a My Team career can run on, as JSON: [{"group", "mode", "content", "owner", "stock"}]. The
+// stock My Team career comes first (stock true, content "game"), then each My Team content an addon registered
+// (content::add with careers my_team or both), in registration order. nullopt on a core without the call.
+inline std::optional<std::string> groups()
+{
+    const SwoftyMyTeamGroups *t = detail::groups_table();
+    if (!t || !t->groups)
+        return std::nullopt;
+    return detail::json([&](char *out, size_t cap, size_t *len) { return t->groups(out, cap, len); });
 }
 
 }

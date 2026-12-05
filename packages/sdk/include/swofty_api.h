@@ -1615,6 +1615,20 @@ typedef struct SwoftyMyTeam {
     int (*setup_text)(const char *key, const char *text);
 } SwoftyMyTeam;
 
+/* My Team data groups (standard library 1.11, experimental), from the core export SwoftyCoreMyTeamGroups; not a
+   SwoftyApi field. groups answers a JSON array with one object per career data group a My Team career can run on:
+   {"group", "mode", "content", "owner", "stock"}. The stock My Team career comes first (stock true, content
+   "game"), then every My Team content an addon registered (careers = my_team or both), in registration order, with
+   its content id, the addon that registered it and its game mode label. SWOFTY_TOO_SMALL with *len set when cap
+   is too small or json is NULL. */
+#define SWOFTY_MY_TEAM_GROUPS_VERSION 1
+
+typedef struct SwoftyMyTeamGroups {
+    uint32_t size;
+    uint32_t version;
+    int (*groups)(char *json, size_t cap, size_t *len);
+} SwoftyMyTeamGroups;
+
 /* Career R&D (standard library 1.11, experimental), from the core export SwoftyCoreCareerRnd; not a SwoftyApi field.
    Every team's upgrades in both career modes (Driver Career too), and the game's own R&D transitions. Call them on
    the game's flow thread (SWOFTY_ASSET_LATE from another thread or with no career loaded); SWOFTY_ASSET_UNAVAILABLE
@@ -2717,6 +2731,7 @@ typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
 typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
 typedef const SwoftyCareerWizardChoices *(*SwoftyCoreCareerWizardChoicesFn)(void);
 typedef const SwoftyCareerRnd *(*SwoftyCoreCareerRndFn)(void);
+typedef const SwoftyMyTeamGroups *(*SwoftyCoreMyTeamGroupsFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2753,6 +2768,7 @@ SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
 SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
 SWOFTY_EXPORT const SwoftyCareerWizardChoices *SwoftyCoreCareerWizardChoices(void);
 SWOFTY_EXPORT const SwoftyCareerRnd *SwoftyCoreCareerRnd(void);
+SWOFTY_EXPORT const SwoftyMyTeamGroups *SwoftyCoreMyTeamGroups(void);
 
 #ifdef __cplusplus
 }

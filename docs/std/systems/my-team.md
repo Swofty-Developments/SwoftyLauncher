@@ -25,6 +25,7 @@ struct Team {
 bool available();
 std::optional<Team> team();                                    // the loaded My Team career's team
 std::optional<std::string> grid_teams(const std::string &data_group);   // the teams a career can adopt
+std::optional<std::string> groups();                           // every data group a My Team career runs on
 int adopt(std::string_view request);                           // {"team": ..., "teammate": ...}
 int adopt(const std::string &team, const std::string &teammate);
 std::optional<std::string> adoption();                         // pending, applied or loaded
@@ -42,6 +43,17 @@ struct Adopted {                                               // my_team.adopte
 ```
 
 `team` and `teammate` are stat ids or game database labels (`"ferrari"`, `"lewis_hamilton"`). The teammate is optional: without one the team's first listed driver stays.
+
+## The data groups
+
+`groups()` lists every career data group a My Team career can run on, so an addon that offers a choice of real teams (Existing Team) can register its tile for each one without hard-coding the list. It comes from the core export `SwoftyCoreMyTeamGroups` (`SwoftyMyTeamGroups`, version 1), separate from the My Team table.
+
+```json
+[{"group":"f1_career_2026","mode":"my_team_career_26","content":"game","owner":"","stock":true},
+ {"group":"f1_career_2015","mode":"my_team_career_2015","content":"progressive_2015","owner":"swofty.progressive","stock":false}]
+```
+
+The stock career comes first, then each My Team content an addon registered with `content::add` (`careers` of `my_team` or both), in registration order. An addon's content is listed from its registration, whether or not the game has resolved its rows yet. Use the `group` with `grid_teams(group)`.
 
 ## The teams on offer
 

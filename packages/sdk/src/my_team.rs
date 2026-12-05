@@ -51,3 +51,13 @@ pub struct SwoftyMyTeam {
     pub skip_setup_question: Option<unsafe extern "C" fn(question: *const c_char, on: c_int) -> c_int>,
     pub setup_text: Option<unsafe extern "C" fn(key: *const c_char, text: *const c_char) -> c_int>,
 }
+
+pub const MY_TEAM_GROUPS_VERSION: u32 = 1;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SwoftyMyTeamGroups {
+    pub size: u32,
+    pub version: u32,
+    pub groups: Option<unsafe extern "C" fn(json: *mut c_char, cap: usize, len: *mut usize) -> c_int>,
+}
