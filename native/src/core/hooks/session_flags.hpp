@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cfloat>
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +20,10 @@
 // research of the red flags lanes R1 and R2). Logic<Tag> keeps its state per tag so the host tests drive it through Env.
 //
 //   show:      RedFlagSystem state 0 -> countdown held at HOLD_S, state 1, RedFlagStatusChangedMessage {1}, RedFlagWaved {0}
+//   hud:       state 1 sets the marshal zones to 4, which Sess_Flags_UpdateYellowReasons shows as a yellow (flags_yellow*,
+//              CAUTION / SECTOR n). The race shows RED FLAG as the UI message flags_red (after red_flag_deployed) from its
+//              safety car handler only, so show opens both through the core's UI message system and the core refuses
+//              every flags_yellow* construction while the flag is held; withdraw closes and releases them first
 //   withdraw:  RedFlagSystem vtable slot 11 (Sess_RedFlagSystem_Reset), which sets state 0 and posts {0}
 //   garage:    Game_Garage_ReturnVehicleToGarage(entry, vehicle, virtualise 0): the car's entry in GarageSystem +0x1f8..+0x200
 //              holds it through the holder at +0x58 or +0x68 (a 0x20-byte holder whose first qword is the CarLive, vehicle
@@ -87,7 +92,15 @@ inline constexpr const char *RELEASE_TIME = "g_Sess_PitDecision_NextGarageReleas
 inline constexpr const char *ADD_PAUSE = "Sess_SessionTimeSystem_AddPauseReason";
 inline constexpr const char *REMOVE_PAUSE = "Sess_SessionTimeSystem_RemovePauseReason";
 
+inline constexpr const char *HUD_RED = "flags_red";
+inline constexpr const char *HUD_BANNER = "red_flag_deployed";
+inline constexpr const char *HUD_YELLOW_PREFIX = "flags_yellow";
+
 enum class System { red_flag, garage };
+
+struct HudHandle {
+    uintptr_t sys = 0, msg = 0;
+};
 
 struct Env {
     std::function<bool(uintptr_t addr, void *out, size_t n)> read;
@@ -100,6 +113,8 @@ struct Env {
     std::function<bool(uint32_t &vehicle, uint8_t &pit_status)> player_pit;
     std::function<bool(GarageLeave &)> fire_leave;
     std::function<void(const std::string &title, const std::string &body)> popup;
+    std::function<HudHandle(const char *id)> hud_open;
+    std::function<void(HudHandle &)> hud_close;
     std::function<uint64_t(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c)> call;
     std::function<void(const std::string &)> log;
 };
@@ -118,6 +133,9 @@ template <class Tag> struct Logic {
     static inline std::vector<Request> queued;
     static inline uintptr_t session = 0;
     static inline uintptr_t flag_system = 0;
+    static inline HudHandle hud_red, hud_banner;
+    static inline std::atomic<bool> yellow_held{false}, yellow_logged{false};
+    static inline bool open_banner = true, hold_yellow = true;
     static inline bool exit_held = false;
     static inline uint8_t player_was = PIT_UNKNOWN;
     static inline uintptr_t paused_clock = 0;
@@ -164,7 +182,8 @@ template <class Tag> struct Logic {
         if (type < 0)
             return SWOFTY_ASSET_LATE;
         if (race_session(type)) {
-            note("[race-control] show_red_flag refused: session type " + std::to_string(type) + " is a race; the game owns its red flag");
+            note("[race-control] show_red_flag refused: session type " + std::to_string(type) +
+                 " is a race; the game owns its red flag");
             return SWOFTY_REFUSED;
         }
         uintptr_t rfs = system(System::red_flag), status = resolve(VT_STATUS_MESSAGE), waved = resolve(VT_WAVED_MESSAGE);
@@ -185,7 +204,49 @@ template <class Tag> struct Logic {
         int a = post(status, 1), b = post(waved, 0);
         note("[race-control] red flag shown in session type " + std::to_string(type) + " (status message " + std::to_string(a) +
              ", waved message " + std::to_string(b) + ")");
+        open_hud();
         return SWOFTY_ASSET_OK;
+    }
+
+    static const char *hud_state(const HudHandle &h) { return h.msg ? "open" : "not built"; }
+
+    static void open_hud()
+    {
+        yellow_logged = false;
+        yellow_held = hold_yellow;
+        if (open_banner && deps.hud_open)
+            hud_banner = deps.hud_open(HUD_BANNER);
+        if (deps.hud_open)
+            hud_red = deps.hud_open(HUD_RED);
+        note(std::string("[race-control] red flag hud: ") + HUD_RED + " " + hud_state(hud_red) + ", " + HUD_BANNER + " " +
+             (open_banner ? hud_state(hud_banner) : "off") + (hold_yellow ? "" : " (yellow messages not held)"));
+    }
+
+    static void close_hud()
+    {
+        for (HudHandle *h : {&hud_red, &hud_banner}) {
+            if ((h->sys || h->msg) && deps.hud_close)
+                deps.hud_close(*h);
+            *h = HudHandle{};
+        }
+        yellow_held = false;
+    }
+
+    static void drop_flag()
+    {
+        close_hud();
+        flag_system = 0;
+    }
+
+    static bool refuses(const char *id)
+    {
+        if (!id || !yellow_held.load(std::memory_order_relaxed) ||
+            std::strncmp(id, HUD_YELLOW_PREFIX, std::strlen(HUD_YELLOW_PREFIX)) != 0)
+            return false;
+        if (!yellow_logged.exchange(true))
+            note(std::string("[race-control] '") + std::string(id).substr(0, 64) +
+                 "' refused while the red flag is held (the zones' red flag reads as a yellow; further refusals are not logged)");
+        return true;
     }
 
     static int withdraw()
@@ -194,7 +255,7 @@ template <class Tag> struct Logic {
             return SWOFTY_ASSET_LATE;
         uintptr_t rfs = system(System::red_flag), vt = resolve(VT_RED_FLAG_SYSTEM);
         if (rfs != flag_system) {
-            flag_system = 0;
+            drop_flag();
             return SWOFTY_ASSET_LATE;
         }
         if (!vt || rd<uintptr_t>(rfs) != vt) {
@@ -204,6 +265,7 @@ template <class Tag> struct Logic {
         uintptr_t reset = rd<uintptr_t>(vt + RF_RESET_SLOT * 8);
         if (!reset)
             return SWOFTY_ASSET_UNAVAILABLE;
+        close_hud();
         deps.call(reset, rfs, 0, 0);
         flag_system = 0;
         note("[race-control] red flag withdrawn");
@@ -306,7 +368,8 @@ template <class Tag> struct Logic {
         if (!exit_held || !deps.player_pit || !deps.player_pit(vehicle, pit))
             return;
         if (player_was != PIT_UNKNOWN && in_garage(player_was) && !in_garage(pit)) {
-            note("[pitlane] the player left the garage while the exit was held (a leave already under way); sending the car back");
+            note(
+                "[pitlane] the player left the garage while the exit was held (a leave already under way); sending the car back");
             send(vehicle);
         }
         player_was = pit;
@@ -401,7 +464,7 @@ template <class Tag> struct Logic {
         }
         exit_held = false;
         player_was = PIT_UNKNOWN;
-        flag_system = 0;
+        drop_flag();
         paused_clock = 0;
     }
 
@@ -416,7 +479,7 @@ template <class Tag> struct Logic {
         }
         if (flag_system && rfs == flag_system) {
             if (rd<uint8_t>(rfs + RF_STATE) != 1) {
-                flag_system = 0;
+                drop_flag();
                 note("[race-control] the red flag shown by the core was reset by the game");
             } else if (rd<float>(rfs + RF_COUNTDOWN) < HOLD_FLOOR_S) {
                 wr<float>(rfs + RF_COUNTDOWN, HOLD_S);
@@ -463,7 +526,9 @@ template <class Tag> struct Logic {
             return true;
         e.message[sizeof e.message - 1] = 0;
         note(std::string("[pitlane] garage leave (") + swofty::pitlane::name(e.action) + ") refused" +
-             (replaced ? " by a replace handler" : e.held ? ": the garage exit is held" : " by a handler"));
+             (replaced ? " by a replace handler"
+              : e.held ? ": the garage exit is held"
+                       : " by a handler"));
         if (e.message[0] && deps.popup) {
             std::string title, body;
             split_message(e.message, title, body);
@@ -519,5 +584,6 @@ int op_clock_pause();
 int op_clock_resume();
 int op_clock_paused();
 bool garage_command(uint32_t hash);
+bool hud_message_refused(const char *id);
 
 }

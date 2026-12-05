@@ -34,6 +34,7 @@ using Construct_t = Handle *(void *sys, Handle *out, FixedId *id, Callback *cb, 
 using SetAttr_t = bool(Handle *h, const char *name, void **value, uint32_t flags, const char *a5);
 using Release_t = void(Handle *h);
 using MakeStr_t = uint32_t(void **out, const char *s, uint32_t flags, uintptr_t len);
+using Close_t = bool(Handle *h);
 
 struct Request {
     std::string title, body, by;
@@ -66,10 +67,13 @@ struct MessageSystem {
     bool make_id(FixedId &id, const char *name);
     bool set(Handle &h, const char *name, const std::string &text);
     Handle open(void *s, const char *name, Callback *cb = nullptr);
+    void *system();
+    Handle hold(const char *name);
+    void close(Handle &h);
     void show(void *s, const Request &r);
     void show_toast(void *s, const Toast &t);
 
-    uintptr_t a_construct = 0, a_set_attr = 0, a_release = 0, a_make_str = 0;
+    uintptr_t a_construct = 0, a_set_attr = 0, a_release = 0, a_make_str = 0, a_close = 0;
     const void *id_vt = nullptr;
     safetyhook::InlineHook h_construct;
     std::atomic<void *> sys{nullptr};

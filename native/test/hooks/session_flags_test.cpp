@@ -1,6 +1,6 @@
 // Host unit test for the session operations of version 3 (session_flags.hpp) on fake game memory: the red flag shown
 // outside races (refused in a race, the countdown held, the two bus messages, withdraw through the vtable's slot 11,
-// the game resetting it), the garages (the entry lookup through the holders, send_all, a car with no garage), the
+// the game resetting it, the HUD messages it opens and the yellow messages it holds back), the garages (the entry lookup through the holders, send_all, a car with no garage), the
 // garage exit hold and its release at the session end, the clock pause and resume, and the queue for calls made off
 // the flow thread. native/test/run_tests.sh session_flags builds and runs it.
 #include "core/hooks/session_flags.hpp"
@@ -41,6 +41,17 @@ static uint8_t player_pit = 9;
 static std::vector<std::string> popups;
 static bool replace_leave = false;
 static std::string leave_message;
+static std::vector<std::string> order, logs;
+static std::map<std::string, bool> hud_built;
+static int hud_next;
+
+static bool logged(const std::string &part)
+{
+    for (const std::string &l : logs)
+        if (l.find(part) != std::string::npos)
+            return true;
+    return false;
+}
 
 static uintptr_t at(size_t off) { return reinterpret_cast<uintptr_t>(heap) + off; }
 template <class T> static void put(size_t off, T v) { std::memcpy(heap + off, &v, sizeof v); }
@@ -51,21 +62,17 @@ template <class T> static T get(size_t off)
     return v;
 }
 
-constexpr size_t RFS = 0x100, VT = 0x400, BUS_SLOT = 0x580, BUS_HOLDER = 0x600, BUS = 0x700, CLOCK = 0x800, GS = 0x900, ENTRIES = 0xa00,
-                 ENTRY = 0xb00, HOLDER = 0xc00, CAR = 0xd00, RELEASE = 0xf00;
+constexpr size_t RFS = 0x100, VT = 0x400, BUS_SLOT = 0x580, BUS_HOLDER = 0x600, BUS = 0x700, CLOCK = 0x800, GS = 0x900,
+                 ENTRIES = 0xa00, ENTRY = 0xb00, HOLDER = 0xc00, CAR = 0xd00, RELEASE = 0xf00;
 constexpr uintptr_t RESET_FN = 0x1111, POST_FN = 0x2222, RETURN_FN = 0x3333, ADD_FN = 0x4444, REMOVE_FN = 0x5555;
 
 static void build_world()
 {
     std::memset(heap, 0, sizeof heap);
-    names = {{sf::VT_RED_FLAG_SYSTEM, at(VT)},
-             {sf::VT_STATUS_MESSAGE, 0x7001},
-             {sf::VT_WAVED_MESSAGE, 0x7002},
-             {sf::POST, POST_FN},
-             {sf::BUS, at(BUS_SLOT)},
-             {sf::RETURN_TO_GARAGE, RETURN_FN},
-             {sf::RELEASE_TIME, at(RELEASE)},
-             {sf::ADD_PAUSE, ADD_FN},
+    names = {{sf::VT_RED_FLAG_SYSTEM, at(VT)}, {sf::VT_STATUS_MESSAGE, 0x7001},
+             {sf::VT_WAVED_MESSAGE, 0x7002},   {sf::POST, POST_FN},
+             {sf::BUS, at(BUS_SLOT)},          {sf::RETURN_TO_GARAGE, RETURN_FN},
+             {sf::RELEASE_TIME, at(RELEASE)},  {sf::ADD_PAUSE, ADD_FN},
              {sf::REMOVE_PAUSE, REMOVE_FN}};
     put<uintptr_t>(RFS, at(VT));
     put<uintptr_t>(VT + sf::RF_RESET_SLOT * 8, RESET_FN);
@@ -125,14 +132,25 @@ static void install_env()
         return !replace_leave;
     };
     e.popup = [](const std::string &t, const std::string &b) { popups.push_back(t + "|" + b); };
+    e.hud_open = [](const char *id) {
+        order.push_back(std::string("open ") + id);
+        auto it = hud_built.find(id);
+        bool built = it == hud_built.end() || it->second;
+        hud_next++;
+        return sf::HudHandle{uintptr_t(0x9000 + hud_next), built ? uintptr_t(0xa000 + hud_next) : 0};
+    };
+    e.hud_close = [](sf::HudHandle &h) { order.push_back("close " + std::to_string(h.msg ? h.msg - 0xa000 : 0)); };
+    e.log = [](const std::string &l) { logs.push_back(l); };
     e.call = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         Call k{fn, a, b, c};
         if (fn == POST_FN) {
             std::memcpy(&k.message_vt, reinterpret_cast<void *>(b), 8);
             k.message = reinterpret_cast<uint8_t *>(b)[0x10];
         }
-        if (fn == RESET_FN)
+        if (fn == RESET_FN) {
             put<uint8_t>(RFS + sf::RF_STATE, 0);
+            order.push_back("reset");
+        }
         calls.push_back(k);
         return uint64_t(0);
     };
@@ -172,6 +190,61 @@ static void red_flag()
     option = 2;
 }
 
+static void red_flag_hud()
+{
+    build_world();
+    F::frame();
+    order.clear();
+    logs.clear();
+    hud_next = 0;
+    expect(!F::refuses("flags_yellow"), "no yellow refused before the flag");
+    expect(F::op_show() == SWOFTY_ASSET_OK && order.size() == 2 && order[0] == "open red_flag_deployed" &&
+               order[1] == "open flags_red",
+           "show opens red_flag_deployed, then flags_red");
+    expect(logged("[race-control] red flag hud: flags_red open, red_flag_deployed open"), "the hud line names both open");
+    expect(F::refuses("flags_yellow") && F::refuses("flags_yellow_safety_car") && F::refuses("flags_yellow_virtual_safety_car"),
+           "every flags_yellow* is refused while held");
+    expect(!F::refuses("flags_red") && !F::refuses("flags_blue") && !F::refuses(nullptr), "other messages are not refused");
+    size_t refusals = 0;
+    for (const std::string &l : logs)
+        refusals += l.find("refused while the red flag is held") != std::string::npos;
+    expect(refusals == 1, "the first refusal is logged once");
+    order.clear();
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close 2" && order[1] == "close 1" &&
+               order[2] == "reset",
+           "withdraw closes flags_red and red_flag_deployed before the reset");
+    expect(!F::refuses("flags_yellow"), "yellow messages build again after withdraw");
+    hud_built = {{"flags_red", false}};
+    logs.clear();
+    order.clear();
+    F::op_show();
+    expect(logged("flags_red not built, red_flag_deployed open"), "an unbuilt message is logged as not built");
+    put<uint8_t>(RFS + sf::RF_STATE, 0);
+    order.clear();
+    F::frame();
+    expect(order.size() == 2 && !F::refuses("flags_yellow"), "a reset by the game closes the messages and the hold");
+    hud_built.clear();
+    F::op_show();
+    order.clear();
+    red_flag_system = 0;
+    F::frame();
+    expect(order.size() == 2 && !F::refuses("flags_yellow"), "the session end closes the messages and the hold");
+    red_flag_system = at(RFS);
+    put<uint8_t>(RFS + sf::RF_STATE, 0);
+    F::frame();
+    F::open_banner = false;
+    F::hold_yellow = false;
+    order.clear();
+    logs.clear();
+    F::op_show();
+    expect(order.size() == 1 && order[0] == "open flags_red" && logged("red_flag_deployed off (yellow messages not held)") &&
+               !F::refuses("flags_yellow"),
+           "the banner and the yellow hold can be turned off");
+    F::op_withdraw();
+    F::open_banner = true;
+    F::hold_yellow = true;
+}
+
 static void garages()
 {
     build_world();
@@ -182,7 +255,8 @@ static void garages()
     expect(F::op_send(9) == SWOFTY_ASSET_INVALID, "a car with no garage entry is invalid");
     expect(F::op_send(200) == SWOFTY_ASSET_INVALID, "a vehicle id out of range is invalid");
     calls.clear();
-    expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 4 && calls[0].b == 4 && calls[3].b == 7, "send_all sends every car");
+    expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 4 && calls[0].b == 4 && calls[3].b == 7,
+           "send_all sends every car");
     put<uintptr_t>(ENTRY + sf::ENTRY_HOLDERS[0], 0);
     put<uintptr_t>(HOLDER + 0x20 + 0x10, 0);
     calls.clear();
@@ -239,7 +313,8 @@ static void corrections()
     expect(get<float>(RELEASE) == FLT_MAX, "send_all re-asserts the hold");
     put<uint32_t>(CLOCK + sf::CLOCK_MODE, 2);
     size_t n = calls.size();
-    expect(F::op_pause() == SWOFTY_ASSET_UNAVAILABLE && calls.size() == n && F::op_paused() == 0, "a remote clock is unavailable");
+    expect(F::op_pause() == SWOFTY_ASSET_UNAVAILABLE && calls.size() == n && F::op_paused() == 0,
+           "a remote clock is unavailable");
     put<uint32_t>(CLOCK + sf::CLOCK_MODE, 1);
     expect(F::op_pause() == SWOFTY_ASSET_OK, "a local clock pauses");
     F::op_resume();
@@ -294,6 +369,7 @@ int main()
 {
     install_env();
     red_flag();
+    red_flag_hud();
     garages();
     exit_and_clock();
     corrections();

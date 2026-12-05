@@ -1,3 +1,4 @@
+#include "core/guards/env.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/flow_thread.hpp"
 #include "core/runtime/runtime.hpp"
@@ -45,8 +46,8 @@ uintptr_t system(System s)
 {
     static live::entrant_ids::SystemSlot red_flag, garage;
     auto &slot = s == System::red_flag ? red_flag : garage;
-    return live::entrant_ids::system_by_key(Mem{}, resolve(GAME_MANAGER), resolve(s == System::red_flag ? RED_FLAG_KEY : GARAGE_KEY),
-                                            slot);
+    return live::entrant_ids::system_by_key(Mem{}, resolve(GAME_MANAGER),
+                                            resolve(s == System::red_flag ? RED_FLAG_KEY : GARAGE_KEY), slot);
 }
 
 int32_t session_type()
@@ -106,6 +107,14 @@ Env make_env()
     e.player_pit = player_pit;
     e.fire_leave = [](GarageLeave &payload) { return events::session_garage_leave(payload); };
     e.popup = [](const std::string &title, const std::string &body) { runtime::popup_show(title, body, "swofty.core"); };
+    e.hud_open = [](const char *id) {
+        runtime::HudMessage m = runtime::hud_message_open(id);
+        return HudHandle{reinterpret_cast<uintptr_t>(m.sys), reinterpret_cast<uintptr_t>(m.msg)};
+    };
+    e.hud_close = [](HudHandle &h) {
+        runtime::HudMessage m{reinterpret_cast<void *>(h.sys), reinterpret_cast<void *>(h.msg)};
+        runtime::hud_message_close(m);
+    };
     e.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
     return e;
 }
@@ -140,13 +149,23 @@ guards::SiteGuard guard{guards::CoreSetId::garage_exit,
                                      "while the garage exit is held",
                         }};
 
+bool env_on(const char *name)
+{
+    char value[16] = {};
+    return !(GetEnvironmentVariableA(name, value, sizeof value) && guards::switch_off(value));
+}
+
 }
 
 bool garage_command(uint32_t hash) { return Flags::leave(hash); }
 
+bool hud_message_refused(const char *id) { return Flags::refuses(id); }
+
 void setup()
 {
     Flags::deps = make_env();
+    Flags::open_banner = env_on("SWOFTY_RED_FLAG_BANNER");
+    Flags::hold_yellow = env_on("SWOFTY_RED_FLAG_YELLOW_HOLD");
     const SwoftyEvents *ev = runtime::events_table();
     uint32_t token = 0;
     if (ev && ev->on_frame) {
@@ -172,3 +191,8 @@ int op_clock_paused() { return Flags::op_paused(); }
 
 }
 
+namespace runtime {
+
+bool hud_message_refused(const char *id) { return swofty_core::hooks::session_flags::hud_message_refused(id); }
+
+}
