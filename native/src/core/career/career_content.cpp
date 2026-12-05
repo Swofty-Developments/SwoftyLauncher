@@ -242,6 +242,8 @@ int add_slot(const content::Desc &desc, const std::string &who, const std::strin
                 state == SWOFTY_CAREER_CONTENT_LIVE  ? "live (hooks already installed)"
                 : state == SWOFTY_CAREER_CONTENT_OFF ? ("off: " + hooks.why()).c_str()
                                                      : "queued for the next mixin commit");
+    if (state == SWOFTY_CAREER_CONTENT_LIVE)
+        arm_my_team_predicate();
     return hooks.off() ? SWOFTY_ASSET_UNAVAILABLE : SWOFTY_ASSET_OK;
 }
 
