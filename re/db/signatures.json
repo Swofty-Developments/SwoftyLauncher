@@ -2232,6 +2232,78 @@
    "used_by": [
     "native/src/core/hooks/session_flags.cpp"
    ]
+  },
+  {
+   "id": "game.ui_message_close_thunk",
+   "section": ".xtls",
+   "pattern": "E9 ?? ?? ?? ?? 4B 39 3A 79 E2 C0 0F 80",
+   "match": "0x1442aad70",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1442aad70",
+   "kind": "func_start",
+   "names": [
+    "Game_UiMessage_Close_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r3",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.hud_messages_display_thunk",
+   "section": ".xtls",
+   "pattern": "E9 ?? ?? ?? ?? 10 9B 0F 8D 87 F2 29 01",
+   "match": "0x142a4bdb0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142a4bdb0",
+   "kind": "func_start",
+   "names": [
+    "Game_HudMessages_Display_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r3",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.marshal_post_set_flag_colour_thunk",
+   "section": ".xtls",
+   "pattern": "E9 ?? ?? ?? ?? A9 3E E9 77 5E CC FB",
+   "match": "0x1403c2f50",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403c2f50",
+   "kind": "func_start",
+   "names": [
+    "Game_MarshalPost_SetFlagColour_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r3",
+     "how": "static"
+    }
+   ],
+   "used_by": []
   }
  ]
 }

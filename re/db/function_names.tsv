@@ -2469,6 +2469,7 @@ addr	name
 0x1403c23b0	Game_Hide_TyreSystemParts_AllSlots
 0x1403c2490	Ne_Vector_CopyAssign_U16
 0x1403c2920	Game_RaceMarshalInstance_Init
+0x1403c2f50	Game_MarshalPost_SetFlagColour_Thunk
 0x1403c3210	Game_FeVehicleProxyActor_Ctor
 0x1403c3430	Game_FeVehicleProxyActor_SetIsVisible
 0x1403c3540	Game_FeVehicleProxyActor_PostBuild
@@ -30268,6 +30269,7 @@ addr	name
 0x142a4b6b0	Sess_Checkpoint_PostTimeMessage
 0x142a4b840	Hud_AucroGate_OnMessage
 0x142a4ba60	Game_ChallengeMessage_Notify
+0x142a4bdb0	Game_HudMessages_Display_Thunk
 0x142a4c270	Career_SafetyRating_SubscribeBusMessages
 0x142a4cc50	Game_Hud_FindMessageTargetPlayer
 0x142a4cdf0	Career_SafetyRating_RegisterMessageHandlers
@@ -46902,6 +46904,7 @@ addr	name
 0x1442aa6c0	Ne_ListenerHandle_Assign
 0x1442aa980	Ne_ListenerHandle_Unregister
 0x1442aab60	Ui_UIMessageCreator_BuildText
+0x1442aad70	Game_UiMessage_Close_Thunk
 0x1442ab740	Vm_UiPL_RaiseStateEvent
 0x1442ab7b0	Vm_UiPL_DeliverPin
 0x1442abb90	Vm_Unload_UidfDataSources
