@@ -312,6 +312,36 @@ The messages come from the game's UDP Event packet (see [Live state: from the ga
 [race-control] fastest lap vehicle 2 91234 ms (was vehicle 255 0 ms), lap 7
 ```
 
+## Show and withdraw the red flag
+
+```cpp
+namespace rc = swofty::race_control;
+
+if (rc::red_flag_frequency().value_or(rc::Frequency::standard) != rc::Frequency::off && !rc::red_flag_held())
+    rc::show_red_flag();          // practice or qualifying: the game's red flag, without the race suspension
+// later
+rc::withdraw_red_flag();
+```
+
+```cpp
+namespace swofty::race_control {
+enum class Frequency : uint8_t { off, reduced, standard, increased };
+using Result = sessions::Result;              // ok, late, unavailable, invalid, blocked
+
+Result show_red_flag();                       // blocked in a race session or while a red flag is out
+Result withdraw_red_flag();                   // late when this library shows none
+bool red_flag_held();
+std::optional<Frequency> red_flag_frequency(); // the weekend's Red Flags option
+}
+```
+
+- **Show** sets the session's `RedFlagSystem` to state 1 with its countdown held at 1e9 s, then posts the game's `RedFlagStatusChangedMessage {1}` and `RedFlagWaved {0}` on its message bus (`Ne_Post_BusMessage`). The marshal zones turn red, the live state and `session.red_flag` read deployed, and the game's own listeners (the HUD split box, the timing boards, the engineer's `RedFlag_Deploy` line) get the messages. The core keeps the countdown held every frame, so the state never reaches 2, the race suspension. It does not use `Sess_RedFlagSystem_Deploy`, which hands every car to the safety car controller.
+- **Withdraw** calls the system's own reset (vtable slot 11, `Sess_RedFlagSystem_Reset`): state 0, countdown 0, `RedFlagStatusChangedMessage {0}`.
+- **Race sessions** (types 15 to 17) are refused: the game owns that red flag.
+- **The session end** forgets a held red flag; the next session's system starts at state 0.
+- **The option** is `red_flag_frequency` in the game's options store, the Red Flags rule of the weekend.
+- **Thread:** a call from the flow thread applies at once; from any other thread it is queued and applies on the next frame. Session operations version 3; a core without it answers unavailable, and so does a build where `vt_Sess_RedFlagStatusChangedMessage`, `vt_Sess_RedFlagWavedMessage` or `vt_Sess_RedFlagSystem` is not exported.
+
 ## Scope and selectors
 
 The events carry the session's context like every other event: `in()` and `when()` narrow a handler to a box, a track or a career mode.
