@@ -148,6 +148,16 @@ pub struct FEHomeViewModel {
 }
 
 #[repr(C)]
+pub struct GarageEntry {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct GarageSystem {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct GdbTableCursor {
     _opaque: [u8; 0],
 }
