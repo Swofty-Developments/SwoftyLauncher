@@ -37,7 +37,7 @@ struct Call {
 alignas(16) static uint8_t heap[0x4000];
 static std::vector<Call> calls;
 static std::map<std::string, uintptr_t> names;
-static uintptr_t red_flag_system, garage_system;
+static uintptr_t red_flag_system, garage_system, pit_system;
 static int32_t type = 10, option = 2;
 static bool flow = true;
 static int32_t player = 7;
@@ -107,7 +107,7 @@ template <class T> static T get(size_t off)
 }
 
 constexpr size_t RFS = 0x100, VT = 0x400, BUS_SLOT = 0x580, BUS_HOLDER = 0x600, BUS = 0x700, CLOCK = 0x800, GS = 0x900,
-                 ENTRIES = 0xa00, ENTRY = 0xb00, HOLDER = 0xc00, CAR = 0xd00, RELEASE = 0xf00;
+                 ENTRIES = 0xa00, ENTRY = 0xb00, HOLDER = 0xc00, CAR = 0xd00, RELEASE = 0xf00, PIT = 0x1200, PIT_RECS = 0x1500;
 constexpr uintptr_t RESET_FN = 0x1111, POST_FN = 0x2222, RETURN_FN = 0x3333, ADD_FN = 0x4444, REMOVE_FN = 0x5555;
 
 static void build_world()
@@ -135,8 +135,14 @@ static void build_world()
             put<uint8_t>(car + sf::CAR_VEHICLE, uint8_t(4 + e * 2 + s));
         }
     }
+    put<uint8_t>(GS + sf::GS_PENDING_RETURN, 0xff);
+    for (uint32_t v = 0; v < sf::PIT_RECORD_CARS; v++) {
+        put<uintptr_t>(PIT + sf::PIT_RECORDS + v * sf::PIT_RECORD_STRIDE, at(PIT_RECS + v * 0x10));
+        put<uint32_t>(PIT_RECS + v * 0x10 + sf::PIT_RECORD_STATE, 1);
+    }
     red_flag_system = at(RFS);
     garage_system = at(GS);
+    pit_system = at(PIT);
     calls.clear();
 }
 
@@ -160,7 +166,9 @@ static void install_env()
         auto it = names.find(n);
         return it == names.end() ? uintptr_t(0) : it->second;
     };
-    e.system = [](sf::System s) { return s == sf::System::red_flag ? red_flag_system : garage_system; };
+    e.system = [](sf::System s) {
+        return s == sf::System::red_flag ? red_flag_system : s == sf::System::garage ? garage_system : pit_system;
+    };
     e.session_type = [] { return type; };
     e.red_flag_option = [] { return option; };
     e.player_pit = [](uint32_t &v, uint8_t &pit) {
@@ -450,6 +458,63 @@ static void garages()
     expect(F::op_send(4) == SWOFTY_ASSET_UNAVAILABLE, "unavailable without the garage call");
 }
 
+static void pit_state(uint32_t v, uint32_t st) { put<uint32_t>(PIT_RECS + v * 0x10 + sf::PIT_RECORD_STATE, st); }
+
+static void garage_refusals()
+{
+    build_world();
+    F::frame();
+    logs.clear();
+    for (uint32_t st : {0u, 9u, 10u, 11u, 12u}) {
+        pit_state(5, st);
+        calls.clear();
+        expect(F::op_send(5) == SWOFTY_REFUSED && calls.empty(),
+               "send refuses a car at pit status " + std::to_string(st) + " without a game call");
+    }
+    expect(logged("[pitlane] send_to_garage: vehicle 5 not sent: it is already in its garage (pit status 12)"),
+           "the refusal is logged with the pit status");
+    for (uint32_t st : {1u, 8u, 13u}) {
+        pit_state(5, st);
+        calls.clear();
+        expect(F::op_send(5) == SWOFTY_ASSET_OK && calls.size() == 1, "pit status " + std::to_string(st) + " is sent");
+    }
+    put<uint8_t>(GS + sf::GS_PENDING_RETURN, 6);
+    calls.clear();
+    expect(F::op_send(6) == SWOFTY_REFUSED && calls.empty() && logged("a Return to Garage is already pending for it"),
+           "a car with a Return to Garage pending is refused");
+    put<uint8_t>(GS + sf::GS_PENDING_RETURN, 0xff);
+    put<uintptr_t>(PIT + sf::PIT_RECORDS + 7 * sf::PIT_RECORD_STRIDE, 0);
+    calls.clear();
+    expect(F::op_send(7) == SWOFTY_REFUSED && calls.empty() && logged("record does not read (pit status unknown)"),
+           "a car whose pit lane record does not read is refused");
+    pit_state(4, 99);
+    expect(F::op_send(4) == SWOFTY_REFUSED, "a pit status out of range is refused");
+
+    build_world();
+    F::frame();
+    pit_state(5, 9);
+    put<uint8_t>(GS + sf::GS_PENDING_RETURN, 6);
+    calls.clear();
+    logs.clear();
+    expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 2 && calls[0].b == 4 && calls[1].b == 7,
+           "send_all skips the car in its garage and the pending one");
+    expect(logged("[pitlane] 2 cars sent to their garages, 2 skipped (the game's Return to Garage refuses them): 5 (pit "
+                  "status 9), 6 (pit status 1)"),
+           "send_all names the skipped cars");
+    for (uint32_t v : {4u, 7u})
+        pit_state(v, 0);
+    calls.clear();
+    expect(F::op_send_all() == SWOFTY_REFUSED && calls.empty(), "send_all with every car refused is refused, no game call");
+    pit_system = 0;
+    build_world();
+    pit_system = 0;
+    F::frame();
+    calls.clear();
+    expect(F::op_send_all() == SWOFTY_REFUSED && calls.empty() && F::op_send(4) == SWOFTY_REFUSED,
+           "without the pit lane system nothing is sent");
+    pit_system = at(PIT);
+}
+
 static void exit_and_clock()
 {
     build_world();
@@ -552,6 +617,7 @@ int main()
     red_flag_hud();
     red_flag_hud_gone();
     garages();
+    garage_refusals();
     exit_and_clock();
     corrections();
     leave_commands();

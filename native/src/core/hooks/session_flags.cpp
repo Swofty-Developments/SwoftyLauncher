@@ -27,6 +27,7 @@ using Flags = Logic<CoreTag>;
 constexpr const char *GAME_MANAGER = "g_Game_Manager";
 constexpr const char *RED_FLAG_KEY = "k_Live_RedFlagSystemKey";
 constexpr const char *GARAGE_KEY = "k_Live_GarageSystemKey";
+constexpr const char *PIT_KEY = "k_Live_PitLaneSystemKey";
 constexpr const char *SESSION_TYPE = "g_Sess_TyreRulesSessionType";
 
 struct Mem {
@@ -44,10 +45,10 @@ uintptr_t resolve(const char *name) { return swofty::api && swofty::api->resolve
 
 uintptr_t system(System s)
 {
-    static live::entrant_ids::SystemSlot red_flag, garage;
-    auto &slot = s == System::red_flag ? red_flag : garage;
-    return live::entrant_ids::system_by_key(Mem{}, resolve(GAME_MANAGER),
-                                            resolve(s == System::red_flag ? RED_FLAG_KEY : GARAGE_KEY), slot);
+    static live::entrant_ids::SystemSlot red_flag, garage, pit;
+    auto &slot = s == System::red_flag ? red_flag : s == System::garage ? garage : pit;
+    const char *key = s == System::red_flag ? RED_FLAG_KEY : s == System::garage ? GARAGE_KEY : PIT_KEY;
+    return live::entrant_ids::system_by_key(Mem{}, resolve(GAME_MANAGER), resolve(key), slot);
 }
 
 int32_t session_type()
@@ -173,7 +174,8 @@ void setup()
         ev->on_frame(frame, nullptr, &token);
     }
     swofty::log("[sessions] red flag, garage and session clock operations ready (session operations version %d; garage "
-                "system %s; red flag hud messages held in place and closed only while the game still lists them)",
+                "system %s; red flag hud messages held in place and closed only while the game still lists them; garage "
+                "sends skip cars the game's Return to Garage refuses)",
                 SWOFTY_SESSION_OPS_VERSION, resolve(GARAGE_KEY) ? "found by its registry key" : "key not exported on this build");
 }
 

@@ -43,6 +43,9 @@ namespace swofty_core::hooks::session_flags {
 constexpr uintptr_t RF_STATE = 0x40, RF_COUNTDOWN = 0x48, RF_CLOCK = 0x160;
 constexpr size_t RF_RESET_SLOT = 11;
 constexpr uintptr_t GS_ENTRIES = 0x1f8, GS_ENTRIES_END = 0x200, ENTRY_HOLDERS[2] = {0x58, 0x68}, CAR_VEHICLE = 0xe8;
+constexpr uintptr_t GS_PENDING_RETURN = 0x220;
+constexpr uintptr_t PIT_RECORDS = 0x68, PIT_RECORD_STRIDE = 0x10, PIT_RECORD_STATE = 0x4;
+constexpr uint32_t PIT_RECORD_CARS = 0x1b;
 constexpr uintptr_t HOLDER_BUS = 0x8, BUS_ACTIVE = 0x68;
 constexpr uintptr_t CLOCK_MODE = 0x28;
 constexpr uint32_t CLOCK_LOCAL_MAX = 1;
@@ -106,7 +109,7 @@ inline bool yellow_message(const char *id)
     return id && std::strncmp(id, HUD_YELLOW_PREFIX, std::strlen(HUD_YELLOW_PREFIX)) == 0;
 }
 
-enum class System { red_flag, garage };
+enum class System { red_flag, garage, pit };
 
 struct Env {
     std::function<bool(uintptr_t addr, void *out, size_t n)> read;
@@ -373,6 +376,26 @@ template <class Tag> struct Logic {
         }
     }
 
+    // The pause menu's Return to Garage (Game_InGameMenuVM_OnReturnToGarage) refuses a car whose pit lane record
+    // (PitLaneSystem +0x68, 0x10 per car, state +4) reads 0 or 9 to 12, and a car whose return is already pending
+    // (GarageSystem +0x220). Returning such a car anyway fades the player to black and waits for an entry into the
+    // garage that never comes. nullptr when the game would take the car.
+    static const char *refusal(uintptr_t gs, uint32_t vehicle, uint32_t &pit)
+    {
+        pit = PIT_UNKNOWN;
+        uintptr_t lane = system(System::pit);
+        uintptr_t rec = lane && vehicle < PIT_RECORD_CARS ? rd<uintptr_t>(lane + PIT_RECORDS + vehicle * PIT_RECORD_STRIDE) : 0;
+        if (!rec || (rec & 3) || !deps.read || !deps.read(rec + PIT_RECORD_STATE, &pit, sizeof pit) || pit > 15) {
+            pit = PIT_UNKNOWN;
+            return "its pit lane record does not read";
+        }
+        if (pit == PIT_INACTIVE_IN_GARAGE || (pit >= 9 && pit <= 12))
+            return "it is already in its garage";
+        if (rd<uint8_t>(gs + GS_PENDING_RETURN, 0xff) == vehicle)
+            return "a Return to Garage is already pending for it";
+        return nullptr;
+    }
+
     static int send(uint32_t vehicle)
     {
         if (vehicle > MAX_VEHICLE)
@@ -391,6 +414,12 @@ template <class Tag> struct Logic {
             note("[pitlane] send_to_garage: vehicle " + std::to_string(vehicle) + " has no garage entry");
             return SWOFTY_ASSET_INVALID;
         }
+        uint32_t pit = 0;
+        if (const char *why = refusal(gs, vehicle, pit)) {
+            note("[pitlane] send_to_garage: vehicle " + std::to_string(vehicle) + " not sent: " + why + " (pit status " +
+                 (pit == PIT_UNKNOWN ? std::string("unknown") : std::to_string(pit)) + ")");
+            return SWOFTY_REFUSED;
+        }
         deps.call(fn, found, vehicle, 0);
         note("[pitlane] vehicle " + std::to_string(vehicle) + " sent to its garage");
         return SWOFTY_ASSET_OK;
@@ -403,16 +432,27 @@ template <class Tag> struct Logic {
             return SWOFTY_ASSET_UNAVAILABLE;
         if (!gs)
             return SWOFTY_ASSET_LATE;
-        int n = 0;
+        int n = 0, skipped = 0;
+        std::string which;
         each_car(gs, [&](uintptr_t entry, uint32_t v) {
             if (v > MAX_VEHICLE)
                 return;
+            uint32_t pit = 0;
+            if (refusal(gs, v, pit)) {
+                skipped++;
+                which += (which.empty() ? "" : ", ") + std::to_string(v) + " (pit status " +
+                         (pit == PIT_UNKNOWN ? std::string("unknown") : std::to_string(pit)) + ")";
+                return;
+            }
             deps.call(fn, entry, v, 0);
             n++;
         });
         reassert_hold();
-        note("[pitlane] " + std::to_string(n) + " cars sent to their garages");
-        return n ? SWOFTY_ASSET_OK : SWOFTY_ASSET_LATE;
+        note("[pitlane] " + std::to_string(n) + " cars sent to their garages" +
+             (skipped ? ", " + std::to_string(skipped) + " skipped (the game's Return to Garage refuses them): " + which : ""));
+        if (n)
+            return SWOFTY_ASSET_OK;
+        return skipped ? int(SWOFTY_REFUSED) : int(SWOFTY_ASSET_LATE);
     }
 
     static int hold(bool held)
