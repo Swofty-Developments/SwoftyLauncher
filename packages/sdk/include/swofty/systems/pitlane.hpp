@@ -73,14 +73,15 @@ inline Result send_all_to_garage()
 }
 
 // Holds (true) or releases (false) the garage exit. While held the AI's garage release waits and the player's leave
-// commands are refused (session.garage.leave). On release the next AI car leaves at once and the others follow at
-// the game's spacing: 6 to 18 s, or 1.5 to 3.5 s with fast. The core releases a held exit when the session ends.
-inline Result hold_garage_exit(bool held, bool fast = false)
+// commands are refused (session.garage.leave); a leave already under way when the hold began (a fade already
+// started) is sent back to the garage once the car is out. On release the next AI car leaves at once and the
+// others follow at the game's spacing, 6 to 18 s apart. The core releases a held exit when the session ends.
+inline Result hold_garage_exit(bool held)
 {
     auto t = swofty::detail::live_session_ops();
     if (!t || t->version < 3 || !t->garage_exit_hold)
         return Result::unavailable;
-    return swofty::detail::session_result(t->garage_exit_hold(held ? 1 : 0, fast ? 1 : 0));
+    return swofty::detail::session_result(t->garage_exit_hold(held ? 1 : 0));
 }
 
 inline bool garage_exit_held()

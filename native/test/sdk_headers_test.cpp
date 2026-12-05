@@ -852,7 +852,7 @@ static int fake_disqualify(uint32_t car)
     return car == 6 ? SWOFTY_ASSET_LATE : car == 2 ? SWOFTY_ASSET_OK : SWOFTY_ASSET_INVALID;
 }
 static int fake_active(int on) { return g_on = on, SWOFTY_ASSET_OK; }
-static int g_red_flag, g_exit_held, g_exit_fast, g_paused, g_sent = -1;
+static int g_red_flag, g_exit_held, g_paused, g_sent = -1;
 static int fake_rf_show()
 {
     if (g_red_flag)
@@ -865,7 +865,7 @@ static int fake_rf_held() { return g_red_flag; }
 static int fake_rf_frequency(int32_t *v) { return *v = 3, SWOFTY_ASSET_OK; }
 static int fake_garage_send(uint32_t car) { return car > 31 ? SWOFTY_ASSET_INVALID : (g_sent = int(car), SWOFTY_ASSET_OK); }
 static int fake_garage_send_all() { return g_sent = 99, SWOFTY_ASSET_OK; }
-static int fake_exit_hold(int held, int fast) { return g_exit_held = held, g_exit_fast = fast, SWOFTY_ASSET_OK; }
+static int fake_exit_hold(int held) { return g_exit_held = held, SWOFTY_ASSET_OK; }
 static int fake_exit_held() { return g_exit_held; }
 static int fake_clock_pause() { return g_paused = 1, SWOFTY_ASSET_OK; }
 static int fake_clock_resume() { return g_paused = 0, SWOFTY_ASSET_OK; }
@@ -947,8 +947,8 @@ static void session_operations()
     CHECK(swofty::pitlane::send_to_garage(5) == sessions::Result::ok && g_sent == 5);
     CHECK(swofty::pitlane::send_to_garage(40) == sessions::Result::invalid);
     CHECK(swofty::pitlane::send_all_to_garage() == sessions::Result::ok && g_sent == 99);
-    CHECK(swofty::pitlane::hold_garage_exit(true) == sessions::Result::ok && swofty::pitlane::garage_exit_held() && !g_exit_fast);
-    CHECK(swofty::pitlane::hold_garage_exit(false, true) == sessions::Result::ok && !swofty::pitlane::garage_exit_held() && g_exit_fast);
+    CHECK(swofty::pitlane::hold_garage_exit(true) == sessions::Result::ok && swofty::pitlane::garage_exit_held());
+    CHECK(swofty::pitlane::hold_garage_exit(false) == sessions::Result::ok && !swofty::pitlane::garage_exit_held());
     CHECK(sessions::clock::pause() == sessions::Result::ok && sessions::clock::paused());
     CHECK(sessions::clock::resume() == sessions::Result::ok && !sessions::clock::paused());
     CHECK(sessions::set_control(car, sessions::Control::ai) == sessions::Result::ok && g_mode == 1);

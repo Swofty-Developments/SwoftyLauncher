@@ -1681,12 +1681,14 @@ typedef struct SwoftyCareerRnd {
    red_flag_frequency reads the session option red_flag_frequency (0 off, 1 reduced, 2 standard, 3 increased).
    garage_send puts the car with that vehicle id in its garage (Game_Garage_ReturnVehicleToGarage without the
    time skip, fuel or wear the pause menu's Return to Garage adds); garage_send_all does it for every car (the
-   GarageSystem's session restart slot). garage_exit_hold holds (1) or releases (0) the garage exit: the AI's garage
-   release waits while held, and on release the next AI car leaves at once and the rest follow at the game's
-   spacing, its short spacing when fast is 1; the player's leave commands fire session.garage.leave and are refused
-   while held. garage_exit_held answers 1 while held. clock_pause and clock_resume add and remove the session
-   clock's red flag pause reason (Sess_SessionTimeSystem_AddPauseReason / RemovePauseReason, reason 4); clock_paused
-   answers 1 while the core holds that reason. The core undoes a held red flag, garage exit and clock pause when the
+   same call for every car of every garage entry). garage_exit_hold holds (1) or releases (0) the garage exit: the
+   AI's garage release waits while held (the core re-asserts it every frame), and on release the next AI car leaves
+   at once and the rest follow at the game's spacing; the player's garage cockpit leave commands fire
+   session.garage.leave and are refused while held, and a leave already under way when the hold began is sent back
+   to the garage once the car is out. garage_exit_held answers 1 while held. clock_pause and clock_resume add and
+   remove the session clock's red flag pause reason (Sess_SessionTimeSystem_AddPauseReason / RemovePauseReason,
+   reason 4); SWOFTY_ASSET_UNAVAILABLE for a remote clock (a network client's), where the game ignores them.
+   clock_paused answers 1 while the core holds that reason. The core undoes a held red flag, garage exit and clock pause when the
    session ends. Every call that changes the game runs on the flow thread; a call from another thread is queued to
    the next frame. */
 #define SWOFTY_SESSION_OPS_VERSION 3
@@ -1707,7 +1709,7 @@ typedef struct SwoftySessionOps {
     int (*red_flag_frequency)(int32_t *value);
     int (*garage_send)(uint32_t car);
     int (*garage_send_all)(void);
-    int (*garage_exit_hold)(int held, int fast);
+    int (*garage_exit_hold)(int held);
     int (*garage_exit_held)(void);
     int (*clock_pause)(void);
     int (*clock_resume)(void);

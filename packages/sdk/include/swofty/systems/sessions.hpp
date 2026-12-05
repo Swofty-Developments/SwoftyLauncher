@@ -96,7 +96,8 @@ inline Result disqualify(cars::live::Car car)
 // the time left, the AI garage queue and the session end all stop with it, and the game's own pause cannot restart
 // it. resume() removes the reason. paused() is true while the core holds it; the core removes it when the session
 // ends. ok once done (or queued to the next frame from another thread); late with no live session; unavailable on a
-// core without session operations version 3 or a build where the clock calls do not resolve.
+// core without session operations version 3, a build where the clock calls do not resolve, or a remote clock (a
+// network client's), which the game does not pause.
 namespace clock {
 
 inline Result pause()
