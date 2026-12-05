@@ -898,6 +898,7 @@ inline constexpr address<"Game_HudDriverCardVM_OnBound"> Game_HudDriverCardVM_On
 inline constexpr address<"Game_HudDriverListVM_OnBound"> Game_HudDriverListVM_OnBound{}; // L2 experimental
 inline constexpr address<"Game_HudFeaturedDriverVM_OnBound"> Game_HudFeaturedDriverVM_OnBound{}; // L2 experimental
 inline constexpr address<"Game_HudFeaturedDriverVM_OnUnbound"> Game_HudFeaturedDriverVM_OnUnbound{}; // L2 experimental
+inline constexpr address<"Game_HudMessages_Display_Thunk"> Game_HudMessages_Display_Thunk{}; // L2 experimental
 using Game_HudVM_ResolveSystems_t = uint32_t(void *self, void *registry, void *systemMap);
 inline constexpr fn<"Game_HudVM_ResolveSystems", Game_HudVM_ResolveSystems_t> Game_HudVM_ResolveSystems{}; // L2 experimental
 inline constexpr address<"Game_InCarDriver_EvaluateAnimLayers"> Game_InCarDriver_EvaluateAnimLayers{}; // L2 experimental
@@ -1424,6 +1425,7 @@ inline constexpr fn<"Game_UITrack_Select_DefaultTrack", Game_UITrack_Select_Defa
 inline constexpr address<"Game_UI_BroadcastGridRundownViewModel"> Game_UI_BroadcastGridRundownViewModel{}; // L2 experimental
 inline constexpr address<"Game_UI_BroadcastGridRundownViewModel_2"> Game_UI_BroadcastGridRundownViewModel_2{}; // L2 experimental
 inline constexpr address<"Game_UiMessageScreen_Destructor"> Game_UiMessageScreen_Destructor{}; // L2 experimental
+inline constexpr address<"Game_UiMessage_Close_Thunk"> Game_UiMessage_Close_Thunk{}; // L2 experimental
 using Game_Update_WeatherTimelineScalar_t = void(void *weather_owner);
 inline constexpr fn<"Game_Update_WeatherTimelineScalar", Game_Update_WeatherTimelineScalar_t> Game_Update_WeatherTimelineScalar{}; // L2 experimental
 inline constexpr address<"Game_VehicleAntiStallSystem_GetStateByPlayerId"> Game_VehicleAntiStallSystem_GetStateByPlayerId{}; // L2 experimental

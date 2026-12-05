@@ -11636,6 +11636,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_HudMessages_Display_Thunk: Binding = Binding {
+        id: "Game_HudMessages_Display_Thunk",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_HudVM_ResolveSystems: Binding = Binding {
         id: "Game_HudVM_ResolveSystems",
         kind: "func",
@@ -13853,6 +13858,11 @@ pub mod bindings {
     };
     pub const Game_UiMessageScreen_Destructor: Binding = Binding {
         id: "Game_UiMessageScreen_Destructor",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_UiMessage_Close_Thunk: Binding = Binding {
+        id: "Game_UiMessage_Close_Thunk",
         kind: "func",
         status: Status::Experimental,
     };
