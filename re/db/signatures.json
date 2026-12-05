@@ -2065,11 +2065,12 @@
   {
    "id": "session.session_time_system_add_pause_reason",
    "section": ".xtls",
-   "pattern": "E9 ?? ?? ?? ?? A0 43 B9 E9 98 51 B7 02 F4",
-   "match": "0x142ceb070",
-   "anchor": "0x0",
+   "pattern": "E8 ?? ?? ?? ?? 49 8B 8C 24 88 00 00 00 B8 0E 00 00 00",
+   "match": "0x14080e24f",
+   "anchor": "0x1",
    "resolve": {
-    "kind": "addr"
+    "kind": "rel32",
+    "insn": 0
    },
    "target": "0x142ceb070",
    "kind": "func_start",
@@ -2080,7 +2081,13 @@
     {
      "build": "d873a1c8d2044cef",
      "date": "2026-12-05",
-     "by": "rf-r2",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
      "how": "static"
     }
    ],
@@ -2089,11 +2096,12 @@
   {
    "id": "session.session_time_system_remove_pause_reason",
    "section": ".xtls",
-   "pattern": "E9 ?? ?? ?? ?? E9 ?? ?? ?? ?? 2C E9 5C 9C 53 02 EB",
-   "match": "0x142ceb310",
-   "anchor": "0x0",
+   "pattern": "E8 ?? ?? ?? ?? 49 8B 8C 24 88 00 00 00 B8 0D 00 00 00",
+   "match": "0x14080e29b",
+   "anchor": "0x1",
    "resolve": {
-    "kind": "addr"
+    "kind": "rel32",
+    "insn": 0
    },
    "target": "0x142ceb310",
    "kind": "func_start",
@@ -2104,7 +2112,13 @@
     {
      "build": "d873a1c8d2044cef",
      "date": "2026-12-05",
-     "by": "rf-r2",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
      "how": "static"
     }
    ],
@@ -2113,11 +2127,12 @@
   {
    "id": "game.garage_system_return_vehicle_to_garage_thunk",
    "section": ".xtls",
-   "pattern": "E9 ?? ?? ?? ?? 39 58 52 CF 8D 11 CC",
-   "match": "0x142a3f330",
-   "anchor": "0x0",
+   "pattern": "E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 83 C4 40",
+   "match": "0x141322cdf",
+   "anchor": "0x1",
    "resolve": {
-    "kind": "addr"
+    "kind": "rel32",
+    "insn": 0
    },
    "target": "0x142a3f330",
    "kind": "func_start",
@@ -2128,7 +2143,13 @@
     {
      "build": "d873a1c8d2044cef",
      "date": "2026-12-05",
-     "by": "rf-r2",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
      "how": "static"
     }
    ],
