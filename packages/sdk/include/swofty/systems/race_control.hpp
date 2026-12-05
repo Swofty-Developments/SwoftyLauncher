@@ -423,7 +423,9 @@ using Result = sessions::Result;
 
 // Shows the game's red flag in any session that is not a race: the RedFlagSystem goes to state 1 with its countdown
 // held, so the marshal zones show red, the live state and session.red_flag read deployed, and the game's red flag
-// messages reach the HUD, the timing boards and the engineer. The race suspension never starts. ok once shown (or
+// messages reach the HUD, the timing boards and the engineer. The core opens the game's RED FLAG HUD messages
+// (red_flag_deployed, flags_red) and holds back the zone yellow messages (flags_yellow*) until withdraw_red_flag()
+// or the session end. The race suspension never starts. ok once shown (or
 // queued to the next frame from another thread); blocked in a race session, where the game owns the red flag, or
 // while a red flag is already out; late with no live session; unavailable on a core without session operations
 // version 3 or a build where a binding it needs does not resolve.

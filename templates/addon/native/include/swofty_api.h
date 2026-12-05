@@ -1675,9 +1675,10 @@ typedef struct SwoftyCareerRnd {
    next frame like set_control. Version 1 is the members before it and keeps its layout.
    Version 3 adds the red flag, the garages and the session clock. red_flag_show shows the game's red flag in a
    practice or qualifying session (RedFlagSystem state 1 with its countdown held, RedFlagStatusChangedMessage {1} and
-   RedFlagWaved {0} posted on the game's bus); SWOFTY_REFUSED in a race session or while a red flag is out,
-   SWOFTY_ASSET_LATE with no live session. red_flag_withdraw resets the red flag this library showed (RedFlagSystem
-   vtable slot 11); SWOFTY_ASSET_LATE when none is shown. red_flag_held answers 1 while one it showed is out.
+   RedFlagWaved {0} posted on the game's bus, the HUD messages red_flag_deployed and flags_red opened, and the zone
+   yellow messages flags_yellow* refused while it is out); SWOFTY_REFUSED in a race session or while a red flag is
+   out, SWOFTY_ASSET_LATE with no live session. red_flag_withdraw closes the two HUD messages and resets the red flag
+   this library showed (RedFlagSystem vtable slot 11); SWOFTY_ASSET_LATE when none is shown. red_flag_held answers 1 while one it showed is out.
    red_flag_frequency reads the session option red_flag_frequency (0 off, 1 reduced, 2 standard, 3 increased).
    garage_send puts the car with that vehicle id in its garage (Game_Garage_ReturnVehicleToGarage without the
    time skip, fuel or wear the pause menu's Return to Garage adds); garage_send_all does it for every car (the
