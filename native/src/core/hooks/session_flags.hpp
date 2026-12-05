@@ -21,7 +21,8 @@
 //   show:      RedFlagSystem state 0 -> countdown held at HOLD_S, state 1, RedFlagStatusChangedMessage {1}, RedFlagWaved {0}
 //   withdraw:  RedFlagSystem vtable slot 11 (Sess_RedFlagSystem_Reset), which sets state 0 and posts {0}
 //   garage:    Game_Garage_ReturnVehicleToGarage(entry, vehicle, virtualise 0): the car's entry in GarageSystem +0x1f8..+0x200
-//              holds it through the holder at +0x58 or +0x68 (holder -> car, CarLive vehicle id byte +0xe8)
+//              holds it through the holder at +0x58 or +0x68 (a 0x20-byte holder whose first qword is the CarLive, vehicle
+//              id byte +0xe8); either level can be null
 //   exit:      g_Sess_PitDecision_NextGarageReleaseTime = FLT_MAX holds the AI's garage release, re-asserted every frame
 //              (Sess_PitDecision_Construct, the per-car reset and a .data1 body write 0 to it); 0 releases it. The player's
 //              leave commands are refused by the cockpit wrap (session_flags.cpp); a leave already under way is sent
@@ -216,8 +217,13 @@ template <class Tag> struct Logic {
             return;
         for (uintptr_t at = b; at < e; at += 8) {
             uintptr_t entry = rd<uintptr_t>(at);
+            if (!entry)
+                continue;
             for (uintptr_t h : ENTRY_HOLDERS) {
-                uintptr_t holder = rd<uintptr_t>(entry ? entry + h : 0), car = rd<uintptr_t>(holder);
+                uintptr_t holder = rd<uintptr_t>(entry + h);
+                if (!holder)
+                    continue;
+                uintptr_t car = rd<uintptr_t>(holder);
                 if (car)
                     f(entry, uint32_t(rd<uint8_t>(car + CAR_VEHICLE, 0xff)));
             }

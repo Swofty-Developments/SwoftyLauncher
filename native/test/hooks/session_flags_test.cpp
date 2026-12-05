@@ -183,6 +183,14 @@ static void garages()
     expect(F::op_send(200) == SWOFTY_ASSET_INVALID, "a vehicle id out of range is invalid");
     calls.clear();
     expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 4 && calls[0].b == 4 && calls[3].b == 7, "send_all sends every car");
+    put<uintptr_t>(ENTRY + sf::ENTRY_HOLDERS[0], 0);
+    put<uintptr_t>(HOLDER + 0x20 + 0x10, 0);
+    calls.clear();
+    expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 2 && calls[0].b == 5 && calls[1].b == 6,
+           "a null holder or a holder with no car is skipped");
+    expect(F::op_send(4) == SWOFTY_ASSET_INVALID && F::op_send(7) == SWOFTY_ASSET_INVALID, "skipped cars have no entry");
+    build_world();
+    F::frame();
     garage_system = 0;
     expect(F::op_send(4) == SWOFTY_ASSET_LATE, "late without a garage system");
     names.erase(sf::RETURN_TO_GARAGE);
