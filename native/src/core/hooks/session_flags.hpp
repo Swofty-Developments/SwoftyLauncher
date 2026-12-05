@@ -1,11 +1,16 @@
 #pragma once
 #include <cfloat>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <optional>
+
+#include <swofty/systems/pitlane.hpp>
 
 #include "swofty_api.h"
 
@@ -17,8 +22,12 @@
 //   withdraw:  RedFlagSystem vtable slot 11 (Sess_RedFlagSystem_Reset), which sets state 0 and posts {0}
 //   garage:    Game_Garage_ReturnVehicleToGarage(entry, vehicle, virtualise 0): the car's entry in GarageSystem +0x1f8..+0x200
 //              holds it through the holder at +0x58 or +0x68 (holder -> car, CarLive vehicle id byte +0xe8)
-//   exit:      g_Sess_PitDecision_NextGarageReleaseTime = FLT_MAX holds the AI's garage release; 0 releases it
-//   clock:     Sess_SessionTimeSystem_AddPauseReason / RemovePauseReason (RedFlagSystem +0x160, reason 4)
+//   exit:      g_Sess_PitDecision_NextGarageReleaseTime = FLT_MAX holds the AI's garage release, re-asserted every frame
+//              (Sess_PitDecision_Construct, the per-car reset and a .data1 body write 0 to it); 0 releases it. The player's
+//              leave commands are refused by the cockpit wrap (session_flags.cpp); a leave already under way is sent
+//              back once the player's pit status (g_Game_PitStatusNames) leaves the garage states 0 and 8..13
+//   clock:     Sess_SessionTimeSystem_AddPauseReason / RemovePauseReason (RedFlagSystem +0x160, reason 4); both do
+//              nothing for a clock in mode 2 (remote) or 3 (discarded), +0x28
 
 namespace swofty_core::hooks::session_flags {
 
@@ -26,6 +35,42 @@ constexpr uintptr_t RF_STATE = 0x40, RF_COUNTDOWN = 0x48, RF_CLOCK = 0x160;
 constexpr size_t RF_RESET_SLOT = 11;
 constexpr uintptr_t GS_ENTRIES = 0x1f8, GS_ENTRIES_END = 0x200, ENTRY_HOLDERS[2] = {0x58, 0x68}, CAR_VEHICLE = 0xe8;
 constexpr uintptr_t HOLDER_BUS = 0x8, BUS_ACTIVE = 0x68;
+constexpr uintptr_t CLOCK_MODE = 0x28;
+constexpr uint32_t CLOCK_LOCAL_MAX = 1;
+constexpr uint8_t PIT_INACTIVE_IN_GARAGE = 0, PIT_PUSHED_INTO_GARAGE = 8, PIT_LEAVING_GARAGE = 13, PIT_UNKNOWN = 0xff;
+
+// The garage cockpit's leave commands (Game_GarageCockpitViewModel_OnCommandRaised, djb2 of the command name).
+constexpr uint32_t CMD_GO_TO_TRACK = 0xac456bd2, CMD_DRIVE_OUT = 0xfec10735, CMD_DRIVE_OUT_ALT = 0x74d7ea55,
+                   CMD_PROGRAMME = 0x4dee2cc9, CMD_FADE_LEAVE = 0x14fae5a9;
+inline constexpr const char *LEAVE_REFUSED = "Pit exit closed\nThe pit exit is closed. Wait in the garage until it opens.";
+
+using Leave = swofty::pitlane::Leave;
+using GarageLeave = swofty::pitlane::events::GarageLeave;
+
+inline std::optional<Leave> leave_action(uint32_t hash)
+{
+    switch (hash) {
+    case CMD_GO_TO_TRACK:
+        return Leave::go_to_track;
+    case CMD_DRIVE_OUT:
+    case CMD_DRIVE_OUT_ALT:
+        return Leave::drive_out;
+    case CMD_PROGRAMME:
+        return Leave::programme;
+    case CMD_FADE_LEAVE:
+        return Leave::flying_lap;
+    default:
+        return std::nullopt;
+    }
+}
+
+inline void split_message(const char *message, std::string &title, std::string &body)
+{
+    std::string m(message);
+    size_t nl = m.find('\n');
+    title = nl == std::string::npos ? m : m.substr(0, nl);
+    body = nl == std::string::npos ? std::string() : m.substr(nl + 1);
+}
 constexpr size_t MAX_ENTRIES = 64;
 constexpr float HOLD_S = 1.0e9f, HOLD_FLOOR_S = 1.0e8f;
 constexpr uint8_t PAUSE_RED_FLAG = 4;
@@ -51,6 +96,9 @@ struct Env {
     std::function<uintptr_t(System)> system;
     std::function<int32_t()> session_type;
     std::function<int32_t()> red_flag_option;
+    std::function<bool(uint32_t &vehicle, uint8_t &pit_status)> player_pit;
+    std::function<bool(GarageLeave &)> fire_leave;
+    std::function<void(const std::string &title, const std::string &body)> popup;
     std::function<uint64_t(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c)> call;
     std::function<void(const std::string &)> log;
 };
@@ -70,6 +118,7 @@ template <class Tag> struct Logic {
     static inline uintptr_t session = 0;
     static inline uintptr_t flag_system = 0;
     static inline bool exit_held = false;
+    static inline uint8_t player_was = PIT_UNKNOWN;
     static inline uintptr_t paused_clock = 0;
 
     template <class T> static T rd(uintptr_t a, T def = T{})
@@ -212,11 +261,12 @@ template <class Tag> struct Logic {
             deps.call(fn, entry, v, 0);
             n++;
         });
+        reassert_hold();
         note("[pitlane] " + std::to_string(n) + " cars sent to their garages");
         return n ? SWOFTY_ASSET_OK : SWOFTY_ASSET_LATE;
     }
 
-    static int hold(bool held, bool fast)
+    static int hold(bool held)
     {
         uintptr_t at = resolve(RELEASE_TIME);
         if (!at)
@@ -224,16 +274,50 @@ template <class Tag> struct Logic {
         if (!wr<float>(at, held ? FLT_MAX : 0.0f))
             return SWOFTY_ASSET_INVALID;
         exit_held = held;
-        if (fast && !held)
-            note("[pitlane] fast garage release not applied: its spacing byte has no KB row yet");
+        player_was = PIT_UNKNOWN;
         note(std::string("[pitlane] garage exit ") + (held ? "held" : "released"));
         return SWOFTY_ASSET_OK;
+    }
+
+    static void reassert_hold()
+    {
+        uintptr_t at = resolve(RELEASE_TIME);
+        if (exit_held && rd<float>(at) != FLT_MAX)
+            wr<float>(at, FLT_MAX);
+    }
+
+    static bool in_garage(uint8_t pit)
+    {
+        return pit == PIT_INACTIVE_IN_GARAGE || (pit >= PIT_PUSHED_INTO_GARAGE && pit <= PIT_LEAVING_GARAGE);
+    }
+
+    // A leave the player started before the hold (a fade already queued) still reaches the game's exit request; once
+    // the car is out of the garage while the exit is held it goes back.
+    static void watch_player()
+    {
+        uint32_t vehicle = 0;
+        uint8_t pit = 0;
+        if (!exit_held || !deps.player_pit || !deps.player_pit(vehicle, pit))
+            return;
+        if (player_was != PIT_UNKNOWN && in_garage(player_was) && !in_garage(pit)) {
+            note("[pitlane] the player left the garage while the exit was held (a leave already under way); sending the car back");
+            send(vehicle);
+        }
+        player_was = pit;
     }
 
     static uintptr_t clock()
     {
         uintptr_t rfs = system(System::red_flag);
         return rfs ? rd<uintptr_t>(rfs + RF_CLOCK) : 0;
+    }
+
+    static bool remote_clock(uintptr_t c)
+    {
+        if (rd<uint32_t>(c + CLOCK_MODE, CLOCK_LOCAL_MAX + 1) <= CLOCK_LOCAL_MAX)
+            return false;
+        note("[sessions] the session clock is remote (a network client's); the game ignores its pause reasons");
+        return true;
     }
 
     static int pause()
@@ -243,6 +327,8 @@ template <class Tag> struct Logic {
             return SWOFTY_ASSET_UNAVAILABLE;
         if (!c)
             return SWOFTY_ASSET_LATE;
+        if (remote_clock(c))
+            return SWOFTY_ASSET_UNAVAILABLE;
         if (paused_clock == c)
             return SWOFTY_ASSET_OK;
         deps.call(fn, c, PAUSE_RED_FLAG, 0);
@@ -262,6 +348,8 @@ template <class Tag> struct Logic {
             paused_clock = 0;
             return SWOFTY_ASSET_LATE;
         }
+        if (remote_clock(c))
+            return SWOFTY_ASSET_UNAVAILABLE;
         deps.call(fn, c, PAUSE_RED_FLAG, 0);
         paused_clock = 0;
         note("[sessions] session clock resumed");
@@ -280,7 +368,7 @@ template <class Tag> struct Logic {
         case Op::send_all:
             return send_all();
         case Op::hold:
-            return hold(r.a != 0, r.b != 0);
+            return hold(r.a != 0);
         case Op::pause:
             return pause();
         default:
@@ -306,6 +394,7 @@ template <class Tag> struct Logic {
             note("[pitlane] session ended with the garage exit held; released");
         }
         exit_held = false;
+        player_was = PIT_UNKNOWN;
         flag_system = 0;
         paused_clock = 0;
     }
@@ -327,6 +416,8 @@ template <class Tag> struct Logic {
                 wr<float>(rfs + RF_COUNTDOWN, HOLD_S);
             }
         }
+        reassert_hold();
+        watch_player();
         std::vector<Request> todo;
         todo.swap(queued);
         for (const Request &r : todo) {
@@ -335,6 +426,44 @@ template <class Tag> struct Logic {
                 note("[sessions] queued session operation " + std::to_string(int(r.op)) + " not applied (result " +
                      std::to_string(res) + ")");
         }
+    }
+
+    // A garage cockpit command: true lets the game run it. A leave command fires session.garage.leave; refused, the
+    // message (if any) goes to the game's popup and the handler returns before the game acts on the press.
+    static bool leave(uint32_t hash)
+    {
+        std::optional<Leave> action = leave_action(hash);
+        if (!action)
+            return true;
+        GarageLeave e{};
+        e.size = sizeof e;
+        e.payload_version = GarageLeave::version;
+        uint32_t vehicle = SWOFTY_LIVE_NO_CAR;
+        uint8_t pit = 0;
+        if (!deps.player_pit || !deps.player_pit(vehicle, pit))
+            vehicle = SWOFTY_LIVE_NO_CAR;
+        e.car = vehicle;
+        e.command = hash;
+        e.action = *action;
+        {
+            std::lock_guard<std::recursive_mutex> g(lock);
+            e.held = exit_held ? 1 : 0;
+        }
+        e.refuse = e.held;
+        if (e.refuse)
+            std::snprintf(e.message, sizeof e.message, "%s", LEAVE_REFUSED);
+        bool replaced = deps.fire_leave && !deps.fire_leave(e);
+        if (!e.refuse && !replaced)
+            return true;
+        e.message[sizeof e.message - 1] = 0;
+        note(std::string("[pitlane] garage leave (") + swofty::pitlane::name(e.action) + ") refused" +
+             (replaced ? " by a replace handler" : e.held ? ": the garage exit is held" : " by a handler"));
+        if (e.message[0] && deps.popup) {
+            std::string title, body;
+            split_message(e.message, title, body);
+            deps.popup(title, body);
+        }
+        return false;
     }
 
     static int op_show() { return request(Op::show); }
@@ -355,7 +484,7 @@ template <class Tag> struct Logic {
     }
     static int op_send(uint32_t car) { return car > MAX_VEHICLE ? SWOFTY_ASSET_INVALID : request(Op::send, car); }
     static int op_send_all() { return request(Op::send_all); }
-    static int op_hold(int held, int fast) { return request(Op::hold, held ? 1u : 0u, fast ? 1u : 0u); }
+    static int op_hold(int held) { return request(Op::hold, held ? 1u : 0u); }
     static int op_exit_held()
     {
         std::lock_guard<std::recursive_mutex> g(lock);
@@ -378,10 +507,11 @@ int op_red_flag_held();
 int op_red_flag_frequency(int32_t *value);
 int op_garage_send(uint32_t car);
 int op_garage_send_all();
-int op_garage_exit_hold(int held, int fast);
+int op_garage_exit_hold(int held);
 int op_garage_exit_held();
 int op_clock_pause();
 int op_clock_resume();
 int op_clock_paused();
+bool garage_command(uint32_t hash);
 
 }

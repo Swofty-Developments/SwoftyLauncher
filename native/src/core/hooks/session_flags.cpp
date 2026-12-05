@@ -1,3 +1,4 @@
+#include "core/guards/guard.hpp"
 #include "core/runtime/flow_thread.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -7,8 +8,11 @@
 #include <cstring>
 
 #include "core/boxes/options_store.hpp"
+#include "core/hooks/core_events.hpp"
 #include "core/hooks/session_flags.hpp"
 #include "core/live/entrant_ids.hpp"
+
+extern "C" __declspec(dllexport) const SwoftyLive *SwoftyCoreLive(void);
 
 namespace swofty_core::hooks::session_flags {
 namespace {
@@ -65,6 +69,19 @@ int32_t red_flag_option()
     return index;
 }
 
+bool player_pit(uint32_t &vehicle, uint8_t &pit)
+{
+    const SwoftyLive *live = SwoftyCoreLive();
+    SwoftyLiveSession ses{};
+    SwoftyLiveCar car{};
+    if (!live || live->session(&ses) != SWOFTY_ASSET_OK || !(ses.have & SWOFTY_LIVE_SHAVE_PLAYER) || ses.player < 0 ||
+        live->car(uint32_t(ses.player), &car) != SWOFTY_ASSET_OK || !(car.have & SWOFTY_LIVE_HAVE_PIT))
+        return false;
+    vehicle = uint32_t(ses.player);
+    pit = car.pit_state;
+    return true;
+}
+
 uint64_t call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c)
 {
     return reinterpret_cast<uint64_t (*)(uintptr_t, uintptr_t, uintptr_t)>(fn)(a, b, c);
@@ -86,13 +103,46 @@ Env make_env()
     e.session_type = session_type;
     e.red_flag_option = red_flag_option;
     e.call = call;
+    e.player_pit = player_pit;
+    e.fire_leave = [](GarageLeave &payload) { return events::session_garage_leave(payload); };
+    e.popup = [](const std::string &title, const std::string &body) { runtime::popup_show(title, body, "swofty.core"); };
     e.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
     return e;
 }
 
 void frame(double, void *) { Flags::frame(); }
 
+namespace guards = swofty_core::guards;
+
+constexpr const char *COCKPIT = "Game_GarageCockpitViewModel_OnCommandRaised";
+constexpr const char *MIXIN = "swofty_core.dll (garage exit)";
+
+using Handler = char *(void *vm, uint32_t **cmd, void *data);
+Handler *cockpit_orig;
+
+char *cockpit_entry(void *vm, uint32_t **cmd, void *data)
+{
+    uintptr_t p = 0;
+    uint32_t hash = 0;
+    if (cmd && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash) && !garage_command(hash))
+        return nullptr;
+    return cockpit_orig(vm, cmd, data);
 }
+
+guards::SiteGuard guard{guards::CoreSetId::garage_exit,
+                        {
+                            .set = MIXIN,
+                            .name = "[pitlane] garage exit",
+                            .env = "SWOFTY_GARAGE_EXIT",
+                            .needs = {COCKPIT},
+                            .mixins = {{COCKPIT, SWOFTY_MIXIN_WRAP, 100, (void *)&cockpit_entry, (void **)&cockpit_orig}},
+                            .armed = "the garage cockpit's leave commands fire session.garage.leave and are refused "
+                                     "while the garage exit is held",
+                        }};
+
+}
+
+bool garage_command(uint32_t hash) { return Flags::leave(hash); }
 
 void setup()
 {
@@ -114,7 +164,7 @@ int op_red_flag_held() { return Flags::op_held(); }
 int op_red_flag_frequency(int32_t *value) { return Flags::op_frequency(value); }
 int op_garage_send(uint32_t car) { return Flags::op_send(car); }
 int op_garage_send_all() { return Flags::op_send_all(); }
-int op_garage_exit_hold(int held, int fast) { return Flags::op_hold(held, fast); }
+int op_garage_exit_hold(int held) { return Flags::op_hold(held); }
 int op_garage_exit_held() { return Flags::op_exit_held(); }
 int op_clock_pause() { return Flags::op_pause(); }
 int op_clock_resume() { return Flags::op_resume(); }

@@ -36,6 +36,11 @@ static std::map<std::string, uintptr_t> names;
 static uintptr_t red_flag_system, garage_system;
 static int32_t type = 10, option = 2;
 static bool flow = true;
+static int32_t player = 7;
+static uint8_t player_pit = 9;
+static std::vector<std::string> popups;
+static bool replace_leave = false;
+static std::string leave_message;
 
 static uintptr_t at(size_t off) { return reinterpret_cast<uintptr_t>(heap) + off; }
 template <class T> static void put(size_t off, T v) { std::memcpy(heap + off, &v, sizeof v); }
@@ -107,6 +112,19 @@ static void install_env()
     e.system = [](sf::System s) { return s == sf::System::red_flag ? red_flag_system : garage_system; };
     e.session_type = [] { return type; };
     e.red_flag_option = [] { return option; };
+    e.player_pit = [](uint32_t &v, uint8_t &pit) {
+        if (player < 0)
+            return false;
+        v = uint32_t(player);
+        pit = player_pit;
+        return true;
+    };
+    e.fire_leave = [](sf::GarageLeave &l) {
+        if (!leave_message.empty())
+            std::snprintf(l.message, sizeof l.message, "%s", leave_message.c_str());
+        return !replace_leave;
+    };
+    e.popup = [](const std::string &t, const std::string &b) { popups.push_back(t + "|" + b); };
     e.call = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         Call k{fn, a, b, c};
         if (fn == POST_FN) {
@@ -175,9 +193,9 @@ static void exit_and_clock()
 {
     build_world();
     F::frame();
-    expect(F::op_hold(1, 0) == SWOFTY_ASSET_OK && get<float>(RELEASE) == FLT_MAX && F::op_exit_held() == 1, "hold writes FLT_MAX");
-    expect(F::op_hold(0, 1) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f && F::op_exit_held() == 0, "release writes 0");
-    F::op_hold(1, 0);
+    expect(F::op_hold(1) == SWOFTY_ASSET_OK && get<float>(RELEASE) == FLT_MAX && F::op_exit_held() == 1, "hold writes FLT_MAX");
+    expect(F::op_hold(0) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f && F::op_exit_held() == 0, "release writes 0");
+    F::op_hold(1);
     expect(F::op_pause() == SWOFTY_ASSET_OK && calls.back().fn == ADD_FN && calls.back().a == at(CLOCK) && calls.back().b == 4,
            "pause adds reason 4 on the clock");
     size_t n = calls.size();
@@ -193,11 +211,75 @@ static void exit_and_clock()
     red_flag_system = at(RFS);
     F::frame();
     flow = false;
-    expect(F::op_hold(1, 0) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f, "off the flow thread the hold is queued");
+    expect(F::op_hold(1) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f, "off the flow thread the hold is queued");
     flow = true;
     F::frame();
     expect(get<float>(RELEASE) == FLT_MAX, "the frame applies the queued hold");
-    F::op_hold(0, 0);
+    F::op_hold(0);
+}
+
+static void corrections()
+{
+    build_world();
+    F::frame();
+    F::op_hold(1);
+    put<float>(RELEASE, 0.0f);
+    F::frame();
+    expect(get<float>(RELEASE) == FLT_MAX, "the frame re-asserts a hold the game reset");
+    put<float>(RELEASE, 0.0f);
+    F::op_send_all();
+    expect(get<float>(RELEASE) == FLT_MAX, "send_all re-asserts the hold");
+    put<uint32_t>(CLOCK + sf::CLOCK_MODE, 2);
+    size_t n = calls.size();
+    expect(F::op_pause() == SWOFTY_ASSET_UNAVAILABLE && calls.size() == n && F::op_paused() == 0, "a remote clock is unavailable");
+    put<uint32_t>(CLOCK + sf::CLOCK_MODE, 1);
+    expect(F::op_pause() == SWOFTY_ASSET_OK, "a local clock pauses");
+    F::op_resume();
+    player_pit = 9;
+    F::frame();
+    calls.clear();
+    player_pit = 13;
+    F::frame();
+    expect(calls.empty(), "LeavingGarage is still in the garage");
+    player_pit = 14;
+    F::frame();
+    expect(calls.size() == 1 && calls[0].fn == RETURN_FN && calls[0].b == 7, "a leave under way during the hold is sent back");
+    calls.clear();
+    F::frame();
+    expect(calls.empty(), "sent back once");
+    F::op_hold(0);
+    player_pit = 9;
+    F::frame();
+    player_pit = 1;
+    F::frame();
+    expect(calls.empty(), "no send back without the hold");
+    player_pit = 1;
+    F::op_hold(1);
+    F::frame();
+    player_pit = 2;
+    F::frame();
+    expect(calls.empty(), "a car already out when the hold starts stays out");
+    F::op_hold(0);
+    player_pit = 9;
+}
+
+static void leave_commands()
+{
+    build_world();
+    F::frame();
+    popups.clear();
+    expect(sf::leave_action(0x67bee635) == std::nullopt && F::leave(0x67bee635), "track_options_back is not a leave");
+    expect(F::leave(sf::CMD_DRIVE_OUT) && popups.empty(), "a leave runs while the exit is open");
+    F::op_hold(1);
+    expect(!F::leave(sf::CMD_GO_TO_TRACK) && popups.size() == 1 && popups[0].rfind("Pit exit closed|", 0) == 0,
+           "held: Go To Track is refused with the default popup");
+    leave_message = "Red flag\nWait for the green light.";
+    expect(!F::leave(sf::CMD_PROGRAMME) && popups.back() == "Red flag|Wait for the green light.", "a handler's message");
+    leave_message.clear();
+    F::op_hold(0);
+    replace_leave = true;
+    expect(!F::leave(sf::CMD_FADE_LEAVE), "a replace handler refuses with the exit open");
+    replace_leave = false;
 }
 
 int main()
@@ -206,6 +288,8 @@ int main()
     red_flag();
     garages();
     exit_and_clock();
+    corrections();
+    leave_commands();
     printf("%s (%d failed)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }
