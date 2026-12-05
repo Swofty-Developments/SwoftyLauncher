@@ -1681,8 +1681,10 @@ typedef struct SwoftyCareerRnd {
    this library showed (RedFlagSystem vtable slot 11); SWOFTY_ASSET_LATE when none is shown. red_flag_held answers 1 while one it showed is out.
    red_flag_frequency reads the session option red_flag_frequency (0 off, 1 reduced, 2 standard, 3 increased).
    garage_send puts the car with that vehicle id in its garage (Game_Garage_ReturnVehicleToGarage without the
-   time skip, fuel or wear the pause menu's Return to Garage adds); garage_send_all does it for every car (the
-   same call for every car of every garage entry). garage_exit_hold holds (1) or releases (0) the garage exit: the
+   time skip, fuel or wear the pause menu's Return to Garage adds); SWOFTY_REFUSED, with no game call, for a car
+   that Return to Garage refuses (pit lane record state 0 or 9..12, a return already pending at GarageSystem +0x220,
+   or a record that does not read). garage_send_all does it for every car (the same call for every car of every
+   garage entry), skips those cars and answers SWOFTY_REFUSED when it skipped every car. garage_exit_hold holds (1) or releases (0) the garage exit: the
    AI's garage release waits while held (the core re-asserts it every frame), and on release the next AI car leaves
    at once and the rest follow at the game's spacing; the player's garage cockpit leave commands fire
    session.garage.leave and are refused while held, and a leave already under way when the hold began is sent back

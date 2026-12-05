@@ -53,8 +53,10 @@ using Result = sessions::Result;
 // Puts the car with this vehicle id in its garage the way the game's Return to Garage does, without the session
 // time skip and the lap's fuel and wear it charges: pit status 9 (in garage). Works on the player and the AI. The
 // player's screen goes black and comes back in the garage menu. ok once done (or queued to the next frame from
-// another thread); invalid for a car that has no garage; late with no live session; unavailable on a core without
-// session operations version 3 or a build where the garage call does not resolve.
+// another thread); blocked, with no game call, for a car the game's Return to Garage refuses (pit status 0 or 9 to
+// 12, a return already pending, or a pit lane record that does not read); invalid for a car that has no garage; late
+// with no live session; unavailable on a core without session operations version 3 or a build where the garage call
+// does not resolve.
 inline Result send_to_garage(uint32_t vehicle)
 {
     auto t = swofty::detail::live_session_ops();
@@ -63,7 +65,8 @@ inline Result send_to_garage(uint32_t vehicle)
     return swofty::detail::session_result(t->garage_send(vehicle));
 }
 
-// Puts every car of the session in its garage, through the garage's own session restart step (no clock change).
+// Puts every car of the session in its garage the same way, skipping the cars send_to_garage() would block. ok when
+// at least one car was sent; blocked when every car was skipped; late when the garages hold no car.
 inline Result send_all_to_garage()
 {
     auto t = swofty::detail::live_session_ops();
