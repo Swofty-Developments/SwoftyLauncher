@@ -89,6 +89,25 @@ struct GameModeContext {
 };
 static_assert(offsetof(GameModeContext, championship_holder) == 0x88);
 
+struct GarageEntry {
+    uint8_t _pad_0x0[0x58];
+    CarLive **car_a; // L2 experimental
+    uint8_t _pad_0x60[0x8];
+    CarLive **car_b; // L2 experimental
+};
+static_assert(offsetof(GarageEntry, car_a) == 0x58);
+static_assert(offsetof(GarageEntry, car_b) == 0x68);
+
+struct GarageSystem {
+    void **vtable; // L2 experimental
+    uint8_t _pad_0x8[0x1f0];
+    GarageEntry **entries; // L2 experimental
+    GarageEntry **entries_end; // L2 experimental
+};
+static_assert(offsetof(GarageSystem, vtable) == 0x0);
+static_assert(offsetof(GarageSystem, entries) == 0x1f8);
+static_assert(offsetof(GarageSystem, entries_end) == 0x200);
+
 struct SaveSlotInfo {
     uint64_t slot_id; // L2 experimental
     uint64_t slot_guid; // L2 experimental
@@ -830,7 +849,8 @@ inline constexpr address<"Game_Garage_FadeInAfterReturn"> Game_Garage_FadeInAfte
 inline constexpr address<"Game_Garage_FadeOutForExit"> Game_Garage_FadeOutForExit{}; // L2 experimental
 inline constexpr address<"Game_Garage_LeaveGarageShowHud"> Game_Garage_LeaveGarageShowHud{}; // L2 experimental
 inline constexpr address<"Game_Garage_OnFadedOutInRace"> Game_Garage_OnFadedOutInRace{}; // L2 experimental
-inline constexpr address<"Game_Garage_ReturnVehicleToGarage"> Game_Garage_ReturnVehicleToGarage{}; // L2 experimental
+using Game_Garage_ReturnVehicleToGarage_t = uint8_t(void *entry, uint8_t vehicle, uint8_t virtualise);
+inline constexpr fn<"Game_Garage_ReturnVehicleToGarage", Game_Garage_ReturnVehicleToGarage_t> Game_Garage_ReturnVehicleToGarage{}; // L2 experimental
 inline constexpr address<"Game_Garage_ReturnVehicleToPitLaneEntry"> Game_Garage_ReturnVehicleToPitLaneEntry{}; // L2 experimental
 using Game_Get_ModelNodeId_t = uint32_t(const char *name);
 inline constexpr fn<"Game_Get_ModelNodeId", Game_Get_ModelNodeId_t> Game_Get_ModelNodeId{}; // L2 experimental

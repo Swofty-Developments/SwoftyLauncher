@@ -145,6 +145,15 @@ static_assert(offsetof(RedFlagSystem, state) == 0x40);
 static_assert(offsetof(RedFlagSystem, countdown) == 0x48);
 static_assert(offsetof(RedFlagSystem, session_clock) == 0x160);
 
+struct SessionClock {
+    uint8_t _pad_0x0[0x28];
+    int32_t mode; // L2 experimental
+    uint8_t _pad_0x2c[0x70];
+    uint32_t pause_reasons; // L2 experimental
+};
+static_assert(offsetof(SessionClock, mode) == 0x28);
+static_assert(offsetof(SessionClock, pause_reasons) == 0x9c);
+
 struct SpectatorDirector {
     uint8_t _pad_0x0[0xd0];
     uint8_t ui_active; // L2 experimental

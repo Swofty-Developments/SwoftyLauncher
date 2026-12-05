@@ -148,16 +148,6 @@ pub struct FEHomeViewModel {
 }
 
 #[repr(C)]
-pub struct GarageEntry {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct GarageSystem {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub struct GdbTableCursor {
     _opaque: [u8; 0],
 }
@@ -189,11 +179,6 @@ pub struct ParticipantsComponent {
 
 #[repr(C)]
 pub struct RnDDepartmentConfig {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct SessionClock {
     _opaque: [u8; 0],
 }
 
@@ -2205,6 +2190,27 @@ const _: () = assert!(core::mem::offset_of!(GameWeatherSystem, weekend) == 0x1f1
 const _: () = assert!(core::mem::offset_of!(GameWeatherSystem, dataset_dynamic) == 0x2f3a);
 
 #[repr(C)]
+pub struct GarageEntry {
+    _pad_0x0: [u8; 0x58],
+    pub car_a: *mut *mut CarLive,
+    _pad_0x60: [u8; 0x8],
+    pub car_b: *mut *mut CarLive,
+}
+const _: () = assert!(core::mem::offset_of!(GarageEntry, car_a) == 0x58);
+const _: () = assert!(core::mem::offset_of!(GarageEntry, car_b) == 0x68);
+
+#[repr(C)]
+pub struct GarageSystem {
+    pub vtable: *mut *mut c_void,
+    _pad_0x8: [u8; 0x1f0],
+    pub entries: *mut *mut GarageEntry,
+    pub entries_end: *mut *mut GarageEntry,
+}
+const _: () = assert!(core::mem::offset_of!(GarageSystem, vtable) == 0x0);
+const _: () = assert!(core::mem::offset_of!(GarageSystem, entries) == 0x1f8);
+const _: () = assert!(core::mem::offset_of!(GarageSystem, entries_end) == 0x200);
+
+#[repr(C)]
 pub struct GdbDatabase {
     _pad_0x0: [u8; 0xf0],
     pub loaded: u8,
@@ -2860,6 +2866,16 @@ const _: () = assert!(core::mem::offset_of!(Session, participants_begin) == 0x20
 const _: () = assert!(core::mem::offset_of!(Session, participants_end) == 0x28);
 const _: () = assert!(core::mem::offset_of!(Session, participants_capacity) == 0x30);
 const _: () = assert!(core::mem::size_of::<Session>() == 0xa0);
+
+#[repr(C)]
+pub struct SessionClock {
+    _pad_0x0: [u8; 0x28],
+    pub mode: i32,
+    _pad_0x2c: [u8; 0x70],
+    pub pause_reasons: u32,
+}
+const _: () = assert!(core::mem::offset_of!(SessionClock, mode) == 0x28);
+const _: () = assert!(core::mem::offset_of!(SessionClock, pause_reasons) == 0x9c);
 
 #[repr(C)]
 pub struct SessionEntrantView {
@@ -4673,6 +4689,8 @@ pub type Game_GarageCrewInstance_Hide_t =
     unsafe extern "C" fn(crew_inst: *mut c_void, hide_car: bool, keep_flag: bool);
 pub type Game_GarageSystem_ReturnVehicleToGarage_Thunk_t =
     unsafe extern "C" fn(garage_system: *mut c_void, vehicle: u8);
+pub type Game_Garage_ReturnVehicleToGarage_t =
+    unsafe extern "C" fn(entry: *mut c_void, vehicle: u8, virtualise: u8) -> u8;
 pub type Game_Get_ModelNodeId_t = unsafe extern "C" fn(name: *const c_char) -> u32;
 pub type Game_GridRundown_ShouldPlay_t = unsafe extern "C" fn(
     variant: u8,
@@ -22160,6 +22178,11 @@ pub mod bindings {
     };
     pub const k_Live_GameVehicleProgressSystemKey: Binding = Binding {
         id: "k_Live_GameVehicleProgressSystemKey",
+        kind: "data",
+        status: Status::Experimental,
+    };
+    pub const k_Live_GarageSystemKey: Binding = Binding {
+        id: "k_Live_GarageSystemKey",
         kind: "data",
         status: Status::Experimental,
     };
