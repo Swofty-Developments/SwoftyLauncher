@@ -247,6 +247,10 @@ static_assert(sizeof(SwoftyCareerWizardChoices) == 56 && alignof(SwoftyCareerWiz
               SWOFTY_CAREER_WIZARD_CHOICES_VERSION == 1);
 #define X(f, at) static_assert(offsetof(SwoftyCareerWizardChoices, f) == (at), #f);
 WIZARD_CHOICES_TABLE
+// SwoftyMyTeamGroups (SwoftyCoreMyTeamGroups, table version 1).
+static_assert(sizeof(SwoftyMyTeamGroups) == 16 && alignof(SwoftyMyTeamGroups) == 8 && SWOFTY_MY_TEAM_GROUPS_VERSION == 1 &&
+              offsetof(SwoftyMyTeamGroups, size) == 0 && offsetof(SwoftyMyTeamGroups, version) == 4 &&
+              offsetof(SwoftyMyTeamGroups, groups) == 8);
 // SwoftyCareerRnd (SwoftyCoreCareerRnd, table version 1).
 #define CAREER_RND_TABLE                                                                                                         \
     X(size, 0)                                                                                                                   \
