@@ -813,6 +813,8 @@ inline constexpr address<"Game_Game_OnRetireLocalPlayersMessage"> Game_Game_OnRe
 inline constexpr address<"Game_Game_RetireLocalPlayer"> Game_Game_RetireLocalPlayer{}; // L2 experimental
 using Game_Game_SetCurrentGameMode_t = void(void *mode_context, void *mode);
 inline constexpr fn<"Game_Game_SetCurrentGameMode", Game_Game_SetCurrentGameMode_t> Game_Game_SetCurrentGameMode{}; // L2 experimental
+using Game_GarageCockpitViewModel_OnCommandRaised_t = char *(void *vm, NeStr **cmd, void *data);
+inline constexpr fn<"Game_GarageCockpitViewModel_OnCommandRaised", Game_GarageCockpitViewModel_OnCommandRaised_t> Game_GarageCockpitViewModel_OnCommandRaised{}; // L2 experimental
 inline constexpr address<"Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3"> Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3{}; // L2 experimental, GarageCrewInstanceLogic::StateSendCarToTrack_P3
 using Game_GarageCrewInstance_Hide_t = void(void *crew_inst, bool hide_car, bool keep_flag);
 inline constexpr fn<"Game_GarageCrewInstance_Hide", Game_GarageCrewInstance_Hide_t> Game_GarageCrewInstance_Hide{}; // L2 experimental
@@ -822,10 +824,13 @@ inline constexpr address<"Game_GarageModule_Initialise"> Game_GarageModule_Initi
 inline constexpr address<"Game_GarageMonitorTvFeedVM_OnActivate"> Game_GarageMonitorTvFeedVM_OnActivate{}; // L2 experimental
 inline constexpr address<"Game_GarageMonitorTvFeedVM_OnDeactivate"> Game_GarageMonitorTvFeedVM_OnDeactivate{}; // L2 experimental
 inline constexpr address<"Game_GarageReturn_ComputeTimeSkip"> Game_GarageReturn_ComputeTimeSkip{}; // L2 experimental
+using Game_GarageSystem_ReturnVehicleToGarage_Thunk_t = void(void *garage_system, uint8_t vehicle);
+inline constexpr fn<"Game_GarageSystem_ReturnVehicleToGarage_Thunk", Game_GarageSystem_ReturnVehicleToGarage_Thunk_t> Game_GarageSystem_ReturnVehicleToGarage_Thunk{}; // L2 experimental
 inline constexpr address<"Game_Garage_FadeInAfterReturn"> Game_Garage_FadeInAfterReturn{}; // L2 experimental
 inline constexpr address<"Game_Garage_FadeOutForExit"> Game_Garage_FadeOutForExit{}; // L2 experimental
 inline constexpr address<"Game_Garage_LeaveGarageShowHud"> Game_Garage_LeaveGarageShowHud{}; // L2 experimental
 inline constexpr address<"Game_Garage_OnFadedOutInRace"> Game_Garage_OnFadedOutInRace{}; // L2 experimental
+inline constexpr address<"Game_Garage_ReturnVehicleToGarage"> Game_Garage_ReturnVehicleToGarage{}; // L2 experimental
 inline constexpr address<"Game_Garage_ReturnVehicleToPitLaneEntry"> Game_Garage_ReturnVehicleToPitLaneEntry{}; // L2 experimental
 using Game_Get_ModelNodeId_t = uint32_t(const char *name);
 inline constexpr fn<"Game_Get_ModelNodeId", Game_Get_ModelNodeId_t> Game_Get_ModelNodeId{}; // L2 experimental
