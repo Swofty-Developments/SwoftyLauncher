@@ -51,7 +51,7 @@ struct Entry {
     bool title_localised = true, description_localised = true;
 };
 
-uintptr_t first_entrant = 0;
+uintptr_t first_entrant = 0, item_ctor = 0;
 std::atomic<void **> stock_vt{nullptr};
 std::mutex lock;
 std::unordered_map<const HomeItem *, Entry> entries;
@@ -268,7 +268,7 @@ HomeItem *make_item(NeAllocator *alloc, void **vt)
     auto *item = static_cast<HomeItem *>(alloc_fn(alloc, ITEM_SIZE, ITEM_ALIGN));
     if (!item)
         return nullptr;
-    FeTile_ItemWithFiveStrings_Ctor(item, alloc, MODEL_ID);
+    reinterpret_cast<FeTile_ItemWithFiveStrings_Ctor_t *>(item_ctor)(item, alloc, MODEL_ID);
     *reinterpret_cast<void ***>(item) = vt;
     swofty::subclass(item,
                      {{POPULATE_SLOT, reinterpret_cast<void *>(&populate)},
@@ -368,7 +368,7 @@ public:
                   .set = MIXIN,
                   .name = "[ui.tile] showroom",
                   .env = "SWOFTY_SHOWROOM_TILES",
-                  .keeps = {{"FeTile_Get_ListFirstEntrantId", &first_entrant}},
+                  .keeps = {{"FeTile_Get_ListFirstEntrantId", &first_entrant}, {"FeTile_ItemWithFiveStrings_Ctor", &item_ctor}},
                   .needs = {SITE, "FeTile_Get_ListFirstEntrantId", "FeHome_Add_CareerTile", "FeTile_ItemWithFiveStrings_Ctor",
                             "Ne_Make_StrFromCStr", "Vm_Set_String", "Vm_Set_Bool", "g_Vm_Registry"},
                   .mixins = {{SITE, SWOFTY_MIXIN_SITE, 110, (void *)&list_end, nullptr}},

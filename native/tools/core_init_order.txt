@@ -452,7 +452,6 @@ on-load
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 bindings
-  src/core/frontend/showroom_tiles.cpp
   src/core/assets/entitlements.cpp
   src/core/frontend/home_tiles.cpp
 explicit
