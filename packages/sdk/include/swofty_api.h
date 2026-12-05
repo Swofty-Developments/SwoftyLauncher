@@ -1575,9 +1575,22 @@ typedef struct SwoftyStandings {
    pick and hold while the running wizard holds that choice's option (SWOFTY_ASSET_LATE when it holds none);
    the core drops them once it no longer does. skip_setup_question: "facilities" or "car_development", the Background
    tile's middle questions (SWOFTY_ASSET_INVALID for another name); a skipped question takes its first card as the
-   answer. setup_text: a lng_* key the game shows with text while the hold lasts; NULL or "" text drops it. */
-#define SWOFTY_MY_TEAM_VERSION 1
+   answer. setup_text: a lng_* key the game shows with text while the hold lasts; NULL or "" text drops it.
+   Table version 2 adds the Team Principal move (flow thread, a loaded My Team career). switch_team moves the player
+   to an AI race seat of team to_team (stat id; to_kind 0 a database team, 1 a created team): the human entrant row,
+   the owner maps and the facilities' ai_auto flags change hands, and everything else (bank, resource points, R&D,
+   facilities, sponsors, renown, cost cap) stays with its team. flags SWOFTY_MY_TEAM_RELEASE_OLD also releases every
+   row left on the old team to free agency, for a team that is about to close. json (NULL or cap bytes; 512 is plenty,
+   *len is its size without the NUL and nothing is written when it does not fit; the move is never repeated) is {"ok", "code", "error", "from": {"team", "kind"}, "to": {"team", "kind"},
+   "driver", "released"}. A move fires my_team.team_switched; a refused one leaves the career as it was
+   (SWOFTY_REFUSED). offers opens the game's confirm popup with Team Principal offers: request_json {"title", "text",
+   "forced", "flags", "offers": [{"team" (stat id or label), "kind", "name", "line"}]}; *token (may be NULL) is the id
+   the my_team.offer_result event carries once the player has chosen. forced: there is no way out, the popup comes back
+   until an offer is accepted. Accepting calls switch_team with flags. */
+#define SWOFTY_MY_TEAM_VERSION 2
 enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+/* switch_team flags. */
+enum { SWOFTY_MY_TEAM_RELEASE_OLD = 1 };
 
 typedef struct SwoftyMyTeamInfo {
     uint32_t size;
@@ -1613,6 +1626,8 @@ typedef struct SwoftyMyTeam {
     int (*snapshot)(char *json, size_t cap, size_t *len);
     int (*skip_setup_question)(const char *question, int on);
     int (*setup_text)(const char *key, const char *text);
+    int (*switch_team)(uint32_t to_team, uint32_t to_kind, uint32_t flags, char *json, size_t cap, size_t *len);
+    int (*offers)(SwoftyText request_json, uint32_t *token);
 } SwoftyMyTeam;
 
 /* My Team data groups (standard library 1.11, experimental), from the core export SwoftyCoreMyTeamGroups; not a
