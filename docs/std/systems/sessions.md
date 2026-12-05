@@ -550,6 +550,7 @@ bool paused();     // the core holds the pause
 
 - **The clock** is the session's `SessionTimeSystem`, at `RedFlagSystem +0x160`. Reason 4 is the game's `RedFlag` pause reason, the one the race red flag adds and removes. The reasons are separate bits, so the game's own pause (reason 1) neither starts nor stops it.
 - **What stops with it:** the HUD timer, the time left, the AI garage release queue, track evolution and the session end all read this clock.
+- **Remote clocks:** the game ignores pause reasons on a clock in mode 2 (a network client's, following the host) or 3 (discarded), `SessionTimeSystem +0x28`, so `pause` and `resume` answer `unavailable` there. Offline (0) and local (1) clocks pause.
 - **The session end** forgets the pause; the clock goes with the session.
 - **Thread:** the flow thread; calls from another thread are queued to the next frame. Session operations version 3.
 

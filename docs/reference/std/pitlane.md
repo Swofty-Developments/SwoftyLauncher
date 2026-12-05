@@ -49,7 +49,7 @@ namespace pit = swofty::pitlane;
 pit::hold_garage_exit(true);        // AI stay in, the player's leave commands are refused
 pit::send_all_to_garage();          // every car to its garage, the player included
 // later
-pit::hold_garage_exit(false, true); // open the exit; the AI leave at the game's short spacing
+pit::hold_garage_exit(false);       // open the exit; the AI leave one by one
 
 swofty::events::on<pit::events::GarageLeave>().before([](pit::events::GarageLeave &e, const swofty::events::Context &) {
     if (e.refuse)
@@ -62,7 +62,7 @@ namespace swofty::pitlane {
 using Result = sessions::Result;
 Result send_to_garage(uint32_t vehicle);
 Result send_all_to_garage();
-Result hold_garage_exit(bool held, bool fast = false);
+Result hold_garage_exit(bool held);
 bool garage_exit_held();
 
 enum class Leave : uint8_t { go_to_track, drive_out, programme, flying_lap, pause_menu };
@@ -80,8 +80,10 @@ struct GarageLeave {                  // "session.garage.leave", cancel, version
 ```
 
 - **`send_to_garage`** calls `Game_Garage_ReturnVehicleToGarage(entry, vehicle, false)` with the car's entry in the session's `GarageSystem` (found under `k_Live_GarageSystemKey` in the game manager's system registry). The car is placed on its garage spot with pit status 9. With `virtualise` false the session time skip and the lap's fuel and wear that the pause menu's Return to Garage charges are skipped. For the player the screen snaps to black and comes back in the garage. `send_all_to_garage` does the same for every car in every entry.
-- **`hold_garage_exit(true)`** writes `FLT_MAX` to `g_Sess_PitDecision_NextGarageReleaseTime`, so the AI garage release queue lets no car out. Releasing writes 0: the front car leaves at once and the game sets the next release 6 to 18 s later. `fast` asks for the game's 1.5 to 3.5 s spacing and is logged and ignored until its byte has a KB row. The session end puts a held exit back to 0.
-- **`session.garage.leave`** is declared and does not fire yet. It will fire from the garage cockpit's command handler (`Game_GarageCockpitViewModel_OnCommandRaised`) for Go To Track, the drive-outs, the programme leave and the fade-out leave, before the game acts; a refused press runs nothing, so the garage menu stays as it was, and the core shows `message` in the game's popup. Until then a held exit holds only the AI.
+- **`hold_garage_exit(true)`** writes `FLT_MAX` to `g_Sess_PitDecision_NextGarageReleaseTime`, so the AI garage release queue lets no car out. The game writes that value too (`Sess_PitDecision_Construct`, the session's per-car reset), so the core writes `FLT_MAX` again every frame while the exit is held and after `send_all_to_garage`. Releasing writes 0: the front car leaves at once and the game sets the next release 6 to 18 s later. The session end puts a held exit back to 0.
+- **`session.garage.leave`** fires from the garage cockpit's command handler (`Game_GarageCockpitViewModel_OnCommandRaised`) for Go To Track, the two drive-outs, the programme leave and the fade-out leave, before the game acts. `refuse` starts as `held`; a handler can set it either way, and a replace handler refuses. A refused press returns before the game runs any of it, so the garage menu stays as it was, and the core shows `message` in the game's popup (the default: "Pit exit closed", "The pit exit is closed. Wait in the garage until it opens."). The pause menu's leave (`Leave::pause_menu`) does not fire yet.
+- **A leave already under way** when the exit is held (the fade-out leave posts its exit request when the fade ends) still puts the player's car on the track. While the exit is held the core watches the player's pit state (`live::Car::pit_state`), and a car that goes from a garage state (0, or 8 to 13 up to `LeavingGarage`) into the pit lane or onto the track goes back through `send_to_garage`. A car already out when the hold starts stays out.
+- **The garage cockpit wrap** is the core mixin set `garage_exit`, off with `SWOFTY_GARAGE_EXIT=0`. Without it, or on a build where the handler does not resolve, the held exit holds the AI and sends the player back once out.
 - **Thread:** the flow thread; calls from another thread are queued to the next frame. Session operations version 3.
 
 - **The garage index** is the one `Game_PitLane_AssignGarageIndices` writes when the pit lane is built: 2 x the team's garage slot plus the car's seat, or 2 x the slot + 1 - the seat on a track whose garage order runs the other way. The game puts a car in pit box garage / 2 (`Game_PitLane_PutVehicleInPitBox`), and the safety car in box 12. A car the game has not assigned (0x7fffffff) reads nothing.
