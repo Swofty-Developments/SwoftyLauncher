@@ -2,10 +2,12 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <swofty_api.h>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -25,6 +27,7 @@ namespace swofty::career::my_team {
 
 constexpr uint32_t version = SWOFTY_MY_TEAM_VERSION;
 constexpr uint32_t existing = SWOFTY_MY_TEAM_EXISTING;
+constexpr uint32_t release_old = SWOFTY_MY_TEAM_RELEASE_OLD;
 
 struct Team {
     uint32_t stat = 0;
@@ -66,6 +69,29 @@ inline const SwoftyMyTeam *table()
 #else
     return nullptr;
 #endif
+}
+
+inline const SwoftyMyTeam *table2()
+{
+    auto t = table();
+    return t && t->version >= 2 ? t : nullptr;
+}
+
+inline std::string quote(std::string_view s)
+{
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\')
+            out += '\\', out += c;
+        else if (static_cast<unsigned char>(c) < 0x20) {
+            static const char hex[] = "0123456789abcdef";
+            out += "\\u00";
+            out += hex[(c >> 4) & 0xf];
+            out += hex[c & 0xf];
+        } else
+            out += c;
+    }
+    return out + "\"";
 }
 
 template <class Fn> inline std::optional<std::string> json(Fn &&fn)
@@ -345,6 +371,143 @@ inline bool add_sponsor_loyalty(int32_t amount, LoyaltyReason reason = LoyaltyRe
 {
     auto t = detail::table();
     return t && t->add_sponsor_loyalty && t->add_sponsor_loyalty(amount, static_cast<uint32_t>(reason)) == SWOFTY_ASSET_OK;
+}
+
+// The Team Principal move of the loaded My Team career (table version 2). Flow thread only.
+
+// What switch_team did. ok false: the career is as it was and error says why; code is the SWOFTY_* result.
+struct SwitchResult {
+    bool ok = false;
+    int code = SWOFTY_ASSET_UNAVAILABLE;
+    std::string error;
+    uint32_t from_team = 0, from_kind = 0, to_team = 0, to_kind = 0;
+    uint32_t driver = 0;
+    uint32_t released = 0;
+};
+
+namespace detail {
+
+inline bool number_after(const std::string &json, const std::string &key, uint32_t &out, size_t from = 0)
+{
+    size_t at = json.find("\"" + key + "\":", from);
+    if (at == std::string::npos)
+        return false;
+    out = static_cast<uint32_t>(strtoul(json.c_str() + at + key.size() + 3, nullptr, 10));
+    return true;
+}
+
+}
+
+// Moves the player to an AI race seat of to_team (a stat id; to_kind 0 a database team, 1 a created team): the human
+// entrant row, the owner maps and the facilities' ai_auto flags change hands, so Team HQ, the bank, the resource points,
+// the R&D tree, the facilities, the sponsors and the cost cap are the destination's from then on, and the old team
+// keeps its own and goes back to the AI with its two drivers. flags: release_old releases every row left on the old
+// team to free agency, for a team that is about to close (a slot close then finds nothing of it). The player's driver
+// is the destination's seat 0 driver (seat 1 when seat 0 has no car); car numbers stay with their drivers. A refused
+// move leaves the career as it was. nullopt: no core with the move, or called off the flow thread.
+inline std::optional<SwitchResult> switch_team(uint32_t to_team, uint32_t flags = 0, uint32_t to_kind = 0)
+{
+    auto t = detail::table2();
+    if (!t || !t->switch_team)
+        return std::nullopt;
+    std::string out(2048, '\0');
+    size_t len = 0;
+    int r = t->switch_team(to_team, to_kind, flags, out.data(), out.size(), &len);
+    if (r == SWOFTY_ASSET_UNAVAILABLE)
+        return std::nullopt;
+    out.resize(len < out.size() ? len : 0);
+    SwitchResult res;
+    res.code = r;
+    res.ok = r == SWOFTY_ASSET_OK;
+    size_t e = out.find("\"error\":\"");
+    if (e != std::string::npos) {
+        size_t b = e + 9, end = out.find('"', b);
+        res.error = out.substr(b, end == std::string::npos ? std::string::npos : end - b);
+    }
+    size_t from = out.find("\"from\":"), to = out.find("\"to\":");
+    if (from != std::string::npos) {
+        detail::number_after(out, "team", res.from_team, from);
+        detail::number_after(out, "kind", res.from_kind, from);
+    }
+    if (to != std::string::npos) {
+        detail::number_after(out, "team", res.to_team, to);
+        detail::number_after(out, "kind", res.to_kind, to);
+    }
+    detail::number_after(out, "driver", res.driver);
+    detail::number_after(out, "released", res.released);
+    return res;
+}
+
+// A Team Principal offer: the team (a stat id), its kind (0 a database team), the name and a line of context the
+// popup shows (empty: the core's name for the team and no line).
+struct Offer {
+    uint32_t team = 0;
+    uint32_t kind = 0;
+    std::string name;
+    std::string line;
+};
+
+struct Offers {
+    std::string title;
+    std::string text;
+    bool forced = false;
+    uint32_t flags = 0;
+    std::vector<Offer> offers;
+};
+
+// Shows the offers in the game's own confirm popup, one at a time with the whole list in its text: Accept signs the
+// offer on screen (switch_team with flags), the other button moves to the next offer. With forced there is no way out:
+// the offers come round again until one is accepted; without it the last offer's other button is "Stay" and ends the
+// event. Returns the SWOFTY_* result (SWOFTY_ASSET_OK once queued); *token, when given, is the id my_team.offer_result
+// carries. One set of offers at a time (SWOFTY_ASSET_LATE while one is open). Flow thread only.
+inline int offers(const Offers &request, uint32_t *token = nullptr)
+{
+    auto t = detail::table2();
+    if (!t || !t->offers)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    std::string j = "{\"title\":" + detail::quote(request.title) + ",\"text\":" + detail::quote(request.text) +
+                    ",\"forced\":" + (request.forced ? "true" : "false") + ",\"flags\":" + std::to_string(request.flags) +
+                    ",\"offers\":[";
+    for (size_t i = 0; i < request.offers.size(); ++i) {
+        const Offer &o = request.offers[i];
+        j += (i ? "," : "") + std::string("{\"team\":") + std::to_string(o.team) + ",\"kind\":" + std::to_string(o.kind) +
+             ",\"name\":" + detail::quote(o.name) + ",\"line\":" + detail::quote(o.line) + "}";
+    }
+    j += "]}";
+    return t->offers({j.data(), j.size()}, token);
+}
+
+namespace events {
+
+// my_team.team_switched (notify): the player moved to another team, by switch_team or an accepted offer.
+struct TeamSwitched {
+    static constexpr const char *point = "my_team.team_switched";
+    static constexpr uint32_t version = 1;
+    uint32_t size, payload_version;
+    uint32_t from_team, from_kind;
+    uint32_t to_team, to_kind;
+    uint32_t flags;
+    uint32_t released;
+};
+
+enum class OfferOutcome : uint32_t { switched = 0, dismissed = 1, failed = 2, unavailable = 3 };
+
+// my_team.offer_result (notify): the offers popup ended. token is the id offers() gave. switched: team and kind are the
+// team the player now runs. dismissed: a voluntary event the player left (team is 0x3fff). failed: the accepted move
+// was refused three times; code and message say why. unavailable: the game could not show the popup; a forced event
+// then signs its first offer by itself, so it reports switched or failed, and only a voluntary one reports unavailable.
+struct OfferResult {
+    static constexpr const char *point = "my_team.offer_result";
+    static constexpr uint32_t version = 1;
+    uint32_t size, payload_version;
+    uint32_t token;
+    uint32_t outcome;
+    uint32_t team;
+    uint32_t kind;
+    int32_t code;
+    const char *message;
+};
+
 }
 
 // Cash with its sub-accounts and recent transactions, resource points, renown, facility levels, sponsors and the cost
