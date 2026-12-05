@@ -1312,6 +1312,19 @@ int team(SwoftyMyTeamInfo *out)
     return SWOFTY_ASSET_LATE;
 }
 
+bool created_team_present()
+{
+    std::vector<live::Row> rows;
+    uintptr_t e = live::entity();
+    if (!e || !live::entrant_rows(e, rows))
+        return false;
+    for (auto &r : rows)
+        if (!live::teamless(r.rec) && (r.rec.team_stat_id & 0xff) == 1 && live::has_car(r.rec) && live::position_of(r.rec) >= 0 &&
+            live::position_of(r.rec) <= 1)
+            return true;
+    return false;
+}
+
 void career_loaded()
 {
     {
@@ -1326,8 +1339,14 @@ void career_loaded()
     info.size = sizeof info;
     if (!armed.load() || team(&info) != SWOFTY_ASSET_OK)
         return;
+    bool created = (info.flags & SWOFTY_MY_TEAM_EXISTING) && created_team_present();
+    if (created)
+        swofty::log("[myteam] world: %s is a real team, but a created team still races in this career (a New Team career that "
+                    "moved to it), so the My Team world stays",
+                    info.team_label);
     if (info.flags & SWOFTY_MY_TEAM_EXISTING) {
-        trim_world(career::ui::loaded_setup_component(), info.team_label);
+        if (!created)
+            trim_world(career::ui::loaded_setup_component(), info.team_label);
         catch_up_at_load(live::entity(), al::team_key(info.team_stat) | info.team_kind);
     }
     log_economy(live::entity(), al::team_key(info.team_stat) | info.team_kind, "at load");
