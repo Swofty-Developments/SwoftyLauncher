@@ -2204,6 +2204,34 @@
     }
    ],
    "used_by": []
+  },
+  {
+   "id": "live.garage_system_key",
+   "section": ".xtls",
+   "pattern": "49 89 47 48 48 85 C0 0F 84 ?? ?? ?? ?? 48 8D 05",
+   "match": "0x142a3e487",
+   "anchor": "0x10",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0xd",
+    "len": 7
+   },
+   "target": "0x146079b08",
+   "kind": "data",
+   "names": [
+    "k_Live_GarageSystemKey"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-b1",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/hooks/session_flags.cpp"
+   ]
   }
  ]
 }
