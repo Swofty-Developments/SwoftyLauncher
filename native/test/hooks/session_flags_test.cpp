@@ -1,0 +1,211 @@
+// Host unit test for the session operations of version 3 (session_flags.hpp) on fake game memory: the red flag shown
+// outside races (refused in a race, the countdown held, the two bus messages, withdraw through the vtable's slot 11,
+// the game resetting it), the garages (the entry lookup through the holders, send_all, a car with no garage), the
+// garage exit hold and its release at the session end, the clock pause and resume, and the queue for calls made off
+// the flow thread. native/test/run_tests.sh session_flags builds and runs it.
+#include "core/hooks/session_flags.hpp"
+
+#include <cfloat>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace sf = swofty_core::hooks::session_flags;
+
+static int fails;
+static void expect(bool ok, const std::string &what)
+{
+    printf("%s: %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    fails += !ok;
+}
+
+struct TestTag {};
+using F = sf::Logic<TestTag>;
+
+struct Call {
+    uintptr_t fn, a, b, c;
+    uint8_t message = 0;
+    uintptr_t message_vt = 0;
+};
+
+alignas(16) static uint8_t heap[0x4000];
+static std::vector<Call> calls;
+static std::map<std::string, uintptr_t> names;
+static uintptr_t red_flag_system, garage_system;
+static int32_t type = 10, option = 2;
+static bool flow = true;
+
+static uintptr_t at(size_t off) { return reinterpret_cast<uintptr_t>(heap) + off; }
+template <class T> static void put(size_t off, T v) { std::memcpy(heap + off, &v, sizeof v); }
+template <class T> static T get(size_t off)
+{
+    T v;
+    std::memcpy(&v, heap + off, sizeof v);
+    return v;
+}
+
+constexpr size_t RFS = 0x100, VT = 0x400, BUS_SLOT = 0x580, BUS_HOLDER = 0x600, BUS = 0x700, CLOCK = 0x800, GS = 0x900, ENTRIES = 0xa00,
+                 ENTRY = 0xb00, HOLDER = 0xc00, CAR = 0xd00, RELEASE = 0xf00;
+constexpr uintptr_t RESET_FN = 0x1111, POST_FN = 0x2222, RETURN_FN = 0x3333, ADD_FN = 0x4444, REMOVE_FN = 0x5555;
+
+static void build_world()
+{
+    std::memset(heap, 0, sizeof heap);
+    names = {{sf::VT_RED_FLAG_SYSTEM, at(VT)},
+             {sf::VT_STATUS_MESSAGE, 0x7001},
+             {sf::VT_WAVED_MESSAGE, 0x7002},
+             {sf::POST, POST_FN},
+             {sf::BUS, at(BUS_SLOT)},
+             {sf::RETURN_TO_GARAGE, RETURN_FN},
+             {sf::RELEASE_TIME, at(RELEASE)},
+             {sf::ADD_PAUSE, ADD_FN},
+             {sf::REMOVE_PAUSE, REMOVE_FN}};
+    put<uintptr_t>(RFS, at(VT));
+    put<uintptr_t>(VT + sf::RF_RESET_SLOT * 8, RESET_FN);
+    put<uintptr_t>(RFS + sf::RF_CLOCK, at(CLOCK));
+    put<uintptr_t>(BUS_SLOT, at(BUS_HOLDER));
+    put<uintptr_t>(BUS_HOLDER + sf::HOLDER_BUS, at(BUS));
+    put<uint8_t>(BUS + sf::BUS_ACTIVE, 1);
+    put<uintptr_t>(GS + sf::GS_ENTRIES, at(ENTRIES));
+    put<uintptr_t>(GS + sf::GS_ENTRIES_END, at(ENTRIES + 16));
+    for (int e = 0; e < 2; e++) {
+        put<uintptr_t>(ENTRIES + e * 8, at(ENTRY + e * 0x80));
+        for (int s = 0; s < 2; s++) {
+            size_t holder = HOLDER + e * 0x20 + s * 0x10, car = CAR + (e * 2 + s) * 0x100;
+            put<uintptr_t>(ENTRY + e * 0x80 + sf::ENTRY_HOLDERS[s], at(holder));
+            put<uintptr_t>(holder, at(car));
+            put<uint8_t>(car + sf::CAR_VEHICLE, uint8_t(4 + e * 2 + s));
+        }
+    }
+    red_flag_system = at(RFS);
+    garage_system = at(GS);
+    calls.clear();
+}
+
+static void install_env()
+{
+    sf::Env e;
+    e.read = [](uintptr_t a, void *out, size_t n) {
+        if (a < at(0) || a + n > at(sizeof heap))
+            return false;
+        std::memcpy(out, reinterpret_cast<void *>(a), n);
+        return true;
+    };
+    e.write = [](uintptr_t a, const void *in, size_t n) {
+        if (a < at(0) || a + n > at(sizeof heap))
+            return false;
+        std::memcpy(reinterpret_cast<void *>(a), in, n);
+        return true;
+    };
+    e.flow_thread = [] { return flow; };
+    e.resolve = [](const char *n) {
+        auto it = names.find(n);
+        return it == names.end() ? uintptr_t(0) : it->second;
+    };
+    e.system = [](sf::System s) { return s == sf::System::red_flag ? red_flag_system : garage_system; };
+    e.session_type = [] { return type; };
+    e.red_flag_option = [] { return option; };
+    e.call = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
+        Call k{fn, a, b, c};
+        if (fn == POST_FN) {
+            std::memcpy(&k.message_vt, reinterpret_cast<void *>(b), 8);
+            k.message = reinterpret_cast<uint8_t *>(b)[0x10];
+        }
+        if (fn == RESET_FN)
+            put<uint8_t>(RFS + sf::RF_STATE, 0);
+        calls.push_back(k);
+        return uint64_t(0);
+    };
+    F::deps = e;
+}
+
+static void red_flag()
+{
+    build_world();
+    F::frame();
+    type = 15;
+    expect(F::op_show() == SWOFTY_REFUSED && get<uint8_t>(RFS + sf::RF_STATE) == 0, "show refuses in a race session");
+    type = 10;
+    expect(F::op_show() == SWOFTY_ASSET_OK, "show in practice");
+    expect(get<uint8_t>(RFS + sf::RF_STATE) == 1 && get<float>(RFS + sf::RF_COUNTDOWN) == sf::HOLD_S, "state 1, countdown held");
+    expect(calls.size() == 2 && calls[0].fn == POST_FN && calls[0].a == at(BUS) && calls[0].message_vt == 0x7001 &&
+               calls[0].message == 1 && calls[1].message_vt == 0x7002 && calls[1].message == 0,
+           "status {1} and waved {0} posted on the bus");
+    expect(F::op_held() == 1, "held");
+    expect(F::op_show() == SWOFTY_REFUSED, "a second show is refused");
+    put<float>(RFS + sf::RF_COUNTDOWN, 3.0f);
+    F::frame();
+    expect(get<float>(RFS + sf::RF_COUNTDOWN) == sf::HOLD_S, "the frame holds the countdown");
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && calls.back().fn == RESET_FN && calls.back().a == at(RFS),
+           "withdraw calls vtable slot 11 on the system");
+    expect(F::op_held() == 0 && F::op_withdraw() == SWOFTY_ASSET_LATE, "nothing held after withdraw");
+    F::op_show();
+    put<uint8_t>(RFS + sf::RF_STATE, 0);
+    F::frame();
+    expect(F::op_held() == 0, "a reset by the game drops the hold");
+    names.erase(sf::VT_WAVED_MESSAGE);
+    expect(F::op_show() == SWOFTY_ASSET_UNAVAILABLE, "unavailable without the waved message vtable");
+    int32_t v = -1;
+    expect(F::op_frequency(&v) == SWOFTY_ASSET_OK && v == 2, "the red flag option reads");
+    option = -1;
+    expect(F::op_frequency(&v) == SWOFTY_ASSET_LATE, "an unread option is late");
+    option = 2;
+}
+
+static void garages()
+{
+    build_world();
+    F::frame();
+    expect(F::op_send(7) == SWOFTY_ASSET_OK && calls.size() == 1 && calls[0].fn == RETURN_FN && calls[0].a == at(ENTRY + 0x80) &&
+               calls[0].b == 7 && calls[0].c == 0,
+           "send finds the entry through the second holder, no virtualise");
+    expect(F::op_send(9) == SWOFTY_ASSET_INVALID, "a car with no garage entry is invalid");
+    expect(F::op_send(200) == SWOFTY_ASSET_INVALID, "a vehicle id out of range is invalid");
+    calls.clear();
+    expect(F::op_send_all() == SWOFTY_ASSET_OK && calls.size() == 4 && calls[0].b == 4 && calls[3].b == 7, "send_all sends every car");
+    garage_system = 0;
+    expect(F::op_send(4) == SWOFTY_ASSET_LATE, "late without a garage system");
+    names.erase(sf::RETURN_TO_GARAGE);
+    expect(F::op_send(4) == SWOFTY_ASSET_UNAVAILABLE, "unavailable without the garage call");
+}
+
+static void exit_and_clock()
+{
+    build_world();
+    F::frame();
+    expect(F::op_hold(1, 0) == SWOFTY_ASSET_OK && get<float>(RELEASE) == FLT_MAX && F::op_exit_held() == 1, "hold writes FLT_MAX");
+    expect(F::op_hold(0, 1) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f && F::op_exit_held() == 0, "release writes 0");
+    F::op_hold(1, 0);
+    expect(F::op_pause() == SWOFTY_ASSET_OK && calls.back().fn == ADD_FN && calls.back().a == at(CLOCK) && calls.back().b == 4,
+           "pause adds reason 4 on the clock");
+    size_t n = calls.size();
+    expect(F::op_pause() == SWOFTY_ASSET_OK && calls.size() == n && F::op_paused() == 1, "a second pause adds nothing");
+    expect(F::op_resume() == SWOFTY_ASSET_OK && calls.back().fn == REMOVE_FN && calls.back().b == 4 && F::op_paused() == 0,
+           "resume removes reason 4");
+    F::op_pause();
+    F::op_show();
+    red_flag_system = 0;
+    F::frame();
+    expect(get<float>(RELEASE) == 0.0f && F::op_exit_held() == 0 && F::op_paused() == 0 && F::op_held() == 0,
+           "the session end releases the exit and forgets the pause and the red flag");
+    red_flag_system = at(RFS);
+    F::frame();
+    flow = false;
+    expect(F::op_hold(1, 0) == SWOFTY_ASSET_OK && get<float>(RELEASE) == 0.0f, "off the flow thread the hold is queued");
+    flow = true;
+    F::frame();
+    expect(get<float>(RELEASE) == FLT_MAX, "the frame applies the queued hold");
+    F::op_hold(0, 0);
+}
+
+int main()
+{
+    install_env();
+    red_flag();
+    garages();
+    exit_and_clock();
+    printf("%s (%d failed)\n", fails ? "FAILED" : "passed", fails);
+    return fails ? 1 : 0;
+}
