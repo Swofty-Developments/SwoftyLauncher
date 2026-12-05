@@ -107,14 +107,9 @@ Env make_env()
     e.player_pit = player_pit;
     e.fire_leave = [](GarageLeave &payload) { return events::session_garage_leave(payload); };
     e.popup = [](const std::string &title, const std::string &body) { runtime::popup_show(title, body, "swofty.core"); };
-    e.hud_open = [](const char *id) {
-        runtime::HudMessage m = runtime::hud_message_open(id);
-        return HudHandle{reinterpret_cast<uintptr_t>(m.sys), reinterpret_cast<uintptr_t>(m.msg)};
-    };
-    e.hud_close = [](HudHandle &h) {
-        runtime::HudMessage m{reinterpret_cast<void *>(h.sys), reinterpret_cast<void *>(h.msg)};
-        runtime::hud_message_close(m);
-    };
+    e.hud_open = runtime::hud_message_open;
+    e.hud_live = runtime::hud_message_live;
+    e.hud_close = runtime::hud_message_close;
     e.hud_close_yellow = [] { return runtime::hud_message_close_watched(); };
     e.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
     return e;
@@ -150,10 +145,12 @@ guards::SiteGuard guard{guards::CoreSetId::garage_exit,
                                      "while the garage exit is held",
                         }};
 
-bool env_on(const char *name)
+bool env_switch(const char *name, bool unset)
 {
     char value[16] = {};
-    return !(GetEnvironmentVariableA(name, value, sizeof value) && guards::switch_off(value));
+    if (!GetEnvironmentVariableA(name, value, sizeof value))
+        return unset;
+    return !guards::switch_off(value);
 }
 
 }
@@ -167,8 +164,8 @@ bool hud_message_watched(const char *id) { return Flags::watches(id); }
 void setup()
 {
     Flags::deps = make_env();
-    Flags::open_banner = env_on("SWOFTY_RED_FLAG_BANNER");
-    Flags::hold_yellow = env_on("SWOFTY_RED_FLAG_YELLOW_HOLD");
+    Flags::open_banner = env_switch("SWOFTY_RED_FLAG_BANNER", false);
+    Flags::hold_yellow = env_switch("SWOFTY_RED_FLAG_YELLOW_HOLD", true);
     const SwoftyEvents *ev = runtime::events_table();
     uint32_t token = 0;
     if (ev && ev->on_frame) {
@@ -176,7 +173,7 @@ void setup()
         ev->on_frame(frame, nullptr, &token);
     }
     swofty::log("[sessions] red flag, garage and session clock operations ready (session operations version %d; garage "
-                "system %s)",
+                "system %s; red flag hud messages held in place and closed only while the game still lists them)",
                 SWOFTY_SESSION_OPS_VERSION, resolve(GARAGE_KEY) ? "found by its registry key" : "key not exported on this build");
 }
 

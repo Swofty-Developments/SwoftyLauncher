@@ -99,6 +99,7 @@ inline constexpr const char *HUD_RED = "flags_red";
 inline constexpr const char *HUD_BANNER = "red_flag_deployed";
 inline constexpr const char *HUD_YELLOW_PREFIX = "flags_yellow";
 constexpr int YELLOW_RELEASE_FRAMES = 10;
+constexpr int HUD_REOPEN_FRAMES = 60;
 
 inline bool yellow_message(const char *id)
 {
@@ -106,10 +107,6 @@ inline bool yellow_message(const char *id)
 }
 
 enum class System { red_flag, garage };
-
-struct HudHandle {
-    uintptr_t sys = 0, msg = 0;
-};
 
 struct Env {
     std::function<bool(uintptr_t addr, void *out, size_t n)> read;
@@ -122,8 +119,9 @@ struct Env {
     std::function<bool(uint32_t &vehicle, uint8_t &pit_status)> player_pit;
     std::function<bool(GarageLeave &)> fire_leave;
     std::function<void(const std::string &title, const std::string &body)> popup;
-    std::function<HudHandle(const char *id)> hud_open;
-    std::function<void(HudHandle &)> hud_close;
+    std::function<uint32_t(const char *id)> hud_open;
+    std::function<bool(uint32_t)> hud_live;
+    std::function<bool(uint32_t)> hud_close;
     std::function<int()> hud_close_yellow;
     std::function<uint64_t(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c)> call;
     std::function<void(const std::string &)> log;
@@ -143,9 +141,11 @@ template <class Tag> struct Logic {
     static inline std::vector<Request> queued;
     static inline uintptr_t session = 0;
     static inline uintptr_t flag_system = 0;
-    static inline HudHandle hud_red, hud_banner;
+    static inline uint32_t hud_red = 0, hud_banner = 0;
+    static inline bool hud_up = false, hud_gone_logged = false;
+    static inline int hud_reopen_wait = 0, hud_reopened = 0;
     static inline std::atomic<bool> yellow_held{false}, yellow_logged{false};
-    static inline bool open_banner = true, hold_yellow = true;
+    static inline bool open_banner = false, hold_yellow = true;
     static inline int yellow_release = 0;
     static inline bool exit_held = false;
     static inline uint8_t player_was = PIT_UNKNOWN;
@@ -219,13 +219,28 @@ template <class Tag> struct Logic {
         return SWOFTY_ASSET_OK;
     }
 
-    static const char *hud_state(const HudHandle &h) { return h.msg ? "open" : "not built"; }
+    static const char *hud_state(uint32_t token) { return token ? "open" : "not built"; }
+
+    static bool hud_live(uint32_t token) { return token && deps.hud_live && deps.hud_live(token); }
+
+    static bool hud_close(uint32_t &token)
+    {
+        bool closed = token && deps.hud_close && deps.hud_close(token);
+        token = 0;
+        return closed;
+    }
 
     static void open_hud()
     {
+        hud_close(hud_red);
+        hud_close(hud_banner);
         yellow_logged = false;
         yellow_release = 0;
         yellow_held = hold_yellow;
+        hud_up = true;
+        hud_gone_logged = false;
+        hud_reopen_wait = 0;
+        hud_reopened = 0;
         int closed = hold_yellow && deps.hud_close_yellow ? deps.hud_close_yellow() : 0;
         if (open_banner && deps.hud_open)
             hud_banner = deps.hud_open(HUD_BANNER);
@@ -238,11 +253,16 @@ template <class Tag> struct Logic {
 
     static void close_hud(bool release_now)
     {
-        for (HudHandle *h : {&hud_red, &hud_banner}) {
-            if ((h->sys || h->msg) && deps.hud_close)
-                deps.hud_close(*h);
-            *h = HudHandle{};
+        if (hud_up || hud_red || hud_banner) {
+            bool red = hud_close(hud_red), banner = hud_close(hud_banner);
+            note(std::string("[race-control] red flag hud closed: ") + HUD_RED + " " + (red ? "closed" : "already gone") + ", " +
+                 HUD_BANNER + " " +
+                 (banner        ? "closed"
+                  : open_banner ? "already gone"
+                                : "off"));
         }
+        hud_up = false;
+        hud_reopen_wait = 0;
         if (release_now) {
             yellow_release = 0;
             yellow_held = false;
@@ -255,6 +275,41 @@ template <class Tag> struct Logic {
     {
         close_hud(release_now);
         flag_system = 0;
+    }
+
+    // While the flag is out: the game removes HUD messages when the HUD changes (the garage screen, for one), which
+    // zeroes the held handle. The banner is a one-shot and is only forgotten; flags_red is opened again once the
+    // player is out of the garage, at most every HUD_REOPEN_FRAMES frames.
+    static void hud_tick()
+    {
+        if (!hud_up)
+            return;
+        if (hud_reopen_wait > 0)
+            hud_reopen_wait--;
+        if (hud_banner && !hud_live(hud_banner))
+            hud_close(hud_banner);
+        if (hud_red && hud_live(hud_red))
+            return;
+        if (hud_red) {
+            hud_close(hud_red);
+            if (!hud_gone_logged) {
+                hud_gone_logged = true;
+                note(std::string("[race-control] the game removed ") + HUD_RED +
+                     " (the HUD changed); it opens again once the player is out of the garage");
+            }
+        }
+        if (hud_reopen_wait > 0)
+            return;
+        uint32_t vehicle = 0;
+        uint8_t pit = 0;
+        if (deps.player_pit && deps.player_pit(vehicle, pit) && in_garage(pit))
+            return;
+        if (!deps.hud_open)
+            return;
+        hud_reopen_wait = HUD_REOPEN_FRAMES;
+        hud_red = deps.hud_open(HUD_RED);
+        if (hud_red && hud_reopened++ == 0)
+            note(std::string("[race-control] ") + HUD_RED + " opened again while the red flag is out");
     }
 
     static void release_tick()
@@ -511,6 +566,7 @@ template <class Tag> struct Logic {
                 wr<float>(rfs + RF_COUNTDOWN, HOLD_S);
             }
         }
+        hud_tick();
         release_tick();
         reassert_hold();
         watch_player();

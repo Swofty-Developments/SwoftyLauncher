@@ -67,8 +67,8 @@ const runtime::Sig S_RELEASE{"Ui_Message_ReleaseHandle",
                              "56 57 53 48 83 EC 30 48 8B 79 08 48 85 FF 0F 84 ?? ?? ?? ?? 48 89 CE 48 8B 8F 90 00 00 00 "
                              "48 8B 87 98 00 00 00",
                              0x42aa980};
-const runtime::Sig S_CLOSE{"Game_UiMessage_Close", "E8 ?? ?? ?? ?? 31 DB 4C 8B 35 ?? ?? ?? ?? 4C 8B 3D", 0x42aad70,
-                           runtime::Sig::rel32, 0, 1, 5};
+const runtime::Sig S_CLOSE{
+    "Game_UiMessage_Close", "E8 ?? ?? ?? ?? 31 DB 4C 8B 35 ?? ?? ?? ?? 4C 8B 3D", 0x42aad70, runtime::Sig::rel32, 0, 1, 5};
 constexpr const char *ASSIGN = "Ne_ListenerHandle_Assign";
 constexpr uintptr_t MOTD_VT_DISP = 0x19, MOTD_VT_END = 0x1d, MOTD_CONSTRUCT = 0x4b, MOTD_MAKE_STR = 0x78, MOTD_SET_ATTR = 0x96;
 constexpr const uint8_t CONSTRUCT_HEAD[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30};
@@ -180,19 +180,26 @@ bool MessageSystem::set(Handle &h, const char *name, const std::string &text)
     return reinterpret_cast<SetAttr_t *>(a_set_attr)(&h, name, &s, 0, nullptr);
 }
 
-Handle MessageSystem::open(void *s, const char *name, Callback *with)
+bool MessageSystem::open(void *s, Handle &out, const char *name, Callback *with)
 {
-    Handle h{};
+    out = Handle{};
     FixedId id{};
     Callback cb{};
     if (with)
         cb = *with;
     if (make_id(id, name)) {
         opening = true;
-        reinterpret_cast<Construct_t *>(a_construct)(s, &h, &id, &cb, nullptr, 0);
+        reinterpret_cast<Construct_t *>(a_construct)(s, &out, &id, &cb, nullptr, 0);
         opening = false;
     }
-    return h;
+    return out.msg != nullptr;
+}
+
+void MessageSystem::release(Handle &h)
+{
+    if (h.msg && a_release)
+        reinterpret_cast<Release_t *>(a_release)(&h);
+    h = Handle{};
 }
 
 void *MessageSystem::system()
@@ -208,19 +215,49 @@ void *MessageSystem::system()
     return s;
 }
 
-Handle MessageSystem::hold(const char *name)
+bool MessageSystem::registered(const Handle *h)
 {
-    void *s = live ? system() : nullptr;
-    return s ? open(s, name) : Handle{};
+    auto *m = static_cast<const uint8_t *>(h ? h->msg : nullptr);
+    if (!m || !swofty::mem::readable(m + MSG_HANDLES, 2 * sizeof(void *)))
+        return false;
+    auto *const *b = *reinterpret_cast<const Handle *const *const *>(m + MSG_HANDLES);
+    auto *const *e = *reinterpret_cast<const Handle *const *const *>(m + MSG_HANDLES + sizeof(void *));
+    if (!b || e <= b || e - b > MAX_MSG_HANDLES || !swofty::mem::readable(b, size_t(e - b) * sizeof *b))
+        return false;
+    for (auto *const *p = b; p < e; p++)
+        if (*p == h)
+            return true;
+    return false;
 }
 
-void MessageSystem::close(Handle &h)
+uint32_t MessageSystem::hold(const char *name)
 {
-    if (h.msg && a_close)
-        reinterpret_cast<Close_t *>(a_close)(&h);
-    if (h.sys && a_release)
-        reinterpret_cast<Release_t *>(a_release)(&h);
-    h = Handle{};
+    void *s = live ? system() : nullptr;
+    if (!s)
+        return 0;
+    std::lock_guard<std::mutex> g(held_lock);
+    return held.hold([&](Handle *slot) { open(s, *slot, name); });
+}
+
+bool MessageSystem::held_live(uint32_t token)
+{
+    std::lock_guard<std::mutex> g(held_lock);
+    return held.live(token, [&](const Handle *h) { return registered(h); });
+}
+
+bool MessageSystem::close(uint32_t token)
+{
+    std::lock_guard<std::mutex> g(held_lock);
+    return held.close(
+        token, [&](const Handle *h) { return registered(h); },
+        [&](Handle *h) {
+            if (a_close)
+                reinterpret_cast<Close_t *>(a_close)(h);
+        },
+        [&](Handle *h) {
+            if (a_release)
+                reinterpret_cast<Release_t *>(a_release)(h);
+        });
 }
 
 void MessageSystem::watch(const Handle *built)
@@ -229,7 +266,8 @@ void MessageSystem::watch(const Handle *built)
         return;
     std::lock_guard<std::mutex> g(watched_lock);
     Handle &slot = watched[watched_next++ % MAX_WATCHED];
-    reinterpret_cast<Release_t *>(a_release)(&slot);
+    if (registered(&slot))
+        reinterpret_cast<Release_t *>(a_release)(&slot);
     slot = Handle{};
     reinterpret_cast<Assign_t *>(a_assign)(&slot, built);
 }
@@ -239,12 +277,13 @@ int MessageSystem::close_watched()
     int closed = 0;
     std::lock_guard<std::mutex> g(watched_lock);
     for (Handle &h : watched) {
-        if (h.msg && a_close) {
-            reinterpret_cast<Close_t *>(a_close)(&h);
-            closed++;
-        }
-        if (h.sys && a_release)
+        if (registered(&h)) {
+            if (a_close) {
+                reinterpret_cast<Close_t *>(a_close)(&h);
+                closed++;
+            }
             reinterpret_cast<Release_t *>(a_release)(&h);
+        }
         h = Handle{};
     }
     return closed;
@@ -254,24 +293,25 @@ void MessageSystem::show(void *s, const Request &r)
 {
     if (r.confirm) {
         Callback cb = r.cb;
-        Handle c = open(s, CONFIRM_ID, &cb);
+        Handle c{};
+        open(s, c, CONFIRM_ID, &cb);
         bool ok = c.msg && set(c, "title", r.title) && set(c, "message", r.body);
-        if (c.msg)
-            reinterpret_cast<Release_t *>(a_release)(&c);
+        release(c);
         swofty::log("[popup] confirm for %s as '%s': \"%.80s\"%s", r.by.c_str(), CONFIRM_ID, r.title.c_str(),
                     ok ? "" : " (not shown: the game has no such message or refused an attribute)");
         if (!ok && r.failed)
             r.failed(r.cb.ctx);
         return;
     }
-    Handle h = own_missing ? Handle{} : open(s, OWN_ID);
-    bool own = h.msg != nullptr;
+    Handle h{};
+    bool own = !own_missing && open(s, h, OWN_ID);
     if (!own) {
         if (!own_missing.exchange(true))
             swofty::log("[popup] the game has no '%s' message (the launcher's UI build adds it); falling back to "
                         "'%s', whose title is fixed, so the title leads the body",
                         OWN_ID, FALLBACK_ID);
-        h = open(s, FALLBACK_ID);
+        release(h);
+        open(s, h, FALLBACK_ID);
     }
     if (!h.msg) {
         swofty::log("[popup] popup from %s dropped: the game constructed no message ('%s' and '%s' both refused)", r.by.c_str(),
@@ -283,7 +323,7 @@ void MessageSystem::show(void *s, const Request &r)
                         r.title.empty()  ? r.body
                         : r.body.empty() ? r.title
                                          : r.title + "\n\n" + r.body);
-    reinterpret_cast<Release_t *>(a_release)(&h);
+    release(h);
     swofty::log("[popup] shown for %s as '%s': \"%.80s\"%s", r.by.c_str(), own ? OWN_ID : FALLBACK_ID, r.title.c_str(),
                 ok ? "" : " (an attribute was refused; the popup may show empty text)");
 }
@@ -292,8 +332,8 @@ void MessageSystem::show_toast(void *s, const Toast &t)
 {
     char id[32];
     snprintf(id, sizeof id, "swofty_toast_%u", t.seconds);
-    Handle h = open(s, id);
-    if (!h.msg) {
+    Handle h{};
+    if (!open(s, h, id)) {
         if (!toast_missing.exchange(true))
             swofty::log("[hud] toast from %s dropped: the game has no '%s' message (the launcher's UI build adds the "
                         "swofty_toast_* HUD messages)",
@@ -303,7 +343,7 @@ void MessageSystem::show_toast(void *s, const Toast &t)
     bool ok = set(h, "message", t.text) && set(h, "sub_message", t.detail);
     if (!t.icon.empty())
         ok = set(h, "flag", "#overrides.osd.race_flags." + t.icon) && ok;
-    reinterpret_cast<Release_t *>(a_release)(&h);
+    release(h);
     swofty::log("[hud] toast shown for %s as '%s'%s%s: \"%.80s\"%s", t.by.c_str(), id, t.icon.empty() ? "" : " icon ",
                 t.icon.c_str(), t.text.c_str(), ok ? "" : " (an attribute was refused; the toast may show empty text)");
 }
@@ -505,18 +545,11 @@ void hud_rebuilt() { hud::race_hud::state.leaf_table.rebuilt(); }
 
 void popup_setup() { frontend::popup::messages.setup(); }
 
-HudMessage hud_message_open(const char *id)
-{
-    frontend::popup::Handle h = frontend::popup::messages.hold(id);
-    return HudMessage{h.sys, h.msg};
-}
+uint32_t hud_message_open(const char *id) { return frontend::popup::messages.hold(id); }
 
-void hud_message_close(HudMessage &m)
-{
-    frontend::popup::Handle h{m.sys, m.msg};
-    frontend::popup::messages.close(h);
-    m = HudMessage{};
-}
+bool hud_message_live(uint32_t token) { return frontend::popup::messages.held_live(token); }
+
+bool hud_message_close(uint32_t token) { return frontend::popup::messages.close(token); }
 
 int hud_message_close_watched() { return frontend::popup::messages.close_watched(); }
 

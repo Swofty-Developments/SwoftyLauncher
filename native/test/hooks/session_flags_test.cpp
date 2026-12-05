@@ -1,13 +1,17 @@
 // Host unit test for the session operations of version 3 (session_flags.hpp) on fake game memory: the red flag shown
 // outside races (refused in a race, the countdown held, the two bus messages, withdraw through the vtable's slot 11,
-// the game resetting it, the HUD messages it opens and the yellow messages it holds back), the garages (the entry lookup through the holders, send_all, a car with no garage), the
+// the game resetting it, the HUD messages it opens and the yellow messages it holds back, held HUD messages the game
+// removed or freed before withdraw and flags_red opened again), the garages (the entry lookup through the holders, send_all, a car with no garage), the
 // garage exit hold and its release at the session end, the clock pause and resume, and the queue for calls made off
 // the flow thread. native/test/run_tests.sh session_flags builds and runs it.
 #include "core/hooks/session_flags.hpp"
+#include "core/frontend/popup/held_messages.hpp"
 
+#include <algorithm>
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <string>
 #include <vector>
@@ -43,7 +47,47 @@ static bool replace_leave = false;
 static std::string leave_message;
 static std::vector<std::string> order, logs;
 static std::map<std::string, bool> hud_built;
-static int hud_next, open_yellows;
+static int open_yellows;
+
+struct FakeHandle {
+    void *sys = nullptr, *msg = nullptr;
+};
+struct FakeMsg {
+    std::string id;
+    bool alive = true;
+    std::vector<FakeHandle *> handles;
+};
+static std::deque<FakeMsg> game_msgs;
+static frontend::popup::HeldMessages<FakeHandle, 4> held;
+static int stale_ops, fake_sys;
+
+static FakeMsg *msg_of(const FakeHandle *h) { return static_cast<FakeMsg *>(h->msg); }
+
+static bool listed(const FakeHandle *h)
+{
+    FakeMsg *m = msg_of(h);
+    return m && std::find(m->handles.begin(), m->handles.end(), h) != m->handles.end();
+}
+
+static void game_destroy(const std::string &id)
+{
+    for (FakeMsg &m : game_msgs)
+        if (m.alive && m.id == id) {
+            m.alive = false;
+            for (FakeHandle *h : m.handles)
+                h->msg = nullptr;
+            m.handles.clear();
+        }
+}
+
+static void game_free(const std::string &id)
+{
+    for (FakeMsg &m : game_msgs)
+        if (m.alive && m.id == id) {
+            m.alive = false;
+            m.handles.clear();
+        }
+}
 
 static bool logged(const std::string &part)
 {
@@ -136,10 +180,32 @@ static void install_env()
         order.push_back(std::string("open ") + id);
         auto it = hud_built.find(id);
         bool built = it == hud_built.end() || it->second;
-        hud_next++;
-        return sf::HudHandle{uintptr_t(0x9000 + hud_next), built ? uintptr_t(0xa000 + hud_next) : 0};
+        return held.hold([&](FakeHandle *slot) {
+            slot->sys = &fake_sys;
+            if (!built)
+                return;
+            game_msgs.emplace_back();
+            game_msgs.back().id = id;
+            slot->msg = &game_msgs.back();
+            game_msgs.back().handles.push_back(slot);
+        });
     };
-    e.hud_close = [](sf::HudHandle &h) { order.push_back("close " + std::to_string(h.msg ? h.msg - 0xa000 : 0)); };
+    e.hud_live = [](uint32_t t) { return held.live(t, listed); };
+    e.hud_close = [](uint32_t t) {
+        return held.close(
+            t, listed,
+            [](FakeHandle *h) {
+                FakeMsg *m = msg_of(h);
+                stale_ops += !m || !m->alive;
+                order.push_back("close " + (m ? m->id : std::string("?")));
+            },
+            [](FakeHandle *h) {
+                FakeMsg *m = msg_of(h);
+                stale_ops += !m || !m->alive;
+                if (m)
+                    m->handles.erase(std::remove(m->handles.begin(), m->handles.end(), h), m->handles.end());
+            });
+    };
     e.hud_close_yellow = [] {
         order.push_back("close yellow");
         return open_yellows;
@@ -206,8 +272,8 @@ static void red_flag_hud()
     frames(sf::YELLOW_RELEASE_FRAMES);
     order.clear();
     logs.clear();
-    hud_next = 0;
     open_yellows = 1;
+    F::open_banner = true;
     expect(!F::refuses("flags_yellow"), "no yellow refused before the flag");
     expect(F::watches("flags_yellow_safety_car") && !F::watches("flags_red") && !F::watches(nullptr),
            "the popup wrap keeps copies of the yellow messages only");
@@ -224,9 +290,11 @@ static void red_flag_hud()
         refusals += l.find("refused while the red flag is held") != std::string::npos;
     expect(refusals == 1, "the first refusal is logged once");
     order.clear();
-    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close 2" && order[1] == "close 1" &&
-               order[2] == "reset",
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close flags_red" &&
+               order[1] == "close red_flag_deployed" && order[2] == "reset",
            "withdraw closes flags_red and red_flag_deployed before the reset");
+    expect(logged("[race-control] red flag hud closed: flags_red closed, red_flag_deployed closed"),
+           "the close line names both closed");
     expect(F::refuses("flags_yellow"), "yellows are still refused right after the reset");
     frames(sf::YELLOW_RELEASE_FRAMES - 1);
     expect(F::refuses("flags_yellow"), "and until the last release frame");
@@ -242,7 +310,8 @@ static void red_flag_hud()
     put<uint8_t>(RFS + sf::RF_STATE, 0);
     order.clear();
     F::frame();
-    expect(order.size() == 2 && F::refuses("flags_yellow"), "a reset by the game closes the messages and keeps the hold");
+    expect(order.size() == 1 && order[0] == "close red_flag_deployed" && F::refuses("flags_yellow"),
+           "a reset by the game closes the built message and keeps the hold");
     frames(sf::YELLOW_RELEASE_FRAMES);
     expect(!F::refuses("flags_yellow"), "the hold ends a few frames after the game's reset");
     hud_built.clear();
@@ -256,7 +325,8 @@ static void red_flag_hud()
     order.clear();
     red_flag_system = 0;
     F::frame();
-    expect(order.size() == 2 && !F::refuses("flags_yellow"), "the session end closes the messages and the hold at once");
+    expect(order.size() == 2 && order[0] == "close flags_red" && !F::refuses("flags_yellow"),
+           "the session end closes the live messages and the hold at once");
     red_flag_system = at(RFS);
     put<uint8_t>(RFS + sf::RF_STATE, 0);
     F::frame();
@@ -267,11 +337,91 @@ static void red_flag_hud()
     F::op_show();
     expect(order.size() == 1 && order[0] == "open flags_red" && logged("red_flag_deployed off (yellow messages not held)") &&
                !F::refuses("flags_yellow"),
-           "the banner and the yellow hold can be turned off");
+           "the banner (off by default) and the yellow hold can be off");
     F::op_withdraw();
-    F::open_banner = true;
+    F::open_banner = false;
     F::hold_yellow = true;
     frames(sf::YELLOW_RELEASE_FRAMES);
+    expect(held.held() == 0 && stale_ops == 0, "every held message is released and none was touched after the game removed it");
+}
+
+static void red_flag_hud_gone()
+{
+    build_world();
+    frames(sf::YELLOW_RELEASE_FRAMES);
+    open_yellows = 0;
+    player_pit = 9;
+    stale_ops = 0;
+    F::open_banner = true;
+    F::op_show();
+    game_destroy("flags_red");
+    game_destroy("red_flag_deployed");
+    order.clear();
+    logs.clear();
+    F::frame();
+    expect(order.empty() && held.held() == 0 && logged("[race-control] the game removed flags_red (the HUD changed)"),
+           "a message the game removed is forgotten, and flags_red waits while the player is in the garage");
+    frames(sf::HUD_REOPEN_FRAMES * 2);
+    expect(order.empty(), "nothing is opened while the player stays in the garage");
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 1 && order[0] == "reset" && stale_ops == 0,
+           "withdraw after the game removed both closes nothing and resets");
+    expect(logged("red flag hud closed: flags_red already gone, red_flag_deployed already gone"), "the close line says gone");
+    order.clear();
+    expect(F::op_withdraw() == SWOFTY_ASSET_LATE && order.empty() && stale_ops == 0, "a second withdraw touches nothing");
+    frames(sf::YELLOW_RELEASE_FRAMES);
+
+    F::op_show();
+    game_destroy("flags_red");
+    order.clear();
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 2 && order[0] == "close red_flag_deployed" &&
+               order[1] == "reset" && stale_ops == 0,
+           "withdraw in the same frame as the removal closes only the live banner");
+    frames(sf::YELLOW_RELEASE_FRAMES);
+
+    F::op_show();
+    game_free("flags_red");
+    game_free("red_flag_deployed");
+    order.clear();
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 1 && stale_ops == 0 && held.held() == 0,
+           "a message freed without the game's destroy (the handle still set) is neither closed nor released");
+    frames(sf::YELLOW_RELEASE_FRAMES);
+
+    F::op_show();
+    game_destroy("flags_red");
+    game_destroy("red_flag_deployed");
+    order.clear();
+    red_flag_system = 0;
+    F::frame();
+    expect(order.empty() && stale_ops == 0 && held.held() == 0 && !F::refuses("flags_yellow"),
+           "the session end after the game removed the messages only forgets them");
+    red_flag_system = at(RFS);
+    put<uint8_t>(RFS + sf::RF_STATE, 0);
+    F::frame();
+
+    F::op_show();
+    game_destroy("flags_red");
+    player_pit = 1;
+    order.clear();
+    logs.clear();
+    F::frame();
+    expect(order.size() == 1 && order[0] == "open flags_red" && logged("flags_red opened again while the red flag is out"),
+           "flags_red opens again once the player is out of the garage");
+    game_destroy("flags_red");
+    order.clear();
+    frames(sf::HUD_REOPEN_FRAMES - 1);
+    expect(order.empty(), "a second removal waits before opening again");
+    F::frame();
+    expect(order.size() == 1 && order[0] == "open flags_red", "and opens it again after the wait");
+    order.clear();
+    frames(sf::HUD_REOPEN_FRAMES * 2);
+    expect(order.empty(), "a live flags_red is left alone");
+    order.clear();
+    expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close flags_red" && stale_ops == 0,
+           "withdraw closes the reopened flags_red");
+    player_pit = 9;
+    F::open_banner = false;
+    frames(sf::YELLOW_RELEASE_FRAMES);
+    expect(held.held() == 0 && stale_ops == 0, "no held slot leaks");
 }
 
 static void garages()
@@ -397,8 +547,10 @@ static void leave_commands()
 int main()
 {
     install_env();
+    expect(!F::open_banner && F::hold_yellow, "red_flag_deployed is off and the yellow hold on by default");
     red_flag();
     red_flag_hud();
+    red_flag_hud_gone();
     garages();
     exit_and_clock();
     corrections();

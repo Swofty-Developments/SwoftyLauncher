@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/frontend/game_message_log_logic.hpp"
+#include "core/frontend/popup/held_messages.hpp"
 
 namespace frontend::popup {
 
@@ -67,10 +68,13 @@ struct MessageSystem {
     void log_game_message(const char *name, bool built);
     bool make_id(FixedId &id, const char *name);
     bool set(Handle &h, const char *name, const std::string &text);
-    Handle open(void *s, const char *name, Callback *cb = nullptr);
+    bool open(void *s, Handle &out, const char *name, Callback *cb = nullptr);
+    void release(Handle &h);
     void *system();
-    Handle hold(const char *name);
-    void close(Handle &h);
+    uint32_t hold(const char *name);
+    bool held_live(uint32_t token);
+    static bool registered(const Handle *h);
+    bool close(uint32_t token);
     void watch(const Handle *built);
     int close_watched();
     void show(void *s, const Request &r);
@@ -86,6 +90,10 @@ struct MessageSystem {
     std::atomic<size_t> pending{0}, toasts_pending{0};
     std::deque<Toast> toasts;
     std::atomic<bool> toast_missing{false};
+    static constexpr size_t MSG_HANDLES = 0x90;
+    static constexpr ptrdiff_t MAX_MSG_HANDLES = 4096;
+    std::mutex held_lock;
+    HeldMessages<Handle, 4> held;
     static constexpr size_t MAX_WATCHED = 4;
     std::mutex watched_lock;
     Handle watched[MAX_WATCHED]{};
