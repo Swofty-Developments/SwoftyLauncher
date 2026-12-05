@@ -174,8 +174,12 @@ struct HudMessage {
 HudMessage hud_message_open(const char *id);
 void hud_message_close(HudMessage &m);
 // Whether the core refuses the game's construction of this UI message id (session_flags.cpp: the zone yellow messages
-// while a red flag shown by the core is held). Any thread.
+// while a red flag shown by the core is held), and whether it keeps a registered copy (Ne_ListenerHandle_Assign) of
+// each one the game builds, so hud_message_close_watched can close the ones still open. Any thread.
 bool hud_message_refused(const char *id);
+bool hud_message_watched(const char *id);
+// Closes and releases every watched message still open; the count closed. Flow thread.
+int hud_message_close_watched();
 const SwoftyCareerContent *career_content_table();
 void career_content_tick();
 void entitlements_tick();

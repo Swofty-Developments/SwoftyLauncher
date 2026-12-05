@@ -43,7 +43,7 @@ static bool replace_leave = false;
 static std::string leave_message;
 static std::vector<std::string> order, logs;
 static std::map<std::string, bool> hud_built;
-static int hud_next;
+static int hud_next, open_yellows;
 
 static bool logged(const std::string &part)
 {
@@ -140,6 +140,10 @@ static void install_env()
         return sf::HudHandle{uintptr_t(0x9000 + hud_next), built ? uintptr_t(0xa000 + hud_next) : 0};
     };
     e.hud_close = [](sf::HudHandle &h) { order.push_back("close " + std::to_string(h.msg ? h.msg - 0xa000 : 0)); };
+    e.hud_close_yellow = [] {
+        order.push_back("close yellow");
+        return open_yellows;
+    };
     e.log = [](const std::string &l) { logs.push_back(l); };
     e.call = [](uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c) {
         Call k{fn, a, b, c};
@@ -190,18 +194,28 @@ static void red_flag()
     option = 2;
 }
 
+static void frames(int n)
+{
+    for (int i = 0; i < n; i++)
+        F::frame();
+}
+
 static void red_flag_hud()
 {
     build_world();
-    F::frame();
+    frames(sf::YELLOW_RELEASE_FRAMES);
     order.clear();
     logs.clear();
     hud_next = 0;
+    open_yellows = 1;
     expect(!F::refuses("flags_yellow"), "no yellow refused before the flag");
-    expect(F::op_show() == SWOFTY_ASSET_OK && order.size() == 2 && order[0] == "open red_flag_deployed" &&
-               order[1] == "open flags_red",
-           "show opens red_flag_deployed, then flags_red");
-    expect(logged("[race-control] red flag hud: flags_red open, red_flag_deployed open"), "the hud line names both open");
+    expect(F::watches("flags_yellow_safety_car") && !F::watches("flags_red") && !F::watches(nullptr),
+           "the popup wrap keeps copies of the yellow messages only");
+    expect(F::op_show() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close yellow" &&
+               order[1] == "open red_flag_deployed" && order[2] == "open flags_red",
+           "show closes an open yellow, then opens red_flag_deployed and flags_red");
+    expect(logged("[race-control] red flag hud: flags_red open, red_flag_deployed open, open yellow messages closed: 1"),
+           "the hud line names both open and the yellow closed");
     expect(F::refuses("flags_yellow") && F::refuses("flags_yellow_safety_car") && F::refuses("flags_yellow_virtual_safety_car"),
            "every flags_yellow* is refused while held");
     expect(!F::refuses("flags_red") && !F::refuses("flags_blue") && !F::refuses(nullptr), "other messages are not refused");
@@ -213,22 +227,36 @@ static void red_flag_hud()
     expect(F::op_withdraw() == SWOFTY_ASSET_OK && order.size() == 3 && order[0] == "close 2" && order[1] == "close 1" &&
                order[2] == "reset",
            "withdraw closes flags_red and red_flag_deployed before the reset");
-    expect(!F::refuses("flags_yellow"), "yellow messages build again after withdraw");
+    expect(F::refuses("flags_yellow"), "yellows are still refused right after the reset");
+    frames(sf::YELLOW_RELEASE_FRAMES - 1);
+    expect(F::refuses("flags_yellow"), "and until the last release frame");
+    F::frame();
+    expect(!F::refuses("flags_yellow"), "yellow messages build again a few frames after the reset");
     hud_built = {{"flags_red", false}};
+    open_yellows = 0;
     logs.clear();
     order.clear();
     F::op_show();
-    expect(logged("flags_red not built, red_flag_deployed open"), "an unbuilt message is logged as not built");
+    expect(logged("flags_red not built, red_flag_deployed open, open yellow messages closed: 0"),
+           "an unbuilt message is logged as not built");
     put<uint8_t>(RFS + sf::RF_STATE, 0);
     order.clear();
     F::frame();
-    expect(order.size() == 2 && !F::refuses("flags_yellow"), "a reset by the game closes the messages and the hold");
+    expect(order.size() == 2 && F::refuses("flags_yellow"), "a reset by the game closes the messages and keeps the hold");
+    frames(sf::YELLOW_RELEASE_FRAMES);
+    expect(!F::refuses("flags_yellow"), "the hold ends a few frames after the game's reset");
     hud_built.clear();
     F::op_show();
+    F::op_withdraw();
+    F::frame();
+    put<uint8_t>(RFS + sf::RF_STATE, 0);
+    F::op_show();
+    frames(sf::YELLOW_RELEASE_FRAMES + 2);
+    expect(F::refuses("flags_yellow"), "a show during the release keeps the hold");
     order.clear();
     red_flag_system = 0;
     F::frame();
-    expect(order.size() == 2 && !F::refuses("flags_yellow"), "the session end closes the messages and the hold");
+    expect(order.size() == 2 && !F::refuses("flags_yellow"), "the session end closes the messages and the hold at once");
     red_flag_system = at(RFS);
     put<uint8_t>(RFS + sf::RF_STATE, 0);
     F::frame();
@@ -243,6 +271,7 @@ static void red_flag_hud()
     F::op_withdraw();
     F::open_banner = true;
     F::hold_yellow = true;
+    frames(sf::YELLOW_RELEASE_FRAMES);
 }
 
 static void garages()

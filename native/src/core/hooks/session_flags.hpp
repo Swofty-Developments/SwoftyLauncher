@@ -23,7 +23,10 @@
 //   hud:       state 1 sets the marshal zones to 4, which Sess_Flags_UpdateYellowReasons shows as a yellow (flags_yellow*,
 //              CAUTION / SECTOR n). The race shows RED FLAG as the UI message flags_red (after red_flag_deployed) from its
 //              safety car handler only, so show opens both through the core's UI message system and the core refuses
-//              every flags_yellow* construction while the flag is held; withdraw closes and releases them first
+//              every flags_yellow* construction while the flag is held. A yellow already open at show is closed from the
+//              registered copy the popup wrap keeps of each one the game builds. Withdraw closes and releases the two
+//              before the reset and keeps refusing yellows for YELLOW_RELEASE_FRAMES frames after it, while the zones
+//              and the cars' flags still read 4
 //   withdraw:  RedFlagSystem vtable slot 11 (Sess_RedFlagSystem_Reset), which sets state 0 and posts {0}
 //   garage:    Game_Garage_ReturnVehicleToGarage(entry, vehicle, virtualise 0): the car's entry in GarageSystem +0x1f8..+0x200
 //              holds it through the holder at +0x58 or +0x68 (a 0x20-byte holder whose first qword is the CarLive, vehicle
@@ -95,6 +98,12 @@ inline constexpr const char *REMOVE_PAUSE = "Sess_SessionTimeSystem_RemovePauseR
 inline constexpr const char *HUD_RED = "flags_red";
 inline constexpr const char *HUD_BANNER = "red_flag_deployed";
 inline constexpr const char *HUD_YELLOW_PREFIX = "flags_yellow";
+constexpr int YELLOW_RELEASE_FRAMES = 10;
+
+inline bool yellow_message(const char *id)
+{
+    return id && std::strncmp(id, HUD_YELLOW_PREFIX, std::strlen(HUD_YELLOW_PREFIX)) == 0;
+}
 
 enum class System { red_flag, garage };
 
@@ -115,6 +124,7 @@ struct Env {
     std::function<void(const std::string &title, const std::string &body)> popup;
     std::function<HudHandle(const char *id)> hud_open;
     std::function<void(HudHandle &)> hud_close;
+    std::function<int()> hud_close_yellow;
     std::function<uint64_t(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c)> call;
     std::function<void(const std::string &)> log;
 };
@@ -136,6 +146,7 @@ template <class Tag> struct Logic {
     static inline HudHandle hud_red, hud_banner;
     static inline std::atomic<bool> yellow_held{false}, yellow_logged{false};
     static inline bool open_banner = true, hold_yellow = true;
+    static inline int yellow_release = 0;
     static inline bool exit_held = false;
     static inline uint8_t player_was = PIT_UNKNOWN;
     static inline uintptr_t paused_clock = 0;
@@ -213,35 +224,50 @@ template <class Tag> struct Logic {
     static void open_hud()
     {
         yellow_logged = false;
+        yellow_release = 0;
         yellow_held = hold_yellow;
+        int closed = hold_yellow && deps.hud_close_yellow ? deps.hud_close_yellow() : 0;
         if (open_banner && deps.hud_open)
             hud_banner = deps.hud_open(HUD_BANNER);
         if (deps.hud_open)
             hud_red = deps.hud_open(HUD_RED);
         note(std::string("[race-control] red flag hud: ") + HUD_RED + " " + hud_state(hud_red) + ", " + HUD_BANNER + " " +
-             (open_banner ? hud_state(hud_banner) : "off") + (hold_yellow ? "" : " (yellow messages not held)"));
+             (open_banner ? hud_state(hud_banner) : "off") +
+             (hold_yellow ? ", open yellow messages closed: " + std::to_string(closed) : " (yellow messages not held)"));
     }
 
-    static void close_hud()
+    static void close_hud(bool release_now)
     {
         for (HudHandle *h : {&hud_red, &hud_banner}) {
             if ((h->sys || h->msg) && deps.hud_close)
                 deps.hud_close(*h);
             *h = HudHandle{};
         }
-        yellow_held = false;
+        if (release_now) {
+            yellow_release = 0;
+            yellow_held = false;
+        } else if (yellow_held) {
+            yellow_release = YELLOW_RELEASE_FRAMES;
+        }
     }
 
-    static void drop_flag()
+    static void drop_flag(bool release_now)
     {
-        close_hud();
+        close_hud(release_now);
         flag_system = 0;
     }
 
+    static void release_tick()
+    {
+        if (yellow_release > 0 && --yellow_release == 0)
+            yellow_held = false;
+    }
+
+    static bool watches(const char *id) { return yellow_message(id); }
+
     static bool refuses(const char *id)
     {
-        if (!id || !yellow_held.load(std::memory_order_relaxed) ||
-            std::strncmp(id, HUD_YELLOW_PREFIX, std::strlen(HUD_YELLOW_PREFIX)) != 0)
+        if (!yellow_held.load(std::memory_order_relaxed) || !yellow_message(id))
             return false;
         if (!yellow_logged.exchange(true))
             note(std::string("[race-control] '") + std::string(id).substr(0, 64) +
@@ -255,7 +281,7 @@ template <class Tag> struct Logic {
             return SWOFTY_ASSET_LATE;
         uintptr_t rfs = system(System::red_flag), vt = resolve(VT_RED_FLAG_SYSTEM);
         if (rfs != flag_system) {
-            drop_flag();
+            drop_flag(true);
             return SWOFTY_ASSET_LATE;
         }
         if (!vt || rd<uintptr_t>(rfs) != vt) {
@@ -265,7 +291,7 @@ template <class Tag> struct Logic {
         uintptr_t reset = rd<uintptr_t>(vt + RF_RESET_SLOT * 8);
         if (!reset)
             return SWOFTY_ASSET_UNAVAILABLE;
-        close_hud();
+        close_hud(false);
         deps.call(reset, rfs, 0, 0);
         flag_system = 0;
         note("[race-control] red flag withdrawn");
@@ -464,7 +490,7 @@ template <class Tag> struct Logic {
         }
         exit_held = false;
         player_was = PIT_UNKNOWN;
-        drop_flag();
+        drop_flag(true);
         paused_clock = 0;
     }
 
@@ -479,12 +505,13 @@ template <class Tag> struct Logic {
         }
         if (flag_system && rfs == flag_system) {
             if (rd<uint8_t>(rfs + RF_STATE) != 1) {
-                drop_flag();
+                drop_flag(false);
                 note("[race-control] the red flag shown by the core was reset by the game");
             } else if (rd<float>(rfs + RF_COUNTDOWN) < HOLD_FLOOR_S) {
                 wr<float>(rfs + RF_COUNTDOWN, HOLD_S);
             }
         }
+        release_tick();
         reassert_hold();
         watch_player();
         std::vector<Request> todo;
@@ -585,5 +612,6 @@ int op_clock_resume();
 int op_clock_paused();
 bool garage_command(uint32_t hash);
 bool hud_message_refused(const char *id);
+bool hud_message_watched(const char *id);
 
 }

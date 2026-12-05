@@ -115,6 +115,7 @@ Env make_env()
         runtime::HudMessage m{reinterpret_cast<void *>(h.sys), reinterpret_cast<void *>(h.msg)};
         runtime::hud_message_close(m);
     };
+    e.hud_close_yellow = [] { return runtime::hud_message_close_watched(); };
     e.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
     return e;
 }
@@ -161,6 +162,8 @@ bool garage_command(uint32_t hash) { return Flags::leave(hash); }
 
 bool hud_message_refused(const char *id) { return Flags::refuses(id); }
 
+bool hud_message_watched(const char *id) { return Flags::watches(id); }
+
 void setup()
 {
     Flags::deps = make_env();
@@ -194,5 +197,7 @@ int op_clock_paused() { return Flags::op_paused(); }
 namespace runtime {
 
 bool hud_message_refused(const char *id) { return swofty_core::hooks::session_flags::hud_message_refused(id); }
+
+bool hud_message_watched(const char *id) { return swofty_core::hooks::session_flags::hud_message_watched(id); }
 
 }

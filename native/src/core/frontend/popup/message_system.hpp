@@ -35,6 +35,7 @@ using SetAttr_t = bool(Handle *h, const char *name, void **value, uint32_t flags
 using Release_t = void(Handle *h);
 using MakeStr_t = uint32_t(void **out, const char *s, uint32_t flags, uintptr_t len);
 using Close_t = bool(Handle *h);
+using Assign_t = void(Handle *dst, const Handle *src);
 
 struct Request {
     std::string title, body, by;
@@ -70,10 +71,12 @@ struct MessageSystem {
     void *system();
     Handle hold(const char *name);
     void close(Handle &h);
+    void watch(const Handle *built);
+    int close_watched();
     void show(void *s, const Request &r);
     void show_toast(void *s, const Toast &t);
 
-    uintptr_t a_construct = 0, a_set_attr = 0, a_release = 0, a_make_str = 0, a_close = 0;
+    uintptr_t a_construct = 0, a_set_attr = 0, a_release = 0, a_make_str = 0, a_close = 0, a_assign = 0;
     const void *id_vt = nullptr;
     safetyhook::InlineHook h_construct;
     std::atomic<void *> sys{nullptr};
@@ -83,6 +86,10 @@ struct MessageSystem {
     std::atomic<size_t> pending{0}, toasts_pending{0};
     std::deque<Toast> toasts;
     std::atomic<bool> toast_missing{false};
+    static constexpr size_t MAX_WATCHED = 4;
+    std::mutex watched_lock;
+    Handle watched[MAX_WATCHED]{};
+    size_t watched_next = 0;
     std::mutex game_messages_lock;
     frontend::game_message_log::Seen game_messages;
     unsigned toast_test_every = 0;

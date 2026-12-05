@@ -67,7 +67,9 @@ const runtime::Sig S_RELEASE{"Ui_Message_ReleaseHandle",
                              "56 57 53 48 83 EC 30 48 8B 79 08 48 85 FF 0F 84 ?? ?? ?? ?? 48 89 CE 48 8B 8F 90 00 00 00 "
                              "48 8B 87 98 00 00 00",
                              0x42aa980};
-const runtime::Sig S_CLOSE{"Game_UiMessage_Close", "E8 ?? ?? ?? ?? 31 DB 4C 8B 35", 0x42aad70, runtime::Sig::rel32, 0, 1, 5};
+const runtime::Sig S_CLOSE{"Game_UiMessage_Close", "E8 ?? ?? ?? ?? 31 DB 4C 8B 35 ?? ?? ?? ?? 4C 8B 3D", 0x42aad70,
+                           runtime::Sig::rel32, 0, 1, 5};
+constexpr const char *ASSIGN = "Ne_ListenerHandle_Assign";
 constexpr uintptr_t MOTD_VT_DISP = 0x19, MOTD_VT_END = 0x1d, MOTD_CONSTRUCT = 0x4b, MOTD_MAKE_STR = 0x78, MOTD_SET_ATTR = 0x96;
 constexpr const uint8_t CONSTRUCT_HEAD[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30};
 constexpr const char *OWN_ID = "swofty_message", *FALLBACK_ID = "beta_motd", *CONFIRM_ID = "swofty_confirm";
@@ -156,6 +158,8 @@ Handle *MessageSystem::constructed(void *s, Handle *out, FixedId *id, Callback *
         return out;
     }
     Handle *r = h_construct.call<Handle *>(s, out, id, cb, a5, a6);
+    if (name && !opening && runtime::hud_message_watched(name))
+        watch(r);
     if (frontend::game_message_log::stock(name, opening))
         log_game_message(name, r && swofty::mem::readable(r, sizeof *r) && r->msg);
     return r;
@@ -217,6 +221,33 @@ void MessageSystem::close(Handle &h)
     if (h.sys && a_release)
         reinterpret_cast<Release_t *>(a_release)(&h);
     h = Handle{};
+}
+
+void MessageSystem::watch(const Handle *built)
+{
+    if (!a_assign || !a_release || !built || !swofty::mem::readable(built, sizeof *built) || !built->msg)
+        return;
+    std::lock_guard<std::mutex> g(watched_lock);
+    Handle &slot = watched[watched_next++ % MAX_WATCHED];
+    reinterpret_cast<Release_t *>(a_release)(&slot);
+    slot = Handle{};
+    reinterpret_cast<Assign_t *>(a_assign)(&slot, built);
+}
+
+int MessageSystem::close_watched()
+{
+    int closed = 0;
+    std::lock_guard<std::mutex> g(watched_lock);
+    for (Handle &h : watched) {
+        if (h.msg && a_close) {
+            reinterpret_cast<Close_t *>(a_close)(&h);
+            closed++;
+        }
+        if (h.sys && a_release)
+            reinterpret_cast<Release_t *>(a_release)(&h);
+        h = Handle{};
+    }
+    return closed;
 }
 
 void MessageSystem::show(void *s, const Request &r)
@@ -383,6 +414,7 @@ void MessageSystem::setup()
     uintptr_t motd = runtime::find(S_MOTD, "message system", "popup");
     a_release = runtime::find(S_RELEASE, "message system", "popup");
     a_close = runtime::find(S_CLOSE, "message system", "popup");
+    a_assign = swofty::api && swofty::api->resolve ? swofty::api->resolve(ASSIGN) : 0;
     if (motd) {
         id_vt = reinterpret_cast<const void *>(motd + MOTD_VT_END + *reinterpret_cast<const int32_t *>(motd + MOTD_VT_DISP));
         a_construct = rel32(motd + MOTD_CONSTRUCT);
@@ -412,10 +444,11 @@ void MessageSystem::setup()
     }
     hud::race_hud::state.read_switches();
     swofty::log("[popup] setup: live; construct base+0x%llx, set attribute base+0x%llx, release base+0x%llx, close %s, id "
-                "vtable base+0x%llx",
+                "vtable base+0x%llx, %s %s",
                 (unsigned long long)(a_construct - base), (unsigned long long)(a_set_attr - base),
                 (unsigned long long)(a_release - base), a_close ? "found" : "missing (held HUD messages are only released)",
-                (unsigned long long)(uintptr_t(id_vt) - base));
+                (unsigned long long)(uintptr_t(id_vt) - base), ASSIGN,
+                a_assign ? "found" : "missing (an open message the core holds back is not closed at once)");
 }
 
 void MessageSystem::tick()
@@ -484,6 +517,8 @@ void hud_message_close(HudMessage &m)
     frontend::popup::messages.close(h);
     m = HudMessage{};
 }
+
+int hud_message_close_watched() { return frontend::popup::messages.close_watched(); }
 
 bool typing(const char *what)
 {
