@@ -18,6 +18,7 @@ pub(crate) struct Account {
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
     pub(crate) picture_busy: bool,
+    pub(crate) refreshing: bool,
 }
 
 impl Account {
@@ -135,6 +136,47 @@ impl Hosted for Account {
 }
 
 impl Account {
+    pub(crate) fn refresh_profile<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (account, needs) = host.split();
+        if account.refreshing {
+            return;
+        }
+        let Some(session) = account.session.clone() else {
+            return;
+        };
+        account.refreshing = true;
+        let dir = needs.data.to_path_buf();
+        let token = session.token.clone();
+        let allowed = session.allowed;
+        let previous = (session.name.clone(), session.avatar.clone());
+        cx.spawn(async move |this, cx| {
+            let refreshed = cx
+                .background_executor()
+                .spawn(async move { sign_in::refresh_checked(&dir, &session) })
+                .await;
+            this.update(cx, |host, cx| {
+                let account = host.split().0;
+                account.refreshing = false;
+                if account.session.as_ref().is_some_and(|s| s.token == token) {
+                    account.avatar_link = None;
+                    if let Refreshed::Session(fresh) = &refreshed {
+                        let changed = fresh.name != previous.0 || fresh.avatar != previous.1;
+                        account.toasts.push(Notification::info(if changed {
+                            tr("Discord profile updated")
+                        } else {
+                            tr("Swofty has no newer Discord profile details yet")
+                        }));
+                    }
+                    Self::apply_check(host, refreshed, allowed, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn sign_in<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (account, needs) = host.split();
         if account.busy || account.session.is_some() {
@@ -184,6 +226,9 @@ impl Account {
             return;
         };
         let dir = needs.data.to_path_buf();
+        account.avatar = None;
+        account.avatar_link = None;
+        crate::services::avatar::forget(needs.data);
         host.changed(AccountChange::Left, cx);
         let name = session.name.clone();
         cx.background_executor()
@@ -243,12 +288,17 @@ impl Account {
                     continue;
                 };
                 let was_allowed = session.allowed;
+                let token = session.token.clone();
                 let refreshed = cx
                     .background_executor()
                     .spawn(async move { sign_in::refresh_checked(&dir, &session) })
                     .await;
                 if this
-                    .update(cx, |host, cx| Self::apply_check(host, refreshed, was_allowed, cx))
+                    .update(cx, |host, cx| {
+                        if host.split().0.session.as_ref().is_some_and(|s| s.token == token) {
+                            Self::apply_check(host, refreshed, was_allowed, cx);
+                        }
+                    })
                     .is_err()
                 {
                     break;
@@ -320,18 +370,24 @@ impl Account {
         }
         account.avatar_link = Some(link.clone());
         let dir = needs.data.to_path_buf();
+        let requested = link.clone();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move {
-                    crate::services::avatar::fetch(&dir, &link)
-                        .then(|| crate::services::avatar::load(&dir))
-                        .flatten()
-                })
+                .spawn(async move { crate::services::avatar::download(&link).map(|bytes| (dir, bytes)) })
                 .await;
             this.update(cx, |host, cx| {
-                if image.is_some() {
-                    host.split().0.avatar = image;
+                let account = host.split().0;
+                if account.session.as_ref().and_then(|s| s.avatar.as_ref()) == Some(&requested)
+                    && account.avatar_link.as_ref() == Some(&requested)
+                {
+                    match image {
+                        Some((dir, bytes)) => {
+                            crate::services::avatar::cache(&dir, &bytes);
+                            account.avatar = Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+                        }
+                        None => account.avatar_link = None,
+                    }
                     cx.notify();
                 }
             })

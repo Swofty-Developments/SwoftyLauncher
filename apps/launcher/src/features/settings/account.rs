@@ -146,9 +146,14 @@ impl Shell {
                 row
             }
         } else {
-            SettingRow::new(tr("Profile picture")).description(tr(
-                "Your name and picture come from your Discord account. After you change your Discord picture, log out and log in again to show it here.",
-            ))
+            SettingRow::new(tr("Discord profile"))
+                .description(tr("Refresh the name and picture Swofty has for your Discord account. The launcher also checks when it starts."))
+                .control(Button::new("settings-refresh-discord-profile")
+                    .outline()
+                    .tap_sm()
+                    .label(if self.account.refreshing { tr("Refreshing…") } else { tr("Refresh profile") })
+                    .disabled(self.account.refreshing)
+                    .on_click(cx.listener(|this, _, _, cx| Account::refresh_profile(this, cx))))
         };
 
         SettingsSection::new(tr("Account"))

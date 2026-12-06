@@ -162,7 +162,7 @@ impl Shell {
         let (title, subtitle) = if privacy_only {
             (
                 tr("Ad privacy choices"),
-                tr("Choose how ads in the launcher may use your data."),
+                tr("Manage cookies and tracking for launcher ads."),
             )
         } else {
             (
@@ -197,7 +197,15 @@ impl Shell {
             .gap(px(20.))
             .child(heading(title, subtitle, p));
         if asking {
-            let form = self.ads.consent_form(p.surface, reopen, Unit::Consent.size());
+            let background = if privacy_only { p.background } else { p.surface };
+            let mut size = Unit::Consent.size();
+            if privacy_only {
+                size.width = size
+                    .width
+                    .min(gpui_kit::Pixels::from(self.layout.window_width) - px(48.))
+                    .max(px(1.));
+            }
+            let form = self.ads.consent_form(background, reopen, size);
             return step
                 .when(!privacy_only, |d| {
                     d.child(copy(
@@ -212,9 +220,9 @@ impl Shell {
                 .children(form.map(|form| {
                     div()
                         .rounded(px(6.))
-                        .border_1()
+                        .when(!privacy_only, |d| d.border_1())
                         .border_color(p.border)
-                        .bg(p.surface)
+                        .bg(background)
                         .overflow_hidden()
                         .child(form)
                 }))

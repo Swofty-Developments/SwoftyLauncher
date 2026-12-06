@@ -440,7 +440,12 @@ impl Shell {
             Step::Ads => self.ads_step(wizard.privacy_only, wizard.reopen, p),
             Step::Done => steps::done(p),
         };
-        let stage = steps::stage(steps::enter(step, body));
+        // A native consent webview tracks its host bounds, so keep its stage stationary.
+        let stage = steps::stage(if wizard.privacy_only || cx.reduce_motion() {
+            body.into_any_element()
+        } else {
+            steps::enter(step, body).into_any_element()
+        });
         let early = step.order() < Step::Ads.order() && self.asks_ad_consent();
         Some(
             crate::ui::takeover("onboarding", p)
@@ -448,10 +453,26 @@ impl Shell {
                 .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                     this.onboarding_key(ev.keystroke.key.as_str(), window, cx);
                 }))
-                .child(welcome::backdrop(step, p))
+                .children((!wizard.privacy_only).then(|| welcome::backdrop(step, p)))
                 .child(crate::ui::title_bar(p))
                 .child(stage)
-                .child(self.footer(step, p, cx))
+                .child(if wizard.privacy_only {
+                    h_flex()
+                        .w_full()
+                        .justify_center()
+                        .pb(px(24.))
+                        .child(
+                            Button::new("ad-privacy-close")
+                                .outline()
+                                .label(tr("Close"))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.onboarding_finish(window, cx)),
+                                ),
+                        )
+                        .into_any_element()
+                } else {
+                    self.footer(step, p, cx).into_any_element()
+                })
                 .children(early.then(|| terms::preload(&self.ads, p)).flatten()),
         )
     }
