@@ -232,6 +232,18 @@ impl Shell {
     }
 }
 
+pub(crate) fn apply_motion(reduce: bool, cx: &mut App) {
+    use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+    set_reduce_motion_preference(
+        if reduce {
+            ReduceMotionPreference::Reduce
+        } else {
+            ReduceMotionPreference::System
+        },
+        cx,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Config, Prefs};
@@ -250,16 +262,4 @@ mod tests {
         assert!(!prefs.send_room_crash_logs);
         assert_eq!(prefs.room_crash_logs_shown(true), Some(false));
     }
-}
-
-pub(crate) fn apply_motion(reduce: bool, cx: &mut App) {
-    use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
-    set_reduce_motion_preference(
-        if reduce {
-            ReduceMotionPreference::Reduce
-        } else {
-            ReduceMotionPreference::System
-        },
-        cx,
-    );
 }
