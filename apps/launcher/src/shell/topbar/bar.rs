@@ -106,6 +106,7 @@ impl Shell {
                         "game-fade-tabs",
                         0.,
                         h_flex().id("top-bar-tabs").flex_shrink_0().child(tabs),
+                        cx.reduce_motion(),
                     ))
                     .child(right),
             )
