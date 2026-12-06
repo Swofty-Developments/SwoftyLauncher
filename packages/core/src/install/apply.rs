@@ -26,7 +26,7 @@ impl<'a> Installer<'a> {
     }
 
     pub(super) fn apply_with(&self, plan: &Plan, hashes: &mut Hashes) -> Result<()> {
-        self.roll_back_with(false, hashes)?;
+        self.roll_back_with(false, false, hashes)?;
         // A live shader config left behind by a session that ended without its rollback is the launcher's
         // own; no session runs during an apply.
         let live = self.path(crate::content::shaders::LIVE_FILE);
