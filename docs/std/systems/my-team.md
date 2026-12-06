@@ -26,8 +26,8 @@ bool available();
 std::optional<Team> team();                                    // the loaded My Team career's team
 std::optional<std::string> grid_teams(const std::string &data_group);   // the teams a career can adopt
 std::optional<std::string> groups();                           // every data group a My Team career runs on
-int adopt(std::string_view request);                           // {"team": ..., "teammate": ...}
-int adopt(const std::string &team, const std::string &teammate);
+int adopt(std::string_view request);                           // {"team": ..., "teammate": ..., "driver": ...}
+int adopt(const std::string &team, const std::string &teammate, const std::string &driver = {});
 std::optional<std::string> adoption();                         // pending, applied or loaded
 bool clear_adoption();
 
@@ -42,7 +42,7 @@ struct Adopted {                                               // my_team.adopte
 }
 ```
 
-`team` and `teammate` are stat ids or game database labels (`"ferrari"`, `"lewis_hamilton"`). The teammate is optional: without one the team's first listed driver stays.
+`team`, `teammate` and `driver` are stat ids or game database labels (`"ferrari"`, `"lewis_hamilton"`). The teammate is optional: without one the team's first listed driver stays. `driver` is optional too: the driver the player races as, who may be off the team. A career that starts in a past season uses it with a teamless teammate to give the adopted team that season's line-up (Progressive: Caterham 2014 races Kobayashi and Ericsson, not the stock grid team's drivers); the team's own drivers are released. A second `adopt` replaces the pending adoption.
 
 ## The data groups
 

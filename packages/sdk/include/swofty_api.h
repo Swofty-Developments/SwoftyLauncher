@@ -1541,8 +1541,11 @@ typedef struct SwoftyStandings {
    grid_teams: the real teams of a career data group (f1_career_2025, f1_career_2026):
    [{"team": stat, "label": "...", "name": "...", "drivers": [{"driver": stat, "label": "...", "name": "..."}]}].
    adopt: makes a real team the team of the My Team career being created in this wizard run:
-   {"team": stat or label, "teammate": stat or label}; the teammate is the real driver who stays.
-   adoption: the pending adoption (wizard) or the loaded career's, as {"team", "teammate", "data_group", "state"}.
+   {"team": stat or label, "teammate": stat or label, "driver": stat or label}; the teammate is the real driver who
+   stays; driver (optional) is the driver the player races as, who may be off the team (a teamless driver the
+   adoption seats), and a teamless teammate is seated with him in place of the team's own drivers.
+   adoption: the pending adoption (wizard) or the loaded career's, as {"team", "teammate", "driver", "data_group",
+   "state"}.
    clear_adoption: drops a pending adoption.
    The economy calls (cash .. snapshot) act on the loaded career's player team (its one human entrant) and run on the
    game's flow thread (SWOFTY_ASSET_LATE from another thread or with no career loaded); a write the game did not apply

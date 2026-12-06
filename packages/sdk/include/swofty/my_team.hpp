@@ -170,22 +170,26 @@ inline std::optional<std::string> grid_teams(const std::string &data_group)
     return detail::json([&](char *out, size_t cap, size_t *len) { return t->grid_teams(data_group.c_str(), out, cap, len); });
 }
 
-// Makes a real team the team of the My Team career being created in this wizard run. request: {"team", "teammate"},
-// each a stat id or a database label. Call it from a wizard choice's pick (my_team.team_picked): it holds while the
-// wizard holds that pick, and returns SWOFTY_ASSET_LATE outside one.
+// Makes a real team the team of the My Team career being created in this wizard run. request: {"team", "teammate",
+// "driver"}, each a stat id or a database label; driver (optional) is the driver the player races as, who may be off the
+// team, and a teamless teammate is then seated with him in place of the team's own drivers. Call it from a wizard
+// choice's pick (my_team.team_picked): it holds while the wizard holds that pick, and returns SWOFTY_ASSET_LATE outside
+// one. A second call replaces the pending adoption.
 inline int adopt(std::string_view request)
 {
     auto t = detail::table();
     return t ? detail::text(t->adopt, request) : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-inline int adopt(const std::string &team, const std::string &teammate)
+inline int adopt(const std::string &team, const std::string &teammate, const std::string &driver = std::string())
 {
-    std::string request = "{\"team\":\"" + team + "\",\"teammate\":\"" + teammate + "\"}";
-    return adopt(std::string_view(request));
+    std::string request = "{\"team\":\"" + team + "\",\"teammate\":\"" + teammate + "\"";
+    if (!driver.empty())
+        request += ",\"driver\":\"" + driver + "\"";
+    return adopt(std::string_view(request + "}"));
 }
 
-// The pending adoption (wizard) or the loaded career's: {"team", "teammate", "data_group", "state"}.
+// The pending adoption (wizard) or the loaded career's: {"team", "teammate", "driver", "data_group", "state"}.
 inline std::optional<std::string> adoption()
 {
     auto t = detail::table();
