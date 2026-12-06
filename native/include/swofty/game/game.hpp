@@ -323,7 +323,7 @@ inline constexpr address<"Game_AutoResetToTrack_FireDeferred"> Game_AutoResetToT
 inline constexpr address<"Game_AutoResetToTrack_StartTimer"> Game_AutoResetToTrack_StartTimer{}; // L2 experimental
 inline constexpr address<"Game_AutoResetToTrack_Teleport"> Game_AutoResetToTrack_Teleport{}; // L2 experimental
 using Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual_t = void(void *contract);
-inline constexpr fn<"Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual", Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual_t> Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual{}; // L2 experimental, game::BaseGameModeSetupDataContract::updateSelectedTrackContextualData.
+inline constexpr fn<"Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual", Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual_t> Game_BaseGameModeSetupDataContract_UpdateSelectedTrackContextual{}; // L2 experimental
 inline constexpr address<"Game_BenchmarkGameMode_BuildSessionSettings"> Game_BenchmarkGameMode_BuildSessionSettings{}; // L2 experimental
 inline constexpr address<"Game_BetaCode_OnEntered"> Game_BetaCode_OnEntered{}; // L2 experimental
 inline constexpr address<"Game_Breakable_SpawnPieceRenderModel"> Game_Breakable_SpawnPieceRenderModel{}; // L2 experimental
@@ -701,7 +701,7 @@ inline constexpr address<"Game_FanZoneStandingsVM_OnScreenDeactivated"> Game_Fan
 inline constexpr address<"Game_FanZoneStandingsVM_OnSkip"> Game_FanZoneStandingsVM_OnSkip{}; // L2 experimental
 inline constexpr address<"Game_FanZone_BuildStandingsDriverList"> Game_FanZone_BuildStandingsDriverList{}; // L2 experimental
 inline constexpr address<"Game_FanzonesOnboardingVM_FadeIn"> Game_FanzonesOnboardingVM_FadeIn{}; // L2 experimental
-inline constexpr address<"Game_FeaturedEventModeComponent_SetupStartingGrid"> Game_FeaturedEventModeComponent_SetupStartingGrid{}; // L2 experimental, FeaturedEventModeComponent::setupStartingGrid
+inline constexpr address<"Game_FeaturedEventModeComponent_SetupStartingGrid"> Game_FeaturedEventModeComponent_SetupStartingGrid{}; // L2 experimental
 using Game_FfbThrustmaster_ConfigureEffects_t = int32_t(void *effect, const float *lanes);
 inline constexpr fn<"Game_FfbThrustmaster_ConfigureEffects", Game_FfbThrustmaster_ConfigureEffects_t> Game_FfbThrustmaster_ConfigureEffects{}; // L2 experimental
 using Game_Fill_PerformanceComparison_t = void(void *comparison);
@@ -834,7 +834,7 @@ using Game_Game_SetCurrentGameMode_t = void(void *mode_context, void *mode);
 inline constexpr fn<"Game_Game_SetCurrentGameMode", Game_Game_SetCurrentGameMode_t> Game_Game_SetCurrentGameMode{}; // L2 experimental
 using Game_GarageCockpitViewModel_OnCommandRaised_t = char *(void *vm, NeStr **cmd, void *data);
 inline constexpr fn<"Game_GarageCockpitViewModel_OnCommandRaised", Game_GarageCockpitViewModel_OnCommandRaised_t> Game_GarageCockpitViewModel_OnCommandRaised{}; // L2 experimental
-inline constexpr address<"Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3"> Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3{}; // L2 experimental, GarageCrewInstanceLogic::StateSendCarToTrack_P3
+inline constexpr address<"Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3"> Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3{}; // L2 experimental
 using Game_GarageCrewInstance_Hide_t = void(void *crew_inst, bool hide_car, bool keep_flag);
 inline constexpr fn<"Game_GarageCrewInstance_Hide", Game_GarageCrewInstance_Hide_t> Game_GarageCrewInstance_Hide{}; // L2 experimental
 inline constexpr address<"Game_GarageCrewInstance_PlayOverlaySequence"> Game_GarageCrewInstance_PlayOverlaySequence{}; // L2 experimental
@@ -1408,7 +1408,7 @@ inline constexpr address<"Game_TransactionSystem_OnRequestPurchaseComplete_A"> G
 inline constexpr address<"Game_TransactionSystem_OnRequestPurchaseComplete_B"> Game_TransactionSystem_OnRequestPurchaseComplete_B{}; // L2 experimental, game::GameTransactionSystem::onRequestPurchaseComplete(PurchaseError))
 inline constexpr address<"Game_TrophyCabinetTabVM_OnActivate"> Game_TrophyCabinetTabVM_OnActivate{}; // L2 experimental
 using Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver_t = void(void *component, uint32_t preset, int local_player);
-inline constexpr fn<"Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver", Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver_t> Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver{}; // L2 experimental, TyreAllocationComponent::setPresetChoiceForHumanDriver
+inline constexpr fn<"Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver", Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver_t> Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver{}; // L2 experimental
 inline constexpr address<"Game_TyreSystem_SwapTyreModel"> Game_TyreSystem_SwapTyreModel{}; // L2 experimental
 inline constexpr address<"Game_TyreWearDynamicObjective_Activate"> Game_TyreWearDynamicObjective_Activate{}; // L2 experimental
 inline constexpr address<"Game_TyreWearRelevanceCriterion_Update"> Game_TyreWearRelevanceCriterion_Update{}; // L2 experimental
@@ -1439,13 +1439,13 @@ inline constexpr address<"Game_VehicleManagementVM_HandleCommand"> Game_VehicleM
 inline constexpr address<"Game_VehiclePitlaneManager_ApplyVehicleRemotePitStatusInternal"> Game_VehiclePitlaneManager_ApplyVehicleRemotePitStatusInternal{}; // L2 experimental, VehiclePitlaneManager::applyVehicleRemotePitStatusInternal
 using Game_VehiclePlacementSystem_Connect_t = uint32_t(void *self, void *owner, void *registry);
 inline constexpr fn<"Game_VehiclePlacementSystem_Connect", Game_VehiclePlacementSystem_Connect_t> Game_VehiclePlacementSystem_Connect{}; // L2 experimental
-inline constexpr address<"Game_VehiclePlacementSystem_HandleEncodedGridMessage"> Game_VehiclePlacementSystem_HandleEncodedGridMessage{}; // L2 experimental, VehiclePlacementSystem::handleEncodedGridMessage
+inline constexpr address<"Game_VehiclePlacementSystem_HandleEncodedGridMessage"> Game_VehiclePlacementSystem_HandleEncodedGridMessage{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressManager_AddVehicleSync"> Game_VehicleProgressManager_AddVehicleSync{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressManager_RefreshAuthority"> Game_VehicleProgressManager_RefreshAuthority{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_EraseNetProgressRecords"> Game_VehicleProgressSystem_EraseNetProgressRecords{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_GetDistanceData"> Game_VehicleProgressSystem_GetDistanceData{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_GetLapProgress"> Game_VehicleProgressSystem_GetLapProgress{}; // L2 experimental
-inline constexpr address<"Game_VehicleProgressSystem_OnVehiclePlacedOnGrid"> Game_VehicleProgressSystem_OnVehiclePlacedOnGrid{}; // L2 experimental, VehicleProgressSystem::onVehiclePlacedOnGrid
+inline constexpr address<"Game_VehicleProgressSystem_OnVehiclePlacedOnGrid"> Game_VehicleProgressSystem_OnVehiclePlacedOnGrid{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_OnVehicleRemoved"> Game_VehicleProgressSystem_OnVehicleRemoved{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_SendOnHostMigration"> Game_VehicleProgressSystem_SendOnHostMigration{}; // L2 experimental
 inline constexpr address<"Game_VehicleProgressSystem_SendProgressToConnection"> Game_VehicleProgressSystem_SendProgressToConnection{}; // L2 experimental

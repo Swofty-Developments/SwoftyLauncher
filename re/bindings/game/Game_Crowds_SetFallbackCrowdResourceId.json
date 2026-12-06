@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/143c52240.c;pat:log-message-method;xref:0x1458e6a70",
-  "notes": "Vtable cell 0x1458e6a70. 0x58-byte crowd placement object (vtable 0x1458e69f0), opens package param_4 (Vm_Open_Pkg, log 'loading crowd placement size %d'), parses it (0x143c4c160); on success inlined NeCrowdPlugin::setFallbackCrowdResourceId stores id param_2 at [+0xf8]+0x6f0; on failure frees it. Renamed: old name was the inlined callee. (lane owner review requested) Better name: Game_Crowds_LoadCrowdPlacement (bound record keeps its name)."
+  "notes": "Slot 16 of the NeCrowdPlacementResource vtable (0x1458e69f0). Allocates a 0x58-byte resource (vt 0x1458e69f0), parses param_4 {data,size} (log 'loading crowd placement size %d') and loads it with 0x143c4c160 using the two u16 halves of param_3. On success logs 'setFallbackCrowdResourceId %s' and stores the id pair param_2 at [this+0xf8]+0x6f0/+0x6f8 and returns the object; on failure sets errno-ring, destroys it and returns 0. Better name: Game_NeCrowdPlacementResource_LoadAndSetFallback (bound record keeps its name)."
  },
  "signature": {
   "id": "game.crowds_set_fallback_crowd_resource_id",
