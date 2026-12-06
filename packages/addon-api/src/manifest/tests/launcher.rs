@@ -157,7 +157,7 @@ fn a_my_team_career_setup_is_a_second_page_with_its_own_route_and_options() {
     .unwrap();
     assert!(only.career_setup.is_none() && only.career_setup_my_team.is_some());
     assert!(
-        serde_json::to_value(&AddonManifest::parse(&with(dc)).unwrap())
+        serde_json::to_value(AddonManifest::parse(&with(dc)).unwrap())
             .unwrap()
             .get("career_setup_my_team")
             .is_none()
