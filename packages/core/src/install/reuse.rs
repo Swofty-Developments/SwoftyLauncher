@@ -1,8 +1,8 @@
 use super::{Installer, Plan};
+use crate::Result;
 use crate::game_folder::baseline::{Hashes, sha256_bytes};
 use crate::game_folder::journal::{Journal, Op, State};
 use crate::game_folder::placed::Placed;
-use crate::{Result, stdlib};
 
 impl Installer<'_> {
     pub(super) fn owns_session(&self, j: &Journal) -> bool {
@@ -33,18 +33,15 @@ impl Installer<'_> {
         if j.profile != plan.profile || j.retained_build.as_deref() != Some(buildhash) {
             return Ok(false);
         }
-        if self.path(crate::content::shaders::LIVE_FILE).is_file()
-            && !plan.loader.contains_key(crate::content::shaders::LIVE_FILE)
-        {
+        let live_shader = self.live_shader_path();
+        if self.path(live_shader).is_file() && !plan.loader.contains_key(live_shader) {
             return Ok(false);
         }
         let mut hashes = Hashes::load(self.data);
         let mut expected = super::checks::hashed(plan, &mut hashes)?;
         if !plan.loader.is_empty() {
-            expected.insert(
-                stdlib::state::FILE,
-                sha256_bytes(stdlib::state::text(self.data).as_bytes()),
-            );
+            let (target, text) = self.loader_state();
+            expected.insert(target, sha256_bytes(text.as_bytes()));
         }
         let placed = Placed::load(self.data)?;
         if placed.files.len() != expected.len() {
