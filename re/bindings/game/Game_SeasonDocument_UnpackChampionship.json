@@ -33,7 +33,9 @@
     "how": "static"
    }
   ],
-  "used_by": []
+  "used_by": [
+   "native/src/core/boxes/car_category.cpp"
+  ]
  },
  "verify": [
   {
