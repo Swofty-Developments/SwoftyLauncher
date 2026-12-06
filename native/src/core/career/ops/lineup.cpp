@@ -53,6 +53,7 @@ bool read_lineup(const json::Value &j, Lineup &l, std::string &err)
     l.why = j["why"].str();
     l.visuals = j["visuals"].type == json::Value::Bool && j["visuals"].b;
     l.player_numbers = j["player_numbers"].type == json::Value::Bool && j["player_numbers"].b;
+    l.player_team_leaves = j["player_team_leaves"].type == json::Value::Bool && j["player_team_leaves"].b;
     l.player_team = number(j["player_team"]);
     auto stat = [&](const json::Value &v, const char *what) -> int {
         int s = number(v);
@@ -208,7 +209,9 @@ int execute(const Lineup &request, Report &rep, std::string &summary)
         for (auto &r : rows)
             view.push_back({driver_of(r.rec), r.rec.team_stat_id, human(r.rec)});
         guard = mt::guard_of(view);
-        auto row_on_team = [&](int idx) { return idx >= 0 && mt::on_player_team(guard, view[idx]); };
+        auto row_on_team = [&](int idx) {
+            return idx >= 0 && mt::on_player_team(guard, view[idx]) && (!p.player_team_leaves || view[idx].human);
+        };
         auto refuse = [&](const std::string &why) {
             rep.refusals.push_back(why);
             rep.refused = rep.refusals.size();
