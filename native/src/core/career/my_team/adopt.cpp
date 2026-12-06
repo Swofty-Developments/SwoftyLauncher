@@ -1435,10 +1435,9 @@ int adoption(char *json, size_t cap, size_t *len)
     }
     std::string out;
     if (a.pending) {
-        out = al::adoption_json(a.team, label(a.team, true), a.teammate,
-                                a.teammate == al::NONE ? std::string() : label(a.teammate, false), a.group,
-                                a.applied ? "applied" : "pending", a.driver,
-                                a.driver == al::NONE ? std::string() : label(a.driver, false));
+        out = al::adoption_json(
+            a.team, label(a.team, true), a.teammate, a.teammate == al::NONE ? std::string() : label(a.teammate, false), a.group,
+            a.applied ? "applied" : "pending", a.driver, a.driver == al::NONE ? std::string() : label(a.driver, false));
     } else {
         SwoftyMyTeamInfo info{};
         info.size = sizeof info;

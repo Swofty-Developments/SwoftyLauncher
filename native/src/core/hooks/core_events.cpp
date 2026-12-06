@@ -263,7 +263,8 @@ bool my_team_adopted(uint32_t team, const char *data_group)
     return fire(e);
 }
 
-bool my_team_team_switched(uint32_t from_team, uint32_t from_kind, uint32_t to_team, uint32_t to_kind, uint32_t flags, uint32_t released)
+bool my_team_team_switched(uint32_t from_team, uint32_t from_kind, uint32_t to_team, uint32_t to_kind, uint32_t flags,
+                           uint32_t released)
 {
     swofty::career::my_team::events::TeamSwitched e{};
     e.from_team = from_team;

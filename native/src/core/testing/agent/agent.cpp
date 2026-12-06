@@ -926,7 +926,8 @@ struct InGame : ta::Game {
             return ta::Outcome::ok(out);
         }
         if (path.rfind("car[", 0) != 0)
-            return ta::Outcome::unavailable("only car fields and addon settings can be set (car[<index>|player].<system>.<field>, setting.<addon id>:<option id>)");
+            return ta::Outcome::unavailable("only car fields and addon settings can be set "
+                                            "(car[<index>|player].<system>.<field>, setting.<addon id>:<option id>)");
         if (value.type != json::Value::Num)
             return ta::Outcome::fail("a car field takes a number");
         const Field *f = nullptr;

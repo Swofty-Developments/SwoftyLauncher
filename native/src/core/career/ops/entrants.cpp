@@ -343,8 +343,7 @@ constexpr uintptr_t kPendingContractsEnd = offsetof(g::DriverContractsMyTeamComp
 constexpr size_t kMaxPending = 256;
 static_assert(kPendingRecord == 0x70);
 
-template <class Decide>
-bool edit_records(uintptr_t vec_begin_at, uintptr_t vec_end_at, Decide decide, size_t &dropped)
+template <class Decide> bool edit_records(uintptr_t vec_begin_at, uintptr_t vec_end_at, Decide decide, size_t &dropped)
 {
     uintptr_t b = rdv<uintptr_t>(vec_begin_at), en = rdv<uintptr_t>(vec_end_at);
     if (!b && !en)

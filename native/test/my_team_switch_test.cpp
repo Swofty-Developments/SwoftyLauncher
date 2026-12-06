@@ -281,8 +281,7 @@ void adopted_move()
     CHECK(w.rows[4].vehicle_ref == car12 && w.rows[4].vehicle_customisation == sl::kRealTeamLivery && o.fixed_livery,
           "the car is kept and a 2026 seat with no livery gets the real team one");
     CHECK(w.rows[0].car_number == n10 && w.rows[4].car_number == n12, "car numbers stay with their drivers");
-    CHECK(sl::same_key(w.rows[0].team_stat_id, key(10)) && sl::same_key(w.rows[4].team_stat_id, key(12)),
-          "no row changes team");
+    CHECK(sl::same_key(w.rows[0].team_stat_id, key(10)) && sl::same_key(w.rows[4].team_stat_id, key(12)), "no row changes team");
     CHECK(w.owner_team() == sl::pack_key(key(12)), "the owner map names the new team");
     CHECK(sl::find_record(w.ctx.records, sl::pack_key(key(12))) < w.ctx.records.total &&
               sl::find_record(w.ctx.records, sl::pack_key(key(10))) >= w.ctx.records.total,
@@ -354,7 +353,8 @@ void rollbacks()
         w.owner_entries[0][0x4b] = 0;
         auto before = w.image();
         sl::Outcome o = sl::execute(w.ctx, key(12), 0);
-        CHECK(o.error == sl::Error::owner_map_not_found && w.image() == before, "an owner map without the human entry fails whole");
+        CHECK(o.error == sl::Error::owner_map_not_found && w.image() == before,
+              "an owner map without the human entry fails whole");
     }
     {
         World w;

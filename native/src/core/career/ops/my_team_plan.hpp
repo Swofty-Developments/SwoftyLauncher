@@ -55,7 +55,8 @@ struct Seated {
     uint32_t team;
 };
 
-inline Act move_act(const Pending &p, const std::vector<Seated> &seated, const std::vector<uint32_t> &released, uint32_t &new_team)
+inline Act move_act(const Pending &p, const std::vector<Seated> &seated, const std::vector<uint32_t> &released,
+                    uint32_t &new_team)
 {
     for (uint32_t d : released)
         if (same_key(d, p.driver))

@@ -65,8 +65,8 @@ constexpr uintptr_t RECORDS_MULT = 0x3c0, RECORDS_SLOTS = 0x3c8, RECORDS_CTRL = 
                     RECORDS_MASK = 0x3e0, RECORDS_DIST = 0x3f0, RECORDS_SHIFT = 0x3f4;
 constexpr uintptr_t FAC_SLOTS = 0x2b8, FAC_CTRL = 0x2c0, FAC_COUNT = 0x2c8;
 constexpr uintptr_t SPONSOR_TEAMS = 0x298, SPONSOR_TEAMS_END = 0x2a0, SPONSOR_TEAM_KEY = 0x08, SPONSOR_RECORDS = 0x18,
-                    SPONSOR_RECORDS_END = 0x20, SPONSOR_RECORD_ID = 0x28, SPONSOR_RECORD_SEEN = 0x128,
-                    SPONSOR_OFFERS = 0x520, SPONSOR_OFFERS_END = 0x528, SPONSOR_DEF_ID = 0x28, SPONSOR_DEF_LOCKED = 0x110;
+                    SPONSOR_RECORDS_END = 0x20, SPONSOR_RECORD_ID = 0x28, SPONSOR_RECORD_SEEN = 0x128, SPONSOR_OFFERS = 0x520,
+                    SPONSOR_OFFERS_END = 0x528, SPONSOR_DEF_ID = 0x28, SPONSOR_DEF_LOCKED = 0x110;
 constexpr size_t SPONSOR_TEAM = 0x88, SPONSOR_RECORD = 0x160, MAX_SPONSOR_TEAMS = 64, MAX_SPONSOR_RECORDS = 512;
 constexpr const char *YES_KEY = "lng_swofty_load_anyway", *NO_KEY = "lng_swofty_back";
 
@@ -109,9 +109,10 @@ sw::Error gather(Maps &m)
         return sw::Error::owner_map_missing;
 
     sw::RecordMap &r = m.ctx.records;
-    if (!map_header(owner, RECORDS_SLOTS, RECORDS_CTRL, &r.slots, &r.ctrl, r.total) || !mem::read(owner + RECORDS_MULT, r.hash_mult) ||
-        !mem::read(owner + RECORDS_COUNT, r.count) || !mem::read(owner + RECORDS_MASK, r.mask) ||
-        !mem::read(owner + RECORDS_DIST, r.dist_inc) || !mem::read(owner + RECORDS_SHIFT, r.shift))
+    if (!map_header(owner, RECORDS_SLOTS, RECORDS_CTRL, &r.slots, &r.ctrl, r.total) ||
+        !mem::read(owner + RECORDS_MULT, r.hash_mult) || !mem::read(owner + RECORDS_COUNT, r.count) ||
+        !mem::read(owner + RECORDS_MASK, r.mask) || !mem::read(owner + RECORDS_DIST, r.dist_inc) ||
+        !mem::read(owner + RECORDS_SHIFT, r.shift))
         return sw::Error::owner_record_map_invalid;
 
     uintptr_t fac = live::component(FACILITIES);
@@ -238,7 +239,8 @@ Moved move(uint32_t to_team, uint32_t to_kind, uint32_t flags)
     swofty::log("[myteam] switch to %s (flags %u): economy before %s", team_text(out.to).c_str(), flags, economy_line().c_str());
     sw::Outcome o = sw::execute(m.ctx, out.to, flags);
     if (o.error != sw::Error::ok) {
-        out.code = (o.error == sw::Error::bad_request || o.error == sw::Error::invalid_team_key) ? int(SWOFTY_ASSET_INVALID) : int(SWOFTY_REFUSED);
+        out.code = (o.error == sw::Error::bad_request || o.error == sw::Error::invalid_team_key) ? int(SWOFTY_ASSET_INVALID)
+                                                                                                 : int(SWOFTY_REFUSED);
         out.error = sw::error_name(o.error);
         swofty::log("[myteam] switch to %s refused: %s", team_text(out.to).c_str(), out.error.c_str());
         return out;
@@ -267,11 +269,11 @@ Moved move(uint32_t to_team, uint32_t to_kind, uint32_t flags)
             out.error = "a row of the old team could not be released";
     }
     if (flags & sw::kReleaseOld)
-        swofty::log("[myteam] switch: released %u of %zu rows of %s%s%s", out.released, o.old_rows.size(), team_text(o.from).c_str(),
-                    out.error.empty() ? "" : ": ", out.error.c_str());
+        swofty::log("[myteam] switch: released %u of %zu rows of %s%s%s", out.released, o.old_rows.size(),
+                    team_text(o.from).c_str(), out.error.empty() ? "" : ": ", out.error.c_str());
     swofty::log("[myteam] switch: economy after %s", economy_line().c_str());
-    swofty_core::hooks::events::my_team_team_switched(sw::stat_of(o.from), sw::kind_of(o.from), sw::stat_of(o.to), sw::kind_of(o.to),
-                                                      flags, out.released);
+    swofty_core::hooks::events::my_team_team_switched(sw::stat_of(o.from), sw::kind_of(o.from), sw::stat_of(o.to),
+                                                      sw::kind_of(o.to), flags, out.released);
     return out;
 }
 
@@ -338,7 +340,8 @@ void finish(uint32_t outcome, uint32_t team, uint32_t kind, int code, const std:
         cur = {};
     }
     restore_labels();
-    swofty::log("[myteam] offers %u ended: outcome %u team %u kind %u code %d %s", token, outcome, team, kind, code, message.c_str());
+    swofty::log("[myteam] offers %u ended: outcome %u team %u kind %u code %d %s", token, outcome, team, kind, code,
+                message.c_str());
     swofty_core::hooks::events::my_team_offer_result(token, outcome, team, kind, code, message.c_str());
 }
 
@@ -366,7 +369,9 @@ void answered(void *, void **answer)
         if (step == of::Step::accept)
             cur.accepting = true;
         swofty::log("[myteam] offers %u: answered \"%s\" on offer %zu: %s", cur.ev.token, text.c_str(), cur.ev.index,
-                    step == of::Step::accept ? "accepted" : step == of::Step::show ? "next offer" : "stay");
+                    step == of::Step::accept ? "accepted"
+                    : step == of::Step::show ? "next offer"
+                                             : "stay");
     }
     restore_labels();
     if (step == of::Step::dismissed)
@@ -447,8 +452,8 @@ int offers(SwoftyText request, uint32_t *token)
         if (maps) {
             sw::Plan p = sw::plan(m.ctx.rows, m.ctx.count, sw::team_key(uint32_t(team), kind), e.flags, m.ctx.busy);
             if (p.error != sw::Error::ok && p.error != sw::Error::entity_busy) {
-                swofty::log("[myteam] offers: %s is dropped from the list: %s", team_text(sw::team_key(uint32_t(team), kind)).c_str(),
-                            sw::error_name(p.error));
+                swofty::log("[myteam] offers: %s is dropped from the list: %s",
+                            team_text(sw::team_key(uint32_t(team), kind)).c_str(), sw::error_name(p.error));
                 continue;
             }
         }
@@ -477,7 +482,8 @@ int offers(SwoftyText request, uint32_t *token)
     }
     if (token)
         *token = e.token;
-    swofty::log("[myteam] offers %u: %zu offer(s), %s, flags %u", e.token, e.offers.size(), e.forced ? "forced" : "voluntary", e.flags);
+    swofty::log("[myteam] offers %u: %zu offer(s), %s, flags %u", e.token, e.offers.size(), e.forced ? "forced" : "voluntary",
+                e.flags);
     if (!raise())
         unavailable(nullptr);
     return SWOFTY_ASSET_OK;
@@ -587,13 +593,20 @@ bool switch_test_read(const std::string &path, std::string &out, std::string &wh
         if (sw::is_none(r.team_stat_id) && !sw::is_human(r))
             continue;
         w.begin_object()
-            .key("i").integer(int64_t(i))
-            .key("team").integer(sw::stat_of(r.team_stat_id))
-            .key("kind").integer(sw::kind_of(r.team_stat_id))
-            .key("driver").integer(sw::stat_of(sw::driver_of(r)))
-            .key("seat").integer(sw::position_of(r))
-            .key("number").integer(r.car_number)
-            .key("human").boolean(sw::is_human(r))
+            .key("i")
+            .integer(int64_t(i))
+            .key("team")
+            .integer(sw::stat_of(r.team_stat_id))
+            .key("kind")
+            .integer(sw::kind_of(r.team_stat_id))
+            .key("driver")
+            .integer(sw::stat_of(sw::driver_of(r)))
+            .key("seat")
+            .integer(sw::position_of(r))
+            .key("number")
+            .integer(r.car_number)
+            .key("human")
+            .boolean(sw::is_human(r))
             .end_object();
     }
     w.end_array().key("owner_map").begin_array();
@@ -602,8 +615,14 @@ bool switch_test_read(const std::string &path, std::string &out, std::string &wh
             continue;
         uint16_t pk = 0;
         std::memcpy(&pk, m.ctx.owners.slots[i] + 0x50, sizeof pk);
-        w.begin_object().key("team").integer(sw::stat_of(sw::unpack_key(pk))).key("kind").integer(sw::kind_of(sw::unpack_key(pk)))
-            .key("human").boolean((m.ctx.owners.slots[i][0x4b] & 0x10) != 0).end_object();
+        w.begin_object()
+            .key("team")
+            .integer(sw::stat_of(sw::unpack_key(pk)))
+            .key("kind")
+            .integer(sw::kind_of(sw::unpack_key(pk)))
+            .key("human")
+            .boolean((m.ctx.owners.slots[i][0x4b] & 0x10) != 0)
+            .end_object();
     }
     w.end_array().key("records").begin_array();
     for (size_t i = 0; i < m.ctx.records.total; ++i) {
@@ -617,11 +636,16 @@ bool switch_test_read(const std::string &path, std::string &out, std::string &wh
         if (rec && mem::readable(rec + sw::kOwnerRecordDriver, 4))
             std::memcpy(&d, rec + sw::kOwnerRecordDriver, sizeof d);
         w.begin_object()
-            .key("team").integer(sw::stat_of(sw::unpack_key(pk)))
-            .key("kind").integer(sw::kind_of(sw::unpack_key(pk)))
-            .key("slot").integer(int64_t(i))
-            .key("found").boolean(sw::find_record(m.ctx.records, pk) == i)
-            .key("driver").integer(sw::stat_of(d))
+            .key("team")
+            .integer(sw::stat_of(sw::unpack_key(pk)))
+            .key("kind")
+            .integer(sw::kind_of(sw::unpack_key(pk)))
+            .key("slot")
+            .integer(int64_t(i))
+            .key("found")
+            .boolean(sw::find_record(m.ctx.records, pk) == i)
+            .key("driver")
+            .integer(sw::stat_of(d))
             .end_object();
     }
     w.end_array().key("facilities").begin_array();
@@ -636,7 +660,14 @@ bool switch_test_read(const std::string &path, std::string &out, std::string &wh
         uint16_t f = 0;
         std::memcpy(&k, data + 0x28, sizeof k);
         std::memcpy(&f, data + 0x2c, sizeof f);
-        w.begin_object().key("team").integer(sw::stat_of(k)).key("kind").integer(sw::kind_of(k)).key("ai_auto").integer(f).end_object();
+        w.begin_object()
+            .key("team")
+            .integer(sw::stat_of(k))
+            .key("kind")
+            .integer(sw::kind_of(k))
+            .key("ai_auto")
+            .integer(f)
+            .end_object();
     }
     w.end_array().end_object();
     out = w.text();

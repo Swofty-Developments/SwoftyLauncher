@@ -351,8 +351,8 @@ static std::vector<CoreMixins> career_content_mixins()
     std::vector<SwoftyMixin> entries = {
         {"site_FeTile_CareerContentEnd", SWOFTY_MIXIN_SITE, 100, (void *)&site_entry, nullptr},
         {"Game_Career_IsDriverCareerMode", SWOFTY_MIXIN_WRAP, 100, (void *)&gate_entry, hooks.driver_gate.slot()},
-        {"vt_Game_DriverCareerSlotPredicate", SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, 2), 100,
-         (void *)&predicate_entry, hooks.slot_predicate.slot()},
+        {"vt_Game_DriverCareerSlotPredicate", SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, 2), 100, (void *)&predicate_entry,
+         hooks.slot_predicate.slot()},
         {"vt_Game_CareerDLCSelectViewModel", SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, 10), 100, (void *)&command_entry,
          hooks.select_command.slot()}};
     out.push_back({MIXIN, entries});

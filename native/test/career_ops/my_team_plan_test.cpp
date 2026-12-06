@@ -20,8 +20,11 @@ static uint32_t key(uint32_t stat) { return stat << 16; }
 
 int main()
 {
-    std::vector<Row> rows = {{key(1), key(10), false}, {key(2), key(11), false}, {key(3), key(50), true},
-                             {key(4), key(50), false}, {key(5), kNoTeam, false}};
+    std::vector<Row> rows = {{key(1), key(10), false},
+                             {key(2), key(11), false},
+                             {key(3), key(50), true},
+                             {key(4), key(50), false},
+                             {key(5), kNoTeam, false}};
     Guard g = guard_of(rows);
     CHECK(g.has_player && same_key(g.player_team, key(50)));
     CHECK(!on_player_team(g, rows[0]));

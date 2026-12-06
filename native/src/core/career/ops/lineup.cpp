@@ -193,7 +193,8 @@ int execute(const Lineup &request, Report &rep, std::string &summary)
     uintptr_t my_team = manager ? 0 : component("k_Career_DriverContractsMyTeamComponentDesc");
     if (!manager && !my_team) {
         rep.result = "failed";
-        summary = "neither a DriverCareerContractsManagerComponent nor a DriverContractsMyTeamComponent (not a Driver Career or My Team career)";
+        summary = "neither a DriverCareerContractsManagerComponent nor a DriverContractsMyTeamComponent (not a Driver Career or "
+                  "My Team career)";
         return SWOFTY_ASSET_UNAVAILABLE;
     }
     std::vector<uintptr_t> objects;

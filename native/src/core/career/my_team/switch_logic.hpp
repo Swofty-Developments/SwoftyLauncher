@@ -124,22 +124,38 @@ enum class Error {
 inline const char *error_name(Error e)
 {
     switch (e) {
-    case Error::ok: return "ok";
-    case Error::bad_request: return "unknown flags in the request";
-    case Error::same_team: return "the destination is already the player's team";
-    case Error::invalid_team_key: return "the destination is not a team key";
-    case Error::entity_busy: return "the career is updating its entrants";
-    case Error::no_human_entrant: return "no human entrant row";
-    case Error::multiple_human_entrants: return "more than one human entrant row";
-    case Error::target_team_no_seat: return "the destination has no AI race seat with a car";
-    case Error::owner_map_missing: return "the owner team map is unreadable";
-    case Error::owner_map_not_found: return "the owner team map has no entry for the player's team";
-    case Error::owner_record_map_invalid: return "the owner record map is unreadable";
-    case Error::owner_record_not_found: return "the owner record map has no record for the player's team";
-    case Error::owner_record_rekey_failed: return "the owner record map ran out of room";
-    case Error::owner_record_unverified: return "the owner record map did not read back as written";
-    case Error::facilities_map_invalid: return "the facilities map is unreadable";
-    case Error::facilities_team_not_found: return "the facilities map lacks the old or the new team";
+    case Error::ok:
+        return "ok";
+    case Error::bad_request:
+        return "unknown flags in the request";
+    case Error::same_team:
+        return "the destination is already the player's team";
+    case Error::invalid_team_key:
+        return "the destination is not a team key";
+    case Error::entity_busy:
+        return "the career is updating its entrants";
+    case Error::no_human_entrant:
+        return "no human entrant row";
+    case Error::multiple_human_entrants:
+        return "more than one human entrant row";
+    case Error::target_team_no_seat:
+        return "the destination has no AI race seat with a car";
+    case Error::owner_map_missing:
+        return "the owner team map is unreadable";
+    case Error::owner_map_not_found:
+        return "the owner team map has no entry for the player's team";
+    case Error::owner_record_map_invalid:
+        return "the owner record map is unreadable";
+    case Error::owner_record_not_found:
+        return "the owner record map has no record for the player's team";
+    case Error::owner_record_rekey_failed:
+        return "the owner record map ran out of room";
+    case Error::owner_record_unverified:
+        return "the owner record map did not read back as written";
+    case Error::facilities_map_invalid:
+        return "the facilities map is unreadable";
+    case Error::facilities_team_not_found:
+        return "the facilities map lacks the old or the new team";
     }
     return "unknown";
 }

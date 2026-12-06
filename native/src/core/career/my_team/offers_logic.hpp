@@ -61,10 +61,7 @@ inline std::string body(const Event &e)
 
 inline std::string yes_label(const Event &) { return "Accept offer"; }
 
-inline std::string no_label(const Event &e)
-{
-    return !e.forced && e.index + 1 == e.offers.size() ? "Stay" : "Next offer";
-}
+inline std::string no_label(const Event &e) { return !e.forced && e.index + 1 == e.offers.size() ? "Stay" : "Next offer"; }
 
 enum class Step { accept, show, dismissed };
 

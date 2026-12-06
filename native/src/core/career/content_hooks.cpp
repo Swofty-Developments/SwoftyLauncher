@@ -219,8 +219,8 @@ bool predicate_answer(bool stock, void *self, void *championship, bool my_team)
         content::GroupSeen seen = content::data_group(championship, ACCESS);
         swofty::log("[career] content '%s': %ssave-slot predicate said no for its mode; data group %d of %zu is \"%s\", "
                     "wanted \"%s\": %s",
-                    s->desc.id.c_str(), my_team ? "My Team " : "", seen.index, seen.count,
-                    seen.name ? seen.name : "(none)", want, ok ? "match" : "no match");
+                    s->desc.id.c_str(), my_team ? "My Team " : "", seen.index, seen.count, seen.name ? seen.name : "(none)", want,
+                    ok ? "match" : "no match");
     }
     return ok;
 }
