@@ -19,6 +19,8 @@
 #include "core/career/my_team/economy_logic.hpp"
 #include "core/hud/osd_editor.hpp"
 #include "core/runtime/car_layout.hpp"
+#include "core/runtime/settings.hpp"
+#include "core/runtime/settings_logic.hpp"
 #include "core/testing/title_skip.hpp"
 #include "core/testing/virtual_pad.hpp"
 #include "core/testing/agent/agent_logic.hpp"
@@ -876,6 +878,29 @@ struct InGame : ta::Game {
 
     ta::Outcome set(const std::string &path, const json::Value &value) override
     {
+        if (path.rfind("setting.", 0) == 0) {
+            std::string rest = path.substr(8);
+            size_t colon = rest.rfind(':');
+            if (colon == std::string::npos || colon == 0 || colon + 1 == rest.size())
+                return ta::Outcome::fail("a setting path is setting.<addon id>:<option id>");
+            std::string addon = rest.substr(0, colon), option = rest.substr(colon + 1);
+            size_t current = 0;
+            std::vector<std::string> texts, commands, values;
+            if (!settings_state(addon, option, current, &texts, &commands, &values))
+                return ta::Outcome::unavailable("no option " + option + " in addon " + addon);
+            std::string want = value.type == json::Value::Str    ? value.s
+                               : value.type == json::Value::Bool ? (value.b ? "true" : "false")
+                                                                 : std::to_string(value.n);
+            for (size_t k = 0; k < values.size() && k < commands.size(); ++k) {
+                if (values[k] != want && texts[k] != want)
+                    continue;
+                if (commands[k].empty() || !settings_command(runtime::settings_model::djb2(commands[k])))
+                    return ta::Outcome::fail("the option's command for " + want + " did not run");
+                swofty::log("[test] set %s: %s", path.c_str(), texts[k].c_str());
+                return ta::Outcome::ok(runtime::settings_model::quote(texts[k]));
+            }
+            return ta::Outcome::unavailable(addon + ":" + option + " has no state " + want);
+        }
         if (path.rfind("osd.", 0) == 0) {
             std::string out, why;
             if (!hud::osd::test_set(path, value, out, why))
@@ -901,7 +926,7 @@ struct InGame : ta::Game {
             return ta::Outcome::ok(out);
         }
         if (path.rfind("car[", 0) != 0)
-            return ta::Outcome::unavailable("only car fields can be set (car[<index>|player].<system>.<field>)");
+            return ta::Outcome::unavailable("only car fields and addon settings can be set (car[<index>|player].<system>.<field>, setting.<addon id>:<option id>)");
         if (value.type != json::Value::Num)
             return ta::Outcome::fail("a car field takes a number");
         const Field *f = nullptr;
