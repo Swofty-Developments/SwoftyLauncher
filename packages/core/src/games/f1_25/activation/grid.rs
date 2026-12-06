@@ -146,12 +146,10 @@ fn override_id(entry: &Node, group: &str, field: &str) -> Option<u32> {
 
 fn kind_hint(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
-    for (kind, _) in KINDS {
-        if lower.contains(&kind.to_ascii_lowercase()) {
-            return Some(kind);
-        }
-    }
-    None
+    KINDS
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .find(|kind| lower.contains(&kind.to_ascii_lowercase()))
 }
 
 fn kind_of_loose(name: &str) -> Option<(&'static str, u32)> {
