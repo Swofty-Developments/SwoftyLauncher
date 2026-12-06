@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_DRS_UpdateZoneTracker(void *zone_entry, bool)",
-  "evidence": "decomp:re/decomp/142be7590.c;xref:0x142be9955,0x142beb0c5;doc:re/db/subsystems/game.md",
-  "notes": "Zone match by lap fraction Start..End (wrap); type 0x30 x_mode only for 2026 cars (car byte +0xa7), drs_det 0x1f / drs_act 0x20 only for 2025 (cmp 0x142be76a0); detection stores (time, N-1), eligible if 0 < dt <= gap [0x14607a548]+0x14 (agent aero, ap-verify claim 4) | findings from PR #477 by vogtmarcel07-cloud; independent check 2026-10-28 by ap-verify: agree L2 2026-11-14 (engine-re round 2): decomp read; 2 reference(s) (0x142be9955, 0x142beb0c5); the body itself references 'play_mech_drs_wing'. raised by engine-re with --force 2026-11-14 at user request (lane owner review requested)"
+  "evidence": "decomp:re/decomp/142be7590.c;doc:re/db/subsystems/game.md;xref:0x142be9955,0x142beb0c5",
+  "notes": "this+0 owner holds car list (+0x30..+0x38) and per-car zone state; per car+zone it keeps (a) vector of 12-byte records {key,zone,flag} at car+0x28 and (b) detection records {time,zone,flag} at car+0xb0. When a car passes the zone threshold the time is stored; if another car's stamp in the same zone is within the window (global+0x14) the flag is set. Output mask at this+0x10, param_2 stored at this+0x14. Caller is Game_DRS_UpdateCars."
  },
  "signature": {
   "id": "game.d_r_s_update_zone_tracker",
