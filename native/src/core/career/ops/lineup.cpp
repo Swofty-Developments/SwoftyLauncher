@@ -52,6 +52,7 @@ bool read_lineup(const json::Value &j, Lineup &l, std::string &err)
     l.year = number(j["year"], 0);
     l.why = j["why"].str();
     l.visuals = j["visuals"].type == json::Value::Bool && j["visuals"].b;
+    l.player_numbers = j["player_numbers"].type == json::Value::Bool && j["player_numbers"].b;
     l.player_team = number(j["player_team"]);
     auto stat = [&](const json::Value &v, const char *what) -> int {
         int s = number(v);
@@ -245,7 +246,7 @@ int execute(const Lineup &request, Report &rep, std::string &summary)
                          p.releases.end());
         p.numbers.erase(std::remove_if(p.numbers.begin(), p.numbers.end(),
                                        [&](const Lineup::Value &v) {
-                                           if (!row_on_team(row_index(rows, v.driver)))
+                                           if (p.player_numbers || !row_on_team(row_index(rows, v.driver)))
                                                return false;
                                            refuse(driver_name(v.driver) + ": a row of the player's team is never written");
                                            return true;

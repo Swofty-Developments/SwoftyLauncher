@@ -42,6 +42,7 @@ struct Lineup {
     int year = 0;
     std::string why;
     bool visuals = false;
+    bool player_numbers = false;
     int player_team = -1;
     struct Move {
         uint32_t driver;
