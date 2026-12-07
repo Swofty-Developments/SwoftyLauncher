@@ -163,7 +163,8 @@ int main()
         char was[Components::MAX_SEATS][32];
         size_t n = t.aliases(was);
         expect(first == "mt-00000001-002e0000" && n == 1 && std::string(was[0]) == "mt-00000001-00920000",
-               "my team: the key is the team's lowest seat even when the human flag is on the teammate seat, the other seat is an alias");
+               "my team: the key is the team's lowest seat even when the human flag is on the teammate seat, the other seat is "
+               "an alias");
         t.components(seat(0x002e0000u), 40);
         Edges e = t.settle();
         n = t.aliases(was);

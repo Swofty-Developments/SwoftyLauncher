@@ -533,9 +533,10 @@ void snapshots_career_alias(const std::string &from, const std::string &to)
         swofty_core::apply::moments::career_renamed(from.c_str(), to.c_str());
     runtime::career_saves_renamed(from, to);
     if (moved)
-        swofty::log("[registry] career %s is the same career as %s (its tracker key moved with the seat the game marks as the player's); "
-                    "its entry moved with it",
-                    to.c_str(), from.c_str());
+        swofty::log(
+            "[registry] career %s is the same career as %s (its tracker key moved with the seat the game marks as the player's); "
+            "its entry moved with it",
+            to.c_str(), from.c_str());
 }
 
 std::string snapshots_career_id(const char *key)
