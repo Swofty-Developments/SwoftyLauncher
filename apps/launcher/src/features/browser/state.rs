@@ -53,7 +53,7 @@ pub(crate) struct Browser {
     pub(super) batch: Option<Batch>,
     pub(super) held: BTreeMap<String, (semver::Version, String)>,
     /// The version of each addon the play bar doesn't offer ([`catalog::source::skipped`]).
-    pub(super) skipped: BTreeMap<String, semver::Version>,
+    pub(crate) skipped: BTreeMap<String, semver::Version>,
     pub(super) ticking: bool,
     pub(super) stars: Stars,
     pub(super) sort: Sort,
@@ -244,6 +244,23 @@ impl Browser {
         self.addons.iter().find(|a| a.id == id)
     }
 
+    /// Whether `id` is downloading or waiting in the queue.
+    pub(crate) fn pending(&self, id: &str) -> bool {
+        self.working.contains_key(id)
+            || self.queue.jobs().iter().any(|job| {
+                job.id == id
+                    && matches!(
+                        job.state,
+                        crate::services::download_queue::State::Queued
+                            | crate::services::download_queue::State::Active
+                    )
+            })
+    }
+
+    pub(crate) fn failure(&self, id: &str) -> Option<&String> {
+        self.failed.get(id)
+    }
+
     pub(super) fn stars_of(&self, a: &Addon) -> u64 {
         self.stars.count(&a.id, a.stars)
     }
@@ -334,6 +351,8 @@ pub(crate) enum BrowserChange {
     Installed,
     /// An addon installed outside an update batch: its notice offers to turn it on.
     TurnOn { id: String, note: Notification },
+    /// A catalog fetch finished (successfully or with an error) and updates were synced.
+    CatalogFetched,
 }
 
 impl Hosted for Browser {
@@ -362,7 +381,10 @@ impl Host<Browser> for Shell {
     fn changed(&mut self, change: BrowserChange, cx: &mut Context<Self>) {
         match change {
             BrowserChange::Installed if self.games.side().is_some() => self.reload_side(cx),
-            BrowserChange::Installed => self.reload(cx),
+            BrowserChange::Installed => {
+                self.reload(cx);
+                self.turn_on_arrived_pack_addons(cx);
+            }
             BrowserChange::TurnOn { .. } if self.games.side().is_some() => {}
             BrowserChange::TurnOn { id, note } => {
                 let shell = cx.entity().downgrade();
@@ -373,6 +395,7 @@ impl Host<Browser> for Shell {
                 });
                 self.browser.toasts.push(note);
             }
+            BrowserChange::CatalogFetched => self.finish_addon_update_recheck(),
         }
     }
 }

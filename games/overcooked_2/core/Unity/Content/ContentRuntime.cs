@@ -26,9 +26,11 @@ namespace Swofty.Overcooked2.Core
             ContentKitchen.Init(host.Log);
             ContentRegistry.Runtime = new Backend();
             Kitchen.Backend = new ContentKitchenApi();
+            Scenery.Backend = new ContentScenery();
             ContentMovement.Install(harmony);
             Patch(harmony, "ClientKitchenFlowControllerBase", "OnSuccessfulDelivery", "DeliveredPrefix", null);
             Patch(harmony, "ClientFlowControllerBase", "OnGameStateChanged", null, "GameStatePostfix");
+            ContentPlates.Install(harmony, host.Log);
             Type orderData = R.T("OrderController.ServerOrderData");
             ConstructorInfo ctor = orderData == null ? null : AccessTools.GetDeclaredConstructors(orderData).Find(c => c.GetParameters().Length == 3);
             if (ctor != null)

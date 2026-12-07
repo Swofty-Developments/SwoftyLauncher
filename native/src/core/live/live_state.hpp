@@ -75,11 +75,51 @@ inline char checked_tyre_letter(uint8_t visual, int32_t compound)
     return a && a == b ? a : 0;
 }
 
+inline bool stock_tyre_visual(uint8_t v) { return tyre_letter_of_visual(v) || tyre_letter_of_f2_visual(v); }
+
+enum class TyreLayout : uint8_t { unknown, f1, f2 };
+
+inline TyreLayout tyre_layout_of(bool has_slot3, int32_t slot3_compound)
+{
+    if (!has_slot3)
+        return TyreLayout::unknown;
+    return slot3_compound == 7                          ? TyreLayout::f1
+           : slot3_compound >= 2 && slot3_compound <= 5 ? TyreLayout::f2
+                                                        : TyreLayout::unknown;
+}
+
+inline char tyre_letter_of_slot(uint32_t option, TyreLayout layout)
+{
+    if (option == 4)
+        return 'W';
+    if (option > 3 || layout == TyreLayout::unknown)
+        return 0;
+    return layout == TyreLayout::f1 ? "SMHI"[option] : "USMH"[option];
+}
+
+inline char tyre_letter_of(uint8_t visual, int32_t compound, uint32_t option, TyreLayout layout)
+{
+    return stock_tyre_visual(visual) ? checked_tyre_letter(visual, compound) : tyre_letter_of_slot(option, layout);
+}
+
 using swofty_core::utf8_prefix;
 
 struct Event {
     enum Kind : uint8_t { retirement, overtake, collision } kind;
     int64_t a, b;
+};
+
+struct TyreNote {
+    unsigned car = 0;
+    uint32_t option = 0;
+    uint8_t visual = 0xff, actual = 0xff;
+    int32_t compound = 0;
+    char letter = 0;
+    bool operator==(const TyreNote &o) const
+    {
+        return car == o.car && option == o.option && visual == o.visual && actual == o.actual && compound == o.compound &&
+               letter == o.letter;
+    }
 };
 
 struct Observed {
@@ -154,6 +194,13 @@ public:
         std::vector<Event> e;
         e.swap(events_);
         return e;
+    }
+
+    std::vector<TyreNote> take_tyre_notes()
+    {
+        std::vector<TyreNote> n;
+        n.swap(tyre_notes_);
+        return n;
     }
 
     void set_retirements_from_bus(bool on) { retire_from_bus_ = on; }
@@ -375,6 +422,8 @@ private:
         bool have = false;
         uint8_t visual = 0xff, actual = 0xff;
         char letter = 0;
+        uint32_t option = 0;
+        int32_t compound = 0;
         bool damage = false;
         uint8_t state[4] = {};
         float deflation[4] = {};
@@ -382,6 +431,8 @@ private:
         float wear[4] = {};
         bool age_ok = false;
         uint8_t age = 0, stint = 0;
+        bool surface_ok = false;
+        uint8_t surface[4] = {12, 12, 12, 12};
     };
     struct Laps {
         bool have = false, best = false;
@@ -403,7 +454,6 @@ private:
     uint32_t slot_count_ = 0;
     int n_cars_ = 0;
     CarRef refs_[MAX_CARS];
-    bool field_ers_ = false;
     size_t entrants_ = 0;
 
     Slot c_results_, c_spectator_, c_timing_, c_pit_, c_sc_, c_log_, c_s1_, c_tyres_, c_marshal_, c_red_, c_mode_, c_teams_;
@@ -459,6 +509,9 @@ private:
     Observed observed_[MAX_CARS];
     bool observed_valid_ = false;
     std::vector<Event> events_;
+    std::vector<TyreNote> tyre_notes_;
+    TyreNote tyre_noted_[MAX_CARS] = {};
+    bool tyre_seen_[MAX_CARS] = {};
 
     void reset()
     {
@@ -467,6 +520,7 @@ private:
         std::memset(details, 0, sizeof details);
         std::memset(pit_, 0xff, sizeof pit_);
         std::memset(pit_lane_ok_, 0, sizeof pit_lane_ok_);
+        std::memset(tyre_seen_, 0, sizeof tyre_seen_);
         std::memset(garage_ok_, 0, sizeof garage_ok_);
         reset_timers();
     }
@@ -491,7 +545,6 @@ private:
             return;
         n_cars_ = 0;
         slot_count_ = 0;
-        field_ers_ = false;
         entrants_ = 0;
         cls_ok_ = false;
         clock_ok_ = laps_ok_ = false;
@@ -718,7 +771,7 @@ private:
     bool racer(unsigned id) const
     {
         const CarRef *r = ref_of(id);
-        return r && (r->es || (!field_ers_ && id < entrants_));
+        return r && (r->es || id < entrants_);
     }
 
     const CarRef *ref_of(unsigned id) const
@@ -734,13 +787,10 @@ private:
         slot_count_ = count;
         std::memcpy(slots_, slots, count * sizeof(uintptr_t));
         n_cars_ = 0;
-        field_ers_ = false;
         for (uint32_t i = 0; i < count; i++) {
             CarRef c;
-            if (read_ref(slots_[i], i, c)) {
+            if (read_ref(slots_[i], i, c))
                 refs_[n_cars_++] = c;
-                field_ers_ = field_ers_ || c.es;
-            }
         }
     }
 
@@ -1072,6 +1122,19 @@ private:
         t.damage = true;
     }
 
+    void read_wheel_surface(const uintptr_t (&wheels)[4], Tyre &t)
+    {
+        namespace S = L::wheel_surface;
+        for (unsigned w = 0; w < 4; w++) {
+            t.surface[w] = 12;
+            uintptr_t rec = 0;
+            uint32_t wide = 0;
+            if (m_.get(wheels[w] + S::surface, rec) && rec && !(rec & 7) && m_.get(rec + S::id, wide))
+                t.surface[w] = uint8_t(wide > 12 ? 12 : wide);
+        }
+        t.surface_ok = true;
+    }
+
     // The UDP car status count of laps on the fitted set (0x142d00060): over the stint records in fitting order, each
     // starting the lap after the previous one ended, add the laps up to the current lap of every record with the
     // fitted record's compound and set index.
@@ -1107,13 +1170,16 @@ private:
     void read_tyre(uintptr_t V, Tyre &t)
     {
         uintptr_t wheels[4] = {};
-        bool damage = L::HAS_TYRE_DAMAGE && s_.tyre_damage, wear = g_[G_TYRE_WEAR] && s_.wheel_chain;
-        bool chain = (damage || wear) && read_wheels(V, wheels);
+        bool damage = L::HAS_TYRE_DAMAGE && s_.tyre_damage, wear = g_[G_TYRE_WEAR] && s_.wheel_chain,
+             surface = s_.wheel_surface && s_.wheel_chain;
+        bool chain = (damage || wear || surface) && read_wheels(V, wheels);
         if constexpr (L::HAS_TYRE_DAMAGE)
             if (chain && damage)
                 read_tyre_damage(wheels, t);
         if (chain && wear)
             read_tyre_wear(wheels, t);
+        if (chain && surface)
+            read_wheel_surface(wheels, t);
         if (!g_[G_TYRES])
             return;
         uint8_t b[L::tyres::hi - L::tyres::lo];
@@ -1153,7 +1219,33 @@ private:
         t.have = true;
         t.visual = vr[L::tyres::visual_stat_id];
         t.actual = act;
-        t.letter = checked_tyre_letter(vr[L::tyres::visual_stat_id], c);
+        t.option = field<uint32_t>(desc, 0, 0);
+        t.compound = c;
+        TyreLayout layout = TyreLayout::unknown;
+        if (!stock_tyre_visual(vr[L::tyres::visual_stat_id]) && t.option <= 4) {
+            bool has3 = false;
+            int32_t c3 = -1;
+            for (size_t i = 0; i < count && !has3; i++)
+                if (field<uint32_t>(list, 0, i * L::tyres::desc_stride) == 3) {
+                    uintptr_t v3 = field<uintptr_t>(list, 0, i * L::tyres::desc_stride + L::tyres::desc_visual);
+                    has3 = v3 && m_.get(v3 + L::tyres::visual_compound, c3);
+                }
+            layout = tyre_layout_of(has3, c3);
+        }
+        t.letter = tyre_letter_of(vr[L::tyres::visual_stat_id], c, t.option, layout);
+    }
+
+    void note_tyre(unsigned vid, const Tyre &t)
+    {
+        if (!t.have || (t.letter && stock_tyre_visual(t.visual)))
+            return;
+        TyreNote n{vid, t.option, t.visual, t.actual, t.compound, t.letter};
+        if (tyre_seen_[vid] && tyre_noted_[vid] == n)
+            return;
+        tyre_seen_[vid] = true;
+        tyre_noted_[vid] = n;
+        if (tyre_notes_.size() < 64)
+            tyre_notes_.push_back(n);
     }
 
     void job_tyres()
@@ -1169,6 +1261,7 @@ private:
         for (unsigned vid = 0; vid < MAX_CARS && vid < n; vid++)
             if (racer(vid)) {
                 read_tyre(ptr[vid], tyre_[vid]);
+                note_tyre(vid, tyre_[vid]);
                 if (g_[G_TYRE_AGE] && laps_[vid].have && ptr[vid] && !(ptr[vid] & 7))
                     read_tyre_age(ptr[vid], laps_[vid].completed, tyre_[vid]);
             }
@@ -1863,6 +1956,10 @@ private:
                     c.tyre_damage[w] = t.state[w];
                     c.tyre_deflation[w] = t.deflation[w];
                 }
+            }
+            if (t.surface_ok) {
+                c.have |= SWOFTY_LIVE_HAVE_SURFACE;
+                std::memcpy(c.surface, t.surface, sizeof c.surface);
             }
             SwoftyLiveCarDetail &d = details[id];
             d.version = SWOFTY_LIVE_VERSION;

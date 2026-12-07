@@ -14,7 +14,13 @@
 #include <vector>
 
 #include "core/apply/tracks/box.hpp"
+#include "core/career/my_team/economy.hpp"
+#include "core/career/rnd/rnd.hpp"
+#include "core/career/my_team/economy_logic.hpp"
+#include "core/hud/osd_editor.hpp"
 #include "core/runtime/car_layout.hpp"
+#include "core/runtime/settings.hpp"
+#include "core/runtime/settings_logic.hpp"
 #include "core/testing/title_skip.hpp"
 #include "core/testing/virtual_pad.hpp"
 #include "core/testing/agent/agent_logic.hpp"
@@ -829,6 +835,26 @@ struct InGame : ta::Game {
 
     ta::Outcome read(const std::string &path) override
     {
+        if (path.rfind("osd.", 0) == 0) {
+            std::string out, why;
+            if (!hud::osd::test_read(path, out, why))
+                return ta::Outcome::unavailable(why);
+            return ta::Outcome::ok(out);
+        }
+        if (path.rfind("my_team.", 0) == 0) {
+            std::string out, why;
+            bool ok = path == "my_team.switch_state" ? career::my_team::switch_test_read(path, out, why)
+                                                     : career::my_team::econ_test_read(path, out, why);
+            if (!ok)
+                return ta::Outcome::unavailable(why);
+            return ta::Outcome::ok(out);
+        }
+        if (path.rfind("rnd.", 0) == 0) {
+            std::string out, why;
+            if (!career::rnd::test_read(path, out, why))
+                return ta::Outcome::unavailable(why);
+            return ta::Outcome::ok(out);
+        }
         if (path == "agent.ticks")
             return ta::Outcome::ok("{\"value\":" + std::to_string(ticks.load()) + ",\"type\":\"u64\"}");
         if (path == "agent.run")
@@ -846,14 +872,62 @@ struct InGame : ta::Game {
             return ta::Outcome::ok(value_json(at, f->ty));
         }
         return ta::Outcome::unavailable("no reader for " + path +
-                                        " (this agent reads agent.ticks, agent.run, ui.screen, flow.state and "
+                                        " (this agent reads agent.ticks, agent.run, ui.screen, flow.state, my_team.*, rnd.* and "
                                         "car[<index>|player].<system>.<field>)");
     }
 
     ta::Outcome set(const std::string &path, const json::Value &value) override
     {
+        if (path.rfind("setting.", 0) == 0) {
+            std::string rest = path.substr(8);
+            size_t colon = rest.rfind(':');
+            if (colon == std::string::npos || colon == 0 || colon + 1 == rest.size())
+                return ta::Outcome::fail("a setting path is setting.<addon id>:<option id>");
+            std::string addon = rest.substr(0, colon), option = rest.substr(colon + 1);
+            size_t current = 0;
+            std::vector<std::string> texts, commands, values;
+            if (!settings_state(addon, option, current, &texts, &commands, &values))
+                return ta::Outcome::unavailable("no option " + option + " in addon " + addon);
+            std::string want = value.type == json::Value::Str    ? value.s
+                               : value.type == json::Value::Bool ? (value.b ? "true" : "false")
+                                                                 : std::to_string(value.n);
+            for (size_t k = 0; k < values.size() && k < commands.size(); ++k) {
+                if (values[k] != want && texts[k] != want)
+                    continue;
+                if (commands[k].empty() || !settings_command(runtime::settings_model::djb2(commands[k])))
+                    return ta::Outcome::fail("the option's command for " + want + " did not run");
+                swofty::log("[test] set %s: %s", path.c_str(), texts[k].c_str());
+                return ta::Outcome::ok(runtime::settings_model::quote(texts[k]));
+            }
+            return ta::Outcome::unavailable(addon + ":" + option + " has no state " + want);
+        }
+        if (path.rfind("osd.", 0) == 0) {
+            std::string out, why;
+            if (!hud::osd::test_set(path, value, out, why))
+                return ta::Outcome::unavailable(why);
+            return ta::Outcome::ok(out.empty() ? "null" : out);
+        }
+        if (path.rfind("my_team.", 0) == 0) {
+            std::string out, why;
+            bool teamwork = path == "my_team.switch" || path == "my_team.offers";
+            bool ok = teamwork ? career::my_team::switch_test_set(path, career::my_team::econ::request_text(value), out, why)
+                               : career::my_team::econ_test_set(path, value.type == json::Value::Num ? value.n : 0.0,
+                                                                career::my_team::econ::request_text(value), out, why);
+            if (!ok)
+                return ta::Outcome::unavailable(why);
+            swofty::log("[test] set %s: %s", path.c_str(), out.c_str());
+            return ta::Outcome::ok(out);
+        }
+        if (path.rfind("rnd.", 0) == 0) {
+            std::string out, why;
+            if (!career::rnd::test_set(path, career::my_team::econ::request_text(value), out, why))
+                return ta::Outcome::unavailable(why);
+            swofty::log("[test] set %s: %s", path.c_str(), out.c_str());
+            return ta::Outcome::ok(out);
+        }
         if (path.rfind("car[", 0) != 0)
-            return ta::Outcome::unavailable("only car fields can be set (car[<index>|player].<system>.<field>)");
+            return ta::Outcome::unavailable("only car fields and addon settings can be set "
+                                            "(car[<index>|player].<system>.<field>, setting.<addon id>:<option id>)");
         if (value.type != json::Value::Num)
             return ta::Outcome::fail("a car field takes a number");
         const Field *f = nullptr;
@@ -1674,6 +1748,7 @@ void testagent_setup()
     CreateDirectoryW(mbox.c_str(), nullptr);
     swofty::log("[test] test run %s: arming the test agent (mailbox %s)", run->id.c_str(), runtime::narrow(mbox).c_str());
     std::thread(watch).detach();
+    career::my_team::econ_test_arm();
 }
 
 void testagent_tick()

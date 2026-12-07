@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: Settings holds the launcher's own options in five categories, shows where Swofty keeps its files and how much room they take, and clears old session logs.
+description: Settings holds the launcher's own options and your account in six categories, shows where Swofty keeps its files and how much room they take, and clears old session logs.
 ---
 
 # Settings
@@ -9,7 +9,8 @@ description: Settings holds the launcher's own options in five categories, shows
 
 | Category | What it holds |
 |---|---|
-| **General** | Language, starting your game's store, profiles and addon updates |
+| **General** | Language, starting your game's store, profiles, addon updates and Discord Rich Presence |
+| **Account** | Who you're logged in as, logging out, and an email account's profile picture |
 | **Display** | PC or TV mode and the interface scale |
 | **Storage** | Where your addons and saves are, finding them again, their size, and cleanup |
 | **Advanced** | Developer mode and clearing old logs automatically |
@@ -31,9 +32,17 @@ description: Settings holds the launcher's own options in five categories, shows
 }
 ```
 
+**Discord Rich Presence** shares what you're doing in Swofty on your Discord profile. Turn it on to show the launcher or the game you started from it, along with elapsed time and a link to the Swofty Discord server. The activity goes back to the launcher when the game closes and clears when you turn the setting off or quit the launcher. It uses the Discord desktop app and is off by default.
+
 **Home screen video** shows the latest Swofty video in the bottom right of the F1 25 home screen, with **RB** (**V** on a keyboard) to watch it. It is on by default. Turned off, the home screen has no video card from the next time you press **Play**, and the launcher no longer fetches the latest video.
 
 **Ad privacy choices** opens the ad privacy form again, to change how ads in the launcher may use your data. It shows only to players who see ads.
+
+## Account
+
+Logged out, **Account** has **Log in with Discord** and **Log in with Email**, as the top bar does. Logged in, it shows your name, your picture, how you logged in, and **Log out**. **Account settings** in the top bar's account menu opens it.
+
+An email account sets its own **Profile picture**: **Upload** (or **Change**) takes a PNG, JPEG, WebP or GIF of up to 8 MB, cropped to a square, and **Remove** goes back to your initial. Players see it next to your name. A Discord account's name and picture come from Discord; after a new Discord picture, log out and in again.
 
 ## Display
 

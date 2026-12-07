@@ -11,16 +11,19 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
+  src/core/frontend/showroom_tiles.cpp
   src/core/audio/radio.cpp
   src/core/guards/tracks/collision_pool_guard.cpp
   src/core/guards/ai/ai_marker_cap_guard.cpp
   src/core/guards/engine/phys_nonfinite_guard.cpp
+  src/core/audio/voice.cpp
   src/core/audio/speech.cpp
   src/core/guards/engine/anim_packet_time_guard.cpp
   src/core/guards/session/marshal_lights_guard.cpp
   src/core/guards/engine/anim_clip_time_guard.cpp
   src/core/guards/cars/tyre_curve_guard.cpp
   src/core/guards/career/resume_gate_guard.cpp
+  src/core/guards/career/team_move_sort_guard.cpp
   src/core/guards/career/myteam_partrates_guard.cpp
   src/core/guards/garage/pit_garage_state.cpp
   src/core/assets/db_first_read.cpp
@@ -47,6 +50,7 @@ init
   src/core/apply/content/logos.cpp
   src/core/hooks/setup_layout_hooks.cpp
   src/core/hooks/car_live.cpp
+  src/core/hooks/session_flags.cpp
   src/core/hooks/session_points.cpp
   src/core/hooks/track_select_point.cpp
   src/core/hooks/mfd_pages_point.cpp
@@ -78,6 +82,9 @@ init
   src/core/diagnostics/tyre_models.cpp
   src/core/guards/cars/tyre_slots.cpp
   src/core/guards/engine/watchdog_grace.cpp
+  src/core/career/my_team/switch.cpp
+  src/core/career/my_team/identity.cpp
+  src/core/career/my_team/adopt.cpp
   src/core/guards/career/myteam_vehicle_keep.cpp
   src/core/guards/career/myteam_vehicle_heal.cpp
   src/core/guards/career/myteam_vehicle_guard.cpp
@@ -106,6 +113,7 @@ init
   src/core/boxes/car_category.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/era_picker.cpp
+  src/core/career/wizard_choices.cpp
   src/core/career/career_wizard.cpp
   src/core/career/characters.cpp
   src/core/assets/lang_override.cpp
@@ -292,6 +300,7 @@ exit
   src/core/assets/lang_override.cpp
   src/core/career/characters.cpp
   src/core/career/career_wizard.cpp
+  src/core/career/wizard_choices.cpp
   src/core/boxes/era_picker.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/car_category.cpp
@@ -320,6 +329,9 @@ exit
   src/core/guards/career/myteam_vehicle_guard.cpp
   src/core/guards/career/myteam_vehicle_heal.cpp
   src/core/guards/career/myteam_vehicle_keep.cpp
+  src/core/career/my_team/adopt.cpp
+  src/core/career/my_team/identity.cpp
+  src/core/career/my_team/switch.cpp
   src/core/guards/engine/watchdog_grace.cpp
   src/core/guards/cars/tyre_slots.cpp
   src/core/diagnostics/tyre_models.cpp
@@ -353,6 +365,7 @@ exit
   src/core/hooks/mfd_pages_point.cpp
   src/core/hooks/track_select_point.cpp
   src/core/hooks/session_points.cpp
+  src/core/hooks/session_flags.cpp
   src/core/hooks/car_live.cpp
   src/core/hooks/setup_layout_hooks.cpp
   src/core/apply/content/logos.cpp
@@ -377,17 +390,21 @@ exit
   src/core/assets/db_first_read.cpp
   src/core/guards/garage/pit_garage_state.cpp
   src/core/guards/career/myteam_partrates_guard.cpp
+  src/core/guards/career/team_move_sort_guard.cpp
   src/core/guards/career/resume_gate_guard.cpp
   src/core/guards/cars/tyre_curve_guard.cpp
   src/core/guards/engine/anim_clip_time_guard.cpp
   src/core/guards/session/marshal_lights_guard.cpp
   src/core/guards/engine/anim_packet_time_guard.cpp
   src/core/audio/speech.cpp
+  src/core/audio/voice.cpp
   src/core/guards/engine/phys_nonfinite_guard.cpp
   src/core/guards/ai/ai_marker_cap_guard.cpp
   src/core/guards/tracks/collision_pool_guard.cpp
   src/core/audio/radio.cpp
+  src/core/frontend/showroom_tiles.cpp
 mixins
+  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort)
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates)
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state)
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
@@ -414,6 +431,7 @@ mixins
   src/core/frontend/home_tiles.cpp  SWOFTY_WRAP(FeHome_Handle_Command)
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 on-load
+  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
@@ -441,6 +459,7 @@ bindings
   src/core/assets/entitlements.cpp
   src/core/frontend/home_tiles.cpp
 explicit
+  team_move_sort  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
   myteam_partrates  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   pit_garage_state  src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   session_job_probe  src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD

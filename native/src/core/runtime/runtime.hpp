@@ -13,6 +13,7 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/boxes/era/box.hpp"
@@ -125,6 +126,10 @@ void tile_route_want();
 TileRoute tile_route_state();
 void wizard_tile_routed(const std::string &group, void *out);
 bool wizard_route_running(const std::string &route, void *name);
+// Routes Vm_Run_Route has run on this thread (career_start.cpp; 0 while its hook is off). A route whose first step
+// closes or opens a screen runs that sub-route inside the same call, so a fire that leaves the count exactly one
+// higher found no route of that name.
+uint64_t route_runs();
 void career_setup();
 void career_tick();
 int career_block(const void *from, uint32_t mode, const char *title, const char *body);
@@ -151,11 +156,29 @@ inline bool game_in_front()
 }
 void mfd_setup();
 void mfd_tick();
+void mfd_rows_setup();
+void osd_editor_setup();
+void osd_editor_start();
+void mfd_rows_tick();
 int popup_show(const std::string &title, const std::string &body, const std::string &by);
 int popup_confirm(const std::string &title, const std::string &body, void *fn, void *ctx, void (*failed)(void *),
                   const std::string &by);
 int hud_toast(const std::string &text, const std::string &detail, float seconds, const std::string &by,
               const std::string &icon = {});
+// A game UI message (one of the game's own ids) opened through the core's message system and held in a fixed slot
+// until hud_message_close: a token, 0 when no slot or no message system. hud_message_live answers whether the game
+// still has the message (it zeroes the held handle when it destroys it). hud_message_close closes a live message
+// (Game_UiMessage_Close_Thunk) and unregisters the slot; true when it closed one. Flow thread.
+uint32_t hud_message_open(const char *id);
+bool hud_message_live(uint32_t token);
+bool hud_message_close(uint32_t token);
+// Whether the core refuses the game's construction of this UI message id (session_flags.cpp: the zone yellow messages
+// while a red flag shown by the core is held), and whether it keeps a registered copy (Ne_ListenerHandle_Assign) of
+// each one the game builds, so hud_message_close_watched can close the ones still open. Any thread.
+bool hud_message_refused(const char *id);
+bool hud_message_watched(const char *id);
+// Closes and releases every watched message still open; the count closed. Flow thread.
+int hud_message_close_watched();
 const SwoftyCareerContent *career_content_table();
 void career_content_tick();
 void entitlements_tick();
@@ -229,12 +252,19 @@ std::string snapshots_career_now();
 int standings_drop_set(const std::string &data_group, uint32_t best);
 // The addon that registered the career content of data_group (and its save container name), or empty.
 std::string career_content_owner(const std::string &data_group, std::string *save_name = nullptr);
+struct MyTeamContent {
+    std::string id, data_group, mode, owner;
+};
+std::vector<MyTeamContent> career_content_my_team();
 // The save slot a career load selects (site_Game_SaveSlot_Selected), the career id committed when the
 // career tracker sees the career loaded (<mode>:<slot guid>, else the tracker's key), and that id for a
 // tracker key.
 void snapshots_slot_selected(uintptr_t manager, uint64_t slot_id, uint64_t slot_guid);
 std::string snapshots_career_loaded(const char *key, unsigned mode);
 std::string snapshots_career_id(const char *key);
+// A tracker key a career went by before the tracker settled on its current one: what the career's snapshots, clock and
+// save index hold under it moves to the current id.
+void snapshots_career_alias(const std::string &from, const std::string &to);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);
 bool myteam_keep_forced(const std::string &label);
 bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label);
@@ -266,6 +296,8 @@ void garage_placement_reset();
 bool garage_placement_listening();
 bool save_heap_raised(uint64_t &bytes);
 std::string track_select_time_trial();
+// The track code of the track record the game last looked up (the track select's selected track), or empty.
+std::string track_select_looked_up();
 uint8_t *team_record_of(uint16_t stat);
 void team_record_inserted(std::function<void(uint16_t, uint8_t *)> fn);
 void quali_tyres_box(uint8_t mask, const std::string &line);
@@ -296,8 +328,22 @@ void speech_tick();
 // Whether the game's own team radio (the player's engineer or driver reply) has a line on the air (speech.cpp), and the
 // radio module (audio/radio.cpp): whether it fires radio.line and its follow-ups, and the flow tick.
 bool speech_radio_active();
+// Std radio through the game's own engineer (speech.cpp): asks the speech queue for a carrier line and hands Wwise the
+// samples in place of its file, with the text as its subtitle; false when the game's pipeline cannot take it. Stop marks
+// the radio line's carrier stopped, and ends hands over the radio lines whose carrier ended (true) or never played.
+bool speech_carry(uint32_t radio, const int16_t *samples, size_t count, uint32_t rate, uint16_t channels,
+                  const std::string &text);
+void speech_carry_stop(uint32_t radio);
+void speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out);
+// A std radio line's text in the game's subtitle box (SWOFTY_SUBTITLE_SHOW=1): shown for ms as the engineer's or the
+// driver's, hidden by speech_subtitle_end. False when the subtitles view model is not found.
+bool speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver);
+void speech_subtitle_end(uint32_t radio);
 bool radio_live();
 void radio_tick();
+// Voice commands (core/audio/voice.cpp): whether the core fires voice.listen and voice.command, and the flow tick.
+bool voice_live();
+void voice_tick();
 // The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
 std::wstring storage_file(const std::string &id, const std::string &path, uint64_t *size);
 bool live_memory_verified();

@@ -40,6 +40,9 @@ struct FastestLap;
 struct Classification;
 struct StartReaction;
 }
+namespace swofty::pitlane::events {
+struct GarageLeave;
+}
 namespace swofty::tyre_damage::events {
 struct Damage;
 }
@@ -50,11 +53,19 @@ namespace swofty::speech::events {
 struct Line;
 struct Timed;
 struct Ended;
+struct Dropped;
 }
 namespace swofty::radio::events {
 struct Line;
 struct Started;
 struct Ended;
+}
+namespace swofty::hud::mfd::events {
+struct Row;
+}
+namespace swofty::voice::events {
+struct Listen;
+struct Command;
 }
 namespace swofty::career::events {
 struct AddActivity;
@@ -76,6 +87,8 @@ bool career_season_break();
 bool career_saving();
 bool career_saved();
 bool career_missing();
+bool career_wizard_choice(const char *group, const char *id, uint32_t option);
+bool my_team_team_picked(uint32_t team, uint32_t teammate, const char *team_label, const char *team_name);
 bool career_add_activity(swofty::career::events::AddActivity &payload);
 bool career_standings_rebuild(swofty::career::events::StandingsRebuild &payload);
 bool car_upgrades_fit(swofty::cars::events::UpgradesFit &payload);
@@ -100,6 +113,7 @@ bool car_damage(const swofty::cars::live::Car &car, uint32_t part, float amount)
 bool session_pit(uint32_t car, uint32_t previous, uint32_t status);
 bool session_pit_stop(uint32_t car, uint32_t stops);
 bool session_pit_stop_tyres(uint32_t car, bool kept);
+bool session_garage_leave(swofty::pitlane::events::GarageLeave &payload);
 bool session_lap(uint32_t car);
 bool session_flag(swofty::race_control::events::Flag &payload);
 bool session_safety_car(swofty::race_control::events::SafetyCar &payload);
@@ -118,11 +132,19 @@ bool car_tyre_damage(swofty::tyre_damage::events::Damage &payload);
 bool speech_line(swofty::speech::events::Line &payload);
 bool speech_line_timed(swofty::speech::events::Timed &payload);
 bool speech_line_end(swofty::speech::events::Ended &payload);
+bool speech_line_dropped(swofty::speech::events::Dropped &payload);
 bool radio_line(swofty::radio::events::Line &payload);
 bool radio_line_start(swofty::radio::events::Started &payload);
 bool radio_line_end(swofty::radio::events::Ended &payload);
+bool mfd_row(swofty::hud::mfd::events::Row &payload);
+bool voice_listen(swofty::voice::events::Listen &payload);
+bool voice_command(swofty::voice::events::Command &payload);
 bool laps_sealing(swofty::laps::events::Sealing &payload);
 bool weather_setup(swofty::weather::events::Setup &payload);
 bool laps_recorded(const char *path, int32_t time_ms, int32_t valid);
+bool my_team_adopted(uint32_t team, const char *data_group);
+bool my_team_team_switched(uint32_t from_team, uint32_t from_kind, uint32_t to_team, uint32_t to_kind, uint32_t flags,
+                           uint32_t released);
+bool my_team_offer_result(uint32_t token, uint32_t outcome, uint32_t team, uint32_t kind, int32_t code, const char *message);
 
 }

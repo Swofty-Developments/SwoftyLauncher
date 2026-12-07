@@ -5,15 +5,18 @@ use std::path::PathBuf;
 
 use swofty_formats::pkg::Node;
 
-use super::career_row;
 use super::node::{NodeExt, ObjExt, boolv, err, s, uidb_var};
 use super::pages::{self, Entry, HomePage, Screens, Sources};
+use super::patch::{DRIVER_CAREER, SETUP_ENTRY_SOURCE};
 use super::{
-    ANCHOR, FLOW, MfdRow, ROUTES, SETUP_BACK_ERP, SETUP_FLOW_ERP, catalog, check, patch, screen_flow, ui_file,
+    ANCHOR, FLOW, MfdRow, PageRow, ROUTES, SETUP_BACK_ERP, SETUP_FLOW_ERP, catalog, check, patch,
+    screen_flow, ui_file,
 };
+use super::{career_row, stock_rows};
 use crate::addons::settings::SessionSettings;
-use crate::manifest::CAREER_SETUP_BACK;
+use crate::manifest::{CAREER_SETUP_BACK, CAREER_SETUP_MY_TEAM_ENTRY, CAREER_SETUP_MY_TEAM_MESSAGE};
 use crate::{Error, Result};
+use swofty_addon::manifest::MfdRowPage;
 
 /// The addon's `.ui` with its one root screen named `name`, the key of its `ui.screen` record: the game opens a screen
 /// by the name of its root node, and the build lists the screen under the record key, so a copy of a stock page builds
@@ -76,40 +79,55 @@ pub(super) fn career_setups(
     flow: &[Entry],
     built: &mut Screens,
 ) -> Result<(Vec<patch::SetupRoutes>, Vec<String>)> {
-    let flows_ui = match flow.iter().any(|e| e.setup.is_some()) {
+    let flows_ui = match flow
+        .iter()
+        .any(|e| e.setup.is_some() || e.setup_my_team.is_some())
+    {
         true => super::archives::read_frag(&input(&ui_file("persistent.erp")), super::FLOWS, 0)?,
         false => Vec::new(),
     };
     let mut setups: Vec<patch::SetupRoutes> = Vec::new();
     let mut setup_lines = Vec::new();
     for e in flow.iter().filter(|e| e.kind == pages::Kind::Addon) {
-        let Some(setup) = e.setup else { continue };
-        let (home, home_ui) = pages::build_setup_home(src, e, setup)?;
-        let (rows, rows_ui) = pages::build_setup_page(src, e, setup)?;
-        built.order.push((home.clone(), home_ui));
-        built.order.push((rows.clone(), rows_ui));
-        built.view_models.push(rows.clone());
-        let back = CAREER_SETUP_BACK.to_owned();
-        setups.push(patch::SetupRoutes {
-            route: setup.route.clone(),
-            next_flow: screen_flow(input, &flows_ui, SETUP_FLOW_ERP, &setup.next)?,
-            back_flow: screen_flow(input, &flows_ui, SETUP_BACK_ERP, &back)?,
-            next: setup.next.clone(),
-            back,
-            back_route: setup.back_route(),
-            home,
-            rows,
-        });
-        setup_lines.push(format!(
-            "ui: {} has a career setup page {}: the route {} opens it from the career content select, CONFIRM \
-             opens {}, and {}'s route {} opens it again",
-            e.id,
-            setup.screen(),
-            setup.route,
-            setup.next,
-            setup.next,
-            setup.back_route()
-        ));
+        let pages = [
+            (e.setup, SETUP_ENTRY_SOURCE, DRIVER_CAREER),
+            (
+                e.setup_my_team,
+                CAREER_SETUP_MY_TEAM_ENTRY,
+                CAREER_SETUP_MY_TEAM_MESSAGE,
+            ),
+        ];
+        for (setup, entry_source, open_message) in pages {
+            let Some(setup) = setup else { continue };
+            let (home, home_ui) = pages::build_setup_home(src, e, setup)?;
+            let (rows, rows_ui) = pages::build_setup_page(src, e, setup)?;
+            built.order.push((home.clone(), home_ui));
+            built.order.push((rows.clone(), rows_ui));
+            built.view_models.push(rows.clone());
+            let back = CAREER_SETUP_BACK.to_owned();
+            setups.push(patch::SetupRoutes {
+                entry_source: entry_source.to_owned(),
+                open_message: open_message.to_owned(),
+                route: setup.route.clone(),
+                next_flow: screen_flow(input, &flows_ui, SETUP_FLOW_ERP, &setup.next)?,
+                back_flow: screen_flow(input, &flows_ui, SETUP_BACK_ERP, &back)?,
+                next: setup.next.clone(),
+                back,
+                back_route: setup.back_route(),
+                home,
+                rows,
+            });
+            setup_lines.push(format!(
+                "ui: {} has a career setup page {}: the route {} opens it from the career content select, CONFIRM \
+                 opens {}, and {}'s route {} opens it again",
+                e.id,
+                setup.screen(),
+                setup.route,
+                setup.next,
+                setup.next,
+                setup.back_route()
+            ));
+        }
     }
     Ok((setups, setup_lines))
 }
@@ -332,7 +350,12 @@ impl Targets {
 
 /// The ADDON SETTINGS state ui_data.uidb holds: each page's values, then the MFD page's rows when an
 /// addon shows any.
-pub(super) fn ui_state(flow: &[Entry], mfd_rows: &[MfdRow]) -> Result<Vec<(String, Node)>> {
+pub(super) fn ui_state(
+    flow: &[Entry],
+    mfd_rows: &[MfdRow],
+    page_rows: &[PageRow],
+    pit: bool,
+) -> Result<Vec<(String, Node)>> {
     let mut state = pages::state_entries(flow)?;
     if !mfd_rows.is_empty() {
         state.push((
@@ -343,6 +366,16 @@ pub(super) fn ui_state(flow: &[Entry], mfd_rows: &[MfdRow]) -> Result<Vec<(Strin
             let name = format!("m{k}");
             state.push((name.clone(), uidb_var(&name, "uistring", s(&r.text))));
         }
+    }
+    if page_rows.iter().any(|r| r.page == MfdRowPage::Addon) {
+        state.push((
+            "mfd_page_enabled".to_owned(),
+            uidb_var("mfd_page_enabled", "bool", boolv(true)),
+        ));
+    }
+    state.extend(page_rows.iter().map(stock_rows::state));
+    if pit {
+        state.push(super::pit_info::state());
     }
     Ok(state)
 }

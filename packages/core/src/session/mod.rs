@@ -129,6 +129,8 @@ pub struct Config {
     pub vr_profiles: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_username: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discord_rich_presence: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub news_seen: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -243,6 +245,14 @@ impl Config {
     /// The layout in use: what the player chose, PC until they do.
     pub fn ui_mode_or_default(&self) -> UiMode {
         self.ui_mode.unwrap_or_default()
+    }
+
+    /// The game picked in the bottom left: F1 25 when none is, or one this launcher doesn't know.
+    pub fn picked_game(&self) -> swofty_addon::game::GameId {
+        self.game
+            .as_deref()
+            .and_then(swofty_addon::game::GameId::parse)
+            .unwrap_or(swofty_addon::game::GameId::F1_25)
     }
 }
 

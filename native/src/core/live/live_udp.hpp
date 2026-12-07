@@ -22,6 +22,7 @@
 //     vehicleIdx, lapTime f32 s; DRSE; DRSD reason (2025); STLG numLights; LGOT; SCAR safetyCarType, eventType.
 //   Participants (4): 2024 22 x 60 bytes, 2025 22 x 57, from 30: driverId 1, teamId 3, raceNumber 5; 2025 numColours
 //     44 and liveryColours[4] RGB from 45. 2026 24 x 60: driverId u16 at 1 and teamId u16 at 5 only.
+//   Car Telemetry (6): 2024 and 2025 22 x 60 bytes, 2026 24 x 59, from 29, then mfdPanelIndex (the player's).
 //   Car Status (7): 2024 and 2025 22 x 55 bytes, from 29: pitLimiterStatus 4, drsAllowed 22, drsActivationDistance
 //     u16 23, vehicleFiaFlags i8 28. 2026 24 x 59: drsAllowed 22 and vehicleFiaFlags 28 only.
 //   Final Classification (8): numCars 29, entries from 30, 2024 22 x 45 bytes, 2025 22 x 46: position 0, numLaps 1,
@@ -92,6 +93,9 @@ inline const Layout *layout(const uint8_t *p, size_t len)
         {2024, 4, 1350, 60, 22, HEADER + 1},
         {2025, 4, 1284, 57, 22, HEADER + 1},
         {2026, 4, 1470, 60, 24, HEADER + 1},
+        {2024, 6, 1352, 60, 22, HEADER},
+        {2025, 6, 1352, 60, 22, HEADER},
+        {2026, 6, 1448, 59, 24, HEADER},
         {2024, 7, 1239, 55, 22, HEADER},
         {2025, 7, 1239, 55, 22, HEADER},
         {2026, 7, 1445, 59, 24, HEADER},
@@ -110,7 +114,7 @@ inline const Layout *layout(const uint8_t *p, size_t len)
 }
 
 struct Car {
-    uint64_t lap_at = 0, status_at = 0, who_at = 0;
+    uint64_t lap_at = 0, status_at = 0, who_at = 0, telem_at = 0;
     uint8_t driver_status = 0, pit_timer = 0;
     uint32_t pit_lane_ms = 0, pit_stop_ms = 0;
     float sc_delta = 0;
@@ -124,6 +128,7 @@ struct Car {
     bool who_full = false;
     uint64_t history_at = 0;
     uint32_t sector_best[3] = {};
+    uint8_t surface[4] = {12, 12, 12, 12};
 };
 
 struct Moments {
@@ -147,7 +152,7 @@ public:
     void reset()
     {
         uid_ = 0;
-        session_at_ = 0;
+        session_at_ = mfd_at_ = 0;
         cars_ = {};
         reset_session();
     }
@@ -187,6 +192,9 @@ public:
             break;
         case 4:
             participants(p, *l, now_ms);
+            break;
+        case 6:
+            car_telemetry(p, *l, now_ms);
             break;
         case 7:
             car_status(p, *l, now_ms);
@@ -262,6 +270,18 @@ private:
                 c.pit_stop_ms = stop;
             }
             c.sc_delta = f32(e + base - 4);
+        }
+    }
+
+    void car_telemetry(const uint8_t *p, const Layout &l, uint64_t now)
+    {
+        mfd_ = p[l.first + l.cars * l.stride];
+        mfd_at_ = now;
+        for (size_t i = 0; i < l.cars; i++) {
+            const uint8_t *e = p + l.first + i * l.stride;
+            Car &c = cars_[i];
+            c.telem_at = now;
+            std::memcpy(c.surface, e + l.stride - 4, 4);
         }
     }
 
@@ -421,6 +441,10 @@ private:
             s.start_lights = lights_;
             s.have |= SWOFTY_LIVE_SHAVE_START_LIGHTS;
         }
+        if (mfd_at_ && now - mfd_at_ <= STALE_MS && !(s.have & SWOFTY_LIVE_SHAVE_MFD)) {
+            s.mfd_panel = mfd_;
+            s.have |= SWOFTY_LIVE_SHAVE_MFD;
+        }
     }
 
     static void mark(SwoftyLiveCar &c, SwoftyLiveCarDetail &d, uint64_t bit)
@@ -446,6 +470,10 @@ private:
                 d.safety_car_delta_s = u.sc_delta;
                 mark(c, d, SWOFTY_LIVE_HAVE_SC_DELTA);
             }
+        }
+        if (u.telem_at && now - u.telem_at <= STALE_MS && !(c.have & SWOFTY_LIVE_HAVE_SURFACE)) {
+            std::memcpy(c.surface, u.surface, sizeof c.surface);
+            mark(c, d, SWOFTY_LIVE_HAVE_SURFACE);
         }
         if (u.status_at && now - u.status_at <= STALE_MS) {
             if (!(d.have & SWOFTY_LIVE_HAVE_DRS_ALLOWED)) {
@@ -500,10 +528,10 @@ private:
         s.have |= SWOFTY_LIVE_SHAVE_FASTEST_LAP;
     }
 
-    uint64_t uid_ = 0, session_at_ = 0;
+    uint64_t uid_ = 0, session_at_ = 0, mfd_at_ = 0;
     uint8_t total_laps_ = 0, sc_status_ = 0, pit_ideal_ = 0, pit_latest_ = 0, pit_rejoin_ = 0;
     uint16_t time_left_ = 0, duration_ = 0;
-    uint8_t sc_phase_ = 0xff, sc_type_ = 0, drs_ = 0xff, drs_reason_ = 0xff, lights_ = 0xff;
+    uint8_t sc_phase_ = 0xff, sc_type_ = 0, drs_ = 0xff, drs_reason_ = 0xff, lights_ = 0xff, mfd_ = SWOFTY_LIVE_MFD_CLOSED;
     std::optional<rc::events::Classification> last_class_;
     uint32_t fastest_car_ = SWOFTY_LIVE_NO_CAR, fastest_ms_ = 0;
     struct Cars {

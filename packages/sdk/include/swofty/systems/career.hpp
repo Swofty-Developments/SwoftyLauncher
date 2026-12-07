@@ -180,8 +180,18 @@ struct WizardSwap {
 };
 SWOFTY_RECORD(WizardSwap, at, with)
 
+struct WizardChoice {
+    std::string id;
+    int step = 0;
+    int option = 0;
+    int next_step = 0;
+    int needs_option = 0;
+    std::string title, description, chosen, route;
+};
+SWOFTY_RECORD(WizardChoice, id, step, option, next_step, needs_option, title, description, chosen, route)
+
 struct Wizard {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     Ref<Content> content;
     std::vector<WizardStep> steps;
     std::string data_group;
@@ -191,10 +201,11 @@ struct Wizard {
     Keyed<WizardSwap, &WizardSwap::at> force_options;
     Keyed<WizardRoute, &WizardRoute::from> confirm_routes;
     std::vector<std::string> hide_driver_tabs;
+    Keyed<WizardChoice, &WizardChoice::id> choices;
     json::Value extra;
 };
 SWOFTY_RECORD(Wizard, content, steps, data_group, starts_in_f1, tile_routes, replace_steps, force_options, confirm_routes,
-              hide_driver_tabs)
+              hide_driver_tabs, choices)
 inline Registry<Wizard> wizards{"career.wizard", {.applies = Applies::content}};
 
 struct HubTab {
@@ -669,7 +680,8 @@ inline Result seat_request(const SwoftyCareerOps *t, const std::string &request)
 
 // The driver takes race seat `seat` (0 or 1) of career team slot `slot` (1-based, the loaded career's data
 // group's slot table): a race driver exchanges seats with the seat's driver; a free agent takes the seat and its
-// driver leaves the grid. Driver Career only; unavailable on a core without the call (table version 4).
+// driver leaves the grid. Driver Career and My Team (in My Team the player's team is never written); unavailable on
+// a core without the call (table version 4).
 inline Result set_seat(int slot, int seat, Ref<drivers::Identity> driver)
 {
     auto t = detail::live_ops();

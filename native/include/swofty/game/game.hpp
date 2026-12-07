@@ -89,6 +89,25 @@ struct GameModeContext {
 };
 static_assert(offsetof(GameModeContext, championship_holder) == 0x88);
 
+struct GarageEntry {
+    uint8_t _pad_0x0[0x58];
+    CarLive **car_a; // L2 experimental
+    uint8_t _pad_0x60[0x8];
+    CarLive **car_b; // L2 experimental
+};
+static_assert(offsetof(GarageEntry, car_a) == 0x58);
+static_assert(offsetof(GarageEntry, car_b) == 0x68);
+
+struct GarageSystem {
+    void **vtable; // L2 experimental
+    uint8_t _pad_0x8[0x1f0];
+    GarageEntry **entries; // L2 experimental
+    GarageEntry **entries_end; // L2 experimental
+};
+static_assert(offsetof(GarageSystem, vtable) == 0x0);
+static_assert(offsetof(GarageSystem, entries) == 0x1f8);
+static_assert(offsetof(GarageSystem, entries_end) == 0x200);
+
 struct SaveSlotInfo {
     uint64_t slot_id; // L2 experimental
     uint64_t slot_guid; // L2 experimental
@@ -300,6 +319,8 @@ using Game_Apply_PresetWeather_t = void(void *game_mode, const char *prefix);
 inline constexpr fn<"Game_Apply_PresetWeather", Game_Apply_PresetWeather_t> Game_Apply_PresetWeather{}; // L2 experimental
 inline constexpr address<"Game_AudioAutodetect_Initialise"> Game_AudioAutodetect_Initialise{}; // L2 experimental
 inline constexpr address<"Game_AudioEngineBundle_Initialise"> Game_AudioEngineBundle_Initialise{}; // L2 experimental
+using Game_AudioF1Car_Setup_t = int(void *car_audio, void *init);
+inline constexpr fn<"Game_AudioF1Car_Setup", Game_AudioF1Car_Setup_t> Game_AudioF1Car_Setup{}; // L2 experimental
 inline constexpr address<"Game_AutoResetToTrack_FireDeferred"> Game_AutoResetToTrack_FireDeferred{}; // L2 experimental
 inline constexpr address<"Game_AutoResetToTrack_StartTimer"> Game_AutoResetToTrack_StartTimer{}; // L2 experimental
 inline constexpr address<"Game_AutoResetToTrack_Teleport"> Game_AutoResetToTrack_Teleport{}; // L2 experimental
@@ -321,6 +342,7 @@ inline constexpr address<"Game_CameraCollection_FindByName"> Game_CameraCollecti
 inline constexpr address<"Game_CameraCollection_FindByUid"> Game_CameraCollection_FindByUid{}; // L2 experimental
 using Game_CameraHelicopter_Reset_t = void(void *self);
 inline constexpr fn<"Game_CameraHelicopter_Reset", Game_CameraHelicopter_Reset_t> Game_CameraHelicopter_Reset{}; // L2 experimental
+inline constexpr address<"Game_Camera_SetForViewport"> Game_Camera_SetForViewport{}; // L2 experimental
 inline constexpr address<"Game_CarCustomisation_ApplyAllCustomisation"> Game_CarCustomisation_ApplyAllCustomisation{}; // L2 experimental
 inline constexpr address<"Game_CarCustomisation_ApplyDriverNumbers"> Game_CarCustomisation_ApplyDriverNumbers{}; // L2 experimental
 inline constexpr address<"Game_CarCustomisation_ApplyLiveryPreview"> Game_CarCustomisation_ApplyLiveryPreview{}; // L2 experimental
@@ -363,6 +385,10 @@ using Game_CareerSetup_ResetEntrants_t = void(void *setup);
 inline constexpr fn<"Game_CareerSetup_ResetEntrants", Game_CareerSetup_ResetEntrants_t> Game_CareerSetup_ResetEntrants{}; // L2 experimental
 using Game_CareerWizardAddonDrivers_HandleChoice_t = void(void *vm, uint32_t cmdHash);
 inline constexpr fn<"Game_CareerWizardAddonDrivers_HandleChoice", Game_CareerWizardAddonDrivers_HandleChoice_t> Game_CareerWizardAddonDrivers_HandleChoice{}; // L2 experimental
+using Game_CareerWizard_AddOption_t = void(void *wizard, uint8_t option);
+inline constexpr fn<"Game_CareerWizard_AddOption", Game_CareerWizard_AddOption_t> Game_CareerWizard_AddOption{}; // L2 experimental
+using Game_CareerWizard_PushAfterSettings_t = void(void *wizard);
+inline constexpr fn<"Game_CareerWizard_PushAfterSettings", Game_CareerWizard_PushAfterSettings_t> Game_CareerWizard_PushAfterSettings{}; // L2 experimental
 using Game_CareerWizard_PushNextStep_t = void(void *wizard);
 inline constexpr fn<"Game_CareerWizard_PushNextStep", Game_CareerWizard_PushNextStep_t> Game_CareerWizard_PushNextStep{}; // L2 experimental
 inline constexpr address<"Game_CareerWizard_ResolveOrExit"> Game_CareerWizard_ResolveOrExit{}; // L2 experimental
@@ -809,6 +835,8 @@ inline constexpr address<"Game_Game_OnRetireLocalPlayersMessage"> Game_Game_OnRe
 inline constexpr address<"Game_Game_RetireLocalPlayer"> Game_Game_RetireLocalPlayer{}; // L2 experimental
 using Game_Game_SetCurrentGameMode_t = void(void *mode_context, void *mode);
 inline constexpr fn<"Game_Game_SetCurrentGameMode", Game_Game_SetCurrentGameMode_t> Game_Game_SetCurrentGameMode{}; // L2 experimental
+using Game_GarageCockpitViewModel_OnCommandRaised_t = char *(void *vm, NeStr **cmd, void *data);
+inline constexpr fn<"Game_GarageCockpitViewModel_OnCommandRaised", Game_GarageCockpitViewModel_OnCommandRaised_t> Game_GarageCockpitViewModel_OnCommandRaised{}; // L2 experimental
 inline constexpr address<"Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3"> Game_GarageCrewInstanceLogic_StateSendCarToTrack_P3{}; // L2 experimental, GarageCrewInstanceLogic::StateSendCarToTrack_P3
 using Game_GarageCrewInstance_Hide_t = void(void *crew_inst, bool hide_car, bool keep_flag);
 inline constexpr fn<"Game_GarageCrewInstance_Hide", Game_GarageCrewInstance_Hide_t> Game_GarageCrewInstance_Hide{}; // L2 experimental
@@ -818,10 +846,14 @@ inline constexpr address<"Game_GarageModule_Initialise"> Game_GarageModule_Initi
 inline constexpr address<"Game_GarageMonitorTvFeedVM_OnActivate"> Game_GarageMonitorTvFeedVM_OnActivate{}; // L2 experimental
 inline constexpr address<"Game_GarageMonitorTvFeedVM_OnDeactivate"> Game_GarageMonitorTvFeedVM_OnDeactivate{}; // L2 experimental
 inline constexpr address<"Game_GarageReturn_ComputeTimeSkip"> Game_GarageReturn_ComputeTimeSkip{}; // L2 experimental
+using Game_GarageSystem_ReturnVehicleToGarage_Thunk_t = void(void *garage_system, uint8_t vehicle);
+inline constexpr fn<"Game_GarageSystem_ReturnVehicleToGarage_Thunk", Game_GarageSystem_ReturnVehicleToGarage_Thunk_t> Game_GarageSystem_ReturnVehicleToGarage_Thunk{}; // L2 experimental
 inline constexpr address<"Game_Garage_FadeInAfterReturn"> Game_Garage_FadeInAfterReturn{}; // L2 experimental
 inline constexpr address<"Game_Garage_FadeOutForExit"> Game_Garage_FadeOutForExit{}; // L2 experimental
 inline constexpr address<"Game_Garage_LeaveGarageShowHud"> Game_Garage_LeaveGarageShowHud{}; // L2 experimental
 inline constexpr address<"Game_Garage_OnFadedOutInRace"> Game_Garage_OnFadedOutInRace{}; // L2 experimental
+using Game_Garage_ReturnVehicleToGarage_t = uint8_t(void *entry, uint8_t vehicle, uint8_t virtualise);
+inline constexpr fn<"Game_Garage_ReturnVehicleToGarage", Game_Garage_ReturnVehicleToGarage_t> Game_Garage_ReturnVehicleToGarage{}; // L2 experimental
 inline constexpr address<"Game_Garage_ReturnVehicleToPitLaneEntry"> Game_Garage_ReturnVehicleToPitLaneEntry{}; // L2 experimental
 using Game_Get_ModelNodeId_t = uint32_t(const char *name);
 inline constexpr fn<"Game_Get_ModelNodeId", Game_Get_ModelNodeId_t> Game_Get_ModelNodeId{}; // L2 experimental
@@ -864,10 +896,12 @@ using Game_Handle_SpecGarageCrewEvent_Thunk_t = uint64_t(void *self, void *event
 inline constexpr fn<"Game_Handle_SpecGarageCrewEvent_Thunk", Game_Handle_SpecGarageCrewEvent_Thunk_t> Game_Handle_SpecGarageCrewEvent_Thunk{}; // L2 experimental
 inline constexpr address<"Game_HomeScreen_OnHomeScreenInfoResult"> Game_HomeScreen_OnHomeScreenInfoResult{}; // L2 experimental
 inline constexpr address<"Game_HomeScreen_RequestHomeScreenInfo"> Game_HomeScreen_RequestHomeScreenInfo{}; // L2 experimental
+inline constexpr address<"Game_HudCustomisation_ApplyData"> Game_HudCustomisation_ApplyData{}; // L2 experimental
 inline constexpr address<"Game_HudDriverCardVM_OnBound"> Game_HudDriverCardVM_OnBound{}; // L2 experimental
 inline constexpr address<"Game_HudDriverListVM_OnBound"> Game_HudDriverListVM_OnBound{}; // L2 experimental
 inline constexpr address<"Game_HudFeaturedDriverVM_OnBound"> Game_HudFeaturedDriverVM_OnBound{}; // L2 experimental
 inline constexpr address<"Game_HudFeaturedDriverVM_OnUnbound"> Game_HudFeaturedDriverVM_OnUnbound{}; // L2 experimental
+inline constexpr address<"Game_HudMessages_Display_Thunk"> Game_HudMessages_Display_Thunk{}; // L2 experimental
 using Game_HudVM_ResolveSystems_t = uint32_t(void *self, void *registry, void *systemMap);
 inline constexpr fn<"Game_HudVM_ResolveSystems", Game_HudVM_ResolveSystems_t> Game_HudVM_ResolveSystems{}; // L2 experimental
 inline constexpr address<"Game_InCarDriver_EvaluateAnimLayers"> Game_InCarDriver_EvaluateAnimLayers{}; // L2 experimental
@@ -1166,6 +1200,8 @@ using Game_Read_UIMovieBuildSetting_t = uint64_t(void *self);
 inline constexpr fn<"Game_Read_UIMovieBuildSetting", Game_Read_UIMovieBuildSetting_t> Game_Read_UIMovieBuildSetting{}; // L2 experimental
 using Game_Refresh_PerformanceComparison_t = void(void *comparison);
 inline constexpr fn<"Game_Refresh_PerformanceComparison", Game_Refresh_PerformanceComparison_t> Game_Refresh_PerformanceComparison{}; // L2 experimental
+inline constexpr address<"Game_RenderBadgeViewModel_LoadTexture"> Game_RenderBadgeViewModel_LoadTexture{}; // L2 experimental
+inline constexpr address<"Game_RenderBadgeViewModel_SetupBadgeData"> Game_RenderBadgeViewModel_SetupBadgeData{}; // L2 experimental
 using Game_RendererModule_Initialise_t = int(void *module);
 inline constexpr fn<"Game_RendererModule_Initialise", Game_RendererModule_Initialise_t> Game_RendererModule_Initialise{}; // L2 experimental
 inline constexpr address<"Game_Renderer_CreateRenderPasses"> Game_Renderer_CreateRenderPasses{}; // L2 experimental
@@ -1174,6 +1210,7 @@ inline constexpr address<"Game_RepairTimes_FadeOut"> Game_RepairTimes_FadeOut{};
 inline constexpr address<"Game_RepairTimes_FinishFadeIn"> Game_RepairTimes_FinishFadeIn{}; // L2 experimental
 inline constexpr address<"Game_RepairTimes_OnVehicleStatusFadeIn"> Game_RepairTimes_OnVehicleStatusFadeIn{}; // L2 experimental
 inline constexpr address<"Game_ReplayBuffer_WriteStats"> Game_ReplayBuffer_WriteStats{}; // L2 experimental
+inline constexpr address<"Game_ReplayCamera_SetFocusVehicle"> Game_ReplayCamera_SetFocusVehicle{}; // L2 experimental
 inline constexpr address<"Game_ReplayFile_ReadFooter"> Game_ReplayFile_ReadFooter{}; // L2 experimental
 inline constexpr address<"Game_ReplaySystem_LoadMidSessionData"> Game_ReplaySystem_LoadMidSessionData{}; // L2 experimental
 inline constexpr address<"Game_ReplaySystem_LoadSnapshotFile"> Game_ReplaySystem_LoadSnapshotFile{}; // L2 experimental
@@ -1225,6 +1262,7 @@ inline constexpr address<"Game_ScoreBreakdownVM_OnDeactivate"> Game_ScoreBreakdo
 inline constexpr address<"Game_SeasonDocument_CloseDocument"> Game_SeasonDocument_CloseDocument{}; // L2 experimental
 inline constexpr address<"Game_SeasonDocument_HandleRebuildSeason"> Game_SeasonDocument_HandleRebuildSeason{}; // L2 experimental
 inline constexpr address<"Game_SeasonDocument_SetTrackSetNameCustom"> Game_SeasonDocument_SetTrackSetNameCustom{}; // L2 experimental
+inline constexpr address<"Game_SeasonDocument_UnpackChampionship"> Game_SeasonDocument_UnpackChampionship{}; // L2 experimental
 using Game_SeasonLength_ApplyPreset_t = void(void *component, uint8_t preset);
 inline constexpr fn<"Game_SeasonLength_ApplyPreset", Game_SeasonLength_ApplyPreset_t> Game_SeasonLength_ApplyPreset{}; // L2 experimental
 using Game_SeasonLength_PushCalendarEntry_t = uint64_t(void *calendar, const void *entry);
@@ -1392,6 +1430,7 @@ inline constexpr fn<"Game_UITrack_Select_DefaultTrack", Game_UITrack_Select_Defa
 inline constexpr address<"Game_UI_BroadcastGridRundownViewModel"> Game_UI_BroadcastGridRundownViewModel{}; // L2 experimental
 inline constexpr address<"Game_UI_BroadcastGridRundownViewModel_2"> Game_UI_BroadcastGridRundownViewModel_2{}; // L2 experimental
 inline constexpr address<"Game_UiMessageScreen_Destructor"> Game_UiMessageScreen_Destructor{}; // L2 experimental
+inline constexpr address<"Game_UiMessage_Close_Thunk"> Game_UiMessage_Close_Thunk{}; // L2 experimental
 using Game_Update_WeatherTimelineScalar_t = void(void *weather_owner);
 inline constexpr fn<"Game_Update_WeatherTimelineScalar", Game_Update_WeatherTimelineScalar_t> Game_Update_WeatherTimelineScalar{}; // L2 experimental
 inline constexpr address<"Game_VehicleAntiStallSystem_GetStateByPlayerId"> Game_VehicleAntiStallSystem_GetStateByPlayerId{}; // L2 experimental
@@ -1431,6 +1470,7 @@ inline constexpr address<"Game_VirtualHelpPageVM_OnDeactivate"> Game_VirtualHelp
 inline constexpr address<"Game_VirtualPerformance_Initialise"> Game_VirtualPerformance_Initialise{}; // L2 experimental
 inline constexpr address<"Game_VirtualSession_Simulate"> Game_VirtualSession_Simulate{}; // L2 experimental
 inline constexpr address<"Game_VoPlaySoundEffectNode_Execute"> Game_VoPlaySoundEffectNode_Execute{}; // L2 experimental
+inline constexpr address<"Game_VoiceCommands_OnUiAction"> Game_VoiceCommands_OnUiAction{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_CastVote"> Game_VotingManager_CastVote{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_Destroy"> Game_VotingManager_Destroy{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_HandleStatus"> Game_VotingManager_HandleStatus{}; // L2 experimental
@@ -1440,7 +1480,9 @@ inline constexpr address<"Game_WonDriverChampionship_Initialise_2"> Game_WonDriv
 inline constexpr address<"Game_WrinkleModifierMorphRig_Parse"> Game_WrinkleModifierMorphRig_Parse{}; // L2 experimental
 using Game_Write_AnalyticsJsonObject_t = void *(void *out, void *ctx, int64_t rec, int64_t writer);
 inline constexpr fn<"Game_Write_AnalyticsJsonObject", Game_Write_AnalyticsJsonObject_t> Game_Write_AnalyticsJsonObject{}; // L2 experimental
+inline constexpr data<"g_Game_CareerWizard_StepRoutes", const char *[17]> g_Game_CareerWizard_StepRoutes{}; // L2 experimental
 inline constexpr data<"g_Game_CutscenePlacements", CutscenePlacementRegistry *> g_Game_CutscenePlacements{}; // L2 experimental
+inline constexpr data<"g_Game_DriverCareerUi_State", uint8_t [29]> g_Game_DriverCareerUi_State{}; // L2 experimental
 inline constexpr data<"g_Game_F1WorldEntryPoint", uint32_t> g_Game_F1WorldEntryPoint{}; // L2 experimental
 inline constexpr data<"g_Game_FlowLinkStay", uint32_t> g_Game_FlowLinkStay{}; // L2 experimental
 inline constexpr data<"g_Game_Manager", void *> g_Game_Manager{}; // L2 experimental
@@ -1466,6 +1508,7 @@ inline constexpr site<"site_Game_CareerEventsSequencerRecordsJoin"> site_Game_Ca
 inline constexpr site<"site_Game_CareerEventsSequencerTeamMateDriver"> site_Game_CareerEventsSequencerTeamMateDriver{}; // L2 experimental
 inline constexpr site<"site_Game_CareerEventsSequencerTeamMateDriverJoin"> site_Game_CareerEventsSequencerTeamMateDriverJoin{}; // L2 experimental
 inline constexpr site<"site_Game_CareerWizardConfirm_NextRoute"> site_Game_CareerWizardConfirm_NextRoute{}; // L2 experimental
+inline constexpr site<"site_Game_CareerWizardTeamIcons_Command"> site_Game_CareerWizardTeamIcons_Command{}; // L2 experimental
 inline constexpr site<"site_Game_CareerWizard_BackRoute"> site_Game_CareerWizard_BackRoute{}; // L2 experimental
 inline constexpr site<"site_Game_CrewWorkingOnCar_TeamRecord"> site_Game_CrewWorkingOnCar_TeamRecord{}; // L2 experimental
 inline constexpr site<"site_Game_CutsceneAt354530_TeamRecord"> site_Game_CutsceneAt354530_TeamRecord{}; // L2 experimental

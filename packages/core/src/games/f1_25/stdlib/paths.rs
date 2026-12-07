@@ -61,7 +61,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "career.wizard",
-        include_str!("../../../../../sdk/std/registries/career.wizard/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/career.wizard/1.1.json"),
     ),
     (
         "content.box_assets",
@@ -112,6 +112,10 @@ const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../../../sdk/std/registries/hud.element/1.7.json"),
     ),
     (
+        "hud.slot",
+        include_str!("../../../../../sdk/std/registries/hud.slot/1.1.json"),
+    ),
+    (
         "hud.widget",
         include_str!("../../../../../sdk/std/registries/hud.widget/1.0.json"),
     ),
@@ -137,7 +141,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "setup.layout",
-        include_str!("../../../../../sdk/std/registries/setup.layout/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/setup.layout/1.1.json"),
     ),
     (
         "suit",
@@ -209,7 +213,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "ui.tile",
-        include_str!("../../../../../sdk/std/registries/ui.tile/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/ui.tile/1.1.json"),
     ),
     (
         "vehicle",

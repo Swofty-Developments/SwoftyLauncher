@@ -21,9 +21,8 @@ use swofty_i18n::tr;
 /// buttons, in logical pixels.
 const HEADER_SIDE: f32 = 500.;
 
-/// Off until RevIQ sets up the `video` unit, which would otherwise leave the
-/// card empty.
-const VIDEO_LIVE: bool = false;
+/// Whether the Play-start floating video unit (`video`) is live.
+const VIDEO_LIVE: bool = true;
 
 /// How long the video plays before it can be closed.
 const VIDEO_SKIP: Duration = Duration::from_secs(5);
@@ -53,6 +52,7 @@ impl Shell {
             || self.account.ban.is_some()
             || self.overlays.moving.is_some()
             || self.overlays.found_data.is_some()
+            || self.overlays.email_login.is_some()
             || self.overlays.dropping
             || window.has_active_dialog(cx)
             || window.has_active_sheet(cx)
