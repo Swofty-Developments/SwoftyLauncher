@@ -70,10 +70,14 @@ bool write_fuel(uintptr_t obj, const pf::Fuel &f)
 
 std::mutex mu;
 std::vector<FuelWrite> box_writes, session_writes;
-std::vector<PitWrite> pit_writes;   // the box's pit speed limits (put back with the box's fuel)
-std::vector<LapsWrite> laps_writes; // the box's race laps (put back with the box's fuel)
-std::vector<TyreWrite> tyre_writes; // the box's dry compounds (put back with the box's fuel)
-std::set<std::string> tyres_logged; // "<package>|<name>": compound names logged as missing once
+std::vector<PitWrite> pit_writes;     // the box's pit speed limits (put back with the box's fuel)
+std::vector<LapsWrite> laps_writes;   // the box's race laps (put back with the box's fuel)
+std::vector<TyreWrite> tyre_writes;   // the box's dry compounds (put back with the box's fuel)
+std::set<std::string> &tyres_logged() // "<package>|<name>": compound names logged as missing once
+{
+    static std::set<std::string> logged;
+    return logged;
+}
 
 bool read_float(uintptr_t at, float &v)
 {
@@ -270,10 +274,10 @@ int write_tyres(const Active &a, const std::vector<pf::Set> &all, const std::vec
     }
     std::string names;
     for (auto &m : missing)
-        if (tyres_logged.insert(a.package + "|" + m).second)
+        if (tyres_logged().insert(a.package + "|" + m).second)
             names += (names.empty() ? "" : ", ") + m;
     for (auto &d : rows.dropped)
-        if (tyres_logged.insert(a.package + "|" + d).second)
+        if (tyres_logged().insert(a.package + "|" + d).second)
             names += (names.empty() ? "" : ", ") + d + " (two rows)";
     if (!names.empty())
         swofty::log("[tracks] box %s: no stock track's data holds the compound %s; those slots keep the track's own",
