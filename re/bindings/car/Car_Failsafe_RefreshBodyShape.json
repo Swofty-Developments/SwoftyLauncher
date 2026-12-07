@@ -45,6 +45,16 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/14467ba10.c;xref:0x1409d5920",
    "notes": "V6804 Table 0x145bf69b0 by car+0x124, +0x450 write, CreateConvex confirmed."
+  },
+  {
+   "date": "2026-12-08",
+   "verifier": "rp-v1",
+   "kind": "func",
+   "item": "Car_Failsafe_RefreshBodyShape",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14467ba10.c;decomp:re/decomp/1440c88c0.c;decomp:re/decomp/1440cfc90.c;xref:0x14467bb12,0x14467bb2a,0x14467bd76,0x14467bd98,0x1440c8a58,0x1440c8aa4,0x1440cff98,0x1440cff62,0x152fa2123,0x152fa21f8",
+   "notes": "V210091 group 0x17 (desc+0x84 -> convex desc+0x70 -> geom+0x164); imm 0x0000000144455250 at rsp+0xbc is desc+0x7c = 'PRED' + desc+0x80 = 1 (Ghidra shows &UNK_144455250), looked up in the inner world materials -> geom+0xe0; geom+0xd0 = +0xd4 = 2.0 after the create, and the contact init caps contact+0x60 at min(1.8e19, side caps), so every box contact is capped at 2.0; callback Car_Collision_CarToCar with the car as user"
   }
  ],
  "proofs": []
