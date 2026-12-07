@@ -331,7 +331,9 @@ impl Shell {
                             ),
                     )
                     .child(addons)
-                    .when(full && !own, |d| d.child(Pill::new(tr("Full")).tone(Tone::Warning)))
+                    .when(full && !own, |d| {
+                        d.child(Pill::new(tr("Full")).tone(Tone::Warning))
+                    })
                     .child(if own {
                         Button::new(SharedString::from(format!("mp-open-{}", room.code)))
                             .primary()
