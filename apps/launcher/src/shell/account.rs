@@ -18,7 +18,6 @@ pub(crate) struct Account {
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
     pub(crate) picture_busy: bool,
-    pub(crate) refreshing: bool,
 }
 
 impl Account {
@@ -136,47 +135,6 @@ impl Hosted for Account {
 }
 
 impl Account {
-    pub(crate) fn refresh_profile<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
-        let (account, needs) = host.split();
-        if account.refreshing {
-            return;
-        }
-        let Some(session) = account.session.clone() else {
-            return;
-        };
-        account.refreshing = true;
-        let dir = needs.data.to_path_buf();
-        let token = session.token.clone();
-        let allowed = session.allowed;
-        let previous = (session.name.clone(), session.avatar.clone());
-        cx.spawn(async move |this, cx| {
-            let refreshed = cx
-                .background_executor()
-                .spawn(async move { sign_in::refresh_checked(&dir, &session) })
-                .await;
-            this.update(cx, |host, cx| {
-                let account = host.split().0;
-                account.refreshing = false;
-                if account.session.as_ref().is_some_and(|s| s.token == token) {
-                    account.avatar_link = None;
-                    if let Refreshed::Session(fresh) = &refreshed {
-                        let changed = fresh.name != previous.0 || fresh.avatar != previous.1;
-                        account.toasts.push(Notification::info(if changed {
-                            tr("Discord profile updated")
-                        } else {
-                            tr("Swofty has no newer Discord profile details yet")
-                        }));
-                    }
-                    Self::apply_check(host, refreshed, allowed, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
     pub(crate) fn sign_in<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (account, needs) = host.split();
         if account.busy || account.session.is_some() {
