@@ -8,8 +8,8 @@
   "level": "L1",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/141ca43e0.c",
-  "notes": "Binds loading_info fields (title, gp_short_name, session, game mode, champ index, tips, branding_override at loading_info+0x550) into VM properties via Vm_Set_String 0x140846270 / Vm_Set_NodeRef 0x14083c270 / Vm_Set_Bool 0x140975db0; raises UI.ShowLoadingTips and fade_up_hint; does NOT set track_background (set elsewhere / by loading.ui scene) Better name: LoadingScreenVM_OnScreenActivated (bound record keeps its name)."
+  "evidence": "decomp:re/decomp/141ca43e0.c;xref:0x141c9a7e0",
+  "notes": "Pushes loading_info+0x550 branding_override to VM node. Better name: Ui_LoadingInfo_PushVM (bound record keeps its name)."
  },
  "signature": {
   "id": "game.loading_screen_v_m_on_screen_activated",

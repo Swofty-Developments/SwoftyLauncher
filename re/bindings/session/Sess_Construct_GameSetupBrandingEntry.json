@@ -8,8 +8,8 @@
   "level": "L1",
   "subsystem": "session",
   "proto": "void *Sess_Construct_GameSetupBrandingEntry(void *self, void *allocator, void *gdbRowKey)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x142a109d0 (RacingPC lab re_groups/_decomp);xref:0x142a13308,0x142a13579",
-  "notes": "Called twice from Sess_Load_GameSetupBranding 0x142a12f80. Reads ~64 string/int/bool columns of one game_setup.branding row; verified stores: 'leaderboards_logo' -> record+0xb0 (mov [rax+0xb0] at 0x142a1133e), 'grid_background' -> record+0xb8 (0x142a1146e). Other columns read in order incl. broadcast_show_f1_logo, logo_name, timing_tower_logo_texture_path, intro_variant, loading_textures_path, show_leaderboard_year_icons, video_folder. Better name: Sess_GameSetupBranding_FillRecordFromRow (bound record keeps its name)."
+  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x142a109d0 (RacingPC lab re_groups/_decomp);xref:0x142a12f80",
+  "notes": "Row filler writing columns to record offsets (logo_name +0xf8, broadcast_show_f1_logo +0xda, etc.). Better name: Sess_FillBrandingRow (bound record keeps its name)."
  },
  "signature": {
   "id": "session.construct_game_setup_branding_entry",

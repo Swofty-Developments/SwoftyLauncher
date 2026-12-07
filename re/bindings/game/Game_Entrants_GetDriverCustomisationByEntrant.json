@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14024c460.c;xref:0x14024c670",
-  "notes": "entrant index -> driver look record: finds entrant 0x88 record by car index byte +0x82, reads look domain byte +0x58 (<3 else 0) and u16 id +0x5a, returns record = [[EntrantsSystem+0x2c8+domain*0x10]+8 + id*0x10 +8]. Domains 0 ePreLoaded,1 eUserDefined,2 eNetworkReplicated (enum strings at 0x145611a95..). Fallback: preloaded domain with the index itself."
+  "evidence": "decomp:re/decomp/14024c460.c;xref:0x14024c69b,0x140361807",
+  "notes": "Entrant car index -> record in [[0x14601f5c8+0xb0]+0x108] -> entrant list via vtable+0xa0 (stride 0x88, car index byte at +0x82); reads u8 domain @+0x58 and u16 id @+0x5a, indexes [sys+0x2c8+domain*0x10] vector (16-byte elems, ptr at +8). NOT the look: the look id is at +0x54 (array sys+0x298). Name suspect: the +0x58 array object has name at +0x18 and index at +0x560 (HYPOTHESIS team/driver profile)."
  },
  "signature": {
   "id": "game.entrants_get_driver_customisation_by_entrant",

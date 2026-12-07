@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1403a7040.c;pat:log-message-cxx;xref:0x145623320",
-  "notes": "in-race spawn: session list [[g+0xc0]+0x88]+0x260 -> entrants (0x88 stride) matched by car index byte +0x82/+0x32; driver (Ent_Get_Driver_Thunk 0x1423dbcf0 on rec+0x50), look = EntrantsSystem(+0x290)+0x2c8+domain(rec+0x58)*0x10 [id rec+0x5a] -> record, entrant-attached SE-livery key (rec+0x70 id, +0x78 type) resolves a catalogue item whose +0x20..+0x40 are passed as the override customisation; then Game_DriverActorSpawner_SpawnDriver 0x1401b71c0. First 520 of 662 lines read."
+  "evidence": "decomp:re/decomp/1403a7040.c;pat:log-message-cxx;xref:0x1403a7bb7",
+  "notes": "Race spawn: entrant record found by car index (+0x82); head/driver via 0x1423dbcf0(rec+0x50), LOOK via thunk 0x14246d940(sys, rec+0x54) = r8 arg, [rec+0x58]->array sys+0x2c8 = r9 arg, vehicle customisation via thunk 0x14243fd10(rec+0x5c), SE livery key rec+0x70/type rec+0x78; then calls 0x1401b71c0(ctx,driver,look,x,matrix,...) at 0x1403a7bb7."
  },
  "signature": {
   "id": "game.in_car_driver_component_spawn",

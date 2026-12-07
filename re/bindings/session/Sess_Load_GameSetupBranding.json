@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "session",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142a12f80.c;xref:0x142a0e610",
-  "notes": "Loads game_setup.branding rows (logo_name, loading_textures_path, timing_tower_logo_texture_path, broadcast_show_f1_logo, grid_background, leaderboards_logo, divider_name, intro_variant, seasons/parent_branding) Better name: Branding_loader (bound record keeps its name)."
+  "evidence": "decomp:re/decomp/142a12f80.c;xref:0x142a0ddb0,0x142a0e610,0x1413e4cf0",
+  "notes": "Loads game_setup.branding rows into holder vector (+0x30 begin, +0x38 end), record 0x370 bytes. Each row filtered via mask builder: keep only if a content-availability triple (mode, season, format) matches. Empty game_setup_modes drops the row. Resolves parent_branding to ptr at record+0x368."
  },
  "signature": {
   "id": "session.load_game_setup_branding",

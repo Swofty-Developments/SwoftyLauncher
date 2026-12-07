@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/140241330.c;pat:log-message-cxx;xref:0x14023e35e,0x14025baef,0x140260de6,0x140261baa",
-  "notes": "Name (<=15 chars) packed to 16 bytes and compared with entries of location registry [0x14607c1d8]+0x278 (wep placement markers); on match the transform from object+0x90 (or list +0xf0) is copied to script+0x470 and orthonormalised."
+  "notes": "setLocation(script, name, logFlag): copies name (max 15 chars + NUL) into a 16-byte key, linear-searches the vector [g_14607c1d8+0x278 .. +0x280] of placement components comparing the 16 bytes at component+0x18/+0x20, takes [comp+8] -> matrix at +0x90 or frame list [+0xf0]->(+0x10 base, stride 0x70, index u32 at +0xf8)+0x20, copies 4x4 to script+0x470..0x4af and normalises the three axis rows (scale dropped). Returns 1; no match or registry null returns 0 and logs only if logFlag and the channel is on."
  },
  "signature": {
   "id": "game.cut_scene_script_set_location",

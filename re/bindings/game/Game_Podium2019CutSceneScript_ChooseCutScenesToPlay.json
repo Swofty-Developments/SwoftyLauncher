@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/140356a20.c;pat:log-message-cxx;xref:0x1403632ef",
-  "notes": "Picks podium sub-sequences (trophy, runon, champagne, crowd, flyover) with an LCG; names the crowd layers podium-crowd.layer and grandstand-crowd.layer. Honours Game.Context.overrideEmote."
+  "evidence": "decomp:re/decomp/140356a20.c;pat:log-message-cxx;xref:0x1403632ef,0x140375a80,0x140375e2f,0x1403762be",
+  "notes": "Track name: tweakable Game.Context.overrideTrackName true -> string Game.Context.TrackName, else world name string [[[0x14601f5c8]+0x30]+0xe8]+0xa0; copied (<=63) to this+0x930 and cut at the first digit. Only 'monaco' (this+0x8f8) and 'monza' (this+0x8f9) are tested; monaco also fetches the world object 'Env- Barriers$mon_armco_parcferme_a'. Then picks random asset-group sets (hash-map lookups, rand LCG) and calls 0x14024c890 per set; this+0x8fa/0x8fb come from session flags +0x20f/+0x210."
  },
  "signature": {
   "id": "game.podium2019_cut_scene_script_choose_cut_scenes_to_play",
