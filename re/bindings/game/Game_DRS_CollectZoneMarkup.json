@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "void Game_DRS_CollectZoneMarkup(void *drs_system)",
   "evidence": "decomp:re/decomp/142befb40.c;doc:re/db/subsystems/game.md;xref:0x142bebdba,0x142bebe06",
-  "notes": "Read in full. Args (zone_list_holder = sys+0x60, TrackSpace). Per-type slots of the TrackSpace (stride 0x20 at [ts+8]; slot 0x1f at +0x3e0, 0x20 at +0x400, 0x30 at +0x600, vector begin +8/end +0x10) are appended in that order as zone entries {+0 [holder+8], +8 element ptr, +0x10 u32 0, +0x14 u8 0, +0x18 s32 -1} to the vector at holder+0x28..0x30 (cap +0x38, allocator +0x20)"
+  "notes": "Takes (zone list, markup vector). If vector holds more than 0x3e0 bytes appends one 32-byte record {list+8, element, 0, 0, -1} per pointer in ranges at +0x3e8..+0x3f0, then +0x408..+0x410 if size > 0x400, then +0x608..+0x610 if size > 0x600, growing list (+0x28/+0x30/+0x38) by 1.5x. Caller 0x142bebd80 logs 'No Main Trackspace Property, DRS/X-Mode will not work.'; which range is DRS vs X-mode not proven."
  },
  "signature": {
   "id": "game.d_r_s_collect_zone_markup",

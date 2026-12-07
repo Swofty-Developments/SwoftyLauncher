@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/142f3aef0.c;pat:log-channel-VEHICLE_SPAWNING_SYSTEM;xref:0x14f7ed81e",
-  "notes": "Part read: instance name built with '%s_%d' where the prefix is 'showroom_car' if [req+0x67a0]==1, else for type 0: 'safety_car' if byte [req+0x5c5c]==1 else 'car'. So the safety car is an ordinary spawn request with an is-safety-car byte at +0x5c5c; nothing here chooses a model."
+  "notes": "Log 'Stopping world for vehicle %d' (0x1457f7dcd). Looks up the vehicle by byte *param_2 in the table param_1+0x60..+0x94, entry->+8, calls 0x142f3d970 (set state 6), clears flag 0x13c bit1 on a component, formats '%s_%d' (showroom_car/car/safety_car), stores the 16-byte param at +0x6890, then 0x14442cdf0(mgr [+0xc0], name, {0x142f3db30,this}, +0x6890). Only xref: tail jmp from the .data1 body 0x14f7ed6a0."
  },
  "signature": {
   "id": "game.vehicle_spawning_stop_world",

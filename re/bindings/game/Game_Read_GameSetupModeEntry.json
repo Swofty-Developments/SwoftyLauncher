@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142a0ddb0.c;xref:0x140b9c476,0x141149abf,0x14128093c,0x141280ee8,0x1424a705e,0x142a1294f,0x142a13344,0x142e44f32,0x142e58804,0x142e5bee7,0x142e9b191",
-  "notes": "Row filter masks: is_invalid -> zero masks; game_setup_modes labels -> bit of mode stat_id byte (mask0 at +0, row +0x138); seasons labels -> bit of statId (mask1, +0x13c); weekend_formats bit (mask2). Unresolved label gives bit 0. id >= 32 calls Ne_Bitset_ThrowInvalidPosition (noreturn), not a drop. Used by 9 table loaders. Better name: Sess_BuildBrandingMasks (bound record keeps its name)."
+  "evidence": "decomp:re/decomp/142a0ddb0.c;xref:0x140b9c475,0x141149abe,0x14128093b,0x141280ee7,0x1424a705d,0x142a1294e,0x142a13343,0x142e44f31,0x142e58803,0x142e5bee6,0x142e9b190",
+  "notes": "Out {u32 modes,u32 seasons,u32 flags}; zero if node 'is_invalid'. XOR-decodes (key 0x145890978) string cells of 'game_setup_modes', looks rows up in 'game_setup.game_setup_modes', sets bit [stat_id] in word 0; same for 'seasons' (statId) into word 1; re-zeroes cells. 'weekend_formats': bit1 of word 2 if lowercase FNV-1a-64 == hash('sprint'), else bit0. Bit >=32 -> Ne_Bitset_ThrowInvalidPosition. Better name: Game_GameSetup_ReadAvailabilityMasks (bound record keeps its name)."
  },
  "signature": {
   "id": "game.read_game_setup_mode_entry",
