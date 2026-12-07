@@ -5,11 +5,11 @@
  "author": "rp-s1",
  "row": {
   "addr": "0x142f058c0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "void Car_Contact_ModifyLooseProp(void *contact)",
-  "evidence": "decomp:own capstone disasm 0x142f058b0-0x142f058ee, 0x144105c37-0x144105c6b (re/tools/disx.py);xref:0x144105c4c,0x144105c63",
-  "notes": "The material +0x40 contact callback Car_Contact_InstallBodyFilters writes for PLAS, DRUB and DTYR. Ne_PhysWorld_RunSolveJobs calls it with rcx = the contact record (mov rcx,rdi) once for the record's side A material ([rdi+0x48]+0x40, call at 0x144105c4c) and once for side B ([rdi+0x50]+0x40, 0x144105c63) when each is non-null, then tests the record's +0x32 bit 0 (0x144105c65) and skips a dropped record. So a record with both materials holding it gets two calls back to back. The core wraps it to drop a loose piece's wall contacts in contact gaps flagged for woken props."
+  "evidence": "decomp:re/decomp/142f058c0.c;decomp:re/decomp/1441058e0.c;xref:0x142f06b76,0x142f06bd6,0x142f06c36,0x144105c4c,0x144105c63",
+  "notes": "The material +0x40 contact callback Car_Contact_InstallBodyFilters writes for PLAS, DRUB and DTYR. Ne_PhysWorld_RunSolveJobs calls it with rcx = the contact record (mov rcx,rdi) once for the record's side A material ([rdi+0x48]+0x40, call at 0x144105c4c) and once for side B ([rdi+0x50]+0x40, 0x144105c63) when each is non-null, then tests the record's +0x32 bit 0 (0x144105c65) and skips a dropped record. So a record with both materials holding it gets two calls back to back. The core wraps it to drop a loose piece's wall contacts in contact gaps flagged for woken props. | rp-v1 2026-12-08: L2 on V1's Ghidra decomp (whole body). Non-car contacts: drop (+0x32 |= 1) only when the normal y +0x84 is NaN or both sides have the same body (+0x30 = side B has no body), else cap depth +0x58 at 0.3. A CARW/CARB side (codes gated by bss 0x146081090/0x146081094) takes the car branch: ray probe from +0x70 through world+0x1130 (0x1440e3cb0), may lift +0x70 y, scale +0x58, rewrite +0x80, or drop. Never clears bit 0."
  },
  "signature": {
   "id": "car.contact_modify_loose_prop",
@@ -37,7 +37,18 @@
    "native/src/core/hooks/physics_ops.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-08",
+   "verifier": "rp-v1",
+   "kind": "func",
+   "item": "Car_Contact_ModifyLooseProp",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142f058c0.c;decomp:re/decomp/1441058e0.c;xref:0x142f06b76,0x142f06bd6,0x142f06c36,0x144105c4c,0x144105c63,0x144105c65",
+   "notes": "V210098 the only refs are the three leas in Car_Contact_InstallBodyFilters (PLAS 0x142f06ba5, DRUB 0x142f06c05, DTYR 0x142f06c65, each +0x40 with +0x48 = 0x142f06100); RunSolveJobs calls [[rec+0x48]+0x40](rec) then [[rec+0x50]+0x40](rec) and tests +0x32 bit 0 at 0x144105c65 (dropped: ctx+0xf90 += 1, not added). The body only ORs bit 0 and, for a non-car pair, writes only +0x58, so a wrapper that sets bit 0 after the original drops the contact and S1's reads (+0x32, +0x38/+0x40, +0x48/+0x50, +0x70, +0x80) see what the solver will"
+  }
+ ],
  "proofs": [
   {
    "by": "rp-s1",

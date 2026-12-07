@@ -38,7 +38,18 @@
    "native/src/core/hooks/physics_ops.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-08",
+   "verifier": "rp-v1",
+   "kind": "global",
+   "item": "site_Ne_PhysUpdateStage_FlushSubstepReport",
+   "claimed": "L1",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1440c64e0.c;xref:0x1440c659a,0x1440c655a,0x1440c6579,0x1440c6582,0x1440c65b3,0x1440c65c2",
+   "notes": "V210097 the call at 0x1440c659a gets rdx = a 0xa0 record from the blocks of [[stage+8]+0x30]+0xf60 (records at +0x20, count u16 +0x28, next +0x48), r8d = 0, xmm3 = [..+0xcf4]. Filter: a record is passed when +0x5c > 0 (0x1440c65b3) OR its side A material code is PLNK (0x1440c65c2), so a PLNK record can arrive with impulse 0; callers that need +0x5c > 0 must test it"
+  }
+ ],
  "proofs": [
   {
    "by": "rp-s1",

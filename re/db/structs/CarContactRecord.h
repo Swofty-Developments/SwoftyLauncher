@@ -9,6 +9,7 @@ struct CarContactRecord {
     /* 0x32 */ uint8_t flags;         // L2 decomp:re/decomp/142f04040.c;xref:0x142f04496,0x142f044a7,0x142f049a5,0x142f049c9,0x144105c65 bit 0: the solver drops the contact
     /* 0x38 */ void *objects[2];      // L2 decomp:re/decomp/142f04040.c;xref:0x142f040fc,0x142f04100,0x142f04191,0x142f041b3 collision geoms of side A/B (CarCollisionObject)
     /* 0x48 */ void *tags[2];         // L2 decomp:re/decomp/142f04040.c;xref:0x142f040a8,0x142f040ac,0x142f049de,0x142f049e6,0x1440f73d1,0x1440f73d5 material records of side A/B; u32 4-char code at +0, contact-modify callback at +0x40
+    /* 0x5c */ float impulse;         // L2 decomp:re/decomp/1440f6e20.c;decomp:re/decomp/1440c64e0.c;xref:0x1440fc7de,0x1440fd945,0x1440c65b3 normal impulse of the last solve (N s, one substep), written by Ne_Phys_BuildContactRows after the row solve; 0 from the contact init (0x152fa2101); the substep flush passes the record to the report only when > 0 (or side A is PLNK), and the report copies it to +0x50
     /* 0x64 */ float mass_ratio;      // L2 decomp:re/decomp/142f04040.c;xref:0x142f043fd,0x142f04871,0x1440f74a0,0x1440fc810,0x1440fc852 impulse scale: side A gets x r, side B / r
     /* 0x70 */ float point[4];        // L2 decomp:re/decomp/142f04040.c;xref:0x142f044d3,0x142f04a63,0x1440f74b5 world contact point
     /* 0x80 */ float normal[4];       // L2 decomp:re/decomp/142f04040.c;xref:0x142f04174,0x142f04426,0x142f0449a,0x1440f73f6 contact normal (+0x84 = y)
