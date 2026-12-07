@@ -45,6 +45,16 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/144454260.c;xref:0x145a8f620",
    "notes": "V210007 vtable 0x145a8f5e8 slot 7 = this function (cell 0x145a8f620, its only reference); last 'syst' chunk, 0x30 container, version 0x20000, 0x28-byte systems, 0xd0 bodies, 0x60 joints; a2/a3 unread. Steam 26566308 0x144456830"
+  },
+  {
+   "date": "2026-12-07",
+   "verifier": "rp-v1",
+   "kind": "func",
+   "item": "Game_PhysicsObjects_LoadResource",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144454260.c;xref:0x1444543c5,0x1444559f0,0x1444559f8,0x1444559fc,0x144455a13,0x144455a1a,0x144455a8c",
+   "notes": "V210084 it is slot 12 (cell 0x145a8f620) of the loader vtable 0x145a8f5c0; library = [loader(rdx)+0x10] = module+0x38; walks Template* [lib+0x38]..[lib+0x40], strcmp(template+8, name), drops a match of the excluded type (vt slot 0 type chain, 0x144455a3a-0x144455a88) and stores the template at joint record +0x58"
   }
  ],
  "proofs": [

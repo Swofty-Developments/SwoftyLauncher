@@ -65,6 +65,16 @@
    "verdict": "agree",
    "evidence": "decomp:own capstone disasm of 0x144457220..0x144458c2e and 0x147826f60;xref:0x1444576f5;xref:0x14782706d",
    "notes": "V10802 0x1444576e5 lea 'PhysicsWorld.maxLargeGeoms' (0x145a8f746), r9d=0x7d0 (2000), rcx=[cfg+0x70] which was set at 0x144457291 from [[cfg+0x48]+0x18], call 0x143a42f10 at 0x1444576f5. 0x147826f60 allocates 0x198 bytes, sets vtable 0x145a89230 (lea at 0x147826f8b) and stores the object to 0x146ca5e28 (0x14782706d). Not checked: that [cfg+0x48] is that same app object at runtime."
+  },
+  {
+   "date": "2026-12-07",
+   "verifier": "rp-v1",
+   "kind": "func",
+   "item": "Game_Read_PhysicsWorldConfig",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144457220.c;xref:0x144457d3b,0x144457d59,0x14445803d,0x1444583c9,0x144458486",
+   "notes": "V210083 template library: 0x70 bytes, vtable 0x145a8f258, type registry +0x18..+0x28 (TEMPLATESHAPEPROPS, TEMPLATECONSTRAINTPROPS, TEMPLATERIGIDBODYPROPS with their ctors), empty PhysicsTemplate* vector +0x38/+0x40/+0x48; stored at module+0x38 (0x14445803d) and at +0x10 of the loaders with vtables 0x145a8f3e0 (0x1444583c9) and 0x145a8f5c0 (0x144458486, the physics objects loader). S1's PhysicsTemplateLibrary claim holds"
   }
  ],
  "proofs": []
