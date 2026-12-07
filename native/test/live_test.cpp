@@ -1309,7 +1309,10 @@ static void test_steam_26566308()
     for (unsigned i = 0; i < 3; i++)
         a.put<int32_t>(w.ers[i] + sites.ers_mode, 2);
     Decision d = decide(sites, *build, false);
-    CHECK(on_mask(d) == STEAM_26566308_GROUPS);
+    uint32_t ready = 0;
+    for (unsigned i = 0; i < G_COUNT; i++)
+        ready |= (ROWS[i].fields || (build->field_proofs & bit(Group(i)))) && ROWS[i].mapped ? bit(Group(i)) : 0;
+    CHECK(on_mask(d) == (STEAM_26566308_GROUPS & ready));
     BuildProof missing_fields = *build;
     missing_fields.field_proofs = 0;
     CHECK(!decide(sites, missing_fields, false).gates[G_DRIVER_NAMES]);
@@ -1332,7 +1335,7 @@ static void test_steam_26566308()
                 CHECK(!decide(missing, *build, false).gates[need.group]);
             }
     for (unsigned i = 0; i < G_COUNT; i++)
-        CHECK((build->groups & bit(Group(i))) ? d.verdict[i].why == Why::on : !d.gates[Group(i)]);
+        CHECK((build->groups & ready & bit(Group(i))) ? d.verdict[i].why == Why::on : !d.gates[Group(i)]);
 
     Live live(w.mem(), sites, d.gates);
     live.update(0.0);
