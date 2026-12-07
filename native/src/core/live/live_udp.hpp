@@ -58,6 +58,41 @@ private:
     uint64_t last_ = 0, paused_ = 0;
 };
 
+// SWOFTY_TELEMETRY_VERIFY's comparison of one memory value with the same value from UDP: it reports the value once each
+// time the two agree on a new one, and a mismatch once it has lasted HOLD_MS, so the packet trailing the memory read by a
+// frame at each change is not reported.
+class Agreement {
+public:
+    enum class Say : uint8_t { none, agree, differ };
+    static constexpr uint64_t HOLD_MS = 500;
+
+    Say step(uint8_t memory, uint8_t udp, uint64_t now)
+    {
+        if (memory == udp) {
+            differing_ = said_differ_ = false;
+            if (agreed_ && memory == last_)
+                return Say::none;
+            agreed_ = true;
+            last_ = memory;
+            return Say::agree;
+        }
+        if (!differing_) {
+            differing_ = true;
+            differ_at_ = now;
+        }
+        if (said_differ_ || now < differ_at_ + HOLD_MS)
+            return Say::none;
+        said_differ_ = true;
+        agreed_ = false;
+        return Say::differ;
+    }
+
+private:
+    bool agreed_ = false, differing_ = false, said_differ_ = false;
+    uint8_t last_ = 0;
+    uint64_t differ_at_ = 0;
+};
+
 inline uint16_t u16(const uint8_t *p) { return uint16_t(p[0] | p[1] << 8); }
 
 inline uint32_t u32(const uint8_t *p)
@@ -220,6 +255,16 @@ public:
             if (present[i])
                 merge_car(cars_[i], cars[i], details[i], now_ms);
         fastest_lap(s, cars, details, present);
+    }
+
+    // The newest Car Telemetry MFD panel and suggested gear, as merge_session would merge them; false while stale.
+    bool hud_inputs(uint64_t now_ms, uint8_t &mfd, uint8_t &gear) const
+    {
+        if (!mfd_at_ || now_ms - mfd_at_ > STALE_MS)
+            return false;
+        mfd = mfd_;
+        gear = gear_;
+        return true;
     }
 
     Moments take()

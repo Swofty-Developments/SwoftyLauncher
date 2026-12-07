@@ -107,6 +107,12 @@ inline constexpr bool F_SESSION_CLOCK = LIVE_HAS(RedFlagSystem, participants) &&
                                         LIVE_HAS(SessionRuleset, time_limit_a) && LIVE_HAS(SessionRuleset, time_limit_b) &&
                                         LIVE_HAS(SessionClock, elapsed) && LIVE_HAS(SessionClock, running);
 inline constexpr bool F_RACE_LAPS = F_SESSION_CLOCK && LIVE_HAS(SessionRuleset, total_laps);
+inline constexpr bool F_MFD = LIVE_HAS(GameMfdSystem, instances_begin) && LIVE_HAS(GameMfdSystem, instances_end) &&
+                              LIVE_HAS(MfdInstance, groups_begin) && LIVE_HAS(MfdInstance, groups_end) &&
+                              LIVE_HAS(MfdInstance, name) && LIVE_HAS(MfdName, hash) && LIVE_HAS(MfdGroup, open_ref) &&
+                              LIVE_HAS(MfdGroup, panel) && LIVE_HAS(MfdPanel, index);
+inline constexpr bool F_SUGGESTED_GEAR = LIVE_HAS(DifficultySystem, profile) && LIVE_HAS(AssistProfile, gearbox_assist) &&
+                                         LIVE_HAS(VehicleHelperSystem, expected_gear) && LIVE_HAS(ExpectedGear, gear_index);
 
 inline constexpr Row ROWS[G_COUNT] = {
     {G_CAR_SYSTEMS, F_CAR_SYSTEMS, true,
@@ -150,6 +156,9 @@ inline constexpr Row ROWS[G_COUNT] = {
      "RedFlagSystem.participants and session_clock, ParticipantsComponent.ruleset, SessionRuleset time limit and clock, "
      "SessionClock.elapsed and running"},
     {G_RACE_LAPS, F_RACE_LAPS &&F_REGISTRY, true, "the session clock rows and the ruleset's total laps"},
+    {G_MFD, F_MFD &&F_REGISTRY, true, "GameMfdSystem, MfdInstance, MfdName, MfdGroup and MfdPanel fields"},
+    {G_SUGGESTED_GEAR, F_SUGGESTED_GEAR &&F_REGISTRY, true,
+     "DifficultySystem.profile, AssistProfile.gearbox_assist, VehicleHelperSystem.expected_gear and ExpectedGear.gear_index"},
 };
 
 // Values the live state does not read yet on any build: their have bits stay clear and the core logs
@@ -200,6 +209,8 @@ inline constexpr Needs NEEDS[] = {
     {G_TYRE_AGE, {&Sites::game_manager, &Sites::key_tyres, &Sites::key_lap_times}},
     {G_SESSION_CLOCK, {&Sites::game_manager, &Sites::key_red_flag}},
     {G_RACE_LAPS, {&Sites::game_manager, &Sites::key_red_flag, &Sites::vt_race_ruleset}},
+    {G_MFD, {&Sites::game_manager, &Sites::key_mfd}},
+    {G_SUGGESTED_GEAR, {&Sites::game_manager, &Sites::key_difficulty, &Sites::key_session_component, &Sites::vt_expected_gear}},
 };
 
 constexpr uint32_t bit(Group g) { return 1u << g; }
@@ -226,6 +237,11 @@ inline constexpr uint32_t STEAM_ONLY_GROUPS = bit(G_GRID) | bit(G_LAP_TIMES) | b
 // The ruleset, its clock and the red flag system's links to them were read in game on Steam 26566308 (re/research/live-steam-26566308.md)
 // and compared with UDP on practice, qualifying and race; no other build has had that read.
 inline constexpr uint32_t CLOCK_GROUPS = bit(G_SESSION_CLOCK) | bit(G_RACE_LAPS);
+
+// The MFD panel and suggested gear reads mirror the UDP Car Telemetry builder, which is the same code on the KB build,
+// Steam 26566308, EA 1.0.145 and the older EA build (the EA ones from their decrypted dumps), so every build lists them.
+// Neither has been compared with UDP in game yet; SWOFTY_TELEMETRY_VERIFY logs that comparison.
+inline constexpr uint32_t HUD_INPUT_GROUPS = bit(G_MFD) | bit(G_SUGGESTED_GEAR);
 
 inline constexpr BuildProof KB_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::kb)->pe_timestamp, "Steam",
                                         ALL_GROUPS & ~CLOCK_GROUPS, layout::progress::from_manager};

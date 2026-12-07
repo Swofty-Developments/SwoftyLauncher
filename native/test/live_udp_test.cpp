@@ -252,6 +252,51 @@ static void test_suggested_gear()
     expect(!(s.ses.have & SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR), "a reset clears the suggested gear");
 }
 
+static void test_hud_inputs_from_memory()
+{
+    udp::Source u;
+    uint8_t mfd = 0, gear = 0;
+    expect(!u.hud_inputs(1000, mfd, gear), "no Car Telemetry packet: nothing to compare with");
+    Bytes t = packet(2025, 6, 1352);
+    t[29 + 22 * 60] = 5;
+    t[29 + 22 * 60 + 2] = 4;
+    feed(u, t);
+    lv::Snapshot s = snapshot();
+    s.ses.have |= SWOFTY_LIVE_SHAVE_MFD | SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR;
+    s.ses.mfd_panel = SWOFTY_LIVE_MFD_CLOSED;
+    s.ses.suggested_gear = 3;
+    merge(u, s);
+    expect(s.ses.mfd_panel == SWOFTY_LIVE_MFD_CLOSED && s.ses.suggested_gear == 3,
+           "the memory MFD panel and suggested gear are never overwritten by UDP");
+    s = snapshot();
+    s.ses.have |= SWOFTY_LIVE_SHAVE_MFD;
+    s.ses.mfd_panel = 1;
+    merge(u, s);
+    expect(s.ses.mfd_panel == 1 && (s.ses.have & SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR) && s.ses.suggested_gear == 4,
+           "with only the MFD panel read from memory, the suggested gear still comes from UDP");
+    expect(u.hud_inputs(1000, mfd, gear) && mfd == 5 && gear == 4, "the newest packet's values are there to compare");
+    expect(!u.hud_inputs(1000 + udp::STALE_MS + 1, mfd, gear), "a packet older than five seconds is not compared");
+}
+
+static void test_agreement()
+{
+    using Say = udp::Agreement::Say;
+    udp::Agreement a;
+    expect(a.step(255, 255, 0) == Say::agree, "the first agreement is reported, at time 0 too");
+    expect(a.step(255, 255, 10) == Say::none, "the same agreement is not repeated");
+    expect(a.step(3, 255, 20) == Say::none && a.step(3, 255, 20 + udp::Agreement::HOLD_MS - 1) == Say::none,
+           "a mismatch shorter than the hold is not reported (the packet trails memory by a frame)");
+    expect(a.step(3, 3, 600) == Say::agree, "the new agreed value is reported");
+    expect(a.step(3, 2, 700) == Say::none && a.step(3, 2, 700 + udp::Agreement::HOLD_MS) == Say::differ,
+           "a mismatch that lasts the hold is reported");
+    expect(a.step(3, 2, 5000) == Say::none, "once per mismatch");
+    expect(a.step(4, 2, 5100) == Say::none, "a mismatch that changes value is the same mismatch");
+    expect(a.step(3, 3, 5200) == Say::agree, "after a mismatch, the same value agreeing again is reported");
+    udp::Agreement b;
+    expect(b.step(1, 2, 0) == Say::none && b.step(1, 2, udp::Agreement::HOLD_MS) == Say::differ,
+           "a mismatch from the first frame is reported after the hold");
+}
+
 static void test_cars()
 {
     udp::Source u;
@@ -752,6 +797,8 @@ int main()
     test_session();
     test_mfd();
     test_suggested_gear();
+    test_hud_inputs_from_memory();
+    test_agreement();
     test_cars();
     test_sector_bests();
     test_classification();
