@@ -1,0 +1,62 @@
+{
+ "schema": 1,
+ "name": "Car_Contact_ModifyLooseProp",
+ "table": "functions",
+ "author": "rp-s1",
+ "row": {
+  "addr": "0x142f058c0",
+  "level": "L1",
+  "subsystem": "car",
+  "proto": "void Car_Contact_ModifyLooseProp(void *contact)",
+  "evidence": "decomp:own capstone disasm 0x142f058b0-0x142f058ee, 0x144105c37-0x144105c6b (re/tools/disx.py);xref:0x144105c4c,0x144105c63",
+  "notes": "The material +0x40 contact callback Car_Contact_InstallBodyFilters writes for PLAS, DRUB and DTYR. Ne_PhysWorld_RunSolveJobs calls it with rcx = the contact record (mov rcx,rdi) once for the record's side A material ([rdi+0x48]+0x40, call at 0x144105c4c) and once for side B ([rdi+0x50]+0x40, 0x144105c63) when each is non-null, then tests the record's +0x32 bit 0 (0x144105c65) and skips a dropped record. So a record with both materials holding it gets two calls back to back. The core wraps it to drop a loose piece's wall contacts in contact gaps flagged for woken props."
+ },
+ "signature": {
+  "id": "car.contact_modify_loose_prop",
+  "section": ".xtls",
+  "pattern": "C6 41 2C 00 C3 CC CC CC CC CC CC CC CC CC CC CC 41 57 41 56 41 55",
+  "match": "0x142f058b0",
+  "anchor": "0x10",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f058c0",
+  "kind": "func_start",
+  "names": [
+   "Car_Contact_ModifyLooseProp"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-08",
+    "by": "rp-s1",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/physics_ops.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "rp-s1",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f058b0",
+    "target": "0x142f058c0"
+   },
+   "sigcheck": "passed",
+   "digest": "22e2bbcd2093b6837edab1d57643e8ac3652c2ade3d1501b11713e14d44ca5da"
+  }
+ ]
+}

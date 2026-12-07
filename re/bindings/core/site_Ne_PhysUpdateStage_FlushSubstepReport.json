@@ -1,0 +1,63 @@
+{
+ "schema": 1,
+ "name": "site_Ne_PhysUpdateStage_FlushSubstepReport",
+ "table": "globals",
+ "author": "rp-s1",
+ "row": {
+  "addr": "0x1440c659a",
+  "type": "code",
+  "level": "L1",
+  "subsystem": "core",
+  "evidence": "decomp:own capstone disasm 0x1440c64e0-0x1440c65cc (re/tools/disx.py);xref:0x1440c659a,0x1440c652a;kb:Ne_PhysUpdateStage_FlushSubstepRecords",
+  "notes": "The call to 0x1440c75d0 in Ne_PhysUpdateStage_FlushSubstepRecords' second loop: it walks the list at [[stage+8]+0x30]+0xf60 (next +0x48), and for each block with a non-zero word +0x28 passes rdx = rsi, each 0xa0-byte contact record from [block+0x20] in turn, with r8d = 0 and xmm3 = xmm6 ([stage+8]+0xcf4). The first loop (call at 0x1440c652a) does the same over the array [..+0xf40] (count +0xf4c) with r8b = 1. The core's woken body tracker reads rdx at this site to count each tracked piece's contacts by the other side."
+ },
+ "signature": {
+  "id": "core.phys_update_stage_flush_substep_report",
+  "section": ".xtls",
+  "pattern": "C5 F8 28 DE E8 ?? ?? ?? ?? 0F B7 47 28",
+  "match": "0x1440c6596",
+  "anchor": "0x4",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1440c659a",
+  "kind": "mid",
+  "expect": "E8",
+  "names": [
+   "site_Ne_PhysUpdateStage_FlushSubstepReport"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-08",
+    "by": "rp-s1",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/physics_ops.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "rp-s1",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440c6596",
+    "target": "0x1440c659a"
+   },
+   "sigcheck": "passed",
+   "digest": "207ce327737efd18670bb42b20b36f1c344b7b977e018c5d472d428723de5232"
+  }
+ ]
+}
