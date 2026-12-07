@@ -1,5 +1,6 @@
 #include "core/live/entrant_ids.hpp"
 #include "core/live/live_bus.hpp"
+#include "core/live/live_car_logic.hpp"
 #include "core/live/live_rows.hpp"
 #include "core/live/live_snapshot.hpp"
 #include "core/live/live_state.hpp"
@@ -218,6 +219,7 @@ void decide_gates(const lv::BuildProof &build)
     g_sites.ers_mode = build.ers_mode;
     g_sites.wheel_chain = g_forced || runtime::build_proof::proven_on(runtime::car_layout::PUNCTURES, runtime::running_build());
     g_sites.tyre_damage = lv::layout::HAS_TYRE_DAMAGE && g_sites.wheel_chain;
+    g_sites.wheel_surface = g_forced || runtime::build_proof::proven_on(live_car::SURFACE_FIELDS, runtime::running_build());
     lv::Decision d = lv::decide(g_sites, build, g_forced);
     g_gates = d.gates;
     for (unsigned i = 0; i < lv::G_COUNT; i++) {
@@ -259,9 +261,11 @@ void publish()
         else
             g_udp.end();
     }
-    lv::hud::apply(g_snap.ses, g_hud.step(lv::hud::from_view(frontend::view::flow_seen(), frontend::view::current().flags,
-                                                             frontend::view::pause_reasons()),
-                                          GetTickCount64()));
+    const frontend::view::State view_now = frontend::view::current();
+    lv::hud::apply(g_snap.ses,
+                   g_hud.step(lv::hud::from_view(frontend::view::flow_seen(), view_now.flags, frontend::view::pause_reasons()),
+                              GetTickCount64()));
+    lv::hud::apply_camera(g_snap.ses, view_now);
     g_snap.official = g_official;
     g_snap.turn_length = g_turns.length;
     lv::snap_end(&g_snap);
@@ -497,6 +501,11 @@ void live_tick(double now)
         for (const lv::Event &e : g_bus_queue.drain())
             g_live->add_event(e);
         refresh_turns();
+        for (const lv::TyreNote &n : g_live->take_tyre_notes()) {
+            char l[2] = {n.letter, 0};
+            swofty::log("[live] car %u tyre: option %u visual stat %u compound %d actual %u -> letter %s", n.car, n.option,
+                        n.visual, n.compound, n.actual, n.letter ? l : "none");
+        }
         for (const lv::Event &e : g_live->take_events())
             g_events.push_back(e);
         if (g_events.size() > 256)
@@ -551,8 +560,8 @@ void live_udp(const uint8_t *buf, size_t len)
     }
     if (read && !g_udp_said.exchange(true)) {
         DWORD err = GetLastError();
-        swofty::log("[live] reading the session clock, lap count, race control messages, DRS, pit timing and identity "
-                    "from the game's UDP packets (format %d)",
+        swofty::log("[live] reading the session clock, lap count, race control messages, DRS, pit timing, identity "
+                    "and the MFD panel from the game's UDP packets (format %d)",
                     buf[0] | buf[1] << 8);
         SetLastError(err);
     }

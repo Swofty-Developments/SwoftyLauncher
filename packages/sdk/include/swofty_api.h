@@ -587,25 +587,38 @@ typedef struct SwoftyUi {
 /* Radio lines (swofty/systems/radio.hpp), read through the SwoftyCoreRadio export, so an addon built against
    this header also loads on an older core (the export is missing there). An addon posts a line of team radio
    (text, an optional clip of its own) for a driver; the core queues it, plays the clip when there is one and fires
-   radio.line, radio.line.start and radio.line.end on the flow thread, which a receiver shows. Table version 1.
+   radio.line, radio.line.start and radio.line.end on the flow thread, which a receiver shows. Table version 2.
    post: line is a SwoftyRadioLine (size = sizeof it). The text is UTF-8 of 1 to SWOFTY_RADIO_TEXT_BYTES bytes with
    no control characters; audio is NULL or a relative path of a .wav (PCM) inside the calling addon's own folder
    (swofty/addons/<id>/), which must exist; vehicle is a vehicle id (0 to 21) or SWOFTY_RADIO_NO_CAR; driver is NULL
    or a driver reference ("game/<label>"), carried for receivers to match; at least one of the two is required.
    duration_ms 0 takes the clip's length, else a length from the text; any other value is clamped to
-   SWOFTY_RADIO_MIN_MS..SWOFTY_RADIO_MAX_MS. *id receives the line's id (bit 31 set, never an id of the game's own
+   SWOFTY_RADIO_MIN_MS..SWOFTY_RADIO_MAX_MS. Version 2 adds clips, clip_count, gain and flags, read when size covers
+   flags: clips is NULL or clip_count (at most SWOFTY_RADIO_CLIPS) relative paths of 16-bit PCM .wavs of one rate and
+   channel count inside the addon's folder, which the core joins into one clip (a crossfade of SWOFTY_RADIO_CROSSFADE_MS
+   between two) and plays as the line's audio; audio must then be NULL. gain (above 0 up to SWOFTY_RADIO_GAIN_MAX; 0,
+   below 0 and NaN play at the clip's own level) multiplies the samples of the clips, or of audio, which must then be
+   16-bit PCM too when gain is not 1, before the line enters the radio; a result over full scale is soft-limited
+   (a ceiling of SWOFTY_RADIO_LIMIT_MILLIDB thousandths of a dBFS, a short look-ahead) instead of clipped. flags SWOFTY_RADIO_TRANSCRIPT makes a transcript line (what a driver said, no audio and no
+   clips): it fires the three events like any line but never takes the radio channel, so it neither waits for nor holds
+   up other lines and the game's radio does not stop it; it starts on the next flow tick and ends after its duration.
+   A version 1 core ignores the four fields: it plays audio only, at its own level, and queues a transcript as a normal
+   line, so check the table version first. *id receives the line's id (bit 31 set, never an id of the game's own
    voice lines). Returns SWOFTY_RADIO_OK, or why the line was refused (nothing is queued): SWOFTY_RADIO_BAD_TEXT
    (empty, invalid UTF-8 or a control character), SWOFTY_RADIO_TOO_LONG, SWOFTY_RADIO_BAD_AUDIO (not a relative
-   path inside the addon's folder, missing, or not a PCM .wav), SWOFTY_RADIO_BAD_SPEAKER (an unknown role or
-   category, a vehicle past 21, neither a vehicle nor a driver, an invalid or over-long driver reference),
+   path inside the addon's folder, missing, or not a PCM .wav; for clips also more than SWOFTY_RADIO_CLIPS, audio
+   set beside them, a clip that is not 16-bit PCM, or clips of different formats; a transcript with audio or clips;
+   gain other than 1 on an audio that is not 16-bit PCM), SWOFTY_RADIO_BAD_SPEAKER (an unknown role or category, a
+   vehicle past 21, neither a vehicle nor a driver, an invalid or over-long driver reference),
    SWOFTY_RADIO_RATE_LIMITED (SWOFTY_RADIO_RATE_LINES calls inside SWOFTY_RADIO_RATE_WINDOW_MS for the addon, refused
-   ones included), SWOFTY_RADIO_FULL (the queue holds SWOFTY_RADIO_QUEUE_LINES lines and none ranks below this one),
+   ones included), SWOFTY_RADIO_FULL (the queue holds SWOFTY_RADIO_QUEUE_LINES lines and none ranks below this one, or
+   SWOFTY_RADIO_QUEUE_LINES transcripts are showing),
    SWOFTY_RADIO_NO_ADDON (the caller's DLL is in no addon's manifest) or SWOFTY_RADIO_OFF (the core does not run the
    module on this build, or its feature is off). Any thread.
    cancel: drops the line of that id the caller posted: a queued one never starts, the playing one stops;
    SWOFTY_RADIO_OK, or SWOFTY_RADIO_UNKNOWN for no such line of the caller (it ended, or is another addon's).
    pending: how many of the caller's lines are queued or playing. */
-#define SWOFTY_RADIO_VERSION 1
+#define SWOFTY_RADIO_VERSION 2
 #define SWOFTY_RADIO_TEXT_BYTES 240
 #define SWOFTY_RADIO_AUDIO_BYTES 120
 #define SWOFTY_RADIO_DRIVER_BYTES 64
@@ -617,6 +630,11 @@ typedef struct SwoftyUi {
 #define SWOFTY_RADIO_RATE_WINDOW_MS 10000
 #define SWOFTY_RADIO_QUEUE_LINES 16
 #define SWOFTY_RADIO_WAIT_MS 30000
+#define SWOFTY_RADIO_CLIPS 24
+#define SWOFTY_RADIO_CROSSFADE_MS 6
+#define SWOFTY_RADIO_GAIN_MAX 4
+#define SWOFTY_RADIO_LIMIT_MILLIDB -100
+#define SWOFTY_RADIO_TRANSCRIPT 0x1
 enum {
     SWOFTY_RADIO_ENGINEER = 0,
     SWOFTY_RADIO_DRIVER = 1,
@@ -648,6 +666,11 @@ typedef struct SwoftyRadioLine {
     const char *driver;
     const char *text;
     const char *audio;
+    const char *const *clips;
+    uint32_t clip_count;
+    float gain;
+    uint32_t flags;
+    uint32_t reserved2;
 } SwoftyRadioLine;
 
 typedef struct SwoftyRadio {
@@ -657,6 +680,206 @@ typedef struct SwoftyRadio {
     int (*cancel)(uint32_t id);
     uint32_t (*pending)(void);
 } SwoftyRadio;
+
+/* Voice commands (swofty/systems/voice.hpp), read through the SwoftyCoreVoice export, so an addon built against this
+   header also loads on an older core (the export is missing there). The game keeps its own voice commands (its Talk
+   binding, the voice panel on the MFD, its engineer's answers); an addon takes the place of the game's speech
+   recogniser (the Microsoft Speech Platform). Table version 1.
+   recognise: the calling addon becomes the recogniser. r->listen(r->user, 1) runs when the game opens its listening
+   window (the player pressed Talk, or the window resumes after the engineer spoke) and (r->user, 0) when it closes
+   it, on the game's thread: return at once. Call it from SwoftyAddonInit or SWOFTY_ON_LOAD, before the game sets up
+   recognition at boot (later: SWOFTY_VOICE_LATE). One addon at a time (another one's call: SWOFTY_VOICE_TAKEN);
+   NULL withdraws the caller. Without a recogniser the game keeps its own.
+   heard: what was said in the window, UTF-8 text of at most SWOFTY_VOICE_TEXT_BYTES bytes, confidence 0 to 1; only
+   the recogniser calls it (SWOFTY_VOICE_NOT_RECOGNISER), from any thread, also after the window closed. The core
+   matches the text against the commands of the game's active list, ignoring letter case, punctuation and extra
+   spaces. A match runs the game's own path: the panel shows the command as recognised and the engineer answers. Any
+   other text fires voice.command on the flow thread; when a handler sets handled, the panel shows it as recognised,
+   otherwise as not recognised and the engineer asks to say it again. Empty text is not recognised.
+   commands: the commands a recogniser should expect, the game's active list first, then every addon command, each
+   followed by '\n', UTF-8; SWOFTY_VOICE_TOO_SMALL with *len the size needed when cap is too small or out is NULL.
+   add: a command of the calling addon, a phrase of 1 to SWOFTY_VOICE_PHRASE_BYTES - 1 bytes; *id receives its id
+   (bit 31 set), which voice.command carries when the text matches the phrase. The same phrase twice gives the same
+   id. At most SWOFTY_VOICE_COMMANDS across addons (SWOFTY_VOICE_FULL).
+   state: SWOFTY_VOICE_STATE_OFF (no module, or its feature is off), _GAME (the game runs its own recogniser),
+   _WAITING (a recogniser is registered, the game has not set recognition up yet), _IDLE or _LISTENING.
+   run: runs a command of the game's active list as if the player had said it, with no speech: command is the
+   keyword's name as the game's speech_recognition.xml spells it ("Box", "Engineer Quiet"; the same in every
+   language) or its phrase in the speech language ("box this lap"). Any addon may call it, from any thread, whether an
+   addon or the game recognises speech. SWOFTY_VOICE_OK: the game takes it on its next speech update exactly as a
+   spoken one (the panel, the command, the engineer's answer; whether the game then acts, a pit stop for example, is
+   the game's rule, as for a spoken command). SWOFTY_VOICE_NOT_ACTIVE: the game has no speech recognition, or its
+   active list has no such enabled command right now (each session type and the engineer's questions have their own
+   list). */
+#define SWOFTY_VOICE_VERSION 1
+#define SWOFTY_VOICE_TEXT_BYTES 240
+#define SWOFTY_VOICE_PHRASE_BYTES 64
+#define SWOFTY_VOICE_ADDON_BYTES 64
+#define SWOFTY_VOICE_COMMANDS 64
+#define SWOFTY_VOICE_ID_BIT 0x80000000u
+enum {
+    SWOFTY_VOICE_OK = 0,
+    SWOFTY_VOICE_OFF = 1,
+    SWOFTY_VOICE_NO_ADDON = 2,
+    SWOFTY_VOICE_TAKEN = 3,
+    SWOFTY_VOICE_LATE = 4,
+    SWOFTY_VOICE_NOT_RECOGNISER = 5,
+    SWOFTY_VOICE_BAD_TEXT = 6,
+    SWOFTY_VOICE_FULL = 7,
+    SWOFTY_VOICE_TOO_SMALL = 8,
+    SWOFTY_VOICE_NOT_ACTIVE = 9,
+};
+enum {
+    SWOFTY_VOICE_STATE_OFF = 0,
+    SWOFTY_VOICE_STATE_GAME = 1,
+    SWOFTY_VOICE_STATE_WAITING = 2,
+    SWOFTY_VOICE_STATE_IDLE = 3,
+    SWOFTY_VOICE_STATE_LISTENING = 4,
+};
+typedef void (*SwoftyVoiceListenFn)(void *user, int on);
+typedef struct SwoftyVoiceRecogniser {
+    uint32_t size;
+    uint32_t reserved;
+    void *user;
+    SwoftyVoiceListenFn listen;
+} SwoftyVoiceRecogniser;
+
+typedef struct SwoftyVoice {
+    uint32_t size;
+    uint32_t version;
+    int (*recognise)(const SwoftyVoiceRecogniser *r);
+    int (*heard)(const char *text, float confidence);
+    int (*commands)(char *out, size_t cap, size_t *len);
+    int (*add)(const char *phrase, uint32_t *id);
+    int (*state)(void);
+    int (*run)(const char *command);
+} SwoftyVoice;
+
+/* Enabled-addon queries (swofty/addons.hpp), read through the SwoftyCoreAddons export, so an addon built against
+   this header also loads on an older core (the export is missing there and on() returns 0). Table version 1.
+   on: returns 1 when the addon with that id is enabled in the current launch profile (native or data-only), 0 when
+   it is disabled, unknown, NULL or empty. Safe from any thread, from SWOFTY_REGISTER onward. */
+#define SWOFTY_ADDONS_VERSION 1
+typedef struct SwoftyAddons {
+    uint32_t size;
+    uint32_t version;
+    int (*on)(const char *id);
+} SwoftyAddons;
+
+/* The game's own voice lines (swofty/systems/speech.hpp), read through the SwoftyCoreSpeech export, so an addon built
+   against this header also loads on an older core (the export is missing there and every call answers
+   SWOFTY_SPEECH_OFF). Table version 1. Every call works out the calling addon from its return address and answers
+   SWOFTY_SPEECH_NO_ADDON for a DLL in no addon's manifest. Any thread.
+   mute: holds the caller's mute on the game's voice lines whose speaker name starts with `speaker` ("engineer" holds
+   engineer1) and whose category is `category` (SWOFTY_SPEECH_ANY_CATEGORY for every category). The game does not play
+   a muted line and shows no subtitle for it; it retires the line as if it had played, so whatever waits on it goes
+   on, and the core fires speech.line.dropped for it instead of speech.line. A line said through say_event or
+   say_stems is never muted. The mute holds until unmute or the game exits; the same mute twice is one mute. Returns
+   SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a speaker that is empty, longer than 31 bytes or not [A-Za-z0-9_]),
+   SWOFTY_SPEECH_FULL (the caller holds SWOFTY_SPEECH_MUTES mutes) or SWOFTY_SPEECH_OFF (the core cannot mute on this
+   build: the speech events are off or the line layout is not proven).
+   unmute: lifts that mute of the caller: SWOFTY_SPEECH_OK, or SWOFTY_SPEECH_UNKNOWN when the caller holds no such
+   mute.
+   mute_event, unmute_event: the same for the lines of one speech event of the game (`event`, any case, the name the
+   game requests it by: "eng_radiocheck"), whatever its speaker and category. The event mutes and the speaker mutes
+   share the SWOFTY_SPEECH_MUTES an addon may hold.
+   say_event: makes the game's speech system say its speech event `event` (a name from the game's speech events,
+   any case: "eng_gap_ahd", "eng_trailing"), then, as one utterance, the fragments the game's engineer says for each
+   of `values` (count 0 to SWOFTY_SPEECH_VALUES) in order. The core picks the variant the game would say next; each
+   part is a line of the game's on the event's speaker, with its radio sound, subtitle, volume and ducking, said one
+   after another. The core says one line at a time, so an utterance waits for the one before it; a part the game will
+   not play yet (under a line of higher priority) is asked for again for up to 20 seconds. *id (may be NULL) receives
+   the game's line id of the first part (speech.line carries it), or 0 when the utterance waits behind another.
+   Returns SWOFTY_SPEECH_OK, SWOFTY_SPEECH_BAD (a name that is empty, longer than SWOFTY_SPEECH_NAME_BYTES - 1 or not
+   [A-Za-z0-9_], too many values, a value of an unknown kind or one the game has no fragments for),
+   SWOFTY_SPEECH_UNKNOWN (the game has no such event loaded, or no variant it can say), SWOFTY_SPEECH_FULL (8
+   utterances wait already) or SWOFTY_SPEECH_OFF (the core cannot reach the game's speech system on this build, or
+   the session has none).
+   say_stems: the same for 1 to SWOFTY_SPEECH_PARTS stems said back to back as one utterance. A stem is a line's
+   subtitle stem ("eng_time_s_12") or "event#index" (variant index of a speech event, from 0: "eng_gap_ahd#2"). A
+   stem that is not an event's name is looked up among the variants of the event its name less a variant suffix
+   names ("eng_gap_ahd_03" in eng_gap_ahd); a stem whose event is named otherwise needs event#index.
+   has_event, has_stem: 1 when the game's loaded speech events hold that event, or a variant with that stem (or that
+   event#index), else 0. */
+#define SWOFTY_SPEECH_VERSION 1
+#define SWOFTY_SPEECH_NAME_BYTES 96
+#define SWOFTY_SPEECH_PARTS 8
+#define SWOFTY_SPEECH_VALUES 4
+#define SWOFTY_SPEECH_MUTES 32
+#define SWOFTY_SPEECH_ANY_CATEGORY 0xff
+enum {
+    SWOFTY_SPEECH_SECONDS = 1,
+    SWOFTY_SPEECH_LAPTIME = 2,
+    SWOFTY_SPEECH_NUMBER = 3,
+};
+enum {
+    SWOFTY_SPEECH_OK = 0,
+    SWOFTY_SPEECH_OFF = 1,
+    SWOFTY_SPEECH_NO_ADDON = 2,
+    SWOFTY_SPEECH_UNKNOWN = 3,
+    SWOFTY_SPEECH_BAD = 4,
+    SWOFTY_SPEECH_FULL = 5,
+};
+/* kind: SWOFTY_SPEECH_SECONDS (a gap or a time in seconds, 0 to 239.9, said to a tenth: "one point four seconds", "a
+   minute and twelve point three seconds"; a whole minute plus under a second has no fragments), SWOFTY_SPEECH_LAPTIME
+   (a lap time of 1:00.0 to 3:59.9 in seconds, said as minutes, seconds and tenth) or SWOFTY_SPEECH_NUMBER (a whole
+   number 0 to 59). */
+typedef struct SwoftySpeechValue {
+    uint32_t kind;
+    uint32_t reserved;
+    double value;
+} SwoftySpeechValue;
+
+typedef struct SwoftySpeech {
+    uint32_t size;
+    uint32_t version;
+    int (*mute)(const char *speaker, uint8_t category);
+    int (*unmute)(const char *speaker, uint8_t category);
+    int (*say_event)(const char *event, const SwoftySpeechValue *values, uint32_t count, uint32_t *id);
+    int (*say_stems)(const char *const *stems, uint32_t count, uint32_t *id);
+    int (*has_event)(const char *event);
+    int (*has_stem)(const char *stem);
+    int (*mute_event)(const char *event);
+    int (*unmute_event)(const char *event);
+} SwoftySpeech;
+/* The calling addon's rows on the race MFD (swofty/mfd.hpp, manifest hud.mfd_rows), read through the SwoftyCoreMfd
+   export, so an addon built against this header also loads on an older core (the export is missing there). Table
+   version 1. A row is named by the id its addon's manifest gives it; the core finds the addon from the module that
+   calls. Every call is safe from any thread; a change shows on the MFD from the next frame.
+   value: *index receives the row's current value index.
+   set_value: moves the row to that value (a read-only row too) and drops a set_text text. It fires no hud.mfd.row.
+   set_text: shows text in place of the value's own until the value changes; "" goes back to the value's text.
+   UTF-8, 1 to SWOFTY_MFD_TEXT_BYTES - 1 bytes.
+   set_tone: colours the row's value, SWOFTY_MFD_TONE_*.
+   set_pit_info: the pit graphics' info line (manifest hud.pit_info): label over value, the value in tone, on the pit
+   window graphic and the pit lane timer. label 1 to SWOFTY_MFD_LABEL_BYTES - 1 bytes, value 0 to
+   SWOFTY_MFD_TEXT_BYTES - 1; label "" hides the line. The last call from any addon with hud.pit_info shows.
+   Each returns SWOFTY_MFD_OK, SWOFTY_MFD_NO_ROW (the calling addon has no such row on the MFD this launch: unknown
+   id, the addon is off, or the page was full; for set_pit_info, the addon has no hud.pit_info or is off),
+   SWOFTY_MFD_BAD_VALUE (index or tone out of range, text too long or with a control character) or SWOFTY_MFD_OFF
+   (the build's MFD input is not proven; rows show their first value). */
+#define SWOFTY_MFD_VERSION 1
+#define SWOFTY_MFD_ROW_BYTES 33
+#define SWOFTY_MFD_ADDON_BYTES 64
+#define SWOFTY_MFD_TEXT_BYTES 17
+#define SWOFTY_MFD_LABEL_BYTES 25
+#define SWOFTY_MFD_OK 0
+#define SWOFTY_MFD_NO_ROW 1
+#define SWOFTY_MFD_BAD_VALUE 2
+#define SWOFTY_MFD_OFF 3
+#define SWOFTY_MFD_TONE_WHITE 0
+#define SWOFTY_MFD_TONE_GREEN 1
+#define SWOFTY_MFD_TONE_AMBER 2
+#define SWOFTY_MFD_TONE_RED 3
+typedef struct SwoftyMfd {
+    uint32_t size;
+    uint32_t version;
+    int (*value)(const char *row, uint32_t *index);
+    int (*set_value)(const char *row, uint32_t index);
+    int (*set_text)(const char *row, const char *text);
+    int (*set_tone)(const char *row, uint32_t tone);
+    int (*set_pit_info)(const char *label, const char *value, uint32_t tone);
+} SwoftyMfd;
 
 /* The list a ui tile event (ui.home.tiles, ui.career_content.tiles, ui.car_category.tiles, ui.era.tiles) hands a
    handler, as a versioned table of C functions: payload version 2 carries `const SwoftyTileList *tiles` next to the
@@ -885,6 +1108,44 @@ typedef struct SwoftyCareerWizard {
     int (*hide_driver_tab)(const char *group, const char *tab, int on);
     int (*clear)(const char *group);
 } SwoftyCareerWizard;
+
+/* Wizard choices (swofty/career_wizard.hpp, standard library 1.11, experimental), from the core export
+   SwoftyCoreCareerWizardChoices; not a SwoftyApi field. Table version 1. A choice is a tile added to a stock step of
+   one data group's career wizard. Its press pushes option (0x20..0xff, bytes the game's own options never use), fires
+   career.wizard.choice, then opens route (a link of the step's route group; NULL or "" for the route of the step the
+   wizard pushed). The wizard pushes next_step after option (0: the step the game pushes after its own Create a Team
+   option). id is the tile id ([a-z0-9_]); title and description are the tile's lng keys; chosen is the lng key of
+   its breadcrumb row on the confirm step (NULL or "": none). The tile shows only in wizards whose options hold
+   needs_option (0: every wizard of the group; 3: My Team). Version 1 takes choices on step 16 (team icons) only;
+   while a group has one there that shows, the wizard shows step 16 even where the game would skip it.
+   remove drops the calling addon's choice. picked: 1 when the running wizard's options hold option, 0 when not.
+   chosen_text: the breadcrumb row of option reads text (UTF-8) for the running wizard; NULL or "" goes back to the
+   choice's chosen key. step_route fires the route of the running wizard's last step from the screen whose view
+   model is vm (a wizard step or a screen a choice opened). */
+#define SWOFTY_CAREER_WIZARD_CHOICES_VERSION 1
+typedef struct SwoftyWizardChoice {
+    uint32_t size;
+    uint32_t step;
+    uint32_t option;
+    uint32_t next_step;
+    const char *group;
+    const char *id;
+    const char *title;
+    const char *description;
+    const char *chosen;
+    const char *route;
+    uint32_t needs_option;
+} SwoftyWizardChoice;
+
+typedef struct SwoftyCareerWizardChoices {
+    uint32_t version;
+    int (*available)(void);
+    int (*add)(const SwoftyWizardChoice *choice);
+    int (*remove)(const char *group, const char *id);
+    int (*picked)(uint32_t option);
+    int (*chosen_text)(uint32_t option, const char *text);
+    int (*step_route)(void *vm);
+} SwoftyCareerWizardChoices;
 
 /* Era picker boxes (swofty/era.hpp). Present on cores that have them, NULL otherwise; the table is read
    only when the core exports SwoftyCoreEra, and SWOFTY_API_ERA marks a header that declares it. A box
@@ -1225,10 +1486,22 @@ typedef struct SwoftyCareerSaves {
    SWOFTY_STANDINGS_NONE, race number 0, and the wins and podiums of the drivers it fielded in each round. The player's
    row has SWOFTY_STANDINGS_PLAYER in flags. Before the first scored session the drivers list is empty and the
    constructors list holds the game's season-start order on 0 points.
-   Every call reports SWOFTY_ASSET_LATE while no career is loaded (also in Grand Prix and the other modes) and before the
-   first read, and SWOFTY_ASSET_UNAVAILABLE on a build the read is not proven on. */
-#define SWOFTY_STANDINGS_VERSION 1
+   Every call but points_system reports SWOFTY_ASSET_LATE while no career is loaded (also in Grand Prix and the other
+   modes) and before the first read, and SWOFTY_ASSET_UNAVAILABLE on a build the read is not proven on.
+   Table version 2 adds points_system (a table of version 1 ends at constructors): the championship points system the
+   running session scores by, read from the session's own setup when it starts. It answers in every mode that scores a
+   race, a Grand Prix and a career included, and SWOFTY_ASSET_LATE when no such session runs. race and sprint hold the
+   points per finishing position, first place first, with the trailing zeros cut: race_count and sprint_count are the
+   positions that score, and sprint_count is 0 when the weekend has no sprint. fastest_lap_bonus is the point the fastest
+   lap adds and fastest_lap_limit the lowest finishing position that earns it (10), both 0 when the system has no
+   fastest lap point. source is SWOFTY_POINTS_FROM_GAME for one of the game's own presets (preset is its index in the
+   game's list, -1 when it is not known) and SWOFTY_POINTS_FROM_BOX for the preset a box's rules.points (session.points)
+   added (box holds the points rule's id). The table is that of the race; the sprint's is the sprint weekend's. */
+#define SWOFTY_STANDINGS_VERSION 2
 #define SWOFTY_STANDINGS_MAX_ROUNDS 32
+#define SWOFTY_POINTS_MAX_PLACES 32
+#define SWOFTY_POINTS_BOX_MAX 64
+enum { SWOFTY_POINTS_FROM_GAME = 1, SWOFTY_POINTS_FROM_BOX = 2 };
 #define SWOFTY_STANDINGS_NONE 0xffffffffu
 enum { SWOFTY_STANDINGS_PLAYER = 1 };
 enum { SWOFTY_STANDINGS_COMPLETE = 1 };
@@ -1262,13 +1535,184 @@ typedef struct SwoftyStandingsRow {
     uint32_t reserved[1];
 } SwoftyStandingsRow;
 
+typedef struct SwoftyPointsSystem {
+    uint32_t source;
+    int32_t preset;
+    uint32_t race_count;
+    uint32_t sprint_count;
+    int32_t fastest_lap_bonus;
+    int32_t fastest_lap_limit;
+    uint32_t reserved[2];
+    int32_t race[SWOFTY_POINTS_MAX_PLACES];
+    int32_t sprint[SWOFTY_POINTS_MAX_PLACES];
+    char box[SWOFTY_POINTS_BOX_MAX];
+} SwoftyPointsSystem;
+
 typedef struct SwoftyStandings {
     uint32_t version;
     int (*available)(void);
     int (*season)(SwoftyStandingsSeason *out);
     int (*drivers)(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count);
     int (*constructors)(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count);
+    int (*points_system)(SwoftyPointsSystem *out); /* version 2 */
 } SwoftyStandings;
+
+/* My Team (standard library 1.11, experimental), from the core export SwoftyCoreMyTeam; not a SwoftyApi field.
+   Table version 1. Every call returns SWOFTY_ASSET_OK, SWOFTY_ASSET_LATE (no My Team career loaded or being created),
+   SWOFTY_ASSET_UNAVAILABLE (a game function it needs does not resolve on the running build) or SWOFTY_ASSET_INVALID.
+   The json calls write UTF-8 JSON into json (cap bytes) and its length into *len; a cap too small (or json NULL)
+   returns SWOFTY_TOO_SMALL with *len set.
+   team: the loaded My Team career's team. team_kind 0 is a game database team (an adopted team or an icon team), 1 a
+   created team; flags has SWOFTY_MY_TEAM_EXISTING when the career runs an adopted existing team.
+   grid_teams: the real teams of a career data group (f1_career_2025, f1_career_2026):
+   [{"team": stat, "label": "...", "name": "...", "drivers": [{"driver": stat, "label": "...", "name": "..."}]}].
+   adopt: makes a real team the team of the My Team career being created in this wizard run:
+   {"team": stat or label, "teammate": stat or label, "driver": stat or label}; the teammate is the real driver who
+   stays; driver (optional) is the driver the player races as, who may be off the team (a teamless driver the
+   adoption seats), and a teamless teammate is seated with him in place of the team's own drivers.
+   adoption: the pending adoption (wizard) or the loaded career's, as {"team", "teammate", "driver", "data_group",
+   "state"}.
+   clear_adoption: drops a pending adoption.
+   The economy calls (cash .. snapshot) act on the loaded career's player team (its one human entrant) and run on the
+   game's flow thread (SWOFTY_ASSET_LATE from another thread or with no career loaded); a write the game did not apply
+   as asked returns SWOFTY_REFUSED. Writes go the game's way: cash as a My Team reward bank transaction, resource points
+   through the game's wallet adjust, renown and sponsor loyalty as the game's award messages, facilities by completing
+   upgrade nodes as a finished build does. Cash, facilities, renown and sponsors are My Team only
+   (SWOFTY_ASSET_UNAVAILABLE in Driver Career); resource points work in both modes (the driver's wallet in Driver
+   Career). cash: the bank balance Team HQ shows. add_cash: a non-zero 32-bit amount, the balance clamped to
+   0..INT32_MAX. resource_points / add_resource_points: the spendable RP wallet, clamped to 0..999999 (SWOFTY_REFUSED
+   for a wallet the game marks unlimited). facilities: {"team", "team_kind", "facilities": [{"facility":
+   "engineering" | "personnel" | "corporate", "phase", "workforce": {"used", "cap"}, "next_phase_at", "level",
+   "highest_phase_seen", "workforce_cap_override", "nodes_total", "nodes_built", "nodes_available", "building":
+   [{"node", "name", "days", "days_left"}], "nodes": [{"node", "name", "status": "locked" | "available" | "building" |
+   "built", "phase", "workforce", "cost", "days", "days_left"}]}], "teams": [{"team", "team_kind", "player", "phases":
+   {"engineering": n, ...}, "levels": {"engineering": n, ...}}]}; "phase" and "workforce" are the Phase and workforce
+   used / cap Team HQ shows, "level" the highest node phase built. set_facility: {"facility": name or 0..2, "phase":
+   n} builds that facility's upgrades, lowest phase first, until Team HQ shows Phase n; {"facility", "level": 1..4}
+   builds every upgrade up to that node phase; {"complete": true} (with an optional "facility" and "node") finishes
+   the builds in progress. renown: the team's renown points and level (the renown
+   tiers they reach). add_renown: points to add (clamped to 0..100000). add_sponsor_loyalty: loyalty for the primary
+   sponsor, 1..100000, reason 0..5 (race weekend primary, race weekend secondary, seasonal goal, facility request,
+   department event, activity). snapshot: {"mode", "team", "team_kind", "driver", "cash": {"balance", "accounts":
+   [{"category", "balance", "minimum"}], "history": [{"type", "amount", "day"}]}, "resource_points": {"points", "per":
+   "team" | "driver", "unlimited"}, "renown": {"points", "level", "tiers"}, "facilities": {"engineering": phase, ...},
+   "facility_levels": {"engineering": level, ...},
+   "sponsors": {"primary", "list": [{"sponsor", "name", "active", "slot", "loyalty", "level", "max_loyalty"}]},
+   "cost_cap": {"season", "seasons": [{"season", "expenses", "cost_cap", "modifier"}]}}, null for a part the mode
+   does not have.
+   The setup calls (hide_setup_tile, skip_setup_question, setup_text) shape the My Team setup after a wizard choice's
+   pick and hold while the running wizard holds that choice's option (SWOFTY_ASSET_LATE when it holds none);
+   the core drops them once it no longer does. skip_setup_question: "facilities" or "car_development", the Background
+   tile's middle questions (SWOFTY_ASSET_INVALID for another name); a skipped question takes its first card as the
+   answer. setup_text: a lng_* key the game shows with text while the hold lasts; NULL or "" text drops it.
+   Table version 2 adds the Team Principal move (flow thread, a loaded My Team career). switch_team moves the player
+   to an AI race seat of team to_team (stat id; to_kind 0 a database team, 1 a created team): the human entrant row,
+   the owner maps and the facilities' ai_auto flags change hands, and everything else (bank, resource points, R&D,
+   facilities, sponsors, renown, cost cap) stays with its team. flags SWOFTY_MY_TEAM_RELEASE_OLD also releases every
+   row left on the old team to free agency, for a team that is about to close. json (NULL or cap bytes; 512 is plenty,
+   *len is its size without the NUL and nothing is written when it does not fit; the move is never repeated) is {"ok", "code", "error", "from": {"team", "kind"}, "to": {"team", "kind"},
+   "driver", "released"}. A move fires my_team.team_switched; a refused one leaves the career as it was
+   (SWOFTY_REFUSED). offers opens the game's confirm popup with Team Principal offers: request_json {"title", "text",
+   "forced", "flags", "offers": [{"team" (stat id or label), "kind", "name", "line"}]}; *token (may be NULL) is the id
+   the my_team.offer_result event carries once the player has chosen. forced: there is no way out, the popup comes back
+   until an offer is accepted. Accepting calls switch_team with flags. */
+#define SWOFTY_MY_TEAM_VERSION 2
+enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+/* switch_team flags. */
+enum { SWOFTY_MY_TEAM_RELEASE_OLD = 1 };
+
+typedef struct SwoftyMyTeamInfo {
+    uint32_t size;
+    uint32_t team_stat;
+    uint32_t team_kind;
+    uint32_t vehicle_stat;
+    uint32_t vehicle_kind;
+    uint32_t flags;
+    char data_group[64];
+    char team_label[64];
+    char team_name[64];
+} SwoftyMyTeamInfo;
+
+typedef struct SwoftyMyTeam {
+    uint32_t version;
+    int (*available)(void);
+    int (*team)(SwoftyMyTeamInfo *out);
+    int (*grid_teams)(const char *data_group, char *json, size_t cap, size_t *len);
+    int (*adopt)(SwoftyText request_json);
+    int (*adoption)(char *json, size_t cap, size_t *len);
+    int (*clear_adoption)(void);
+    int (*pick_team)(SwoftyText request_json);
+    int (*hide_setup_tile)(const char *tile, int on);
+    int (*cash)(int64_t *balance);
+    int (*add_cash)(int64_t amount);
+    int (*resource_points)(int64_t *points);
+    int (*add_resource_points)(int64_t amount);
+    int (*facilities)(char *json, size_t cap, size_t *len);
+    int (*set_facility)(SwoftyText request_json);
+    int (*renown)(double *points, int32_t *level);
+    int (*add_renown)(double delta);
+    int (*add_sponsor_loyalty)(int32_t amount, uint32_t reason);
+    int (*snapshot)(char *json, size_t cap, size_t *len);
+    int (*skip_setup_question)(const char *question, int on);
+    int (*setup_text)(const char *key, const char *text);
+    int (*switch_team)(uint32_t to_team, uint32_t to_kind, uint32_t flags, char *json, size_t cap, size_t *len);
+    int (*offers)(SwoftyText request_json, uint32_t *token);
+} SwoftyMyTeam;
+
+/* My Team data groups (standard library 1.11, experimental), from the core export SwoftyCoreMyTeamGroups; not a
+   SwoftyApi field. groups answers a JSON array with one object per career data group a My Team career can run on:
+   {"group", "mode", "content", "owner", "stock"}. The stock My Team career comes first (stock true, content
+   "game"), then every My Team content an addon registered (careers = my_team or both), in registration order, with
+   its content id, the addon that registered it and its game mode label. SWOFTY_TOO_SMALL with *len set when cap
+   is too small or json is NULL. */
+#define SWOFTY_MY_TEAM_GROUPS_VERSION 1
+
+typedef struct SwoftyMyTeamGroups {
+    uint32_t size;
+    uint32_t version;
+    int (*groups)(char *json, size_t cap, size_t *len);
+} SwoftyMyTeamGroups;
+
+/* Career R&D (standard library 1.11, experimental), from the core export SwoftyCoreCareerRnd; not a SwoftyApi field.
+   Every team's upgrades in both career modes (Driver Career too), and the game's own R&D transitions. Call them on
+   the game's flow thread (SWOFTY_ASSET_LATE from another thread or with no career loaded); SWOFTY_ASSET_UNAVAILABLE
+   on a build the calls are not proven on. JSON calls return SWOFTY_TOO_SMALL with *len set (the size without the
+   NUL) when cap is too small or json is NULL. teams: {"day", "lifecycle": "research_develop_fit" | "research_only",
+   "player_team", "teams": [{"team" (packed key), "team_stat", "player", "mode", "owner", "counts": {"total",
+   "unavailable", "available", "in_progress", "pending_development", "in_development", "pending_fitting",
+   "completed", "failed", "facility_locked"}}]}. upgrades: team -1 for the player's team or a packed team key;
+   {"team", "team_stat", "player", "mode", "owner", "day", "lifecycle", "upgrades": [{"upgrade" (node hash), "car" (0 or
+   1: in My Team each of the team's two cars has its own tree, so an upgrade is listed once per car; Driver Career
+   has one tree, car 0), "name",
+   "department": "aerodynamics" | "chassis" | "durability" | "powertrain" | "tyres", "department_id", "state":
+   "unavailable" | "available" | "in_progress" | "completed" | "failed" | "invalid" | "pending_development" |
+   "in_development" | "pending_fitting", "state_id", "fitted", "start_day", "end_day", "progress" (0..1, while in
+   progress or in development), "cost", "days", "develop_cost", "develop_days", "adaptation", "facility_locked",
+   "facility_level", "shared", "reason"}]}. A request is JSON: {"team": "player" | key, "upgrade": hash | "name":
+   upgrade name | "all": true with an optional "department", "car": 0 | 1 (both cars when missing), "days": 0..365}. research and develop run the
+   game's start (instant when days is 0 or missing, else ending that many days on) and, for an upgrade already in
+   progress, its cancel first; RP is not charged. fit, unfit and cancel (with the game's refund) go through the R&D
+   screen's purchase request handler, one upgrade on one car each (SWOFTY_ASSET_INVALID without "car" when the
+   upgrade is on both cars). reset puts upgrades back to their unresearched state, as the
+   game's reset does. A write returns SWOFTY_ASSET_OK when every named upgrade reached the stage, SWOFTY_REFUSED when
+   one did not (the game refused, or prerequisites, a facility lock, adaptation, Tyres without the Tyres addon), and
+   SWOFTY_ASSET_INVALID for a bad request; last answers the touched upgrades after the latest write on this thread,
+   each with its "reason". */
+#define SWOFTY_CAREER_RND_VERSION 1
+
+typedef struct SwoftyCareerRnd {
+    uint32_t size;
+    uint32_t version;
+    int (*teams)(char *json, size_t cap, size_t *len);
+    int (*upgrades)(int64_t team, char *json, size_t cap, size_t *len);
+    int (*research)(SwoftyText request_json);
+    int (*develop)(SwoftyText request_json);
+    int (*fit)(SwoftyText request_json);
+    int (*unfit)(SwoftyText request_json);
+    int (*cancel)(SwoftyText request_json);
+    int (*reset)(SwoftyText request_json);
+    int (*last)(char *json, size_t cap, size_t *len);
+} SwoftyCareerRnd;
 
 /* Session operations (standard library 1.6), from the core export SwoftyCoreSessionOps; not a SwoftyApi
    field. Table version 1. Every call runs on the game's flow thread and reports SWOFTY_ASSET_UNAVAILABLE
@@ -1286,8 +1730,29 @@ typedef struct SwoftyStandings {
    car on the session's rules object, which the core captures when the game initialises its rule manager; the
    car goes to the AI with the DISQUALIFIED reason. SWOFTY_ASSET_LATE before the session has a rule manager or
    while the car has no controller set, SWOFTY_ASSET_UNAVAILABLE when the binding does not resolve; queued to the
-   next frame like set_control. Version 1 is the members before it and keeps its layout. */
-#define SWOFTY_SESSION_OPS_VERSION 2
+   next frame like set_control. Version 1 is the members before it and keeps its layout.
+   Version 3 adds the red flag, the garages and the session clock. red_flag_show shows the game's red flag in a
+   practice or qualifying session (RedFlagSystem state 1 with its countdown held, RedFlagStatusChangedMessage {1} and
+   RedFlagWaved {0} posted on the game's bus, the HUD message flags_red opened, and the zone
+   yellow messages flags_yellow* refused while it is out); SWOFTY_REFUSED in a race session or while a red flag is
+   out, SWOFTY_ASSET_LATE with no live session. red_flag_withdraw closes the HUD messages the game still shows and resets the red flag
+   this library showed (RedFlagSystem vtable slot 11); SWOFTY_ASSET_LATE when none is shown. red_flag_held answers 1 while one it showed is out.
+   red_flag_frequency reads the session option red_flag_frequency (0 off, 1 reduced, 2 standard, 3 increased).
+   garage_send puts the car with that vehicle id in its garage (Game_Garage_ReturnVehicleToGarage without the
+   time skip, fuel or wear the pause menu's Return to Garage adds); SWOFTY_REFUSED, with no game call, for a car
+   that Return to Garage refuses (pit lane record state 0 or 9..12, a return already pending at GarageSystem +0x220,
+   or a record that does not read). garage_send_all does it for every car (the same call for every car of every
+   garage entry), skips those cars and answers SWOFTY_REFUSED when it skipped every car. garage_exit_hold holds (1) or releases (0) the garage exit: the
+   AI's garage release waits while held (the core re-asserts it every frame), and on release the next AI car leaves
+   at once and the rest follow at the game's spacing; the player's garage cockpit leave commands fire
+   session.garage.leave and are refused while held, and a leave already under way when the hold began is sent back
+   to the garage once the car is out. garage_exit_held answers 1 while held. clock_pause and clock_resume add and
+   remove the session clock's red flag pause reason (Sess_SessionTimeSystem_AddPauseReason / RemovePauseReason,
+   reason 4); SWOFTY_ASSET_UNAVAILABLE for a remote clock (a network client's), where the game ignores them.
+   clock_paused answers 1 while the core holds that reason. The core undoes a held red flag, garage exit and clock pause when the
+   session ends. Every call that changes the game runs on the flow thread; a call from another thread is queued to
+   the next frame. */
+#define SWOFTY_SESSION_OPS_VERSION 3
 
 typedef struct SwoftySessionOps {
     uint32_t version;
@@ -1299,6 +1764,17 @@ typedef struct SwoftySessionOps {
     int (*spectator_set_camera)(int32_t camera);
     int (*spectator_current)(int32_t *car, int32_t *camera);
     int (*disqualify)(uint32_t car);
+    int (*red_flag_show)(void);
+    int (*red_flag_withdraw)(void);
+    int (*red_flag_held)(void);
+    int (*red_flag_frequency)(int32_t *value);
+    int (*garage_send)(uint32_t car);
+    int (*garage_send_all)(void);
+    int (*garage_exit_hold)(int held);
+    int (*garage_exit_held)(void);
+    int (*clock_pause)(void);
+    int (*clock_resume)(void);
+    int (*clock_paused)(void);
 } SwoftySessionOps;
 
 /* Content ownership (standard library 1.8, experimental), from the core export SwoftyCoreContentOps; not a
@@ -1395,6 +1871,7 @@ typedef struct SwoftyContentOps {
 #define SWOFTY_LIVE_HAVE_PIT_TIMING (1ull << 36)
 #define SWOFTY_LIVE_HAVE_SECTOR_BESTS (1ull << 37)
 #define SWOFTY_LIVE_HAVE_SC_DELTA (1ull << 38)
+#define SWOFTY_LIVE_HAVE_SURFACE (1ull << 39)
 
 #define SWOFTY_LIVE_CAR_PLAYER (1u << 0)
 #define SWOFTY_LIVE_CAR_AI_DRIVING (1u << 1)
@@ -1453,7 +1930,11 @@ typedef struct SwoftyLiveCar {
        what was reserved: the struct's size and every other offset are unchanged. */
     uint8_t tyre_damage[4];
     float tyre_deflation[4];
-    uint32_t reserved[1];
+    /* Each wheel's contact surface type (SWOFTY_LIVE_HAVE_SURFACE), RL, RR, FL, FR (matching tyre_damage and F1 UDP
+       m_surfaceType: 0 tarmac, 1 rumble strip/kerb, 2 concrete, 3 rock, 4 gravel, 5 mud, 6 sand, 7 grass, 8 water,
+       9 cobblestone, 10 metal, 11 ridged, 12 no contact/unknown). Takes the final reserved word: the struct's size
+       (208 bytes) and every other offset are unchanged. */
+    uint8_t surface[4];
 } SwoftyLiveCar;
 
 #define SWOFTY_LIVE_SHAVE_TYPE (1ull << 0)
@@ -1477,6 +1958,8 @@ typedef struct SwoftyLiveCar {
 #define SWOFTY_LIVE_SHAVE_PIT_WINDOW (1ull << 18)
 #define SWOFTY_LIVE_SHAVE_START_LIGHTS (1ull << 19)
 #define SWOFTY_LIVE_SHAVE_HUD (1ull << 20)
+#define SWOFTY_LIVE_SHAVE_MFD (1ull << 21)
+#define SWOFTY_LIVE_SHAVE_CAMERA (1ull << 22)
 
 #define SWOFTY_LIVE_NO_CAR 0xff
 #define SWOFTY_LIVE_SC_DEPLOYED 0
@@ -1489,6 +1972,21 @@ typedef struct SwoftyLiveCar {
 #define SWOFTY_LIVE_HUD_REPLAY 4
 #define SWOFTY_LIVE_HUD_PHOTO 8
 #define SWOFTY_LIVE_HUD_PAUSED 16
+
+#define SWOFTY_LIVE_MFD_CLOSED 0xff
+
+#define SWOFTY_LIVE_CAMERA_UNKNOWN 0
+#define SWOFTY_LIVE_CAMERA_COCKPIT 1
+#define SWOFTY_LIVE_CAMERA_TCAM 2
+#define SWOFTY_LIVE_CAMERA_TCAM_OFFSET 3
+#define SWOFTY_LIVE_CAMERA_CHASE_NEAR 4
+#define SWOFTY_LIVE_CAMERA_CHASE_FAR 5
+#define SWOFTY_LIVE_CAMERA_OTHER 6
+#define SWOFTY_LIVE_CAMERA_TRACKSIDE 7
+#define SWOFTY_LIVE_CAMERA_REVERSE_POD 8
+#define SWOFTY_LIVE_CAMERA_NOSE 9
+#define SWOFTY_LIVE_CAMERA_NOSE_ALT 10
+#define SWOFTY_LIVE_CAMERA_WING 11
 
 #define SWOFTY_LIVE_MODE_UNKNOWN 0
 #define SWOFTY_LIVE_MODE_GRAND_PRIX 1
@@ -1551,7 +2049,15 @@ typedef struct SwoftyLiveSession {
        states and pause calls, not its HUD setting. */
     uint8_t hud_visible;
     uint8_t hud_hidden_by;
-    uint8_t pad2[2];
+    /* The player's MFD (SWOFTY_LIVE_SHAVE_MFD): the panel open on it, SWOFTY_LIVE_MFD_CLOSED while it is closed. From
+       the game's UDP Car Telemetry packet (m_mfdPanelIndex), so it needs the game's UDP telemetry output on. It takes
+       the first byte of what was pad2[2]. */
+    uint8_t mfd_panel;
+    /* The camera the game shows (SWOFTY_LIVE_SHAVE_CAMERA): SWOFTY_LIVE_CAMERA_*, the player's on-board camera while
+       driving (cockpit, T-cam, chase, nose, wing), else what the view state classifies (a trackside or replay
+       camera). From the camera the game sets on its first viewport (the [view] kind=... log lines). It takes what
+       was pad2. */
+    uint8_t camera;
     uint32_t reserved[1];
 } SwoftyLiveSession;
 
@@ -1705,7 +2211,7 @@ typedef struct SwoftyLive {
    SWOFTY_CAR_CHASSIS_BALLAST_KG rebuilds the mass without fuel until the next fuel update.
    Virtual fields (engine.power_scale, engine.limiter_offset_rpm, ai.grip_scale) write nothing to game data: the
    core's handlers on site_Car_EngineDriveTorque and site_Ai_TableGripInput read them per car. */
-#define SWOFTY_CAR_OPS_VERSION 4
+#define SWOFTY_CAR_OPS_VERSION 5
 #define SWOFTY_CAR_ALL 0xffffffffu
 
 #define SWOFTY_CAR_STEERING_LOCK 1u
@@ -1838,6 +2344,36 @@ typedef struct SwoftyLive {
 #define SWOFTY_CAR_AI_BLOCKING_AVOIDANCE_DECREASE_RATE 126u
 #define SWOFTY_CAR_AI_BLOCKING_MERGE_BACK_TO_RACING_LINE 127u
 
+/* Version 7: the EnergyRecoverySystem and the power unit wear rates, read by the game on every step, so a write reaches
+   the car on the next one. ERS_MAX_DEPLOY_POWER W (2025 126.3e3, 2026 350e3); ERS_DEPLOY_LIMIT J deployed per lap
+   (DeployLimitMGUK); ERS_HARVEST_LIMIT J the MGU-K may harvest per lap, the limit in force (the ERS reset copies
+   HarvestLimitMGUK into it); the MGU-K and MGU-H harvest efficiencies; the MGU-K brake torque limit (Nm); the MGU-H
+   exhaust power coefficient; the ES and MGU-K base wear rates. ENGINE_WEAR_*_RATE are the Engine's ICE, TC, MGU-H and
+   CE wear rates (per hour of use). ERS_GEAR_BASE + mode * 8 + gear - 1 is the deploy fraction of one forward gear
+   (1 to 8) in one ERS mode (0 none, 1 medium, 2 overtake, 3 hotlap): the game deploys MaxDeployPower x fraction x
+   the track's factor, the product clamped to -1 .. 1. Group fields take scale layers only and multiply every field
+   they name: ERS_DEPLOY_SCALE_BASE + mode the mode's eight gear cells, ERS_DEPLOY_SCALE_GEAR_1 + gear - 1 that gear in
+   every mode, ERS_HARVEST_SCALE both harvest efficiencies, PU_WEAR_SCALE the six wear rates; get returns the group's
+   own factor and set answers SWOFTY_ASSET_UNAVAILABLE. */
+#define SWOFTY_CAR_ERS_MAX_DEPLOY_POWER 128u
+#define SWOFTY_CAR_ERS_DEPLOY_LIMIT 129u
+#define SWOFTY_CAR_ERS_HARVEST_LIMIT 130u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUK 131u
+#define SWOFTY_CAR_ERS_HARVEST_EFFICIENCY_MGUH 132u
+#define SWOFTY_CAR_ERS_MAX_BRAKE_TORQUE_MGUK 133u
+#define SWOFTY_CAR_ERS_EXHAUST_POWER_COEFFICIENT 134u
+#define SWOFTY_CAR_ERS_WEAR_RATE_ES 135u
+#define SWOFTY_CAR_ERS_WEAR_RATE_MGUK 136u
+#define SWOFTY_CAR_ENGINE_WEAR_ICE_RATE 137u
+#define SWOFTY_CAR_ENGINE_WEAR_TC_RATE 138u
+#define SWOFTY_CAR_ENGINE_WEAR_MGUH_RATE 139u
+#define SWOFTY_CAR_ENGINE_WEAR_CE_RATE 140u
+#define SWOFTY_CAR_ERS_GEAR_BASE 144u /* 144 .. 175 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_BASE 176u /* 176 .. 179 */
+#define SWOFTY_CAR_ERS_DEPLOY_SCALE_GEAR_1 180u /* 180 .. 187 */
+#define SWOFTY_CAR_ERS_HARVEST_SCALE 188u
+#define SWOFTY_CAR_PU_WEAR_SCALE 189u
+
 #define SWOFTY_CAR_FUEL_MIX_LEAN 1u
 #define SWOFTY_CAR_FUEL_MIX_STANDARD 2u
 #define SWOFTY_CAR_FUEL_MIX_RICH 4u
@@ -1871,6 +2407,18 @@ typedef struct SwoftyCarOps {
        MFD does not offer the car (unlock_fuel_mixes makes one offered); SWOFTY_ASSET_UNAVAILABLE when the core has
        no mode switch on this build. */
     int (*set_fuel_mix)(uint32_t index, uint32_t mode);
+    /* version 5. setup_slider: the step car_setup slider `slider` (0 to 41) holds in the setup the car last applied,
+       and the setup screen's step count and range of that slider (the car_setup.sliders cells; the screen shows
+       lerp(min, max, step / steps), psi for the tyre pressures 21 front right, 22 front left, 23 rear right, 24 rear
+       left). steps, min and max may be NULL. SWOFTY_ASSET_LATE until the car has applied a setup;
+       SWOFTY_ASSET_UNAVAILABLE, with *step set, when the screen's cells do not resolve on this build.
+       queue_setup_step: the step a tyre pressure slider (21 to 24) takes when the crew fits the car's tyres at its
+       next stop (session.pit_stop.tyres): the core writes it into the car's setup and re-applies the four pressure
+       sliders alone, which sets the fitted tyres' pressures and fires car.setup.applied with the new steps. A step of
+       -1 withdraws the request. SWOFTY_ASSET_INVALID for another slider or a step above the slider's count;
+       SWOFTY_ASSET_UNAVAILABLE when the core has no setup apply call on this build. */
+    int (*setup_slider)(uint32_t index, uint32_t slider, int32_t *step, int32_t *steps, float *min, float *max);
+    int (*queue_setup_step)(uint32_t index, uint32_t slider, int32_t step);
 } SwoftyCarOps;
 
 /* Memory checks (standard library, swofty/mem.hpp), from the core export SwoftyCoreMem; not a SwoftyApi field, so
@@ -2243,6 +2791,14 @@ typedef const SwoftySessionHost *(*SwoftyCoreSessionHostFn)(void);
 typedef uint32_t (*SwoftyCoreLangVersionFn)(void);
 typedef const SwoftyUi *(*SwoftyCoreUiFn)(void);
 typedef const SwoftyRadio *(*SwoftyCoreRadioFn)(void);
+typedef const SwoftyAddons *(*SwoftyCoreAddonsFn)(void);
+typedef const SwoftySpeech *(*SwoftyCoreSpeechFn)(void);
+typedef const SwoftyMfd *(*SwoftyCoreMfdFn)(void);
+typedef const SwoftyVoice *(*SwoftyCoreVoiceFn)(void);
+typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
+typedef const SwoftyCareerWizardChoices *(*SwoftyCoreCareerWizardChoicesFn)(void);
+typedef const SwoftyCareerRnd *(*SwoftyCoreCareerRndFn)(void);
+typedef const SwoftyMyTeamGroups *(*SwoftyCoreMyTeamGroupsFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -2273,6 +2829,13 @@ SWOFTY_EXPORT const SwoftySessionHost *SwoftyCoreSessionHost(void);
 SWOFTY_EXPORT uint32_t SwoftyCoreLangVersion(void);
 SWOFTY_EXPORT const SwoftyUi *SwoftyCoreUi(void);
 SWOFTY_EXPORT const SwoftyRadio *SwoftyCoreRadio(void);
+SWOFTY_EXPORT const SwoftyAddons *SwoftyCoreAddons(void);
+SWOFTY_EXPORT const SwoftySpeech *SwoftyCoreSpeech(void);
+SWOFTY_EXPORT const SwoftyMfd *SwoftyCoreMfd(void);
+SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
+SWOFTY_EXPORT const SwoftyCareerWizardChoices *SwoftyCoreCareerWizardChoices(void);
+SWOFTY_EXPORT const SwoftyCareerRnd *SwoftyCoreCareerRnd(void);
+SWOFTY_EXPORT const SwoftyMyTeamGroups *SwoftyCoreMyTeamGroups(void);
 
 #ifdef __cplusplus
 }

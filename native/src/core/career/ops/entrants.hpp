@@ -52,8 +52,6 @@ struct Bindings {
 };
 
 extern Bindings bindings;
-// The thread that last ran the frame callback; an operation runs on it or before the first frame.
-extern std::atomic<uint32_t> flow_tid;
 
 uintptr_t bind(const char *id);
 
@@ -125,8 +123,8 @@ private:
 };
 
 bool lineup_bound(std::string &missing);
+// On the claimed flow tick's thread (runtime/flow_thread.hpp), or before the first tick.
 bool on_flow_thread();
-void frame(double, void *);
 bool writable(uintptr_t p, size_t n);
 int post(void *msg);
 uintptr_t component(const char *desc_id);
@@ -150,6 +148,20 @@ const char *plan_signing(uintptr_t manager, const std::vector<uintptr_t> &object
 bool sign_contract(uintptr_t e, uintptr_t manager, const Signing &s);
 bool release_contract(uintptr_t e, uintptr_t manager, uint32_t driver, bool &found);
 uintptr_t car_numbers(uintptr_t e, uintptr_t manager);
+uintptr_t my_team_car_numbers(uintptr_t e, uintptr_t my_team);
+
+struct PendingSync {
+    bool ok = false;
+    size_t retargeted = 0, dropped_moves = 0, dropped_quotes = 0;
+    std::string note;
+};
+
+struct SeatedDriver {
+    uint32_t driver, team;
+};
+
+PendingSync reconcile_pending(uintptr_t my_team, const std::vector<SeatedDriver> &seated, const std::vector<uint32_t> &released,
+                              uint32_t player_team, bool has_player);
 bool finalise(uintptr_t e, const Baseline &baseline, uint64_t &changes);
 
 }

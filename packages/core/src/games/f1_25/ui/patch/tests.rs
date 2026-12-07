@@ -1209,6 +1209,8 @@ fn a_short_addon_settings_list_keeps_one_home_screen() {
 
 fn setup() -> SetupRoutes {
     SetupRoutes {
+        entry_source: SETUP_ENTRY_SOURCE.into(),
+        open_message: DRIVER_CAREER.into(),
         route: "career_wizard_driver_career_pg".into(),
         home: "swofty_setup_career_wizard_driver_career_pg".into(),
         rows: "swofty_addon_career_wizard_driver_career_pg_2".into(),
@@ -1218,6 +1220,105 @@ fn setup() -> SetupRoutes {
         back_flow: "frontend_flow".into(),
         back_route: "back_career_wizard_driver_career_pg".into(),
     }
+}
+
+fn setup_my_team() -> SetupRoutes {
+    SetupRoutes {
+        entry_source: "career_wizard_my_team_career".into(),
+        open_message: "my_team_career".into(),
+        route: "career_wizard_my_team_pg".into(),
+        home: "swofty_setup_career_wizard_my_team_pg".into(),
+        rows: "swofty_addon_career_wizard_my_team_pg_2".into(),
+        back_route: "back_career_wizard_my_team_pg".into(),
+        ..setup()
+    }
+}
+
+#[test]
+fn a_my_team_career_setup_copies_the_my_team_tile_route_and_goes_back_to_the_my_team_content_select() {
+    let d = setup();
+    let m = setup_my_team();
+    let entry = |id: &str| {
+        route(
+            id,
+            vec![
+                route_cmd("InputState", 1, &[], None),
+                route_cmd(
+                    "TriggerSubRoute",
+                    2,
+                    &[("SubRoute", "close"), ("Target", &d.back), ("To", &d.next)],
+                    Some("1"),
+                ),
+                route_cmd(
+                    "Migrate",
+                    3,
+                    &[("Flow", "career_season_setup_flow"), ("SkipActivator", "true")],
+                    Some("2"),
+                ),
+                route_cmd(
+                    "TriggerSubRoute",
+                    4,
+                    &[
+                        ("SubRoute", "open_no_input"),
+                        ("Target", &d.next),
+                        ("From", &d.back),
+                    ],
+                    Some("3"),
+                ),
+            ],
+            "1,4",
+            1,
+            Some(&d.next),
+        )
+    };
+    let frontend = file(vec![route_group(
+        &d.back,
+        vec![entry(SETUP_ENTRY_SOURCE), entry("career_wizard_my_team_career")],
+    )]);
+    let mut placed = Placed::default();
+    let out = setup_routes(&frontend, &[setup(), setup_my_team()], &mut placed).unwrap();
+    assert_eq!(
+        placed.routes,
+        [
+            format!("{}.{}", d.back, d.route),
+            format!("{}.{}", d.back, m.route)
+        ]
+    );
+    let p = Pkg::parse(&out).unwrap();
+    let dlc = group(&p, &d.back).unwrap();
+    assert_eq!(
+        route_ids(dlc),
+        [
+            SETUP_ENTRY_SOURCE,
+            "career_wizard_my_team_career",
+            d.route.as_str(),
+            m.route.as_str()
+        ]
+    );
+    let mine = command_attrs(route_by_id(dlc, &m.route));
+    assert!(
+        mine.iter()
+            .any(|(_, a)| a.contains(&("To".to_owned(), m.home.clone()))),
+        "{mine:?}"
+    );
+
+    let groups = setup_route_groups(&m);
+    let back = command_attrs(route_by_id(&groups[0], "back"));
+    assert_eq!(
+        back[2].1,
+        pairs(&[
+            ("SubRoute", "open"),
+            ("Target", &m.back),
+            ("From", &m.home),
+            ("Message", "my_team_career")
+        ])
+    );
+    let dc_back = command_attrs(route_by_id(&setup_route_groups(&d)[0], "back"));
+    assert_eq!(dc_back[2].1[3], ("Message".to_owned(), DRIVER_CAREER.to_owned()));
+
+    let bare = file(vec![route_group(&d.back, vec![entry(SETUP_ENTRY_SOURCE)])]);
+    let e = setup_routes(&bare, &[setup_my_team()], &mut Placed::default()).unwrap_err();
+    assert!(e.to_string().contains("career_wizard_my_team_career"), "{e}");
 }
 
 fn attr_pairs(list: &Node) -> Vec<(String, String)> {
@@ -1891,4 +1992,51 @@ fn an_earlier_builds_ui_data_is_written_again_in_place() {
     let once = ui_data(&stock, state()).unwrap();
     assert_ne!(once, stock);
     assert_eq!(ui_data(&once, state()).unwrap(), once);
+}
+
+#[test]
+fn the_team_picker_links_the_team_icons_step_and_the_driver_career_selects() {
+    let mut select = route_group(TEAM_SELECT, screen_routes(TEAM_SELECT));
+    for n in [3, 4, 5] {
+        let back = subpage_route(&format!("back_{n}"), TEAM_SELECT, "elsewhere", 2);
+        select
+            .o_mut()
+            .unwrap()
+            .at_mut("Routes")
+            .unwrap()
+            .a_mut()
+            .unwrap()
+            .push(back);
+    }
+    let selects = file(vec![
+        select,
+        route_group(TEAM_MATE_SELECT, screen_routes(TEAM_MATE_SELECT)),
+    ]);
+    let wizard = file(vec![route_group(TEAM_ICONS, screen_routes(TEAM_ICONS))]);
+    let mut placed = Placed::default();
+    let wizard = team_picker_wizard_routes(&wizard, &mut placed).unwrap();
+    let selects = team_picker_select_routes(&selects, &mut placed).unwrap();
+    assert!(has_route(&wizard, TEAM_ICONS, TEAM_SELECT));
+    assert!(has_route(&selects, TEAM_SELECT, "back_6"));
+    for next in NEXT_STEPS {
+        assert!(has_route(&selects, TEAM_SELECT, next));
+        assert!(has_route(&selects, TEAM_MATE_SELECT, next));
+    }
+    assert_eq!(placed.picker.len(), 6);
+    assert!(placed.screens.iter().any(|s| s == TEAM_MATE_SELECT));
+    assert!(placed.routes.is_empty());
+    let mut again = Placed::default();
+    assert!(team_picker_wizard_routes(&wizard, &mut again).is_err());
+}
+
+#[test]
+fn the_team_picker_leaves_route_files_without_its_groups_alone() {
+    let other = file(vec![route_group(
+        "career_wizard_confirm",
+        screen_routes("career_wizard_confirm"),
+    )]);
+    let mut placed = Placed::default();
+    assert_eq!(team_picker_wizard_routes(&other, &mut placed).unwrap(), other);
+    assert_eq!(team_picker_select_routes(&other, &mut placed).unwrap(), other);
+    assert!(placed.picker.is_empty());
 }

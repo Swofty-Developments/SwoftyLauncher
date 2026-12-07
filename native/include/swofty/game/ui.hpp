@@ -3,6 +3,8 @@
 
 namespace swofty::game {
 
+using Ui_Append_SelectableRow_DisplayNameTick_t = void(void *self, uint32_t token, const char *display_name);
+inline constexpr fn<"Ui_Append_SelectableRow_DisplayNameTick", Ui_Append_SelectableRow_DisplayNameTick_t> Ui_Append_SelectableRow_DisplayNameTick{}; // L2 experimental
 using Ui_AssetHandleCache_FindOrCreate_t = void(void *cache, void *key, char *out_created);
 inline constexpr fn<"Ui_AssetHandleCache_FindOrCreate", Ui_AssetHandleCache_FindOrCreate_t> Ui_AssetHandleCache_FindOrCreate{}; // L2 experimental
 inline constexpr address<"Ui_Bind_ContractHubDriverRow"> Ui_Bind_ContractHubDriverRow{}; // L2 experimental
@@ -55,6 +57,8 @@ inline constexpr address<"Ui_F1World_SetUpgradeLevelUniqueBinding"> Ui_F1World_S
 inline constexpr address<"Ui_F1World_ShowMaxUpgradeLevelWarning"> Ui_F1World_ShowMaxUpgradeLevelWarning{}; // L2 experimental
 using Ui_F1World_UpdateUpgradeCardEntry_t = uint64_t(void *self, void *a2, void **entry);
 inline constexpr fn<"Ui_F1World_UpdateUpgradeCardEntry", Ui_F1World_UpdateUpgradeCardEntry_t> Ui_F1World_UpdateUpgradeCardEntry{}; // L2 experimental
+using Ui_Fill_SpawnDesc_CustomisationFromEntrant_t = void(void *self, uint32_t *entrant_key, void *spawn_desc);
+inline constexpr fn<"Ui_Fill_SpawnDesc_CustomisationFromEntrant", Ui_Fill_SpawnDesc_CustomisationFromEntrant_t> Ui_Fill_SpawnDesc_CustomisationFromEntrant{}; // L2 experimental
 using Ui_Format_NumberText_KMSuffix_t = void *(void *fmt, void *out, uint32_t value, char sign_flag, char plus_flag, uint8_t decimals, void *loc);
 inline constexpr fn<"Ui_Format_NumberText_KMSuffix", Ui_Format_NumberText_KMSuffix_t> Ui_Format_NumberText_KMSuffix{}; // L2 experimental
 inline constexpr address<"Ui_Format_RenownText"> Ui_Format_RenownText{}; // L2 experimental

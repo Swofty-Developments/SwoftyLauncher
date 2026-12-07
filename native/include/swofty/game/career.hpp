@@ -1249,6 +1249,8 @@ inline constexpr address<"Career_DeptEvent_ReadRandomParameters"> Career_DeptEve
 inline constexpr address<"Career_DeptEvent_RegisterMessageHandlersA"> Career_DeptEvent_RegisterMessageHandlersA{}; // L2 experimental
 using Career_DeptEvent_SimulateOutcomeInsert_t = int64_t(void *mgr, uint32_t *key, int count);
 inline constexpr fn<"Career_DeptEvent_SimulateOutcomeInsert", Career_DeptEvent_SimulateOutcomeInsert_t> Career_DeptEvent_SimulateOutcomeInsert{}; // L2 experimental
+using Career_DeptEvents_DayTick_t = void(void *events, char flag);
+inline constexpr fn<"Career_DeptEvents_DayTick", Career_DeptEvents_DayTick_t> Career_DeptEvents_DayTick{}; // L2 experimental
 using Career_Deserialise_ClaimedFlag_t = uint32_t(void *obj, void *json_value);
 inline constexpr fn<"Career_Deserialise_ClaimedFlag", Career_Deserialise_ClaimedFlag_t> Career_Deserialise_ClaimedFlag{}; // L2 experimental
 using Career_Despawn_UpgradeList_A_t = void(void *self);
@@ -1401,6 +1403,8 @@ inline constexpr fn<"Career_MyTeamDriverComms_UpdateDriverCard", Career_MyTeamDr
 using Career_MyTeamDriverDetails_BuildScreen_t = uint64_t(void *screen);
 inline constexpr fn<"Career_MyTeamDriverDetails_BuildScreen", Career_MyTeamDriverDetails_BuildScreen_t> Career_MyTeamDriverDetails_BuildScreen{}; // L2 experimental
 inline constexpr address<"Career_MyTeamDriverDetails_RefreshOffer"> Career_MyTeamDriverDetails_RefreshOffer{}; // L2 experimental
+using Career_MyTeamEntryPoint_ChosenText_t = void(void *wizard, uint8_t option, NeStr **label, NeStr **value);
+inline constexpr fn<"Career_MyTeamEntryPoint_ChosenText", Career_MyTeamEntryPoint_ChosenText_t> Career_MyTeamEntryPoint_ChosenText{}; // L2 experimental
 inline constexpr address<"Career_MyTeamF1Length_ChoiceTable"> Career_MyTeamF1Length_ChoiceTable{}; // L2 experimental
 inline constexpr address<"Career_MyTeamInitialEntryActivities_Event"> Career_MyTeamInitialEntryActivities_Event{}; // L2 experimental
 inline constexpr address<"Career_MyTeamLeftWithoutResearch_Check"> Career_MyTeamLeftWithoutResearch_Check{}; // L2 experimental
@@ -1420,6 +1424,7 @@ inline constexpr address<"Career_MyTeamSetupVM_UpdateCostIcon"> Career_MyTeamSet
 inline constexpr address<"Career_MyTeamSetup_AdvanceFadeOut"> Career_MyTeamSetup_AdvanceFadeOut{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_CommitTeamIdentity"> Career_MyTeamSetup_CommitTeamIdentity{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_CopyOptionIdList"> Career_MyTeamSetup_CopyOptionIdList{}; // L2 experimental
+inline constexpr address<"Career_MyTeamSetup_CreateTeamAndVehicle"> Career_MyTeamSetup_CreateTeamAndVehicle{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_IsSelectionComplete"> Career_MyTeamSetup_IsSelectionComplete{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSetup_StageSet"> Career_MyTeamSetup_StageSet{}; // L2 experimental
 inline constexpr address<"Career_MyTeamSponsorDiscoveryReward_Describe"> Career_MyTeamSponsorDiscoveryReward_Describe{}; // L2 experimental
@@ -1429,6 +1434,8 @@ inline constexpr address<"Career_MyTeamTopLevels_Exit"> Career_MyTeamTopLevels_E
 inline constexpr address<"Career_MyTeamVM_RefreshSponsorSelection"> Career_MyTeamVM_RefreshSponsorSelection{}; // L2 experimental
 inline constexpr address<"Career_MyTeamVM_RequestThumbnails"> Career_MyTeamVM_RequestThumbnails{}; // L2 experimental
 inline constexpr address<"Career_MyTeamYoungDriverProgramme_SelectDriver"> Career_MyTeamYoungDriverProgramme_SelectDriver{}; // L2 experimental
+using Career_MyTeam_ApplyLiveryDriverCustomisations_t = void(void *self, uint32_t packed_id);
+inline constexpr fn<"Career_MyTeam_ApplyLiveryDriverCustomisations", Career_MyTeam_ApplyLiveryDriverCustomisations_t> Career_MyTeam_ApplyLiveryDriverCustomisations{}; // L2 experimental
 inline constexpr address<"Career_MyTeam_ReadSaveSections"> Career_MyTeam_ReadSaveSections{}; // L2 experimental
 using Career_Needs_DriverContract_t = bool(void *contracts);
 inline constexpr fn<"Career_Needs_DriverContract", Career_Needs_DriverContract_t> Career_Needs_DriverContract{}; // L2 experimental
@@ -1626,6 +1633,7 @@ inline constexpr address<"Career_SponsorsVM_Refresh"> Career_SponsorsVM_Refresh{
 using Career_Sponsors_AppendRecordField_t = void(void **vec, void *rec);
 inline constexpr fn<"Career_Sponsors_AppendRecordField", Career_Sponsors_AppendRecordField_t> Career_Sponsors_AppendRecordField{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_DeserialiseGoals"> Career_Sponsors_DeserialiseGoals{}; // L2 experimental
+inline constexpr address<"Career_Sponsors_Discover"> Career_Sponsors_Discover{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SerialiseGoalDriverIds"> Career_Sponsors_SerialiseGoalDriverIds{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SerialiseLoyaltyTrack"> Career_Sponsors_SerialiseLoyaltyTrack{}; // L2 experimental
 inline constexpr address<"Career_Sponsors_SumGoalRewardsForTeam"> Career_Sponsors_SumGoalRewardsForTeam{}; // L2 experimental

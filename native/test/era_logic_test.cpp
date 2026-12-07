@@ -365,6 +365,61 @@ static void points_tests()
     expect(swaps.put_back() == 0 && *races[0] == 0x1234, "put back leaves a pointer the game changed since the swap");
     swaps.swap(races[0], ours);
     expect(swaps.forget() == 1 && *races[0] == ours && swaps.put_back() == 0, "forget writes nothing");
+
+    *races[0] = stock_ptr;
+    uint64_t era_ptr = reinterpret_cast<uint64_t>(presets.data() + 2 * era::PRESET_SIZE);
+    auto active = era::active_points(ok, mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->sprint.empty() &&
+               active->race_index == 0 && active->bonus == 0 && active->rule == 0 && active->fastest_lap_limit() == 0,
+           "the active points are the main race's preset: places without the trailing zeros, no sprint, no fastest lap");
+
+    std::vector<uint8_t> sprint_weekend(era::WEEKEND_SIZE, 0), s2(3 * era::SESSION_SIZE, 0), sprint_mode(0x200, 0);
+    session(s2, 0, stock_ptr, 5);
+    session(s2, 1, stock_ptr, 15);
+    session(s2, 2, era_ptr, 16);
+    span(sprint_weekend.data(), era::WEEKEND_SESSIONS_BEGIN, era::WEEKEND_SESSIONS_END, s2);
+    sprint_weekend[era::WEEKEND_SPRINT] = 1;
+    span(sprint_mode.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, sprint_weekend);
+    active = era::active_points(ok, sprint_mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({8, 6, 4, 3, 2}) &&
+               active->sprint == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->race_index == 2 &&
+               active->bonus == 1 && active->rule == 1 && active->fastest_lap_limit() == era::FASTEST_LAP_LIMIT &&
+               active->race_preset == era_ptr && active->sprint_preset == stock_ptr,
+           "a sprint-only mode: the last race session is the race, the first the sprint, the fastest lap from the race");
+
+    std::vector<uint8_t> both_mode(0x200, 0), both(2 * era::WEEKEND_SIZE, 0);
+    std::memcpy(both.data(), weekends.data(), era::WEEKEND_SIZE);
+    std::memcpy(both.data() + era::WEEKEND_SIZE, sprint_weekend.data(), era::WEEKEND_SIZE);
+    span(both_mode.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, both);
+    active = era::active_points(ok, both_mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) &&
+               active->sprint == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->race_preset == stock_ptr,
+           "a non-sprint structure's race wins over the sprint structure's main race, whose first race is the sprint");
+    SwoftyPointsSystem report = era::points_report(*active, "");
+    expect(report.source == SWOFTY_POINTS_FROM_GAME && report.preset == 0 && report.race_count == 10 && report.race[0] == 25 &&
+               report.sprint_count == 10 && report.fastest_lap_bonus == 0 && report.fastest_lap_limit == 0 && !report.box[0],
+           "the report of a game preset names its index");
+    active = era::active_points(ok, sprint_mode.data(), presets.data(), presets.data() + presets.size());
+    report = era::points_report(*active, "swofty.progressive/1950");
+    expect(report.source == SWOFTY_POINTS_FROM_BOX && report.preset == -1 && report.race_count == 5 &&
+               report.sprint_count == 10 && report.fastest_lap_bonus == 1 && report.fastest_lap_limit == 10 &&
+               std::string(report.box) == "swofty.progressive/1950",
+           "the report of a box's preset names the rule and no index");
+    expect(!era::active_points(ok, nullptr, nullptr, nullptr) &&
+               !era::active_points(ok, std::vector<uint8_t>(0x200, 0).data(), nullptr, nullptr) &&
+               !era::active_points([](const void *, size_t) { return false; }, mode.data(), nullptr, nullptr),
+           "no mode, no weekend structures or unreadable memory: no active points");
+    active = era::active_points(ok, mode.data(), nullptr, nullptr);
+    expect(active && active->race_index == -1, "a preset outside the game's list has no index");
+
+    swaps.swap(races[0], ours);
+    swaps.name("swofty.progressive/1950");
+    expect(swaps.wrote(ours) && !swaps.wrote(stock_ptr) && swaps.name() == "swofty.progressive/1950",
+           "the swaps know the box's preset and rule they wrote");
+    *races[0] = 0x1234;
+    expect(!swaps.wrote(ours), "a pointer the game changed is no longer ours");
+    swaps.put_back();
+    expect(swaps.name().empty(), "put back forgets the rule");
     expect(era::MODE_WEEKENDS_BEGIN == 0x198 && era::WEEKEND_SIZE == 0x88 && era::SESSION_RACE == 15,
            "GameSetupMode +0x190 weekend structures (re/db structs/GameSetupMode.h, WeekendStructure.h)");
 }
@@ -1122,6 +1177,15 @@ int main()
         expect(era::check(tt, none).empty() && tt.time_trial == "bdx_2012_tt", "a box with a Time Trial list is accepted");
         expect(era::list_for(tt, true) == "bdx_2012_tt" && era::list_for(tt, false) == "bdx_2012",
                "the Time Trial picker uses the box's Time Trial list, the Grand Prix picker its own");
+        tt.owner = "bdx.f1-2012";
+        std::vector<era::Box> owned = {tt};
+        expect(era::box_content(owned, "bdx_2012_tt") == "bdx.f1-2012/bdx_2012_tt" &&
+                   era::box_content(owned, "bdx_2012") == "bdx.f1-2012/bdx_2012",
+               "a session on an addon box's list files under the box's addon and that list");
+        expect(era::box_content(owned, "f1_custom_team").empty() && era::box_content(owned, "").empty(),
+               "a list no box names, or none, has no box content");
+        tt.owner.clear();
+        expect(era::box_content({tt}, "bdx_2012_tt").empty(), "a box with no owner has no box content");
         era::Box plain = box("cs_f1_2016");
         expect(era::check(plain, none).empty() && era::list_for(plain, true) == "cs_f1_2016",
                "a box without a Time Trial list uses its own list in Time Trial");

@@ -79,6 +79,11 @@ impl Shell {
                 links.extend(self.addon_page_links());
                 (links, 3)
             }
+            Some(Tab::Discover) if own_store => return None,
+            Some(Tab::Discover) => (
+                vec![Link::new(Page::Browser, None), Link::new(Page::Modpacks, None)],
+                2,
+            ),
             Some(Tab::Online) => {
                 let links: Vec<Link> = online_pages(self.nav_mp(), self.tt_admin())
                     .into_iter()
@@ -190,6 +195,11 @@ impl Shell {
         if key == "escape" && self.navigation.page == Page::Addons && self.addons.clear_selection() {
             cx.stop_propagation();
             cx.notify();
+            return;
+        }
+        if key == "escape" && self.overlays.email_login.is_some() {
+            self.close_email_login(cx);
+            cx.stop_propagation();
             return;
         }
         if key == "escape" && self.navigation.popover.is_some() {

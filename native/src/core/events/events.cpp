@@ -16,6 +16,7 @@
 #include "core/events/events_dispatch.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/diagnostics/steps.hpp"
+#include "core/runtime/flow_thread.hpp"
 #include "core/events/session_lifecycle_logic.hpp"
 
 #include <cstring>
@@ -89,6 +90,7 @@ const Step STEPS[] = {
     {"live_tick", [] { runtime::live_tick(now_seconds()); }},
     {"speech_tick", [] { runtime::speech_tick(); }},
     {"radio_tick", [] { runtime::radio_tick(); }},
+    {"voice_tick", [] { runtime::voice_tick(); }},
     {"telemetry_tick", [] { runtime::telemetry_tick(); }},
     {"toast::tick", [] { hud::toast::tick(); }},
     {"lap_host::tick", [] { runtime::lap_host::tick(); }},
@@ -96,6 +98,7 @@ const Step STEPS[] = {
     {"main_menu::tick", [] { frontend::main_menu::tick(); }},
     {"tt_blocked::tick", [] { frontend::tt_blocked::tick(); }},
     {"mfd_tick", [] { runtime::mfd_tick(); }},
+    {"mfd_rows_tick", [] { runtime::mfd_rows_tick(); }},
     {"career_content_tick", [] { runtime::career_content_tick(); }},
     {"entitlements_tick", [] { runtime::entitlements_tick(); }},
     {"hub_tick", [] { runtime::hub_tick(); }},
@@ -158,6 +161,7 @@ void flow_mid(safetyhook::Context &)
     perf::flow_tick();
     if (!perf::frame_claim())
         return;
+    runtime::flow_thread_claimed();
     double dt;
     {
         perf::Scope p(probe);
@@ -408,6 +412,7 @@ void session_emit(const session_life::Emit &e)
     if (e.unload) {
         badge_images::session_unloaded();
         driver_portraits::session_unloaded();
+        runtime::era_points_clear();
         swofty::log("[events] session.unload (StateUnloadSession entering)");
         events_fire(SWOFTY_EVENT_SESSION_UNLOAD, 0, 0, nullptr);
         runtime::hud_rebuilt();

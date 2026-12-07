@@ -68,7 +68,12 @@ pub(crate) struct Background {
 }
 
 impl Shell {
-    pub fn new(prepared: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        prepared: Prepared,
+        discord_presence: crate::services::discord_presence::Presence,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Prepared {
             store,
             library,
@@ -131,6 +136,7 @@ impl Shell {
             news_scroll: Default::default(),
             browser,
             levels: crate::features::levels::Levels::new(window, cx),
+            modpacks: crate::features::modpacks::Modpacks::started(&root),
             shaders,
             tools: Default::default(),
             settings: Default::default(),
@@ -144,8 +150,10 @@ impl Shell {
                 toasts: Vec::new(),
                 avatar: crate::services::avatar::load(&root),
                 avatar_link: None,
+                picture_busy: false,
             },
             prefs,
+            discord_presence,
             addon_views: crate::features::sections::AddonViews::default(),
             scaling,
             crashes: crate::dialogs::crash::Crashes::default(),
@@ -179,6 +187,7 @@ impl Shell {
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);
         shell.follow_online_access(cx);
+        shell.update_discord_presence();
         shell.rediscover_games(cx);
         match std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE").as_deref() {
             Ok("saves") => shell.open_page(Page::Careers, cx),
@@ -191,8 +200,13 @@ impl Shell {
             Ok("multiplayer") => shell.open_page(Page::Multiplayer, cx),
             Ok("time-trial" | "timetrial") => shell.open_page(Page::Online, cx),
             Ok("browser") => shell.open_page(Page::Browser, cx),
+            Ok("modpacks") => shell.open_page(Page::Modpacks, cx),
             Ok("levels") => shell.open_page(Page::Levels, cx),
             Ok("settings") => shell.open_page(Page::Settings, cx),
+            Ok("account") => {
+                shell.settings.category = crate::features::settings::Category::Account;
+                shell.open_page(Page::Settings, cx);
+            }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
             Ok(page) if page.starts_with("section:") => {

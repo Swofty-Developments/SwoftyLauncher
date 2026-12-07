@@ -11,11 +11,12 @@ use super::archives::{ArchiveWriter, read_frag, write_archive, write_archive_cop
 use super::menu_rows::{career_row, customisation_built, main_menu_rows};
 use super::pages::{ADJUST_TOOLTIP, Screens};
 use super::{
-    ANCHOR, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS, FRONTEND_TRANSITION,
-    GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
-    PERSISTENT_UI, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
-    career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, patch, rows, tile_image,
-    ui_file,
+    ANCHOR, CAREER_CUSTOMISATION_ROUTES, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS,
+    FRONTEND_TRANSITION, GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow,
+    OPTIONS_FLOW, OVERRIDES, PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA,
+    WIZARD_ROUTES, Writer, car_category, career_row, career_select, check, era, home_rows, icons, mfd,
+    mfd_page_rows, mfd_templates, patch, pit_info, rows, stock_rows, tile_image, track_select,
+    track_select_gp, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
 use crate::{Error, Result, io_err};
@@ -28,6 +29,7 @@ pub(super) struct Persistent {
     pub(super) routes: Vec<u8>,
     pub(super) game_routes: Vec<u8>,
     pub(super) wizard_routes: Vec<u8>,
+    pub(super) picker_routes: Vec<u8>,
     pub(super) flows: Vec<u8>,
     pub(super) customisation: Vec<u8>,
     pub(super) customisation_error: Option<String>,
@@ -35,8 +37,8 @@ pub(super) struct Persistent {
 }
 
 /// Writes persistent.erp from `at.0` to `at.1`: the routes, flows and regions that reach every screen,
-/// the career setup routes, the customisation routes, the MFD page's metadata, and the addon tiles'
-/// icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
+/// the career setup routes, the customisation routes, the MFD page's metadata, the pit graphics' info
+/// block, and the addon tiles' icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_persistent(
     at: &(PathBuf, PathBuf),
@@ -45,13 +47,15 @@ pub(super) fn write_persistent(
     targets: &Targets,
     setups: &[patch::SetupRoutes],
     resume: Option<&Resume>,
-    mfd: bool,
+    mfd: &[(&'static str, &'static str)],
+    pit: bool,
     archives: &ArchiveWriter,
 ) -> Result<Persistent> {
     let (src_p, dst_p) = at;
     let routes_out = std::cell::RefCell::new(Vec::new());
     let game_routes_out = std::cell::RefCell::new(Vec::new());
     let wizard_routes_out = std::cell::RefCell::new(Vec::new());
+    let picker_routes_out = std::cell::RefCell::new(Vec::new());
     let flows_out = std::cell::RefCell::new(Vec::new());
     let customisation_out = std::cell::RefCell::new(Vec::new());
     let customisation_error = std::cell::RefCell::new(None);
@@ -115,18 +119,30 @@ pub(super) fn write_persistent(
             Ok(b)
         }),
     ));
-    if !setups.is_empty() {
-        persistent.push((
-            WIZARD_ROUTES,
-            Box::new(|d| {
-                let b = patch::setup_routes(d, setups, &mut placed.borrow_mut())?;
-                *wizard_routes_out.borrow_mut() = b.clone();
-                Ok(b)
-            }),
-        ));
+    persistent.push((
+        WIZARD_ROUTES,
+        Box::new(|d| {
+            let b = patch::setup_routes(d, setups, &mut placed.borrow_mut())?;
+            let b = patch::team_picker_wizard_routes(&b, &mut placed.borrow_mut())?;
+            *wizard_routes_out.borrow_mut() = b.clone();
+            Ok(b)
+        }),
+    ));
+    persistent.push((
+        CAREER_CUSTOMISATION_ROUTES,
+        Box::new(|d| {
+            let b = patch::team_picker_select_routes(d, &mut placed.borrow_mut())?;
+            *picker_routes_out.borrow_mut() = b.clone();
+            Ok(b)
+        }),
+    ));
+    if !mfd.is_empty() {
+        persistent.push((mfd::METADATA, Box::new(|d| mfd::metadata_panels(d, mfd))));
     }
-    if mfd {
-        persistent.push((mfd::METADATA, Box::new(mfd::metadata)));
+    if pit {
+        for g in &pit_info::GRAPHICS {
+            persistent.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+        }
     }
     let [view, surface] = icons::resources(
         &read_frag(flow_options, icons::STOCK, 0)?,
@@ -158,6 +174,7 @@ pub(super) fn write_persistent(
         routes: routes_out.into_inner(),
         game_routes: game_routes_out.into_inner(),
         wizard_routes: wizard_routes_out.into_inner(),
+        picker_routes: picker_routes_out.into_inner(),
         flows: flows_out.into_inner(),
         customisation: customisation_out.into_inner(),
         customisation_error: customisation_error.into_inner(),
@@ -230,6 +247,9 @@ pub(super) fn route_problems(
     if !p.wizard_routes.is_empty() {
         route_files.push(&p.wizard_routes);
     }
+    if !p.picker_routes.is_empty() {
+        route_files.push(&p.picker_routes);
+    }
     check::route_files(
         &route_files,
         &p.flows,
@@ -237,6 +257,7 @@ pub(super) fn route_problems(
             .groups()
             .into_iter()
             .chain(routing.clones.iter().map(|c| c.id.as_str()))
+            .chain(p.placed.picker.iter().map(String::as_str))
             .collect::<Vec<_>>(),
         &registered,
         &stock_screens,
@@ -299,6 +320,8 @@ pub(super) struct Frontend {
     pub(super) warnings: Vec<String>,
     pub(super) rows_built: bool,
     pub(super) tile_images_built: bool,
+    pub(super) track_select: bool,
+    pub(super) grand_prix: bool,
 }
 
 /// Writes flow_frontend.erp: the home screen with its offline panel, shown or hidden, the transition,
@@ -325,6 +348,34 @@ pub(super) fn write_frontend(
     )];
     frontend.push((FRONTEND_TRANSITION, 0, Box::new(patch::frontend_transition)));
     frontend.push((LEADERBOARD_UI, 0, Box::new(patch::leaderboard_glyphs)));
+    let tracks = track_select::edit(
+        input,
+        writer,
+        track_select::ARCHIVES[0],
+        &mut career_lines,
+        &mut career_warnings,
+    )?;
+    let track_select = tracks.is_some();
+    let mut added = Vec::new();
+    if let Some(mut e) = tracks {
+        added = std::mem::take(&mut e.rows);
+        frontend.extend(e.patches());
+    }
+    let grand_prix = track_select_gp::edit(
+        input,
+        writer,
+        track_select_gp::ARCHIVES[0],
+        &mut career_lines,
+        &mut career_warnings,
+    )?;
+    let grand_prix = match grand_prix {
+        Some(e) => {
+            added.extend(e.added);
+            frontend.push(track_select_gp::Edit::patch(e.ui));
+            true
+        }
+        None => false,
+    };
     let mut home_lines = Vec::new();
     let mut home_warnings = Vec::new();
     let rows = match std::env::var_os("SWOFTY_HOME_ROWS") {
@@ -384,7 +435,7 @@ pub(super) fn write_frontend(
             Box::new(move |_| Ok(templates)),
         ));
     }
-    write_archive_copying(src_h, dst_h, frontend, Vec::new(), copied, archives)?;
+    write_archive_copying(src_h, dst_h, frontend, added, copied, archives)?;
     if tile_images_built {
         let name = ui_file("flow_frontend.erp");
         let report = check::archive_files(&[(name.as_str(), src_h.as_path(), dst_h.as_path())])?;
@@ -403,6 +454,8 @@ pub(super) fn write_frontend(
         warnings: career_warnings,
         rows_built,
         tile_images_built,
+        track_select,
+        grand_prix,
     })
 }
 
@@ -487,37 +540,63 @@ pub(super) fn write_flags(
     Ok(())
 }
 
-/// Writes the MFD page's rows into each archive that holds its templates, and logs which addons show
-/// rows there.
+/// Writes the ADDONS MFD page's rows and the addon rows of the game's own pages into each archive that
+/// holds their templates, and logs which addons show rows there.
 pub(super) fn write_mfd_templates(
     input: &dyn Fn(&str) -> PathBuf,
     out: &Path,
     mfd_rows: &[MfdRow],
+    page_rows: &[PageRow],
+    pit: bool,
     build: &mut MenuBuild,
     archives: &ArchiveWriter,
 ) -> Result<()> {
     let rows = mfd_page_rows(mfd_rows);
     for rel in mfd::TEMPLATE_ERPS {
         let (src, dst) = (input(&ui_file(rel)), out.join(ui_file(rel)));
-        write_erp(
-            &src,
-            &dst,
-            vec![(mfd::TEMPLATES, Box::new(|d| mfd::templates(d, &rows)))],
-            archives,
-        )?;
+        let mut patches: Vec<(&str, Patch)> = vec![(
+            mfd::TEMPLATES,
+            Box::new(|d| mfd_templates(d, &rows, page_rows, pit)),
+        )];
+        if pit {
+            for g in &pit_info::GRAPHICS {
+                patches.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+            }
+        }
+        if !page_rows.is_empty() {
+            patches.push((stock_rows::ROW_SCENE, Box::new(stock_rows::row_scene)));
+        }
+        write_erp(&src, &dst, patches, archives)?;
         build.erps.insert(ui_file(rel), dst);
     }
-    build.lines.push(format!(
-        "ADDONS MFD page: {} row(s) from {}",
-        mfd_rows.len(),
-        mfd_rows
-            .iter()
-            .map(|r| r.addon.as_str())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>()
-            .join(", ")
-    ));
+    if pit {
+        build.lines.push(format!(
+            "pit graphics: an info line on {}",
+            pit_info::GRAPHICS.map(|g| g.template).join(", ")
+        ));
+    }
+    if !mfd_rows.is_empty() {
+        build.lines.push(format!(
+            "ADDONS MFD page: {} row(s) from {}",
+            mfd_rows.len(),
+            mfd_rows
+                .iter()
+                .map(|r| r.addon.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    build.lines.extend(page_rows.iter().map(|r| {
+        format!(
+            "MFD {} page: {} is row {} of {}",
+            r.page.name(),
+            r.name(),
+            r.id,
+            r.addon
+        )
+    }));
     Ok(())
 }
 

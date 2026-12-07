@@ -36,6 +36,8 @@ struct Overlay {
     std::mutex image_failed_lock;
     std::vector<std::string> image_failed;
     bool implemented = false;
+    // The core draws an editor that reads the mouse (the HUD editor), so the window is subclassed without the gate.
+    bool core_input = false;
     std::string device_hook_rival_seen;
     std::vector<std::pair<void *, bool>> told;
     std::vector<void *> unknown_told;
@@ -66,6 +68,7 @@ struct Overlay {
     void draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *known, void *);
     void presented(IDXGISwapChain3 *, HRESULT hr);
     bool arm_for_unread_queue(IDXGISwapChain3 *sc, void *caller);
+    void arm_for_fg_swapchain(const render::d3d12::Swapchain &c);
 
 private:
     void flush_stats(ULONGLONG now);

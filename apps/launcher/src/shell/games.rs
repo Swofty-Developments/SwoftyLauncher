@@ -12,6 +12,7 @@ use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
 use swofty_core::games::{self, Addons, Exit, Found, GameDef, How, Launch, Listing, Setup, Started};
+use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
 use swofty_core::session::Config;
 use swofty_i18n::{tr, trf};
@@ -30,7 +31,10 @@ const REDISCOVER: Duration = Duration::from_secs(20);
 /// A game the launcher started and follows until it closes.
 pub(crate) struct Run {
     pub(crate) started: Started,
+    pub(crate) at: u64,
     pub(crate) stopping: bool,
+    /// The session's usage report, ended when the game closes.
+    pub(crate) usage: Option<usage::Session>,
 }
 
 /// How the last session of a game ended.
@@ -157,12 +161,17 @@ impl Side {
         self.stage.lock().ok().and_then(|s| *s)
     }
 
-    /// Takes a finished run: the files it placed are taken out and what the core reported is kept.
+    /// Takes a finished run: the files it placed are taken out, its usage report is ended off the UI thread and
+    /// what the core reported is kept.
     fn reap(&mut self) -> Option<Exit> {
         let run = self.run.as_mut()?;
         let status = run.started.exited()?;
         let run = self.run.take()?;
         run.started.finish();
+        if let Some(report) = run.usage {
+            let end = status.session_end(self.def.info.name, run.stopping);
+            std::thread::spawn(move || report.end(&end));
+        }
         let status_file = swofty_core::games::overcooked_2::session::read_status(&run.started.session);
         self.ended = Some(Ended {
             failed: status_file
@@ -423,14 +432,19 @@ impl Shell {
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();
                     }
+                    let mut ended = false;
                     for side in &mut this.games.sides {
                         if let Some(status) = side.reap() {
+                            ended = true;
                             crate::app::app_log::note(&format!(
                                 "games: {} closed ({status})",
                                 side.def.info.name
                             ));
                             cx.notify();
                         }
+                    }
+                    if ended {
+                        this.update_discord_presence();
                     }
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
@@ -515,7 +529,7 @@ impl Shell {
         ));
         let asked = opening.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let started = cx
+            let (started, report) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut note = |n: ClientNote| match n {
@@ -531,10 +545,14 @@ impl Shell {
                         )),
                     };
                     let started = start_game(launch, &root, &copy, opening, set_up, how, &mut note);
+                    let report = match &started {
+                        Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy),
+                        _ => None,
+                    };
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    started
+                    (started, report)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -554,8 +572,11 @@ impl Shell {
                         }
                         side.run = Some(Run {
                             started,
+                            at: crate::services::game::now_secs() as u64,
                             stopping: false,
+                            usage: report,
                         });
+                        this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
                     Err(e) => {

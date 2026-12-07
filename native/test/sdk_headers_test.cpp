@@ -9,10 +9,12 @@
 #include <string>
 #include <type_traits>
 
+#include <swofty/addons.hpp>
 #include <swofty/d3d12.hpp>
 #include <swofty/ease.hpp>
 #include <swofty/events.hpp>
 #include <swofty/fake_hud.hpp>
+#include <swofty/fake_mfd.hpp>
 #include <swofty/game_assets.hpp>
 #include <swofty/game_mem.hpp>
 #include <swofty/hud_format.hpp>
@@ -21,6 +23,7 @@
 #include <swofty/hud_slot.hpp>
 #include <swofty/log_csv.hpp>
 #include <swofty/mem.hpp>
+#include <swofty/my_team.hpp>
 #include <swofty/overlay_path.hpp>
 #include <swofty/settings_struct.hpp>
 #include <swofty/timing.hpp>
@@ -37,6 +40,8 @@
 #include <swofty/systems/pitlane.hpp>
 #include <swofty/systems/race_control.hpp>
 #include <swofty/systems/radio.hpp>
+#include <swofty/systems/rnd.hpp>
+#include <swofty/systems/voice.hpp>
 #include <swofty/systems/sessions.hpp>
 #include <swofty/systems/sounds.hpp>
 #include <swofty/systems/laps.hpp>
@@ -133,6 +138,9 @@ SWOFTY_REGISTER
 static void unavailable_without_core()
 {
     CHECK(!detail::registry_table());
+    CHECK(!career::rnd::teams() && !career::rnd::upgrades() && !career::rnd::last());
+    CHECK(career::rnd::research(career::rnd::player, 0x1234u) == SWOFTY_ASSET_UNAVAILABLE);
+    CHECK(career::rnd::fit("{\"upgrade\":1}") == SWOFTY_ASSET_UNAVAILABLE);
     CHECK(!d3d12::available());
     CHECK(d3d12::on_srv_created([](void *, const d3d12::SrvCreated *) {}) == d3d12::Result::unavailable);
     CHECK(d3d12::on_srv_created(nullptr) == d3d12::Result::invalid);
@@ -275,7 +283,7 @@ static void unavailable_without_core()
           round.ai_grip_scale == 0.87f && round.when.size() == 2 && !round.fuel_modes);
     CHECK(std::string(cars::profiles.name()) == "car.profile" && !cars::profiles.schema().empty());
     CHECK(std::string(cars::setup_layouts.name()) == "setup.layout" &&
-          cars::setup_layouts.schema().find("\"x-version\":\"1.0\"") != std::string::npos &&
+          cars::setup_layouts.schema().find("\"x-version\":\"1.1\"") != std::string::npos &&
           cars::setup_layouts.schema().find("\"sections\"") != std::string::npos);
     cars::SetupLayout layout_round;
     cars::SetupLayoutRow lean_row;
@@ -852,6 +860,24 @@ static int fake_disqualify(uint32_t car)
     return car == 6 ? SWOFTY_ASSET_LATE : car == 2 ? SWOFTY_ASSET_OK : SWOFTY_ASSET_INVALID;
 }
 static int fake_active(int on) { return g_on = on, SWOFTY_ASSET_OK; }
+static int g_red_flag, g_exit_held, g_paused, g_sent = -1;
+static int fake_rf_show()
+{
+    if (g_red_flag)
+        return SWOFTY_REFUSED;
+    g_red_flag = 1;
+    return SWOFTY_ASSET_OK;
+}
+static int fake_rf_withdraw() { return g_red_flag ? (g_red_flag = 0, SWOFTY_ASSET_OK) : SWOFTY_ASSET_LATE; }
+static int fake_rf_held() { return g_red_flag; }
+static int fake_rf_frequency(int32_t *v) { return *v = 3, SWOFTY_ASSET_OK; }
+static int fake_garage_send(uint32_t car) { return car > 31 ? SWOFTY_ASSET_INVALID : (g_sent = int(car), SWOFTY_ASSET_OK); }
+static int fake_garage_send_all() { return g_sent = 99, SWOFTY_ASSET_OK; }
+static int fake_exit_hold(int held) { return g_exit_held = held, SWOFTY_ASSET_OK; }
+static int fake_exit_held() { return g_exit_held; }
+static int fake_clock_pause() { return g_paused = 1, SWOFTY_ASSET_OK; }
+static int fake_clock_resume() { return g_paused = 0, SWOFTY_ASSET_OK; }
+static int fake_clock_paused() { return g_paused; }
 static int fake_follow(uint32_t car) { return g_follow = int(car), SWOFTY_ASSET_OK; }
 static int fake_camera(int32_t c) { return g_camera = c, c == 1 || c == 2 ? SWOFTY_ASSET_OK : SWOFTY_ASSET_INVALID; }
 static int fake_current(int32_t *car, int32_t *camera)
@@ -899,7 +925,18 @@ static void session_operations()
                          fake_follow,
                          fake_camera,
                          fake_current,
-                         fake_disqualify};
+                         fake_disqualify,
+                         fake_rf_show,
+                         fake_rf_withdraw,
+                         fake_rf_held,
+                         fake_rf_frequency,
+                         fake_garage_send,
+                         fake_garage_send_all,
+                         fake_exit_hold,
+                         fake_exit_held,
+                         fake_clock_pause,
+                         fake_clock_resume,
+                         fake_clock_paused};
     CHECK(sessions::disqualify(car) == sessions::Result::unavailable);
     swofty::detail::set_session_ops_table(&ops);
     CHECK(sessions::disqualify(cars::live::Car(2)) == sessions::Result::ok);
@@ -907,7 +944,21 @@ static void session_operations()
     CHECK(sessions::disqualify(cars::live::Car(9)) == sessions::Result::invalid);
     ops.version = 1;
     CHECK(sessions::disqualify(cars::live::Car(2)) == sessions::Result::unavailable);
+    ops.version = 2;
+    CHECK(swofty::race_control::show_red_flag() == sessions::Result::unavailable && !swofty::pitlane::garage_exit_held());
     ops.version = SWOFTY_SESSION_OPS_VERSION;
+    CHECK(swofty::race_control::show_red_flag() == sessions::Result::ok && swofty::race_control::red_flag_held());
+    CHECK(swofty::race_control::show_red_flag() == sessions::Result::blocked);
+    CHECK(swofty::race_control::withdraw_red_flag() == sessions::Result::ok && !swofty::race_control::red_flag_held());
+    CHECK(swofty::race_control::withdraw_red_flag() == sessions::Result::late);
+    CHECK(swofty::race_control::red_flag_frequency() == swofty::race_control::Frequency::increased);
+    CHECK(swofty::pitlane::send_to_garage(5) == sessions::Result::ok && g_sent == 5);
+    CHECK(swofty::pitlane::send_to_garage(40) == sessions::Result::invalid);
+    CHECK(swofty::pitlane::send_all_to_garage() == sessions::Result::ok && g_sent == 99);
+    CHECK(swofty::pitlane::hold_garage_exit(true) == sessions::Result::ok && swofty::pitlane::garage_exit_held());
+    CHECK(swofty::pitlane::hold_garage_exit(false) == sessions::Result::ok && !swofty::pitlane::garage_exit_held());
+    CHECK(sessions::clock::pause() == sessions::Result::ok && sessions::clock::paused());
+    CHECK(sessions::clock::resume() == sessions::Result::ok && !sessions::clock::paused());
     CHECK(sessions::set_control(car, sessions::Control::ai) == sessions::Result::ok && g_mode == 1);
     g_flags = 1;
     auto st = car.control();
@@ -1084,8 +1135,98 @@ static void game_memory()
     gm::set_table(nullptr);
 }
 
+namespace addons_fake {
+int on(const char *id)
+{
+    return id && (std::strcmp(id, "swofty.rnd-tyres-thermal") == 0 || std::strcmp(id, "swofty.pirelli-rainbow-tyres") == 0) ? 1
+                                                                                                                            : 0;
+}
+}
+
+static void addons_queries()
+{
+    namespace a = swofty::addons;
+    CHECK(!a::available());
+    CHECK(!a::on("swofty.rnd-tyres-thermal"));
+    CHECK(!a::on(""));
+
+    SwoftyAddons bad_ver{sizeof(SwoftyAddons), 0, addons_fake::on};
+    a::detail::set_table(&bad_ver);
+    CHECK(!a::available());
+    CHECK(!a::on("swofty.rnd-tyres-thermal"));
+
+    SwoftyAddons bad_size{sizeof(uint32_t) * 2, SWOFTY_ADDONS_VERSION, addons_fake::on};
+    a::detail::set_table(&bad_size);
+    CHECK(!a::available());
+    CHECK(!a::on("swofty.rnd-tyres-thermal"));
+
+    SwoftyAddons t{sizeof(SwoftyAddons), SWOFTY_ADDONS_VERSION, addons_fake::on};
+    a::detail::set_table(&t);
+    CHECK(a::available());
+    CHECK(a::on("swofty.rnd-tyres-thermal"));
+    CHECK(a::on("swofty.pirelli-rainbow-tyres"));
+    CHECK(!a::on("swofty.disabled-addon"));
+    CHECK(!a::on(""));
+    // Non-null-terminated string_view slice must still match cleanly.
+    std::string padded = "xxswofty.pirelli-rainbow-tyresyy";
+    CHECK(a::on(std::string_view(padded).substr(2, 28)));
+    a::detail::set_table(nullptr);
+    CHECK(!a::available());
+}
+
+static void mfd_rows()
+{
+    namespace m = swofty::hud::mfd;
+    CHECK(!m::available());
+    CHECK(!m::value("engine_map"));
+    CHECK(m::set_value("engine_map", 1) == m::Result::off);
+    static_assert(sizeof(m::events::Row) == 120 && offsetof(m::events::Row, addon) == 20 && offsetof(m::events::Row, row) == 84);
+
+    swofty::fake::Mfd fake;
+    fake.row("engine_map", {"1 QUALI", "2 PUSH", "3 STANDARD"}, 2);
+    fake.row("traffic", {"LOW", "MEDIUM", "HIGH"}, 0, true);
+    fake.row("gaps", {"ASK"});
+    fake.install();
+    CHECK(m::available());
+
+    std::vector<std::string> heard;
+    CHECK(swofty::events::on<m::events::Row>().after([&](const m::events::Row &e, const swofty::events::Context &) {
+        heard.push_back(std::string(m::addon(e)) + "/" + std::string(m::row(e)) + " " + std::to_string(e.old_index) + ">" +
+                        std::to_string(e.new_index) + (e.pressed ? " pressed" : ""));
+    }) == swofty::events::Result::ok);
+    CHECK(fake.press("engine_map", false));
+    CHECK(fake.press("gaps", true));
+    CHECK(!fake.press("traffic", true));
+    CHECK(heard.size() == 2 && heard[0] == "fake.addon/engine_map 2>1" && heard[1] == "fake.addon/gaps 0>0 pressed");
+    CHECK(m::value("engine_map") == 1u);
+
+    CHECK(m::set_value("traffic", 2) == m::Result::ok);
+    CHECK(m::set_value("traffic", 3) == m::Result::bad_value);
+    CHECK(m::set_tone("traffic", m::Tone::red) == m::Result::ok);
+    CHECK(fake.value("traffic") == 2u && fake.tone("traffic") == m::Tone::red && fake.shown("traffic") == "HIGH");
+    CHECK(m::set_text("traffic", "HIGH 3 CARS") == m::Result::ok && fake.shown("traffic") == "HIGH 3 CARS");
+    CHECK(m::set_text("traffic", "A TEXT LONGER THAN 16") == m::Result::bad_value);
+    CHECK(m::set_value("traffic", 1) == m::Result::ok && fake.shown("traffic") == "MEDIUM");
+    CHECK(m::set_value("nope", 0) == m::Result::no_row);
+    CHECK(!m::value("nope"));
+
+    CHECK(m::set_pit_info("PITTING INTO TRAFFIC", "HIGH", m::Tone::red) == m::Result::ok);
+    CHECK(fake.pit_shown() && fake.pit_label() == "PITTING INTO TRAFFIC" && fake.pit_value() == "HIGH" &&
+          fake.pit_tone() == m::Tone::red);
+    CHECK(m::set_pit_info("A LABEL LONGER THAN TWENTY FOUR", "X") == m::Result::bad_value);
+    CHECK(m::set_pit_info("TRAFFIC", "LOW", m::Tone(4)) == m::Result::bad_value);
+    CHECK(m::clear_pit_info() == m::Result::ok && !fake.pit_shown() && fake.pit_value().empty());
+    fake.set_pit_info_declared(false);
+    CHECK(m::set_pit_info("TRAFFIC", "LOW") == m::Result::no_row);
+    fake.set_table_present(false);
+    CHECK(!m::available());
+    fake.uninstall();
+}
+
 int main()
 {
+    mfd_rows();
+    addons_queries();
     game_memory();
     hud_runtime_headers();
     game_assets_wrappers();

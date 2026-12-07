@@ -19,11 +19,15 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result};
 
 pub use compat::{AddonNeed, Compat, Conflict, Platform, Requirement};
-pub use hud::{Hud, HudMfd, MFD_ROWS_MAX, MFD_TEXT_MAX};
+pub use hud::{
+    Hud, HudMfd, HudMfdPage, HudMfdRow, MFD_ADDON_PAGE_ROWS_MAX, MFD_PAGE_TITLE_MAX, MFD_ROW_ID_MAX,
+    MFD_ROW_LABEL_MAX, MFD_ROW_VALUE_MAX, MFD_ROW_VALUES_MAX, MFD_ROWS_MAX, MFD_STOCK_PAGE_ROWS_MAX,
+    MFD_TEXT_MAX, MfdRowIcon, MfdRowPage,
+};
 pub use kind::{Category, ExperimentalFeature, Kind, Multiplayer, Origin};
 pub use launcher::{
-    CAREER_SETUP_BACK, CAREER_SETUP_NEXT, CAREER_SETUP_ROUTE_LEN, CareerSetup, HUB_TAB_OPTIONS, HubTab,
-    Launcher, Saves,
+    CAREER_SETUP_BACK, CAREER_SETUP_MY_TEAM_ENTRY, CAREER_SETUP_MY_TEAM_MESSAGE, CAREER_SETUP_NEXT,
+    CAREER_SETUP_ROUTE_LEN, CareerSetup, HUB_TAB_OPTIONS, HubTab, Launcher, Saves,
 };
 pub use operations::{FileEntry, NativePlugin, Operations, RouteOp, ScreenOp};
 pub use options::{AddonOption, Binds, Choice, OptionType};
@@ -110,6 +114,9 @@ pub struct AddonManifest {
     /// A settings page in game between a Driver Career tile and the new-career wizard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub career_setup: Option<CareerSetup>,
+    /// The career setup page the addon's My Team content opens, when it differs from `career_setup` (Driver Career).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub career_setup_my_team: Option<CareerSetup>,
     /// A settings tab in the career hub's laptop (Team HQ) for careers of one data group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub_tab: Option<HubTab>,
@@ -158,6 +165,7 @@ impl AddonManifest {
             && self.hud.is_none()
             && self.hub_tab.is_none()
             && self.career_setup.is_none()
+            && self.career_setup_my_team.is_none()
             && self.multiplayer.is_none()
             && self.shader.is_none()
             && self.postfx.is_empty()

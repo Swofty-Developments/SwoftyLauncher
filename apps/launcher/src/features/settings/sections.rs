@@ -70,6 +70,25 @@ impl Shell {
         let update_off_addons = Switch::new("settings-update-off-addons")
             .checked(self.prefs.update_off_addons)
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_update_off_addons(*on, window, cx)));
+        let rechecking_addons = matches!(self.settings.addon_recheck, super::AddonRecheck::Checking { .. });
+        let recheck_addons = Button::new("settings-recheck-addon-updates")
+            .outline()
+            .tap_sm()
+            .icon(IconName::RefreshCw)
+            .label(if rechecking_addons {
+                tr("Rechecking…")
+            } else {
+                tr("Recheck updates")
+            })
+            .disabled(rechecking_addons || self.updating_addons() || self.data_move_locked())
+            .on_click(cx.listener(|this, _, window, cx| this.recheck_addon_updates(window, cx)));
+        let discord_available = self.discord_presence.available();
+        let discord_presence = Switch::new("settings-discord-rich-presence")
+            .checked(self.prefs.discord_rich_presence)
+            .disabled(!discord_available && !self.prefs.discord_rich_presence)
+            .on_click(cx.listener(|this, on: &bool, window, cx| {
+                this.set_discord_rich_presence(*on, window, cx);
+            }));
         let ad_privacy = self.ads.on().then(|| {
             SettingRow::new(tr("Ad privacy choices"))
                 .description(tr("Choose how ads in the launcher may use your data"))
@@ -93,6 +112,17 @@ impl Shell {
                     .control(start),
             )
             .row(
+                SettingRow::new(tr("Keep mods applied between sessions"))
+                    .description(tr("After a clean exit, keep the profile's files in the F1 25 folder. Play reuses them when the profile and game files still match. Use Restore before starting the game outside Swofty."))
+                    .control(
+                        Switch::new("settings-keep-mods-applied")
+                            .checked(self.store.config().launch.keep_mods_applied)
+                            .on_click(cx.listener(|this, on: &bool, window, cx| {
+                                this.set_keep_mods_applied(*on, window, cx)
+                            })),
+                    ),
+            )
+            .row(
                 SettingRow::new(tr("Use profiles"))
                     .description(tr("Turned off, the launcher hides every profile and works on the one that is active now, or on your first modded profile if that is vanilla. Your other profiles are kept untouched and come back when you turn this on."))
                     .control(use_profiles),
@@ -103,6 +133,14 @@ impl Shell {
                     .control(update_off_addons),
             )
             .row(
+                SettingRow::new(tr("Addon updates"))
+                    .description(super::addon_recheck_description(
+                        &self.settings.addon_recheck,
+                        self.browser.skipped.len(),
+                    ))
+                    .control(recheck_addons),
+            )
+            .row(
                 SettingRow::new(tr("Time Trial boards"))
                     .description(tr("Upload your Time Trial laps to the Swofty leaderboards. Ranked laps load a closed-source integrity module from Swofty's server."))
                     .control(time_trial),
@@ -111,6 +149,15 @@ impl Shell {
                 SettingRow::new(tr("In-game leaderboards"))
                     .description(tr("Show the Swofty boards and rival ghosts inside Time Trial for addon seasons. Experimental."))
                     .control(time_trial_ingame),
+            )
+            .row(
+                SettingRow::new(tr("Discord Rich Presence"))
+                    .description(if discord_available {
+                        tr("Show the launcher or the game you started from it on your Discord profile")
+                    } else {
+                        tr("This build needs a Discord application ID to show activity")
+                    })
+                    .control(discord_presence),
             )
             .row(
                 SettingRow::new(tr("Home screen video"))

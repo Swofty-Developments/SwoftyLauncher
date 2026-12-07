@@ -76,12 +76,15 @@ src/core/career/save_splice.cpp: static loader::FunctionSet save_splice_core_set
 src/core/diagnostics/tyre_models.cpp: static loader::FunctionSet tyre_models_core_set{loader::CoreSetId::tyre_models, tyre_models_mixins, tyre_models_commit};
 src/core/garage/garage_placement.cpp: static loader::FunctionSet garage_placement_core_set{loader::CoreSetId::garage_placement, garage_placement_mixins};
 src/core/frontend/home_tiles.cpp: swofty_core::guards::SiteGuard world_guard{runtime::loader::CoreSetId::f1_world_tiles,
+src/core/frontend/showroom_tiles.cpp: ShowroomTiles guard;
 src/core/guards/ai/ai_corner_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_corner_guard,
 src/core/guards/ai/ai_line_set_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_line_set,
 src/core/guards/ai/ai_marker_cap_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_marker_cap,
 src/core/guards/career/myteam_vehicle_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::myteam_vehicle_guard,
 src/core/guards/career/myteam_vehicle_heal.cpp: HealGuard guard;
 src/core/guards/career/myteam_vehicle_keep.cpp: KeepGuard guard;
+src/core/career/my_team/adopt.cpp: AdoptGuard guard;
+src/core/career/my_team/identity.cpp: BadgeGuard guard;
 src/core/guards/career/standings_guard.cpp: StandingsGuard guard;
 src/core/guards/cars/chassis_registry.cpp: guards::SiteGuard guard{guards::CoreSetId::chassis_registry,
 src/core/guards/cars/ers_mode.cpp: guards::SiteGuard guard{guards::CoreSetId::ers_mode,
@@ -121,6 +124,7 @@ src/core/services/lap_host.cpp: static loader::FunctionSet lap_host_core_set{loa
 src/core/testing/save_sandbox.cpp: static loader::FunctionSet save_sandbox_core_set{loader::CoreSetId::save_sandbox, save_sandbox_mixins, save_sandbox_commit};
 src/core/weather/setup.cpp: runtime::loader::FunctionSet weather_core_set{runtime::loader::CoreSetId::weather_chain, weather_mixins, weather_commit};
 src/core/audio/speech.cpp: runtime::loader::FunctionSet speech_core_set{runtime::loader::CoreSetId::speech, speech_mixins, speech_commit};
+src/core/audio/voice.cpp: runtime::loader::FunctionSet voice_core_set{runtime::loader::CoreSetId::voice, voice_mixins, voice_commit};
 
 # Default-constructed objects of the unit's own types, whose members are hooks, containers, mutexes, atomics and
 # constants of their own; their constructors read no other unit's object.
@@ -148,6 +152,8 @@ src/core/guards/tracks/track_list_guard.cpp: tl::Load load;
 src/core/hooks/car_live.hpp: static inline Env env;
 src/core/hooks/game_points.hpp: static inline Probe probe;
 src/core/hooks/hooks.cpp: RecordFn records_fn;
+src/core/hooks/session_flags.hpp: static inline Env deps;
+src/core/hooks/session_flags.cpp: guards::SiteGuard guard{guards::CoreSetId::garage_exit,
 src/core/hooks/session_points.hpp: static inline Env env;
 src/core/hooks/session_points.hpp: static inline GameOps ops;
 src/core/hud/toast.cpp: LapToasts toasts;

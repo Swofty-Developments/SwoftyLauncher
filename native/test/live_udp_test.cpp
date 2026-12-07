@@ -149,6 +149,59 @@ static void test_session()
     expect(feed(u, p24) && !feed(u, packet(2026, 1, 900)), "2024 Session is read, the uncatalogued 2026 one is not");
 }
 
+static void test_mfd()
+{
+    udp::Source u;
+    lv::Snapshot none = snapshot();
+    merge(u, none);
+    expect(!swofty::live::mfd_panel(none.ses) && !swofty::live::mfd_open(none.ses),
+           "no Car Telemetry packet: the MFD is unknown");
+    Bytes t = packet(2025, 6, 1352);
+    t[29 + 22 * 60] = 5;
+    expect(feed(u, t), "a 2025 Car Telemetry packet is read");
+    lv::Snapshot s = snapshot();
+    merge(u, s);
+    expect(swofty::live::mfd_panel(s.ses) == uint8_t(5) && swofty::live::mfd_open(s.ses), "the player's MFD shows panel 5");
+    t[29 + 2 * 60 + 56] = 0;
+    t[29 + 2 * 60 + 57] = 1;
+    t[29 + 2 * 60 + 58] = 7;
+    t[29 + 2 * 60 + 59] = 4;
+    t[29 + 22 * 60] = SWOFTY_LIVE_MFD_CLOSED;
+    feed(u, t, 1100);
+    s = snapshot();
+    merge(u, s, 1100);
+    expect(swofty::live::mfd_panel(s.ses) == uint8_t(SWOFTY_LIVE_MFD_CLOSED) && !swofty::live::mfd_open(s.ses), "then closed");
+    expect((s.cars[2].have & SWOFTY_LIVE_HAVE_SURFACE) && (s.details[2].have & SWOFTY_LIVE_HAVE_SURFACE) &&
+               s.cars[2].surface[0] == 0 && s.cars[2].surface[1] == 1 && s.cars[2].surface[2] == 7 && s.cars[2].surface[3] == 4,
+           "Car Telemetry fills each car's wheel surface[4] (RL RR FL FR) and sets SWOFTY_LIVE_HAVE_SURFACE");
+    s = snapshot();
+    s.cars[2].have = SWOFTY_LIVE_HAVE_SURFACE;
+    s.cars[2].surface[0] = 2;
+    s.cars[2].surface[1] = 2;
+    s.cars[2].surface[2] = 2;
+    s.cars[2].surface[3] = 2;
+    merge(u, s, 1100);
+    expect(s.cars[2].surface[0] == 2 && s.cars[2].surface[2] == 2, "memory wheel surface is never overwritten by UDP");
+    s = snapshot();
+    merge(u, s, 1100 + udp::STALE_MS + 1);
+    expect(!(s.ses.have & SWOFTY_LIVE_SHAVE_MFD) && !(s.cars[2].have & SWOFTY_LIVE_HAVE_SURFACE),
+           "a Car Telemetry packet older than five seconds leaves the bit clear");
+    Bytes t26 = packet(2026, 6, 1448);
+    t26[29 + 3 * 59 + 55] = 7;
+    t26[29 + 3 * 59 + 56] = 7;
+    t26[29 + 3 * 59 + 57] = 1;
+    t26[29 + 3 * 59 + 58] = 0;
+    t26[29 + 24 * 59] = 0;
+    expect(feed(u, t26, 2000), "a 2026 Car Telemetry packet is read");
+    s = snapshot();
+    merge(u, s, 2000);
+    expect(swofty::live::mfd_panel(s.ses) == uint8_t(0) && swofty::live::mfd_open(s.ses), "2026: the car setup page");
+    expect((s.cars[3].have & SWOFTY_LIVE_HAVE_SURFACE) && s.cars[3].surface[0] == 7 && s.cars[3].surface[1] == 7 &&
+               s.cars[3].surface[2] == 1 && s.cars[3].surface[3] == 0,
+           "2026 Car Telemetry fills wheel surface[4] at entry+55..58");
+    expect(!feed(u, packet(2025, 6, 1349)), "a Car Telemetry packet of another size is not read");
+}
+
 static void test_cars()
 {
     udp::Source u;
@@ -496,6 +549,22 @@ static void test_hud()
     expect(at(true, fv::SPECTATING, 0) == true, "spectating shows the spectator HUD");
     expect(!at(false, 0, 0) && s.hud_visible == 0 && s.hud_hidden_by == 0, "losing the flow clears the fields");
 
+    auto camera_at = [&](uint32_t kind, bool valid) {
+        fv::State v;
+        v.kind = kind;
+        v.valid = valid;
+        hud::apply_camera(s, v);
+        return swofty::live::camera(s);
+    };
+    expect(!camera_at(fv::UNKNOWN, false) && !(s.have & SWOFTY_LIVE_SHAVE_CAMERA), "no view state: the camera bit stays clear");
+    expect(camera_at(fv::COCKPIT, true) == uint8_t(SWOFTY_LIVE_CAMERA_COCKPIT) && swofty::live::camera_in_cockpit(s),
+           "the cockpit camera");
+    expect(camera_at(fv::CHASE_FAR, true) == uint8_t(SWOFTY_LIVE_CAMERA_CHASE_FAR) && !swofty::live::camera_in_cockpit(s),
+           "the far chase camera is not the cockpit");
+    expect(camera_at(fv::NOSE_ALT, true) == uint8_t(SWOFTY_LIVE_CAMERA_NOSE_ALT), "the alternative nose camera");
+    expect(!camera_at(fv::UNKNOWN, true) && s.camera == SWOFTY_LIVE_CAMERA_UNKNOWN, "a menu names no camera");
+    expect(!camera_at(fv::WING, false) && !swofty::live::camera_in_cockpit(s), "an invalid state clears it");
+
     hud::Bridge b;
     auto step = [&](uint32_t flags, uint32_t pause, uint64_t now) {
         hud::apply(s, b.step(hud::from_view(true, flags, pause), now));
@@ -631,6 +700,7 @@ static void test_sdk_fake()
 int main()
 {
     test_session();
+    test_mfd();
     test_cars();
     test_sector_bests();
     test_classification();

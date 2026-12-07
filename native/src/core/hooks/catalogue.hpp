@@ -68,7 +68,12 @@ inline constexpr Event EVENTS[] = {
     {"career.saved", N, "swofty::career::events::Saved", 1, false, Fired::yes, nullptr},
     {"career.missing", N, "swofty::career::events::Missing", 1, false, Fired::yes, nullptr},
     {"career.unloaded", N, "swofty::career::events::Unloaded", 1, false, Fired::yes, SWOFTY_EVENT_CAREER_UNLOADED},
+    {"career.wizard.choice", N, "swofty::career::wizard::events::Choice", 1, false, Fired::yes, nullptr},
+    {"my_team.team_picked", N, "swofty::career::my_team::events::TeamPicked", 1, false, Fired::yes, nullptr},
     {"career.standings.rebuild", M, "swofty::career::events::StandingsRebuild", 1, false, Fired::no, nullptr},
+    {"my_team.adopted", N, "swofty::career::my_team::events::Adopted", 1, false, Fired::yes, nullptr},
+    {"my_team.team_switched", N, "swofty::career::my_team::events::TeamSwitched", 1, false, Fired::yes, nullptr},
+    {"my_team.offer_result", N, "swofty::career::my_team::events::OfferResult", 1, false, Fired::yes, nullptr},
 
     {"weekend.start", N, SHELL, 1, false, Fired::no, nullptr},
     {"weekend.end", N, SHELL, 1, false, Fired::no, nullptr},
@@ -86,6 +91,7 @@ inline constexpr Event EVENTS[] = {
     {"session.pit", N, "swofty::sessions::events::Pit", 1, false, Fired::game, nullptr},
     {"session.pit_stop", N, "swofty::sessions::events::PitStop", 1, false, Fired::game, nullptr},
     {"session.pit_stop.tyres", N, "swofty::sessions::events::PitStopTyres", 1, false, Fired::game, nullptr},
+    {"session.garage.leave", C, "swofty::pitlane::events::GarageLeave", 1, false, Fired::yes, nullptr},
     {"session.flag", N, "swofty::race_control::events::Flag", 1, false, Fired::yes, SWOFTY_EVENT_FLAG},
     {"session.safety_car.deploy", N, "swofty::race_control::events::SafetyCar", 1, false, Fired::yes, nullptr},
     {"session.red_flag", N, "swofty::race_control::events::RedFlag", 1, false, Fired::yes, nullptr},
@@ -134,6 +140,7 @@ inline constexpr Event EVENTS[] = {
     {"ui.vm.resolve", M, "swofty::ui::events::VmResolve", 2, true, Fired::game, nullptr},
     {"lang.lookup", M, "swofty::ui::events::LangLookup", 1, true, Fired::game, nullptr},
     {"hud.mfd.pages", M, "swofty::ui::events::MfdPages", 1, false, Fired::game, nullptr},
+    {"hud.mfd.row", N, "swofty::hud::mfd::events::Row", 1, false, Fired::yes, nullptr},
 
     {"audio.bundle.resolve", M, "swofty::sounds::events::BundleResolve", 1, false, Fired::no, nullptr},
     {"team.logo.resolve", M, "swofty::teams::events::LogoResolve", 1, false, Fired::game, nullptr},
@@ -141,10 +148,13 @@ inline constexpr Event EVENTS[] = {
     {"speech.line", N, "swofty::speech::events::Line", 1, false, Fired::yes, nullptr},
     {"speech.line.timed", N, "swofty::speech::events::Timed", 1, false, Fired::yes, nullptr},
     {"speech.line.end", N, "swofty::speech::events::Ended", 1, false, Fired::yes, nullptr},
+    {"speech.line.dropped", N, "swofty::speech::events::Dropped", 1, false, Fired::yes, nullptr},
 
     {"radio.line", N, "swofty::radio::events::Line", 1, false, Fired::yes, nullptr},
     {"radio.line.start", N, "swofty::radio::events::Started", 1, false, Fired::yes, nullptr},
     {"radio.line.end", N, "swofty::radio::events::Ended", 1, false, Fired::yes, nullptr},
+    {"voice.listen", N, "swofty::voice::events::Listen", 1, false, Fired::yes, nullptr},
+    {"voice.command", C, "swofty::voice::events::Command", 1, false, Fired::yes, nullptr},
 };
 
 inline const Event *find(std::string_view id)
