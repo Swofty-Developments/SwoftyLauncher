@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/1403a7040.c;pat:log-message-cxx;xref:0x145623320",
-  "notes": "Vtable slot 0x145623320 (neighbours 0x1403a8570/0x14043f140). Returns if actor +0x20 set; once (+0x30) subscribes 'animate_driver_message' via Ne_Subscribe_BusMessage 0x143987810 (handler 0x1403a6ee0). Gets vehicle id from component 0x146ce8b00 +0x58 +0xe8, finds entrant/driver/team in session +0x290 tables; logs DRIVER 'InCarDriverComponent::spawn ...' (game mode null / no Entrant / no Driver / no animation set / scene for driver). Spawns 'incar' scene 0x1401b71c0 -> +0x18, actor 'InCarDriver' -> +0x20 (else WARN 'Failed to spawn driver m_inCarDriverActor is null'). (lane owner review requested)"
+  "notes": "in-race spawn: session list [[g+0xc0]+0x88]+0x260 -> entrants (0x88 stride) matched by car index byte +0x82/+0x32; driver (Ent_Get_Driver_Thunk 0x1423dbcf0 on rec+0x50), look = EntrantsSystem(+0x290)+0x2c8+domain(rec+0x58)*0x10 [id rec+0x5a] -> record, entrant-attached SE-livery key (rec+0x70 id, +0x78 type) resolves a catalogue item whose +0x20..+0x40 are passed as the override customisation; then Game_DriverActorSpawner_SpawnDriver 0x1401b71c0. First 520 of 662 lines read."
  },
  "signature": {
   "id": "game.in_car_driver_component_spawn",

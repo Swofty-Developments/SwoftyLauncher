@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "entrants",
   "proto": "void Ent_Pack_DriverCustomisation(uint32_t *out)",
-  "evidence": "decomp:re/decomp/142453880.c;pat:writes-EntrantRecord+0x54;xref:0x140bac005,0x1411286b9,0x1413e99c7,0x142453275,0x14247ab28,0x142486845,0x142558090,0x1427b9644,0x1427b9967",
-  "notes": "(out u32*, label): walks the 'entrants.driver_customisations' tables (folder) with a 'preloaded_driver_customisation_properties' entry, builds '<folder>.<name>' and looks the label up; found -> out = {kind 0, u16 stat_id at +2}; not found -> 0x3fff0000. Caller 0x142452e60 (site 0x142453275) stores it at EntrantRecord+0x54 (0x142453707), 0x3fff0000 when the label is empty. (lane owner review requested)"
+  "evidence": "decomp:re/decomp/142453880.c;pat:writes-EntrantRecord+0x54;xref:0x142453275,0x142486845,0x1411286b9",
+  "notes": "table entrants.driver_customisations.<folder>.preloaded_driver_customisation_properties_N row by label -> packed look {domain byte 0 (ePreLoaded), u16 id at +2}; 0x3fff0000 when not found. Folder walk and string building read; result field read at 0x14562475a ('stat_id')."
  },
  "signature": {
   "id": "entrants.pack_driver_customisation",

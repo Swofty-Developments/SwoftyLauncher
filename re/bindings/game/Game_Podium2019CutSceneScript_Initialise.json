@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/140358460.c;pat:log-message-cxx;xref:0x1403686f7,0x140375cdc,0x14037609c,0x1403764fc,0x1455f71f0",
-  "notes": "Sets cutscene params +0x1de high-quality characters, +0x1e0 skip frustum culling, +0x1e1 prewarm textures, Game_CutSceneScript_Initialise 0x140236880, then prebinds race result positions 0..2 (this+0x900/+0x908/+0x910; vehicle id from [[0x14601f5c8]+0xb0]+0x108) via vfunc +0x2f8. Tail-jumped from 0x140363850, 0x140375ac0, 0x140375e80, 0x140376300. (lane owner review requested)"
+  "evidence": "decomp:re/decomp/140358460.c;pat:log-message-cxx;xref:0x1403686f7,0x140375cdc,0x14037609c",
+  "notes": "Builds podium state: track name from Game.Context.overrideTrackName/TrackName cut at first digit (only monaco and monza special-cased), location ParcFerme, extra worlds parcferme_geo / podium2022_parcferme_geo."
  },
  "signature": {
   "id": "game.podium2019_cut_scene_script_initialise",

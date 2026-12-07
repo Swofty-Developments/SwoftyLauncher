@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "audio",
   "proto": "void *Snd_AudioF1Car_Collect_NonNullObjectPtrs(void *self, void *outVec)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x1409fa530 (RacingPC lab re_groups/_decomp);xref:0x1409f9a31,0x1409f9e76,0x140a0813b,0x148dd5dd9,0x148de0a9e",
-  "notes": "(car, vec): vec={allocator,begin,end,cap}; appends each non-null pointer field of car in order +0x5c0,+0x990,+0xd60,+0x50,+0xe20,+0xe28 (first push allocates 0x50 bytes, grows x1.5 via copy 0x1453784c0) then for each entry of ptr array car+0xd8..+0xe0 whose [*e+0x20] is non-null. Caller Snd_CarAudio_ClearEventParamsAndRelease 0x1409f9e60 passes its carAudio."
+  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x1409fa530 (RacingPC lab re_groups/_decomp);xref:0x1409f9a32,0x1409f9e77,0x140a0813c,0x1411a6c8c",
+  "notes": "Fills a vector with the non-null emitter/object pointers of the car audio object (+0x5c0,+0x990,+0xd60,+0x50,+0xe20,+0xe28 and every non-null +0x20 of the list +0xd8..+0xe0). Used to post event 0x146052a80 to all of them after setup."
  },
  "signature": {
   "id": "audio.audio_f1_car_collect_non_null_object_ptrs",

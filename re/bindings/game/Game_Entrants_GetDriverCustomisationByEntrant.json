@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14024c460.c;xref:0x14024c69a,0x140361806",
-  "notes": "(this, entrant idx): car id = *[[0x14601f5c8+0xb0]+0x108][idx]; participant from manager vt+0xa0 list (stride 0x88, +0x82 == car id); type byte +0x58 (<3) and u16 +0x5a pick entry+8 of [[0x14604c2c8]+0x290]+0x2c8+type*0x10 (vector stride 0x10); fallback type 0 index idx; else 0. Callers Game_CutScene_SpawnCarForSlot 0x14024c670, Game_Pod2019First_RequestPodiumThumbnails 0x140361670. (lane owner review requested)"
+  "evidence": "decomp:re/decomp/14024c460.c;xref:0x14024c670",
+  "notes": "entrant index -> driver look record: finds entrant 0x88 record by car index byte +0x82, reads look domain byte +0x58 (<3 else 0) and u16 id +0x5a, returns record = [[EntrantsSystem+0x2c8+domain*0x10]+8 + id*0x10 +8]. Domains 0 ePreLoaded,1 eUserDefined,2 eNetworkReplicated (enum strings at 0x145611a95..). Fallback: preloaded domain with the index itself."
  },
  "signature": {
   "id": "game.entrants_get_driver_customisation_by_entrant",

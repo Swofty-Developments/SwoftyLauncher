@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1401b1860.c;pat:log-message-method;xref:0x1401b7512",
-  "notes": "Large body (3538 lines): zeroes a 0x9c0-byte local of 6 SSO-string slots (stride 0xa8), copies them into param_2, fills param_2 string slots at +0x7f0/+0x8d0 from param_3, repeated blocks lookup via 0x1403178d0 + 0x1441974e0 on _DAT_14604c2c8 flags. Xref 0x1401b7512 taken from KB, not re-verified."
+  "evidence": "decomp:re/decomp/1401b1860.c;pat:log-message-method;xref:0x1401b7513",
+  "notes": "resolves setup keys through the catalogue: helmet key at setup+0x96*8 (type byte +0x97), suit +0xa2.., gloves; item pointer lStack_a58; log 'Driver (head) [%s] - TeamLivery [%s]' then 'Driver(head)[%s] - Applying Helmet Model/Livery [%s]' with item+0x28; copies item+0x30 (model), +0x38 (attachments model) and +0x28 (material) strings into scene setup (+0x2b*8, +0x30*8, +0x35*8) with fallback string 'default'. 3538-line decomp, tail 120 lines and the key-resolution part read only."
  },
  "signature": {
   "id": "game.driver_actor_spawner_make_scene_setup",

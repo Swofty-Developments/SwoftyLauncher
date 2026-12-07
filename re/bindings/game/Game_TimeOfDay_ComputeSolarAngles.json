@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1446175d0.c;xref:0x1428c2b01,0x1428c2bf9,0x142e15bb4,0x142e15c68,0x142e15d1c,0x142e16185,0x142e161e0,0x1438b7954,0x1438b9379",
-  "notes": "(out elevation, out azimuth, out sunrise_h, out sunset_h, year, month, day, hour, minute, lon, lat). Day of year from month table 0x145bf6050 plus leap rule; B=(N-81)*360/365 deg; equation of time 9.87 sin2B-7.53 cosB-1.5 sinB; declination asin(0.39795 sinB); hour angle from hour*60+min+EoT. elevation=asin(sin lat sin dec+cos lat cos dec cos H) (radians), azimuth via acos (360-az for H>0, radians out), sunrise/sunset=12 -/+ acos(-tan lat tan dec)/15 - EoT/60."
+  "evidence": "decomp:re/decomp/1446175d0.c;xref:0x1428c2b01,0x1428c2bf9,0x142e15bb4",
+  "notes": "Read in full: args (out elevation_rad, out azimuth_rad, out sunrise_h, out sunset_h, year, month, day, hour, minute, lon_deg, lat_deg). Outputs checked against callers 0x1438b9140 (sunrise/sunset -> ws+0x1e94/+0x1eac, noon midpoint) and 0x142e15970 (lon=param_2[0], lat=param_2[1]). Name kept."
  },
  "signature": {
   "id": "game.time_of_day_compute_solar_angles",

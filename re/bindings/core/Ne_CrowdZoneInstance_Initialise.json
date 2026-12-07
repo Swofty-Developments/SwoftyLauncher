@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "core",
   "proto": "-",
-  "evidence": "pat:log-message-cxx;decomp:re/decomp/143c580c0.c;xref:0x143b6581e,0x143e9e600",
-  "notes": "cxx=NeCrowdZoneInstance::updateTransforms; log channel CROWD: 'NeCrowdZoneInstance::updateTransforms failed, this zone will not render' cb2-verify-a: 26 KB zone initialise (placement, crowd type, props, animation types, %s_rain variant, Bip01 L Thigh check), then updateTransforms; the failed log is one branch"
+  "evidence": "pat:log-message-cxx;decomp:re/decomp/143c580c0.c;xref:0x143b6581f,0x143e9e601",
+  "notes": "KB name 'Ne_CrowdZoneInstance_Initialise' is only the log string of one branch. 4597-line plugin per-frame setup: allocates 0x30*count animation double buffers, then when zones are dirty: per zone binary-search (std lower_bound on the id-sorted 0x18-byte placement entries at placement+0x28) of CrowdZone id (zone object +0xa8 -> +0x60); not found -> log 'Error placement 0x%x num %d' and the plugin 'all zones ready' flag (+0x489) is cleared; found -> zone+0x120 = id/1000000 (>=5000000 logs 'Illegal crowd type', forced to 1), builds 16-byte instance records + header words, sets bit 4 at zone+0x124 only on success. Read ~800 lines. Better name: Ne_CrowdPlugin_UpdateZones (bound record keeps its name)."
  },
  "signature": {
   "id": "core.crowd_zone_instance_update_transforms",
