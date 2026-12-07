@@ -5,10 +5,10 @@
  "author": "kb-import",
  "row": {
   "addr": "0x141ca43e0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/141ca43e0.c;xref:0x141c9a7e0",
+  "evidence": "decomp:re/decomp/141ca43e0.c;xref:0x145741c48,0x141c9a7e0",
   "notes": "Pushes loading_info+0x550 branding_override to VM node. Better name: Ui_LoadingInfo_PushVM (bound record keeps its name)."
  },
  "signature": {

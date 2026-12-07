@@ -922,6 +922,7 @@ inline constexpr address<"Game_Load_MyTeamVehicleBases"> Game_Load_MyTeamVehicle
 inline constexpr address<"Game_Load_ShopAndCustomisationLayers"> Game_Load_ShopAndCustomisationLayers{}; // L2 experimental
 using Game_Load_TrackDatabaseFull_t = void(void *records_vec, void *db, void *a3, void *a4, void *a5);
 inline constexpr fn<"Game_Load_TrackDatabaseFull", Game_Load_TrackDatabaseFull_t> Game_Load_TrackDatabaseFull{}; // L2 experimental
+inline constexpr address<"Game_LoadingScreenVM_OnScreenActivated"> Game_LoadingScreenVM_OnScreenActivated{}; // L2 experimental
 inline constexpr address<"Game_MatchingContext_OnPostRaceResultSyncEnter"> Game_MatchingContext_OnPostRaceResultSyncEnter{}; // L2 experimental
 inline constexpr address<"Game_MatchingContext_OnSessionEnter"> Game_MatchingContext_OnSessionEnter{}; // L2 experimental
 inline constexpr address<"Game_MatchingContext_OnSessionLobby"> Game_MatchingContext_OnSessionLobby{}; // L2 experimental
