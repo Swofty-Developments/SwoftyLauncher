@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/143c52240.c;pat:log-message-method;xref:0x1458e6a70",
-  "notes": "Not 'SetFallbackCrowdResourceId' alone: this is the factory vslot for resource type NeCrowdPlacementResource (type hash 0x76cdd078, descriptor 0x1464d2508). Allocs a 0x58-byte NeCrowdPlacementResource (vtbl 0x1458e69f0), opens the blob with Ne_Pkg_OpenAndFixup, logs 'loading crowd placement size %d', parses with Ne_CrowdPlacement_ParseZones(version=param_3: hi16 and lo16 both 1 enables the num_zone_members*0x90 member array), on success stores the 128-bit resource id into plugin+0x6f0/+0x6f8 (the FALLBACK crowd resource id) and logs setFallbackCrowdResourceId. KB old name dropped. Better name: Ne_CrowdPlacementResourceFactory_Load (bound record keeps its name)."
+  "notes": "Factory (vslot 0x1458e6a70 per crowdload.md): alloc 0x58 B, pkg open 0x143927510, resolve root idi, parse with 0x143c4c160 (param_3>>16, (short)param_3 = ERP resource.unknown), on success stores resource id at plugin+0x6f0/+0x6f8, on error destroys the object and returns the error. Better name: Ne_CrowdPlacement_ResourceFactory (bound record keeps its name)."
  },
  "signature": {
   "id": "game.crowds_set_fallback_crowd_resource_id",

@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142a0ddb0.c;xref:0x142a12f80,0x1413e4cf0",
-  "notes": "Builds mode mask (game_setup_modes stat_ids) and season mask (seasons statId) plus weekend_formats flag; is_invalid skips row; id >= 32 asserts. Result stored at record+0x138 (mode) and +0x13c (season). Better name: Sess_BuildBrandingMasks (bound record keeps its name)."
+  "evidence": "decomp:re/decomp/142a0ddb0.c;xref:0x140b9c476,0x141149abf,0x14128093c,0x141280ee8,0x1424a705e,0x142a1294f,0x142a13344,0x142e44f32,0x142e58804,0x142e5bee7,0x142e9b191",
+  "notes": "Row filter masks: is_invalid -> zero masks; game_setup_modes labels -> bit of mode stat_id byte (mask0 at +0, row +0x138); seasons labels -> bit of statId (mask1, +0x13c); weekend_formats bit (mask2). Unresolved label gives bit 0. id >= 32 calls Ne_Bitset_ThrowInvalidPosition (noreturn), not a drop. Used by 9 table loaders. Better name: Sess_BuildBrandingMasks (bound record keeps its name)."
  },
  "signature": {
   "id": "game.read_game_setup_mode_entry",

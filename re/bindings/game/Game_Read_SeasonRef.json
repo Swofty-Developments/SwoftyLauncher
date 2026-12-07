@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "uint8_t *Game_Read_SeasonRef(uint8_t *out, void *row)",
-  "evidence": "decomp:own disasm KB 0x142a23850-0x142a23a31, 1.0.145 0x142a25c10 the same 123/123;xref:0x1424544e0",
-  "notes": "Reads list row column season string, resolves game_setup.seasons.<name>.statId into {statId byte, valid byte}. Called by entrant-list parser. Better name: Sess_ResolveSeasonRef (bound record keeps its name)."
+  "evidence": "decomp:own disasm KB 0x142a23850-0x142a23a31, 1.0.145 0x142a25c10 the same 123/123;xref:0x142455787",
+  "notes": "Reads entrant list row column season (label) -> row of game_setup.seasons -> statId byte; out {statId, valid}. Empty label: valid 0 (wildcard for selectors), unresolved label: statId 0 valid 1. Result stored as word in the list record (+0xb0). Better name: Sess_ResolveSeasonRef (bound record keeps its name)."
  },
  "signature": {
   "id": "game.read_season_ref",
