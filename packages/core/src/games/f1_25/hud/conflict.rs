@@ -84,7 +84,11 @@ pub enum Kind {
     },
     /// The composed UI file `Conflict::resource` is past what the game can address in one `!pkg`
     /// (`walk::PKG_LIMIT`): it holds `bytes`. `off` are the addons that bring it inside on their own.
-    Package { bytes: usize, off: Vec<String> },
+    Package {
+        bytes: usize,
+        parts: Vec<(String, usize)>,
+        off: Vec<String>,
+    },
     /// The anim string table of `scene`, sorted, ends at `last`, past every name a record can add:
     /// another addon's copy of the scene added anim names of its own.
     Clips { scene: String, last: String },

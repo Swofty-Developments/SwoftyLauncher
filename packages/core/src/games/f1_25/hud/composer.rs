@@ -528,12 +528,14 @@ pub fn compose_with(
                 .map_or("", |t| t.view_model.as_str()),
         ));
     }
+    let template_bytes = template.to_bytes()?;
+    out.template_bytes = template_bytes.len();
     out.archives.push(Built {
         file: "hud_template.erp".into(),
         erps: dials::TEMPLATE_ERPS.iter().map(|s| (*s).to_owned()).collect(),
         bytes: archive(
             stock,
-            vec![(dials::TEMPLATE.to_owned(), "UIDF", vec![template.to_bytes()?])],
+            vec![(dials::TEMPLATE.to_owned(), "UIDF", vec![template_bytes])],
             packer,
         )?,
     });
