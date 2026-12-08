@@ -826,8 +826,9 @@ int *deserialise_entry(void *self, int *result, void *bag, uint8_t reset_on_erro
                 if (a.remove) {
                     store.remove(a.name);
                     injected_names.erase(a.name);
-                    swofty::log("[saves] removed the kept %s at the launcher's request; the next profile save does not write it back",
-                                a.name.c_str());
+                    swofty::log(
+                        "[saves] removed the kept %s at the launcher's request; the next profile save does not write it back",
+                        a.name.c_str());
                     continue;
                 }
                 size_t size = a.bytes.size();

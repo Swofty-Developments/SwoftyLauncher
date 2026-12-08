@@ -305,7 +305,8 @@ int main()
     expect(store.size() == 1 && store.total() == n.bytes.size(), "a removed container leaves the store and its total");
     auto without = containers_block({{"driver_career_26", stock26.get()}}, store, owed, &result, true);
     Bag after;
-    expect(read_block(without, after) && after.bags.size() == 2, "the next save writes the registered and the one kept container only");
+    expect(read_block(without, after) && after.bags.size() == 2,
+           "the next save writes the registered and the one kept container only");
     bool still = false;
     for (auto &[k, v] : after.bags)
         still |= k == "driver_career_progressive";

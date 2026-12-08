@@ -239,7 +239,8 @@ std::vector<Added> at_load(Plan &plan, const std::map<std::string, std::string> 
             plan.results.push_back(d.result);
             swofty::log("[saves] inject request %s%s: %s", q.id.c_str(), d.result.ok ? "" : " refused", d.result.detail.c_str());
             if (d.action == Action::remove) {
-                out.erase(std::remove_if(out.begin(), out.end(), [&](const Added &a) { return a.name == q.container; }), out.end());
+                out.erase(std::remove_if(out.begin(), out.end(), [&](const Added &a) { return a.name == q.container; }),
+                          out.end());
                 added_now.erase(q.container);
                 out.push_back({q.container, {}, false, true, 0, q.generation, true});
             }
