@@ -279,7 +279,7 @@ fn on_file(
     mut parts: Vec<(String, usize)>,
     fits: &dyn Fn(&str) -> bool,
 ) -> Box<Conflict> {
-    parts.sort_by(|a, b| b.1.cmp(&a.1));
+    parts.sort_by_key(|p| std::cmp::Reverse(p.1));
     let off: Vec<String> = parts
         .iter()
         .filter(|(a, _)| fits(a))
