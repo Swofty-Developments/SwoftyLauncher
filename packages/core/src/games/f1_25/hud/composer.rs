@@ -528,7 +528,7 @@ pub fn compose_with(
                 .map_or("", |t| t.view_model.as_str()),
         ));
     }
-    let template_bytes = template.to_bytes()?;
+    let template_bytes = compose_bytes(&template)?;
     out.template_bytes = template_bytes.len();
     out.archives.push(Built {
         file: "hud_template.erp".into(),
@@ -540,7 +540,11 @@ pub fn compose_with(
         )?,
     });
     if spectator_used {
-        let mut res = vec![(dials::SPECTATOR.to_owned(), "UIDF", vec![spectator.to_bytes()?])];
+        let mut res = vec![(
+            dials::SPECTATOR.to_owned(),
+            "UIDF",
+            vec![compose_bytes(&spectator)?],
+        )];
         res.extend(screens_out.spectator_scene.iter().cloned());
         out.archives.push(Built {
             file: "hud_spectator.erp".into(),
@@ -777,6 +781,19 @@ fn check_size(name: &str, kind: &str, frags: &[Vec<u8>]) -> Result<()> {
         )),
         false => Ok(()),
     }
+}
+
+const SHARE_LEAVES_ENV: &str = "SWOFTY_PKG_SHARE_LEAVES";
+
+fn share_leaves() -> bool {
+    !std::env::var(SHARE_LEAVES_ENV).is_ok_and(|v| v.trim() == "0")
+}
+
+fn compose_bytes(pkg: &Pkg) -> Result<Vec<u8>> {
+    Ok(match share_leaves() {
+        true => pkg.to_bytes_shared()?,
+        false => pkg.to_bytes()?,
+    })
 }
 
 /// A ready archive of `resources`, each laid out like the stock resource it is made after.
