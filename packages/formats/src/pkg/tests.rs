@@ -299,7 +299,7 @@ fn identical_leaf_chunks_are_written_once() {
     let pkg = rows(50);
     let plain = pkg.to_bytes().unwrap();
     let shared = pkg.to_bytes_shared().unwrap();
-    assert_eq!(plain.len() - shared.len(), 49 * 24);
+    assert_eq!(plain.len() - shared.len(), 49 * 32);
     let back = Pkg::parse(&shared).unwrap();
     assert_eq!(back.to_bytes().unwrap(), plain);
     assert_eq!(back.to_bytes_shared().unwrap(), shared);
@@ -345,7 +345,7 @@ fn leaves_that_differ_are_not_merged() {
         .unwrap()
         .set_u32(2);
     let shared = pkg.to_bytes_shared().unwrap();
-    assert_eq!(pkg.to_bytes().unwrap().len() - shared.len(), 24);
+    assert_eq!(pkg.to_bytes().unwrap().len() - shared.len(), 32);
     let back = Pkg::parse(&shared).unwrap();
     let value = |i: usize| {
         let rows = back.root.as_obj().unwrap().get("Rows").unwrap().as_arr().unwrap();
