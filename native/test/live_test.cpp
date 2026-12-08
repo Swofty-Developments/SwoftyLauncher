@@ -1218,7 +1218,7 @@ static void test_build_gate()
     CHECK(dk.verdict[G_TYRES].why == Why::row && dk.verdict[G_PROGRESS].why == Why::on);
     Decision undeclared = decide(kb.s, KB_BUILD, false);
     for (unsigned g = 0; g < G_COUNT; g++)
-        CHECK(undeclared.gates.on[g] == (ROWS[g].fields && ROWS[g].mapped));
+        CHECK(undeclared.gates.on[g] == ((ROWS[g].fields || (KB_BUILD.field_proofs & bit(Group(g))) != 0) && ROWS[g].mapped));
 
     CHECK(proof_for(1789118616u) == &KB_BUILD && proof_for(1789128892u) == &EA_BUILD && !proof_for(1234u) && !proof_for(0));
     CHECK(EA_BUILD.progress_from_manager == 0x2a0 && KB_BUILD.progress_from_manager == L::progress::from_manager);
@@ -1486,8 +1486,8 @@ static void test_ea_1_0_145()
     Sites sites = resolved_everywhere(w.s);
     Decision d = decide(sites, *build, false);
     for (unsigned i = 0; i < G_COUNT; i++)
-        CHECK(d.gates[Group(i)] ==
-              (ROWS[i].mapped && (ROWS[i].fields || i == G_DRIVER_NAMES) && (build->groups & bit(Group(i))) != 0));
+        CHECK(d.gates[Group(i)] == (ROWS[i].mapped && (ROWS[i].fields || (build->field_proofs & bit(Group(i))) != 0) &&
+                                    (build->groups & bit(Group(i))) != 0));
     CHECK(d.verdict[G_LAP_TIMES].why == Why::on && d.verdict[G_TYRE_WEAR].why == Why::on);
     sites.key_tyres = 0;
     CHECK(!decide(sites, *build, false).gates[G_TYRES]);
