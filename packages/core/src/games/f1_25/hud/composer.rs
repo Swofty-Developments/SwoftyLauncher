@@ -771,6 +771,7 @@ fn check_size(name: &str, kind: &str, frags: &[Vec<u8>]) -> Result<()> {
             name,
             conflict::Kind::Package {
                 bytes,
+                parts: Vec::new(),
                 off: Vec::new(),
             },
         )),
