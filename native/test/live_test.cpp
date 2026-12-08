@@ -2089,10 +2089,14 @@ static void live_weather_sample()
             std::memcpy(&value, &from, sizeof value);
             return true;
         };
-        if (address == slot) return copy(values.state);
-        if (address == surface + 0xd28) return copy(values.tod);
-        if (address == surface + live_car::SURFACE_STATE_WETNESS && values.wetness_readable) return copy(values.wetness);
-        if (address == owner + 0x318) return copy(values.rain);
+        if (address == slot)
+            return copy(values.state);
+        if (address == surface + 0xd28)
+            return copy(values.tod);
+        if (address == surface + live_car::SURFACE_STATE_WETNESS && values.wetness_readable)
+            return copy(values.wetness);
+        if (address == owner + 0x318)
+            return copy(values.rain);
         return false;
     };
     constexpr unsigned rain = SWOFTY_LIVE_WEATHER_HAVE_RAINFALL;
