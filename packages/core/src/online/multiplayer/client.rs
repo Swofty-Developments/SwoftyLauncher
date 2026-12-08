@@ -914,7 +914,8 @@ mod tests {
     fn the_listed_careers_read_with_what_the_server_leaves_out_and_skip_what_does_not_read() {
         let careers = listed_careers(vec![
             json!({"career_id": "4411", "created_at": 1796000000, "updated_at": 1796700000,
-                   "version": 12, "owner": "u1", "room": "F1-7KQ2MX", "type": "contracts", "later": true,
+                   "version": 12, "owner": "u1", "owned": true, "room": "F1-7KQ2MX", "type": "contracts",
+                   "later": true,
                    "members": [{"user_id": "u1", "name": "Ana", "avatar": "https://a/1.png"},
                                {"user_id": "u2", "name": "Max"}]}),
             json!({"career_id": "7", "owner": "u2", "members": []}),
@@ -928,12 +929,14 @@ mod tests {
         assert_eq!(first.room.as_deref(), Some("F1-7KQ2MX"));
         assert_eq!(first.members[1].name, "Max");
         assert_eq!(first.members[1].avatar, None);
+        assert!(first.owned);
         let bare = &careers[1];
         assert_eq!(
             (bare.updated_at, bare.version, bare.kind.as_deref()),
             (0, 0, None)
         );
         assert!(bare.room.is_none() && bare.members.is_empty());
+        assert!(!bare.owned, "a server that doesn't say");
     }
 
     #[test]

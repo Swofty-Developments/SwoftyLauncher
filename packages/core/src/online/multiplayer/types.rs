@@ -190,6 +190,9 @@ pub struct Career {
     /// The user id of the member who started it, who alone can delete it.
     #[serde(default)]
     pub owner: String,
+    /// Whether the signed-in player is that member. A server that doesn't say leaves it false.
+    #[serde(default)]
+    pub owned: bool,
     #[serde(default)]
     pub members: Vec<CareerMember>,
     /// The code of the open room that plays it now.
