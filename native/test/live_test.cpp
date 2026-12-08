@@ -1273,8 +1273,8 @@ static void test_steam_26566308()
     CHECK(build == &STEAM_26566308_BUILD);
     CHECK(build->groups == ALL_GROUPS);
     CHECK(build->progress_from_manager == 0x2d0);
-    CHECK(!KB_BUILD.field_proofs && !EA_BUILD.field_proofs);
-    CHECK(build->field_proofs == (bit(G_DRIVER_NAMES) | CLOCK_GROUPS));
+    CHECK(KB_BUILD.field_proofs == HUD_INPUT_GROUPS && EA_BUILD.field_proofs == HUD_INPUT_GROUPS);
+    CHECK(build->field_proofs == (bit(G_DRIVER_NAMES) | CLOCK_GROUPS | HUD_INPUT_GROUPS));
     World w;
     Arena &a = w.a;
     uintptr_t reg = a.get<uintptr_t>(a.get<uintptr_t>(w.s.game_manager) + L::registry::from_manager);
@@ -1479,7 +1479,7 @@ static void test_ea_1_0_145()
     const BuildProof *build = proof_for(1794315435u);
     CHECK(build == &EA_1_0_145_BUILD && build->groups == (ALL_GROUPS & ~CLOCK_GROUPS));
     CHECK(build->progress_from_manager == 0x2a0 && build->ers_mode == 0x1a6c);
-    CHECK(build->field_proofs == bit(G_DRIVER_NAMES));
+    CHECK(build->field_proofs == (bit(G_DRIVER_NAMES) | HUD_INPUT_GROUPS));
     CHECK(!proof_for(1794315434u) && !proof_for(1794315436u));
 
     World w(build->progress_from_manager);
@@ -2015,28 +2015,28 @@ static void test_hud_input_gates()
 {
     CHECK(HUD_INPUT_GROUPS == (bit(G_MFD) | bit(G_SUGGESTED_GEAR)));
     for (const BuildProof *b : PROVEN_BUILDS)
-        CHECK((b->groups & HUD_INPUT_GROUPS) == HUD_INPUT_GROUPS && !(b->field_proofs & HUD_INPUT_GROUPS));
+        CHECK((b->groups & HUD_INPUT_GROUPS) == HUD_INPUT_GROUPS && (b->field_proofs & HUD_INPUT_GROUPS) == HUD_INPUT_GROUPS);
     CHECK(std::strcmp(group_name(G_MFD), "mfd panel") == 0 && std::strcmp(group_name(G_SUGGESTED_GEAR), "suggested gear") == 0);
 
     HudWorld h;
     Sites sites = resolved_everywhere(h.w.s);
-    Decision undeclared = decide(sites, KB_BUILD, false);
+    for (const BuildProof *b : PROVEN_BUILDS) {
+        Decision d = decide(sites, *b, false);
+        CHECK(d.gates[G_MFD] && d.gates[G_SUGGESTED_GEAR]);
+        CHECK(d.verdict[G_MFD].why == Why::on && d.verdict[G_SUGGESTED_GEAR].why == Why::on);
+    }
+
+    BuildProof unproven = KB_BUILD;
+    unproven.field_proofs = 0;
+    Decision undeclared = decide(sites, unproven, false);
     CHECK(undeclared.gates[G_MFD] == (F_MFD && F_REGISTRY) &&
           undeclared.gates[G_SUGGESTED_GEAR] == (F_SUGGESTED_GEAR && F_REGISTRY));
     if (!F_MFD)
         CHECK(undeclared.verdict[G_MFD].why == Why::row);
     if (!F_SUGGESTED_GEAR)
         CHECK(undeclared.verdict[G_SUGGESTED_GEAR].why == Why::row);
-    Decision forced = decide(sites, KB_BUILD, true);
+    Decision forced = decide(sites, unproven, true);
     CHECK(forced.gates[G_MFD] && forced.gates[G_SUGGESTED_GEAR]);
-
-    Row backed[G_COUNT];
-    for (unsigned g = 0; g < G_COUNT; g++)
-        backed[g] = {Group(g), true, true, ROWS[g].needs};
-    for (const BuildProof *b : PROVEN_BUILDS) {
-        Decision d = decide(sites, *b, false, backed);
-        CHECK(d.gates[G_MFD] && d.gates[G_SUGGESTED_GEAR]);
-    }
 
     struct Missing {
         uintptr_t Sites::*slot;
@@ -2049,7 +2049,7 @@ static void test_hud_input_gates()
     for (const Missing &m : missing) {
         Sites s = sites;
         s.*m.slot = 0;
-        Decision d = decide(s, KB_BUILD, true, backed);
+        Decision d = decide(s, KB_BUILD, true);
         CHECK(!d.gates[m.group] && d.verdict[m.group].why == Why::site && d.verdict[m.group].missing == m.slot);
         CHECK(d.gates[m.group == G_MFD ? G_SUGGESTED_GEAR : G_MFD]);
     }

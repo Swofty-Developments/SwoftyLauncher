@@ -58,9 +58,9 @@ private:
     uint64_t last_ = 0, paused_ = 0;
 };
 
-// SWOFTY_TELEMETRY_VERIFY's comparison of one memory value with the same value from UDP: it reports the value once each
-// time the two agree on a new one, and a mismatch once it has lasted HOLD_MS, so the packet trailing the memory read by a
-// frame at each change is not reported.
+// One memory value compared with the same value from UDP: it reports the value once each time the two agree on a new
+// one, and a mismatch once it has lasted HOLD_MS of unpaused time, so the packet trailing the memory read by a frame at
+// each change is not reported.
 class Agreement {
 public:
     enum class Say : uint8_t { none, agree, differ };
@@ -257,10 +257,11 @@ public:
         fastest_lap(s, cars, details, present);
     }
 
-    // The newest Car Telemetry MFD panel and suggested gear, as merge_session would merge them; false while stale.
-    bool hud_inputs(uint64_t now_ms, uint8_t &mfd, uint8_t &gear) const
+    // The newest Car Telemetry MFD panel and suggested gear, as merge_session would merge them; false when the packet is
+    // older than max_age_ms.
+    bool hud_inputs(uint64_t now_ms, uint8_t &mfd, uint8_t &gear, uint64_t max_age_ms = STALE_MS) const
     {
-        if (!mfd_at_ || now_ms - mfd_at_ > STALE_MS)
+        if (!mfd_at_ || now_ms - mfd_at_ > max_age_ms)
             return false;
         mfd = mfd_;
         gear = gear_;
@@ -594,6 +595,53 @@ private:
         const Car &operator[](size_t i) const { return at[i]; }
     } cars_;
     Moments moments_;
+};
+
+// The memory MFD panel and suggested gear checked against the newest Car Telemetry packet while UDP is live (a packet
+// at most LIVE_MS old, so a stopped UDP stream is never compared). A value whose memory read disagrees with UDP for
+// Agreement::HOLD_MS is dropped from then on, so UDP fills it; step runs before Source::merge.
+class HudGuard {
+public:
+    static constexpr uint64_t LIVE_MS = 300;
+
+    struct Value {
+        Agreement::Say say = Agreement::Say::none;
+        bool dropped_now = false;
+        uint8_t memory = 0, udp = 0;
+    };
+    struct Result {
+        Value mfd, gear;
+    };
+
+    Result step(SwoftyLiveSession &s, const Source &u, uint64_t now)
+    {
+        Result r;
+        uint8_t mfd = 0, gear = 0;
+        if (u.hud_inputs(now, mfd, gear, LIVE_MS)) {
+            check(r.mfd, mfd_, mfd_udp_, (s.have & SWOFTY_LIVE_SHAVE_MFD) != 0, s.mfd_panel, mfd, now);
+            check(r.gear, gear_, gear_udp_, (s.have & SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR) != 0, s.suggested_gear, gear, now);
+        }
+        if (mfd_udp_)
+            s.have &= ~SWOFTY_LIVE_SHAVE_MFD;
+        if (gear_udp_)
+            s.have &= ~SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR;
+        return r;
+    }
+
+private:
+    static void check(Value &v, Agreement &a, bool &dropped, bool memory, uint8_t mine, uint8_t theirs, uint64_t now)
+    {
+        if (!memory || dropped)
+            return;
+        v.memory = mine;
+        v.udp = theirs;
+        v.say = a.step(mine, theirs, now);
+        if (v.say == Agreement::Say::differ)
+            dropped = v.dropped_now = true;
+    }
+
+    Agreement mfd_, gear_;
+    bool mfd_udp_ = false, gear_udp_ = false;
 };
 
 }

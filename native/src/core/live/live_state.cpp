@@ -108,7 +108,7 @@ lv::udp::Clock g_udp_clock;
 lv::hud::Bridge g_hud;
 std::mutex g_udp_lock;
 std::atomic<bool> g_udp_said;
-lv::udp::Agreement g_verify_mfd, g_verify_gear;
+lv::udp::HudGuard g_hud_guard;
 
 double qpc_ms()
 {
@@ -247,23 +247,13 @@ void decide_gates(const lv::BuildProof &build)
             swofty::log("[live] %s off: needs %s", u.name, u.needs);
 }
 
-constexpr uint64_t HUD_INPUTS = SWOFTY_LIVE_SHAVE_MFD | SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR;
-
-void say_agreement(const char *what, lv::udp::Agreement::Say said, uint8_t memory, uint8_t udp)
+void say_guard(const char *what, const lv::udp::HudGuard::Value &v)
 {
-    if (said == lv::udp::Agreement::Say::agree)
-        swofty::log("[live] verify %s: memory and UDP read %u", what, memory);
-    else if (said == lv::udp::Agreement::Say::differ)
-        swofty::log("[live] verify %s: memory reads %u, UDP %u for %llu ms", what, memory, udp,
+    if (v.dropped_now)
+        swofty::log("[live] %s: memory read %u and UDP %u for %llu ms; it reads UDP from now on", what, v.memory, v.udp,
                     (unsigned long long)lv::udp::Agreement::HOLD_MS);
-}
-
-void verify_hud_inputs(uint64_t memory, const SwoftyLiveSession &s, uint8_t udp_mfd, uint8_t udp_gear, uint64_t now)
-{
-    if (memory & SWOFTY_LIVE_SHAVE_MFD)
-        say_agreement("mfd panel", g_verify_mfd.step(s.mfd_panel, udp_mfd, now), s.mfd_panel, udp_mfd);
-    if (memory & SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR)
-        say_agreement("suggested gear", g_verify_gear.step(s.suggested_gear, udp_gear, now), s.suggested_gear, udp_gear);
+    else if (g_verify && v.say == lv::udp::Agreement::Say::agree)
+        swofty::log("[live] verify %s: memory and UDP read %u", what, v.memory);
 }
 
 void publish()
@@ -276,21 +266,19 @@ void publish()
     std::memcpy(g_snap.cars, g_live->cars, sizeof g_snap.cars);
     std::memcpy(g_snap.details, g_live->details, sizeof g_snap.details);
     std::memcpy(g_snap.present, g_live->present, sizeof g_snap.present);
-    uint64_t memory_hud = g_snap.ses.have & HUD_INPUTS, udp_now = 0;
-    uint8_t udp_mfd = 0, udp_gear = 0;
-    bool check_hud = false;
+    lv::udp::HudGuard::Result guard;
     {
         std::lock_guard<std::mutex> u(g_udp_lock);
         uint64_t now = g_udp_clock.step(GetTickCount64(), frontend::view::pause_reasons() != 0);
-        if (g_snap.valid)
+        if (g_snap.valid) {
+            guard = g_hud_guard.step(g_snap.ses, g_udp, now);
             g_udp.merge(g_snap.ses, g_snap.cars, g_snap.details, g_snap.present, now);
-        else
+        } else {
             g_udp.end();
-        check_hud = g_verify && g_snap.valid && memory_hud && g_udp.hud_inputs(now, udp_mfd, udp_gear);
-        udp_now = now;
+        }
     }
-    if (check_hud)
-        verify_hud_inputs(memory_hud, g_snap.ses, udp_mfd, udp_gear, udp_now);
+    say_guard("mfd panel", guard.mfd);
+    say_guard("suggested gear", guard.gear);
     const frontend::view::State view_now = frontend::view::current();
     lv::hud::apply(g_snap.ses,
                    g_hud.step(lv::hud::from_view(frontend::view::flow_seen(), view_now.flags, frontend::view::pause_reasons()),

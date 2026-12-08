@@ -239,20 +239,30 @@ inline constexpr uint32_t STEAM_ONLY_GROUPS = bit(G_GRID) | bit(G_LAP_TIMES) | b
 inline constexpr uint32_t CLOCK_GROUPS = bit(G_SESSION_CLOCK) | bit(G_RACE_LAPS);
 
 // The MFD panel and suggested gear reads mirror the UDP Car Telemetry builder, which is the same code on the KB build,
-// Steam 26566308, EA 1.0.145 and the older EA build (the EA ones from their decrypted dumps), so every build lists them.
-// Neither has been compared with UDP in game yet; SWOFTY_TELEMETRY_VERIFY logs that comparison.
+// Steam 26566308, EA 1.0.145 and the older EA build (the EA ones from their decrypted dumps), so every build lists them
+// and carries their field proof. That proof and the agree rows of their three sites are the owner's waiver of
+// 2026-12-08 over static RE alone, not an independent review or an in-game read; the live state drops a memory value
+// for UDP once the two disagree while UDP is live (udp::HudGuard).
 inline constexpr uint32_t HUD_INPUT_GROUPS = bit(G_MFD) | bit(G_SUGGESTED_GEAR);
 
-inline constexpr BuildProof KB_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::kb)->pe_timestamp, "Steam",
-                                        ALL_GROUPS & ~CLOCK_GROUPS, layout::progress::from_manager};
+inline constexpr BuildProof KB_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::kb)->pe_timestamp,
+                                        "Steam",
+                                        ALL_GROUPS & ~CLOCK_GROUPS,
+                                        layout::progress::from_manager,
+                                        layout::ers::mode,
+                                        HUD_INPUT_GROUPS};
 
 // Driver names read the EntrantsSystem driver tables and VehicleHelperSystem participants, which have not been compared
 // against the EA build's layout yet; the rendered badge path reads a SessionEntrantView field that has not been either.
 inline constexpr uint32_t EA_GROUPS =
     ALL_GROUPS & ~(bit(G_DRIVER_NAMES) | bit(G_BADGE_RENDER) | STEAM_ONLY_GROUPS | CLOCK_GROUPS);
 
-inline constexpr BuildProof EA_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::ea)->pe_timestamp, "EA",
-                                        EA_GROUPS, runtime::game_manager::tail_field(layout::progress::from_manager, "ea")};
+inline constexpr BuildProof EA_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::ea)->pe_timestamp,
+                                        "EA",
+                                        EA_GROUPS,
+                                        runtime::game_manager::tail_field(layout::progress::from_manager, "ea"),
+                                        layout::ers::mode,
+                                        HUD_INPUT_GROUPS};
 
 // Steam 26566308 (1.0.145.2472): existing Live State layouts checked against this executable.
 // See re/research/live-steam-26566308.md for the build identity and instruction evidence.
@@ -265,7 +275,7 @@ inline constexpr BuildProof STEAM_26566308_BUILD = {
     STEAM_26566308_GROUPS,
     layout::progress::from_manager,
     runtime::car_layout::ers_mode(runtime::build_proof::Build::steam_1_0_145),
-    bit(G_DRIVER_NAMES) | CLOCK_GROUPS};
+    bit(G_DRIVER_NAMES) | CLOCK_GROUPS | HUD_INPUT_GROUPS};
 
 // EA App 1.0.145: the Live State fields compare equal with the KB build's (re/tools/layoutcmp.py) except the game
 // manager's tail, 0x30 lower as on the EA App KB build (progress +0x2a0), and the ERS mode, moved as on Steam 1.0.145.
@@ -277,7 +287,7 @@ inline constexpr BuildProof EA_1_0_145_BUILD = {
     ALL_GROUPS & ~CLOCK_GROUPS,
     runtime::game_manager::tail_field(layout::progress::from_manager, "ea"),
     runtime::car_layout::ers_mode(runtime::build_proof::Build::ea_1_0_145),
-    bit(G_DRIVER_NAMES)};
+    bit(G_DRIVER_NAMES) | HUD_INPUT_GROUPS};
 
 inline constexpr const BuildProof *PROVEN_BUILDS[] = {&KB_BUILD, &EA_BUILD, &STEAM_26566308_BUILD, &EA_1_0_145_BUILD};
 
