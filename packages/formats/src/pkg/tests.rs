@@ -398,3 +398,21 @@ fn a_layout_is_written_as_it_was_even_when_sharing_is_asked_for() {
     assert!(pkg.layout.is_some());
     assert_eq!(pkg.to_bytes_shared().unwrap(), bytes);
 }
+
+#[test]
+fn a_package_with_a_kept_layout_and_added_repeated_leaves_writes_them_once() {
+    let mut pkg = Pkg::parse(&edited_in_place()).unwrap();
+    assert!(pkg.layout.is_some());
+    let leaf = || Node::Obj(Obj::new(vec![(Val::str("type"), Node::Val(Val::u32(7)))]));
+    let first = pkg.root.as_obj_mut().unwrap().get_mut("first").unwrap();
+    first.as_arr_mut().unwrap().items.extend((0..20).map(|_| leaf()));
+    let plain = pkg.to_bytes().unwrap();
+    let shared = pkg.to_bytes_shared().unwrap();
+    assert!(shared.len() < plain.len());
+    let back = Pkg::parse(&shared).unwrap();
+    assert_eq!(back.to_bytes().unwrap(), plain);
+    assert_eq!(
+        list(&back, "second"),
+        list(&Pkg::parse(&plain).unwrap(), "second")
+    );
+}

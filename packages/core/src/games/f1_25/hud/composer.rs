@@ -782,18 +782,8 @@ fn check_size(name: &str, kind: &str, frags: &[Vec<u8>]) -> Result<()> {
         false => Ok(()),
     }
 }
-
-const SHARE_LEAVES_ENV: &str = "SWOFTY_PKG_SHARE_LEAVES";
-
-fn share_leaves() -> bool {
-    !std::env::var(SHARE_LEAVES_ENV).is_ok_and(|v| v.trim() == "0")
-}
-
 fn compose_bytes(pkg: &Pkg) -> Result<Vec<u8>> {
-    Ok(match share_leaves() {
-        true => pkg.to_bytes_shared()?,
-        false => pkg.to_bytes()?,
-    })
+    Ok(crate::erp::ui_bytes(pkg)?)
 }
 
 /// A ready archive of `resources`, each laid out like the stock resource it is made after.

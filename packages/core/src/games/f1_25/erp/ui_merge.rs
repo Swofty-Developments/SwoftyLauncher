@@ -5,6 +5,21 @@ use super::pack;
 use super::{ErpBuild, addon_of, checked, fail};
 use crate::Result;
 
+const SHARE_LEAVES_ENV: &str = "SWOFTY_PKG_SHARE_LEAVES";
+
+fn share_leaves() -> bool {
+    !std::env::var(SHARE_LEAVES_ENV).is_ok_and(|v| v.trim() == "0")
+}
+
+/// The bytes of a UI package the build writes: identical leaf chunks once, unless
+/// `SWOFTY_PKG_SHARE_LEAVES=0`.
+pub fn ui_bytes(pkg: &Pkg) -> swofty_formats::Result<Vec<u8>> {
+    match share_leaves() {
+        true => pkg.to_bytes_shared(),
+        false => pkg.to_bytes(),
+    }
+}
+
 /// Where two addons that replace the same whole UI resource were merged node by node, and the nodes
 /// they changed differently (the later addon's version is kept there).
 #[derive(Debug, Clone, PartialEq)]
@@ -105,10 +120,7 @@ impl ErpBuild<'_> {
         {
             let kind = crate::ui::merge::Kind::of(resource).expect("checked by the caller");
             let merged = crate::ui::merge::merge(kind, &base, &ours, &theirs)?;
-            let bytes = merged
-                .pkg
-                .to_bytes()
-                .map_err(|e| fail(format!("{erp}: {resource}: {e}")))?;
+            let bytes = ui_bytes(&merged.pkg).map_err(|e| fail(format!("{erp}: {resource}: {e}")))?;
             let target = self.erp(erp)?;
             let i = target.find(erp, resource)?;
             pack::set_fragment(&packer, target.owned(i)?, 0, &bytes)
