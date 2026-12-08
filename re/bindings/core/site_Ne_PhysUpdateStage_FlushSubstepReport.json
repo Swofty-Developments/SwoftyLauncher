@@ -6,10 +6,10 @@
  "row": {
   "addr": "0x1440c659a",
   "type": "code",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "core",
-  "evidence": "decomp:own capstone disasm 0x1440c64e0-0x1440c65cc (re/tools/disx.py);xref:0x1440c659a,0x1440c652a;kb:Ne_PhysUpdateStage_FlushSubstepRecords",
-  "notes": "The call to 0x1440c75d0 in Ne_PhysUpdateStage_FlushSubstepRecords' second loop: it walks the list at [[stage+8]+0x30]+0xf60 (next +0x48), and for each block with a non-zero word +0x28 passes rdx = rsi, each 0xa0-byte contact record from [block+0x20] in turn, with r8d = 0 and xmm3 = xmm6 ([stage+8]+0xcf4). The first loop (call at 0x1440c652a) does the same over the array [..+0xf40] (count +0xf4c) with r8b = 1. The core's woken body tracker reads rdx at this site to count each tracked piece's contacts by the other side."
+  "evidence": "decomp:own capstone disasm 0x1440c64e0-0x1440c65cc (re/tools/disx.py);xref:0x1440c659a,0x1440c6566,0x1440c6579,0x1440c6582,0x1440c65b3,0x1440c65c2;kb:Ne_PhysUpdateStage_FlushSubstepRecords",
+  "notes": "The call to 0x1440c75d0 in Ne_PhysUpdateStage_FlushSubstepRecords' second loop. It walks the blocks of [[stage+8]+0x30]+0xf60 (next +0x48; 0xa0-byte records from +0x20, count u16 +0x28) and passes rdx = rsi, the record, with r8d = 0 and xmm3 = xmm6 ([stage+8]+0xcf4), when the record's +0x5c is above 0 (vucomiss against xmm7 = 0 from 0x1440c6566, ja at 0x1440c65bc) or its side A material code is PLNK (0x1440c65c2); other records are skipped. The first loop (call at 0x1440c652a) calls 0x1440c75d0 for each entry of the array [..+0xf40] (count +0xf4c) with r8b = 1 and no filter. The core's woken body tracker reads rdx here to count each tracked piece's contacts by the other side, and skips records whose +0x5c is not above 0."
  },
  "signature": {
   "id": "core.phys_update_stage_flush_substep_report",
@@ -48,11 +48,59 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/1440c64e0.c;xref:0x1440c659a,0x1440c655a,0x1440c6579,0x1440c6582,0x1440c65b3,0x1440c65c2",
    "notes": "V210097 the call at 0x1440c659a gets rdx = a 0xa0 record from the blocks of [[stage+8]+0x30]+0xf60 (records at +0x20, count u16 +0x28, next +0x48), r8d = 0, xmm3 = [..+0xcf4]. Filter: a record is passed when +0x5c > 0 (0x1440c65b3) OR its side A material code is PLNK (0x1440c65c2), so a PLNK record can arrive with impulse 0; callers that need +0x5c > 0 must test it"
+  },
+  {
+   "date": "2026-12-08",
+   "verifier": "rp-v1",
+   "kind": "global",
+   "item": "site_Ne_PhysUpdateStage_FlushSubstepReport",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1440c64e0.c;xref:0x1440c659a,0x1440c6566,0x1440c6579,0x1440c6582,0x1440c65b3,0x1440c65bc,0x1440c65c2",
+   "notes": "gh:rp-v1 V1 round 7: inside Ne_PhysUpdateStage_FlushSubstepRecords (pdata 0x1440c64e0-0x1440c65e0; Ghidra decomp shows the same loop). The call at 0x1440c659a runs for a 0xa0 record of the +0xf60 blocks when +0x5c > 0 (xmm7 = 0 at 0x1440c6566, vucomiss 0x1440c65b3, ja 0x1440c65bc) or [[rec+0x48]] == PLNK (0x1440c65c2); rdx = the record, r8d = 0. The pattern matches once on 25251167 (0x1440c6596 -> 0x1440c659a, call 0x1440c75d0) and once on 26566308 (0x1440c8b66 -> 0x1440c8b6a), as S1's proof says"
   }
  ],
  "proofs": [
   {
    "by": "rp-s1",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440c6596",
+    "target": "0x1440c659a"
+   },
+   "sigcheck": "passed",
+   "digest": "207ce327737efd18670bb42b20b36f1c344b7b977e018c5d472d428723de5232"
+  },
+  {
+   "by": "rp-s1",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440c8b66",
+    "target": "0x1440c8b6a"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "cd112c899e02a9ced218c928ea133154eb7714923ad4b24ea06d945ed4bd0791"
+  },
+  {
+   "by": "rp-v1",
    "date": "2026-12-08",
    "tool": "binding.py verify",
    "exe": {
