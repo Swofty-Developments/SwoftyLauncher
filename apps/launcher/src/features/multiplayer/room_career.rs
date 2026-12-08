@@ -9,9 +9,10 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::{Career, RoomMode, SessionState};
 use swofty_i18n::tr;
 
-use super::career::{CareerCard, Pick, career_meta, career_title};
+use super::career::{CareerCard, Pick, career_meta, career_title, pickable};
 use super::room_dialog::join_step;
 use crate::shell::Shell;
+use crate::ui::format::capitalised;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::{Callout, Field, Segmented, badge, label, selectable_row};
@@ -54,7 +55,8 @@ impl Shell {
     }
 
     /// The create form's career: a new one, or one of the player's saved careers. A saved career the player
-    /// started has its delete button.
+    /// started has its delete button, and one a room has open can't be picked. What the room server refused,
+    /// a delete or the room itself, shows under the list in the server's words.
     pub(super) fn room_career_picker(&self, p: Palette, cx: &mut Context<Self>) -> Field {
         let careers = &self.rooms.careers;
         let now = crate::services::game::now_secs() as u64;
@@ -68,6 +70,7 @@ impl Shell {
             .child(career_text(
                 tr("New career").to_owned(),
                 tr("You create it in F1 25, and your partner joins it there.").to_owned(),
+                false,
                 p,
             ))
             .on_click(cx.listener(|this, _, _, cx| this.room_pick_career(Pick::New, cx)));
@@ -101,12 +104,15 @@ impl Shell {
                     .children(saved)
                     .children(none),
             );
+        let refusals = [careers.refused.as_deref(), careers.error.as_deref()];
         Field::new(
             tr("Career"),
-            v_flex()
-                .gap(px(10.))
-                .child(list)
-                .children(careers.error.clone().map(Callout::error)),
+            v_flex().gap(px(10.)).child(list).children(
+                refusals
+                    .into_iter()
+                    .flatten()
+                    .map(|why| Callout::error(capitalised(why))),
+            ),
         )
     }
 
@@ -142,13 +148,28 @@ impl Shell {
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(button)
         });
-        selectable_row(SharedString::from(format!("mp-career-{id}")), selected, p)
+        let row = selectable_row(SharedString::from(format!("mp-career-{id}")), selected, p)
             .h(px(ROW_HEIGHT))
-            .flex_shrink_0()
-            .cursor_pointer()
+            .flex_shrink_0();
+        let open = !pickable(career);
+        let text = career_text(career_title(career), career_meta(career, now), open, p);
+        if open {
+            // A room has this career open, and a career is played in one room at a time: the row is greyed
+            // and takes no clicks, and its second line starts with the room.
+            return row
+                .child(
+                    Icon::new(IconName::Lock)
+                        .size(px(16.))
+                        .flex_shrink_0()
+                        .text_color(p.text_placeholder),
+                )
+                .child(text)
+                .children(delete);
+        }
+        row.cursor_pointer()
             .when(!selected, |d| d.hover(move |s| s.bg(p.hover)))
             .child(career_icon(IconName::Trophy, selected, p))
-            .child(career_text(career_title(career), career_meta(career, now), p))
+            .child(text)
             .children(delete)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.room_pick_career(Pick::Saved(pick.clone()), cx);
@@ -194,6 +215,17 @@ impl Shell {
     }
 }
 
+/// What a career room's form has where a race room's picks who can join: a career room is always private.
+pub(super) fn room_career_private(p: Palette) -> Div {
+    h_flex()
+        .gap(px(8.))
+        .items_center()
+        .text_size(px(13.))
+        .text_color(p.text_muted)
+        .child(Icon::new(IconName::Lock).size(px(16.)).flex_shrink_0())
+        .child(tr("Private room. Your partner joins with the invite code."))
+}
+
 fn career_icon(icon: IconName, selected: bool, p: Palette) -> Icon {
     Icon::new(icon)
         .size(px(16.))
@@ -201,8 +233,8 @@ fn career_icon(icon: IconName, selected: bool, p: Palette) -> Icon {
         .text_color(if selected { p.accent } else { p.text_muted })
 }
 
-/// A career's two lines in the create form's list.
-fn career_text(title: String, meta: String, p: Palette) -> Div {
+/// A career's two lines in the create form's list. One that can't be picked has a `faint` name.
+fn career_text(title: String, meta: String, faint: bool, p: Palette) -> Div {
     v_flex()
         .flex_1()
         .min_w_0()
@@ -212,6 +244,7 @@ fn career_text(title: String, meta: String, p: Palette) -> Div {
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .font_weight(FontWeight::MEDIUM)
+                .when(faint, |d| d.text_color(p.text_placeholder))
                 .truncate()
                 .child(title),
         )

@@ -7,10 +7,12 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::online::multiplayer::types::{RoomMode, RoomSummary};
+use swofty_core::online::multiplayer::types::RoomSummary;
 use swofty_i18n::{tr, trf, trn};
 
+use super::career::career_code_hint;
 use super::model::*;
+use super::room_career::room_career_private;
 use super::state::*;
 use crate::shell::{Page, Shell};
 use crate::ui::theme::Palette;
@@ -92,9 +94,6 @@ impl Shell {
             .child(
                 h_flex()
                     .gap(px(6.))
-                    .when(room.mode == RoomMode::Career, |d| {
-                        d.child(Pill::new(tr("Two Player Career")).tone(Tone::Info))
-                    })
                     .child(Pill::new(tr("Public room")).tone(Tone::Info))
                     .child(Pill::new(tr("Addon Browser addons only"))),
             )
@@ -177,6 +176,12 @@ impl Shell {
                 ))
                 .icon(IconName::Lock),
             )
+            .children(
+                self.rooms
+                    .careers
+                    .available()
+                    .then(|| Callout::info(career_code_hint()).icon(IconName::Trophy)),
+            )
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }
@@ -185,7 +190,7 @@ impl Shell {
         let m = &self.rooms;
         let career = m.careers.chosen();
         let creating = m.starting.as_deref() == Some("create");
-        let blocked = m.public && m.unlisted.as_ref().is_none_or(|u| !u.is_empty());
+        let blocked = m.creates_public() && m.unlisted.as_ref().is_none_or(|u| !u.is_empty());
         let create = Button::new("mp-create")
             .primary()
             .h(px(38.))
@@ -195,24 +200,29 @@ impl Shell {
             .loading(creating)
             .disabled(blocked || m.busy())
             .on_click(cx.listener(|this, _, window, cx| this.room_create(window, cx)));
-        let who = h_flex()
-            .gap(px(10.))
-            .child(self.visibility_choice(
-                true,
-                IconName::Globe,
-                tr("Public"),
-                tr("Listed for everyone. Addon Browser addons only."),
-                p,
-                cx,
-            ))
-            .child(self.visibility_choice(
-                false,
-                IconName::Lock,
-                tr("Private"),
-                tr("Join with the invite code. Private addons allowed."),
-                p,
-                cx,
-            ));
+        // A career room is always private, so its form says so where a race room has the choice.
+        let who = if career {
+            room_career_private(p)
+        } else {
+            h_flex()
+                .gap(px(10.))
+                .child(self.visibility_choice(
+                    true,
+                    IconName::Globe,
+                    tr("Public"),
+                    tr("Listed for everyone. Addon Browser addons only."),
+                    p,
+                    cx,
+                ))
+                .child(self.visibility_choice(
+                    false,
+                    IconName::Lock,
+                    tr("Private"),
+                    tr("Join with the invite code. Private addons allowed."),
+                    p,
+                    cx,
+                ))
+        };
         let about = if career {
             tr("F1 25 starts on its main menu, where you open Career, then Two Player Career.")
         } else {
@@ -330,10 +340,14 @@ impl Shell {
     /// Browser's.
     fn addons_check(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.rooms;
-        if !m.public {
-            return Callout::info(tr(
-                "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.",
-            ))
+        if !m.creates_public() {
+            return Callout::info(if m.careers.chosen() {
+                tr("Your partner needs any addon that isn't on the Addon Browser in their Library.")
+            } else {
+                tr(
+                    "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.",
+                )
+            })
             .icon(IconName::Lock)
             .into_any_element();
         }
