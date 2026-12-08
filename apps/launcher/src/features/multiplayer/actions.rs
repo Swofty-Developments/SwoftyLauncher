@@ -122,7 +122,7 @@ impl Shell {
 
     pub(super) fn room_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let unlisted = self.rooms.unlisted.as_ref().is_none_or(|u| !u.is_empty());
-        if self.rooms.public && unlisted {
+        if self.rooms.creates_public() && unlisted {
             return;
         }
         let typed = self.rooms.name.read(cx).value().trim().to_owned();
@@ -158,12 +158,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Sets whether the create form opens a race room or a career room. A career room starts private, as its
-    /// second place is the partner's.
+    /// Sets whether the create form opens a race room or a career room.
     pub(super) fn room_set_mode(&mut self, mode: RoomMode, cx: &mut Context<Self>) {
-        if self.rooms.careers.set_mode(mode) && mode == RoomMode::Career {
-            self.rooms.public = false;
-        }
+        self.rooms.careers.set_mode(mode);
         cx.notify();
     }
 
@@ -239,6 +236,7 @@ impl Shell {
     pub(super) fn room_close_dialog(&mut self, cx: &mut Context<Self>) {
         self.rooms.dialog = None;
         self.rooms.error = None;
+        self.rooms.careers.refused = None;
         cx.notify();
     }
 
@@ -506,6 +504,10 @@ impl Multiplayer {
         };
         m.starting = Some(starting(&start));
         m.error = None;
+        m.careers.asks(match &start {
+            Start::Create(settings) => Some(settings),
+            Start::Join(_) => None,
+        });
         let flag = Arc::new(AtomicBool::new(false));
         m.roomed = flag.clone();
         cx.spawn(async move |this, cx| {
@@ -644,6 +646,7 @@ impl Multiplayer {
                 changed = true;
             }
         }
+        changed |= m.back_to_form();
         if m.copied
             .is_some_and(|at| now.duration_since(at) > Duration::from_secs(2))
         {

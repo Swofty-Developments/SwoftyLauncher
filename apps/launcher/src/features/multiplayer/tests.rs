@@ -1392,14 +1392,16 @@ mod career {
     use std::time::Instant;
 
     use swofty_core::online::multiplayer::types::{
-        CAREER_PLAYERS, Career, MemberStage, Phase, RoomInfo, RoomMode, SessionState, StepState,
+        CAREER_PLAYERS, Career, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary, SessionState, StepState,
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Pick, career_doing, career_member_word,
-        career_meta, career_steps, career_title, career_wait_lines, delete_question, delete_warning,
+        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Pick, career_code_hint, career_doing,
+        career_member_word, career_meta, career_steps, career_title, career_wait_lines, delete_question,
+        delete_warning, pickable,
     };
-    use super::super::model::{Fit, StepCard, join_steps};
+    use super::super::model::StepCard;
+    use super::super::state::listed_rooms;
     use super::super::tracker::{Here, races};
     use super::{failed_step, member, room, row, session, step, stepped};
 
@@ -1521,6 +1523,112 @@ mod career {
     }
 
     #[test]
+    fn a_career_room_is_private_whatever_the_form_has_for_race_rooms() {
+        let mut c = listed(Vec::new());
+        assert!(
+            c.settings("Sunday".into(), true, 12).public,
+            "a race room is listed when the form says so"
+        );
+        c.set_mode(RoomMode::Career);
+        let room = c.settings("Co-op".into(), true, 12);
+        assert_eq!((room.mode, room.public), (RoomMode::Career, false));
+    }
+
+    #[test]
+    fn a_career_a_room_has_open_cant_be_picked_for_a_new_room() {
+        let mut open = career("4411", &[("u1", "Ana"), ("u2", "Max")]);
+        open.room = Some("F1-QW8RTZ".into());
+        let free = career("4398", &[("u1", "Ana")]);
+        assert!(!pickable(&open));
+        assert!(pickable(&free));
+
+        let mut c = listed(vec![open.clone(), free.clone()]);
+        c.set_mode(RoomMode::Career);
+        c.pick(Pick::Saved("4411".into()));
+        assert_eq!(c.pick, Pick::New, "the one a room has open isn't picked");
+        assert_eq!(c.settings("Co-op".into(), false, 2).career_id, None);
+        c.pick(Pick::Saved("4398".into()));
+        assert_eq!(c.pick, Pick::Saved("4398".into()));
+
+        let taken = Career {
+            room: Some("F1-AAAAAA".into()),
+            ..free.clone()
+        };
+        c.took(Ok(vec![open.clone(), taken]), Instant::now());
+        assert_eq!(c.pick, Pick::New, "a room opened the picked career since");
+        c.took(Ok(vec![open, free]), Instant::now());
+        c.pick(Pick::Saved("4398".into()));
+        assert_eq!(
+            c.pick,
+            Pick::Saved("4398".into()),
+            "it can be picked again once that room closed"
+        );
+    }
+
+    #[test]
+    fn a_career_room_the_server_turns_away_goes_back_under_the_forms_careers() {
+        const WHY: &str = "this career is already open in another room";
+        let refused = |phase: Phase, code: &str| {
+            let problem = serde_json::json!({"code": code, "text": WHY, "retry": false});
+            stepped(
+                phase,
+                true,
+                vec![step("account", "done"), failed_step("room", problem)],
+            )
+        };
+        let failed = || Phase::Failed(WHY.into());
+        let state = refused(failed(), "request_refused");
+
+        let mut c = listed(vec![career("4411", &[("u1", "Ana"), ("u2", "Max")])]);
+        c.set_mode(RoomMode::Career);
+        c.pick(Pick::Saved("4411".into()));
+        assert_eq!(c.turned_away(&state), None, "the form asked for nothing");
+        c.asks(None);
+        assert_eq!(c.turned_away(&state), None, "a room joined by its code");
+        let race = Careers::default().settings("Sunday".into(), false, 12);
+        c.asks(Some(&race));
+        assert_eq!(c.turned_away(&state), None, "a race room keeps its page");
+
+        let settings = c.settings("Co-op".into(), false, 2);
+        c.asks(Some(&settings));
+        assert_eq!(c.turned_away(&state).as_deref(), Some(WHY));
+        assert_eq!(
+            c.turned_away(&refused(failed(), "server_unreachable")),
+            None,
+            "a failure that isn't the server's refusal stays on the room's page, where it can be retried"
+        );
+        assert_eq!(
+            c.turned_away(&refused(
+                Phase::Connecting("Opening the room".into()),
+                "request_refused"
+            )),
+            None,
+            "not while the session is still trying"
+        );
+        let mut opened = state.clone();
+        opened.room = Some(career_room(Some("4411")));
+        assert_eq!(c.turned_away(&opened), None, "a room that opened has its page");
+
+        c.refuse(WHY.into());
+        assert_eq!(c.refused.as_deref(), Some(WHY));
+        assert!(
+            c.due(Instant::now()),
+            "the careers are read again, for the room that has it"
+        );
+        assert_eq!(c.turned_away(&state), None, "told once");
+        c.pick(Pick::New);
+        assert_eq!(c.refused, None, "picking again clears it");
+
+        c.asks(Some(&settings));
+        c.saw(&in_career_room(Phase::InLobby, true, Some("4411")));
+        assert_eq!(
+            c.turned_away(&state),
+            None,
+            "the room opened, so nothing is followed any more"
+        );
+    }
+
+    #[test]
     fn a_saved_career_reads_as_who_it_is_with_and_how_far_it_is() {
         let members = [("u1", "Ana"), ("u2", "Max")];
         let mut both = career("4411", &members);
@@ -1546,7 +1654,8 @@ mod career {
         both.room = Some("F1-7KQ2MX".into());
         assert_eq!(
             career_meta(&both, now),
-            "Contracts \u{00b7} Save 12 \u{00b7} Played 2 hours ago \u{00b7} Open in room F1-7KQ2MX"
+            "Open in room F1-7KQ2MX \u{00b7} Contracts \u{00b7} Save 12 \u{00b7} Played 2 hours ago",
+            "the room comes first: it is why the career can't be picked"
         );
         let bare: Career = serde_json::from_value(serde_json::json!({"career_id": "9"})).unwrap();
         assert_eq!(
@@ -1888,28 +1997,20 @@ mod career {
     }
 
     #[test]
-    fn joining_a_career_room_ends_with_the_career_in_the_game() {
-        let mut listed = room(1, 2, None);
-        let fit = Fit::Joins {
-            installs: 0,
-            replaces: Vec::new(),
+    fn a_career_room_is_never_in_the_room_list_and_is_joined_by_its_code() {
+        let race = room(1, 2, None);
+        let career = RoomSummary {
+            code: "F1-QW8RTZ".into(),
+            mode: RoomMode::Career,
+            ..race.clone()
         };
-        let race = join_steps(&listed, &fit, false);
-        assert_eq!(race[2].title, "Starting F1 25 in swofty's lobby");
-        listed.mode = RoomMode::Career;
-        let career = join_steps(&listed, &fit, false);
-        assert_eq!(career.len(), 3);
-        assert_eq!(career[..2], race[..2]);
-        assert_eq!(career[2].title, "Joining swofty's career");
-        assert!(
-            career[2]
-                .detail
-                .contains("you open Career, then Two Player Career")
+        assert_eq!(
+            listed_rooms(vec![career, race.clone()]),
+            vec![race],
+            "one a room server lists all the same is left out"
         );
-        assert!(
-            join_steps(&listed, &fit, true)[2]
-                .detail
-                .contains("restarts for the room")
-        );
+        let hint = career_code_hint();
+        assert!(hint.contains("Two Player Career room"));
+        assert!(hint.contains("you open Career, then Two Player Career"));
     }
 }

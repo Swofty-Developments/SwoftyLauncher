@@ -844,15 +844,16 @@ mod tests {
             json!({"name": "Sunday league", "public": true, "max_members": 20, "category": "f1-2026"}),
             "a module from before career rooms reads these settings"
         );
-        let new = RoomSettings::career(Some("Co-op".into()), false, None);
+        let new = RoomSettings::career(Some("Co-op".into()), None);
         assert_eq!(
             serde_json::to_value(&new).unwrap(),
             json!({"name": "Co-op", "public": false, "max_members": 2, "category": "f1-2026", "mode": "career"})
         );
         assert_eq!(new.max_members, CAREER_PLAYERS);
-        let resumed = serde_json::to_value(RoomSettings::career(None, true, Some("4411".into()))).unwrap();
+        let resumed = serde_json::to_value(RoomSettings::career(None, Some("4411".into()))).unwrap();
         assert_eq!(resumed["career_id"], json!("4411"));
         assert_eq!(resumed["mode"], json!("career"));
+        assert_eq!(resumed["public"], json!(false), "a career room is never listed");
         let read: RoomSettings = serde_json::from_value(serde_json::to_value(&race).unwrap()).unwrap();
         assert_eq!((read.mode, read.career_id), (RoomMode::Race, None));
     }

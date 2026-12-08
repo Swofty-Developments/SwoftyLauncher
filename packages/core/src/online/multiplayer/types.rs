@@ -141,11 +141,12 @@ impl Default for RoomSettings {
 }
 
 impl RoomSettings {
-    /// A career room's settings: two players, continuing `career_id` or starting a new career.
-    pub fn career(name: Option<String>, public: bool, career_id: Option<String>) -> Self {
+    /// A career room's settings: two players, continuing `career_id` or starting a new career. It is never
+    /// listed: whoever joined a listed one would become the career's partner for good.
+    pub fn career(name: Option<String>, career_id: Option<String>) -> Self {
         Self {
             name,
-            public,
+            public: false,
             max_members: CAREER_PLAYERS,
             mode: RoomMode::Career,
             career_id,

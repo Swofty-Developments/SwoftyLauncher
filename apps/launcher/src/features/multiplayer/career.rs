@@ -43,6 +43,10 @@ pub(crate) struct Careers {
     pub(super) began_new: bool,
     /// The career of the room this launcher is in, as last seen.
     pub(super) room_career: Option<String>,
+    /// The form asked for a career room that hasn't opened yet.
+    pub(super) asked: bool,
+    /// The room server's words for refusing the career room the form last asked for.
+    pub(super) refused: Option<String>,
 }
 
 impl Careers {
@@ -91,10 +95,10 @@ impl Careers {
         }
     }
 
-    /// A picked career that is no longer listed gives way to a new career.
+    /// A picked career that is no longer listed, or that a room has open now, gives way to a new career.
     fn keep_pick(&mut self) {
         if let Pick::Saved(id) = &self.pick
-            && !self.list.iter().any(|c| c.career_id == *id)
+            && !self.list.iter().any(|c| c.career_id == *id && pickable(c))
         {
             self.pick = Pick::New;
         }
@@ -104,17 +108,49 @@ impl Careers {
     pub(super) fn set_mode(&mut self, mode: RoomMode) -> bool {
         let changed = self.mode != mode;
         self.mode = mode;
+        self.refused = None;
         changed
     }
 
-    /// Picks a new career, or a saved one that is listed.
+    /// Picks a new career, or a saved one that is listed and that no room has open.
     pub(super) fn pick(&mut self, pick: Pick) {
         self.pick = pick;
+        self.refused = None;
         self.keep_pick();
     }
 
-    /// The settings the create form asks for. A career room holds two players, whatever size the form has, and
-    /// names the saved career it continues.
+    /// The page starts a room: one the form creates with `settings`, or one it joins. A career room it
+    /// creates is followed until it opens.
+    pub(super) fn asks(&mut self, settings: Option<&RoomSettings>) {
+        self.asked = settings.is_some_and(|s| s.mode == RoomMode::Career);
+        self.refused = None;
+    }
+
+    /// The room server's sentence when it turned away the career room the form asked for, before the room
+    /// opened: the career is open in another room by now, or isn't the player's to continue. The form shows
+    /// it under its careers, where the player picks again, instead of a room page for a room that never was.
+    pub(super) fn turned_away(&self, state: &SessionState) -> Option<String> {
+        if !self.asked || state.room.is_some() || !matches!(state.phase, Phase::Failed(_)) {
+            return None;
+        }
+        let room = state
+            .steps
+            .iter()
+            .find(|s| s.id == "room" && s.state == StepState::Failed)?;
+        let problem = room.problem.as_ref().filter(|p| p.code == REQUEST_REFUSED)?;
+        Some(problem.text.clone())
+    }
+
+    /// Takes the server's refusal of the career room the form asked for, and reads the careers again: the
+    /// one it was for shows the room that has it open.
+    pub(super) fn refuse(&mut self, why: String) {
+        self.asked = false;
+        self.refused = Some(why);
+        self.refresh();
+    }
+
+    /// The settings the create form asks for. A career room holds two players, whatever size the form has,
+    /// names the saved career it continues and is private, whatever a race room was set to.
     pub(crate) fn settings(&self, name: String, public: bool, max: u8) -> RoomSettings {
         if !self.chosen() {
             return RoomSettings {
@@ -128,7 +164,7 @@ impl Careers {
             Pick::New => None,
             Pick::Saved(id) => Some(id.clone()),
         };
-        RoomSettings::career(Some(name), public, career)
+        RoomSettings::career(Some(name), career)
     }
 
     /// Starts deleting a career. False while another delete runs.
@@ -157,6 +193,9 @@ impl Careers {
     /// Follows the room this launcher is in: whether its career is a new one. A career the room gains or loses
     /// reads the saved careers again.
     pub(super) fn saw(&mut self, state: &SessionState) {
+        if state.room.is_some() {
+            self.asked = false;
+        }
         let Some(room) = state.room.as_ref().filter(|r| r.is_career()) else {
             return;
         };
@@ -171,6 +210,7 @@ impl Careers {
 
     /// The room was left.
     pub(super) fn left(&mut self) {
+        self.asked = false;
         self.began_new = false;
         self.room_career = None;
         self.refresh();
@@ -180,6 +220,15 @@ impl Careers {
     pub(crate) fn find(&self, id: &str) -> Option<&Career> {
         self.list.iter().find(|c| c.career_id == id)
     }
+}
+
+/// The code of a room step the room server refused outright, with its own sentence.
+const REQUEST_REFUSED: &str = "request_refused";
+
+/// Whether a new room can continue `career`: not while a room has it open, as a career is played in one room
+/// at a time and the room server refuses a second.
+pub(crate) fn pickable(career: &Career) -> bool {
+    career.room.is_none()
 }
 
 /// The other member of `career`: its partner for the player who started it, and the player who started it for
@@ -229,10 +278,13 @@ pub(crate) fn delete_warning(career: &Career) -> String {
     }
 }
 
-/// A saved career's second line: its kind when the server names it, its save, when it was last played (`now`
-/// in Unix seconds) and the room that has it open.
+/// A saved career's second line: the room that has it open, first as that is why it can't be picked, then its
+/// kind when the server names it, its save and when it was last played (`now` in Unix seconds).
 pub(crate) fn career_meta(career: &Career, now: u64) -> String {
     let mut parts = Vec::new();
+    if let Some(code) = &career.room {
+        parts.push(trf!("Open in room {code}", code = code));
+    }
     if let Some(kind) = career.kind.as_deref().filter(|k| !k.trim().is_empty()) {
         parts.push(crate::ui::format::capitalised(&kind.replace('_', " ")));
     }
@@ -242,9 +294,6 @@ pub(crate) fn career_meta(career: &Career, now: u64) -> String {
     if career.updated_at > 0 {
         let when = crate::ui::format::ago(now.saturating_sub(career.updated_at) as f64);
         parts.push(trf!("Played {when}", when = when));
-    }
-    if let Some(code) = &career.room {
-        parts.push(trf!("Open in room {code}", code = code));
     }
     parts.join(" \u{00b7} ")
 }
@@ -340,17 +389,12 @@ pub(crate) fn career_steps(host: bool, now: &CareerNow) -> Vec<JoinStep> {
     ]
 }
 
-/// The last thing joining a career room does, as the join popup lists it.
-pub(crate) fn career_join_step(host: &str, running: bool) -> JoinStep {
-    JoinStep {
-        title: trf!("Joining {host}'s career", host = host),
-        detail: if running {
-            tr("F1 25 is open, so it restarts for the room. On its main menu you open Career, then Two Player Career.")
-        } else {
-            tr("F1 25 starts for the room. On its main menu you open Career, then Two Player Career.")
-        }
-        .to_owned(),
-    }
+/// What the join-by-code popup says of career rooms, which are never listed: the code is the only way into
+/// one, and its game stops on the main menu, where the player opens the mode.
+pub(crate) fn career_code_hint() -> &'static str {
+    tr(
+        "A Two Player Career room starts F1 25 on its main menu, where you open Career, then Two Player Career.",
+    )
 }
 
 /// A step's title in a career room, where it differs from a race room's: the game is in the room's session once

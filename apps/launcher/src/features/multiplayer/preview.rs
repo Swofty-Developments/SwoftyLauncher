@@ -21,6 +21,13 @@ pub(super) const ROOMS_ENV: &str = "SWOFTY_ROOMS_PREVIEW";
 pub(super) const UNLISTED_ENV: &str = "SWOFTY_UNLISTED_PREVIEW";
 /// Names a saved list of careers, as the room server lists them, for the create popup.
 pub(super) const CAREERS_ENV: &str = "SWOFTY_CAREERS_PREVIEW";
+/// The room server's sentence for refusing a career room, shown under the previewed careers.
+pub(super) const REFUSED_ENV: &str = "SWOFTY_CAREER_REFUSED_PREVIEW";
+
+/// The sentence [`REFUSED_ENV`] holds, in a `debug` build.
+pub(super) fn refusal(debug: bool, value: Option<String>) -> Option<String> {
+    value.filter(|v| debug && !v.trim().is_empty())
+}
 
 /// The addons [`UNLISTED_ENV`] names, in a `debug` build.
 pub(super) fn unlisted(debug: bool, value: Option<&str>) -> Option<Vec<String>> {

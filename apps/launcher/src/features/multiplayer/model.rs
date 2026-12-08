@@ -2,12 +2,12 @@ use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
 use swofty_core::online::multiplayer::types::FixStep;
 use swofty_core::online::multiplayer::types::{
-    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomMode,
-    RoomSettings, RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
+    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomSettings,
+    RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
 };
 use swofty_i18n::{tr, trf, trn};
 
-use super::career::{career_join_step, career_step_title, is_career, keeps_detail, skips_step};
+use super::career::{career_step_title, is_career, keeps_detail, skips_step};
 
 /// Where the game is, in the page header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,8 +242,8 @@ pub(crate) struct JoinStep {
 }
 
 /// What joining `room` does, as [`room_fit`] judges it: download what the host's addons need, play them in a
-/// profile of the room's own, and start F1 25 in the host's lobby, restarting it when it is `running`. A career
-/// room's game stops on its main menu instead, where the player opens Two Player Career.
+/// profile of the room's own, and start F1 25 in the host's lobby, restarting it when it is `running`. Every
+/// listed room is a race room: a career room is joined by its code.
 pub(crate) fn join_steps(room: &RoomSummary, fit: &Fit, running: bool) -> Vec<JoinStep> {
     let plain = room.addons.as_ref().is_some_and(|a| a.count == 0);
     let download = match fit {
@@ -267,17 +267,14 @@ pub(crate) fn join_steps(room: &RoomSummary, fit: &Fit, running: bool) -> Vec<Jo
             detail: tr("Only the host's addons, in the host's order. Your own profiles stay as they are.")
                 .to_owned(),
         },
-        match room.mode {
-            RoomMode::Career => career_join_step(&room.host.name, running),
-            RoomMode::Race => JoinStep {
-                title: trf!("Starting F1 25 in {host}'s lobby", host = room.host.name),
-                detail: if running {
-                    tr("F1 25 is open, so it restarts for the room.")
-                } else {
-                    tr("F1 25 opens straight into the room's LAN lobby.")
-                }
-                .to_owned(),
-            },
+        JoinStep {
+            title: trf!("Starting F1 25 in {host}'s lobby", host = room.host.name),
+            detail: if running {
+                tr("F1 25 is open, so it restarts for the room.")
+            } else {
+                tr("F1 25 opens straight into the room's LAN lobby.")
+            }
+            .to_owned(),
         },
     ]
 }

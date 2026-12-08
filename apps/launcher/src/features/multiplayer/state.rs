@@ -186,13 +186,18 @@ impl Multiplayer {
         let mut demo = false;
         let demo_marks = preview::marks(debug, std::env::var_os(preview::ROOMS_ENV).as_deref());
         if let Some(rooms) = preview::rooms(debug, std::env::var_os(preview::ROOMS_ENV).as_deref()) {
-            lobby.rooms = rooms;
+            lobby.rooms = listed_rooms(rooms);
             lobby.rooms_loaded = true;
             demo = true;
         }
         let mut careers = Careers::default();
         if let Some(saved) = preview::careers(debug, std::env::var_os(preview::CAREERS_ENV).as_deref()) {
             careers.took(Ok(saved), Instant::now());
+            // A previewed refusal shows where the room server's would: on a form set to a career room.
+            if let Some(why) = preview::refusal(debug, std::env::var(preview::REFUSED_ENV).ok()) {
+                careers.set_mode(RoomMode::Career);
+                careers.refused = Some(why);
+            }
         }
         if let Some(state) = &state {
             careers.saw(state);
@@ -303,6 +308,24 @@ impl Multiplayer {
         self.starting.is_some() || self.session.is_some()
     }
 
+    /// Whether the room the create form asks for is listed: a race room set to public. A career room is
+    /// always private, whatever the form's race rooms are set to.
+    pub(super) fn creates_public(&self) -> bool {
+        self.public && !self.careers.chosen()
+    }
+
+    /// A career room the room server turned away goes back to the create form, with the server's sentence
+    /// under the form's careers. True when it did.
+    pub(super) fn back_to_form(&mut self) -> bool {
+        let Some(why) = self.state.as_ref().and_then(|s| self.careers.turned_away(s)) else {
+            return false;
+        };
+        self.finish_leaving();
+        self.careers.refuse(why);
+        self.dialog = Some(RoomDialog::Create);
+        true
+    }
+
     /// Whether `code` is the room this launcher is in.
     pub(super) fn is_own_room(&self, code: &str) -> bool {
         self.state
@@ -322,7 +345,6 @@ impl Multiplayer {
         let fixture = match (start, &listed) {
             (Start::Create(settings), _) if settings.mode == RoomMode::Career => "career-host",
             (Start::Create(_), _) => "lobby-host",
-            (Start::Join(_), Some(r)) if r.mode == RoomMode::Career => "career-partner",
             (Start::Join(_), Some(_)) => "addons-installing",
             (Start::Join(_), None) => "addons-missing",
         };
@@ -476,7 +498,7 @@ impl Lobby {
         self.rooms_at = Some(now);
         match result {
             Ok(rooms) => {
-                self.rooms = rooms;
+                self.rooms = listed_rooms(rooms);
                 self.rooms_loaded = true;
                 self.rooms_error = None;
             }
@@ -491,6 +513,13 @@ impl Lobby {
             Err(e) => eprintln!("swofty-launcher: couldn't read this profile's addons: {e}"),
         }
     }
+}
+
+/// The rooms the list shows. A career room is private, so the room server lists none; one listed all the same
+/// is left out, as whoever joined it would become the career's partner.
+pub(super) fn listed_rooms(mut rooms: Vec<RoomSummary>) -> Vec<RoomSummary> {
+    rooms.retain(|r| r.mode != RoomMode::Career);
+    rooms
 }
 
 /// The web avatars in `urls` not asked for yet, each once.
