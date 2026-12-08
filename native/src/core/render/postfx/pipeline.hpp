@@ -34,7 +34,7 @@ public:
     BurstProbe burst;
     GpuContext gpu;
     PassRecorder recorder{*this};
-    StockLensRequest stock_lens;
+    StockLensRequests stock_lens;
     FrameTextures frame{*this};
     RetireQueue retired;
     FrameReport report;

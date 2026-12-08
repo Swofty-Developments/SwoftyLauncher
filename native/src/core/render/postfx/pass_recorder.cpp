@@ -402,8 +402,8 @@ bool PassRecorder::record(const Where &w, int k)
             pipeline.frame.build_mips(l, out, of, ow, oh, pipeline.config.textures[size_t(p.output)].levels(), k);
         s.pass_of[s.passes++] = index;
         if (p.output < 0) {
-            if (data_size && pipeline.stock_lens.matches(p.addon_id, p.name))
-                pipeline.stock_lens.recorded(pipeline.frame_count, v.serial);
+            if (data_size)
+                pipeline.stock_lens.recorded(p.addon_id, p.name, pipeline.frame_count, v.serial);
             cur = out;
             next = 1 - next;
         }

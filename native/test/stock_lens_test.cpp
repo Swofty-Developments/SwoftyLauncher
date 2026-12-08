@@ -7,20 +7,19 @@ using namespace render::postfx;
 
 int main()
 {
-    StockLensRequest request;
+    StockLensRequests requests;
     constexpr When cockpit{1u << COCKPIT, 0};
     constexpr When mounted{(1u << TCAM) | (1u << NOSE), PHOTO};
     auto eligible = [&](unsigned frame, uint32_t serial, When when, uint32_t view, uint32_t flags = 0, bool valid = true) {
-        return request.eligible(frame, serial, when, view, flags, valid);
+        return requests.eligible("first", "lens", frame, serial, when, view, flags, valid);
     };
 
-    assert(request.set("visor", "lens", true));
-    assert(request.matches("visor", "lens"));
-    assert(!request.set("another", "lens", true));
-    assert(!request.set("visor", "washout", false));
+    requests.set("first", "lens", true);
+    requests.set("second", "lens", true);
+    requests.set("first", "other", false);
     assert(!eligible(10, 5, cockpit, COCKPIT));
 
-    request.recorded(10, 5);
+    requests.recorded("first", "lens", 10, 5);
     assert(eligible(10, 5, cockpit, COCKPIT));
     assert(eligible(11, 5, cockpit, COCKPIT, REPLAY | PAUSED));
     assert(!eligible(12, 5, cockpit, COCKPIT));
@@ -39,9 +38,29 @@ int main()
     assert(!eligible(11, 5, When{1u << CHASE_NEAR, 0}, CHASE_NEAR));
     assert(!eligible(11, 5, mounted, 32));
 
-    assert(request.set("visor", "lens", false));
-    assert(!eligible(11, 5, cockpit, COCKPIT));
-    assert(request.set("another", "lens", true));
-    assert(!eligible(11, 5, cockpit, COCKPIT));
+    // A fresh request for a second owner does not inherit the first owner's readiness.
+    auto other = [&](unsigned frame, uint32_t serial, When when, uint32_t view) {
+        return requests.eligible("second", "lens", frame, serial, when, view, 0, true);
+    };
+    assert(!other(11, 5, cockpit, COCKPIT));
+    requests.recorded("second", "lens", 11, 5);
+    requests.set("first", "other", true);
+    requests.recorded("first", "other", 11, 5);
+    assert(eligible(11, 5, cockpit, COCKPIT) && other(11, 5, cockpit, COCKPIT));
+    assert(!eligible(12, 5, cockpit, COCKPIT) && other(12, 5, cockpit, COCKPIT));
+    assert(!other(12, 5, mounted, COCKPIT));
+    assert(!other(12, 6, cockpit, COCKPIT));
+
+    // Releases are scoped by both owner and pass, and duplicate opt-ins preserve readiness.
+    requests.set("first", "lens", false);
+    requests.set("first", "lens", false);
+    requests.set("second", "lens", true);
+    assert(!eligible(11, 5, cockpit, COCKPIT) && other(11, 5, cockpit, COCKPIT));
+    assert(requests.eligible("first", "other", 11, 5, cockpit, COCKPIT, 0, true));
+    requests.set("second", "lens", false);
+    assert(!other(11, 5, cockpit, COCKPIT));
+    requests.set("second", "lens", true);
+    assert(!other(11, 5, cockpit, COCKPIT));
+    assert(requests.eligible("first", "other", 11, 5, cockpit, COCKPIT, 0, true));
     puts("Stock lens suppression policy passed.");
 }

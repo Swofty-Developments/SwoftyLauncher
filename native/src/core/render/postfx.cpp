@@ -480,13 +480,16 @@ bool suppress_stock_lens()
         return false;
     const auto view = frontend::view::current();
     for (const RenderPass &p : pipeline.config.passes) {
-        if (!pipeline.stock_lens.matches(p.addon_id, p.name))
+        if (p.output >= 0 || !p.pso || !p.on || p.off || p.ruled_off ||
+            !pipeline.stock_lens.eligible(p.addon_id, p.name, pipeline.frame_count, view.serial, p.when, view.kind, view.flags,
+                                          view.valid) ||
+            pipeline.config.addon_off(p.addon_id))
             continue;
-        if (p.output >= 0 || !p.pso || !p.on || p.off || p.ruled_off || pipeline.config.addon_off(p.addon_id) ||
-            !pipeline.stock_lens.eligible(pipeline.frame_count, view.serial, p.when, view.kind, view.flags, view.valid))
-            return false;
         const std::unique_lock data(pipeline.recorder.data_lock, std::try_to_lock);
-        return data && pipeline.recorder.pass_data.find(DataStore::key(p.addon_id, p.name));
+        if (!data)
+            return false;
+        if (pipeline.recorder.pass_data.find(DataStore::key(p.addon_id, p.name)))
+            return true;
     }
     return false;
 }
@@ -505,5 +508,6 @@ extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockLens(const char
     if (enabled && !render::d3d12::arm_stock_lens())
         return 1;
     const std::lock_guard lock(pipeline.lock);
-    return pipeline.stock_lens.set(owner, pass, enabled) ? 0 : -3;
+    pipeline.stock_lens.set(owner, pass, enabled);
+    return 0;
 }
