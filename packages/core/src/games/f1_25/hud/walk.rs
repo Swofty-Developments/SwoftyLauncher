@@ -29,12 +29,12 @@ pub const RACE_REST: usize = 17_500;
 /// slots, three boards of two 10,915-slot host scene instances and 816 more.
 pub const EDITOR_BOARDS: usize = 3;
 pub const EDITOR_REST: usize = 816;
-/// The most slots a standings board can hold and the game still starts. Field logs from 8 players
-/// show every boot with a board of 16,412 slots or more stopping on the health warning screen, never
-/// reaching the front end (flow `#290b11ae`), while every boot with a board of 14,101 slots or fewer
-/// reached it. 16,384 is a quarter of [`SLOT_LIMIT`], between the two; the tree at boot that holds
-/// four boards is not identified, so this is a measured edge and not a derived one.
-pub const BOOT_BOARD_LIMIT: usize = SLOT_LIMIT / 4;
+/// The most bytes of one `!pkg` UI file the game can address: a chunk reference keeps 23 bits of
+/// offset (`ui_system.md` section 11.4), so a file past 8 MiB wraps to its own start. Field logs show
+/// boots stopping on the health warning screen with composed HUD template files past this size
+/// (8,760,000 bytes of `hud_dynamic_templates.ui` on the box's repro); that this size is what the game
+/// waits on is a reading of those logs and the 23-bit reference, not a traced fault.
+pub const PKG_LIMIT: usize = 0x80_0000;
 
 /// What a subtree costs the walk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -123,12 +123,6 @@ impl Board {
 
     pub fn editor_over(&self) -> bool {
         self.editor() > SLOT_LIMIT
-    }
-
-    /// Whether the board is past [`BOOT_BOARD_LIMIT`], where the game stays on the health warning
-    /// screen at start.
-    pub fn boot_over(&self) -> bool {
-        self.slots() > BOOT_BOARD_LIMIT
     }
 
     /// The board without one addon's records: `slots` of their host scenes and `here` of the records
@@ -327,42 +321,6 @@ mod tests {
             ),
             "{}",
             board_line("standings", b)
-        );
-    }
-
-    /// The boards of the field's stuck boots against the healthy ones: SWOFTY 2009, 2010 and 2011,
-    /// TV Timing Tower and the broadcast overlay (16,422 slots, stuck), the same without the 2009
-    /// season (healthy), and the 12-07 set of 2010, 2011, F1 1990 and TV Timing Tower (16,841).
-    #[test]
-    fn a_board_past_a_quarter_of_the_slot_limit_does_not_boot() {
-        const S09: usize = 2279;
-        const S90: usize = 2708;
-        let stuck = board(&[S09, S10, S11, TVTT, 2]);
-        assert_eq!((stuck.hosts, stuck.slots()), (16414, 16422));
-        assert!(stuck.boot_over() && !stuck.over());
-        let twelve_seven = board(&[S10, S11, S90, TVTT]);
-        assert_eq!(twelve_seven.slots(), 16841);
-        assert!(twelve_seven.boot_over());
-        let healthy = board(&[S10, S11, TVTT]);
-        assert!(!healthy.boot_over());
-        assert!(!board(&[S09, S10, S11]).boot_over());
-        assert!(!stuck.without(CAP + TVTT, 1).boot_over());
-        assert!(!stuck.without(CAP + S09, 1).boot_over());
-        assert!(
-            !Board {
-                cap: CAP,
-                hosts: BOOT_BOARD_LIMIT - CAP,
-                records: 1
-            }
-            .boot_over()
-        );
-        assert!(
-            Board {
-                cap: CAP,
-                hosts: BOOT_BOARD_LIMIT - CAP + 1,
-                records: 1
-            }
-            .boot_over()
         );
     }
 

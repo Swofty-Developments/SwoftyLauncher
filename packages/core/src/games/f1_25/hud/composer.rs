@@ -12,7 +12,7 @@ use super::stock_edit::{self, StockNodes};
 use super::template::StockTags;
 use super::textures::Res;
 use super::{Built, Input, Output, ScreenBase, TemplateBase, err};
-use super::{dials, editor, scene, screen_build, screens, template, textures, units};
+use super::{dials, editor, scene, screen_build, screens, template, textures, units, walk};
 use crate::Result;
 use crate::ui::node::{NodeExt, ObjExt};
 use std::collections::{BTreeMap, BTreeSet};
@@ -761,8 +761,26 @@ pub fn clip_resources(
     Ok(())
 }
 
+/// The refusal of a composed UI file past [`walk::PKG_LIMIT`], which the game reads wrapped to its start.
+fn check_size(name: &str, kind: &str, frags: &[Vec<u8>]) -> Result<()> {
+    let bytes = frags.iter().map(Vec::len).max().unwrap_or(0);
+    match kind == "UIDF" && bytes > walk::PKG_LIMIT {
+        true => Err(conflict::Conflict::error(
+            name,
+            conflict::Kind::Package {
+                bytes,
+                off: Vec::new(),
+            },
+        )),
+        false => Ok(()),
+    }
+}
+
 /// A ready archive of `resources`, each laid out like the stock resource it is made after.
 pub fn archive(stock: &dyn Stock, resources: Vec<Res>, packer: &Packer) -> Result<Vec<u8>> {
+    for (name, kind, frags) in &resources {
+        check_size(name, kind, frags)?;
+    }
     let (header, version) = stock.header()?;
     let mut out = Vec::with_capacity(resources.len());
     let mut seen = std::collections::BTreeSet::new();

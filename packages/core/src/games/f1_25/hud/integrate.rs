@@ -212,7 +212,7 @@ fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
         true => vec!["the composed HUD".to_owned()],
         false => ours,
     };
-    if let Kind::Walk { off, .. } | Kind::Boot { off, .. } = &c.kind {
+    if let Kind::Walk { off, .. } | Kind::Package { off, .. } = &c.kind {
         let off: Vec<String> = turn_off(cx, off).iter().map(|a| (cx.name)(a)).collect();
         let what = match off.is_empty() {
             true => format!("some of {}", and_list(&ours)),
@@ -240,6 +240,25 @@ fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
         or_list(&both),
         c.detail(&and_list(&theirs))
     )
+}
+
+/// The refusal of a composed file past the size the game addresses, with every addon that has a record
+/// on it and the ones whose records' removal alone lets `composes` pass.
+fn on_file(mut c: Box<Conflict>, inputs: &[Input], composes: &dyn Fn(&[Input]) -> bool) -> Box<Conflict> {
+    let ours = conflict::addons_of(inputs.iter().map(|i| i.addon.as_str()));
+    let free: Vec<String> = ours
+        .iter()
+        .filter(|a| {
+            let rest: Vec<Input> = inputs.iter().filter(|i| &i.addon != *a).cloned().collect();
+            composes(&rest)
+        })
+        .cloned()
+        .collect();
+    if let Kind::Package { off, .. } = &mut c.kind {
+        *off = free;
+    }
+    c.addons = ours;
+    c
 }
 
 /// Composes `inputs` for a build: the archive changes in `erp_ops` that touch what the composer writes
@@ -336,6 +355,12 @@ pub fn compose_in_build(
         build: &scratch,
     };
     let output = compose_with(&layered, inputs, template, screens, cx.packer).map_err(|e| match e {
+        Error::HudConflict(c) if matches!(c.kind, Kind::Package { .. }) => {
+            let c = on_file(c, inputs, &|rest: &[Input]| {
+                compose_with(&layered, rest, template, screens, cx.packer).is_ok()
+            });
+            Error::Other(conflict_text(cx, &c, &changes))
+        }
         Error::HudConflict(c) => Error::Other(conflict_text(cx, &c, &changes)),
         e => Error::Other(format!("the HUD elements do not compose: {e}")),
     })?;
@@ -538,39 +563,62 @@ mod tests {
     }
 
     #[test]
-    fn a_board_too_big_to_start_names_every_addon_on_it_and_which_to_turn_off() {
-        let s = store("boot");
-        let boot = |addons: Vec<&str>, board, instances| Conflict {
-            resource: screens::STACKED.into(),
+    fn a_ui_file_past_what_the_game_addresses_names_every_addon_and_which_to_turn_off() {
+        let s = store("package");
+        let file = |addons: Vec<&str>, bytes, off: Vec<&str>| Conflict {
+            resource: dials::TEMPLATE.into(),
             addons: addons.into_iter().map(String::from).collect(),
-            kind: Kind::Boot {
-                screen: "standings".into(),
-                board,
-                instances,
-                off: vec![S09.into(), S10.into(), S11.into(), TOWER.into()],
+            kind: Kind::Package {
+                bytes,
+                off: off.into_iter().map(String::from).collect(),
             },
         };
-        let stuck = boot(vec![S09, S10, S11, TOWER], 16_422, 6);
+        let stuck = file(vec![S09, S10, S11, TOWER], 8_760_000, vec![S09, S10, S11, TOWER]);
         assert_eq!(
             text(&s, &stuck, &[]),
-            "the HUD elements do not compose: SWOFTY 2009, SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for the game to start: about 16422 walk slots, and past 16384 the game stays on the health warning screen at start and never reaches the menu; turn TV Timing Tower off in this profile (the board holds 6 host scenes, 16422 walk slots in all)"
+            "the HUD elements do not compose: SWOFTY 2009, SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the HUD's template file too big for the game: 8760000 bytes, and the game can address only 8388608 bytes of one UI file, so it stays on the health warning screen at start and never reaches the menu; turn TV Timing Tower off in this profile (hud_dynamic_templates.ui is made of every HUD add-on's templates)"
         );
-        let december_7 = Conflict {
-            kind: Kind::Boot {
-                screen: "standings".into(),
-                board: 16_841,
-                instances: 5,
-                off: vec![S10.into(), S11.into(), S90.into(), TOWER.into()],
-            },
-            ..boot(vec![S10, S11, S90, TOWER], 0, 0)
-        };
+        let december_7 = file(vec![S10, S11, S90, TOWER], 8_600_000, vec![S10, S11, S90, TOWER]);
         let t = text(&s, &december_7, &[]);
         assert!(
-            t.contains("SWOFTY 2010, SWOFTY 2011, F1 1990 and TV Timing Tower together make the Track Position list too big for the game to start"),
+            t.contains("SWOFTY 2010, SWOFTY 2011, F1 1990 and TV Timing Tower together make the HUD's template file too big"),
             "{t}"
         );
         assert!(t.contains("; turn TV Timing Tower off in this profile ("), "{t}");
-        assert!(t.contains("never reaches the menu"), "{t}");
+    }
+
+    #[test]
+    fn the_addons_whose_removal_alone_fits_the_file_are_the_ones_to_turn_off() {
+        let input = |addon: &str| Input {
+            addon: addon.into(),
+            key: "k".into(),
+            dir: std::env::temp_dir(),
+            record: super::super::model::HudElement::parse(&serde_json::json!({
+                "screen": "standings",
+                "prefix": "x",
+                "show": { "view_model": "view_model_data.hud_x_show" },
+                "elements": []
+            }))
+            .unwrap(),
+        };
+        let inputs = vec![input(S10), input(S11), input(TOWER)];
+        let c = Box::new(Conflict {
+            resource: dials::TEMPLATE.into(),
+            addons: Vec::new(),
+            kind: Kind::Package {
+                bytes: 8_760_000,
+                off: Vec::new(),
+            },
+        });
+        let c = on_file(c, &inputs, &|rest| rest.iter().all(|i| i.addon != TOWER));
+        assert_eq!(c.addons, [S10, S11, TOWER]);
+        assert_eq!(
+            c.kind,
+            Kind::Package {
+                bytes: 8_760_000,
+                off: vec![TOWER.into()]
+            }
+        );
     }
 
     #[test]
