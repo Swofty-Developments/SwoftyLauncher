@@ -481,3 +481,17 @@ SWOFTY_POSTFX_BURST_DUMP=C:\frames
 ```text
 [postfx] SWOFTY_POSTFX=0; every pass is off
 ```
+
+### Replacing stock lens droplets
+
+A native addon can call `swofty::postfx::replace_stock_lens(addon_id, pass, true)` before entering a
+track. Use an owned final picture pass with an explicit `views` filter and publish its data with
+`set_data`. An accepted request starts suppressing the stock screen-waterdrop draw after that pass
+records with data for the same view. The request expires for that view after a missed game frame.
+Use `replace_stock_lens(addon_id, pass, false)` to release it. One addon and pass can hold a request at a
+time. A missing or disabled replacement, camera cut or unavailable data leaves the stock draw enabled.
+
+The initial recognizer covers the verified Steam 1.0.145 stock lens pipeline and the forward onboard
+views: cockpit, T-cam, offset T-cam, wing and both nose views. Unknown pipelines, unrecognized views,
+menus, photo mode, cutscenes and spectating keep the stock droplets. The game continues updating the
+stock particles while their draw is suppressed.
