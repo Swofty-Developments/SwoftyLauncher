@@ -121,6 +121,16 @@ impl ErpBuild<'_> {
             let kind = crate::ui::merge::Kind::of(resource).expect("checked by the caller");
             let merged = crate::ui::merge::merge(kind, &base, &ours, &theirs)?;
             let bytes = ui_bytes(&merged.pkg).map_err(|e| fail(format!("{erp}: {resource}: {e}")))?;
+            if bytes.len() > crate::hud::walk::PKG_LIMIT {
+                let mut all: Vec<String> = earlier.iter().map(|(a, _)| a.clone()).collect();
+                all.push(id.clone());
+                return Err(fail(format!(
+                    "{erp}: {resource}: {} merged make it {} bytes, and the game can address only {} bytes of one UI file, so it stays on the health warning screen at start and never reaches the menu",
+                    all.join(", "),
+                    bytes.len(),
+                    crate::hud::walk::PKG_LIMIT
+                )));
+            }
             let target = self.erp(erp)?;
             let i = target.find(erp, resource)?;
             pack::set_fragment(&packer, target.owned(i)?, 0, &bytes)

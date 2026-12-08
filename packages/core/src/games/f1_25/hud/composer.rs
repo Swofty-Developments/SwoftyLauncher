@@ -808,3 +808,34 @@ pub fn archive(stock: &dyn Stock, resources: Vec<Res>, packer: &Packer) -> Resul
     };
     Ok(erp.to_bytes()?)
 }
+
+#[cfg(test)]
+mod tests {
+    use swofty_formats::pkg::{Arr, Node, Obj, Val};
+
+    use super::*;
+
+    fn rows(n: usize) -> Pkg {
+        let row = || Node::Obj(Obj::new(vec![(Val::str("type"), Node::Val(Val::u32(7)))]));
+        Pkg {
+            name: *b"rows",
+            root: Node::Obj(Obj::new(vec![(
+                Val::str("Rows"),
+                Node::Arr(Arr::new((0..n).map(|_| row()).collect())),
+            )])),
+            vca: Vec::new(),
+            layout: None,
+        }
+    }
+
+    #[test]
+    fn a_file_over_the_limit_unshared_and_under_it_shared_is_not_refused() {
+        let pkg = rows(400_000);
+        let plain = pkg.to_bytes().unwrap();
+        let shared = compose_bytes(&pkg).unwrap();
+        assert!(plain.len() > walk::PKG_LIMIT, "{}", plain.len());
+        assert!(shared.len() < walk::PKG_LIMIT, "{}", shared.len());
+        assert!(check_size(dials::TEMPLATE, "UIDF", &[plain]).is_err());
+        assert!(check_size(dials::TEMPLATE, "UIDF", &[shared]).is_ok());
+    }
+}
