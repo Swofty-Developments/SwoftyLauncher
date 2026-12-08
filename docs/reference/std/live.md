@@ -586,13 +586,13 @@ A group also needs its layout proven for the running build. The Steam build is t
 | rendered badges | yes | no |
 | grid, lap times, tyre wear, tyre age | yes | no, layout not compared yet |
 | session clock, race laps | Steam 26566308 only | no |
-| MFD panel, suggested gear | yes, waiting for rows | yes, waiting for rows |
+| MFD panel, suggested gear | yes, on by default | yes, on by default |
 
 Grid, lap times, tyre wear and tyre age read on the KB Steam build and on Steam 26566308; both EA App builds (the older one and 1.0.145) leave them off. Tyre wear also needs the wheel chain proof that tyre damage reads through. The session clock and race laps were read in game on Steam 26566308 only (practice, qualifying, sprint shootout and race against the UDP Session packet); every other build leaves them off and reads the UDP values.
 
-The MFD panel and suggested gear groups read what the game's UDP Car Telemetry builder reads, the way it reads it: the first `osd_mfd` instance of the MFD system with an open panel group gives the panel index, and the suggested gear is the player's slot of the suggested gear object while the profile's gearbox assist is Manual and Suggested Gear (0 with any other). The builder is the same code on the KB Steam build, Steam 26566308, EA 1.0.145 and the older EA build, so every build lists both groups. Their sites and rows wait for an independent `agree`, so until those land both values come from UDP. Neither group has been compared with UDP in game yet. When an online lobby limits the gearbox assist, the builder clamps the profile's value through a call the memory read cannot repeat, so the read uses the profile's value.
+The MFD panel and suggested gear groups read what the game's UDP Car Telemetry builder reads, the way it reads it: the first `osd_mfd` instance of the MFD system with an open panel group gives the panel index, and the suggested gear is the player's slot of the suggested gear object while the profile's gearbox assist is Manual and Suggested Gear (0 with any other). The builder is the same code on the KB Steam build, Steam 26566308, EA 1.0.145 and the older EA build, so both groups read by default on all four. That rests on static RE alone: the owner waived the independent `agree` and the in-game check on 2026-12-08, so their agree rows and field proofs record that waiver, not a second review, and neither group has been compared with UDP in game yet. While the game's UDP output is on, the core compares each value with the newest Car Telemetry packet; a value whose memory read disagrees with UDP for half a second reads UDP from then on until the game restarts. With the UDP output off, or a memory read that fails, the value comes from memory or UDP as the group allows. When an online lobby limits the gearbox assist, the builder clamps the profile's value through a call the memory read cannot repeat, so the read uses the profile's value.
 
-A group that is yes still waits for its rows, as above, and the EA proof is static: it compares code, so run an EA race with `SWOFTY_TELEMETRY_VERIFY=1` once to compare the values with the game's UDP output. A group with any site that does not resolve stays off even with `SWOFTY_LIVE_FORCE=1`, which reads the groups whose sites resolve without waiting for verification, and on EA also without waiting for the layout proof; use it on a test machine to produce the evidence that verifies them, together with `SWOFTY_TELEMETRY_VERIFY=1` (see [Telemetry](./telemetry#memory-source)).
+A group that is yes may still wait for its rows, and the EA proof is static: it compares code, so run an EA race with `SWOFTY_TELEMETRY_VERIFY=1` once to compare the values with the game's UDP output. A group with any site that does not resolve stays off even with `SWOFTY_LIVE_FORCE=1`, which reads the groups whose sites resolve without waiting for verification, and on EA also without waiting for the layout proof; use it on a test machine to produce the evidence that verifies them, together with `SWOFTY_TELEMETRY_VERIFY=1` (see [Telemetry](./telemetry#memory-source)).
 
 The player car comes from the controller system (the car whose active controller is the human one); `CarLive.is_ai` selects the physics rate and reads 1 for every car in a grid snapshot, so it is not used to find the player. With the controllers group off the player is unknown (`player` is -1) until it is.
 
@@ -634,12 +634,17 @@ The car index of a UDP packet is taken as the vehicle id, as for the telemetry f
 [live] reading the session clock, lap count, race control messages, DRS, pit timing, identity, the MFD panel and the suggested gear from the game's UDP packets (format 2025)
 ```
 
-The line leaves out the MFD panel or the suggested gear when its group reads memory. With `SWOFTY_TELEMETRY_VERIFY=1` and the game's UDP output on, the core compares the memory MFD panel and suggested gear with the newest Car Telemetry packet. It logs each value once the two agree on it, and a mismatch once it has lasted half a second (the packet trails the memory read by a frame at each change):
+The line leaves out the MFD panel or the suggested gear when its group reads memory. While the game's UDP output is on (a Car Telemetry packet at most 300 ms old, with paused time left out), the core compares the memory MFD panel and suggested gear with the newest Car Telemetry packet. A mismatch that lasts half a second (the packet trails the memory read by a frame at each change) switches that value to UDP and is logged once:
+
+```text
+[live] suggested gear: memory read 4 and UDP 3 for 500 ms; it reads UDP from now on
+```
+
+With `SWOFTY_TELEMETRY_VERIFY=1` the core also logs each value once the two agree on it:
 
 ```text
 [live] verify mfd panel: memory and UDP read 255
 [live] verify mfd panel: memory and UDP read 3
-[live] verify suggested gear: memory reads 4, UDP 3 for 500 ms
 ```
 
 ## Not read yet
