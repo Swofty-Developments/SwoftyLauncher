@@ -739,7 +739,9 @@ void set_wizard_group_early(size_t row, const std::string &group, const std::str
     swofty::log("[career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s "
                 "(suffix %s); the screen's save lookup reads it",
                 row, group_text(was).c_str(), group_text(wizard_group(wizard)).c_str(),
-                suffix.empty() ? "kept" : suffixed ? suffix.c_str() : "not written");
+                suffix.empty() ? "kept"
+                : suffixed     ? suffix.c_str()
+                               : "not written");
 }
 
 }
