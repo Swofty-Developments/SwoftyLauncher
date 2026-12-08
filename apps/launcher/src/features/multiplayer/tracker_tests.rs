@@ -329,6 +329,16 @@ fn each_state_renders_one_story() {
             play: starting,
             players: true,
         },
+        Row {
+            name: "module-outdated",
+            current: Some("room"),
+            title: Some("This room needs a newer session module; restart the launcher to update it."),
+            warned: false,
+            closed: true,
+            acts: &[],
+            play: None,
+            players: false,
+        },
     ];
     assert_eq!(table.len(), FIXTURES.len(), "a row per fixture");
     for row in table {
@@ -486,6 +496,61 @@ fn a_career_rooms_lobby_step_never_speaks_of_a_lan_lobby() {
     let p = page(&state, here);
     assert_eq!(title(&p), Some("Getting F1 25 ready for the career"));
     assert!(p.tracker.focus.unwrap().lines.is_empty());
+}
+
+#[test]
+fn an_outdated_session_module_is_told_once_where_the_room_stopped() {
+    let (state, here) = named("module-outdated");
+    let p = page(&state, here);
+    let said = "This room needs a newer session module; restart the launcher to update it.";
+    assert_eq!(p.subtitle, Some("You didn't join the room"));
+    assert!(p.banner.is_none(), "the step says it");
+    assert_eq!(title(&p), Some(said));
+    let focus = p.tracker.focus.as_ref().unwrap();
+    assert_eq!(focus.mark, Mark::Failed);
+    assert!(focus.lines.is_empty() && focus.acts.is_empty());
+    assert_eq!(texts(&p).iter().filter(|t| same_words(t, said)).count(), 1);
+}
+
+#[test]
+fn a_start_for_a_game_the_player_just_closed_is_not_called_a_restart() {
+    let (mut state, here) = named("restart-needed");
+    let closed = Here {
+        running: false,
+        ..here
+    };
+    assert_eq!(
+        title(&page(&state, closed)),
+        Some("Restarting F1 25 for the room"),
+        "an ask to restart, as an older session module sends for it"
+    );
+    state.launch.as_mut().unwrap().restart = false;
+    state.problem = None;
+    let build = state.steps.iter_mut().find(|s| s.id == "build").unwrap();
+    build.detail = Some("starting F1 25 for the room".to_owned());
+    let p = page(&state, closed);
+    assert_eq!(title(&p), Some("Getting F1 25 ready for the room"));
+    assert!(acts(&p).is_empty(), "nothing runs that would have to close");
+    let focus = p.tracker.focus.unwrap();
+    assert!(focus.lines.is_empty() && focus.note.is_none());
+
+    let building = Here {
+        building: true,
+        taken: 2,
+        ..closed
+    };
+    let p = page(&state, building);
+    assert_eq!(title(&p), Some("Building the game for the room"));
+    assert!(p.tracker.focus.unwrap().lines.is_empty());
+    let launching = Here {
+        launching: true,
+        taken: 2,
+        ..closed
+    };
+    assert_eq!(
+        title(&page(&state, launching)),
+        Some("Starting F1 25 for the room")
+    );
 }
 
 #[test]

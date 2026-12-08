@@ -111,6 +111,7 @@ pub(super) const FIXTURES: &[&str] = &[
     "career-partner",
     "career-playing",
     "career-back",
+    "module-outdated",
 ];
 
 const IDS: [&str; 8] = [
@@ -405,6 +406,25 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
                 steps("race", "done", None),
                 "in_lobby",
             );
+            d["finished"] = json!(true);
+            d
+        }
+        // An older session module at a career room: the server turns the create or the join away.
+        "module-outdated" => {
+            let text = "This room needs a newer session module; restart the launcher to update it.";
+            let mut d = answer(
+                "failed",
+                Some("this room needs a newer session module; restart the launcher to update it"),
+                false,
+                steps("room", "failed", None),
+                "starting",
+            );
+            d["state"]["room"] = Value::Null;
+            d["state"]["self_member"] = Value::Null;
+            d["state"]["members"] = json!([]);
+            d["steps"][at("room")]["problem"] =
+                json!({"code": "request_refused", "text": text, "retry": false});
+            d["problem"] = problem(text, false);
             d["finished"] = json!(true);
             d
         }
