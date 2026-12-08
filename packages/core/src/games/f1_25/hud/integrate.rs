@@ -212,7 +212,7 @@ fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
         true => vec!["the composed HUD".to_owned()],
         false => ours,
     };
-    if let Kind::Walk { off, .. } = &c.kind {
+    if let Kind::Walk { off, .. } | Kind::Boot { off, .. } = &c.kind {
         let off: Vec<String> = turn_off(cx, off).iter().map(|a| (cx.name)(a)).collect();
         let what = match off.is_empty() {
             true => format!("some of {}", and_list(&ours)),
@@ -407,7 +407,9 @@ mod tests {
     const TOWER: &str = "pablo.tv-timing-tower";
     const S10: &str = "swofty.swofty-seasons-2010";
     const S11: &str = "swofty.swofty-seasons-2011";
-    const REQUIRED: [&str; 2] = [S10, S11];
+    const S09: &str = "swofty.swofty-seasons-2009";
+    const S90: &str = "swofty.f1-1990";
+    const REQUIRED: [&str; 4] = [S09, S10, S11, S90];
 
     fn name(id: &str) -> String {
         match id {
@@ -416,6 +418,8 @@ mod tests {
             TOWER => "TV Timing Tower".into(),
             S10 => "SWOFTY 2010".into(),
             S11 => "SWOFTY 2011".into(),
+            S09 => "SWOFTY 2009".into(),
+            S90 => "F1 1990".into(),
             other => other.into(),
         }
     }
@@ -531,6 +535,42 @@ mod tests {
             "{}",
             text(&s, &none, &[])
         );
+    }
+
+    #[test]
+    fn a_board_too_big_to_start_names_every_addon_on_it_and_which_to_turn_off() {
+        let s = store("boot");
+        let boot = |addons: Vec<&str>, board, instances| Conflict {
+            resource: screens::STACKED.into(),
+            addons: addons.into_iter().map(String::from).collect(),
+            kind: Kind::Boot {
+                screen: "standings".into(),
+                board,
+                instances,
+                off: vec![S09.into(), S10.into(), S11.into(), TOWER.into()],
+            },
+        };
+        let stuck = boot(vec![S09, S10, S11, TOWER], 16_422, 6);
+        assert_eq!(
+            text(&s, &stuck, &[]),
+            "the HUD elements do not compose: SWOFTY 2009, SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for the game to start: about 16422 walk slots, and past 16384 the game stays on the health warning screen at start and never reaches the menu; turn TV Timing Tower off in this profile (the board holds 6 host scenes, 16422 walk slots in all)"
+        );
+        let december_7 = Conflict {
+            kind: Kind::Boot {
+                screen: "standings".into(),
+                board: 16_841,
+                instances: 5,
+                off: vec![S10.into(), S11.into(), S90.into(), TOWER.into()],
+            },
+            ..boot(vec![S10, S11, S90, TOWER], 0, 0)
+        };
+        let t = text(&s, &december_7, &[]);
+        assert!(
+            t.contains("SWOFTY 2010, SWOFTY 2011, F1 1990 and TV Timing Tower together make the Track Position list too big for the game to start"),
+            "{t}"
+        );
+        assert!(t.contains("; turn TV Timing Tower off in this profile ("), "{t}");
+        assert!(t.contains("never reaches the menu"), "{t}");
     }
 
     #[test]

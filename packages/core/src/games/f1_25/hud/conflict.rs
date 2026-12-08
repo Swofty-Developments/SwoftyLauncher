@@ -82,6 +82,15 @@ pub enum Kind {
         slots: usize,
         off: Vec<String>,
     },
+    /// The standings board is past what the game starts with (`walk::BOOT_BOARD_LIMIT`): `instances`
+    /// host scenes of `board` slots between them. The game stays on the health warning screen at
+    /// start. `off` are the addons that bring it inside on their own.
+    Boot {
+        screen: String,
+        board: usize,
+        instances: usize,
+        off: Vec<String>,
+    },
     /// The anim string table of `scene`, sorted, ends at `last`, past every name a record can add:
     /// another addon's copy of the scene added anim names of its own.
     Clips { scene: String, last: String },
@@ -109,7 +118,7 @@ impl Conflict {
     pub fn node(&self) -> Option<&str> {
         match &self.kind {
             Kind::Shown { node, .. } => Some(node),
-            Kind::Preview { .. } | Kind::Walk { .. } | Kind::Clips { .. } => None,
+            Kind::Preview { .. } | Kind::Walk { .. } | Kind::Boot { .. } | Kind::Clips { .. } => None,
         }
     }
 
@@ -136,6 +145,16 @@ impl Conflict {
                 screens::board_of(screen),
                 super::walk::SLOT_LIMIT
             ),
+            Kind::Boot { screen, board, .. } => format!(
+                "{ours} {} {} too big for the game to start: about {board} walk slots, and past {} the game stays on the health warning screen at start and never reaches the menu",
+                if self.addons.len() > 1 {
+                    "together make"
+                } else {
+                    "makes"
+                },
+                screens::board_of(screen),
+                super::walk::BOOT_BOARD_LIMIT
+            ),
             Kind::Clips { scene, .. } => format!(
                 "{theirs} and {ours} both animate {}, and {theirs}'s animation names leave none after them for {ours}",
                 match shown_on(&uipre_of(scene)) {
@@ -152,6 +171,9 @@ impl Conflict {
             Kind::Preview { .. } => format!("{} from {theirs}", short(&self.resource)),
             Kind::Shown { node, .. } => format!("{theirs}'s template node {node}"),
             Kind::Walk { board, instances, .. } => {
+                format!("the board holds {instances} host scenes, {board} walk slots in all")
+            }
+            Kind::Boot { board, instances, .. } => {
                 format!("the board holds {instances} host scenes, {board} walk slots in all")
             }
             Kind::Clips { last, .. } => format!("{theirs}'s anim string table ends at {last}"),

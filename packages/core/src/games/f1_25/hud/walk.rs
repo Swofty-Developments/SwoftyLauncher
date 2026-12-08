@@ -29,6 +29,12 @@ pub const RACE_REST: usize = 17_500;
 /// slots, three boards of two 10,915-slot host scene instances and 816 more.
 pub const EDITOR_BOARDS: usize = 3;
 pub const EDITOR_REST: usize = 816;
+/// The most slots a standings board can hold and the game still starts. Field logs from 8 players
+/// show every boot with a board of 16,412 slots or more stopping on the health warning screen, never
+/// reaching the front end (flow `#290b11ae`), while every boot with a board of 14,101 slots or fewer
+/// reached it. 16,384 is a quarter of [`SLOT_LIMIT`], between the two; the tree at boot that holds
+/// four boards is not identified, so this is a measured edge and not a derived one.
+pub const BOOT_BOARD_LIMIT: usize = SLOT_LIMIT / 4;
 
 /// What a subtree costs the walk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -117,6 +123,12 @@ impl Board {
 
     pub fn editor_over(&self) -> bool {
         self.editor() > SLOT_LIMIT
+    }
+
+    /// Whether the board is past [`BOOT_BOARD_LIMIT`], where the game stays on the health warning
+    /// screen at start.
+    pub fn boot_over(&self) -> bool {
+        self.slots() > BOOT_BOARD_LIMIT
     }
 
     /// The board without one addon's records: `slots` of their host scenes and `here` of the records
@@ -315,6 +327,42 @@ mod tests {
             ),
             "{}",
             board_line("standings", b)
+        );
+    }
+
+    /// The boards of the field's stuck boots against the healthy ones: SWOFTY 2009, 2010 and 2011,
+    /// TV Timing Tower and the broadcast overlay (16,422 slots, stuck), the same without the 2009
+    /// season (healthy), and the 12-07 set of 2010, 2011, F1 1990 and TV Timing Tower (16,841).
+    #[test]
+    fn a_board_past_a_quarter_of_the_slot_limit_does_not_boot() {
+        const S09: usize = 2279;
+        const S90: usize = 2708;
+        let stuck = board(&[S09, S10, S11, TVTT, 2]);
+        assert_eq!((stuck.hosts, stuck.slots()), (16414, 16422));
+        assert!(stuck.boot_over() && !stuck.over());
+        let twelve_seven = board(&[S10, S11, S90, TVTT]);
+        assert_eq!(twelve_seven.slots(), 16841);
+        assert!(twelve_seven.boot_over());
+        let healthy = board(&[S10, S11, TVTT]);
+        assert!(!healthy.boot_over());
+        assert!(!board(&[S09, S10, S11]).boot_over());
+        assert!(!stuck.without(CAP + TVTT, 1).boot_over());
+        assert!(!stuck.without(CAP + S09, 1).boot_over());
+        assert!(
+            !Board {
+                cap: CAP,
+                hosts: BOOT_BOARD_LIMIT - CAP,
+                records: 1
+            }
+            .boot_over()
+        );
+        assert!(
+            Board {
+                cap: CAP,
+                hosts: BOOT_BOARD_LIMIT - CAP + 1,
+                records: 1
+            }
+            .boot_over()
         );
     }
 

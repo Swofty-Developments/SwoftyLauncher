@@ -787,6 +787,31 @@ fn too_big(
     )
 }
 
+/// The refusal of a standings board past what the game starts with, naming every addon on it and the
+/// ones to turn off.
+fn no_boot(
+    screen: &str,
+    facts: &ScreenFacts,
+    board: walk::Board,
+    recs: &[Rec],
+    members: &[usize],
+    own_slots: &[usize],
+) -> Error {
+    let (ours, off) = turn_off(board, recs, members, own_slots, walk::Board::boot_over);
+    conflict::by(
+        conflict::Conflict::error(
+            &facts.instance.scene,
+            conflict::Kind::Boot {
+                screen: screen.to_owned(),
+                board: board.slots(),
+                instances: board.instances(),
+                off,
+            },
+        ),
+        &ours,
+    )
+}
+
 /// Composes every `screen` record of `inputs` into the race template, the spectator template and
 /// the archives of [`Out`].
 #[allow(clippy::too_many_arguments)]
@@ -917,6 +942,9 @@ pub fn compose_screens(
         out.lines.push(walk::board_line(key, board));
         if board.over() {
             return Err(too_big(key, facts, board, &recs, members, &own_slots));
+        }
+        if key == "standings" && board.boot_over() {
+            return Err(no_boot(key, facts, board, &recs, members, &own_slots));
         }
         if let Some(over) = editor_over(key, board, &recs, members, &own_slots) {
             out.editor = Some(over);
@@ -1979,7 +2007,59 @@ mod tests {
         };
         assert!(shared.over());
         assert_eq!((board.slots(), board.tree()), (14125, 31625));
-        assert!(!board.over() && !board.editor_over());
+        assert!(!board.over() && !board.editor_over() && !board.boot_over());
+    }
+
+    #[test]
+    fn a_board_past_what_the_game_starts_with_is_refused_naming_the_addons_and_which_to_turn_off() {
+        let mut inputs: Vec<Input> = ["a.s09", "a.s10", "a.s11"]
+            .iter()
+            .map(|a| screen_input(a, "t"))
+            .collect();
+        inputs.push(screen_input("pablo.tower", "t"));
+        inputs.push(screen_input("a.overlay", "t"));
+        let recs: Vec<Rec> = inputs.iter().map(rec).collect();
+        let own = [
+            2279 + CAP_SLOTS,
+            2291 + CAP_SLOTS,
+            2292 + CAP_SLOTS,
+            9510 + CAP_SLOTS,
+            2 + CAP_SLOTS,
+        ];
+        let members: Vec<usize> = (0..5).collect();
+        let board = board_of(CAP_SLOTS, &members, &own, 0);
+        assert_eq!(
+            (board.instances(), board.slots(), board.tree()),
+            (6, 16422, 33922)
+        );
+        assert!(!board.over() && board.boot_over());
+        let e = no_boot("standings", &screens::standings(), board, &recs, &members, &own);
+        let Error::HudConflict(c) = e else {
+            panic!("not a conflict: {e}")
+        };
+        assert_eq!(c.addons, ["a.s09", "a.s10", "a.s11", "pablo.tower", "a.overlay"]);
+        assert_eq!(
+            c.kind,
+            conflict::Kind::Boot {
+                screen: "standings".into(),
+                board: 16422,
+                instances: 6,
+                off: vec![
+                    "a.s09".into(),
+                    "a.s10".into(),
+                    "a.s11".into(),
+                    "pablo.tower".into()
+                ],
+            }
+        );
+        assert!(
+            c.to_string()
+                .contains("together make the Track Position list too big for the game to start"),
+            "{c}"
+        );
+        let healthy = board_of(CAP_SLOTS, &[1, 2, 3], &own, 0);
+        assert_eq!(healthy.slots(), 14125);
+        assert!(!healthy.boot_over());
     }
 
     #[test]
