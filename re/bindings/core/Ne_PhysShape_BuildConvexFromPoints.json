@@ -46,7 +46,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/144456600.c;xref:0x144449855",
    "notes": "V8301 name+concrete claims match decomp"
+  },
+  {
+   "date": "2026-12-08",
+   "verifier": "rp-v1",
+   "kind": "func",
+   "item": "Ne_PhysShape_BuildConvexFromPoints",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144456600.c;decomp:re/decomp/144100170.c;decomp:re/decomp/1445914c0.c;xref:0x14445671c,0x144456721,0x14445673b,0x14445677e,0x1444567a3,0x1440cff6e,0x1440cff83,0x1441002c2,0x144449855,0x144449a63,0x144591e00",
+   "notes": "gh:rp-v1 V1 round 8: per shape entry with a ShapePT (+0x68) it reads the density flag +0x58 (0x14445671c) and mass +0x28 (0x144456721), falls back to entry+0x54 when flag 0 and mass 0.0, and passes both in each creator's desc (+0x40/+0x48), which InitConvexDefaults stores as geom+0xc4 and geom+0x170 bit 7; the mass pass 0x144100170 (from CreateRigidBody) turns them into body+0x434/+0x438. Reached at pool fill (Game_PhysicsSystemComponent_Initialise -> BuildTyreWallSoftBody 0x144591e00 -> here 0x144449855/0x144449a63 -> CreateRigidBody 0x144449e5c); Activate/ActivateCore build no shapes or bodies"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "rp-v1",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x144449855",
+    "target": "0x144456600"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "7f21e443bcc9c16ca0691ac706f66fe5df7e8de938cc5a9af2b7bfb9e3149119"
+  }
+ ]
 }
