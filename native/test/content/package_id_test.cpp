@@ -108,7 +108,8 @@ int main()
     }
     {
         content::PoolScan scan = scan_of(table_with({0, 1, 2, 70, 138}));
-        check(scan.lo == 59 && scan.hi == 254 && scan.holes.size() == 3, "a table with room leaves the ids from 59 up that no row holds");
+        check(scan.lo == 59 && scan.hi == 254 && scan.holes.size() == 3,
+              "a table with room leaves the ids from 59 up that no row holds");
         load_pool(scan);
         content::Plan p;
         content::lower_vehicle_package(id, package(), p, allocator());
@@ -119,7 +120,8 @@ int main()
         stock.push_back(i);
     {
         content::PoolScan scan = scan_of(table_with(stock));
-        check(scan.holes.size() == 1 && scan.holes[0] == std::make_pair<int64_t, int64_t>(59, 254), "the stock table leaves 59 to 254, as before");
+        check(scan.holes.size() == 1 && scan.holes[0] == std::make_pair<int64_t, int64_t>(59, 254),
+              "the stock table leaves 59 to 254, as before");
         load_pool(scan);
         ids::Result a = ids::store().allocate("vehicle.package", id, "2026-11-06");
         ids::Result b = ids::store().allocate("vehicle.package", id + "2", "2026-11-06");
@@ -166,7 +168,8 @@ int main()
         for (int64_t i = 59; i <= 254; i++)
             top.push_back(i);
         content::PoolScan scan = scan_of(table_with(top));
-        check(scan.holes.empty() && scan.lo == 255 && scan.hi == 254, "a table that holds every id from 59 up leaves no pool, whatever is free below");
+        check(scan.holes.empty() && scan.lo == 255 && scan.hi == 254,
+              "a table that holds every id from 59 up leaves no pool, whatever is free below");
         load_pool(scan);
         ids::Result r = ids::store().allocate("vehicle.package", id, "2026-11-06");
         check(r.id < 0 && r.how == "full" && r.line.find("refused") != std::string::npos, "and a package is refused as before");

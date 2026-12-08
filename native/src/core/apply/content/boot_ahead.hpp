@@ -39,7 +39,8 @@ inline std::string pool_text(const PoolScan &scan)
     for (auto &[lo, hi] : scan.holes) {
         free += hi - lo + 1;
         if (shown++ < 6)
-            ranges += (ranges.empty() ? "" : ", ") + (lo == hi ? std::to_string(lo) : std::to_string(lo) + "-" + std::to_string(hi));
+            ranges +=
+                (ranges.empty() ? "" : ", ") + (lo == hi ? std::to_string(lo) : std::to_string(lo) + "-" + std::to_string(hi));
     }
     if (shown > 6)
         ranges += ", +" + std::to_string(shown - 6) + " more";
