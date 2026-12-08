@@ -242,7 +242,17 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-host",
             current: Some("lobby"),
-            title: Some("Open 2-Player Career in F1 25"),
+            title: Some("In F1 25, open Career, then Two Player Career"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-continue",
+            current: Some("lobby"),
+            title: Some("In F1 25, open Career, then Two Player Career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -252,7 +262,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-partner",
             current: Some("lobby"),
-            title: Some("Open 2-Player Career in F1 25"),
+            title: Some("In F1 25, open Career, then Two Player Career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -262,7 +272,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-playing",
             current: Some("lobby"),
-            title: Some("In 2-Player Career"),
+            title: Some("In Two Player Career"),
             warned: false,
             closed: false,
             acts: &[],

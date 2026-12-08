@@ -243,7 +243,7 @@ pub(crate) struct JoinStep {
 
 /// What joining `room` does, as [`room_fit`] judges it: download what the host's addons need, play them in a
 /// profile of the room's own, and start F1 25 in the host's lobby, restarting it when it is `running`. A career
-/// room's game stops on its main menu instead, where the player opens 2-Player Career.
+/// room's game stops on its main menu instead, where the player opens Two Player Career.
 pub(crate) fn join_steps(room: &RoomSummary, fit: &Fit, running: bool) -> Vec<JoinStep> {
     let plain = room.addons.as_ref().is_some_and(|a| a.count == 0);
     let download = match fit {

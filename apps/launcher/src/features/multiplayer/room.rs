@@ -8,7 +8,7 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::{MemberState, Phase, Problem, RoomContent, SessionState};
 use swofty_i18n::{tr, trf};
 
-use super::career::is_career;
+use super::career::{career_member_word, is_career};
 use super::model::*;
 use crate::shell::Shell;
 use crate::ui::tag;
@@ -234,7 +234,11 @@ impl Shell {
             None => tr("Setting up the room\u{2026}").to_owned(),
             Some(r) => {
                 let mut parts = vec![
-                    trf!("{count} in the lobby", count = joined(state)),
+                    if r.is_career() {
+                        trf!("{count} in the career", count = joined(state))
+                    } else {
+                        trf!("{count} in the lobby", count = joined(state))
+                    },
                     trf!(
                         "{joined}/{max} players",
                         joined = state.members.len(),
@@ -246,7 +250,7 @@ impl Shell {
                     parts.push(tr("You're the host").into());
                 }
                 if r.is_career() {
-                    parts.insert(0, tr("2-Player Career").to_owned());
+                    parts.insert(0, tr("Two Player Career").to_owned());
                 }
                 parts.join(" \u{00b7} ")
             }
@@ -301,11 +305,12 @@ impl Shell {
         let st = room_status(state);
         let status = self.status_card(&st, state, &subtitle, p, cx);
         let career = self.room_career_card(state, p);
+        let career_room = is_career(state);
         let players: Vec<AnyElement> = state
             .members
             .iter()
             .enumerate()
-            .map(|(i, member)| self.member_row(member, &state.content, i == 0, p))
+            .map(|(i, member)| self.member_row(member, &state.content, career_room, i == 0, p))
             .collect();
         let cars = content_check(state).filter(|_| listed).map(|(owns, text)| {
             v_flex()
@@ -394,10 +399,12 @@ impl Shell {
         &self,
         m: &MemberState,
         content: &RoomContent,
+        career: bool,
         first: bool,
         p: Palette,
     ) -> AnyElement {
         let (word, tone) = content_word(content, m).unwrap_or_else(|| member_word(m));
+        let word = career.then(|| career_member_word(m)).flatten().unwrap_or(word);
         h_flex()
             .px(px(16.))
             .py(px(12.))

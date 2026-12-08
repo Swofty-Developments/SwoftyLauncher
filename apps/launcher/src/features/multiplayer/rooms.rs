@@ -331,7 +331,7 @@ impl Shell {
                             ),
                     )
                     .when(room.mode == RoomMode::Career, |d| {
-                        d.child(Pill::new(tr("2-Player Career")).tone(Tone::Info))
+                        d.child(Pill::new(tr("Two Player Career")).tone(Tone::Info))
                     })
                     .child(addons)
                     .when(full && !own, |d| {

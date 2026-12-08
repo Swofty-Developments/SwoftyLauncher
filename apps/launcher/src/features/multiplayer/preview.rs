@@ -103,6 +103,7 @@ pub(super) const FIXTURES: &[&str] = &[
     "relay-lost",
     "finished",
     "career-host",
+    "career-continue",
     "career-partner",
     "career-playing",
 ];
@@ -327,8 +328,8 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["finished"] = json!(true);
             d
         }
-        "career-host" | "career-partner" | "career-playing" => {
-            let host = name == "career-host";
+        "career-host" | "career-continue" | "career-partner" | "career-playing" => {
+            let host = matches!(name, "career-host" | "career-continue");
             let playing = name == "career-playing";
             let mut d = if playing {
                 answer("in_lobby", None, false, steps("race", "active", None), "in_lobby")
@@ -345,7 +346,11 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["state"]["room"]["name"] = json!("Co-op career");
             d["state"]["room"]["public"] = json!(false);
             d["state"]["room"]["max_members"] = json!(2);
-            d["state"]["room"]["career_id"] = if host { Value::Null } else { json!("4411") };
+            d["state"]["room"]["career_id"] = if name == "career-host" {
+                Value::Null
+            } else {
+                json!("4411")
+            };
             d["launcher"] = json!({"running": true, "taken": 1});
             d
         }
@@ -481,6 +486,7 @@ mod tests {
         use swofty_core::online::multiplayer::client::state_of;
         for (name, host, career) in [
             ("career-host", true, None),
+            ("career-continue", true, Some("4411")),
             ("career-partner", false, Some("4411")),
             ("career-playing", false, Some("4411")),
         ] {

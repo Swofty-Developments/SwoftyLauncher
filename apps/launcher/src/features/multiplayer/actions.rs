@@ -14,7 +14,7 @@ use swofty_core::online::multiplayer::matching::{self, ROOM_PROFILE};
 use swofty_core::online::multiplayer::types::RoomMode;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, delete_question};
+use super::career::{Pick, delete_question, delete_warning};
 use super::fix;
 use super::model::*;
 use super::room_game::Withdrawn;
@@ -178,17 +178,14 @@ impl Shell {
         let Some(career) = careers.find(&id) else {
             return;
         };
-        let me = careers.own_id(self.account.session.as_ref().map(|m| m.name.as_str()));
-        let question = delete_question(career, me.as_deref());
+        let (question, warning) = (delete_question(career), delete_warning(career));
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, id) = (shell.clone(), id.clone());
             alert
                 .width(px(460.))
                 .title(question.clone())
-                .description(tr(
-                    "Its save is deleted for you and your partner, and can't be restored.",
-                ))
+                .description(warning.clone())
                 .ok_text(tr("Delete career"))
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)

@@ -93,7 +93,7 @@ impl Shell {
                 h_flex()
                     .gap(px(6.))
                     .when(room.mode == RoomMode::Career, |d| {
-                        d.child(Pill::new(tr("2-Player Career")).tone(Tone::Info))
+                        d.child(Pill::new(tr("Two Player Career")).tone(Tone::Info))
                     })
                     .child(Pill::new(tr("Public room")).tone(Tone::Info))
                     .child(Pill::new(tr("Addon Browser addons only"))),
@@ -214,15 +214,12 @@ impl Shell {
                 cx,
             ));
         let about = if career {
-            tr("F1 25 starts on its main menu, where you open 2-Player Career.")
+            tr("F1 25 starts on its main menu, where you open Career, then Two Player Career.")
         } else {
             tr("F1 25 opens its LAN lobby, where you pick the tracks and settings.")
         };
-        let players = if career {
-            self.room_career_players().into_any_element()
-        } else {
-            self.players_menu(cx).into_any_element()
-        };
+        // A career room always holds two, so its form has no size to pick.
+        let players = (!career).then(|| Field::new(tr("Players"), self.players_menu(cx)));
         dialog_card(560., p)
             .child(self.dialog_head(
                 badge(IconName::Users, 44., p).into_any_element(),
@@ -235,7 +232,7 @@ impl Shell {
             .child(Field::new(tr("Room name"), Input::new(&m.name).large()))
             .children(career.then(|| self.room_career_picker(p, cx)))
             .child(Field::new(tr("Who can join"), who))
-            .child(Field::new(tr("Players"), players))
+            .children(players)
             .child(self.addons_check(p, cx))
             .children(m.error.clone().map(Callout::error))
             .child(self.dialog_foot(create, cx))

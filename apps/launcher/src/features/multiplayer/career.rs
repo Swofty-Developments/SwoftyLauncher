@@ -4,7 +4,8 @@
 use std::time::{Duration, Instant};
 
 use swofty_core::online::multiplayer::types::{
-    Career, CareerMember, Phase, RoomInfo, RoomMode, RoomSettings, SessionState, SessionStep, StepState,
+    Career, MemberStage, MemberState, Phase, RoomInfo, RoomMode, RoomSettings, SessionState, SessionStep,
+    StepState,
 };
 use swofty_i18n::{tr, trf};
 
@@ -38,8 +39,6 @@ pub(crate) struct Careers {
     pub(super) deleting: Option<String>,
     pub(super) mode: RoomMode,
     pub(super) pick: Pick,
-    /// This player's id on the room server, once a room named it.
-    pub(super) me: Option<String>,
     /// The career room this launcher is in had no career when it was first seen, so its career is a new one.
     pub(super) began_new: bool,
     /// The career of the room this launcher is in, as last seen.
@@ -155,14 +154,9 @@ impl Careers {
         }
     }
 
-    /// Follows the room this launcher is in: who the player is there, and whether its career is a new one. A
-    /// career the room gains or loses reads the saved careers again.
+    /// Follows the room this launcher is in: whether its career is a new one. A career the room gains or loses
+    /// reads the saved careers again.
     pub(super) fn saw(&mut self, state: &SessionState) {
-        if let Some(me) = state.members.iter().find(|m| m.me)
-            && self.me.as_deref() != Some(me.id.as_str())
-        {
-            self.me = Some(me.id.clone());
-        }
         let Some(room) = state.room.as_ref().filter(|r| r.is_career()) else {
             return;
         };
@@ -182,68 +176,34 @@ impl Careers {
         self.refresh();
     }
 
-    /// This player's id on the room server: the one a room named while every listed career has it, else the
-    /// one member every listed career has, else the one of those who carries the player's `name`. `None` while
-    /// the list doesn't tell.
-    pub(crate) fn own_id(&self, name: Option<&str>) -> Option<String> {
-        let in_all = |id: &str| {
-            self.list
-                .iter()
-                .all(|c| c.members.iter().any(|m| m.user_id == id))
-        };
-        if let Some(me) = self.me.as_ref().filter(|me| in_all(me)) {
-            return Some(me.clone());
-        }
-        let shared: Vec<&CareerMember> = self
-            .list
-            .first()?
-            .members
-            .iter()
-            .filter(|m| in_all(&m.user_id))
-            .collect();
-        if let [only] = shared.as_slice() {
-            return Some(only.user_id.clone());
-        }
-        let mut named = shared.iter().filter(|m| Some(m.name.as_str()) == name);
-        match (named.next(), named.next()) {
-            (Some(one), None) => Some(one.user_id.clone()),
-            _ => None,
-        }
-    }
-
     /// The saved career with `id`.
     pub(crate) fn find(&self, id: &str) -> Option<&Career> {
         self.list.iter().find(|c| c.career_id == id)
     }
 }
 
-/// Whether the player with the id `me` started `career`, and so may delete it. The room server refuses anyone
-/// else whatever the launcher offers.
-pub(crate) fn owns(career: &Career, me: Option<&str>) -> bool {
-    me.is_some_and(|me| career.owner == me)
-}
-
-/// The other member of `career`, while the launcher knows which one the player is and there is one.
-fn partner<'a>(career: &'a Career, me: Option<&str>) -> Option<&'a str> {
-    let me = me?;
-    let mut others = career.members.iter().filter(|m| m.user_id != me);
+/// The other member of `career`: its partner for the player who started it, and the player who started it for
+/// its partner.
+fn partner(career: &Career) -> Option<&str> {
+    if career.members.len() < 2 {
+        return None;
+    }
+    let mut others = career
+        .members
+        .iter()
+        .filter(|m| (m.user_id == career.owner) != career.owned);
     match (others.next(), others.next()) {
         (Some(one), None) => Some(one.name.as_str()),
         _ => None,
     }
 }
 
-/// Who a saved career is with: the other member, or every member while the launcher can't tell which one the
-/// player is.
-pub(crate) fn career_title(career: &Career, me: Option<&str>) -> String {
-    if let Some(partner) = partner(career, me) {
+/// Who a saved career is with: the other member, or every member when the list doesn't tell which one that is.
+pub(crate) fn career_title(career: &Career) -> String {
+    if let Some(partner) = partner(career) {
         return trf!("With {partner}", partner = partner);
     }
-    let alone = match me {
-        Some(me) => career.members.iter().all(|m| m.user_id == me),
-        None => career.members.len() < 2,
-    };
-    if alone {
+    if career.members.len() < 2 {
         return tr("No partner yet").to_owned();
     }
     let names: Vec<&str> = career.members.iter().map(|m| m.name.as_str()).collect();
@@ -251,10 +211,21 @@ pub(crate) fn career_title(career: &Career, me: Option<&str>) -> String {
 }
 
 /// What the delete prompt asks for `career`.
-pub(crate) fn delete_question(career: &Career, me: Option<&str>) -> String {
-    match partner(career, me) {
+pub(crate) fn delete_question(career: &Career) -> String {
+    match partner(career) {
         Some(partner) => trf!("Delete the career with {partner}?", partner = partner),
         None => tr("Delete this career?").to_owned(),
+    }
+}
+
+/// What the delete prompt warns of: the save goes for the partner too.
+pub(crate) fn delete_warning(career: &Career) -> String {
+    match partner(career) {
+        Some(partner) => trf!(
+            "Its save is deleted for you and {partner}, and can't be restored.",
+            partner = partner
+        ),
+        None => tr("Its save is deleted and can't be restored.").to_owned(),
     }
 }
 
@@ -318,13 +289,15 @@ impl CareerNow {
         }
     }
 
-    /// Where the career stands, for the host or the partner.
-    pub(crate) fn detail(&self, host: bool) -> String {
+    /// Where the career stands, for the host or the partner. A saved career that the saved careers list
+    /// (`listed`) is told by who it is with there, and otherwise by its id.
+    pub(crate) fn detail(&self, host: bool, listed: bool) -> Option<String> {
         match self {
-            Self::New if host => tr("Not created yet. You create it in F1 25.").to_owned(),
-            Self::New => tr("Not created yet. The host creates it in F1 25.").to_owned(),
-            Self::Created(id) => trf!("Created in this room \u{00b7} Career ID {id}", id = id),
-            Self::Continuing(id) => trf!("Career ID {id}", id = id),
+            Self::New if host => Some(tr("Not created yet. You create it in F1 25.").to_owned()),
+            Self::New => Some(tr("Not created yet. The host creates it in F1 25.").to_owned()),
+            Self::Created(_) => Some(tr("Created in this room").to_owned()),
+            Self::Continuing(_) if listed => None,
+            Self::Continuing(id) => Some(trf!("Career ID {id}", id = id)),
         }
     }
 }
@@ -356,10 +329,13 @@ pub(crate) fn career_steps(host: bool, now: &CareerNow) -> Vec<JoinStep> {
     };
     vec![
         step(
-            tr("Start F1 25"),
-            tr("It starts for the room by itself and stops on the main menu."),
+            tr("Wait for F1 25"),
+            tr("It starts for the room by itself and stops on its main menu."),
         ),
-        step(tr("Open 2-Player Career"), tr("It's in F1 25's Career menu.")),
+        step(
+            tr("Open Two Player Career"),
+            tr("On the main menu, open Career, then Two Player Career."),
+        ),
         last,
     ]
 }
@@ -369,27 +345,33 @@ pub(crate) fn career_join_step(host: &str, running: bool) -> JoinStep {
     JoinStep {
         title: trf!("Joining {host}'s career", host = host),
         detail: if running {
-            tr("F1 25 is open, so it restarts for the room. Then you open 2-Player Career there.")
+            tr("F1 25 is open, so it restarts for the room. On its main menu you open Career, then Two Player Career.")
         } else {
-            tr("F1 25 starts for the room. Then you open 2-Player Career there.")
+            tr("F1 25 starts for the room. On its main menu you open Career, then Two Player Career.")
         }
         .to_owned(),
     }
 }
 
 /// A step's title in a career room, where it differs from a race room's: the game is in the room's session once
-/// the player opened 2-Player Career and the career is up.
+/// the player opened Two Player Career and the career is up.
 pub(crate) fn career_step_title(id: &str) -> Option<&'static str> {
-    (id == "lobby").then(|| tr("Open 2-Player Career"))
+    (id == "lobby").then(|| tr("Open Two Player Career"))
 }
 
 /// What a career room's step is doing, where it differs from a race room's.
 pub(crate) fn career_doing(id: &str, state: StepState) -> Option<&'static str> {
     match (id, state) {
-        ("lobby", StepState::Done) => Some(tr("In 2-Player Career")),
-        ("lobby", _) => Some(tr("Open 2-Player Career in F1 25")),
+        ("lobby", StepState::Done) => Some(tr("In Two Player Career")),
+        ("lobby", _) => Some(tr("In F1 25, open Career, then Two Player Career")),
         _ => None,
     }
+}
+
+/// A member's word in a career room once their game is in the room's session: the career, where a race room has
+/// its lobby.
+pub(crate) fn career_member_word(m: &MemberState) -> Option<&'static str> {
+    (m.connected && m.stage == Some(MemberStage::InLobby)).then(|| tr("In the career"))
 }
 
 /// Whether a career room's step list leaves `step` out: the race step, which only a host's race button moves,
@@ -408,39 +390,41 @@ pub(crate) fn keeps_detail(step: &SessionStep) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CareerCard {
     pub(crate) title: &'static str,
-    pub(crate) detail: String,
-    /// Who the career is with and how far it is, once the saved careers list it.
-    pub(crate) saved: Option<String>,
+    /// Where the career stands, then who it is with and how far it is once the saved careers list it.
+    pub(crate) lines: Vec<String>,
     /// What the player still does in F1 25. Empty once the game is in the career.
     pub(crate) steps: Vec<JoinStep>,
 }
 
 impl CareerCard {
-    /// `None` outside a career room and once the room is over. `name` is the player's own, `now` in Unix seconds.
-    pub(crate) fn of(state: &SessionState, careers: &Careers, name: Option<&str>, now: u64) -> Option<Self> {
+    /// `None` outside a career room and once the room is over. `now` is in Unix seconds.
+    pub(crate) fn of(state: &SessionState, careers: &Careers, now: u64) -> Option<Self> {
         let room = state
             .room
             .as_ref()
             .filter(|r| r.is_career() && !state.phase.is_over())?;
         let career = CareerNow::of(room.career_id.as_deref(), careers.began_new);
-        let me = careers.own_id(name);
         let saved = career.id().and_then(|id| careers.find(id)).map(|listed| {
             // The room that has it open is this one.
             let here = Career {
                 room: None,
                 ..listed.clone()
             };
-            let title = career_title(&here, me.as_deref());
+            let title = career_title(&here);
             match career_meta(&here, now) {
                 meta if meta.is_empty() => title,
                 meta => format!("{title} \u{00b7} {meta}"),
             }
         });
+        let lines = career
+            .detail(state.host, saved.is_some())
+            .into_iter()
+            .chain(saved)
+            .collect();
         let playing = matches!(state.phase, Phase::InLobby | Phase::Racing);
         Some(Self {
             title: career.title(),
-            detail: career.detail(state.host),
-            saved,
+            lines,
             steps: if playing {
                 Vec::new()
             } else {
