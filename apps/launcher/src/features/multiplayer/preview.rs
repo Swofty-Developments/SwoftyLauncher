@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 
 use serde_json::{Value, json};
 use swofty_core::online::multiplayer::client::state_of;
-use swofty_core::online::multiplayer::types::{RoomSummary, SessionState};
+use swofty_core::online::multiplayer::types::{Career, RoomSummary, SessionState};
 
 use super::model::Mark;
 use super::tracker::Here;
@@ -19,6 +19,8 @@ pub(super) const ROOM_ENV: &str = "SWOFTY_ROOM_PREVIEW";
 pub(super) const ROOMS_ENV: &str = "SWOFTY_ROOMS_PREVIEW";
 /// Names, comma separated, that the create popup takes as this profile's addons the Addon Browser doesn't have.
 pub(super) const UNLISTED_ENV: &str = "SWOFTY_UNLISTED_PREVIEW";
+/// Names a saved list of careers, as the room server lists them, for the create popup.
+pub(super) const CAREERS_ENV: &str = "SWOFTY_CAREERS_PREVIEW";
 
 /// The addons [`UNLISTED_ENV`] names, in a `debug` build.
 pub(super) fn unlisted(debug: bool, value: Option<&str>) -> Option<Vec<String>> {
@@ -100,6 +102,9 @@ pub(super) const FIXTURES: &[&str] = &[
     "host-closed",
     "relay-lost",
     "finished",
+    "career-host",
+    "career-partner",
+    "career-playing",
 ];
 
 const IDS: [&str; 8] = [
@@ -322,6 +327,28 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["finished"] = json!(true);
             d
         }
+        "career-host" | "career-partner" | "career-playing" => {
+            let host = name == "career-host";
+            let playing = name == "career-playing";
+            let mut d = if playing {
+                answer("in_lobby", None, false, steps("race", "active", None), "in_lobby")
+            } else {
+                answer(
+                    "waiting_for_game",
+                    Some("loading F1 25 into the room's lobby"),
+                    host,
+                    steps("lobby", "active", Some("loading F1 25 into the room's lobby")),
+                    "loading",
+                )
+            };
+            d["state"]["room"]["mode"] = json!("career");
+            d["state"]["room"]["name"] = json!("Co-op career");
+            d["state"]["room"]["public"] = json!(false);
+            d["state"]["room"]["max_members"] = json!(2);
+            d["state"]["room"]["career_id"] = if host { Value::Null } else { json!("4411") };
+            d["launcher"] = json!({"running": true, "taken": 1});
+            d
+        }
         _ => return None,
     };
     if doc.get("launcher").is_none() {
@@ -366,11 +393,19 @@ pub(super) fn rooms(debug: bool, file: Option<&OsStr>) -> Option<Vec<RoomSummary
     serde_json::from_str(&std::fs::read_to_string(file?).ok()?).ok()
 }
 
+/// The saved careers the list in `file` holds, in a `debug` build.
+pub(super) fn careers(debug: bool, file: Option<&OsStr>) -> Option<Vec<Career>> {
+    if !debug {
+        return None;
+    }
+    serde_json::from_str(&std::fs::read_to_string(file?).ok()?).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use swofty_core::online::multiplayer::types::{Phase, StepState};
 
-    use super::{room, rooms};
+    use super::{careers, fixture, room, rooms};
 
     const ANSWER: &str = r#"{
         "state": {"phase": {"phase": "in_lobby"}, "host": true, "members": [], "mismatches": [],
@@ -417,5 +452,44 @@ mod tests {
         assert_eq!(list[0].max_members, 20);
         assert!(rooms(true, None).is_none());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn only_a_debug_build_previews_the_saved_careers() {
+        let dir = std::env::temp_dir().join(format!("swofty-careers-preview-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("careers.json");
+        std::fs::write(
+            &file,
+            r#"[{"career_id":"4411","updated_at":1796700000,"version":12,"owner":"u1",
+                "members":[{"user_id":"u1","name":"Ana"},{"user_id":"u2","name":"Max"}],"room":null}]"#,
+        )
+        .unwrap();
+        assert!(
+            careers(false, Some(file.as_os_str())).is_none(),
+            "a release build"
+        );
+        let list = careers(true, Some(file.as_os_str())).expect("a debug build");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].members.len(), 2);
+        assert!(careers(true, None).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_career_fixtures_are_career_rooms() {
+        use swofty_core::online::multiplayer::client::state_of;
+        for (name, host, career) in [
+            ("career-host", true, None),
+            ("career-partner", false, Some("4411")),
+            ("career-playing", false, Some("4411")),
+        ] {
+            let state = state_of(fixture(name).unwrap()).unwrap();
+            let room = state.room.as_ref().unwrap();
+            assert!(room.is_career(), "{name}");
+            assert_eq!(state.host, host, "{name}");
+            assert_eq!(room.career_id.as_deref(), career, "{name}");
+            assert_eq!(room.max_members, 2, "{name}");
+        }
     }
 }

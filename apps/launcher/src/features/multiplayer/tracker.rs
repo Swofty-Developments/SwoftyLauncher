@@ -4,6 +4,7 @@
 use swofty_core::online::multiplayer::types::{Phase, Problem, SessionState, StepState};
 use swofty_i18n::{tr, trf};
 
+use super::career::{career_doing, is_career};
 use super::model::{StepCard, StepRow, repeats};
 
 /// What the launcher itself knows about the room's game, beside the session's state.
@@ -287,9 +288,10 @@ fn focus(
     }
 }
 
-/// Whether the host's race button shows: while the room's game is in its lobby or racing.
+/// Whether the host's race button shows: while the room's game is in its lobby or racing. A career room has
+/// no races to mark.
 pub(crate) fn races(state: &SessionState, here: &Here) -> bool {
-    state.host && !here.leaving && matches!(state.phase, Phase::InLobby | Phase::Racing)
+    state.host && !here.leaving && !is_career(state) && matches!(state.phase, Phase::InLobby | Phase::Racing)
 }
 
 fn retry_starts() -> &'static str {
@@ -337,6 +339,9 @@ fn aside(row: &StepRow, shown: &[&StepRow], state: &SessionState) -> Option<Note
 fn doing(row: &StepRow, state: &SessionState, here: &Here) -> String {
     let host = state.host;
     let restart = state.launch.as_ref().is_some_and(|a| a.restart);
+    if let Some(text) = career_doing(&row.id, row.state).filter(|_| is_career(state)) {
+        return text.to_owned();
+    }
     let text = match row.id.as_str() {
         "account" => tr("Logging in"),
         "room" if host => tr("Opening the room"),

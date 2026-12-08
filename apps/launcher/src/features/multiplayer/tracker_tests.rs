@@ -239,6 +239,36 @@ fn each_state_renders_one_story() {
             play: None,
             players: false,
         },
+        Row {
+            name: "career-host",
+            current: Some("lobby"),
+            title: Some("Open 2-Player Career in F1 25"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-partner",
+            current: Some("lobby"),
+            title: Some("Open 2-Player Career in F1 25"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-playing",
+            current: Some("lobby"),
+            title: Some("In 2-Player Career"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
     ];
     assert_eq!(table.len(), FIXTURES.len(), "a row per fixture");
     for row in table {

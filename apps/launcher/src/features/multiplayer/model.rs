@@ -2,10 +2,12 @@ use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
 use swofty_core::online::multiplayer::types::FixStep;
 use swofty_core::online::multiplayer::types::{
-    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomSettings,
-    RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
+    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomMode,
+    RoomSettings, RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
 };
 use swofty_i18n::{tr, trf, trn};
+
+use super::career::{career_join_step, career_step_title, is_career, keeps_detail, skips_step};
 
 /// Where the game is, in the page header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,7 +242,8 @@ pub(crate) struct JoinStep {
 }
 
 /// What joining `room` does, as [`room_fit`] judges it: download what the host's addons need, play them in a
-/// profile of the room's own, and start F1 25 in the host's lobby, restarting it when it is `running`.
+/// profile of the room's own, and start F1 25 in the host's lobby, restarting it when it is `running`. A career
+/// room's game stops on its main menu instead, where the player opens 2-Player Career.
 pub(crate) fn join_steps(room: &RoomSummary, fit: &Fit, running: bool) -> Vec<JoinStep> {
     let plain = room.addons.as_ref().is_some_and(|a| a.count == 0);
     let download = match fit {
@@ -264,14 +267,17 @@ pub(crate) fn join_steps(room: &RoomSummary, fit: &Fit, running: bool) -> Vec<Jo
             detail: tr("Only the host's addons, in the host's order. Your own profiles stay as they are.")
                 .to_owned(),
         },
-        JoinStep {
-            title: trf!("Starting F1 25 in {host}'s lobby", host = room.host.name),
-            detail: if running {
-                tr("F1 25 is open, so it restarts for the room.")
-            } else {
-                tr("F1 25 opens straight into the room's LAN lobby.")
-            }
-            .to_owned(),
+        match room.mode {
+            RoomMode::Career => career_join_step(&room.host.name, running),
+            RoomMode::Race => JoinStep {
+                title: trf!("Starting F1 25 in {host}'s lobby", host = room.host.name),
+                detail: if running {
+                    tr("F1 25 is open, so it restarts for the room.")
+                } else {
+                    tr("F1 25 opens straight into the room's LAN lobby.")
+                }
+                .to_owned(),
+            },
         },
     ]
 }
@@ -413,11 +419,14 @@ pub(crate) struct StepCard {
 }
 
 impl StepCard {
-    /// `None` from a module that reports no steps, whose card shows its phase and progress as before.
+    /// `None` from a module that reports no steps, whose card shows its phase and progress as before. A career
+    /// room's card has no race step ([`skips_step`]), its own titles ([`career_step_title`]) and no race room
+    /// waits ([`keeps_detail`]).
     pub(crate) fn of(state: &SessionState, leaving: bool) -> Option<Self> {
         if state.steps.is_empty() {
             return None;
         }
+        let career = is_career(state);
         let failed = state.steps.iter().position(|s| s.state == StepState::Failed);
         let warned = state.steps.iter().any(SessionStep::warns);
         let stray = failed.is_none() && !warned && state.problem.is_some();
@@ -432,7 +441,8 @@ impl StepCard {
                 .steps
                 .iter()
                 .enumerate()
-                .map(|(i, step)| StepRow::of(step, state, failed.is_some_and(|f| i > f), hint))
+                .filter(|(_, step)| !(career && skips_step(step)))
+                .map(|(i, step)| StepRow::of(step, state, failed.is_some_and(|f| i > f), hint, career))
                 .collect()
         };
         Some(Self { rows })
@@ -440,7 +450,13 @@ impl StepCard {
 }
 
 impl StepRow {
-    fn of(step: &SessionStep, state: &SessionState, dimmed: bool, hint: Option<&'static str>) -> Self {
+    fn of(
+        step: &SessionStep,
+        state: &SessionState,
+        dimmed: bool,
+        hint: Option<&'static str>,
+        career: bool,
+    ) -> Self {
         let shown = match step.state {
             StepState::Unknown => StepState::Pending,
             known => known,
@@ -468,17 +484,21 @@ impl StepRow {
         let detail = (warning || matches!(shown, StepState::Active | StepState::Failed | StepState::Skipped))
             .then(|| step.detail.as_deref().map(crate::ui::format::capitalised))
             .flatten()
+            .filter(|_| !career || keeps_detail(step))
             .filter(|d| problem.as_ref().is_none_or(|p| !repeats(d, &p.text)));
         Self {
             id: step.id.clone(),
-            title: step_title(&step.id, state.host),
+            title: career
+                .then(|| career_step_title(&step.id))
+                .flatten()
+                .map_or_else(|| step_title(&step.id, state.host), str::to_owned),
             state: shown,
             warning,
             detail,
             dimmed,
             problem,
             fixes,
-            hint: hint.filter(|_| step.id == "race"),
+            hint: hint.filter(|_| step.id == "race" && !career),
             missing: shown == StepState::Failed
                 && step
                     .problem

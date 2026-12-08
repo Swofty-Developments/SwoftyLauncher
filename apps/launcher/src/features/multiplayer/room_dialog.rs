@@ -7,7 +7,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::online::multiplayer::types::RoomSummary;
+use swofty_core::online::multiplayer::types::{RoomMode, RoomSummary};
 use swofty_i18n::{tr, trf, trn};
 
 use super::model::*;
@@ -92,6 +92,9 @@ impl Shell {
             .child(
                 h_flex()
                     .gap(px(6.))
+                    .when(room.mode == RoomMode::Career, |d| {
+                        d.child(Pill::new(tr("2-Player Career")).tone(Tone::Info))
+                    })
                     .child(Pill::new(tr("Public room")).tone(Tone::Info))
                     .child(Pill::new(tr("Addon Browser addons only"))),
             )
@@ -180,6 +183,7 @@ impl Shell {
 
     fn create_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.rooms;
+        let career = m.careers.chosen();
         let creating = m.starting.as_deref() == Some("create");
         let blocked = m.public && m.unlisted.as_ref().is_none_or(|u| !u.is_empty());
         let create = Button::new("mp-create")
@@ -209,17 +213,29 @@ impl Shell {
                 p,
                 cx,
             ));
+        let about = if career {
+            tr("F1 25 starts on its main menu, where you open 2-Player Career.")
+        } else {
+            tr("F1 25 opens its LAN lobby, where you pick the tracks and settings.")
+        };
+        let players = if career {
+            self.room_career_players().into_any_element()
+        } else {
+            self.players_menu(cx).into_any_element()
+        };
         dialog_card(560., p)
             .child(self.dialog_head(
                 badge(IconName::Users, 44., p).into_any_element(),
                 tr("Create a room").to_owned(),
-                Some(tr("F1 25 opens its LAN lobby, where you pick the tracks and settings.").to_owned()),
+                Some(about.to_owned()),
                 p,
                 cx,
             ))
+            .children(self.room_mode_choice(p, cx))
             .child(Field::new(tr("Room name"), Input::new(&m.name).large()))
+            .children(career.then(|| self.room_career_picker(p, cx)))
             .child(Field::new(tr("Who can join"), who))
-            .child(Field::new(tr("Players"), self.players_menu(cx)))
+            .child(Field::new(tr("Players"), players))
             .child(self.addons_check(p, cx))
             .children(m.error.clone().map(Callout::error))
             .child(self.dialog_foot(create, cx))
@@ -486,7 +502,7 @@ fn dialog_card(width: f32, p: Palette) -> Div {
         .text_color(p.text)
 }
 
-fn join_step(n: usize, step: &JoinStep, p: Palette) -> Div {
+pub(super) fn join_step(n: usize, step: &JoinStep, p: Palette) -> Div {
     h_flex()
         .gap(px(12.))
         .items_start()

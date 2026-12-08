@@ -8,6 +8,7 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::{MemberState, Phase, Problem, RoomContent, SessionState};
 use swofty_i18n::{tr, trf};
 
+use super::career::is_career;
 use super::model::*;
 use crate::shell::Shell;
 use crate::ui::tag;
@@ -185,12 +186,14 @@ impl Shell {
         }
     }
 
-    /// The host's button that hides the room from the list while they race, and shows it again after.
+    /// The host's button that hides the room from the list while they race, and shows it again after. A career
+    /// room has no races to mark.
     pub(super) fn race_button(&self, state: &SessionState, cx: &mut Context<Self>) -> Option<Button> {
         let over = state.phase.is_over();
         let shown = state.host
             && !over
             && !self.rooms.leaving
+            && !is_career(state)
             && matches!(state.phase, Phase::InLobby | Phase::Racing);
         shown.then(|| {
             let started = state.room.as_ref().is_some_and(|r| r.started);
@@ -241,6 +244,9 @@ impl Shell {
                 ];
                 if state.host {
                     parts.push(tr("You're the host").into());
+                }
+                if r.is_career() {
+                    parts.insert(0, tr("2-Player Career").to_owned());
                 }
                 parts.join(" \u{00b7} ")
             }
@@ -294,6 +300,7 @@ impl Shell {
             );
         let st = room_status(state);
         let status = self.status_card(&st, state, &subtitle, p, cx);
+        let career = self.room_career_card(state, p);
         let players: Vec<AnyElement> = state
             .members
             .iter()
@@ -351,6 +358,7 @@ impl Shell {
                     .pb(px(24.))
                     .gap(px(24.))
                     .children(status)
+                    .children(career)
                     .children(cars)
                     .when(listed, |d| {
                         d.child(

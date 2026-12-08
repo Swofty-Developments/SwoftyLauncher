@@ -1387,3 +1387,409 @@ mod room_fit {
         assert!(!card.rows.iter().find(|r| r.id == "room").unwrap().missing);
     }
 }
+
+mod career {
+    use std::time::Instant;
+
+    use swofty_core::online::multiplayer::types::{
+        CAREER_PLAYERS, Career, Phase, RoomInfo, RoomMode, SessionState, StepState,
+    };
+
+    use super::super::career::{
+        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Pick, career_meta, career_steps,
+        career_title, delete_question, owns,
+    };
+    use super::super::model::{Fit, StepCard, join_steps};
+    use super::super::tracker::{Here, races};
+    use super::{failed_step, member, room, row, session, step, stepped};
+
+    /// A saved career of `members` (id and name), the first of whom started it.
+    fn career(id: &str, members: &[(&str, &str)]) -> Career {
+        let members: Vec<serde_json::Value> = members
+            .iter()
+            .map(|(id, name)| serde_json::json!({"user_id": id, "name": name}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "career_id": id, "created_at": 1_000, "updated_at": 5_000, "version": 12,
+            "owner": members[0]["user_id"], "members": members, "room": null,
+        }))
+        .unwrap()
+    }
+
+    fn listed(list: Vec<Career>) -> Careers {
+        let mut careers = Careers::default();
+        careers.took(Ok(list), Instant::now());
+        careers
+    }
+
+    fn career_room(career_id: Option<&str>) -> RoomInfo {
+        serde_json::from_value(serde_json::json!({
+            "code": "F1-7KQ2MX", "name": "Co-op career", "public": false, "category": "f1_2025",
+            "max_members": 2, "started": false, "host": "u1", "mode": "career", "career_id": career_id,
+        }))
+        .unwrap()
+    }
+
+    fn in_career_room(phase: Phase, host: bool, career_id: Option<&str>) -> SessionState {
+        let mut state = session(phase, host);
+        state.room = Some(career_room(career_id));
+        state
+    }
+
+    #[test]
+    fn the_create_form_offers_a_career_room_only_once_the_saved_careers_read() {
+        let now = Instant::now();
+        let mut c = Careers::default();
+        assert!(!c.available(), "nothing answered yet");
+        assert!(c.due(now), "asked at once");
+        c.polling = true;
+        assert!(!c.due(now), "not while a read runs");
+        c.took(Err("this module has no op `careers.list`".into()), now);
+        assert!(!c.available(), "a session module from before career rooms");
+        c.set_mode(RoomMode::Career);
+        assert!(
+            !c.chosen(),
+            "so the form opens a race room whatever it was set to"
+        );
+        assert_eq!(c.settings("Sunday".into(), true, 12).mode, RoomMode::Race);
+        assert!(!c.due(now + CAREERS_EVERY), "not asked again that soon");
+        assert!(
+            c.due(now + CAREERS_RETRY),
+            "asked again for a module that updated"
+        );
+
+        let later = now + CAREERS_RETRY;
+        c.took(Ok(Vec::new()), later);
+        assert!(c.available());
+        assert!(c.chosen());
+        assert!(c.error.is_none());
+        assert!(!c.due(later + CAREERS_EVERY / 2));
+        assert!(c.due(later + CAREERS_EVERY));
+        c.took(Err("the room server didn't answer".into()), later + CAREERS_EVERY);
+        assert!(c.available(), "one failed read doesn't take career rooms away");
+        assert_eq!(c.error.as_deref(), Some("the room server didn't answer"));
+        c.refresh();
+        assert!(c.due(later + CAREERS_EVERY), "the form opening reads at once");
+    }
+
+    #[test]
+    fn a_career_room_holds_two_players_and_names_the_career_it_continues() {
+        let mut c = listed(vec![career("4411", &[("u1", "Ana"), ("u2", "Max")])]);
+        let race = c.settings("Sunday".into(), true, 12);
+        assert_eq!(
+            (race.mode, race.max_members, race.career_id.clone()),
+            (RoomMode::Race, 12, None)
+        );
+        assert_eq!(race.name.as_deref(), Some("Sunday"));
+
+        assert!(c.set_mode(RoomMode::Career));
+        assert!(!c.set_mode(RoomMode::Career), "it already was a career room");
+        let new = c.settings("Co-op".into(), false, 12);
+        assert_eq!(new.mode, RoomMode::Career);
+        assert_eq!(new.max_members, CAREER_PLAYERS, "whatever size the form has");
+        assert_eq!(new.career_id, None, "a new career");
+        assert_eq!(new.name.as_deref(), Some("Co-op"));
+        assert!(!new.public);
+
+        c.pick(Pick::Saved("4411".into()));
+        assert_eq!(
+            c.settings("Co-op".into(), false, 12).career_id.as_deref(),
+            Some("4411")
+        );
+        c.pick(Pick::Saved("nope".into()));
+        assert_eq!(c.pick, Pick::New, "a career that isn't listed can't be picked");
+
+        c.pick(Pick::Saved("4411".into()));
+        assert!(c.set_mode(RoomMode::Race));
+        let back = c.settings("Sunday".into(), true, 12);
+        assert_eq!(
+            (back.mode, back.max_members, back.career_id),
+            (RoomMode::Race, 12, None),
+            "a race room names no career"
+        );
+        c.set_mode(RoomMode::Career);
+        c.took(Ok(Vec::new()), Instant::now());
+        assert_eq!(c.pick, Pick::New, "the picked career is gone from the list");
+    }
+
+    #[test]
+    fn a_saved_career_reads_as_who_it_is_with_and_how_far_it_is() {
+        let mut both = career("4411", &[("u1", "Ana"), ("u2", "Max")]);
+        assert_eq!(career_title(&both, Some("u1")), "With Max");
+        assert_eq!(career_title(&both, Some("u2")), "With Ana");
+        assert_eq!(
+            career_title(&both, None),
+            "Ana & Max",
+            "the launcher can't tell which one the player is"
+        );
+        let alone = career("7", &[("u1", "Ana")]);
+        assert_eq!(career_title(&alone, Some("u1")), "No partner yet");
+        assert_eq!(career_title(&alone, None), "No partner yet");
+
+        let now = 5_000 + 2 * 3600;
+        assert_eq!(career_meta(&both, now), "Save 12 \u{00b7} Played 2 hours ago");
+        both.kind = Some("contracts".into());
+        both.room = Some("F1-7KQ2MX".into());
+        assert_eq!(
+            career_meta(&both, now),
+            "Contracts \u{00b7} Save 12 \u{00b7} Played 2 hours ago \u{00b7} Open in room F1-7KQ2MX"
+        );
+        let bare: Career = serde_json::from_value(serde_json::json!({"career_id": "9"})).unwrap();
+        assert_eq!(
+            career_meta(&bare, now),
+            "",
+            "what the server leaves out isn't made up"
+        );
+        assert_eq!(career_title(&bare, None), "No partner yet");
+    }
+
+    #[test]
+    fn only_the_player_who_started_a_career_is_offered_its_delete() {
+        let mine = career("1", &[("u1", "Ana"), ("u2", "Max")]);
+        let theirs = career("2", &[("u3", "Lando"), ("u1", "Ana")]);
+        let c = listed(vec![mine.clone(), theirs.clone()]);
+        let me = c.own_id(None);
+        assert_eq!(me.as_deref(), Some("u1"), "the one member every career has");
+        assert!(owns(&mine, me.as_deref()));
+        assert!(!owns(&theirs, me.as_deref()));
+        assert!(
+            !owns(&mine, None),
+            "not while the launcher can't tell who the player is"
+        );
+
+        let one = listed(vec![mine.clone()]);
+        assert_eq!(one.own_id(None), None, "either member could be the player");
+        assert_eq!(
+            one.own_id(Some("Max")).as_deref(),
+            Some("u2"),
+            "the member with the player's name"
+        );
+        assert_eq!(one.own_id(Some("Lando")), None);
+        let twins = listed(vec![career("3", &[("u1", "Ana"), ("u2", "Ana")])]);
+        assert_eq!(twins.own_id(Some("Ana")), None, "two members carry that name");
+        assert_eq!(listed(Vec::new()).own_id(Some("Ana")), None);
+
+        let mut seen = listed(vec![mine.clone()]);
+        let mut state = in_career_room(Phase::InLobby, false, Some("1"));
+        let mut player = member(true, None);
+        player.me = true;
+        state.members = vec![player];
+        seen.saw(&state);
+        assert_eq!(
+            seen.own_id(None).as_deref(),
+            Some("u2"),
+            "a room names the player"
+        );
+        assert!(
+            !owns(&mine, seen.own_id(None).as_deref()),
+            "the partner didn't start it"
+        );
+
+        assert_eq!(delete_question(&mine, Some("u1")), "Delete the career with Max?");
+        assert_eq!(delete_question(&mine, None), "Delete this career?");
+    }
+
+    #[test]
+    fn a_deleted_career_leaves_the_list_and_a_refused_delete_says_why() {
+        let mut c = listed(vec![
+            career("1", &[("u1", "Ana")]),
+            career("2", &[("u1", "Ana"), ("u2", "Max")]),
+        ]);
+        c.pick(Pick::Saved("2".into()));
+        assert!(c.begin_delete("2"));
+        assert_eq!(c.deleting.as_deref(), Some("2"));
+        assert!(!c.begin_delete("1"), "one delete at a time");
+
+        let refusal = "only the player who started the career can delete it";
+        c.deleted("2", Err(refusal.into()));
+        assert!(c.deleting.is_none());
+        assert_eq!(c.list.len(), 2, "the server refused, so it stays");
+        assert_eq!(c.pick, Pick::Saved("2".into()));
+        assert_eq!(c.error.as_deref(), Some(refusal));
+
+        assert!(c.begin_delete("2"));
+        assert!(c.error.is_none(), "a new try clears the last refusal");
+        c.deleted("2", Ok(()));
+        assert!(c.find("2").is_none());
+        assert!(c.find("1").is_some());
+        assert_eq!(c.pick, Pick::New, "the deleted career is no longer picked");
+        assert!(c.due(Instant::now()), "and the list is read again");
+    }
+
+    #[test]
+    fn a_career_rooms_steps_tell_the_host_and_the_partner_what_to_do_in_the_game() {
+        let titles = |host: bool, now: &CareerNow| -> Vec<String> {
+            career_steps(host, now).into_iter().map(|s| s.title).collect()
+        };
+        let last = |host: bool, now: &CareerNow| career_steps(host, now).remove(2).detail;
+        let new = CareerNow::of(None, true);
+        let created = CareerNow::of(Some("4411"), true);
+        let saved = CareerNow::of(Some("4411"), false);
+        assert_eq!(new, CareerNow::New);
+        assert_eq!(CareerNow::of(None, false), CareerNow::New);
+        assert_eq!(created, CareerNow::Created("4411".into()));
+        assert_eq!(saved, CareerNow::Continuing("4411".into()));
+        assert_eq!(
+            (new.id(), created.id(), saved.id()),
+            (None, Some("4411"), Some("4411"))
+        );
+
+        let open = ["Start F1 25", "Open 2-Player Career"];
+        assert_eq!(titles(true, &new), [open[0], open[1], "Create the career"]);
+        assert_eq!(titles(true, &created), [open[0], open[1], "Continue the career"]);
+        assert_eq!(titles(true, &saved), [open[0], open[1], "Continue the career"]);
+        assert_eq!(titles(false, &new), [open[0], open[1], "Join the host's career"]);
+        assert_eq!(
+            titles(false, &saved),
+            [open[0], open[1], "Join the host's career"]
+        );
+        assert!(last(true, &new).contains("wait in its lobby until your partner joins"));
+        assert!(last(true, &saved).contains("wait in its lobby until your partner joins"));
+        assert!(last(false, &new).contains("once the host has created it"));
+        assert!(last(false, &saved).contains("while the host waits in its lobby"));
+
+        assert_eq!(new.title(), "New career");
+        assert_eq!(created.title(), "New career");
+        assert_eq!(saved.title(), "Continuing a saved career");
+        assert_eq!(new.detail(true), "Not created yet. You create it in F1 25.");
+        assert_eq!(
+            new.detail(false),
+            "Not created yet. The host creates it in F1 25."
+        );
+        assert_eq!(
+            created.detail(true),
+            "Created in this room \u{00b7} Career ID 4411"
+        );
+        assert_eq!(saved.detail(false), "Career ID 4411");
+    }
+
+    #[test]
+    fn a_career_rooms_page_says_which_career_it_plays_and_who_it_is_with() {
+        let now = 5_000 + 3600;
+        let mut careers = listed(vec![career("4411", &[("u1", "Ana"), ("u2", "Max")])]);
+        let mut state = in_career_room(Phase::WaitingForGame("loading".into()), true, None);
+        careers.saw(&state);
+        let card = CareerCard::of(&state, &careers, Some("Ana"), now).unwrap();
+        assert_eq!(card.title, "New career");
+        assert_eq!(card.detail, "Not created yet. You create it in F1 25.");
+        assert_eq!(card.saved, None);
+        assert_eq!(card.steps.len(), 3);
+        assert_eq!(card.steps[2].title, "Create the career");
+
+        state.room = Some(career_room(Some("4411")));
+        careers.saw(&state);
+        assert!(
+            careers.due(Instant::now()),
+            "the room's new career reads the list again"
+        );
+        let card = CareerCard::of(&state, &careers, Some("Ana"), now).unwrap();
+        assert_eq!(card.title, "New career");
+        assert_eq!(card.detail, "Created in this room \u{00b7} Career ID 4411");
+        assert_eq!(
+            card.saved.as_deref(),
+            Some("With Max \u{00b7} Save 12 \u{00b7} Played 1 hour ago")
+        );
+        assert_eq!(card.steps[2].title, "Continue the career");
+
+        state.phase = Phase::InLobby;
+        let playing = CareerCard::of(&state, &careers, Some("Ana"), now).unwrap();
+        assert!(
+            playing.steps.is_empty(),
+            "nothing is left to do once the game is in the career"
+        );
+        state.phase = Phase::Ended("the host closed the room".into());
+        assert!(CareerCard::of(&state, &careers, Some("Ana"), now).is_none());
+
+        careers.left();
+        let partner = in_career_room(Phase::Connecting("joining".into()), false, Some("4411"));
+        careers.saw(&partner);
+        let card = CareerCard::of(&partner, &careers, Some("Max"), now).unwrap();
+        assert_eq!(card.title, "Continuing a saved career");
+        assert_eq!(card.detail, "Career ID 4411");
+        assert_eq!(
+            card.saved.as_deref(),
+            Some("With Ana \u{00b7} Save 12 \u{00b7} Played 1 hour ago")
+        );
+        assert_eq!(card.steps[2].title, "Join the host's career");
+
+        let race = session(Phase::InLobby, true);
+        assert!(CareerCard::of(&race, &careers, Some("Ana"), now).is_none());
+    }
+
+    #[test]
+    fn a_career_rooms_step_row_has_no_race_step_and_asks_for_the_career_in_the_game() {
+        let steps = vec![
+            step("game", "done"),
+            step("lobby", "active"),
+            step("race", "pending"),
+        ];
+        let mut state = stepped(Phase::WaitingForGame("loading".into()), true, steps);
+        let race = StepCard::of(&state, false).unwrap();
+        assert_eq!(race.rows.len(), 3);
+        assert_eq!(row(&race, "lobby").title, "Open the LAN lobby");
+        assert_eq!(row(&race, "lobby").detail.as_deref(), Some("Lobby detail"));
+
+        state.room = Some(career_room(None));
+        let card = StepCard::of(&state, false).unwrap();
+        let ids: Vec<&str> = card.rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["game", "lobby"]);
+        assert_eq!(row(&card, "game").title, "Start F1 25");
+        assert_eq!(row(&card, "lobby").title, "Open 2-Player Career");
+        assert_eq!(row(&card, "lobby").state, StepState::Active);
+        assert_eq!(
+            row(&card, "lobby").detail,
+            None,
+            "the session's wait speaks of a LAN lobby"
+        );
+
+        state.steps[1] = failed_step(
+            "lobby",
+            serde_json::json!({"code": "room_start_failed", "text": "The room didn't start.", "retry": true}),
+        );
+        let stopped = StepCard::of(&state, false).unwrap();
+        assert_eq!(row(&stopped, "lobby").state, StepState::Failed);
+        assert_eq!(
+            row(&stopped, "lobby").problem.as_ref().unwrap().text,
+            "The room didn't start."
+        );
+        assert_eq!(row(&stopped, "lobby").detail.as_deref(), Some("Lobby detail"));
+
+        state.steps = vec![
+            step("game", "done"),
+            step("lobby", "done"),
+            step("race", "active"),
+        ];
+        state.phase = Phase::InLobby;
+        let playing = StepCard::of(&state, false).unwrap();
+        assert_eq!(playing.rows.len(), 2);
+        assert!(playing.rows.iter().all(|r| r.hint.is_none()), "no race to start");
+        assert!(
+            !races(&state, &Here::default()),
+            "and no race button for the host"
+        );
+        state.room = None;
+        assert!(races(&state, &Here::default()));
+    }
+
+    #[test]
+    fn joining_a_career_room_ends_with_the_career_in_the_game() {
+        let mut listed = room(1, 2, None);
+        let fit = Fit::Joins {
+            installs: 0,
+            replaces: Vec::new(),
+        };
+        let race = join_steps(&listed, &fit, false);
+        assert_eq!(race[2].title, "Starting F1 25 in swofty's lobby");
+        listed.mode = RoomMode::Career;
+        let career = join_steps(&listed, &fit, false);
+        assert_eq!(career.len(), 3);
+        assert_eq!(career[..2], race[..2]);
+        assert_eq!(career[2].title, "Joining swofty's career");
+        assert!(career[2].detail.contains("you open 2-Player Career"));
+        assert!(
+            join_steps(&listed, &fit, true)[2]
+                .detail
+                .contains("restarts for the room")
+        );
+    }
+}

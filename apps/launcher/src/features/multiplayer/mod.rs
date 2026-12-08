@@ -1,9 +1,11 @@
 mod actions;
+mod career;
 mod fix;
 mod model;
 mod page;
 mod preview;
 mod room;
+mod room_career;
 mod room_dialog;
 mod room_game;
 mod room_steps;

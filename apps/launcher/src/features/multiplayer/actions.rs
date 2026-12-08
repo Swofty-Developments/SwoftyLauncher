@@ -6,13 +6,15 @@ use std::time::{Duration, Instant};
 use crate::shell::notices::{Notification, Notify};
 use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
 use swofty_core::online::multiplayer::matching::{self, ROOM_PROFILE};
-use swofty_core::online::multiplayer::types::RoomSettings;
+use swofty_core::online::multiplayer::types::RoomMode;
 use swofty_i18n::{tr, trf};
 
+use super::career::{Pick, delete_question};
 use super::fix;
 use super::model::*;
 use super::room_game::Withdrawn;
@@ -129,12 +131,10 @@ impl Shell {
         } else {
             typed
         };
-        let settings = RoomSettings {
-            name: Some(name),
-            public: self.rooms.public,
-            max_members: self.rooms.max,
-            ..RoomSettings::default()
-        };
+        let settings = self
+            .rooms
+            .careers
+            .settings(name, self.rooms.public, self.rooms.max);
         self.room_play(Start::Create(settings), window, cx);
     }
 
@@ -154,7 +154,52 @@ impl Shell {
         }
         window.focus(&self.rooms.name.focus_handle(cx), cx);
         self.room_check_unlisted(cx);
+        self.rooms.careers.refresh();
         cx.notify();
+    }
+
+    /// Sets whether the create form opens a race room or a career room. A career room starts private, as its
+    /// second place is the partner's.
+    pub(super) fn room_set_mode(&mut self, mode: RoomMode, cx: &mut Context<Self>) {
+        if self.rooms.careers.set_mode(mode) && mode == RoomMode::Career {
+            self.rooms.public = false;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn room_pick_career(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        self.rooms.careers.pick(pick);
+        cx.notify();
+    }
+
+    /// Asks before deleting the saved career with `id`, which takes its save from both players.
+    pub(super) fn room_delete_career(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let careers = &self.rooms.careers;
+        let Some(career) = careers.find(&id) else {
+            return;
+        };
+        let me = careers.own_id(self.account.session.as_ref().map(|m| m.name.as_str()));
+        let question = delete_question(career, me.as_deref());
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, id) = (shell.clone(), id.clone());
+            alert
+                .width(px(460.))
+                .title(question.clone())
+                .description(tr(
+                    "Its save is deleted for you and your partner, and can't be restored.",
+                ))
+                .ok_text(tr("Delete career"))
+                .ok_variant(ButtonVariant::Danger)
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    let id = id.clone();
+                    shell
+                        .update(cx, |s, cx| Multiplayer::delete_career(s, id, cx))
+                        .ok();
+                    true
+                })
+        });
     }
 
     /// Reads which addons on in this profile aren't the Addon Browser's, off the UI thread, for the create popup.
@@ -355,6 +400,67 @@ impl Multiplayer {
         .detach();
     }
 
+    /// Reads the player's saved careers off the UI thread. A session module or a room server from before career
+    /// rooms answers with an error, which leaves the create form with race rooms only.
+    pub(super) fn poll_careers<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (m, needs) = host.split();
+        let Some(token) = needs.token.map(str::to_owned) else {
+            return;
+        };
+        m.careers.polling = true;
+        let data = needs.store.root.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::careers(&token)
+                })
+                .await;
+            this.update(cx, |host, cx| {
+                host.split().0.careers.took(result, Instant::now());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Deletes the saved career with `id` off the UI thread. The room server refuses anyone but the player who
+    /// started it, and the form shows why.
+    pub(super) fn delete_career<H: Host<Self>>(host: &mut H, id: String, cx: &mut Context<H>) {
+        let (m, needs) = host.split();
+        let Some(token) = needs.token.map(str::to_owned) else {
+            // A debug build's preview has no room server to ask.
+            if m.demo {
+                m.careers.deleted(&id, Ok(()));
+                cx.notify();
+            }
+            return;
+        };
+        if !m.careers.begin_delete(&id) {
+            return;
+        }
+        let data = needs.store.root.clone();
+        cx.spawn(async move |this, cx| {
+            let asked = id.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::delete_career(&token, &asked)
+                })
+                .await;
+            this.update(cx, |host, cx| {
+                host.split().0.careers.deleted(&id, result);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn read_print<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (m, needs) = host.split();
         let Some(dir) = needs.game_dir.map(Path::to_path_buf) else {
@@ -448,7 +554,9 @@ impl Multiplayer {
                 m.starting = None;
                 match result {
                     Ok(session) => {
-                        m.state = Some(session.state());
+                        let state = session.state();
+                        m.careers.saw(&state);
+                        m.state = Some(state);
                         m.session = Some(session);
                         m.dialog = None;
                         m.away = false;
@@ -517,6 +625,7 @@ impl Multiplayer {
         if !m.visible {
             m.visible = true;
             m.lobby.refresh();
+            m.careers.refresh();
         }
         let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
         if refused != m.refused {
@@ -533,6 +642,7 @@ impl Multiplayer {
             }
             fix::hide_unbuilt_mismatch(&mut state);
             if m.state.as_ref() != Some(&state) {
+                m.careers.saw(&state);
                 m.state = Some(state);
                 changed = true;
             }
@@ -561,6 +671,10 @@ impl Multiplayer {
         // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
         if m.lobby.rooms_due(now) {
             Self::poll_rooms(host, cx);
+        }
+        let m = <H as Host<Self>>::split(host).0;
+        if m.careers.due(now) {
+            Self::poll_careers(host, cx);
         }
         let m = <H as Host<Self>>::split(host).0;
         if m.session.is_none() && m.lobby.print_due() {

@@ -12,12 +12,13 @@ use swofty_core::install::Game;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
 use swofty_core::online::multiplayer::matching::{self, Own, ROOM_PROFILE};
 use swofty_core::online::multiplayer::types::{
-    GameStatus, HostAddon, HostPrint, RoomSettings, RoomSummary, SessionState,
+    GameStatus, HostAddon, HostPrint, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
 use swofty_core::platform::process::GameProcess;
 use swofty_core::store::Store;
 use swofty_i18n::{tr, trf};
 
+use super::career::Careers;
 use super::fix::RoomFix;
 use super::model::{
     Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, leaves_on_exit, room_fit, room_focus,
@@ -137,6 +138,8 @@ pub(crate) struct Multiplayer {
     pub(super) faces_asked: HashSet<String>,
     pub(super) _inputs: [Subscription; 2],
     pub(super) lobby: Lobby,
+    /// The player's saved careers, and the create form's choice of a career room.
+    pub(super) careers: Careers,
     pub(super) steward: Steward,
     pub(super) preview: Option<RoomPreview>,
     pub(super) steps_scroll: ScrollHandle,
@@ -187,6 +190,13 @@ impl Multiplayer {
             lobby.rooms_loaded = true;
             demo = true;
         }
+        let mut careers = Careers::default();
+        if let Some(saved) = preview::careers(debug, std::env::var_os(preview::CAREERS_ENV).as_deref()) {
+            careers.took(Ok(saved), Instant::now());
+        }
+        if let Some(state) = &state {
+            careers.saw(state);
+        }
         Self {
             visible: false,
             refused: None,
@@ -213,6 +223,7 @@ impl Multiplayer {
             faces_asked: HashSet::new(),
             _inputs: inputs,
             lobby,
+            careers,
             steward: Steward::default(),
             preview,
             steps_scroll: ScrollHandle::new(),
@@ -309,7 +320,9 @@ impl Multiplayer {
             Start::Create(_) => None,
         };
         let fixture = match (start, &listed) {
+            (Start::Create(settings), _) if settings.mode == RoomMode::Career => "career-host",
             (Start::Create(_), _) => "lobby-host",
+            (Start::Join(_), Some(r)) if r.mode == RoomMode::Career => "career-partner",
             (Start::Join(_), Some(_)) => "addons-installing",
             (Start::Join(_), None) => "addons-missing",
         };
@@ -326,6 +339,7 @@ impl Multiplayer {
                 (Start::Create(settings), _) => {
                     room.name = settings.name.clone().unwrap_or_default();
                     room.public = settings.public;
+                    room.career_id.clone_from(&settings.career_id);
                 }
             }
         }
@@ -353,6 +367,7 @@ impl Multiplayer {
                 }));
             }
         }
+        self.careers.saw(&state);
         self.state = Some(state);
         self.preview = Some(preview);
         self.dialog = None;
@@ -390,6 +405,7 @@ impl Multiplayer {
         self.dialog = None;
         self.away = false;
         self.lobby.refresh();
+        self.careers.left();
     }
 }
 
@@ -506,6 +522,7 @@ impl Multiplayer {
         if self.preview.take().is_some() {
             self.state = None;
             self.away = false;
+            self.careers.left();
             return true;
         }
         let Some(session) = &self.session else {

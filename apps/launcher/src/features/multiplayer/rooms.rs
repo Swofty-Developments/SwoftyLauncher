@@ -4,7 +4,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::online::multiplayer::types::RoomSummary;
+use swofty_core::online::multiplayer::types::{RoomMode, RoomSummary};
 use swofty_i18n::{tr, trf, trn};
 
 use super::model::*;
@@ -330,6 +330,9 @@ impl Shell {
                                     .child(room_meta(room)),
                             ),
                     )
+                    .when(room.mode == RoomMode::Career, |d| {
+                        d.child(Pill::new(tr("2-Player Career")).tone(Tone::Info))
+                    })
                     .child(addons)
                     .when(full && !own, |d| {
                         d.child(Pill::new(tr("Full")).tone(Tone::Warning))
