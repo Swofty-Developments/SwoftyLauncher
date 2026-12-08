@@ -102,10 +102,15 @@ pub(super) const FIXTURES: &[&str] = &[
     "host-closed",
     "relay-lost",
     "finished",
+    "career-starting",
+    "career-setup",
     "career-host",
     "career-continue",
+    "career-partner-waiting",
+    "career-partner-new",
     "career-partner",
     "career-playing",
+    "career-back",
 ];
 
 const IDS: [&str; 8] = [
@@ -181,6 +186,81 @@ fn launch(seq: u32, restart: bool) -> Value {
 
 fn problem(text: &str, retry: bool) -> Value {
     json!({"text": text, "retry": retry})
+}
+
+fn progress(step: &str, label: &str, percent: u8) -> Value {
+    json!({"step": step, "label": label, "percent": percent})
+}
+
+/// A career room's states as the session sends them, the host's (`You` and Max) or the partner's (Ana and
+/// `You`): the game on its way, then the session's wait for the player or for the host while the game is out
+/// of the career, with no deadline and no problem, and the career itself.
+fn career(name: &str) -> Option<Value> {
+    const CREATE: &str = "open Two Player Career in F1 25 and create the career";
+    const CONTINUE: &str = "open Two Player Career in F1 25 and continue the career";
+    const JOIN: &str = "open Two Player Career in F1 25 and join Ana's career";
+    const HOST_OPENS: &str = "waiting for Ana to open the lobby";
+    const HOST_CREATES: &str = "waiting for Ana to create the career";
+    // Whether this player hosts, the step the session is on and its wait, whether the room has its career,
+    // and what the host's and the partner's games are doing.
+    let (host, step, wait, created, stages) = match name {
+        "career-starting" => (true, "game", "F1 25 is starting", false, ("starting", "starting")),
+        "career-setup" => (
+            true,
+            "lobby",
+            "setting F1 25 up for the career room",
+            false,
+            ("loading", "starting"),
+        ),
+        "career-host" => (true, "lobby", CREATE, false, ("loading", "starting")),
+        "career-continue" => (true, "lobby", CONTINUE, true, ("loading", "starting")),
+        // Both games were in the career, and this one is back on the game's menus.
+        "career-back" => (true, "lobby", CONTINUE, true, ("loading", "loading")),
+        // The partner's game starts only once the host's is in the career's lobby.
+        "career-partner-waiting" => (false, "build", HOST_OPENS, true, ("loading", "starting")),
+        "career-partner-new" => (false, "lobby", HOST_CREATES, false, ("in_lobby", "loading")),
+        "career-partner" => (false, "lobby", JOIN, true, ("in_lobby", "loading")),
+        "career-playing" => (false, "race", "", true, ("in_lobby", "in_lobby")),
+        _ => return None,
+    };
+    let playing = name == "career-playing";
+    let mut d = if playing {
+        answer("in_lobby", None, host, steps("race", "active", None), "in_lobby")
+    } else {
+        answer(
+            "waiting_for_game",
+            Some(wait),
+            host,
+            steps(step, "active", Some(wait)),
+            "loading",
+        )
+    };
+    let room = &mut d["state"]["room"];
+    room["mode"] = json!("career");
+    room["name"] = json!("Co-op career");
+    room["public"] = json!(false);
+    room["max_members"] = json!(2);
+    room["career_id"] = if created { json!("4411") } else { Value::Null };
+    d["state"]["members"][0]["stage"] = json!(stages.0);
+    d["state"]["members"][1]["stage"] = json!(stages.1);
+    // The session's one step: the wait with a capital while the game sits on its menus.
+    let label = crate::ui::format::capitalised(wait);
+    d["progress"] = match (name, step) {
+        ("career-setup", _) => progress("loading", "Loading F1 25", 40),
+        (_, "race") => progress("in_lobby", "In the lobby", 100),
+        (_, "game") => progress("starting_game", "Starting F1 25", 30),
+        (_, "build") => progress("starting_game", &label, 30),
+        _ => progress("loading", &label, 40),
+    };
+    d["launcher"] = match step {
+        "build" => json!({}),
+        "game" => {
+            d["state"]["launch"] = launch(1, false);
+            json!({"running": true, "launching": true, "taken": 1})
+        }
+        _ => json!({"running": true, "taken": 1}),
+    };
+    Some(d)
 }
 
 /// The answer a fixture names. Each one is a state the module sends, with what the launcher knows beside it.
@@ -328,33 +408,7 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["finished"] = json!(true);
             d
         }
-        "career-host" | "career-continue" | "career-partner" | "career-playing" => {
-            let host = matches!(name, "career-host" | "career-continue");
-            let playing = name == "career-playing";
-            let mut d = if playing {
-                answer("in_lobby", None, false, steps("race", "active", None), "in_lobby")
-            } else {
-                answer(
-                    "waiting_for_game",
-                    Some("loading F1 25 into the room's lobby"),
-                    host,
-                    steps("lobby", "active", Some("loading F1 25 into the room's lobby")),
-                    "loading",
-                )
-            };
-            d["state"]["room"]["mode"] = json!("career");
-            d["state"]["room"]["name"] = json!("Co-op career");
-            d["state"]["room"]["public"] = json!(false);
-            d["state"]["room"]["max_members"] = json!(2);
-            d["state"]["room"]["career_id"] = if name == "career-host" {
-                Value::Null
-            } else {
-                json!("4411")
-            };
-            d["launcher"] = json!({"running": true, "taken": 1});
-            d
-        }
-        _ => return None,
+        name => career(name)?,
     };
     if doc.get("launcher").is_none() {
         doc["launcher"] = json!({});
@@ -410,7 +464,7 @@ pub(super) fn careers(debug: bool, file: Option<&OsStr>) -> Option<Vec<Career>> 
 mod tests {
     use swofty_core::online::multiplayer::types::{Phase, StepState};
 
-    use super::{careers, fixture, room, rooms};
+    use super::{FIXTURES, careers, fixture, room, rooms};
 
     const ANSWER: &str = r#"{
         "state": {"phase": {"phase": "in_lobby"}, "host": true, "members": [], "mismatches": [],
@@ -485,8 +539,13 @@ mod tests {
     fn the_career_fixtures_are_career_rooms() {
         use swofty_core::online::multiplayer::client::state_of;
         for (name, host, career) in [
+            ("career-starting", true, None),
+            ("career-setup", true, None),
             ("career-host", true, None),
             ("career-continue", true, Some("4411")),
+            ("career-back", true, Some("4411")),
+            ("career-partner-waiting", false, Some("4411")),
+            ("career-partner-new", false, None),
             ("career-partner", false, Some("4411")),
             ("career-playing", false, Some("4411")),
         ] {
@@ -496,6 +555,13 @@ mod tests {
             assert_eq!(state.host, host, "{name}");
             assert_eq!(room.career_id.as_deref(), career, "{name}");
             assert_eq!(room.max_members, 2, "{name}");
+            assert!(state.problem.is_none(), "{name}: a wait is no problem");
+            assert!(
+                state.steps.iter().all(|s| s.state != StepState::Failed),
+                "{name}: and stops no step"
+            );
         }
+        let count = FIXTURES.iter().filter(|n| n.starts_with("career-")).count();
+        assert_eq!(count, 9, "every career fixture is checked here");
     }
 }

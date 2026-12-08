@@ -233,24 +233,24 @@ impl Shell {
             _ if closed => closed_subtitle(room.is_some(), state.host).to_owned(),
             None => tr("Setting up the room\u{2026}").to_owned(),
             Some(r) => {
-                let mut parts = vec![
-                    if r.is_career() {
-                        trf!("{count} in the career", count = joined(state))
-                    } else {
-                        trf!("{count} in the lobby", count = joined(state))
-                    },
-                    trf!(
-                        "{joined}/{max} players",
-                        joined = state.members.len(),
-                        max = r.max_members
-                    ),
-                    if r.public { tr("Listed") } else { tr("Private") }.to_owned(),
-                ];
+                let mut parts = Vec::new();
+                if r.is_career() {
+                    parts.push(tr("Two Player Career").to_owned());
+                }
+                // Nobody is in a career that the host hasn't created yet.
+                match (r.is_career(), r.career_id.is_some()) {
+                    (true, true) => parts.push(trf!("{count} in the career", count = joined(state))),
+                    (true, false) => {}
+                    (false, _) => parts.push(trf!("{count} in the lobby", count = joined(state))),
+                }
+                parts.push(trf!(
+                    "{joined}/{max} players",
+                    joined = state.members.len(),
+                    max = r.max_members
+                ));
+                parts.push(if r.public { tr("Listed") } else { tr("Private") }.to_owned());
                 if state.host {
                     parts.push(tr("You're the host").into());
-                }
-                if r.is_career() {
-                    parts.insert(0, tr("Two Player Career").to_owned());
                 }
                 parts.join(" \u{00b7} ")
             }
@@ -305,7 +305,11 @@ impl Shell {
         let st = room_status(state);
         let status = self.status_card(&st, state, &subtitle, p, cx);
         let career = self.room_career_card(state, p);
-        let career_room = is_career(state);
+        // A career room, and whether it has its career yet.
+        let career_room = room
+            .as_ref()
+            .filter(|r| r.is_career())
+            .map(|r| r.career_id.is_some());
         let players: Vec<AnyElement> = state
             .members
             .iter()
@@ -399,12 +403,15 @@ impl Shell {
         &self,
         m: &MemberState,
         content: &RoomContent,
-        career: bool,
+        career: Option<bool>,
         first: bool,
         p: Palette,
     ) -> AnyElement {
-        let (word, tone) = content_word(content, m).unwrap_or_else(|| member_word(m));
-        let word = career.then(|| career_member_word(m)).flatten().unwrap_or(word);
+        let (word, tone) = content_word(content, m).unwrap_or_else(|| {
+            let (word, tone) = member_word(m);
+            let career = career.and_then(|created| career_member_word(m, created));
+            (career.unwrap_or(word), tone)
+        });
         h_flex()
             .px(px(16.))
             .py(px(12.))

@@ -240,9 +240,29 @@ fn each_state_renders_one_story() {
             players: false,
         },
         Row {
+            name: "career-starting",
+            current: Some("game"),
+            title: Some("Starting F1 25 for the room"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-setup",
+            current: Some("lobby"),
+            title: Some("Setting F1 25 up for the career room"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
             name: "career-host",
             current: Some("lobby"),
-            title: Some("In F1 25, open Career, then Two Player Career"),
+            title: Some("Open Two Player Career in F1 25 and create the career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -252,7 +272,27 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-continue",
             current: Some("lobby"),
-            title: Some("In F1 25, open Career, then Two Player Career"),
+            title: Some("Open Two Player Career in F1 25 and continue the career"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-partner-waiting",
+            current: Some("build"),
+            title: Some("Waiting for Ana to open the lobby"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-partner-new",
+            current: Some("lobby"),
+            title: Some("Waiting for Ana to create the career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -262,7 +302,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-partner",
             current: Some("lobby"),
-            title: Some("In F1 25, open Career, then Two Player Career"),
+            title: Some("Open Two Player Career in F1 25 and join Ana's career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -273,6 +313,16 @@ fn each_state_renders_one_story() {
             name: "career-playing",
             current: Some("lobby"),
             title: Some("In Two Player Career"),
+            warned: false,
+            closed: false,
+            acts: &[],
+            play: starting,
+            players: true,
+        },
+        Row {
+            name: "career-back",
+            current: Some("lobby"),
+            title: Some("Open Two Player Career in F1 25 and continue the career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -334,6 +384,108 @@ fn a_session_working_normally_shows_no_warning_and_nothing_closed() {
             "{name}"
         );
     }
+}
+
+/// The detail area of a career room's page: its title and the lines under it.
+fn career_story(name: &str) -> (String, Vec<String>) {
+    let (state, here) = named(name);
+    let focus = page(&state, here).tracker.focus.expect("a step to speak for");
+    assert_eq!(focus.mark, Mark::Active, "{name}: a wait stops nothing");
+    assert!(focus.acts.is_empty(), "{name}: and has nothing to press");
+    assert!(focus.note.is_none(), "{name}");
+    (focus.title.unwrap_or_default(), focus.lines)
+}
+
+#[test]
+fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
+    let under = "Two Player Career is under Career.";
+    let lobby = "Wait in the career's lobby until your partner joins.";
+    assert_eq!(
+        career_story("career-host"),
+        (
+            "Open Two Player Career in F1 25 and create the career".to_owned(),
+            vec![under.to_owned(), lobby.to_owned()]
+        )
+    );
+    assert_eq!(
+        career_story("career-continue"),
+        (
+            "Open Two Player Career in F1 25 and continue the career".to_owned(),
+            vec![under.to_owned(), lobby.to_owned()]
+        )
+    );
+    assert_eq!(
+        career_story("career-partner"),
+        (
+            "Open Two Player Career in F1 25 and join Ana's career".to_owned(),
+            vec![under.to_owned(), "Create your driver if F1 25 asks.".to_owned()]
+        )
+    );
+    assert_eq!(
+        career_story("career-partner-new"),
+        (
+            "Waiting for Ana to create the career".to_owned(),
+            vec!["You join the career in F1 25 after that.".to_owned()]
+        )
+    );
+    assert_eq!(
+        career_story("career-partner-waiting"),
+        ("Waiting for Ana to open the lobby".to_owned(), Vec::new()),
+        "before the partner's game starts, on the step that starts it"
+    );
+    assert_eq!(
+        career_story("career-setup"),
+        ("Setting F1 25 up for the career room".to_owned(), Vec::new())
+    );
+    for name in FIXTURES.iter().filter(|n| n.starts_with("career-")) {
+        let (state, here) = named(name);
+        let all = texts(&page(&state, here)).join(" | ");
+        assert!(!all.contains("main menu"), "{name}: {all}");
+        assert!(!all.contains("LAN"), "{name}: {all}");
+    }
+}
+
+#[test]
+fn a_career_rooms_page_follows_the_game_out_of_the_career_and_back_in() {
+    let lobby = |name: &str| {
+        let (state, here) = named(name);
+        let p = page(&state, here);
+        let node = p.tracker.nodes.iter().find(|n| n.id == "lobby").unwrap();
+        assert!(node.current, "{name}: the last step shown speaks for the room");
+        assert!(
+            acts(&p).is_empty(),
+            "{name}: the session follows the game by itself"
+        );
+        assert_eq!(p.play, Some(PlayWord::Busy("Starting…")), "{name}");
+        (node.mark, title(&p).map(str::to_owned))
+    };
+    let inside = (Mark::Done, Some("In Two Player Career".to_owned()));
+    assert_eq!(lobby("career-playing"), inside);
+    assert_eq!(
+        lobby("career-back"),
+        (
+            Mark::Active,
+            Some("Open Two Player Career in F1 25 and continue the career".to_owned())
+        ),
+        "back on the game's menus the step is on again, with the session's wait"
+    );
+}
+
+#[test]
+fn a_career_rooms_lobby_step_never_speaks_of_a_lan_lobby() {
+    let (mut state, here) = named("career-partner");
+    let wait = "joining the host's LAN lobby in the game";
+    let step = state.steps.iter_mut().find(|s| s.id == "lobby").unwrap();
+    step.detail = Some(wait.to_owned());
+    let p = page(&state, here);
+    assert_eq!(title(&p), Some("Getting F1 25 ready for the career"));
+    assert!(p.tracker.focus.unwrap().lines.is_empty());
+
+    let step = state.steps.iter_mut().find(|s| s.id == "lobby").unwrap();
+    step.detail = Some("loading F1 25 into the room's lobby".to_owned());
+    let p = page(&state, here);
+    assert_eq!(title(&p), Some("Getting F1 25 ready for the career"));
+    assert!(p.tracker.focus.unwrap().lines.is_empty());
 }
 
 #[test]

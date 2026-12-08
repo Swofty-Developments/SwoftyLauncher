@@ -289,12 +289,11 @@ impl CareerNow {
         }
     }
 
-    /// Where the career stands, for the host or the partner. A saved career that the saved careers list
-    /// (`listed`) is told by who it is with there, and otherwise by its id.
-    pub(crate) fn detail(&self, host: bool, listed: bool) -> Option<String> {
+    /// Where the career stands. A saved career that the saved careers list (`listed`) is told by who it is with
+    /// there, and otherwise by its id. Who creates a new one is the session's wait to say.
+    pub(crate) fn detail(&self, listed: bool) -> Option<String> {
         match self {
-            Self::New if host => Some(tr("Not created yet. You create it in F1 25.").to_owned()),
-            Self::New => Some(tr("Not created yet. The host creates it in F1 25.").to_owned()),
+            Self::New => Some(tr("Not created yet").to_owned()),
             Self::Created(_) => Some(tr("Created in this room").to_owned()),
             Self::Continuing(_) if listed => None,
             Self::Continuing(id) => Some(trf!("Career ID {id}", id = id)),
@@ -302,8 +301,9 @@ impl CareerNow {
     }
 }
 
-/// What a player does in F1 25 once a career room has started it, as the room page lists it: the host creates
-/// or continues the career and waits in its lobby, and the partner joins it there.
+/// What a player does in F1 25 once a career room has started it, as the room page lists it while the game is
+/// on its way: the host creates or continues the career and waits in its lobby, and the partner joins it
+/// there. Once the game is up the session's wait says it ([`career_doing`]).
 pub(crate) fn career_steps(host: bool, now: &CareerNow) -> Vec<JoinStep> {
     let step = |title: &str, detail: &str| JoinStep {
         title: title.to_owned(),
@@ -354,24 +354,78 @@ pub(crate) fn career_join_step(host: &str, running: bool) -> JoinStep {
 }
 
 /// A step's title in a career room, where it differs from a race room's: the game is in the room's session once
-/// the player opened Two Player Career and the career is up.
+/// it is in the career. The title names where the step ends, as the session's wait says how to get there.
 pub(crate) fn career_step_title(id: &str) -> Option<&'static str> {
-    (id == "lobby").then(|| tr("Open Two Player Career"))
+    (id == "lobby").then(|| tr("Enter the career"))
 }
 
-/// What a career room's step is doing, where it differs from a race room's.
-pub(crate) fn career_doing(id: &str, state: StepState) -> Option<&'static str> {
+/// How the session's wait in a career room begins while the player is to open the career in the game.
+const WAIT_OPENS: &str = "open two player career in f1 25 and ";
+/// How it ends while the partner waits for the host's game.
+const WAIT_HOST: [&str; 2] = [" to open the lobby", " to create the career"];
+
+fn asks_for_the_career(wait: &str) -> bool {
+    wait.to_lowercase().starts_with(WAIT_OPENS)
+}
+
+fn waits_for_the_host(wait: &str) -> bool {
+    let wait = wait.trim().trim_end_matches('.');
+    WAIT_HOST.iter().any(|end| wait.ends_with(end))
+}
+
+/// What a career room's step is doing, where it differs from a race room's. `wait` is the session's own line
+/// for the step. On the lobby step it says what the player does in the game or who the room waits for, so it
+/// is the step's live status, and so is a partner's wait for the host before their game starts.
+pub(crate) fn career_doing(id: &str, state: StepState, wait: Option<&str>) -> Option<String> {
     match (id, state) {
-        ("lobby", StepState::Done) => Some(tr("In Two Player Career")),
-        ("lobby", _) => Some(tr("In F1 25, open Career, then Two Player Career")),
+        ("lobby", StepState::Done) => Some(tr("In Two Player Career").to_owned()),
+        ("lobby", _) => Some(wait.map_or_else(
+            || tr("Getting F1 25 ready for the career").to_owned(),
+            str::to_owned,
+        )),
+        ("build", StepState::Active) => wait.filter(|w| waits_for_the_host(w)).map(str::to_owned),
         _ => None,
     }
 }
 
-/// A member's word in a career room once their game is in the room's session: the career, where a race room has
-/// its lobby.
-pub(crate) fn career_member_word(m: &MemberState) -> Option<&'static str> {
-    (m.connected && m.stage == Some(MemberStage::InLobby)).then(|| tr("In the career"))
+/// What the page adds under a career room's `wait` on its lobby step, so the two read as one instruction:
+/// where the mode is and what comes after it when the wait asks the player to open it, and what follows a
+/// wait for the host. Neither sends the player to the main menu, where a game that was in the career leaves
+/// the room.
+pub(crate) fn career_wait_lines(id: &str, wait: &str, host: bool) -> Vec<&'static str> {
+    if id != "lobby" {
+        return Vec::new();
+    }
+    if asks_for_the_career(wait) {
+        return vec![
+            tr("Two Player Career is under Career."),
+            if host {
+                tr("Wait in the career's lobby until your partner joins.")
+            } else {
+                tr("Create your driver if F1 25 asks.")
+            },
+        ];
+    }
+    if waits_for_the_host(wait) {
+        return vec![tr("You join the career in F1 25 after that.")];
+    }
+    Vec::new()
+}
+
+/// A member's word in a career room. A game in the room's session is in the career, or in the game's mode
+/// while the room has no career yet (`created`). Out of it the word says only whether F1 25 is open, where a
+/// race room's speaks of starting and loading: a partner's game starts once the host is in the career, and a
+/// game sits on its menus for as long as its player takes.
+pub(crate) fn career_member_word(m: &MemberState, created: bool) -> Option<&'static str> {
+    if !m.connected {
+        return None;
+    }
+    Some(match m.stage? {
+        MemberStage::InLobby if created => tr("In the career"),
+        MemberStage::InLobby => tr("In Two Player Career"),
+        MemberStage::Loading => tr("In F1 25"),
+        MemberStage::Starting => tr("Not in F1 25 yet"),
+    })
 }
 
 /// Whether a career room's step list leaves `step` out: the race step, which only a host's race button moves,
@@ -380,10 +434,23 @@ pub(crate) fn skips_step(step: &SessionStep) -> bool {
     step.id == "race" && step.state != StepState::Failed && !step.warns()
 }
 
-/// Whether a career room's step shows the session's own line under it. The lobby step's waits speak of a race
-/// room's LAN lobby, so that step shows only what stopped it or what it warns of.
+/// Whether a career room's step shows the session's own line. The lobby step's line is the session's wait,
+/// which says what to do in the game. A line about a LAN lobby is a race room's, which a career room's game
+/// never shows, so it stays only with what stopped the step or what it warns of.
 pub(crate) fn keeps_detail(step: &SessionStep) -> bool {
-    step.id != "lobby" || step.state == StepState::Failed || step.warns()
+    step.id != "lobby"
+        || step.state == StepState::Failed
+        || step.warns()
+        || step.detail.as_deref().is_none_or(|d| !d.contains("LAN"))
+}
+
+/// Whether what the player does in F1 25 is still ahead: the session hasn't reached its lobby step, from
+/// where its own wait says what to do. A session without steps is told by its phase.
+fn game_ahead(state: &SessionState) -> bool {
+    match state.steps.iter().find(|s| s.id == "lobby") {
+        Some(step) => matches!(step.state, StepState::Pending | StepState::Unknown),
+        None => !matches!(state.phase, Phase::InLobby | Phase::Racing),
+    }
 }
 
 /// What a career room's page says about its career.
@@ -392,7 +459,7 @@ pub(crate) struct CareerCard {
     pub(crate) title: &'static str,
     /// Where the career stands, then who it is with and how far it is once the saved careers list it.
     pub(crate) lines: Vec<String>,
-    /// What the player still does in F1 25. Empty once the game is in the career.
+    /// What the player does in F1 25 once it is up. Empty from then on, when the session's wait says it.
     pub(crate) steps: Vec<JoinStep>,
 }
 
@@ -416,19 +483,14 @@ impl CareerCard {
                 meta => format!("{title} \u{00b7} {meta}"),
             }
         });
-        let lines = career
-            .detail(state.host, saved.is_some())
-            .into_iter()
-            .chain(saved)
-            .collect();
-        let playing = matches!(state.phase, Phase::InLobby | Phase::Racing);
+        let lines = career.detail(saved.is_some()).into_iter().chain(saved).collect();
         Some(Self {
             title: career.title(),
             lines,
-            steps: if playing {
-                Vec::new()
-            } else {
+            steps: if game_ahead(state) {
                 career_steps(state.host, &career)
+            } else {
+                Vec::new()
             },
         })
     }

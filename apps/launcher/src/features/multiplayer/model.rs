@@ -420,8 +420,8 @@ pub(crate) struct StepCard {
 
 impl StepCard {
     /// `None` from a module that reports no steps, whose card shows its phase and progress as before. A career
-    /// room's card has no race step ([`skips_step`]), its own titles ([`career_step_title`]) and no race room
-    /// waits ([`keeps_detail`]).
+    /// room's card has no race step ([`skips_step`]), its own titles ([`career_step_title`]) and no line about
+    /// a LAN lobby ([`keeps_detail`]).
     pub(crate) fn of(state: &SessionState, leaving: bool) -> Option<Self> {
         if state.steps.is_empty() {
             return None;

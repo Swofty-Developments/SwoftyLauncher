@@ -1396,8 +1396,8 @@ mod career {
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Pick, career_member_word, career_meta,
-        career_steps, career_title, delete_question, delete_warning,
+        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Pick, career_doing, career_member_word,
+        career_meta, career_steps, career_title, career_wait_lines, delete_question, delete_warning,
     };
     use super::super::model::{Fit, StepCard, join_steps};
     use super::super::tracker::{Here, races};
@@ -1643,28 +1643,14 @@ mod career {
         assert_eq!(new.title(), "New career");
         assert_eq!(created.title(), "New career");
         assert_eq!(saved.title(), "Continuing a saved career");
+        assert_eq!(new.detail(false).as_deref(), Some("Not created yet"));
+        assert_eq!(created.detail(true).as_deref(), Some("Created in this room"));
         assert_eq!(
-            new.detail(true, false).as_deref(),
-            Some("Not created yet. You create it in F1 25.")
-        );
-        assert_eq!(
-            new.detail(false, false).as_deref(),
-            Some("Not created yet. The host creates it in F1 25.")
-        );
-        assert_eq!(
-            created.detail(true, true).as_deref(),
-            Some("Created in this room")
-        );
-        assert_eq!(
-            saved.detail(false, false).as_deref(),
+            saved.detail(false).as_deref(),
             Some("Career ID 4411"),
             "all the launcher knows of a career the list doesn't have"
         );
-        assert_eq!(
-            saved.detail(false, true),
-            None,
-            "the list says who it is with instead"
-        );
+        assert_eq!(saved.detail(true), None, "the list says who it is with instead");
     }
 
     #[test]
@@ -1675,7 +1661,7 @@ mod career {
         careers.saw(&state);
         let card = CareerCard::of(&state, &careers, now).unwrap();
         assert_eq!(card.title, "New career");
-        assert_eq!(card.lines, ["Not created yet. You create it in F1 25."]);
+        assert_eq!(card.lines, ["Not created yet"]);
         assert_eq!(card.steps.len(), 3);
         assert_eq!(card.steps[2].title, "Create the career");
 
@@ -1702,6 +1688,22 @@ mod career {
             playing.steps.is_empty(),
             "nothing is left to do once the game is in the career"
         );
+
+        // With a session that reports steps, the list shows only until the game is up: from its lobby step
+        // on, the session's own wait says what to do, also when the game leaves the career and comes back.
+        let at = |game: &str, lobby: &str| {
+            let mut s = state.clone();
+            s.phase = Phase::WaitingForGame("loading".into());
+            s.steps = vec![step("game", game), step("lobby", lobby)];
+            CareerCard::of(&s, &careers, now).unwrap()
+        };
+        assert_eq!(at("active", "pending").steps.len(), 3, "F1 25 is still starting");
+        for lobby in ["active", "done", "active", "failed"] {
+            let card = at("done", lobby);
+            assert!(card.steps.is_empty(), "{lobby}");
+            assert_eq!(card.title, "New career", "{lobby}");
+            assert_eq!(card.lines.len(), 2, "{lobby}: the career stays told");
+        }
         state.phase = Phase::Ended("the host closed the room".into());
         assert!(CareerCard::of(&state, &careers, now).is_none());
 
@@ -1748,12 +1750,25 @@ mod career {
         let ids: Vec<&str> = card.rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["game", "lobby"]);
         assert_eq!(row(&card, "game").title, "Start F1 25");
-        assert_eq!(row(&card, "lobby").title, "Open Two Player Career");
+        assert_eq!(row(&card, "lobby").title, "Enter the career");
         assert_eq!(row(&card, "lobby").state, StepState::Active);
         assert_eq!(
-            row(&card, "lobby").detail,
+            row(&card, "lobby").detail.as_deref(),
+            Some("Lobby detail"),
+            "the session's wait, which says what to do in the game"
+        );
+        state.steps[1].detail = Some("joining the host's LAN lobby in the game".into());
+        assert_eq!(
+            row(&StepCard::of(&state, false).unwrap(), "lobby").detail,
             None,
-            "the session's wait speaks of a LAN lobby"
+            "a race room's line: a career room's game shows no LAN lobby"
+        );
+        state.steps[1].detail = Some("open Two Player Career in F1 25 and create the career".into());
+        assert_eq!(
+            row(&StepCard::of(&state, false).unwrap(), "lobby")
+                .detail
+                .as_deref(),
+            Some("Open Two Player Career in F1 25 and create the career")
         );
 
         state.steps[1] = failed_step(
@@ -1786,18 +1801,87 @@ mod career {
     }
 
     #[test]
+    fn a_career_rooms_wait_gets_the_lines_that_go_with_it() {
+        let create = "Open Two Player Career in F1 25 and create the career";
+        let join = "Open Two Player Career in F1 25 and join Ana's career";
+        let under = "Two Player Career is under Career.";
+        assert_eq!(
+            career_wait_lines("lobby", create, true),
+            [under, "Wait in the career's lobby until your partner joins."]
+        );
+        assert_eq!(
+            career_wait_lines("lobby", &create.to_lowercase(), true).len(),
+            2,
+            "as the session writes it"
+        );
+        assert_eq!(
+            career_wait_lines("lobby", join, false),
+            [under, "Create your driver if F1 25 asks."]
+        );
+        let after = ["You join the career in F1 25 after that."];
+        assert_eq!(
+            career_wait_lines("lobby", "Waiting for Ana to open the lobby", false),
+            after
+        );
+        assert_eq!(
+            career_wait_lines("lobby", "waiting for Ana to create the career.", false),
+            after
+        );
+        assert!(career_wait_lines("lobby", "Setting F1 25 up for the career room", true).is_empty());
+        assert!(career_wait_lines("lobby", "Getting F1 25 ready for the career", true).is_empty());
+        assert!(
+            career_wait_lines("build", "Waiting for Ana to open the lobby", false).is_empty(),
+            "the list of what to do in F1 25 still shows under a wait before the game starts"
+        );
+
+        let wait = Some("Waiting for Ana to open the lobby");
+        assert_eq!(
+            career_doing("lobby", StepState::Active, wait).as_deref(),
+            wait,
+            "the session's wait is the step's live status"
+        );
+        assert_eq!(career_doing("build", StepState::Active, wait).as_deref(), wait);
+        assert_eq!(
+            career_doing("build", StepState::Active, Some("Building")),
+            None,
+            "any other build line reads as in a race room"
+        );
+        assert_eq!(career_doing("build", StepState::Done, wait), None);
+        assert_eq!(
+            career_doing("lobby", StepState::Active, None).as_deref(),
+            Some("Getting F1 25 ready for the career")
+        );
+        assert_eq!(
+            career_doing("lobby", StepState::Done, wait).as_deref(),
+            Some("In Two Player Career")
+        );
+        assert_eq!(career_doing("game", StepState::Active, wait), None);
+    }
+
+    #[test]
     fn a_player_whose_game_is_in_a_career_rooms_session_is_in_the_career() {
         assert_eq!(
-            career_member_word(&member(true, Some(MemberStage::InLobby))),
+            career_member_word(&member(true, Some(MemberStage::InLobby)), true),
             Some("In the career")
         );
         assert_eq!(
-            career_member_word(&member(true, Some(MemberStage::Loading))),
-            None,
-            "what the game is doing until then reads as in a race room"
+            career_member_word(&member(true, Some(MemberStage::InLobby)), false),
+            Some("In Two Player Career"),
+            "the room has no career yet: the host is still creating it"
         );
         assert_eq!(
-            career_member_word(&member(false, Some(MemberStage::InLobby))),
+            career_member_word(&member(true, Some(MemberStage::Loading)), true),
+            Some("In F1 25"),
+            "a game on its menus isn't loading"
+        );
+        assert_eq!(
+            career_member_word(&member(true, Some(MemberStage::Starting)), true),
+            Some("Not in F1 25 yet"),
+            "a partner's game starts only once the host is in the career"
+        );
+        assert_eq!(career_member_word(&member(true, None), true), None);
+        assert_eq!(
+            career_member_word(&member(false, Some(MemberStage::InLobby)), true),
             None,
             "a player who dropped out"
         );
