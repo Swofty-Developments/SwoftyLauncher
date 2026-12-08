@@ -22256,8 +22256,18 @@ pub mod bindings {
         kind: "data",
         status: Status::Experimental,
     };
+    pub const k_Live_DifficultySystemKey: Binding = Binding {
+        id: "k_Live_DifficultySystemKey",
+        kind: "data",
+        status: Status::Experimental,
+    };
     pub const k_Live_EntrantsSystemKey: Binding = Binding {
         id: "k_Live_EntrantsSystemKey",
+        kind: "data",
+        status: Status::Experimental,
+    };
+    pub const k_Live_GameMfdSystemKey: Binding = Binding {
+        id: "k_Live_GameMfdSystemKey",
         kind: "data",
         status: Status::Experimental,
     };
@@ -24253,6 +24263,11 @@ pub mod bindings {
     };
     pub const vt_Game_EntrantsDocumentOpenedMsg: Binding = Binding {
         id: "vt_Game_EntrantsDocumentOpenedMsg",
+        kind: "vtable",
+        status: Status::Experimental,
+    };
+    pub const vt_Game_ExpectedGear: Binding = Binding {
+        id: "vt_Game_ExpectedGear",
         kind: "vtable",
         status: Status::Experimental,
     };

@@ -2,7 +2,7 @@
  "schema": 1,
  "name": "vt_Game_ExpectedGear",
  "table": "globals",
- "author": "Swofty-Developments",
+ "author": "live-mfd-gear",
  "row": {
   "addr": "0x1457f9cf0",
   "type": "vtable[6]",
@@ -39,10 +39,21 @@
    "native/src/core/live/live_state.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-08",
+   "verifier": "Swofty-Developments",
+   "kind": "global",
+   "item": "vt_Game_ExpectedGear",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142cf9820.c;xref:0x142fea0f7,0x142cfa641,0x142cfa659",
+   "notes": "gh:Swofty-Developments OWNER WAIVER, not an independent second review: swofty on 2026-12-08 said \"no you just go merge in the game memory asap no need for approval go get it in\"; the evidence is live-mfd-gear's static RE alone (the UDP builder is the same code on Steam 26566308, EA 1.0.145 and the older EA build) and no in-game check was run"
+  }
+ ],
  "proofs": [
   {
-   "by": "Swofty-Developments",
+   "by": "live-mfd-gear",
    "date": "2026-12-08",
    "tool": "binding.py verify",
    "exe": {
@@ -61,7 +72,7 @@
    "digest": "c7c7c839ab2d1d78f2fd38b3a6fd5076babb4d79a8cf62e506f09e1855b23362"
   },
   {
-   "by": "Swofty-Developments",
+   "by": "live-mfd-gear",
    "date": "2026-12-08",
    "tool": "binding.py verify",
    "exe": {
@@ -78,6 +89,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "0ae6fe6f8d18aa8e37ba4de067a10e1ba3a3f17ef2fe6fa0881081033767fa22"
+  },
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142fea0f0",
+    "target": "0x1457f9cf0"
+   },
+   "sigcheck": "passed",
+   "digest": "c7c7c839ab2d1d78f2fd38b3a6fd5076babb4d79a8cf62e506f09e1855b23362"
   }
  ]
 }

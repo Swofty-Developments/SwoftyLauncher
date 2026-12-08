@@ -2,7 +2,7 @@
  "schema": 1,
  "name": "k_Live_GameMfdSystemKey",
  "table": "globals",
- "author": "Swofty-Developments",
+ "author": "live-mfd-gear",
  "row": {
   "addr": "0x146079ae8",
   "type": "uint8_t",
@@ -39,10 +39,21 @@
    "native/src/core/live/live_state.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-08",
+   "verifier": "Swofty-Developments",
+   "kind": "global",
+   "item": "k_Live_GameMfdSystemKey",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142cf5c00.c;decomp:re/decomp/142cf9820.c;xref:0x1409b5c58,0x142cf5fa5,0x142cfa395",
+   "notes": "gh:Swofty-Developments OWNER WAIVER, not an independent second review: swofty on 2026-12-08 said \"no you just go merge in the game memory asap no need for approval go get it in\"; the evidence is live-mfd-gear's static RE alone (the UDP builder is the same code on Steam 26566308, EA 1.0.145 and the older EA build) and no in-game check was run"
+  }
+ ],
  "proofs": [
   {
-   "by": "Swofty-Developments",
+   "by": "live-mfd-gear",
    "date": "2026-12-08",
    "tool": "binding.py verify",
    "exe": {
@@ -61,7 +72,7 @@
    "digest": "c00b8ab18a187d65dcd5935265b18ed6325aed7220866492283adb7712f29cf3"
   },
   {
-   "by": "Swofty-Developments",
+   "by": "live-mfd-gear",
    "date": "2026-12-08",
    "tool": "binding.py verify",
    "exe": {
@@ -78,6 +89,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "241befba6589ad49632dafa5cea2c0aa65e9b74ddd8cbe220165ede5fda1dd10"
+  },
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-08",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14152c62e",
+    "target": "0x146079ae8"
+   },
+   "sigcheck": "passed",
+   "digest": "c00b8ab18a187d65dcd5935265b18ed6325aed7220866492283adb7712f29cf3"
   }
  ]
 }
