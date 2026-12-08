@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, MemberStats, Phase, PrintMatch, Problem, RelayStatus, Role,
-    RoomAddon, RoomAddons, RoomSummary, Rtt, Screen, SessionState, SessionStep, StepState, User,
+    RoomAddon, RoomAddons, RoomMode, RoomSummary, Rtt, Screen, SessionState, SessionStep, StepState, User,
 };
 
 use super::model::{
@@ -69,6 +69,7 @@ fn room(members: u32, max: u32, digest: Option<&str>) -> RoomSummary {
         members,
         max_members: max,
         category: "f1-2026".into(),
+        mode: RoomMode::Race,
         digest: digest.map(str::to_owned),
         addons: Some(RoomAddons {
             count: 4,
