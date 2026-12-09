@@ -2,12 +2,13 @@ use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
 use swofty_core::online::multiplayer::types::FixStep;
 use swofty_core::online::multiplayer::types::{
-    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomSettings,
-    RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
+    GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomInfo,
+    RoomSettings, RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
 };
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::{career_step_title, is_career, keeps_detail, skips_step};
+use crate::shell::Page;
 
 /// Where the game is, in the page header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -698,6 +699,54 @@ pub(crate) fn room_focus(in_room: bool, away: bool) -> RoomFocus {
         RoomFocus::InRoom
     } else {
         RoomFocus::List
+    }
+}
+
+/// The room the Multiplayer page's create popup asks for: a race room. The popup has no room mode to choose; a
+/// co-op room is opened from the Co-op page.
+pub(crate) fn race_settings(name: String, public: bool, max: u8) -> RoomSettings {
+    RoomSettings {
+        name: Some(name),
+        public,
+        max_members: max,
+        ..RoomSettings::default()
+    }
+}
+
+/// Whether the room this launcher is in, or is opening, is a co-op room: what the `room` says once there is
+/// one, and until then whether the player asked for it on the Co-op page.
+pub(crate) fn is_coop_room(room: Option<&RoomInfo>, from_coop: bool) -> bool {
+    room.map_or(from_coop, RoomInfo::is_career)
+}
+
+/// Where the player goes when the Online page their room lives under changes from `was` to `home` while they
+/// look at the room on `page`: to its new page. Nowhere when they stepped out of the room (`away`) or are on
+/// another page.
+pub(crate) fn followed(was: Option<Page>, home: Option<Page>, page: Page, away: bool) -> Option<Page> {
+    match (was, home) {
+        (Some(was), Some(home)) if was != home && page == was && !away => Some(home),
+        _ => None,
+    }
+}
+
+/// The strip over a page's list while this launcher is in a room: its headline and what its button says. On the
+/// page the room lives under (`home`) it names the `room`; on the other one it says which page has it.
+pub(crate) fn strip_words(here: Page, home: Page, room: &str) -> (String, &'static str) {
+    match home {
+        home if home == here => (trf!("You're in {room}", room = room), tr("Open room")),
+        Page::Coop => (tr("You're in a Co-op room").to_owned(), tr("Open Co-op")),
+        _ => (
+            tr("You're in a Multiplayer room").to_owned(),
+            tr("Open Multiplayer"),
+        ),
+    }
+}
+
+/// What the button that leaves a room that is over says, on the page the room lives under (`home`).
+pub(crate) fn back_word(home: Page) -> &'static str {
+    match home {
+        Page::Coop => tr("Back to Co-op"),
+        _ => tr("Back to rooms"),
     }
 }
 

@@ -19,12 +19,14 @@ pub(super) const ROOM_ENV: &str = "SWOFTY_ROOM_PREVIEW";
 pub(super) const ROOMS_ENV: &str = "SWOFTY_ROOMS_PREVIEW";
 /// Names, comma separated, that the create popup takes as this profile's addons the Addon Browser doesn't have.
 pub(super) const UNLISTED_ENV: &str = "SWOFTY_UNLISTED_PREVIEW";
-/// Names a saved list of careers, as the room server lists them, for the create popup.
+/// Names a saved list of careers, as the room server lists them, for the Co-op page.
 pub(super) const CAREERS_ENV: &str = "SWOFTY_CAREERS_PREVIEW";
-/// The room server's sentence for refusing a career room, shown under the previewed careers.
+/// The room server's sentence for refusing a career room, shown over the previewed careers.
 pub(super) const REFUSED_ENV: &str = "SWOFTY_CAREER_REFUSED_PREVIEW";
+/// The room server's sentence for refusing the list of careers, shown where the careers would be.
+pub(super) const LIST_REFUSED_ENV: &str = "SWOFTY_CAREERS_REFUSED_PREVIEW";
 
-/// The sentence [`REFUSED_ENV`] holds, in a `debug` build.
+/// The sentence [`REFUSED_ENV`] or [`LIST_REFUSED_ENV`] holds, in a `debug` build.
 pub(super) fn refusal(debug: bool, value: Option<String>) -> Option<String> {
     value.filter(|v| debug && !v.trim().is_empty())
 }
@@ -48,6 +50,9 @@ pub(super) fn unlisted(debug: bool, value: Option<&str>) -> Option<Vec<String>> 
 pub(crate) struct RoomPreview {
     pub(super) steward: Option<String>,
     pub(super) here: Option<Here>,
+    /// The room was asked for on the Co-op page: `"coop": true` in the `launcher` object, for a preview with no
+    /// room to say what it is.
+    pub(super) coop: bool,
 }
 
 /// The room the answer in `file` holds, or the fixture it names, in a `debug` build.
@@ -74,7 +79,12 @@ pub(super) fn room(debug: bool, file: Option<&OsStr>) -> Option<(SessionState, R
     };
     let steward = doc.get("steward_url").and_then(Value::as_str).map(str::to_owned);
     let here = doc.get("launcher").map(here_of);
-    Some((state_of(doc)?, RoomPreview { steward, here }))
+    let coop = doc
+        .get("launcher")
+        .and_then(|l| l.get("coop"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Some((state_of(doc)?, RoomPreview { steward, here, coop }))
 }
 
 fn here_of(v: &Value) -> Here {
@@ -433,6 +443,7 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
                 json!({"code": "request_refused", "text": text, "retry": false});
             d["problem"] = problem(text, false);
             d["finished"] = json!(true);
+            d["launcher"] = json!({"coop": true});
             d
         }
         name => career(name)?,
@@ -491,7 +502,7 @@ pub(super) fn careers(debug: bool, file: Option<&OsStr>) -> Option<Vec<Career>> 
 mod tests {
     use swofty_core::online::multiplayer::types::{Phase, StepState};
 
-    use super::{FIXTURES, careers, fixture, room, rooms};
+    use super::{FIXTURES, careers, fixture, refusal, room, rooms};
 
     const ANSWER: &str = r#"{
         "state": {"phase": {"phase": "in_lobby"}, "host": true, "members": [], "mismatches": [],
@@ -590,5 +601,35 @@ mod tests {
         }
         let count = FIXTURES.iter().filter(|n| n.starts_with("career-")).count();
         assert_eq!(count, 9, "every career fixture is checked here");
+    }
+
+    #[test]
+    fn a_preview_with_no_room_says_whether_it_was_asked_for_on_the_co_op_page() {
+        let named = |name: &str| room(true, Some(std::ffi::OsStr::new(name))).unwrap();
+        let (state, refused) = named("module-outdated");
+        assert!(state.room.is_none());
+        assert!(
+            refused.coop,
+            "a co-op room an older session module was turned away from"
+        );
+        assert!(!named("addons-missing").1.coop);
+        assert!(
+            !named("career-host").1.coop,
+            "a previewed room says what it is itself"
+        );
+        assert_eq!(
+            refusal(
+                true,
+                Some("your Discord account does not have Co-op access".into())
+            )
+            .as_deref(),
+            Some("your Discord account does not have Co-op access")
+        );
+        assert_eq!(refusal(true, Some("  ".into())), None);
+        assert_eq!(
+            refusal(false, Some("refused".into())),
+            None,
+            "a release build reads none"
+        );
     }
 }

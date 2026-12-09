@@ -21,8 +21,8 @@ use swofty_i18n::{tr, trf};
 use super::career::Careers;
 use super::fix::RoomFix;
 use super::model::{
-    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, leaves_on_exit, room_fit, room_focus,
-    room_tiles,
+    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, is_coop_room, leaves_on_exit, room_fit,
+    room_focus, room_tiles,
 };
 use super::preview::{self, RoomPreview};
 use super::room_game::RoomGame;
@@ -138,8 +138,13 @@ pub(crate) struct Multiplayer {
     pub(super) faces_asked: HashSet<String>,
     pub(super) _inputs: [Subscription; 2],
     pub(super) lobby: Lobby,
-    /// The player's saved careers, and the create form's choice of a career room.
+    /// The player's saved careers, and the career room the Co-op page last asked for.
     pub(super) careers: Careers,
+    /// The room being opened was asked for on the Co-op page, which is where its page goes until the room
+    /// itself says what it is.
+    pub(super) from_coop: bool,
+    /// The Online page the room's page was last under.
+    pub(super) home: Option<Page>,
     pub(super) steward: Steward,
     pub(super) preview: Option<RoomPreview>,
     pub(super) steps_scroll: ScrollHandle,
@@ -191,13 +196,14 @@ impl Multiplayer {
             demo = true;
         }
         let mut careers = Careers::default();
-        if let Some(saved) = preview::careers(debug, std::env::var_os(preview::CAREERS_ENV).as_deref()) {
-            careers.took(Ok(saved), Instant::now());
-            // A previewed refusal shows where the room server's would: on a form set to a career room.
-            if let Some(why) = preview::refusal(debug, std::env::var(preview::REFUSED_ENV).ok()) {
-                careers.set_mode(RoomMode::Career);
-                careers.refused = Some(why);
-            }
+        // A previewed list of careers, or the sentence a room server refuses the list with.
+        let listed = preview::careers(debug, std::env::var_os(preview::CAREERS_ENV).as_deref())
+            .map(Ok)
+            .or_else(|| preview::refusal(debug, std::env::var(preview::LIST_REFUSED_ENV).ok()).map(Err));
+        if let Some(listed) = listed {
+            careers.took(listed, Instant::now());
+            careers.refused = preview::refusal(debug, std::env::var(preview::REFUSED_ENV).ok());
+            demo = true;
         }
         if let Some(state) = &state {
             careers.saw(state);
@@ -229,6 +235,8 @@ impl Multiplayer {
             _inputs: inputs,
             lobby,
             careers,
+            from_coop: preview.as_ref().is_some_and(|p| p.coop),
+            home: None,
             steward: Steward::default(),
             preview,
             steps_scroll: ScrollHandle::new(),
@@ -247,6 +255,28 @@ impl Multiplayer {
 
     pub(crate) fn form_open(&self) -> bool {
         self.dialog.is_some()
+    }
+
+    /// Reads the player's careers again at once, as they press Refresh.
+    pub(crate) fn refresh_careers(&mut self) {
+        self.careers.refresh();
+    }
+
+    /// Closes the popup and clears what the page `left` said under its actions, as the player moves to another
+    /// page. A refusal the Co-op page hasn't shown yet waits for it.
+    pub(crate) fn leave_form(&mut self, left: Page) {
+        self.dialog = None;
+        self.error = None;
+        if left == Page::Coop {
+            self.careers.refused = None;
+        }
+    }
+
+    /// Whether the room this launcher is in, or is opening, is a co-op room: what the room says once there is
+    /// one, and until then where the player asked for it.
+    pub(crate) fn coop_room(&self) -> bool {
+        let room = self.state.as_ref().and_then(|s| s.room.as_ref());
+        is_coop_room(room, self.from_coop)
     }
 
     /// Ends a step out of the room, so the Multiplayer page shows the room again.
@@ -308,21 +338,20 @@ impl Multiplayer {
         self.starting.is_some() || self.session.is_some()
     }
 
-    /// Whether the room the create form asks for is listed: a race room set to public. A career room is
-    /// always private, whatever the form's race rooms are set to.
-    pub(super) fn creates_public(&self) -> bool {
-        self.public && !self.careers.chosen()
+    /// Whether the launcher is opening a room or in one, a previewed one too: the rooms pages offer no second
+    /// room then.
+    pub(super) fn occupied(&self) -> bool {
+        self.busy() || self.in_room()
     }
 
-    /// A career room the room server turned away goes back to the create form, with the server's sentence
-    /// under the form's careers. True when it did.
-    pub(super) fn back_to_form(&mut self) -> bool {
+    /// A career room the room server turned away leaves no room page behind: the Co-op page shows again,
+    /// with the server's sentence over its careers. True when it did.
+    pub(super) fn back_to_careers(&mut self) -> bool {
         let Some(why) = self.state.as_ref().and_then(|s| self.careers.turned_away(s)) else {
             return false;
         };
         self.finish_leaving();
         self.careers.refuse(why);
-        self.dialog = Some(RoomDialog::Create);
         true
     }
 
@@ -343,9 +372,13 @@ impl Multiplayer {
             Start::Create(_) => None,
         };
         let fixture = match (start, &listed) {
-            (Start::Create(settings), _) if settings.mode == RoomMode::Career => "career-host",
+            (Start::Create(settings), _) if settings.mode == RoomMode::Career => match settings.career_id {
+                Some(_) => "career-continue",
+                None => "career-host",
+            },
             (Start::Create(_), _) => "lobby-host",
             (Start::Join(_), Some(_)) => "addons-installing",
+            (Start::Join(code), None) if self.from_coop || self.careers.in_room(code) => "career-partner",
             (Start::Join(_), None) => "addons-missing",
         };
         let Some((mut state, preview)) = preview::room(true, Some(std::ffi::OsStr::new(fixture))) else {
@@ -635,6 +668,10 @@ pub(crate) struct OnlineNeeds<'a> {
     pub(crate) busy: bool,
     /// The online page is open and the account may use it.
     pub(crate) shown: bool,
+    /// The account may list and play in race rooms.
+    pub(crate) rooms: bool,
+    /// The account may list and play its co-op careers.
+    pub(crate) coop: bool,
     pub(crate) token: Option<&'a str>,
 }
 
@@ -656,8 +693,12 @@ impl Host<Multiplayer> for Shell {
                 busy: self.launching.launch.is_some()
                     || self.game.build.is_some()
                     || self.launching.restoring,
-                shown: matches!(self.navigation.page, Page::Online | Page::Multiplayer)
-                    && self.account.allowed(),
+                shown: matches!(
+                    self.navigation.page,
+                    Page::Online | Page::Multiplayer | Page::Coop
+                ) && (self.account.allowed() || self.account.coop()),
+                rooms: self.account.allowed(),
+                coop: self.account.coop(),
                 token: self.account.session.as_ref().map(|m| m.token.as_str()),
             },
         )

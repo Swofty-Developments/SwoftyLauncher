@@ -11,10 +11,9 @@ use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
 use swofty_core::online::multiplayer::matching::{self, ROOM_PROFILE};
-use swofty_core::online::multiplayer::types::RoomMode;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, delete_question, delete_warning};
+use super::career::{Pick, coop_room_name, delete_question, delete_warning};
 use super::fix;
 use super::model::*;
 use super::room_game::Withdrawn;
@@ -24,6 +23,7 @@ use super::tracker::{PlayWord, play_word};
 use crate::shell::Launching;
 use crate::shell::host::Host;
 use crate::shell::host::PromptHost;
+use crate::shell::tabs::room_home;
 use crate::shell::{Page, Shell};
 use crate::ui::monogram;
 use crate::ui::theme::Palette;
@@ -33,7 +33,11 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                if this.update_in(cx, Multiplayer::tick).is_err() {
+                let ticked = this.update_in(cx, |shell, window, cx| {
+                    Multiplayer::tick(shell, window, cx);
+                    shell.follow_room(cx);
+                });
+                if ticked.is_err() {
                     break;
                 }
             }
@@ -47,10 +51,36 @@ impl Shell {
         }
         self.rooms.notice = None;
         Multiplayer::start(self, start, cx);
+        self.rooms.home = self.rooms.starting.is_some().then(|| self.asked_home());
+    }
+
+    /// The Online page a room that is being opened is expected under, until the room says what it is: the one
+    /// it was asked for on.
+    fn asked_home(&self) -> Page {
+        room_home(self.rooms.from_coop, self.nav_mp(), self.nav_coop())
+    }
+
+    /// Keeps the player on the room's page when what the room is settles after they asked for it: a co-op room
+    /// joined by its code from the Multiplayer page opens under Co-op, and a race room the other way round.
+    fn follow_room(&mut self, cx: &mut Context<Self>) {
+        let home = self.room_home();
+        if home.is_none() && self.rooms.starting.is_some() {
+            // A room that is still being opened keeps the page it was asked for on.
+            return;
+        }
+        let was = std::mem::replace(&mut self.rooms.home, home);
+        if let Some(page) = followed(was, home, self.navigation.page, self.rooms.away) {
+            self.open_page(page, cx);
+        }
     }
 
     pub(super) fn room_play(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rooms.busy() {
+            return;
+        }
+        self.rooms.from_coop = self.navigation.page == Page::Coop;
         if self.rooms.demo && self.account.session.is_none() {
+            self.rooms.home = Some(self.asked_home());
             self.rooms.demo_start(&start);
             cx.notify();
             return;
@@ -122,7 +152,7 @@ impl Shell {
 
     pub(super) fn room_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let unlisted = self.rooms.unlisted.as_ref().is_none_or(|u| !u.is_empty());
-        if self.rooms.creates_public() && unlisted {
+        if self.rooms.public && unlisted {
             return;
         }
         let typed = self.rooms.name.read(cx).value().trim().to_owned();
@@ -131,11 +161,16 @@ impl Shell {
         } else {
             typed
         };
-        let settings = self
-            .rooms
-            .careers
-            .settings(name, self.rooms.public, self.rooms.max);
+        let settings = race_settings(name, self.rooms.public, self.rooms.max);
         self.room_play(Start::Create(settings), window, cx);
+    }
+
+    /// Opens the private room that plays `pick`: a new career, or a saved one that no room has open.
+    pub(super) fn coop_start(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        let name = coop_room_name(self.account.display_name().as_deref());
+        if let Some(settings) = self.rooms.careers.settings(name, &pick) {
+            self.room_play(Start::Create(settings), window, cx);
+        }
     }
 
     pub(super) fn room_default_name(&self) -> String {
@@ -154,18 +189,6 @@ impl Shell {
         }
         window.focus(&self.rooms.name.focus_handle(cx), cx);
         self.room_check_unlisted(cx);
-        self.rooms.careers.refresh();
-        cx.notify();
-    }
-
-    /// Sets whether the create form opens a race room or a career room.
-    pub(super) fn room_set_mode(&mut self, mode: RoomMode, cx: &mut Context<Self>) {
-        self.rooms.careers.set_mode(mode);
-        cx.notify();
-    }
-
-    pub(super) fn room_pick_career(&mut self, pick: Pick, cx: &mut Context<Self>) {
-        self.rooms.careers.pick(pick);
         cx.notify();
     }
 
@@ -236,7 +259,6 @@ impl Shell {
     pub(super) fn room_close_dialog(&mut self, cx: &mut Context<Self>) {
         self.rooms.dialog = None;
         self.rooms.error = None;
-        self.rooms.careers.refused = None;
         cx.notify();
     }
 
@@ -296,9 +318,10 @@ impl Shell {
         }
     }
 
+    /// Opens the room's page, on the Online page it lives under.
     pub(crate) fn room_step_in(&mut self, cx: &mut Context<Self>) {
         self.rooms.away = false;
-        self.open_page(Page::Multiplayer, cx);
+        self.open_page(self.room_home().unwrap_or(Page::Multiplayer), cx);
     }
 
     pub(super) fn room_copy_code(&mut self, code: String, cx: &mut Context<Self>) {
@@ -646,7 +669,7 @@ impl Multiplayer {
                 changed = true;
             }
         }
-        changed |= m.back_to_form();
+        changed |= m.back_to_careers();
         if m.copied
             .is_some_and(|at| now.duration_since(at) > Duration::from_secs(2))
         {
@@ -667,13 +690,14 @@ impl Multiplayer {
         if m.session.is_none() && m.lobby.game_due(now) {
             Self::poll_game(host, cx);
         }
-        let m = <H as Host<Self>>::split(host).0;
+        let (m, needs) = <H as Host<Self>>::split(host);
         // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
-        if m.lobby.rooms_due(now) {
+        if needs.rooms && m.lobby.rooms_due(now) {
             Self::poll_rooms(host, cx);
         }
-        let m = <H as Host<Self>>::split(host).0;
-        if m.careers.due(now) {
+        // Only an account with Co-op access asks for its careers: the room server refuses anyone else.
+        let (m, needs) = <H as Host<Self>>::split(host);
+        if needs.coop && m.careers.due(now) {
             Self::poll_careers(host, cx);
         }
         let m = <H as Host<Self>>::split(host).0;

@@ -1,5 +1,6 @@
 mod actions;
 mod career;
+mod coop;
 mod fix;
 mod model;
 mod page;

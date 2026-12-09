@@ -10,7 +10,7 @@ use swofty_i18n::{tr, trf};
 
 use super::career::{career_member_word, is_career};
 use super::model::*;
-use crate::shell::Shell;
+use crate::shell::{Page, Shell};
 use crate::ui::tag;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
@@ -226,9 +226,10 @@ impl Shell {
         let closed = super::tracker::shows_closed(state, StepCard::of(state, m.leaving).as_ref());
         let listed = super::tracker::shows_players(state);
         let room = state.room.clone();
+        let home = self.room_home().unwrap_or(Page::Multiplayer);
         let title = room
             .as_ref()
-            .map_or_else(|| "Multiplayer".to_owned(), |r| r.name.clone());
+            .map_or_else(|| home.sub_label().to_owned(), |r| r.name.clone());
         let subtitle = match room.as_ref() {
             _ if closed => closed_subtitle(room.is_some(), state.host).to_owned(),
             None => tr("Setting up the room\u{2026}").to_owned(),
@@ -295,7 +296,7 @@ impl Shell {
                     .label(if m.leaving {
                         tr("Leaving…")
                     } else if over {
-                        tr("Back to rooms")
+                        back_word(home)
                     } else {
                         tr("Leave")
                     })
