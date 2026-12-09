@@ -1180,19 +1180,33 @@ inline std::vector<std::string> comma_items(const std::string &text)
     return out;
 }
 
+using LabelIds = std::map<std::string, int64_t>;
+
 inline std::string shared_of(const std::string &modes_a, const std::string &seasons_a, const std::string &modes_b,
-                             const std::string &seasons_b)
+                             const std::string &seasons_b, const LabelIds &mode_ids, const LabelIds &season_ids)
 {
-    auto common = [](const std::string &a, const std::string &b) {
-        std::string out;
-        std::vector<std::string> items = comma_items(b);
-        for (auto &x : comma_items(a))
-            if (std::find(items.begin(), items.end(), x) != items.end())
-                out += (out.empty() ? "" : ",") + x;
+    auto bits = [](const std::string &list, const LabelIds &ids) {
+        std::map<int64_t, std::string> out;
+        for (auto &label : comma_items(list)) {
+            auto it = ids.find(label);
+            if (it == ids.end())
+                continue;
+            int64_t id = it->second;
+            auto &name = out[id];
+            name += (name.empty() ? "" : "/") + label;
+        }
         return out;
     };
-    std::string mode = common(modes_a, modes_b), season = common(seasons_a, seasons_b);
-    return mode.empty() || season.empty() ? std::string() : "mode " + mode + " in season " + season;
+    auto common = [&bits](const std::string &a, const std::string &b, const LabelIds &ids, const char *what) {
+        std::string out;
+        auto other = bits(b, ids);
+        for (auto &[id, name] : bits(a, ids))
+            if (other.count(id))
+                out += (out.empty() ? "" : ", ") + std::string(what) + " id " + std::to_string(id) + " (" + name + ")";
+        return out;
+    };
+    std::string mode = common(modes_a, modes_b, mode_ids, "mode"), season = common(seasons_a, seasons_b, season_ids, "season");
+    return mode.empty() || season.empty() ? std::string() : mode + " and " + season;
 }
 
 inline void set_holes(PoolScan &scan, int64_t first, int64_t last, const std::function<bool(int64_t)> &usable)
@@ -1215,6 +1229,20 @@ inline void set_holes(PoolScan &scan, int64_t first, int64_t last, const std::fu
 inline std::vector<PoolScan> scan_pools(const std::function<std::optional<std::string>(const std::string &)> &text)
 {
     std::vector<PoolScan> out;
+    auto label_ids = [&text](const std::string &table, const std::string &row, const char *field) {
+        LabelIds ids;
+        auto count = text(table + "._" + row + "_instancecount_");
+        int64_t rows = count ? std::strtoll(count->c_str(), nullptr, 10) : 0;
+        for (int64_t i = 0; i < rows; i++) {
+            std::string at = table + "." + row + "_" + std::to_string(i) + ".";
+            auto label = text(at + "_metadata_"), id = text(at + field);
+            if (label && id && !id->empty())
+                ids.emplace(*label, std::strtoll(id->c_str(), nullptr, 10));
+        }
+        return ids;
+    };
+    LabelIds season_ids = label_ids(box_world::SEASONS, box_world::SEASON_ROW, "statId");
+    LabelIds mode_ids = label_ids("game_setup.game_setup_modes", "game_setup_mode", "statId");
     for (auto &spec : POOLS) {
         PoolScan scan{spec.registry, spec.table, 0, -1, {}};
         std::string base = std::string(spec.table) + "." + spec.row + "_";
@@ -1234,7 +1262,7 @@ inline std::vector<PoolScan> scan_pools(const std::function<std::optional<std::s
                 std::string at = base + std::to_string(held->second) + ".", now = base + std::to_string(i) + ".";
                 auto field = [&text](const std::string &path) { return text(path).value_or(std::string()); };
                 d.shared = shared_of(field(at + "game_setup_modes"), field(at + "seasons"), field(now + "game_setup_modes"),
-                                     field(now + "seasons"));
+                                     field(now + "seasons"), mode_ids, season_ids);
                 scan.duplicates.push_back(std::move(d));
             } else {
                 row_of[id] = i;
