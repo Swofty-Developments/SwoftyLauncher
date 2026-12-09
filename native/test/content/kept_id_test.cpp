@@ -130,6 +130,30 @@ static void duplicates_are_named()
     check(scans[bw::SEASON_IDS].duplicates.empty(), "a table with no repeated id says nothing");
 }
 
+static Row scenario(const char *label, int id) { return {{"_metadata_", label}, {"statId", std::to_string(id)}}; }
+
+static void the_games_own_twin_is_not_a_clash()
+{
+    Db db = profile_db();
+    db.rows("game_setup.scenarios", "scenario", {scenario("f1", 0), scenario("f1_world", 14), scenario("f1a_mp", 14)});
+    check(db.scan()[content::SCENARIO_IDS].duplicates.empty(), "the stock f1_world and f1a_mp twin on id 14 is no duplicate");
+    Db reversed = profile_db();
+    reversed.rows("game_setup.scenarios", "scenario", {scenario("f1a_mp", 14), scenario("f1_world", 14)});
+    check(reversed.scan()[content::SCENARIO_IDS].duplicates.empty(), "in either order");
+    Db third = profile_db();
+    third.rows("game_setup.scenarios", "scenario",
+               {scenario("f1_world", 14), scenario("f1a_mp", 14), scenario("sw_extra", 14)});
+    auto scans = third.scan();
+    auto &dups = scans[content::SCENARIO_IDS].duplicates;
+    check(dups.size() == 1 && dups[0].id == 14 && dups[0].second == "sw_extra",
+          "a third row on id 14 still reports");
+    Db other = profile_db();
+    other.rows("game_setup.scenarios", "scenario", {scenario("f1_world", 14), scenario("sw_extra", 14)});
+    check(other.scan()[content::SCENARIO_IDS].duplicates.size() == 1, "one twin label with a stranger still reports");
+    Db layers = profile_db();
+    check(layers.scan()[bw::LAYER_IDS].duplicates.size() == 1, "the layer and season cases are unchanged");
+}
+
 static ids::Store kept_store(const std::map<std::string, std::map<std::string, int64_t>> &kept)
 {
     ids::Store s;
@@ -321,6 +345,7 @@ int main()
 {
     pools_take_the_gaps();
     duplicates_are_named();
+    the_games_own_twin_is_not_a_clash();
     kept_ids_the_database_holds_move();
     careers_keep_their_ids_off_the_free_list();
     no_free_id_keeps_the_id_and_says_so();

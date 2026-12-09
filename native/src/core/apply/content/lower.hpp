@@ -1150,6 +1150,21 @@ struct PoolScan {
     std::vector<DuplicateId> duplicates;
 };
 
+struct StockTwin {
+    const char *table, *a, *b;
+};
+
+// The game ships these two rows with one stat id, so the scan does not call them a clash.
+inline constexpr StockTwin STOCK_TWINS[] = {{"game_setup.scenarios", "f1_world", "f1a_mp"}};
+
+inline bool stock_twin(std::string_view table, std::string_view x, std::string_view y)
+{
+    for (auto &t : STOCK_TWINS)
+        if (table == t.table && ((x == t.a && y == t.b) || (x == t.b && y == t.a)))
+            return true;
+    return false;
+}
+
 inline constexpr const char *CLASH_PREFIX = "stat-id clash: ";
 
 inline std::string duplicate_line(const PoolScan &scan, const DuplicateId &d)
@@ -1258,6 +1273,8 @@ inline std::vector<PoolScan> scan_pools(const std::function<std::optional<std::s
             auto label = text(base + std::to_string(i) + "._metadata_");
             std::string name = label ? *label : base + std::to_string(i);
             if (auto held = row_of.find(id); held != row_of.end()) {
+                if (stock_twin(spec.table, scan.used[id], name))
+                    continue;
                 DuplicateId d{id, scan.used[id], name, {}};
                 std::string at = base + std::to_string(held->second) + ".", now = base + std::to_string(i) + ".";
                 auto field = [&text](const std::string &path) { return text(path).value_or(std::string()); };
