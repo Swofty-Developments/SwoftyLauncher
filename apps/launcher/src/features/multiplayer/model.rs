@@ -742,6 +742,18 @@ pub(crate) fn strip_words(here: Page, home: Page, room: &str) -> (String, &'stat
     }
 }
 
+/// What moving to another page leaves of the rooms popup and of the error under it. A popup nothing was asked
+/// of closes. One whose room is still being opened (`starting`) stays, and so does the reason a room didn't
+/// open, with its popup: the player who comes back sees how it ended, wherever they were when it did.
+pub(crate) fn kept_form<D>(
+    dialog: Option<D>,
+    error: Option<String>,
+    starting: bool,
+) -> (Option<D>, Option<String>) {
+    let asked = starting || error.is_some();
+    (dialog.filter(|_| asked), error)
+}
+
 /// What the button that leaves a room that is over says, on the page the room lives under (`home`).
 pub(crate) fn back_word(home: Page) -> &'static str {
     match home {

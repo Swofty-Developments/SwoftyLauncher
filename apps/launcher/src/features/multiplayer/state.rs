@@ -21,8 +21,8 @@ use swofty_i18n::{tr, trf};
 use super::career::Careers;
 use super::fix::RoomFix;
 use super::model::{
-    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, is_coop_room, leaves_on_exit, room_fit,
-    room_focus, room_tiles,
+    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, is_coop_room, kept_form, leaves_on_exit,
+    room_fit, room_focus, room_tiles,
 };
 use super::preview::{self, RoomPreview};
 use super::room_game::RoomGame;
@@ -262,14 +262,20 @@ impl Multiplayer {
         self.careers.refresh();
     }
 
-    /// Closes the popup and clears what the page `left` said under its actions, as the player moves to another
-    /// page. A refusal the Co-op page hasn't shown yet waits for it.
+    /// Closes a popup nothing was asked of, as the player moves on from the page `left`. A room that is being
+    /// opened keeps its popup, and one that didn't open keeps its error, for the player to come back to. A
+    /// refusal the Co-op page hasn't shown yet waits for it.
     pub(crate) fn leave_form(&mut self, left: Page) {
-        self.dialog = None;
-        self.error = None;
+        let (dialog, error) = kept_form(self.dialog.take(), self.error.take(), self.starting.is_some());
+        (self.dialog, self.error) = (dialog, error);
         if left == Page::Coop {
             self.careers.refused = None;
         }
+    }
+
+    /// Forgets the careers once the sign-in they were read for isn't the one signed in any more.
+    pub(crate) fn follow_account(&mut self, token: Option<&str>) {
+        self.careers.belongs_to(token);
     }
 
     /// Whether the room this launcher is in, or is opening, is a co-op room: what the room says once there is

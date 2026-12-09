@@ -24,11 +24,29 @@ pub(crate) enum Pick {
     Saved(String),
 }
 
+/// How a session module from before career rooms answers the request for the careers. Every published module
+/// words a request it doesn't have this way.
+const NO_SUCH_REQUEST: &str = "has no op";
+
+/// Whether the Co-op page offers career rooms: only with a session module that knows them, as an older one
+/// drops the room's mode and opens a race room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Offer {
+    /// Nothing says yet that the session module knows career rooms: the careers haven't read, or the read
+    /// failed.
+    Unknown,
+    /// The session module is from before career rooms.
+    Outdated,
+    Ready,
+}
+
 /// What the Co-op page shows where its careers go.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Listing<'a> {
     /// The first read hasn't answered yet.
     Loading,
+    /// The session module is from before career rooms, so there is nothing to read them with.
+    Outdated,
     /// The read was refused or failed with nothing listed: its sentence stands where the list would.
     Refused(&'a str),
     Empty,
@@ -56,8 +74,10 @@ pub(crate) struct Careers {
     pub(super) room_career: Option<String>,
     /// The page asked for a career room that hasn't opened yet.
     pub(super) asked: bool,
-    /// The room server's words for refusing the career room the page last asked for.
+    /// The room server's words for refusing the career room or the delete the page last asked for.
     pub(super) refused: Option<String>,
+    /// The sign-in the careers were read for.
+    pub(super) account: Option<String>,
 }
 
 impl Careers {
@@ -66,12 +86,42 @@ impl Careers {
         self.supported == Some(true)
     }
 
+    /// Whether the page offers career rooms. A session module that read the careers once knows them for as
+    /// long as the launcher runs.
+    pub(crate) fn offer(&self) -> Offer {
+        match (self.supported, &self.error) {
+            (Some(true), _) => Offer::Ready,
+            (_, Some(why)) if why.contains(NO_SUCH_REQUEST) => Offer::Outdated,
+            _ => Offer::Unknown,
+        }
+    }
+
+    /// Keeps the careers for the sign-in `token` only: after a sign-out, or with another account signed in,
+    /// they start from nothing, so no account sees another's careers or what the server told it. True when
+    /// they were forgotten.
+    pub(crate) fn belongs_to(&mut self, token: Option<&str>) -> bool {
+        if self.account.as_deref() == token {
+            return false;
+        }
+        *self = Self {
+            account: token.map(str::to_owned),
+            ..Self::default()
+        };
+        true
+    }
+
+    /// Whether an answer asked for with the sign-in `token` is still this account's to take.
+    pub(crate) fn is_for(&self, token: &str) -> bool {
+        self.account.as_deref() == Some(token)
+    }
+
     /// What the page shows where its careers go: the careers once any are listed, else why there are none.
     pub(crate) fn listing(&self) -> Listing<'_> {
         if !self.list.is_empty() {
             return Listing::Careers(&self.list);
         }
         match (&self.error, self.supported) {
+            (Some(_), _) if self.offer() == Offer::Outdated => Listing::Outdated,
             (Some(why), _) => Listing::Refused(why),
             (None, None) => Listing::Loading,
             (None, Some(_)) => Listing::Empty,
@@ -120,8 +170,12 @@ impl Careers {
     }
 
     /// The settings of the room that plays `pick`: private, for two, named `name`, and naming the saved career
-    /// it continues. `None` for a saved career that isn't listed or that a room has open.
+    /// it continues. `None` for a saved career that isn't listed or that a room has open, and for any career
+    /// until the session module is known to open career rooms.
     pub(crate) fn settings(&self, name: String, pick: &Pick) -> Option<RoomSettings> {
+        if self.offer() != Offer::Ready {
+            return None;
+        }
         let career = match pick {
             Pick::New => None,
             Pick::Saved(id) => Some(self.find(id).filter(|c| pickable(c))?.career_id.clone()),
@@ -175,7 +229,8 @@ impl Careers {
         true
     }
 
-    /// Takes the answer to a delete: the career leaves the list, or the server's refusal shows.
+    /// Takes the answer to a delete: the career leaves the list, or the server's refusal shows over the careers
+    /// until the player asks for something else, whatever the next read answers.
     pub(super) fn deleted(&mut self, id: &str, result: Result<(), String>) {
         self.deleting = None;
         match result {
@@ -183,7 +238,7 @@ impl Careers {
                 self.list.retain(|c| c.career_id != id);
                 self.refresh();
             }
-            Err(e) => self.error = Some(e),
+            Err(e) => self.refused = Some(e),
         }
     }
 
@@ -226,6 +281,15 @@ const REQUEST_REFUSED: &str = "request_refused";
 /// at a time and the room server refuses a second.
 pub(crate) fn pickable(career: &Career) -> bool {
     career.room.is_none()
+}
+
+/// What the Co-op page says in place of its careers with a session module from before career rooms, in the
+/// room server's words for a room such a module can't join: a headline and what to do.
+pub(crate) fn outdated_lines() -> [&'static str; 2] {
+    [
+        tr("Co-op needs a newer session module"),
+        tr("Restart the launcher to update it."),
+    ]
 }
 
 /// The name of the room a player's career is played in: theirs, or "Co-op career" while their name isn't

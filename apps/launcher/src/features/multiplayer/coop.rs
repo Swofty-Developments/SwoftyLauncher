@@ -9,7 +9,7 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::Career;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Listing, Pick, career_meta, career_title, coop_about, pickable};
+use super::career::{Listing, Offer, Pick, career_meta, career_title, coop_about, outdated_lines, pickable};
 use super::rooms::{action_card, list_loading, list_note};
 use crate::shell::{Page, Shell};
 use crate::ui::format::capitalised;
@@ -71,7 +71,8 @@ impl Shell {
     /// The two ways into a co-op room that aren't a saved career: starting a new career, and joining a
     /// partner's room by its code.
     fn coop_actions(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let busy = self.rooms.occupied();
+        // Neither is offered until the session module is known to open career rooms.
+        let busy = self.rooms.occupied() || self.rooms.careers.offer() != Offer::Ready;
         h_flex()
             .gap(px(12.))
             .flex_wrap()
@@ -95,7 +96,11 @@ impl Shell {
                     (false, busy),
                     p,
                 )
-                .on_click(cx.listener(|this, _, window, cx| this.room_open_code(window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.rooms.careers.offer() == Offer::Ready {
+                        this.room_open_code(window, cx);
+                    }
+                })),
             )
     }
 
@@ -104,6 +109,10 @@ impl Shell {
     fn coop_list(&self, elsewhere: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let list = match self.rooms.careers.listing() {
             Listing::Loading => return list_loading(tr("Loading careers\u{2026}"), p),
+            Listing::Outdated => {
+                let [title, body] = outdated_lines();
+                return list_note(IconName::Lock, title.to_owned(), body, p);
+            }
             Listing::Refused(why) => {
                 return list_note(
                     IconName::Lock,
@@ -154,7 +163,7 @@ impl Shell {
             .room
             .as_deref()
             .is_some_and(|code| self.rooms.is_own_room(code));
-        let busy = self.rooms.occupied();
+        let busy = self.rooms.occupied() || careers.offer() != Offer::Ready;
         let starting = self.rooms.starting.is_some() && careers.pick == Pick::Saved(id.to_owned());
         let delete = career.owned.then(|| {
             let ask = id.to_owned();

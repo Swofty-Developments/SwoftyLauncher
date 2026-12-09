@@ -381,6 +381,8 @@ impl Host<Account> for Shell {
         if matches!(change, AccountChange::Left) {
             self.room_leave(cx);
         }
+        let token = self.account.session.as_ref().map(|s| s.token.as_str());
+        self.rooms.follow_account(token);
         self.follow_online_access(cx);
     }
 }

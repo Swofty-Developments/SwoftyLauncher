@@ -419,13 +419,16 @@ impl Multiplayer {
     }
 
     /// Reads the player's saved careers off the UI thread. A session module or a room server from before career
-    /// rooms answers with an error, which leaves the create form with race rooms only.
+    /// rooms answers with an error, and the Co-op page then offers no career room. The answer is taken only
+    /// while the account that asked is still the one signed in.
     pub(super) fn poll_careers<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (m, needs) = host.split();
         let Some(token) = needs.token.map(str::to_owned) else {
             return;
         };
+        m.careers.belongs_to(Some(&token));
         m.careers.polling = true;
+        let asked = token.clone();
         let data = needs.store.root.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -436,7 +439,10 @@ impl Multiplayer {
                 })
                 .await;
             this.update(cx, |host, cx| {
-                host.split().0.careers.took(result, Instant::now());
+                let careers = &mut host.split().0.careers;
+                if careers.is_for(&asked) {
+                    careers.took(result, Instant::now());
+                }
                 cx.notify();
             })
             .ok();
@@ -445,7 +451,7 @@ impl Multiplayer {
     }
 
     /// Deletes the saved career with `id` off the UI thread. The room server refuses anyone but the player who
-    /// started it, and the form shows why.
+    /// started it, and the page shows why, while the account that asked is still the one signed in.
     pub(super) fn delete_career<H: Host<Self>>(host: &mut H, id: String, cx: &mut Context<H>) {
         let (m, needs) = host.split();
         let Some(token) = needs.token.map(str::to_owned) else {
@@ -459,6 +465,7 @@ impl Multiplayer {
         if !m.careers.begin_delete(&id) {
             return;
         }
+        let owner = token.clone();
         let data = needs.store.root.clone();
         cx.spawn(async move |this, cx| {
             let asked = id.clone();
@@ -470,7 +477,10 @@ impl Multiplayer {
                 })
                 .await;
             this.update(cx, |host, cx| {
-                host.split().0.careers.deleted(&id, result);
+                let careers = &mut host.split().0.careers;
+                if careers.is_for(&owner) {
+                    careers.deleted(&id, result);
+                }
                 cx.notify();
             })
             .ok();

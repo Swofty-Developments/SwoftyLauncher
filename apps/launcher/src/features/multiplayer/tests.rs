@@ -1396,12 +1396,14 @@ mod career {
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Pick, career_code_hint,
+        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Pick, career_code_hint,
         career_doing, career_member_word, career_meta, career_steps, career_title, career_wait_lines,
-        coop_about, coop_room_name, delete_question, delete_warning, pickable,
+        coop_about, coop_room_name, delete_question, delete_warning, outdated_lines, pickable,
     };
-    use super::super::model::{StepCard, back_word, followed, is_coop_room, race_settings, strip_words};
-    use super::super::state::listed_rooms;
+    use super::super::model::{
+        StepCard, back_word, followed, is_coop_room, kept_form, race_settings, strip_words,
+    };
+    use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
     use super::{failed_step, member, room, row, session, step, stepped};
     use crate::shell::Page;
@@ -1509,6 +1511,140 @@ mod career {
             "careers that are listed stay, with the reason under them"
         );
         assert_eq!(c.error.as_deref(), Some(NO_ACCESS));
+    }
+
+    #[test]
+    fn the_co_op_page_offers_rooms_only_with_a_session_module_that_knows_them() {
+        let now = Instant::now();
+        let asks = |c: &Careers| {
+            (
+                c.settings("Ana's career".into(), &Pick::New).is_some(),
+                c.settings("Ana's career".into(), &Pick::Saved("4411".into()))
+                    .is_some(),
+            )
+        };
+        let mut c = Careers::default();
+        assert_eq!(c.offer(), Offer::Unknown, "nothing answered yet");
+        assert_eq!(asks(&c), (false, false), "so no room is asked for");
+        assert_eq!(c.listing(), Listing::Loading);
+
+        c.took(Err("this module has no op `careers.list`".into()), now);
+        assert_eq!(
+            c.offer(),
+            Offer::Outdated,
+            "a session module from before career rooms"
+        );
+        assert_eq!(asks(&c), (false, false), "which would open a race room");
+        assert_eq!(
+            c.listing(),
+            Listing::Outdated,
+            "the page says so in place of the module's sentence"
+        );
+        let said = outdated_lines().join(" ");
+        assert!(said.contains("newer session module"), "{said}");
+        assert!(said.contains("Restart the launcher to update it"), "{said}");
+
+        for failed in [
+            "the room server didn't answer",
+            "your Discord account does not have Co-op access",
+            "the session module isn't loaded",
+        ] {
+            c.took(Err(failed.into()), now);
+            assert_eq!(c.offer(), Offer::Unknown, "{failed}");
+            assert_eq!(asks(&c), (false, false), "{failed}");
+            assert_eq!(c.listing(), Listing::Refused(failed));
+        }
+
+        c.took(Ok(vec![career("4411", &[("u1", "Ana"), ("u2", "Max")])]), now);
+        assert_eq!(c.offer(), Offer::Ready);
+        assert_eq!(asks(&c), (true, true));
+        c.took(Err("the room server didn't answer".into()), now);
+        assert_eq!(
+            c.offer(),
+            Offer::Ready,
+            "a module that read the careers once knows career rooms"
+        );
+        assert_eq!(asks(&c), (true, true));
+    }
+
+    #[test]
+    fn a_room_that_didnt_open_keeps_its_popup_and_its_error_while_the_player_is_elsewhere() {
+        let create = || Some(RoomDialog::Create);
+        assert_eq!(
+            kept_form(create(), None, false),
+            (None, None),
+            "a popup nothing was asked of closes with its page"
+        );
+
+        // The player leaves while the room is being opened, and it fails while they are away.
+        let (dialog, error) = kept_form(create(), None, true);
+        assert_eq!(
+            (&dialog, &error),
+            (&create(), &None),
+            "the popup waits for the answer"
+        );
+        let failed = Some("Couldn't read your addons: the profile is missing".to_owned());
+        // Coming back is a page change as well.
+        let (dialog, error) = kept_form(dialog, failed.clone(), false);
+        assert_eq!(
+            (&dialog, &error),
+            (&create(), &failed),
+            "back on the page, the popup says why the room didn't open"
+        );
+        assert_eq!(
+            kept_form(dialog, error, false),
+            (create(), failed.clone()),
+            "and it stays until the player closes it or tries again"
+        );
+        assert_eq!(
+            kept_form(None::<RoomDialog>, failed.clone(), false),
+            (None, failed),
+            "a start that had no popup keeps its error under the page's actions"
+        );
+    }
+
+    #[test]
+    fn the_careers_are_one_sign_ins_and_go_when_it_does() {
+        let now = Instant::now();
+        let anas = vec![career("4411", &[("u1", "Ana"), ("u2", "Max")])];
+        let read_by_ana = || {
+            let mut c = Careers::default();
+            assert!(c.belongs_to(Some("ana")));
+            c.took(Ok(anas.clone()), now);
+            c.deleted(
+                "4411",
+                Err("only the player who started the career can delete it".into()),
+            );
+            c
+        };
+
+        let mut c = read_by_ana();
+        assert!(!c.belongs_to(Some("ana")), "the same sign-in, checked again");
+        assert_eq!(c.listing(), Listing::Careers(&anas));
+        assert!(c.is_for("ana"));
+
+        assert!(c.belongs_to(None), "signed out");
+        assert_eq!(c.listing(), Listing::Loading, "nothing is left of them");
+        assert!(c.list.is_empty() && c.error.is_none() && c.refused.is_none());
+        assert_eq!(c.offer(), Offer::Unknown);
+        assert!(!c.is_for("ana"), "an answer still on its way is nobody's");
+
+        let mut c = read_by_ana();
+        (c.polling, c.deleting) = (true, Some("4411".into()));
+        assert!(c.belongs_to(Some("max")), "another account signed in");
+        assert!(c.list.is_empty() && c.refused.is_none());
+        assert!(
+            !c.polling && c.deleting.is_none(),
+            "its own read and delete start afresh"
+        );
+        assert!(c.due(now), "and its careers are asked for at once");
+        assert!(!c.is_for("ana") && c.is_for("max"));
+        c.took(Err("the room server didn't answer".into()), now);
+        assert_eq!(
+            c.listing(),
+            Listing::Refused("the room server didn't answer"),
+            "its own failed read shows its sentence, not the first account's careers"
+        );
     }
 
     #[test]
@@ -1787,10 +1923,16 @@ mod career {
         c.deleted("2", Err(refusal.into()));
         assert!(c.deleting.is_none());
         assert_eq!(c.list.len(), 2, "the server refused, so it stays");
-        assert_eq!(c.error.as_deref(), Some(refusal));
+        assert_eq!(c.refused.as_deref(), Some(refusal));
+        c.took(Ok(c.list.clone()), Instant::now());
+        assert_eq!(
+            c.refused.as_deref(),
+            Some(refusal),
+            "the next read of the careers doesn't erase it"
+        );
 
         assert!(c.begin_delete("2"));
-        assert!(c.error.is_none(), "a new try clears the last refusal");
+        assert!(c.refused.is_none(), "a new try clears the last refusal");
         c.deleted("2", Ok(()));
         assert!(c.find("2").is_none());
         assert!(c.find("1").is_some());
