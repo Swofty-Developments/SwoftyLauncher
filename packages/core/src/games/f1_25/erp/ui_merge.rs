@@ -7,17 +7,37 @@ use crate::Result;
 
 const SHARE_LEAVES_ENV: &str = "SWOFTY_PKG_SHARE_LEAVES";
 
-fn share_leaves() -> bool {
-    !std::env::var(SHARE_LEAVES_ENV).is_ok_and(|v| v.trim() == "0")
+#[derive(Clone, Copy, PartialEq)]
+enum Sharing {
+    Off,
+    WhenTooBig,
+    Always,
 }
 
-/// The bytes of a UI package the build writes: identical leaf chunks once, unless
-/// `SWOFTY_PKG_SHARE_LEAVES=0`.
-pub fn ui_bytes(pkg: &Pkg) -> swofty_formats::Result<Vec<u8>> {
-    match share_leaves() {
-        true => pkg.to_bytes_shared(),
-        false => pkg.to_bytes(),
+fn sharing() -> Sharing {
+    match std::env::var(SHARE_LEAVES_ENV).ok().as_deref().map(str::trim) {
+        Some("0") => Sharing::Off,
+        Some("1") => Sharing::Always,
+        _ => Sharing::WhenTooBig,
     }
+}
+
+fn bytes_with(pkg: &Pkg, sharing: Sharing) -> swofty_formats::Result<Vec<u8>> {
+    if sharing == Sharing::Always {
+        return pkg.to_bytes_shared();
+    }
+    let plain = pkg.to_bytes()?;
+    if sharing == Sharing::Off || plain.len() <= crate::hud::walk::PKG_LIMIT {
+        return Ok(plain);
+    }
+    pkg.to_bytes_shared()
+}
+
+/// The bytes of a UI package the build writes: the normal form, or identical leaf chunks once when
+/// the normal form is over the game's 8 MiB package limit. `SWOFTY_PKG_SHARE_LEAVES=0` never shares,
+/// `=1` always does.
+pub fn ui_bytes(pkg: &Pkg) -> swofty_formats::Result<Vec<u8>> {
+    bytes_with(pkg, sharing())
 }
 
 /// Where two addons that replace the same whole UI resource were merged node by node, and the nodes

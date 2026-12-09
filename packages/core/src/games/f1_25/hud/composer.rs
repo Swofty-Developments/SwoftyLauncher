@@ -835,7 +835,17 @@ mod tests {
         let shared = compose_bytes(&pkg).unwrap();
         assert!(plain.len() > walk::PKG_LIMIT, "{}", plain.len());
         assert!(shared.len() < walk::PKG_LIMIT, "{}", shared.len());
+        assert_eq!(shared, pkg.to_bytes_shared().unwrap());
         assert!(check_size(dials::TEMPLATE, "UIDF", &[plain]).is_err());
         assert!(check_size(dials::TEMPLATE, "UIDF", &[shared]).is_ok());
+    }
+
+    #[test]
+    fn a_file_under_the_limit_is_written_as_it_always_was() {
+        let pkg = rows(1_000);
+        let plain = pkg.to_bytes().unwrap();
+        assert!(plain.len() < walk::PKG_LIMIT);
+        assert_ne!(plain, pkg.to_bytes_shared().unwrap());
+        assert_eq!(compose_bytes(&pkg).unwrap(), plain);
     }
 }
