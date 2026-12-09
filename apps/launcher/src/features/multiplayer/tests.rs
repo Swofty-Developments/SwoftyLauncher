@@ -1401,7 +1401,7 @@ mod career {
         coop_about, coop_room_name, delete_question, delete_warning, outdated_lines, pickable,
     };
     use super::super::model::{
-        StepCard, back_word, followed, is_coop_room, kept_form, race_settings, strip_words,
+        StepCard, back_word, followed, form_on, is_coop_room, kept_form, race_settings, strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -1600,6 +1600,31 @@ mod career {
             kept_form(None::<RoomDialog>, failed.clone(), false),
             (None, failed),
             "a start that had no popup keeps its error under the page's actions"
+        );
+    }
+
+    #[test]
+    fn a_room_that_didnt_open_says_so_only_on_the_page_that_asked_for_it() {
+        let (mp, coop) = (Page::Multiplayer, Page::Coop);
+        for here in [mp, coop] {
+            for from_coop in [false, true] {
+                assert!(
+                    form_on(here, from_coop, false),
+                    "a popup nothing was asked of is on the page that opened it"
+                );
+            }
+        }
+        // New career on the Co-op page, without F1 25: the error is the Co-op page's.
+        assert!(form_on(coop, true, true));
+        assert!(
+            !form_on(mp, true, true),
+            "the Multiplayer page asked for nothing, so it shows no error and no popup"
+        );
+        // Create room or Join with code on the Multiplayer page, while it is being opened or once it failed.
+        assert!(form_on(mp, false, true));
+        assert!(
+            !form_on(coop, false, true),
+            "the Co-op page doesn't show the Multiplayer page's join popup or its error"
         );
     }
 

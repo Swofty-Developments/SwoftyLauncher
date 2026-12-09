@@ -754,6 +754,14 @@ pub(crate) fn kept_form<D>(
     (dialog.filter(|_| asked), error)
 }
 
+/// Whether the Online page `here` shows the rooms popup and the reason a room didn't open. Once a room was asked
+/// for (`asked`: it is being opened, or it didn't open), both belong to the page that asked, which `from_coop`
+/// says is the Co-op page, and the other page shows neither: it asked for nothing. A popup nothing was asked of
+/// is on the page that opened it, the only one it lives on ([`kept_form`]).
+pub(crate) fn form_on(here: Page, from_coop: bool, asked: bool) -> bool {
+    !asked || (here == Page::Coop) == from_coop
+}
+
 /// What the button that leaves a room that is over says, on the page the room lives under (`home`).
 pub(crate) fn back_word(home: Page) -> &'static str {
     match home {
