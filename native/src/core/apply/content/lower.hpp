@@ -1242,7 +1242,7 @@ inline std::vector<PoolScan> scan_pools(const std::function<std::optional<std::s
         return ids;
     };
     LabelIds season_ids = label_ids(box_world::SEASONS, box_world::SEASON_ROW, "statId");
-    LabelIds mode_ids = label_ids("game_setup.game_setup_modes", "game_setup_mode", "statId");
+    LabelIds mode_ids = label_ids("game_setup.game_setup_modes", "game_setup_mode", "stat_id");
     for (auto &spec : POOLS) {
         PoolScan scan{spec.registry, spec.table, 0, -1, {}};
         std::string base = std::string(spec.table) + "." + spec.row + "_";

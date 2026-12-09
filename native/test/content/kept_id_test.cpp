@@ -104,7 +104,7 @@ static void duplicates_are_named()
     Db same = profile_db();
     same.rows("game_setup.seasons", "season", {season("sw09_season", 25), season("box_season", 25), season("other", 9)});
     same.rows("game_setup.game_setup_modes", "game_setup_mode",
-              {{{"_metadata_", "f1"}, {"statId", "0"}}, {{"_metadata_", "swofty_f1"}, {"statId", "20"}}});
+              {{{"_metadata_", "f1"}, {"stat_id", "0"}}, {{"_metadata_", "swofty_f1"}, {"stat_id", "20"}}});
     same.rows("track_data.track_layers", "TrackLayer",
               {layer("sw09_world", 25, "swofty_f1", "sw09_season"), layer("box_world", 25, "swofty_f1", "box_season")});
     auto again_scans = same.scan();
@@ -113,6 +113,10 @@ static void duplicates_are_named()
           "two layers whose seasons are different labels with the same stat id share the season bit: " +
               (again.duplicates.empty() ? std::string() : again.duplicates[0].shared));
     check(again_scans[bw::SEASON_IDS].duplicates.size() == 1, "and the season table's own twin is named too");
+    Db wrong_field = same;
+    wrong_field.rows("game_setup.game_setup_modes", "game_setup_mode", {{{"_metadata_", "swofty_f1"}, {"statId", "20"}}});
+    check(wrong_field.scan()[bw::LAYER_IDS].duplicates[0].shared.empty(),
+          "a mode row keyed statId is not read: the baseline database's mode rows use stat_id (f1_26 is 13)");
     Db apart = same;
     apart.rows("track_data.track_layers", "TrackLayer",
                {layer("sw09_world", 25, "swofty_f1", "sw09_season"), layer("box_world", 25, "swofty_f1", "other")});
