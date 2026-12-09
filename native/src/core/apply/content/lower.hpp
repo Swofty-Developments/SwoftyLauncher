@@ -1167,10 +1167,20 @@ inline bool stock_twin(std::string_view table, std::string_view x, std::string_v
 
 inline constexpr const char *CLASH_PREFIX = "stat-id clash: ";
 
+inline constexpr const char *TWIN_PREFIX = "stat-id twin: ";
+
+inline bool is_twin(const PoolScan &scan, const DuplicateId &d)
+{
+    return scan.registry == box_world::LAYER_IDS && d.shared.empty();
+}
+
 inline std::string duplicate_line(const PoolScan &scan, const DuplicateId &d)
 {
-    return std::string(CLASH_PREFIX) + "table " + scan.table + " holds stat id " + std::to_string(d.id) + " twice (rows " +
-           d.first + ", " + d.second + ")" +
+    std::string rows = "table " + scan.table + " holds stat id " + std::to_string(d.id) + " twice (rows " + d.first + ", " +
+                       d.second + ")";
+    if (is_twin(scan, d))
+        return std::string(TWIN_PREFIX) + rows + "; no mode and season finds both, so nothing is doubled";
+    return std::string(CLASH_PREFIX) + rows +
            (d.shared.empty() ? std::string()
                              : "; both answer " + d.shared + ", so one query finds both and that world is doubled");
 }

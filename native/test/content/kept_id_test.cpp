@@ -91,6 +91,10 @@ static void pools_take_the_gaps()
           "the branding pool starts above stock branding 12");
 }
 
+static Row scenario(const char *label, int id) { return {{"_metadata_", label}, {"statId", std::to_string(id)}}; }
+
+static bool reaches_status(const std::string &line) { return line.rfind(content::CLASH_PREFIX, 0) == 0; }
+
 static void duplicates_are_named()
 {
     auto scans = profile_db().scan();
@@ -98,8 +102,10 @@ static void duplicates_are_named()
     check(layers.duplicates.size() == 1 && layers.duplicates[0].id == 15, "the layer table holds stat id 15 twice");
     check(layers.duplicates[0].shared.empty(), "two modes that differ share nothing");
     std::string line = content::duplicate_line(layers, layers.duplicates[0]);
-    check(line == "stat-id clash: table track_data.track_layers holds stat id 15 twice (rows sw12_world, f1_swp)",
-          "the line names the table, the id and both rows: " + line);
+    check(line == "stat-id twin: table track_data.track_layers holds stat id 15 twice (rows sw12_world, f1_swp); no mode and "
+                  "season finds both, so nothing is doubled",
+          "layers on one id in different modes and seasons (2012 + Progressive) get the calm twin line: " + line);
+    check(!reaches_status(line) && line.find("clash") == std::string::npos, "and it never reaches the status");
 
     Db same = profile_db();
     same.rows("game_setup.seasons", "season", {season("sw09_season", 25), season("box_season", 25), season("other", 9)});
@@ -113,6 +119,19 @@ static void duplicates_are_named()
           "two layers whose seasons are different labels with the same stat id share the season bit: " +
               (again.duplicates.empty() ? std::string() : again.duplicates[0].shared));
     check(again_scans[bw::SEASON_IDS].duplicates.size() == 1, "and the season table's own twin is named too");
+    check(reaches_status(content::duplicate_line(again, again.duplicates[0])) &&
+              content::duplicate_line(again, again.duplicates[0]).find("both answer") != std::string::npos,
+          "a layer pair that shares a query is a clash line with the status");
+    auto &season_dup = again_scans[bw::SEASON_IDS];
+    check(!season_dup.duplicates.empty() && reaches_status(content::duplicate_line(season_dup, season_dup.duplicates[0])),
+          "a season duplicate is a clash line with the status");
+    Db scen = profile_db();
+    scen.rows("game_setup.scenarios", "scenario", {scenario("a", 20), scenario("b", 20)});
+    auto scen_scans = scen.scan();
+    check(!scen_scans[content::SCENARIO_IDS].duplicates.empty() &&
+              reaches_status(content::duplicate_line(scen_scans[content::SCENARIO_IDS],
+                                                     scen_scans[content::SCENARIO_IDS].duplicates[0])),
+          "a duplicate in another table is a clash line with the status");
     Db wrong_field = same;
     for (auto it = wrong_field.keys.begin(); it != wrong_field.keys.end();)
         it = it->first.rfind("game_setup.game_setup_modes.", 0) == 0 ? wrong_field.keys.erase(it) : std::next(it);
@@ -130,7 +149,6 @@ static void duplicates_are_named()
     check(scans[bw::SEASON_IDS].duplicates.empty(), "a table with no repeated id says nothing");
 }
 
-static Row scenario(const char *label, int id) { return {{"_metadata_", label}, {"statId", std::to_string(id)}}; }
 
 static void the_games_own_twin_is_not_a_clash()
 {
