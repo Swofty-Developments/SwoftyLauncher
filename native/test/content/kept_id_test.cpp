@@ -129,8 +129,8 @@ static void duplicates_are_named()
     scen.rows("game_setup.scenarios", "scenario", {scenario("a", 20), scenario("b", 20)});
     auto scen_scans = scen.scan();
     check(!scen_scans[content::SCENARIO_IDS].duplicates.empty() &&
-              reaches_status(content::duplicate_line(scen_scans[content::SCENARIO_IDS],
-                                                     scen_scans[content::SCENARIO_IDS].duplicates[0])),
+              reaches_status(
+                  content::duplicate_line(scen_scans[content::SCENARIO_IDS], scen_scans[content::SCENARIO_IDS].duplicates[0])),
           "a duplicate in another table is a clash line with the status");
     Db wrong_field = same;
     for (auto it = wrong_field.keys.begin(); it != wrong_field.keys.end();)
@@ -149,7 +149,6 @@ static void duplicates_are_named()
     check(scans[bw::SEASON_IDS].duplicates.empty(), "a table with no repeated id says nothing");
 }
 
-
 static void the_games_own_twin_is_not_a_clash()
 {
     Db db = profile_db();
@@ -159,12 +158,10 @@ static void the_games_own_twin_is_not_a_clash()
     reversed.rows("game_setup.scenarios", "scenario", {scenario("f1a_mp", 14), scenario("f1_world", 14)});
     check(reversed.scan()[content::SCENARIO_IDS].duplicates.empty(), "in either order");
     Db third = profile_db();
-    third.rows("game_setup.scenarios", "scenario",
-               {scenario("f1_world", 14), scenario("f1a_mp", 14), scenario("sw_extra", 14)});
+    third.rows("game_setup.scenarios", "scenario", {scenario("f1_world", 14), scenario("f1a_mp", 14), scenario("sw_extra", 14)});
     auto scans = third.scan();
     auto &dups = scans[content::SCENARIO_IDS].duplicates;
-    check(dups.size() == 1 && dups[0].id == 14 && dups[0].second == "sw_extra",
-          "a third row on id 14 still reports");
+    check(dups.size() == 1 && dups[0].id == 14 && dups[0].second == "sw_extra", "a third row on id 14 still reports");
     Db other = profile_db();
     other.rows("game_setup.scenarios", "scenario", {scenario("f1_world", 14), scenario("sw_extra", 14)});
     check(other.scan()[content::SCENARIO_IDS].duplicates.size() == 1, "one twin label with a stranger still reports");
