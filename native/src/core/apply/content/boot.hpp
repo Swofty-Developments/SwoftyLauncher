@@ -828,6 +828,8 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
             x.owners.insert(owner);
             for (auto &l : plan.lines)
                 lines.push_back(l);
+            for (auto &l : plan.status)
+                x.status["swofty.core"].push_back(l);
             for (auto &rd : plan.redirects)
                 x.redirects.push_back(rd);
             x.groups.insert(x.groups.end(), plan.groups.begin(), plan.groups.end());
