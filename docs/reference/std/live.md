@@ -605,7 +605,7 @@ A group whose chain the knowledge base has no verified row for reads only under 
 
 The core also subscribes to the game's `r_car_to_car_col` and `vehicle_status_changed` bus messages (the bus group) to fire `telemetry.collision` and `telemetry.retirement` without UDP; see [Telemetry](./telemetry#events).
 
-On Steam depot 26566308, wheel contact surfaces are also available from the native reader. The availability bit is set when at least one wheel yields a valid surface code. If all four native reads are unavailable, the UDP source can supply the field.
+On Steam depot 26566308, wheel contact surfaces are also available from the native reader. Native wheel surfaces are sampled every 50 ms on live ticks, independently of the 500 ms tyre job. The availability bit is set when at least one wheel yields a valid surface code. If all four native reads are unavailable, the UDP source can supply the field.
 
 ## From the game's UDP packets
 

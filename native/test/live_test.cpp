@@ -1646,6 +1646,17 @@ static void test_detail()
     live.update(2.5);
     CHECK(!(live.details[0].have & SWOFTY_LIVE_HAVE_LAP_TIMES) && !live.details[0].best_lap_ms);
 
+    a.put<uint32_t>(front_left_material + S::id, 4u);
+    live.update(2.549);
+    CHECK(live.cars[0].surface[2] == 0);
+    live.update(2.55);
+    CHECK(live.cars[0].surface[2] == 4);
+    a.put<uint32_t>(front_left_material + S::id, 0u);
+    live.update(2.599);
+    CHECK(live.cars[0].surface[2] == 4);
+    live.update(2.60);
+    CHECK(live.cars[0].surface[2] == 0);
+
     double surface_sample_time = 3.5;
     for (uint32_t code : {4u, 0u, 12u}) {
         a.put<uint32_t>(front_left_material + S::id, code);
@@ -1657,7 +1668,7 @@ static void test_detail()
     }
 
     Gates off = Gates::all();
-    off.on[G_LAP_TIMES] = off.on[G_GRID] = off.on[G_TYRE_WEAR] = off.on[G_TYRE_AGE] = false;
+    off.on[G_LAP_TIMES] = off.on[G_GRID] = off.on[G_TYRES] = off.on[G_TYRE_WEAR] = off.on[G_TYRE_AGE] = false;
     Live quiet(w.mem(), sites, off);
     quiet.update(0.0);
     quiet.update(1.0);
@@ -1665,6 +1676,11 @@ static void test_detail()
         SWOFTY_LIVE_HAVE_GRID | SWOFTY_LIVE_HAVE_LAP_TIMES | SWOFTY_LIVE_HAVE_TYRE_WEAR | SWOFTY_LIVE_HAVE_TYRE_AGE;
     CHECK(!(quiet.details[1].have & detail_bits) && !quiet.details[1].grid_position && !quiet.details[1].tyre_wear[2]);
     CHECK(quiet.cars[1].have & SWOFTY_LIVE_HAVE_CLASS);
+    CHECK(quiet.cars[0].have & SWOFTY_LIVE_HAVE_SURFACE);
+    a.put<uintptr_t>(tyres + L::tyres::per_vehicle, 0);
+    quiet.update(1.05);
+    CHECK(!(quiet.cars[0].have & SWOFTY_LIVE_HAVE_SURFACE));
+    a.put<uintptr_t>(tyres + L::tyres::per_vehicle, vehicles);
 
     Sites no_chain = sites;
     no_chain.wheel_chain = false;
