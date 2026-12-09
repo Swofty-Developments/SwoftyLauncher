@@ -9,6 +9,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::career::{career_step_title, is_career, keeps_detail, skips_step};
 use crate::shell::Page;
+use crate::shell::tabs::after_access;
 
 /// Where the game is, in the page header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -726,6 +727,23 @@ pub(crate) fn followed(was: Option<Page>, home: Option<Page>, page: Page, away: 
     match (was, home) {
         (Some(was), Some(home)) if was != home && page == was && !away => Some(home),
         _ => None,
+    }
+}
+
+/// Where a player on `page` goes when access to the rooms or to Co-op is given or taken away (`access`, `coop`
+/// are what the account has now): nowhere from a page that is still theirs. From one that went with the access
+/// they go with the room they were looking at there, to the page it lives under now (`was` and `home` are its
+/// page before and after), and without one to Time Trial.
+pub(crate) fn after_access_change(
+    (access, coop): (bool, bool),
+    page: Page,
+    (was, home): (Option<Page>, Option<Page>),
+    away: bool,
+) -> Page {
+    let allowed = |page: Page| after_access(access, coop, page);
+    match allowed(page) {
+        same if same == page => page,
+        gone => followed(was, home, page, away).map_or(gone, allowed),
     }
 }
 

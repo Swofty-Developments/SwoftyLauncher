@@ -1401,7 +1401,8 @@ mod career {
         coop_about, coop_room_name, delete_question, delete_warning, outdated_lines, pickable,
     };
     use super::super::model::{
-        StepCard, back_word, followed, form_on, is_coop_room, kept_form, race_settings, strip_words,
+        StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form, race_settings,
+        strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -1851,6 +1852,32 @@ mod career {
             followed(Some(coop), None, coop, false).is_none(),
             "a room just left"
         );
+    }
+
+    #[test]
+    fn losing_a_page_while_looking_at_its_room_follows_the_room() {
+        let (mp, coop, tt) = (Page::Multiplayer, Page::Coop, Page::Online);
+        // Co-op access goes while the player looks at their co-op room: it lives under Multiplayer now.
+        assert!(after_access_change((true, false), coop, (Some(coop), Some(mp)), false) == mp);
+        assert!(
+            after_access_change((true, false), coop, (Some(coop), Some(mp)), true) == tt,
+            "a player who stepped out to the careers has no room on the screen to follow"
+        );
+        assert!(
+            after_access_change((true, false), coop, (None, None), false) == tt,
+            "without a room, off to Time Trial"
+        );
+        assert!(
+            after_access_change((false, false), coop, (Some(coop), Some(mp)), false) == tt,
+            "with neither page the room has nowhere to show"
+        );
+        // And the other way round: multiplayer access goes while the player looks at a race room.
+        assert!(after_access_change((false, true), mp, (Some(mp), Some(coop)), false) == coop);
+        assert!(
+            after_access_change((true, false), mp, (Some(mp), Some(mp)), false) == mp,
+            "a page that is still the player's stays"
+        );
+        assert!(after_access_change((true, false), Page::News, (Some(coop), Some(mp)), false) == Page::News);
     }
 
     #[test]
