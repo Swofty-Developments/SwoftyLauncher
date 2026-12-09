@@ -114,6 +114,8 @@ static void duplicates_are_named()
               (again.duplicates.empty() ? std::string() : again.duplicates[0].shared));
     check(again_scans[bw::SEASON_IDS].duplicates.size() == 1, "and the season table's own twin is named too");
     Db wrong_field = same;
+    for (auto it = wrong_field.keys.begin(); it != wrong_field.keys.end();)
+        it = it->first.rfind("game_setup.game_setup_modes.", 0) == 0 ? wrong_field.keys.erase(it) : std::next(it);
     wrong_field.rows("game_setup.game_setup_modes", "game_setup_mode", {{{"_metadata_", "swofty_f1"}, {"statId", "20"}}});
     check(wrong_field.scan()[bw::LAYER_IDS].duplicates[0].shared.empty(),
           "a mode row keyed statId is not read: the baseline database's mode rows use stat_id (f1_26 is 13)");
