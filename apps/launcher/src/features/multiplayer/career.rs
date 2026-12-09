@@ -63,6 +63,8 @@ pub(crate) struct Careers {
     /// Why the last read or delete failed.
     pub(super) error: Option<String>,
     pub(super) polling: bool,
+    /// The read that is out was asked for before a career was deleted, so its answer may still list it.
+    pub(super) outrun: bool,
     pub(super) at: Option<Instant>,
     /// The career being deleted.
     pub(super) deleting: Option<String>,
@@ -150,9 +152,14 @@ impl Careers {
     }
 
     /// Takes a read of the saved careers. An error before any list was read stands where the list would; one
-    /// after it keeps the list shown and says why.
+    /// after it keeps the list shown and says why. A read a delete has outrun is dropped and asked again, as
+    /// it may list the career that is gone.
     pub(super) fn took(&mut self, result: Result<Vec<Career>, String>, now: Instant) {
         self.polling = false;
+        if std::mem::take(&mut self.outrun) {
+            self.refresh();
+            return;
+        }
         self.at = Some(now);
         match result {
             Ok(list) => {
@@ -229,13 +236,15 @@ impl Careers {
         true
     }
 
-    /// Takes the answer to a delete: the career leaves the list, or the server's refusal shows over the careers
-    /// until the player asks for something else, whatever the next read answers.
+    /// Takes the answer to a delete: the career leaves the list, also for a read that is still out, or the
+    /// server's refusal shows over the careers until the player asks for something else, whatever the next
+    /// read answers.
     pub(super) fn deleted(&mut self, id: &str, result: Result<(), String>) {
         self.deleting = None;
         match result {
             Ok(()) => {
                 self.list.retain(|c| c.career_id != id);
+                self.outrun = self.polling;
                 self.refresh();
             }
             Err(e) => self.refused = Some(e),

@@ -1970,6 +1970,47 @@ mod career {
     }
 
     #[test]
+    fn a_read_that_a_delete_outran_doesnt_bring_the_career_back() {
+        let both = || {
+            vec![
+                career("1", &[("u1", "Ana")]),
+                career("2", &[("u1", "Ana"), ("u2", "Max")]),
+            ]
+        };
+        let mut c = listed(both());
+        // A read goes out, then the delete is answered before it.
+        c.polling = true;
+        assert!(c.begin_delete("2"));
+        c.deleted("2", Ok(()));
+        let read_at = Instant::now();
+        c.took(Ok(both()), read_at);
+        assert!(c.find("2").is_none(), "the read may be from before the delete");
+        assert!(!c.polling);
+        assert!(c.due(read_at), "so the list is read again at once");
+        c.polling = true;
+        c.took(Ok(vec![career("1", &[("u1", "Ana")])]), read_at);
+        assert_eq!(c.list.len(), 1, "a read sent after the delete is taken");
+        assert!(!c.due(read_at));
+
+        // With no read out, the next read is taken as it comes.
+        let mut c = listed(both());
+        assert!(c.begin_delete("2"));
+        c.deleted("2", Ok(()));
+        c.took(Ok(vec![career("1", &[("u1", "Ana")])]), Instant::now());
+        assert_eq!(c.list.len(), 1);
+        // A refused delete leaves a read that is out alone.
+        let mut c = listed(both());
+        c.polling = true;
+        assert!(c.begin_delete("2"));
+        c.deleted(
+            "2",
+            Err("only the player who started the career can delete it".into()),
+        );
+        c.took(Ok(both()), Instant::now());
+        assert!(c.find("2").is_some());
+    }
+
+    #[test]
     fn a_career_rooms_steps_tell_the_host_and_the_partner_what_to_do_in_the_game() {
         let titles = |host: bool, now: &CareerNow| -> Vec<String> {
             career_steps(host, now).into_iter().map(|s| s.title).collect()
