@@ -16,7 +16,7 @@ use swofty_formats::erp::{ErpFile, Resource};
 use swofty_formats::pkg::{Node, Pkg};
 
 use super::archives::read_frag;
-use super::career_select::{ADDON_SLOT, set_layout};
+use super::career_select::{ADDON_SLOT, set_layout, show_by_row};
 use super::node::*;
 use super::{Writer, era, hub, ui_file};
 use crate::Result;
@@ -135,7 +135,11 @@ pub fn build_templates(data: &[u8], era_ui: &[u8]) -> Result<Vec<u8>> {
     }
     let stock = named(list, STOCK, TEMPLATES)?.clone();
     for (name, slot) in TEMPLATE_SLOTS {
-        list.push(image_template(&era, &stock, name, slot)?);
+        let mut tpl = image_template(&era, &stock, name, slot)?;
+        if name == ROW_TEMPLATE {
+            show_by_row(&mut tpl)?;
+        }
+        list.push(tpl);
     }
     let out = doc.to_bytes()?;
     if Pkg::parse(&out)?.to_bytes()? != out {

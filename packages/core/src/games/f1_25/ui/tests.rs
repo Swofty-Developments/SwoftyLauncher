@@ -2399,6 +2399,16 @@ fn a_tile_with_an_image_gets_the_era_tile_templates_and_their_component() {
         for kid in ["title", "enabled"] {
             tpl.child(kid).unwrap();
         }
+        let shown = tpl
+            .props()
+            .unwrap()
+            .get("visible")
+            .and_then(|n| n.o().ok())
+            .and_then(|o| o.str_at("dbentry").ok());
+        assert_eq!(
+            shown,
+            (t == tile_image::ROW_TEMPLATE).then_some(career_select::ROW_SHOWN)
+        );
         let title = tpl.child("title").unwrap().props().unwrap();
         let localised = title
             .get("localise")
