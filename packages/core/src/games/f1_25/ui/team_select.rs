@@ -156,8 +156,18 @@ fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
         grid.slot_mut(CHILDREN)?.push(tile);
     }
     for i in 0..COLUMNS * ROWS {
-        let tile = grid.child_mut(&format!("entry_{i}"))?;
-        set_layout(tile, &[&format!("item_{}", i + 1)])?;
+        let stock_name = format!("entry_{i}");
+        let name = format!("gt3_entry_{i}");
+        // The stock carousel stays instantiated when hidden. Give the grouped entries
+        // distinct local name hashes and layout names as well as distinct full path IDs.
+        rename_refs(
+            &mut grid,
+            &format!("{grid_path}.{stock_name}"),
+            &format!("{grid_path}.{name}"),
+        );
+        let tile = grid.child_mut(&stock_name)?;
+        rename(tile, &name)?;
+        set_layout(tile, &[&format!("gt3_item_{i}")])?;
         let content = tile.child_mut("content")?;
         content
             .slot_mut(CHILDREN)?
@@ -272,7 +282,7 @@ fn carousel_scene(stock: &[u8], livery: &[u8]) -> Result<Vec<u8>> {
         let children = idf::children_mut(&mut container)?;
         children.clear();
         for i in 0..COLUMNS * ROWS {
-            let mut item = element_copy(sample, &format!("item_{}", i + 1), 10 + i as u32)?;
+            let mut item = element_copy(sample, &format!("gt3_item_{i}"), 10 + i as u32)?;
             retarget_preserving_material(&mut item, GT3_TILE)?;
             let x = ((i % COLUMNS) as f64 - (COLUMNS - 1) as f64 / 2.0) * 1.28;
             let y = 0.30 - (i / COLUMNS) as f64 * 0.97;
@@ -339,7 +349,9 @@ mod tests {
             assert!(canonical(listener).contains("Menu Extra1"));
             let tooltip = template.child(FOOTER).unwrap().child(MODEL_TOOLTIP).unwrap();
             assert!(canonical(tooltip).contains("Next model"));
-            let grid = template.find_mut("carousel.gt3_grid").unwrap();
+            let wrapper = template.child(CAROUSEL).unwrap();
+            let grid = wrapper.child(GRID).unwrap();
+            let stock = wrapper.child(CAROUSEL).unwrap();
             let props = grid.props().unwrap();
             assert_eq!(grid.type_code(), "UILA");
             for (prop, dbentry) in [
@@ -364,7 +376,22 @@ mod tests {
                 COLUMNS * ROWS
             );
             for i in 0..COLUMNS * ROWS {
-                let t = grid.child(&format!("entry_{i}")).unwrap();
+                let t = grid.child(&format!("gt3_entry_{i}")).unwrap();
+                if let Ok(stock_tile) = stock.child(&format!("entry_{i}")) {
+                    for id in ["id", "nameId"] {
+                        let hash = |node: &Node| {
+                            node.props()
+                                .unwrap()
+                                .at(id)
+                                .unwrap()
+                                .as_val()
+                                .unwrap()
+                                .as_u32()
+                                .unwrap()
+                        };
+                        assert_ne!(hash(t), hash(stock_tile), "{rel}: tile {i} shares a stock {id}");
+                    }
+                }
                 let content = t.child("content").unwrap();
                 assert!(
                     content.child("badge").is_ok(),
@@ -375,7 +402,7 @@ mod tests {
                     "{rel}: tile {i} still has pips"
                 );
             }
-            let summary = template.find_mut("carousel.gt3_model_summary").unwrap();
+            let summary = wrapper.child(MODEL_SUMMARY).unwrap();
             for (label, binding) in MODEL_SUMMARY_LABELS {
                 let text = summary.child(label).unwrap().props().unwrap().at("text").unwrap();
                 assert_eq!(text.as_obj().unwrap().str_at("dbentry").unwrap(), binding);
