@@ -18,6 +18,7 @@ pub mod patch;
 pub mod pit_info;
 pub mod rows;
 pub mod stock_rows;
+mod team_select;
 pub mod tile_image;
 pub mod track_select;
 pub mod track_select_gp;
@@ -208,12 +209,14 @@ pub fn build(
 
     write_databases(&erp("databases.erp"), state, archives)?;
     write_flow_persistent(&erp("flow_persistent.erp"), lang, archives)?;
+    let manufacturer = settings.addons.iter().any(|addon| addon.id == "swofty.gt3");
     let frontend = write_frontend(
         &erp("flow_frontend.erp"),
         input,
         writer,
         show_panel,
         &settings.tile_images,
+        manufacturer,
         archives,
     )?;
     write_leaderboard(&erp(LEADERBOARD_ARCHIVE), archives)?;
@@ -271,6 +274,7 @@ pub fn build(
         writer,
         out,
         frontend.grand_prix,
+        manufacturer,
         &mut build.lines,
         &mut build.warnings,
         archives,
