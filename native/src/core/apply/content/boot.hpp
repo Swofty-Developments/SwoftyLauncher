@@ -339,8 +339,8 @@ struct Expansion {
     // unless SWOFTY_BOX_WORLDS=0; host tools pass it.
     bool box_worlds = false;
     // A box whose content.package names a world gets that one (box_world.hpp, choose_named) when box worlds are on
-    // and SWOFTY_BOX_OWN_WORLDS=1; world_tracks lists the track folders that hold a world (unset in host tools: not
-    // looked at).
+    // and either world.auto_enable or SWOFTY_BOX_OWN_WORLDS=1. own_worlds stores the environment override.
+    // world_tracks lists the track folders that hold a world (unset in host tools: not looked at).
     bool own_worlds = false;
     box_world::WorldTracks world_tracks;
     // The content this game has shown it owns (swofty\entitlements.json), for a career.mode record's needs.

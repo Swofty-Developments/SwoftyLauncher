@@ -196,7 +196,10 @@ BoxInfo box_info(registry::Store &store, const std::string &package, const std::
             return nullptr;
         return &keep.emplace(key, std::move(rec.value)).first->second;
     };
-    return box_from_package(package, r.value, lookup, db_read(), content::box_world_tracks, db_list());
+    auto tracks = [auto_enable = r.value["world"]["auto_enable"].as_bool()](const std::string &name) {
+        return content::box_world_tracks(name, auto_enable);
+    };
+    return box_from_package(package, r.value, lookup, db_read(), tracks, db_list());
 }
 
 Entries box_entries(registry::Store &store, const std::vector<std::string> &chain)

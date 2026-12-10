@@ -795,6 +795,14 @@ inline void lower_named_world(const std::string &id, const Value &rec, const std
     bw::Named c = bw::choose_named(teams, list_season(row, list_from, read), own, read, tracks ? *tracks : bw::WorldTracks());
     if (!c.line.empty())
         plan.lines.push_back("content.package " + id + ": " + c.line);
+    const bool archive_missing = archive && c.checked && c.tracks.empty() &&
+                                 rec["world"]["auto_enable"].as_bool() && season_without_archive(rec["world"]);
+    if (archive_missing) {
+        archive = false;
+        c = bw::choose_named(teams, list_season(row, list_from, read), own, read, {});
+        if (!c.line.empty())
+            plan.lines.push_back("content.package " + id + ": " + c.line);
+    }
     if (!c.apply)
         return;
     std::optional<int64_t> season_id, layer_id, branding_id;
@@ -851,7 +859,9 @@ inline void lower_named_world(const std::string &id, const Value &rec, const std
     }
     row["season"] = c.season;
     std::string where;
-    if (!archive) {
+    if (archive_missing) {
+        where = "on " + c.from_layer + "'s world (" + c.name + " archive unavailable)";
+    } else if (!archive) {
         where = "on " + c.from_layer + "'s world (SWOFTY_BOX_OWN_WORLDS=1 loads " + c.name + ")";
     } else if (!c.checked) {
         where = "the track folders were not looked at";
@@ -875,10 +885,22 @@ inline void lower_named_world(const std::string &id, const Value &rec, const std
                          c.layer + layer_part + branding_part + "; " + where);
 }
 
+inline void lower_package_world(const std::string &id, const Value &rec, const std::string &mode, std::size_t teams,
+                                const std::string &list_from, Value &row, const Read &read, const StatIds &stat, Plan &plan,
+                                bool own_worlds, const box_world::WorldTracks *tracks)
+{
+    const Value &world = rec["world"];
+    bool use_archive = own_worlds || world["auto_enable"].as_bool();
+    if (world.is_object() && (use_archive || season_without_archive(world)))
+        lower_named_world(id, rec, mode, teams, list_from, row, read, stat, plan, use_archive ? tracks : nullptr,
+                          use_archive);
+}
+
 // box_worlds: give a box with more teams than its world has garages a world of its own (box_world.hpp). own_worlds
-// (SWOFTY_BOX_OWN_WORLDS=1): a box whose record names a world gets that one instead (lower_named_world); tracks lists
-// the track folders that hold it. Without it a record whose world names a season or branding block gets those on the
-// stock world (season_without_archive). piece: a virtual list only composed lists read (boot.hpp, composed_pieces),
+// (SWOFTY_BOX_OWN_WORLDS=1) or world.auto_enable: a box whose record names a world gets that one instead
+// (lower_named_world); tracks lists the track folders that hold it. Without either, a record whose world names a
+// season or branding block gets those on the stock world (season_without_archive). piece: a virtual list only composed
+// lists read (boot.hpp, composed_pieces),
 // which takes no scenario, category value or leaderboard.
 inline void lower_package(const std::string &id, const Value &rec, const Lookup &lookup, Plan &plan, const StatIds &stat = {},
                           const PersonMap *wear = nullptr, const Read &read = {}, const ConstructorTeams *constructors = nullptr,
@@ -994,9 +1016,8 @@ inline void lower_package(const std::string &id, const Value &rec, const Lookup 
     bool virt = rec["virtual_list"].is_bool() && rec["virtual_list"].as_bool();
     if (virt)
         plan.virtual_lists.push_back(list);
-    if (box_worlds && !virt && rec["world"].is_object() && (own_worlds || season_without_archive(rec["world"])))
-        lower_named_world(id, rec, mode, teams.size(), list_from, row, read, stat, plan, own_worlds ? tracks : nullptr,
-                          own_worlds);
+    if (box_worlds && !virt)
+        lower_package_world(id, rec, mode, teams.size(), list_from, row, read, stat, plan, own_worlds, tracks);
     const Value &listed = row;
     bool named = listed["season"].is_string() && listed["season"].as_string().rfind("swofty_world_", 0) == 0;
     if (box_worlds && !virt && mode == box_world::SETUP_MODE && !named)
