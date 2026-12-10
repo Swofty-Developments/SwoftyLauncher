@@ -269,3 +269,5 @@ src/core/guards/ai/ai_vehicle_slots_guard.cpp
 src/core/diagnostics/field_census.cpp
 src/core/capacity/plans.cpp
 src/core/capacity/relocate.cpp
+src/core/capacity/rip_scan.cpp
+src/core/capacity/vehicle_table.cpp
