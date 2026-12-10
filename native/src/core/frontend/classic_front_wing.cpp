@@ -13,6 +13,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <swofty/live.hpp>
@@ -94,9 +95,16 @@ bool apply_step(uintptr_t aero, int next, const Wing &previous)
         !std::isfinite(previous.drag) || std::abs(coefficient(fields, 4, int(previous.step)) - previous.lift) > 0.0001f ||
         std::abs(coefficient(fields, 16, int(previous.step)) - previous.drag) > 0.0001f)
         return false;
-    SIZE_T written = 0;
-    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(aero + 0x19b4), &updated, sizeof updated, &written) &&
-           written == sizeof updated;
+    auto *target = reinterpret_cast<void *>(aero + 0x19b4);
+    MEMORY_BASIC_INFORMATION memory{};
+    if (VirtualQuery(target, &memory, sizeof memory) != sizeof memory || memory.State != MEM_COMMIT || memory.Type == MEM_IMAGE ||
+        (memory.Protect != PAGE_READWRITE && memory.Protect != PAGE_WRITECOPY))
+        return false;
+    const size_t offset = reinterpret_cast<uintptr_t>(target) - reinterpret_cast<uintptr_t>(memory.BaseAddress);
+    if (offset >= memory.RegionSize || memory.RegionSize - offset < sizeof updated)
+        return false;
+    std::memcpy(target, &updated, sizeof updated);
+    return true;
 }
 
 void publish(std::string_view text, bool force = false)
