@@ -2618,6 +2618,58 @@
     }
    ],
    "used_by": []
+  },
+  {
+   "id": "game.solo_team_select_vm_handle_command",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 83 EC 48 80 B9 20 0C 00 00 00",
+   "match": "0x141c001f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141c001f0",
+   "kind": "func_start",
+   "names": [
+    "Game_SoloTeamSelectVm_HandleCommand"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "select",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/frontend/team_groups.cpp"
+   ]
+  },
+  {
+   "id": "game.grand_prix_continue_vm_spawn_driver_career_vehicle",
+   "section": ".xtls",
+   "pattern": "56 57 55 53 B8 A8 0C 02 00 E8 ?? ?? ?? ?? 48 29 C4",
+   "match": "0x141bffb30",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141bffb30",
+   "kind": "func_start",
+   "names": [
+    "Game_GrandPrixContinueVm_SpawnDriverCareerVehicle"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "select",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/frontend/team_groups.cpp"
+   ]
   }
  ]
 }

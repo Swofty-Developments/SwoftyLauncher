@@ -206,6 +206,7 @@ UNITS = [
     Unit('track_record', 'Round track record guard unit test'),
     Unit('track_select', 'Track select guard confirm decision unit test'),
     Unit('track_tabs', 'Track select Base / Addon tabs unit test'),
+    Unit('team_groups', 'Team select groups plan unit test'),
     Unit('build_proof', 'Per-build proof gates unit test'),
     Unit('mixin_gate', 'Core mixin set gate and commit lines unit test'),
     Unit('core_rank', 'Core mixin list rank order unit test'),
