@@ -131,6 +131,7 @@ std::mutex lock;
 State st;
 constinit guards::LogFirst<8> plan_lines, miss_lines, step_lines, refused_lines, probe_lines, outside_lines;
 constinit guards::LogFirst<4> list_lines;
+constinit guards::LogFirst<12> confirm_lines;
 
 struct ProbeState {
     bool read = false;
@@ -721,23 +722,40 @@ bool probe_tile(void *vm)
 bool commit_piece(void *vm)
 {
     const auto *scene = at<const uint8_t *>(vm, VM_SCENE);
-    if (!scene || (at<uint32_t>(scene, SCENE_BUSY_A) & ~2u) || (at<uint32_t>(scene, SCENE_BUSY_B) & ~2u) ||
-        !at<uint8_t>(vm, VM_CAN_SELECT))
+    const uint32_t busy_a = at<uint32_t>(scene, SCENE_BUSY_A);
+    const uint32_t busy_b = at<uint32_t>(scene, SCENE_BUSY_B);
+    const bool can_select = at<uint8_t>(vm, VM_CAN_SELECT) != 0;
+    if (!scene || (busy_a & ~2u) || (busy_b & ~2u) || !can_select) {
+        if (auto n = confirm_lines.note())
+            swofty::log("[team select] confirm waiting on the game (scene %p, busy %x/%x, can select %u)%s", scene, busy_a,
+                        busy_b, unsigned(can_select), n.tail ? n.tail : "");
         return true; // The game's own readiness checks will decline the command.
+    }
     void *current[2] = {nullptr, nullptr};
     reinterpret_cast<Resolve *>(resolve_at)(vm, current);
     size_t ti = at<size_t>(vm, VM_SELECTED_TILE);
-    if (ti >= st.plan.tiles.size() || st.plan.tiles[ti].group < 0)
+    if (ti >= st.plan.tiles.size() || st.plan.tiles[ti].group < 0) {
+        if (auto n = confirm_lines.note())
+            swofty::log("[team select] confirm has no grouped tile at %zu (tiles %zu)%s", ti, st.plan.tiles.size(),
+                        n.tail ? n.tail : "");
         return true;
+    }
     const Tile &tile = st.plan.tiles[ti];
-    if (tile.handles[tile.current] != OUTSIDE_HANDLE)
-        return true;
     const Group &group = st.groups[size_t(tile.group)];
     const Member &member = group.members[tile.members[tile.current]];
+    const bool outside = tile.handles[tile.current] == OUTSIDE_HANDLE;
+    if (auto n = confirm_lines.note())
+        swofty::log("[team select] confirm tile %zu member %zu: %s (%s the grid)%s", ti, tile.current + 1,
+                    member.label.c_str(), outside ? "outside" : "in", n.tail ? n.tail : "");
+    if (!outside)
+        return true;
     auto *teams = at<uint32_t *>(vm, VM_TILE_TEAMS), *end = at<uint32_t *>(vm, VM_TILE_TEAMS_END);
-    uint32_t handle = team_handle(vm, member.label);
-    if (!teams || end <= teams || ti >= size_t(end - teams) || handle == OUTSIDE_HANDLE)
+    if (!teams || end <= teams || ti >= size_t(end - teams)) {
+        if (auto n = confirm_lines.note())
+            swofty::log("[team select] confirm could not read the tile team for %s (tile %zu)%s", member.label.c_str(), ti,
+                        n.tail ? n.tail : "");
         return false;
+    }
 
     size_t picked;
     auto next = runtime::era::swap_in_piece(
@@ -754,18 +772,23 @@ bool commit_piece(void *vm)
         return false;
     }
 
-    uint32_t representative = teams[ti];
-    teams[ti] = handle;
+    const uint32_t representative = teams[ti];
+    // Loading the piece can register its team. Look it up against the table that will drive the session.
+    const uint32_t handle = team_handle(vm, member.label);
     void *chosen[2] = {nullptr, nullptr};
-    reinterpret_cast<Resolve *>(resolve_at)(vm, chosen);
+    if (handle != OUTSIDE_HANDLE) {
+        teams[ti] = handle;
+        reinterpret_cast<Resolve *>(resolve_at)(vm, chosen);
+    }
     if (!chosen[0] || !chosen[1]) {
         teams[ti] = representative;
         std::string rollback;
         bool restored = era_picker::recompose(st.list.c_str(), st.composition, rollback);
         reinterpret_cast<Resolve *>(resolve_at)(vm, current);
         if (auto n = outside_lines.note())
-            swofty::log("[team select] %s did not resolve to an entrant after recomposing %s; %s%s", member.label.c_str(),
-                        st.list.c_str(), restored ? "previous grid restored" : rollback.c_str(), n.tail ? n.tail : "");
+            swofty::log("[team select] %s did not resolve after recomposing %s (team handle %08x, team %p, entrant %p); %s%s",
+                        member.label.c_str(), st.list.c_str(), handle, chosen[0], chosen[1],
+                        restored ? "previous grid restored" : rollback.c_str(), n.tail ? n.tail : "");
         return false;
     }
     st.composition = std::move(next);
@@ -797,16 +820,22 @@ uint64_t command(void *vm, uint32_t **cmd)
 {
     uint32_t hash = 0;
     uintptr_t p = 0;
-    if (cmd && !at<uint8_t>(vm, VM_LOCKED) && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash)) {
+    if (cmd && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash)) {
         std::lock_guard<std::mutex> g(lock);
-        if (st.vm == vm && hash == SELECT_PRESSED && !commit_piece(vm))
-            return 0;
-        if (st.vm == vm && (hash == ROW_UP || hash == ROW_DOWN)) {
+        const bool locked = at<uint8_t>(vm, VM_LOCKED) != 0;
+        const bool grouped = st.vm == vm;
+        if (grouped && hash == SELECT_PRESSED) {
+            if (auto n = confirm_lines.note())
+                swofty::log("[team select] confirmed %s (locked %u)%s", st.list.c_str(), unsigned(locked), n.tail ? n.tail : "");
+            if (!locked && !commit_piece(vm))
+                return 0;
+        }
+        if (grouped && !locked && (hash == ROW_UP || hash == ROW_DOWN)) {
             move_row(vm, hash == ROW_DOWN);
             return 0;
         }
-        if (hash == NEXT_PIP) {
-            if (st.vm == vm && (probe_tile(vm) || step_tile(vm)))
+        if (!locked && hash == NEXT_PIP) {
+            if (grouped && (probe_tile(vm) || step_tile(vm)))
                 return 0;
             if (st.vm && st.vm != vm)
                 if (auto n = miss_lines.note())
