@@ -17,6 +17,10 @@ const GRID_GATE: &str = "gt3_grid_gate";
 const GRID_SCENE: &str = "gt3_item_container";
 const COLUMNS: usize = 7;
 const ROWS: usize = 2;
+// The stock carousel offsets its list and the summary's sibling anchor differently.
+const TILE_CENTER_X: f64 = -1.87;
+const TILE_FIRST_ROW_Y: f64 = 0.78;
+const SUMMARY_CENTER_X: f64 = 1.97;
 const LIVERY_PANEL: &str = "special_liveries_descriptions";
 const LIVERY_LISTENER: &str = "select_next_tile";
 const MODEL_LISTENER: &str = "gt3_next_model_input";
@@ -240,7 +244,7 @@ fn retarget_preserving_material(e: &mut Node, scene: &str) -> Result<()> {
 fn model_summary(livery: &Node) -> Result<Node> {
     let original = idf::expect(livery, "scaler_bg")?;
     let mut summary = element_copy(original, MODEL_SUMMARY, 30)?;
-    place(&mut summary, 0.0, 1.20, None, None)?;
+    place(&mut summary, SUMMARY_CENTER_X, 1.20, None, None)?;
     for (name, size) in [
         ("topmargin", 0.08),
         ("bottommargin", 0.08),
@@ -285,8 +289,8 @@ fn carousel_scene(stock: &[u8], livery: &[u8]) -> Result<Vec<u8>> {
         for i in 0..COLUMNS * ROWS {
             let mut item = element_copy(sample, &format!("gt3_item_{i}"), 10 + i as u32)?;
             retarget_preserving_material(&mut item, GT3_TILE)?;
-            let x = ((i % COLUMNS) as f64 - (COLUMNS - 1) as f64 / 2.0) * 1.28;
-            let y = 0.30 - (i / COLUMNS) as f64 * 0.97;
+            let x = TILE_CENTER_X + ((i % COLUMNS) as f64 - (COLUMNS - 1) as f64 / 2.0) * 1.28;
+            let y = TILE_FIRST_ROW_Y - (i / COLUMNS) as f64 * 0.97;
             place(&mut item, x, y, Some(0.72), None)?;
             children.push(item);
         }
