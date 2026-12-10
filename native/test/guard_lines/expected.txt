@@ -81,6 +81,12 @@ off [garage] slot guard off (SWOFTY_GARAGE_SLOT_GUARD=%s)
 unresolved [garage] slot guard off: needs site_Sess_GarageSlots_GarageLoad and site_Sess_GarageSlots_Done, which this build does not resolve
 armed [garage] slot guard armed: a team past the world's garage count gets no garage slot
 not_installed [garage] slot guard did not install (see the [core] lines)
+part_unresolved [garage] GT3 Time Trial off: needs Sess_Assign_GarageSlotsByTeamOrder, which this build does not resolve
+part_armed [garage] GT3 Time Trial armed: assigns the selected human to the first GT3 garage
+part_not_installed [garage] GT3 Time Trial did not install (see the [core] lines)
+part_unresolved [garage] lighting probes off: needs site_Game_TrackRecord_LoadGarageProbe and site_Game_TrackRecord_NoGarageProbe, which this build does not resolve
+part_armed [garage] lighting probes armed: uses a valid baked probe when a logical garage exceeds the probe set
+part_not_installed [garage] lighting probes did not install (see the [core] lines)
 
 [pit_slots]
 off [pit] slot guard off (SWOFTY_PIT_SLOT_GUARD=%s)

@@ -8,13 +8,13 @@
   "type": "code",
   "level": "L2",
   "subsystem": "game",
-  "evidence": "crash:steam-26566308-20261211-010612;disasm:steam-26566308",
+  "evidence": "decomp:objdump 0x142e4c210..0x142e4c63e;xref:0x14370b2e8;doc:Suzuka Steam crash dump 20261211-010612",
   "notes": "Stock no-probe branch that constructs an empty output path and returns. Confirmed Steam 26566308."
  },
  "signature": {
   "id": "game.track_record_no_garage_probe",
   "section": ".xtls",
-  "pattern": "48 8D 46 18 48 C7 46 08 80 00 00 00 48 89 46 10 C6 46 18 00",
+  "pattern": "48 8D 46 18 48 C7 46 08 80 00 00 00 48 89 46 10 C6 46 18 00 48 8D 05 ?? ?? ?? ?? 48 89 06 48 89 F0 48 81 C4 80 00 00 00 5B 5D 5F 5E 41 5C 41 5E 41 5F C3",
   "match": "0x142e4c32c",
   "anchor": "0x0",
   "resolve": {
@@ -37,7 +37,7 @@
     "build": "46009bd31f49d93a",
     "date": "2026-12-11",
     "by": "gt3",
-    "how": "disassembled exact Steam image and inspected the desktop crash register dump"
+    "how": "Steam disassembly and the Suzuka crash register dump"
    }
   ],
   "used_by": [
@@ -53,7 +53,7 @@
    "item": "site_Game_TrackRecord_NoGarageProbe",
    "claimed": "L2",
    "verdict": "agree",
-   "evidence": "disasm:steam-25251167;disasm:steam-26566308",
+   "evidence": "decomp:independent Steam objdump 25251167 and 26566308;doc:Suzuka Steam crash dump 20261211-010612",
    "notes": "GT3GPNoGarageProbe Independent disassembly of both Steam images agrees: the stock branch at KB 0x142e4c32c and Steam 26566308 0x142e4e8bc writes the empty inline string at RSI+0x18 and joins the shared epilogue. The function already branches there from the same stack frame."
   }
  ],

@@ -14056,6 +14056,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SoloTeamSelectVm_HandleCommand: Binding = Binding {
+        id: "Game_SoloTeamSelectVm_HandleCommand",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Sort_SponsorEntries_AdjustHeap: Binding = Binding {
         id: "Game_Sort_SponsorEntries_AdjustHeap",
         kind: "func",
@@ -24418,6 +24423,16 @@ pub mod bindings {
     };
     pub const site_Game_TrackInfoHeightTileGrowLimit: Binding = Binding {
         id: "site_Game_TrackInfoHeightTileGrowLimit",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_LoadGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_LoadGarageProbe",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_NoGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_NoGarageProbe",
         kind: "site",
         status: Status::Experimental,
     };

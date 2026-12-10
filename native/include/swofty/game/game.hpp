@@ -1322,6 +1322,7 @@ inline constexpr address<"Game_SocialHubFriendsVM_OnFriendSelected"> Game_Social
 inline constexpr address<"Game_SocialHubFriendsVM_OnInviteResult"> Game_SocialHubFriendsVM_OnInviteResult{}; // L2 experimental
 inline constexpr address<"Game_SocialNotifications_Update"> Game_SocialNotifications_Update{}; // L2 experimental
 inline constexpr address<"Game_Social_OnFriendSearchDone"> Game_Social_OnFriendSearchDone{}; // L2 experimental
+inline constexpr address<"Game_SoloTeamSelectVm_HandleCommand"> Game_SoloTeamSelectVm_HandleCommand{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_AdjustHeap"> Game_Sort_SponsorEntries_AdjustHeap{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_Introsort"> Game_Sort_SponsorEntries_Introsort{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_MedianPivot"> Game_Sort_SponsorEntries_MedianPivot{}; // L2 experimental
@@ -1604,6 +1605,8 @@ inline constexpr site<"site_Game_TrackInfoBin_HeightTileCopy"> site_Game_TrackIn
 inline constexpr site<"site_Game_TrackInfoHeightBlockAlloc"> site_Game_TrackInfoHeightBlockAlloc{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightBlockClear"> site_Game_TrackInfoHeightBlockClear{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightTileGrowLimit"> site_Game_TrackInfoHeightTileGrowLimit{}; // L2 experimental
+inline constexpr site<"site_Game_TrackRecord_LoadGarageProbe"> site_Game_TrackRecord_LoadGarageProbe{}; // L2 experimental
+inline constexpr site<"site_Game_TrackRecord_NoGarageProbe"> site_Game_TrackRecord_NoGarageProbe{}; // L2 experimental
 inline constexpr vtable<"vt_Game_CarSetupVm", 17> vt_Game_CarSetupVm{}; // L2 experimental
 inline constexpr vtable<"vt_Game_CareerContinueDriverViewModel", 28> vt_Game_CareerContinueDriverViewModel{}; // L2 experimental
 inline constexpr vtable<"vt_Game_CareerContinueMyTeamViewModel", 28> vt_Game_CareerContinueMyTeamViewModel{}; // L2 experimental

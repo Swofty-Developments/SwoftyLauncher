@@ -8,7 +8,7 @@
   "type": "code",
   "level": "L2",
   "subsystem": "game",
-  "evidence": "crash:steam-26566308-20261211-010612;disasm:steam-26566308",
+  "evidence": "decomp:objdump 0x142e4c210..0x142e4c63e;xref:0x14370b2e8;doc:Suzuka Steam crash dump 20261211-010612",
   "notes": "Before indexing the matched probe vector. RCX is begin, R15+0x30 is end, and RAX is the zero-based garage index. Confirmed Steam 26566308, Suzuka desktop dump."
  },
  "signature": {
@@ -37,7 +37,7 @@
     "build": "46009bd31f49d93a",
     "date": "2026-12-11",
     "by": "gt3",
-    "how": "disassembled exact Steam image and inspected the desktop crash register dump"
+    "how": "Steam disassembly and the Suzuka crash register dump"
    }
   ],
   "used_by": [
@@ -53,7 +53,7 @@
    "item": "site_Game_TrackRecord_LoadGarageProbe",
    "claimed": "L2",
    "verdict": "agree",
-   "evidence": "disasm:steam-25251167;disasm:steam-26566308",
+   "evidence": "decomp:independent Steam objdump 25251167 and 26566308;doc:Suzuka Steam crash dump 20261211-010612",
    "notes": "GT3GPLoadGarageProbe Independent disassembly of both Steam images agrees: mov eax,edi zero extends the index, mov rcx,[r15+0x28] loads the matched vector begin, then mov rax,[rcx+rax*8] at KB 0x142e4c2a2 and Steam 26566308 0x142e4e832 precedes the row dereference. The crashing record dump stores the vector end at +0x30."
   }
  ],
