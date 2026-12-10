@@ -20,6 +20,10 @@ const COLUMNS: usize = 7;
 const ROWS: usize = 2;
 const PIPS: usize = 9;
 const LIVERY_PIPS: &str = "special_livery_pips";
+const PIP_STATES: [(&str, [u8; 4]); 2] = [
+    ("inactive", [151, 151, 151, 255]),
+    ("selected", [255, 255, 255, 255]),
+];
 const CAROUSEL_SCENE: &str = "eaid://ui_package/art/components/team_select/ts_carousel.idf";
 const STOCK_TILE: &str =
     "eaid://ui_package/art/components/tiles/tiles_general/1x1_sqr_carousel_team_item.idf";
@@ -30,26 +34,34 @@ const GT3_PIPS: &str = "eaid://ui_package/art/components/tiles/tiles_general/swo
 fn tile_pips(tile: &mut Node) -> Result<()> {
     let panel = tile.child_mut("content")?.child_mut(LIVERY_PIPS)?;
     panel.props_mut()?.drop_key("dataContext");
-    let sample = panel.child("livery_1")?.child("pip")?.clone();
+    let group_sample = panel.child("livery_1")?.clone();
+    let pip_sample = group_sample.child("pip")?;
     let pips = panel.slot_mut(CHILDREN)?;
     pips.clear();
     for k in 0..PIPS {
-        let mut pip = sample.clone();
         let slot = format!("pip_{}", k + 1);
-        rename(&mut pip, &slot)?;
-        set_layout(&mut pip, &[&slot])?;
+        let mut group = group_sample.clone();
+        rename(&mut group, &slot)?;
+        group.props_mut()?.drop_key("dataContext");
         set_prop(
-            &mut pip,
+            &mut group,
             "visible",
             bool_prop(false, Some(&format!("group_pip_{k}")), false),
         )?;
-        set_prop(
-            &mut pip,
-            "colourOverride",
-            typed_prop(*b"rgba", "#ffffffff", &format!("group_pip_{k}_colour")),
-        )?;
-        pip.props_mut()?.drop_key("animData");
-        pips.push(pip);
+        let children = group.slot_mut(CHILDREN)?;
+        children.clear();
+        for (state, colour) in PIP_STATES {
+            let name = format!("{slot}_{state}");
+            let binding = format!("group_pip_{k}_{state}");
+            let mut pip = pip_sample.clone();
+            rename(&mut pip, state)?;
+            set_layout(&mut pip, &[&name])?;
+            set_prop(&mut pip, "visible", bool_prop(false, Some(&binding), false))?;
+            set_prop_value(&mut pip, "colourOverride", Val::raw(*b"rgba", colour))?;
+            pip.props_mut()?.drop_key("animData");
+            children.push(pip);
+        }
+        pips.push(group);
     }
     Ok(())
 }
@@ -205,11 +217,13 @@ fn pips_scene(stock: &[u8]) -> Result<Vec<u8>> {
         let pips = idf::children_mut(stacker)?;
         pips.clear();
         for k in 0..PIPS {
-            let slot = format!("pip_{}", k + 1);
-            let mut pip = element_copy(&sample, &slot, 40 + k as u32)?;
-            place(&mut pip, 0.05 + k as f64 * 0.14, 0.0, Some(0.65), None)?;
-            idf::recompute_ids(&mut pip, &format!("centre.stacker.{slot}"))?;
-            pips.push(pip);
+            for (i, (state, _)) in PIP_STATES.into_iter().enumerate() {
+                let slot = format!("pip_{}_{state}", k + 1);
+                let mut pip = element_copy(&sample, &slot, 40 + (2 * k + i) as u32)?;
+                place(&mut pip, 0.05 + k as f64 * 0.14, 0.0, Some(0.65), None)?;
+                idf::recompute_ids(&mut pip, &format!("centre.stacker.{slot}"))?;
+                pips.push(pip);
+            }
         }
         Ok(())
     })
@@ -267,10 +281,21 @@ mod tests {
                 let children = pips.slot(CHILDREN).unwrap();
                 assert_eq!(children.len(), PIPS);
                 for (i, pip) in children.iter().enumerate() {
-                    assert!(
-                        canonical(pip).contains(&format!("group_pip_{i}_colour")),
-                        "{rel}: pip {i} lacks its model colour"
-                    );
+                    assert_eq!(pip.slot(CHILDREN).unwrap().len(), PIP_STATES.len());
+                    for (state, _) in PIP_STATES {
+                        let shape = pip.child(state).unwrap();
+                        let props = shape.props().unwrap();
+                        let visible = props.at("visible").unwrap().as_obj().unwrap();
+                        assert_eq!(
+                            visible.str_at("dbentry").unwrap(),
+                            format!("group_pip_{i}_{state}")
+                        );
+                        let colour = props.at("colourOverride").unwrap().as_obj().unwrap();
+                        assert!(
+                            colour.get("dbentry").is_none(),
+                            "{rel}: pip {i} colour binds to the VM"
+                        );
+                    }
                 }
             }
             for name in [CAROUSEL_SCENE, GT3_TILE, GT3_PIPS] {
