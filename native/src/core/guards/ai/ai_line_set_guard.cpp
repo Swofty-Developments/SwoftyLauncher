@@ -102,14 +102,26 @@ void build_donor_uri(void *out, const void *profile, uint32_t type)
     };
     std::string replacement = donor_uri::redirect(uri, text("track_data_file_name"), text("track_data_file_path"),
                                                   text("vehicle_performance_file_path"), text("vehicle_performance_file_name"));
+    if (replacement.empty())
+        return;
+
+    // The marked track's loaded donor ERP also carries the complete GT3 resources under their own IDs.
+    std::string baked_key = donor_uri::baked_track_key(uri);
+    SwoftyDbValue marker{};
+    bool baked = !baked_key.empty() && db->get(baked_key.c_str(), &marker) == SWOFTY_ASSET_OK && marker.tag == SWOFTY_DB_BOOL &&
+                 marker.i == 1;
+    if (baked)
+        replacement = donor_uri::baked_resource(uri);
+
     // Preserve the game-owned allocation, length and terminator.
     if (replacement.size() != value.size ||
         !runtime::pages::writable_in_region(reinterpret_cast<uintptr_t>(value.heap), replacement.size()))
         return;
-    static std::atomic<unsigned> reported{0};
-    if (reported.fetch_add(1, std::memory_order_relaxed) < 4)
-        swofty::log("[ai] gt3: %s uses %s", value.heap, replacement.c_str());
-    std::memcpy(value.heap, replacement.data(), replacement.size());
+    static std::atomic<unsigned> baked_reported{0}, donor_reported{0};
+    if ((baked ? baked_reported : donor_reported).fetch_add(1, std::memory_order_relaxed) < 4)
+        swofty::log("[ai] gt3%s: %s uses %s", baked ? " custom" : "", value.heap, replacement.c_str());
+    if (replacement != std::string_view(value.heap, size_t(value.size)))
+        std::memcpy(value.heap, replacement.data(), replacement.size());
 }
 
 void install_donor_uri()

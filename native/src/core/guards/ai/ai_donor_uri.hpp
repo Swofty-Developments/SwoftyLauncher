@@ -10,6 +10,7 @@ inline constexpr std::string_view PREFIX = "eaid://environment_package/tracks/";
 inline constexpr std::string_view GT3_AI = "/ai/swy_gt3_vehicle_package/";
 inline constexpr std::string_view STOCK_AI = "/ai/f1_2026_vehicle_package/";
 inline constexpr std::string_view DB_PATH = "environment_package/tracks/<track_name>";
+inline constexpr std::string_view BAKED_TRACK_KEY = "swofty.gt3.track_ai.";
 inline constexpr std::array SUFFIXES{
     std::string_view("acpd"),
     std::string_view("brakelinesettings"),
@@ -85,6 +86,20 @@ inline std::string redirect(const Uri &uri, std::string_view donor, std::string_
         return {};
     return std::string(PREFIX).append(uri.track).append(STOCK_AI).append(donor).append("/").append(donor).append(".").append(
         uri.suffix);
+}
+
+inline std::string baked_track_key(const Uri &uri)
+{
+    // GT3 packs do not bake the optional throttle mode table.
+    if (uri.asset.empty() || uri.suffix == "thmd")
+        return {};
+    return std::string(BAKED_TRACK_KEY).append(uri.track);
+}
+
+inline std::string baked_resource(const Uri &uri)
+{
+    return std::string(PREFIX).append(uri.track).append(GT3_AI).append(uri.asset).append("/").append(uri.asset).append(".")
+        .append(uri.suffix);
 }
 
 }

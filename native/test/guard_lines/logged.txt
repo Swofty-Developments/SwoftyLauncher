@@ -19,6 +19,10 @@
 [ai] ers corner guard off: needs %s and %s, which this build does not resolve
 
 [log ai/ai_line_set_guard.cpp]
+[ai] gt3%s: %s uses %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names armed
 [ai] vehicle slot %u has no AI line or tables of its own (its name is in none of the AI maps); %u of its pointers borrow another car's, %u have no donor, %u earlier cars backfilled; brake line settings %s%s
 
 [log ai/ai_marker_cap_guard.cpp]

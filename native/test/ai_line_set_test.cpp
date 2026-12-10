@@ -89,6 +89,15 @@ static void donor_uris()
     expect(url::redirect(url::parse(brake), "mercedes", literal, literal, "mercedes")
                .ends_with("/mercedes/mercedes.brakelinesettings"),
            "the engine may already use the donor filename for brake line settings");
+    expect(url::baked_track_key(uri) == "swofty.gt3.track_ai.abu_dhabi", "the marker is specific to the parsed track");
+    expect(url::baked_track_key(url::parse(output)).empty(), "the stock series cannot select a GT3 marker");
+    expect(url::baked_track_key(url::parse(
+               "eaid://environment_package/tracks/abu_dhabi/ai/swy_gt3_vehicle_package/g3_amv01/g3_amv01.thmd"))
+               .empty(),
+           "the optional throttle mode file keeps its donor name");
+    expect(url::baked_resource(uri) == input, "a baked track uses the GT3 car's own resource ID");
+    expect(url::baked_resource(url::parse(brake)).ends_with("/g3_amv01/g3_amv01.brakelinesettings"),
+           "a baked brake line normalizes the donor filename to its GT3 resource ID");
     constexpr std::string_view fom = "environment_package/tracks/<track_name>/ai/f1_2026_vehicle_package/fom_car/";
     constexpr std::string_view base =
         "eaid://environment_package/tracks/jerez/ai/swy_gt3_vehicle_package/fom_car/fom_car.vp_chars";
