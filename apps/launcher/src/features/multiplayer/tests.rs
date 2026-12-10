@@ -2484,7 +2484,13 @@ mod career {
             "the Co-op page's join popup says what the game does and what is left to the player: {hint}"
         );
         let about = coop_about().join(" ");
-        for said in ["Two Player Career", "private", "invite code", "both need F1 25"] {
+        for said in [
+            "Two Player Career",
+            "private",
+            "invite code",
+            "both need F1 25",
+            "its own addons",
+        ] {
             assert!(about.contains(said), "the page says {said:?}");
         }
     }

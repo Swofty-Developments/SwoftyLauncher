@@ -315,7 +315,8 @@ pub(crate) struct RoomPreview {
     pub(super) coop: bool,
 }
 
-/// The room the answer in `file` holds, or the fixture it names, in a `debug` build.
+/// The room the answer in `file` holds, or the fixture it names, in a `debug` build, as the page shows a career
+/// room's state: without the module's comparison with the host's addons.
 pub(super) fn room(debug: bool, file: Option<&OsStr>) -> Option<(SessionState, RoomPreview)> {
     if !debug {
         return None;
@@ -344,7 +345,9 @@ pub(super) fn room(debug: bool, file: Option<&OsStr>) -> Option<(SessionState, R
         .and_then(|l| l.get("coop"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Some((state_of(doc)?, RoomPreview { steward, here, coop }))
+    let mut state = state_of(doc)?;
+    super::fix::hide_career_host_mismatch(&mut state);
+    Some((state, RoomPreview { steward, here, coop }))
 }
 
 fn here_of(v: &Value) -> Here {
