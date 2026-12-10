@@ -182,6 +182,31 @@ static void after_tests()
            "an unknown name is refused");
 }
 
+static void ready_zero_tests()
+{
+    constexpr cap::Move TAIL[] = {{.from = 0x178, .to = 0x410, .size = 0x410 - 0x178}};
+    cap::Plan helper = plan("helper cache", cap::Owner::heap("site_size", 0x7b8), TAIL);
+    expect(!cap::needs_ready(helper), "a move-only plan leaves its allocator unhooked");
+
+    helper.ready_zero = {0x178, 0xa0 + cap::VEHICLES * 8};
+    expect(!cap::layout(helper).ok, "reusing vacated bytes requires an allocator-ready site");
+
+    helper.ready = "site_ready";
+    const cap::Layout grown = cap::layout(helper);
+    expect(cap::needs_ready(helper) && grown.ok && grown.offset[0] == 0x7b8 && grown.size == 0xa50,
+           "a move-only plan can zero the reused heap bytes without moving the existing cache");
+
+    helper.ready_zero.from--;
+    expect(!cap::layout(helper).ok, "the ready hook cannot clear a byte still used by the stock owner");
+
+    helper.ready_zero = {0x178, 0x411};
+    expect(!cap::layout(helper).ok, "the ready zero range cannot extend outside its vacated tail");
+
+    helper.ready_zero = {0x178, 0x2a0};
+    helper.owner = cap::Owner::image("g_helper", 0x7b8);
+    expect(!cap::layout(helper).ok, "an image owner has no allocator-ready hook");
+}
+
 int main()
 {
     cap::Layout l = cap::layout(HEAP);
@@ -282,6 +307,7 @@ int main()
 
     commit_tests();
     after_tests();
+    ready_zero_tests();
 
     if (failed) {
         std::printf("%d failed\n", failed);

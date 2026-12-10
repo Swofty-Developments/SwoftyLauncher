@@ -63,6 +63,11 @@ struct Move {
     uint32_t size = 0;
 };
 
+struct ReadyZero {
+    uint32_t from = 0;
+    uint32_t to = 0;
+};
+
 struct Accessor {
     const char *site = nullptr;
     Field field = Field::disp;
@@ -103,12 +108,14 @@ struct Plan {
     const char *after = nullptr;
     // Tables whose ids past their stock capacity live at the end of the grown owner (lanes/COMMON.md item 11).
     std::span<const Extension> extensions = {};
-    // A site on the instruction after the owner's allocation call, rax the new owner: the extensions are zeroed there.
+    // The instruction after the allocation call, with the new owner in rax.
     const char *ready = nullptr;
     // Runs at code_first, before the layout, once the plan's env leaves it on: a test knob that adjusts the plan's own
     // descriptors, from the environment or config only, never game memory. False refuses the plan, and the hook logs why.
     // A knob that lowers an extension's cap names itself in the extension's note.
     bool (*prepare)() = nullptr;
+    // The vacated bytes reused by a table that grows in place. Clear them before the constructor runs.
+    ReadyZero ready_zero = {};
 };
 
 struct Layout {
@@ -139,6 +146,8 @@ inline After after_state(std::span<const Plan *const> plans, size_t i, std::span
 }
 
 inline uint32_t align16(uint32_t v) { return (v + 15u) & ~15u; }
+
+inline bool needs_ready(const Plan &p) { return !p.extensions.empty() || p.ready_zero.to != 0; }
 
 inline Layout layout(const Plan &p)
 {
@@ -177,6 +186,17 @@ inline Layout layout(const Plan &p)
                               table ? "stock table" : "count");
                 return l;
             }
+        }
+    }
+    const ReadyZero &zero = p.ready_zero;
+    if (zero.from || zero.to) {
+        bool moved = false;
+        for (const Move &m : p.moves)
+            moved = moved || (zero.from >= m.from && zero.to <= m.to);
+        if (o.kind != OwnerKind::heap || !p.ready || zero.from >= zero.to || !moved) {
+            std::snprintf(l.error, sizeof l.error, "ready zero range [0x%x, 0x%x) needs a ready site and vacated heap bytes",
+                          zero.from, zero.to);
+            return l;
         }
     }
     uint64_t cursor = o.kind == OwnerKind::heap ? align16(o.size > o.keep ? o.size : o.keep) : 0;

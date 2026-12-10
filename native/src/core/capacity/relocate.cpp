@@ -64,8 +64,7 @@ struct State {
 constinit State states[MAX_PLANS];
 constinit size_t state_count = 0;
 
-// What a plan's ready hook needs, filled before the hook is enabled: each new owner's bytes past the stock size are
-// zeroed and each stepped table's tag is written (extension_logic.hpp, step_tag).
+// What a plan's ready hook needs: clear newly allocated bytes and any in-place table growth before construction.
 struct Ready {
     const cap::Plan *plan = nullptr;
     cap::Layout layout;
@@ -93,6 +92,9 @@ void on_ready(size_t slot, uint64_t owner)
         return;
     uint32_t stock = r.plan->owner.size;
     std::memset(reinterpret_cast<void *>(owner + stock), 0, r.layout.size - stock);
+    const cap::ReadyZero &zero = r.plan->ready_zero;
+    if (zero.to)
+        std::memset(reinterpret_cast<void *>(owner + zero.from), 0, zero.to - zero.from);
     for (size_t x = 0; x < r.plan->extensions.size(); x++)
         if (r.layout.ext[x].tag) {
             uint64_t tag = cap::step_tag(r.plan->extensions[x], owner, r.key);
@@ -101,9 +103,9 @@ void on_ready(size_t slot, uint64_t owner)
     latest[slot].store(owner, std::memory_order_release);
     uint64_t n = made_owners[slot].fetch_add(1, std::memory_order_relaxed) + 1;
     if (n <= OWNERS_LOGGED)
-        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its "
-                    "extensions zeroed",
-                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock);
+        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its %s zeroed",
+                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock,
+                    zero.to ? "capacity storage" : "extensions");
 }
 
 // A per-plan key for the step tags with its top bit set (extension_logic.hpp): not secret, only unlike game data.
@@ -451,7 +453,7 @@ const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, 
             x.accessor.old_value == int64_t(p.owner.size) && x.accessor.value == cap::DERIVE)
             size_at = x.at;
     if (!size_at)
-        return "an extension plan needs its owner's size site among its accessors";
+        return "a ready hook needs its owner's size site among the accessors";
     if (!function_of(at) || function_of(at) != function_of(size_at))
         return "is not in the function of the owner's size site";
     if (!call_before(at))
@@ -674,9 +676,9 @@ bool apply(const cap::Plan &p)
     cap::hooked::Extent ready_bytes = {};
     size_t slot = state_count;
     std::optional<safetyhook::MidHook> ready;
-    if (!p.extensions.empty()) {
+    if (cap::needs_ready(p)) {
         uint64_t at = p.ready ? swofty::api->resolve(p.ready) : 0;
-        const char *why = !p.ready ? "an extension plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        const char *why = !p.ready ? "the plan needs a ready site" : !at ? "does not resolve" : nullptr;
         if (!why)
             why = ready_site(p, pending, at);
         if (!why) {
