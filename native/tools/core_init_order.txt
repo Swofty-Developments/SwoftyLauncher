@@ -215,6 +215,7 @@ inline
   src/core/hooks/core_events.cpp  swofty::teams::pit_times
   src/core/hooks/core_events.cpp  swofty::teams::garages
   src/core/hooks/core_events.cpp  swofty::teams::vehicle_overrides
+  src/core/hooks/core_events.cpp  swofty::teams::select_groups
   src/core/hooks/core_events.cpp  swofty::career::modes
   src/core/hooks/core_events.cpp  swofty::career::contents
   src/core/hooks/core_events.cpp  swofty::career::seasons
