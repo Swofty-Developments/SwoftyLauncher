@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <span>
 
 // Relocation plans: grow an owner object or move part of a static array to a core block, and patch every instruction
@@ -20,6 +21,7 @@ enum class Field : uint8_t {
     disp8,
     rip,
     imm,
+    imm_wide,
 };
 
 enum class OwnerKind : uint8_t {
@@ -65,6 +67,8 @@ struct Plan {
     Owner owner;
     std::span<const Move> moves;
     std::span<const Accessor> accessors;
+    // The name of a plan listed before this one that must have applied first (lanes/COMMON.md item 9), or none.
+    const char *after = nullptr;
 };
 
 struct Layout {
@@ -73,6 +77,25 @@ struct Layout {
     uint32_t size = 0;
     std::array<uint32_t, MAX_MOVES> offset = {};
 };
+
+enum class After : uint8_t {
+    ok,
+    not_listed,
+    not_applied,
+};
+
+// Whether plans[i] may apply: its `after` names a plan listed before it whose applied[j] is true. applied holds at least
+// i entries.
+inline After after_state(std::span<const Plan *const> plans, size_t i, std::span<const bool> applied)
+{
+    const char *after = plans[i] ? plans[i]->after : nullptr;
+    if (!after)
+        return After::ok;
+    for (size_t j = 0; j < i && j < applied.size(); j++)
+        if (plans[j] && plans[j]->name && std::strcmp(plans[j]->name, after) == 0)
+            return applied[j] ? After::ok : After::not_applied;
+    return After::not_listed;
+}
 
 inline uint32_t align16(uint32_t v) { return (v + 15u) & ~15u; }
 
@@ -153,6 +176,7 @@ struct Where {
 
 struct Patch {
     bool ok = false;
+    bool hooked = false;
     char error[ERROR_SIZE] = {};
     uint8_t offset = 0;
     uint8_t size = 0;
@@ -191,12 +215,16 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
     bool image = p.owner.kind == OwnerKind::image;
     switch (a.field) {
     case Field::disp8:
-        return fail(out, "a disp8 accessor cannot be widened in place (it needs a hook)");
     case Field::disp: {
+        bool hooked = a.field == Field::disp8;
+        if (hooked && image)
+            return fail(out, "is hooked, and an image owner is live: a hooked accessor needs a heap owner not made yet");
         if (d.rip_relative || !d.disp_size)
             return fail(out, d.rip_relative ? "is rip-relative: list it as rip" : "has no displacement");
-        if (d.disp_size != 4)
+        if (d.disp_size != 4 && !hooked)
             return fail(out, "has a disp8: list it as disp8");
+        if (d.disp_size == 4 && hooked)
+            return fail(out, "has a disp32: list it as disp");
         if (d.disp != a.old_value) {
             std::snprintf(text, sizeof text, "displacement 0x%llx, the plan says 0x%llx", (unsigned long long)d.disp,
                           (unsigned long long)a.old_value);
@@ -215,9 +243,10 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         }
         if (!fits_signed(next, 32))
             return fail(out, "the new displacement does not fit 32 bits");
-        out.offset = d.disp_offset;
-        out.size = 4;
-        out.bytes = uint64_t(next) & 0xffffffffull;
+        out.hooked = hooked;
+        out.offset = hooked ? 0 : d.disp_offset;
+        out.size = hooked ? 0 : 4;
+        out.bytes = hooked ? 0 : uint64_t(next) & 0xffffffffull;
         out.from = d.disp;
         out.to = next;
         out.ok = true;
@@ -254,7 +283,11 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         out.ok = true;
         return out;
     }
+    case Field::imm_wide:
     case Field::imm: {
+        bool hooked = a.field == Field::imm_wide;
+        if (hooked && image)
+            return fail(out, "is hooked, and an image owner is live: a hooked accessor needs a heap owner not made yet");
         if (!d.imm_size || d.imm_relative)
             return fail(out, d.imm_relative ? "has a relative immediate" : "has no immediate");
         if (d.imm_size > 4)
@@ -275,6 +308,17 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
             next = l.size;
         }
         bool fits = full ? next >= -(int64_t(1) << (bits - 1)) && next < (int64_t(1) << bits) : fits_signed(next, bits);
+        if (hooked) {
+            if (fits)
+                return fail(out, "the new immediate fits in place: list it as imm");
+            if (!fits_signed(next, 32))
+                return fail(out, "the new immediate does not fit 32 bits");
+            out.hooked = true;
+            out.from = a.old_value;
+            out.to = next;
+            out.ok = true;
+            return out;
+        }
         if (!fits) {
             std::snprintf(text, sizeof text, "the new immediate 0x%llx does not fit %u bits", (unsigned long long)next, bits);
             return fail(out, text);
@@ -289,6 +333,60 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
     }
     }
     return fail(out, "has an unknown field");
+}
+
+// How a plan's writes went: done, or the stage and the accessor that failed, after everything before it was undone
+// (restored false when an undo failed too, which leaves the game half patched).
+struct Committed {
+    enum class Stage : uint8_t { done, freeze, write, enable } stage = Stage::done;
+    size_t at = 0;
+    bool restored = true;
+    explicit operator bool() const { return stage == Stage::done; }
+};
+
+// Writes a plan, all or nothing. Frozen: every in-place accessor in order (Ops::write keeps the bytes it replaces);
+// thawed: every hooked accessor's hook enabled, each enable trapping the threads itself. A failed write puts the
+// writes before it back while still frozen; a failed enable disables the hooks enabled before it, then freezes again
+// and puts every in-place write back. Ops: freeze() -> bool (true once every other thread is held), thaw(),
+// write(i) -> bool, restore(i) -> bool, enable(i) -> bool, disable(i); hooked[i] is accessor i's kind.
+template <class Ops> inline Committed commit(Ops &ops, std::span<const bool> hooked)
+{
+    Committed c;
+    size_t n = hooked.size();
+    auto undo_writes = [&](size_t upto) {
+        bool ok = true;
+        for (size_t i = upto; i-- > 0;)
+            if (!hooked[i])
+                ok = ops.restore(i) && ok;
+        return ok;
+    };
+    if (!ops.freeze()) {
+        ops.thaw();
+        c.stage = Committed::Stage::freeze;
+        return c;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (!hooked[i] && !ops.write(i)) {
+            c.stage = Committed::Stage::write;
+            c.at = i;
+            c.restored = undo_writes(i);
+            ops.thaw();
+            return c;
+        }
+    ops.thaw();
+    for (size_t i = 0; i < n; i++) {
+        if (!hooked[i] || ops.enable(i))
+            continue;
+        c.stage = Committed::Stage::enable;
+        c.at = i;
+        for (size_t j = i; j-- > 0;)
+            if (hooked[j])
+                ops.disable(j);
+        c.restored = ops.freeze() && undo_writes(n);
+        ops.thaw();
+        return c;
+    }
+    return c;
 }
 
 }

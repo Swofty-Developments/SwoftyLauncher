@@ -1,4 +1,6 @@
+#include "core/capacity/hooked_logic.hpp"
 #include "core/capacity/relocate.hpp"
+#include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/stage.hpp"
 
@@ -7,12 +9,15 @@
 #include <tlhelp32.h>
 
 #include "Zydis.h"
+#include <safetyhook.hpp>
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <string>
 #include <vector>
 
 // Applies the relocation plans (relocate_logic.hpp). For each plan, all or nothing: every accessor site resolves through
@@ -22,6 +27,14 @@
 // frozen stretch allocates or logs (a suspended thread may hold the heap lock). One failure and the plan patches nothing
 // and says why. Plans run once, when the game code reads decrypted (at the end of attach on a plain build), so no mixin
 // has hooked an accessor yet; a site a hook already covers does not decode as the plan expects and the plan is refused.
+//
+// A hooked accessor (Field::disp8, Field::imm_wide) is re-encoded into a core stub, and an inline hook at its site jumps
+// there; the stub runs the re-encoded instruction and jumps into the hook's trampoline just past its copy of that
+// instruction, so the trampoline runs the rest of the covered bytes and returns to the game (hooked_logic.hpp). Every
+// check (encoding, span, bindings inside the span, overlap) runs before the plan writes a byte. The hooks are created
+// disabled before the threads are frozen (creating one allocates), the in-place fields are written frozen, and the
+// hooks are enabled after the thaw, each enable trapping the threads itself. That stretch is harmless only while the
+// owner is not in use, so hooked accessors belong to plans applied before their owner is live.
 
 namespace {
 
@@ -45,11 +58,13 @@ constinit size_t state_count = 0;
 // The other threads of the process while a plan writes.
 struct Frozen {
     HANDLE threads[MAX_THREADS] = {};
+    DWORD ids[MAX_THREADS] = {};
     size_t count = 0;
     bool complete = true;
 };
 
 constinit Frozen frozen;
+constexpr int FREEZE_PASSES = 8;
 
 // One instruction the plan writes: a listed accessor at its resolved site, or one a scan found (its site name is the
 // scan's).
@@ -57,7 +72,29 @@ struct Pending {
     uint64_t at = 0;
     cap::Accessor accessor;
     cap::Patch patch;
+    cap::hooked::Encoded encoded = {};
+    cap::hooked::Span span = {};
+    uint64_t old = 0;
+    uint8_t length = 0;
 };
+
+// True when the heap owner's instance global (an image global, checked readable before the freeze) holds an object. A
+// plain read, so it runs with the other threads held.
+bool owner_made(uint64_t instance)
+{
+    uint64_t existing = 0;
+    std::memcpy(&existing, reinterpret_cast<const void *>(instance), 8);
+    return existing != 0;
+}
+
+constexpr size_t STUB = 32;
+constexpr uint8_t JUMP_ABS[6] = {0xff, 0x25, 0, 0, 0, 0};
+
+std::vector<safetyhook::InlineHook> &held_hooks()
+{
+    static auto *all = new std::vector<safetyhook::InlineHook>();
+    return *all;
+}
 
 const State *state_of(const cap::Plan &p)
 {
@@ -148,36 +185,112 @@ void thaw()
     frozen.count = 0;
 }
 
-// Suspends every other thread of the process; complete is false when one could not be stopped. GetThreadContext waits
-// for each suspension to take effect.
+bool held(DWORD id)
+{
+    for (size_t i = 0; i < frozen.count; i++)
+        if (frozen.ids[i] == id)
+            return true;
+    return false;
+}
+
+// Suspends every other thread of the process, taking a new snapshot until one shows no thread it has not held, so a
+// thread started meanwhile is held too. complete is false when a thread could not be opened (other than one that
+// exited) or stopped. GetThreadContext waits for each suspension to take effect.
 bool freeze()
 {
     frozen.count = 0;
     frozen.complete = true;
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snap == INVALID_HANDLE_VALUE)
-        return frozen.complete = false;
-    THREADENTRY32 t{};
-    t.dwSize = sizeof t;
     DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
-    for (BOOL more = Thread32First(snap, &t); more; more = Thread32Next(snap, &t)) {
-        if (t.th32OwnerProcessID != pid || t.th32ThreadID == self)
-            continue;
-        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, t.th32ThreadID);
-        if (!h)
-            continue;
-        if (frozen.count == MAX_THREADS || SuspendThread(h) == DWORD(-1)) {
-            CloseHandle(h);
-            frozen.complete = false;
-            continue;
+    for (int pass = 0; pass < FREEZE_PASSES; pass++) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            return frozen.complete = false;
+        size_t before = frozen.count;
+        THREADENTRY32 t{};
+        t.dwSize = sizeof t;
+        for (BOOL more = Thread32First(snap, &t); more; more = Thread32Next(snap, &t)) {
+            if (t.th32OwnerProcessID != pid || t.th32ThreadID == self || held(t.th32ThreadID))
+                continue;
+            HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, t.th32ThreadID);
+            if (!h) {
+                if (GetLastError() != ERROR_INVALID_PARAMETER)
+                    frozen.complete = false;
+                continue;
+            }
+            if (frozen.count == MAX_THREADS || SuspendThread(h) == DWORD(-1)) {
+                CloseHandle(h);
+                frozen.complete = false;
+                continue;
+            }
+            frozen.ids[frozen.count] = t.th32ThreadID;
+            frozen.threads[frozen.count++] = h;
+            CONTEXT c{};
+            c.ContextFlags = CONTEXT_CONTROL;
+            GetThreadContext(h, &c);
         }
-        frozen.threads[frozen.count++] = h;
-        CONTEXT c{};
-        c.ContextFlags = CONTEXT_CONTROL;
-        GetThreadContext(h, &c);
+        CloseHandle(snap);
+        if (frozen.count == before)
+            return frozen.complete;
     }
-    CloseHandle(snap);
-    return frozen.complete;
+    return frozen.complete = false;
+}
+
+// Fills x.encoded and x.span for a hooked accessor, or says in x.patch.error why it cannot be hooked.
+bool check_hooked(Pending &x)
+{
+    uint8_t buf[cap::hooked::MAX_INSN];
+    if (!swofty::mem::readable(uintptr_t(x.at), sizeof buf)) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "is not readable");
+        return false;
+    }
+    std::memcpy(buf, reinterpret_cast<const void *>(x.at), sizeof buf);
+    x.encoded = x.accessor.field == cap::Field::disp8 ? cap::hooked::with_disp(buf, sizeof buf, x.patch.to)
+                                                      : cap::hooked::with_imm(buf, sizeof buf, x.patch.to);
+    if (!x.encoded.ok) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.encoded.error);
+        return false;
+    }
+    DWORD64 base = 0;
+    PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(x.at), &base, nullptr);
+    if (!f) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function");
+        return false;
+    }
+    uint64_t begin = base + f->BeginAddress, end = base + f->EndAddress;
+    if (!swofty::mem::readable(uintptr_t(begin), size_t(end - begin))) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "its function is not readable");
+        return false;
+    }
+    x.span = cap::hooked::span(reinterpret_cast<const uint8_t *>(begin), begin, end, x.at);
+    if (!x.span.ok) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.span.error);
+        return false;
+    }
+    std::string inside = runtime::loader::bindings().resolved_inside(uintptr_t(x.at + 1), uintptr_t(x.at + x.span.length));
+    if (!inside.empty()) {
+        std::snprintf(x.patch.error, sizeof x.patch.error, "its span holds the binding %s", inside.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Creates x's inline hook disabled and fills its stub: the re-encoded instruction, then a jump into the trampoline
+// past its copy of the site's instruction. Null on success, else why.
+const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhook::InlineHook> &out)
+{
+    auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(x.at), stub, safetyhook::InlineHook::StartDisabled);
+    if (!made)
+        return "the inline hook could not be created";
+    const uint8_t *tramp = made->trampoline().data();
+    const auto &orig = made->original_bytes();
+    if (!tramp || orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)
+        return "the trampoline does not start with the site's instruction";
+    uint64_t back = reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
+    std::memcpy(stub, x.encoded.bytes, x.encoded.length);
+    std::memcpy(stub + x.encoded.length, JUMP_ABS, sizeof JUMP_ABS);
+    std::memcpy(stub + x.encoded.length + sizeof JUMP_ABS, &back, sizeof back);
+    out.push_back(std::move(*made));
+    return nullptr;
 }
 
 bool refuse(const cap::Plan &p, const char *site, const char *why)
@@ -199,18 +312,18 @@ bool apply(const cap::Plan &p)
     if (!l.ok)
         return refuse(p, nullptr, l.error);
     bool image = p.owner.kind == cap::OwnerKind::image;
-    uint64_t owner = 0;
+    uint64_t owner = 0, instance = 0;
     if (image) {
         owner = swofty::api->resolve(p.owner.binding);
         if (!owner)
             return refuse(p, p.owner.binding, "does not resolve");
     } else if (p.owner.instance) {
-        uint64_t at = swofty::api->resolve(p.owner.instance), existing = 0;
-        if (!at)
+        instance = swofty::api->resolve(p.owner.instance);
+        if (!instance)
             return refuse(p, p.owner.instance, "does not resolve");
-        if (swofty::mem::readable(uintptr_t(at), 8))
-            std::memcpy(&existing, reinterpret_cast<const void *>(at), 8);
-        if (existing)
+        if (!swofty::mem::readable(uintptr_t(instance), 8))
+            return refuse(p, p.owner.instance, "is not readable");
+        if (owner_made(instance))
             return refuse(p, p.owner.instance, "the owner exists already, so a larger allocation comes too late");
     }
     std::vector<Pending> pending;
@@ -224,6 +337,7 @@ bool apply(const cap::Plan &p)
         if (!decode(w.site, d))
             return refuse(p, a.site, "does not decode");
         pending.push_back({w.site, a, {}});
+        pending.back().length = d.length;
     }
     // A plan's scans add their confirmed hits here, as Field::rip accessors of old value owner offset, before anything
     // is allocated or written (lanes/COMMON.md "Shared mechanisms" item 5).
@@ -239,53 +353,168 @@ bool apply(const cap::Plan &p)
         decode(x.at, d);
         w.site = x.at;
         x.patch = cap::patch(p, l, x.accessor, d, w);
+        if (x.patch.ok && x.patch.hooked && !check_hooked(x))
+            x.patch.ok = false;
         if (!x.patch.ok) {
             if (block)
                 VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE);
             return refuse(p, x.accessor.site, x.patch.error);
         }
     }
-    if (!freeze()) {
-        thaw();
+    size_t hooked = 0;
+    std::vector<cap::hooked::Extent> extents(pending.size());
+    for (size_t i = 0; i < pending.size(); i++) {
+        hooked += pending[i].patch.hooked ? 1 : 0;
+        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? pending[i].span.length : 0u};
+    }
+    size_t clash_hooked = 0, clash_other = 0;
+    if (cap::hooked::clash(extents, clash_hooked, clash_other)) {
         if (block)
             VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE);
-        return refuse(p, nullptr, "a game thread could not be suspended");
+        char why[cap::ERROR_SIZE];
+        std::snprintf(why, sizeof why, "its hooked span holds the accessor %s", pending[clash_other].accessor.site);
+        return refuse(p, pending[clash_hooked].accessor.site, why);
     }
-    if (image)
-        for (size_t i = 0; i < p.moves.size(); i++)
-            std::memcpy(reinterpret_cast<void *>(block + l.offset[i]), reinterpret_cast<const void *>(owner + p.moves[i].from),
-                        p.moves[i].to - p.moves[i].from);
-    size_t written = 0;
-    while (written < pending.size()) {
-        const cap::Patch &x = pending[written].patch;
-        if (!write_code(pending[written].at + x.offset, x.bytes, x.size))
-            break;
-        written++;
+    uint8_t *stubs = nullptr;
+    std::vector<safetyhook::InlineHook> made;
+    if (hooked) {
+        stubs = static_cast<uint8_t *>(VirtualAlloc(nullptr, hooked * STUB, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        const char *why = stubs ? nullptr : "no memory for the hooked accessors' stubs";
+        const char *site = nullptr;
+        if (stubs) {
+            std::memset(stubs, 0xcc, hooked * STUB);
+            made.reserve(hooked);
+            for (const Pending &x : pending) {
+                if (!x.patch.hooked)
+                    continue;
+                if ((why = create_hooked(x, stubs + made.size() * STUB, made))) {
+                    site = x.accessor.site;
+                    break;
+                }
+            }
+        }
+        DWORD old = 0;
+        if (!why && !VirtualProtect(stubs, hooked * STUB, PAGE_EXECUTE_READ, &old))
+            why = "the stubs could not be made executable";
+        if (why) {
+            made.clear();
+            if (stubs)
+                VirtualFree(stubs, 0, MEM_RELEASE);
+            if (block)
+                VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE);
+            return refuse(p, site, why);
+        }
+        FlushInstructionCache(GetCurrentProcess(), stubs, hooked * STUB);
     }
-    size_t threads = frozen.count;
-    thaw();
-    if (written < pending.size()) {
-        unsigned long long at = pending[written].at;
-        swofty::log("[cap] %s: %s at 0x%llx could not be written after %zu others; the game is half patched", p.name,
-                    pending[written].accessor.site, at, written);
-        return false;
+    std::unique_ptr<bool[]> kinds(new bool[pending.size()]);
+    std::vector<size_t> hook_of(pending.size(), 0);
+    for (size_t i = 0, k = 0; i < pending.size(); i++) {
+        kinds[i] = pending[i].patch.hooked;
+        hook_of[i] = kinds[i] ? k++ : 0;
     }
-    size_t counts[4] = {};
-    for (size_t i = 0; i < pending.size(); i++) {
+    size_t threads = 0;
+    struct Ops {
+        std::vector<Pending> &pending;
+        std::vector<safetyhook::InlineHook> &made;
+        const std::vector<size_t> &hook_of;
+        const cap::Plan &p;
+        const cap::Layout &l;
+        uint64_t owner, block, instance;
+        bool image;
+        size_t &threads;
+        bool first = true;
+        const char *why = nullptr;
+        bool freeze()
+        {
+            if (!::freeze())
+                return false;
+            threads = frozen.count;
+            if (!first)
+                return true;
+            first = false;
+            if (instance && owner_made(instance)) {
+                why = "the owner was made while the plan was checked, so a larger allocation comes too late";
+                return false;
+            }
+            if (image)
+                for (size_t i = 0; i < p.moves.size(); i++)
+                    std::memcpy(reinterpret_cast<void *>(block + l.offset[i]),
+                                reinterpret_cast<const void *>(owner + p.moves[i].from), p.moves[i].to - p.moves[i].from);
+            return true;
+        }
+        void thaw() { ::thaw(); }
+        bool write(size_t i)
+        {
+            Pending &x = pending[i];
+            std::memcpy(&x.old, reinterpret_cast<const void *>(x.at + x.patch.offset), x.patch.size);
+            return write_code(x.at + x.patch.offset, x.patch.bytes, x.patch.size);
+        }
+        bool restore(size_t i)
+        {
+            const Pending &x = pending[i];
+            return write_code(x.at + x.patch.offset, x.old, x.patch.size);
+        }
+        bool enable(size_t i) { return bool(made[hook_of[i]].enable()); }
+        void disable(size_t i) { (void)made[hook_of[i]].disable(); }
+    } ops{pending, made, hook_of, p, l, owner, block, instance, image, threads};
+    cap::Committed done = cap::commit(ops, std::span<const bool>(kinds.get(), pending.size()));
+    if (!done) {
+        using Stage = cap::Committed::Stage;
+        const char *site = done.stage == Stage::freeze ? nullptr : pending[done.at].accessor.site;
+        if (done.stage == Stage::enable) {
+            // Hooks ran live before the failure: a thread can still be in a trampoline, a stub or the block, so the
+            // disabled hooks are held and the stubs and the block are kept.
+            for (auto &h : made)
+                held_hooks().push_back(std::move(h));
+            made.clear();
+            unsigned long long at = pending[done.at].at;
+            if (!done.restored) {
+                swofty::log("[cap] %s: %s at 0x%llx: its inline hook could not be enabled, and an undo failed; the game is "
+                            "half patched",
+                            p.name, site, at);
+                return false;
+            }
+            return refuse(p, site, "its inline hook could not be enabled; every write undone");
+        }
+        if (!done.restored) {
+            unsigned long long at = pending[done.at].at;
+            swofty::log("[cap] %s: %s at 0x%llx: could not be written, and an undo failed; the game is half patched", p.name,
+                        site, at);
+            return false;
+        }
+        made.clear();
+        if (stubs)
+            VirtualFree(stubs, 0, MEM_RELEASE);
+        if (block)
+            VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE);
+        if (done.stage == Stage::freeze)
+            return refuse(p, nullptr, ops.why ? ops.why : "a game thread could not be suspended");
+        return refuse(p, site, "could not be written; every write before it undone");
+    }
+    size_t written = pending.size();
+    for (auto &h : made)
+        held_hooks().push_back(std::move(h));
+    size_t counts[5] = {};
+    for (size_t i = 0, logged = 0; i < pending.size(); i++) {
         const cap::Patch &x = pending[i].patch;
         counts[size_t(pending[i].accessor.field)]++;
-        if (i < LOGGED_PATCHES) {
+        if (logged < LOGGED_PATCHES || x.hooked) {
+            logged++;
             unsigned long long at = pending[i].at, from = x.from, to = x.to;
-            swofty::log("[cap] %s: %s at 0x%llx: 0x%llx -> 0x%llx", p.name, pending[i].accessor.site, at, from, to);
+            if (x.hooked)
+                swofty::log("[cap] %s: %s at 0x%llx: 0x%llx -> 0x%llx (hooked, %u bytes)", p.name, pending[i].accessor.site, at,
+                            from, to, unsigned(pending[i].span.length));
+            else
+                swofty::log("[cap] %s: %s at 0x%llx: 0x%llx -> 0x%llx", p.name, pending[i].accessor.site, at, from, to);
         }
     }
     states[state_count++] = {&p, l, block};
     unsigned long long where = block;
     const char *what = image ? "block" : "owner";
     uint32_t was = image ? 0 : p.owner.size;
-    swofty::log("[cap] %s: applied: %s 0x%x -> 0x%x bytes at 0x%llx, %zu accessors (%zu disp, %zu rip, %zu imm), %zu threads "
-                "held",
-                p.name, what, was, l.size, where, written, counts[0], counts[2], counts[3], threads);
+    swofty::log("[cap] %s: applied: %s 0x%x -> 0x%x bytes at 0x%llx, %zu accessors (%zu disp, %zu rip, %zu imm, %zu hooked), "
+                "%zu threads held",
+                p.name, what, was, l.size, where, written, counts[0], counts[2], counts[3], hooked, threads);
     return true;
 }
 
@@ -296,10 +525,24 @@ void apply_all()
         swofty::log("[cap] relocations off (SWOFTY_CAPACITY=%s)", value);
         return;
     }
+    std::span<const cap::Plan *const> list = cap::plans();
+    std::unique_ptr<bool[]> ok(new bool[list.size()]());
     size_t done = 0;
-    for (const cap::Plan *p : cap::plans())
-        done += p && apply(*p);
-    swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, cap::plans().size());
+    for (size_t i = 0; i < list.size(); i++) {
+        if (!list[i])
+            continue;
+        cap::After after = cap::after_state(list, i, std::span<const bool>(ok.get(), i));
+        if (after != cap::After::ok) {
+            char why[cap::ERROR_SIZE];
+            const char *state = after == cap::After::not_listed ? "is not listed before it" : "was not applied";
+            std::snprintf(why, sizeof why, "after %s, which %s", list[i]->after, state);
+            refuse(*list[i], nullptr, why);
+            continue;
+        }
+        ok[i] = apply(*list[i]);
+        done += ok[i];
+    }
+    swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
 }
