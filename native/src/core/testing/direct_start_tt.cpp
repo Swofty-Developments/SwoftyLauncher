@@ -810,7 +810,7 @@ std::string player_team()
     return name;
 }
 
-bool seed_frontend_hot_pair(const std::string &list_name, std::string &why)
+bool frontend_garage_pair(const std::string &list_name, uint32_t &team, uint32_t &vehicle, std::string &why)
 {
     void *mode = nullptr, *entity = nullptr;
     mode_objects(mode, entity);
@@ -819,8 +819,7 @@ bool seed_frontend_hot_pair(const std::string &list_name, std::string &why)
         return false;
     // An existing override belongs to a direct start, replay, or in-session car change.
     if (hot[HOT_VEHICLE_SET] || hot[HOT_TEAM_SET])
-        return true;
-    uint32_t team = 0;
+        return false;
     std::string name;
     if (!entity || !swofty::mem::readable(entity, ENTITY_LIST + 8) || !player_team(team, name)) {
         why = "the front end has no selected team in the Time Trial list";
@@ -846,12 +845,9 @@ bool seed_frontend_hot_pair(const std::string &list_name, std::string &why)
         const auto *row = ptr<const uint8_t>(record);
         if (at<uint32_t>(row, RECORD_TEAM) != team)
             continue;
-        const uint32_t vehicle = at<uint32_t>(row, RECORD_VEHICLE);
+        vehicle = at<uint32_t>(row, RECORD_VEHICLE);
         if (ref_index(vehicle) == NO_REF)
             break;
-        write_hot_pair(hot, team, vehicle);
-        swofty::log("[era] Time Trial %s: seeded selected %s (team ref %08x, vehicle ref %08x) into hot load",
-                    list_name.c_str(), name.c_str(), team, vehicle);
         return true;
     }
     why = "the selected Time Trial entrant has no vehicle";

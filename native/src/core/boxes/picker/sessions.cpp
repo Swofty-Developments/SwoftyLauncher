@@ -11,6 +11,7 @@
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/guards/garage/garage_slots_logic.hpp"
 #include "core/registry/store.hpp"
 #include "core/registry/table.hpp"
 #include "core/testing/direct_start_tt.hpp"
@@ -347,7 +348,7 @@ void follow_loaded_list(const LoadSeen &seen)
         swofty_core::apply::moments::box_picked(f.box.c_str(), reinterpret_cast<const void *>(seen.ctx));
 }
 
-void seed_gt3_time_trial(const LoadSeen &seen)
+void arm_gt3_time_trial_garage(const LoadSeen &seen)
 {
     namespace trk = swofty_core::apply::tracks;
     namespace tt = runtime::direct_start::tt;
@@ -365,9 +366,15 @@ void seed_gt3_time_trial(const LoadSeen &seen)
     auto box = trk::box_info(store, package, seen.list);
     if (box.own_world != "gt3" || !box.world_checked || !trk::facts_has(box.world_tracks, track))
         return;
+    uint32_t team = 0, vehicle = 0;
     std::string why;
-    if (!tt::seed_frontend_hot_pair(seen.list, why))
-        swofty::log("[era] Time Trial %s: could not seed the selected car (%s)", seen.list.c_str(), why.c_str());
+    if (tt::frontend_garage_pair(seen.list, team, vehicle, why)) {
+        runtime::garage_slots::set_time_trial_player(team, vehicle);
+        swofty::log("[garage] Time Trial %s at %s: selected team %08x, vehicle %08x",
+                    seen.list.c_str(), track.c_str(), team, vehicle);
+    } else if (!why.empty()) {
+        swofty::log("[garage] Time Trial %s: could not resolve the selected car (%s)", seen.list.c_str(), why.c_str());
+    }
 }
 
 // The line that shows an online career's session load ran as a Driver Career's (its room's addon set is known), with the
@@ -476,6 +483,7 @@ namespace runtime {
 
 void era_session_load()
 {
+    garage_slots::set_time_trial_player();
     LoadSeen seen;
     std::set<std::string> room_addons;
     seen.room_set = online_career_room_set(room_addons);
@@ -484,7 +492,7 @@ void era_session_load()
         session_load_held(seen);
     }
     follow_loaded_list(seen);
-    seed_gt3_time_trial(seen);
+    arm_gt3_time_trial_garage(seen);
 }
 
 namespace {
@@ -633,6 +641,8 @@ void era_session_trace(const char *state, int to)
 
 void era_session_unloaded(const char *state, int to)
 {
+    if (state && to == 1 && !std::strcmp(state, "StateUnloadSession"))
+        garage_slots::set_time_trial_player();
     if (!state || !logic::time_trial_cut_off(state, to))
         return;
     time_trial_guard.budget = -1;
