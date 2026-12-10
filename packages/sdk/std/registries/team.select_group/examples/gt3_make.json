@@ -1,0 +1,27 @@
+{
+  "team.select_group": {
+    "bmw": {
+      "lists": [
+        "swofty.gt3/gt3",
+        "swofty.gt3/gt3_tt"
+      ],
+      "name": "lng_gt3_make_bmw",
+      "order": 2,
+      "members": [
+        {
+          "team": "swofty.gt3/g3_bmw01",
+          "title": "lng_gt3_bmw_m4_gt3"
+        },
+        {
+          "team": "swofty.gt3/g3_bmw02",
+          "title": {
+            "literal": "BMW M6 GT3"
+          },
+          "description": {
+            "literal": "2016"
+          }
+        }
+      ]
+    }
+  }
+}
