@@ -26,6 +26,7 @@ const LIVERY_PANEL: &str = "special_liveries_descriptions";
 const LIVERY_LISTENER: &str = "select_next_tile";
 const CONFIRM_LISTENER: &str = "gt3_confirm_input";
 const CONFIRM_GATE: &str = "gt3_confirm_gate";
+const STOCK_POINTER_BUTTON: &str = "invitational_event_tile";
 const MODEL_LISTENER: &str = "gt3_next_model_input";
 const MODEL_TOOLTIP: &str = "gt3_next_model_tooltip";
 const MODEL_SUMMARY: &str = "gt3_model_summary";
@@ -151,7 +152,35 @@ fn model_input(team: &mut Node) -> Result<()> {
     Ok(())
 }
 
-fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
+fn pointer_command(index: usize) -> String {
+    // A fixed prefix followed by one ASCII character lets native match these indexed command hashes.
+    format!("gt3_pointer_{}", char::from(b'a' + index as u8))
+}
+
+fn tile_pointer(template: &Node, index: usize) -> Result<Node> {
+    let name = pointer_command(index);
+    let mut button = template.clone();
+    rename(&mut button, &name)?;
+    set_layout(&mut button, &["bg_1"])?;
+    button.props_mut()?.drop_key("animData");
+    for slot in [CHILDREN, COMMANDS, COMPONENT] {
+        button.slot_mut(slot)?.clear();
+    }
+    set_prop_value(&mut button, "supportMouse", Val::bool(true))?;
+    set_prop_value(&mut button, "supportJoystick", Val::bool(false))?;
+    *button.slot_mut(EVENTS)? = vec![event(
+        "pressed",
+        vec![sig_with(
+            SCREEN,
+            "raise_command",
+            "pressed",
+            &[("command", Attr::Map(vec![("name".into(), name.into())]))],
+        )],
+    )];
+    Ok(button)
+}
+
+fn stock_carousel(stock: &Node, pointer: &Node, wrapper_path: &str) -> Result<Node> {
     let mut grid = clone_node(stock, wrapper_path, GRID)?;
     set_layout(&mut grid, &[GRID_SCENE])?;
     // Keep the stock UILA responsible for data, list entries, mouse input and selection.
@@ -214,6 +243,7 @@ fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
         content
             .slot_mut(CHILDREN)?
             .retain(|child| !matches!(child.name(), "special_livery_pips" | "notifications_hide"));
+        content.slot_mut(CHILDREN)?.push(tile_pointer(pointer, i)?);
     }
     Ok(grid)
 }
@@ -221,20 +251,15 @@ fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
 fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     let mut pkg = Pkg::parse(data)?;
     let root = pkg.root.o_mut()?;
+    let pointer = template_mut(root, STOCK_POINTER_BUTTON)?.clone();
     let team = template_mut(root, SCREEN)?;
     let parent = team.child_mut(CAROUSEL)?;
     let stock = parent.child_mut(CAROUSEL)?;
     let wrapper_path = format!("{SCREEN}.{CAROUSEL}");
-    let grid = stock_carousel(stock, &wrapper_path)?;
+    let grid = stock_carousel(stock, &pointer, &wrapper_path)?;
 
     set_prop(stock, "visible", bool_prop(true, Some("team_stock"), false))?;
-    let mut summary = visible_node(
-        MODEL_SUMMARY,
-        MODEL_SUMMARY,
-        false,
-        Some("team_groups"),
-        false,
-    );
+    let mut summary = visible_node(MODEL_SUMMARY, MODEL_SUMMARY, false, Some("team_groups"), false);
     for (label, binding) in MODEL_SUMMARY_LABELS {
         let mut node = label_node(label, label, *b"stri", Some(binding), "", None);
         set_prop_value(&mut node, "localise", Val::bool(false))?;
@@ -453,6 +478,18 @@ mod tests {
                     }
                 }
                 let content = t.child("content").unwrap();
+                let click = content.child(&pointer_command(i)).unwrap();
+                assert_eq!(click.type_code(), "UIBT");
+                let text = canonical(click);
+                for binding in [
+                    "supportMouse",
+                    "supportJoystick",
+                    "bg_1",
+                    "pressed",
+                    "raise_command",
+                ] {
+                    assert!(text.contains(binding), "{rel}: tile {i} lacks pointer {binding}");
+                }
                 assert!(
                     content.child("badge").is_ok(),
                     "{rel}: tile {i} has no stock badge"

@@ -86,6 +86,9 @@ constexpr uint32_t NEXT_PIP = 0x7f0ae32c;
 constexpr uint32_t SELECT_PRESSED = 0x02b0357a;
 constexpr uint32_t ROW_UP = runtime::era::djb2("gt3_row_up");
 constexpr uint32_t ROW_DOWN = runtime::era::djb2("gt3_row_down");
+// The 14 slots in team_select.rs end in consecutive letters; djb2 differs only in that final byte.
+constexpr uint32_t POINTER_FIRST = runtime::era::djb2("gt3_pointer_a");
+constexpr uint32_t POINTER_LAST = runtime::era::djb2("gt3_pointer_n");
 constexpr size_t FRAME_IDS_END = 0x230, FRAME_IDS_BEGIN = 0x228;
 constexpr size_t VM_ROOT = 0x10, VM_MODE = 0x660, VM_TEAMS = 0x680, VM_MODEL = 0x700, VM_MODEL_COUNT = 0x840;
 constexpr size_t VM_TILE_TEAMS = 0x868, VM_TILE_TEAMS_END = 0x870, VM_TILE_LIST = 0x948, VM_SELECTED_TILE = 0xc18;
@@ -800,23 +803,29 @@ bool commit_piece(void *vm)
     return true;
 }
 
+bool select_tile(void *vm, size_t index)
+{
+    if (index >= st.plan.tiles.size())
+        return false;
+    void *r = vm_registry(), *parent = root_parent(vm);
+    void *node = tile_node(vm, index);
+    auto *set_ref = reinterpret_cast<Vm_Set_NodeRef_t *>(swofty::api->resolve("Vm_Set_NodeRef"));
+    auto *release = reinterpret_cast<Vm_Release_Node_t *>(swofty::api->resolve("Vm_Release_Node"));
+    auto **empty = reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle"));
+    return r && parent && node && set_ref && release && empty &&
+           frontend::node_ref::bind(
+               &node, empty, [&](void *handle) { return set_ref(r, parent, "selected_team", handle, 1); },
+               [&](void *value) { release(r, value); }) == frontend::node_ref::OK;
+}
+
 void move_row(void *vm, bool down)
 {
     void *current[2]{};
     reinterpret_cast<Resolve *>(resolve_at)(vm, current);
     size_t index = at<size_t>(vm, VM_SELECTED_TILE);
     size_t next = row_target(index, st.plan.tiles.size(), down);
-    if (next == index)
-        return;
-    void *r = vm_registry(), *parent = root_parent(vm);
-    void *node = tile_node(vm, next);
-    auto *set_ref = reinterpret_cast<Vm_Set_NodeRef_t *>(swofty::api->resolve("Vm_Set_NodeRef"));
-    auto *release = reinterpret_cast<Vm_Release_Node_t *>(swofty::api->resolve("Vm_Release_Node"));
-    auto **empty = reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle"));
-    if (r && parent && node && set_ref && release && empty)
-        frontend::node_ref::bind(
-            &node, empty, [&](void *handle) { return set_ref(r, parent, "selected_team", handle, 1); },
-            [&](void *value) { release(r, value); });
+    if (next != index)
+        select_tile(vm, next);
 }
 
 uint64_t command(void *vm, uint32_t **cmd)
@@ -835,6 +844,12 @@ uint64_t command(void *vm, uint32_t **cmd)
         }
         if (grouped && !locked && (hash == ROW_UP || hash == ROW_DOWN)) {
             move_row(vm, hash == ROW_DOWN);
+            return 0;
+        }
+        if (grouped && hash >= POINTER_FIRST && hash <= POINTER_LAST) {
+            size_t index = hash - POINTER_FIRST;
+            if (!locked && select_tile(vm, index))
+                swofty::log("[team select] pointer selected tile %zu on %s", index + 1, st.list.c_str());
             return 0;
         }
         if (!locked && hash == NEXT_PIP) {
