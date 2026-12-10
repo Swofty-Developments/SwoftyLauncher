@@ -1,5 +1,6 @@
 #include "core/apply/content/appliers.hpp"
 #include "core/boxes/picker/picker.hpp"
+#include "core/frontend/node_ref_logic.hpp"
 #include "core/frontend/team_groups_logic.hpp"
 #include "core/frontend/vm_string.hpp"
 #include "core/guards/guard.hpp"
@@ -83,6 +84,8 @@ constexpr const char *PROBE_ENV = "SWOFTY_TEAM_GROUPS_PROBE";
 
 constexpr uint32_t NEXT_PIP = 0x7f0ae32c;
 constexpr uint32_t SELECT_PRESSED = 0x02b0357a;
+constexpr uint32_t ROW_UP = runtime::era::djb2("gt3_row_up");
+constexpr uint32_t ROW_DOWN = runtime::era::djb2("gt3_row_down");
 constexpr size_t FRAME_IDS_END = 0x230, FRAME_IDS_BEGIN = 0x228;
 constexpr size_t VM_ROOT = 0x10, VM_MODE = 0x660, VM_TEAMS = 0x680, VM_MODEL = 0x700, VM_MODEL_COUNT = 0x840;
 constexpr size_t VM_TILE_TEAMS = 0x868, VM_TILE_TEAMS_END = 0x870, VM_TILE_LIST = 0x948, VM_SELECTED_TILE = 0xc18;
@@ -121,6 +124,7 @@ struct State {
     bool tiles_dirty = false, ever_grouped = false;
     size_t shown_tile = SIZE_MAX, shown_member = SIZE_MAX;
     void *shown_entry = nullptr;
+    size_t published_tile = SIZE_MAX, published_member = SIZE_MAX;
 };
 
 std::mutex lock;
@@ -411,6 +415,7 @@ void ids_read(SwoftyContext *c)
     st.ever_grouped = true;
     st.shown_tile = st.shown_member = SIZE_MAX;
     st.shown_entry = nullptr;
+    st.published_tile = st.published_member = SIZE_MAX;
     set_mode(vm, true);
     if (auto line = plan_lines.note())
         swofty::log("[team select] %s: %zu teams shown as %zu tiles, %zu of them groups (%s)%s", list.c_str(), n,
@@ -457,12 +462,46 @@ void write_tiles(void *vm)
 
 void *model_of(void *vm) { return at<uint64_t>(vm, VM_MODEL_COUNT) ? static_cast<uint8_t *>(vm) + VM_MODEL : nullptr; }
 
+std::string display_text(const Text &text)
+{
+    if (!text.literal && !text.text.empty()) {
+        char translated[512];
+        if (runtime::lang_table()->text(text.text.c_str(), translated, sizeof translated, nullptr) == SWOFTY_ASSET_OK)
+            return translated;
+    }
+    return text.text;
+}
+
+void publish_picker(void *vm, size_t index, const Tile &tile)
+{
+    if (index == st.published_tile && tile.current == st.published_member)
+        return;
+    void *r = vm_registry(), *parent = root_parent(vm);
+    if (!r || !parent)
+        return;
+    std::string make, model, count;
+    if (tile.group >= 0) {
+        const Group &group = st.groups[size_t(tile.group)];
+        const Member &member = group.members[tile.members[tile.current]];
+        make = display_text(group.name);
+        model = member.title.text.empty() ? member.label : display_text(member.title);
+        count = place_text(tile);
+    }
+    frontend::vm::set_string(r, parent, "group_manufacturer_name", make.c_str());
+    frontend::vm::set_string(r, parent, "group_model_name", model.c_str());
+    frontend::vm::set_string(r, parent, "group_model_count", count.c_str());
+    set_bool(r, parent, "group_can_switch_model", tile.group >= 0 && tile.handles.size() > 1);
+    st.published_tile = index;
+    st.published_member = tile.current;
+}
+
 void write_picker(void *vm)
 {
     size_t ti = at<size_t>(vm, VM_SELECTED_TILE);
     if (ti >= st.plan.tiles.size())
         return;
     const Tile &t = st.plan.tiles[ti];
+    publish_picker(vm, ti, t);
     void *model = model_of(vm);
     if (t.group < 0 || !model || !find_entry_at)
         return;
@@ -477,8 +516,8 @@ void write_picker(void *vm)
     if (!item || !r)
         return;
     const Member &m = st.groups[size_t(t.group)].members[t.members[t.current]];
-    std::string title = m.title.text.empty() ? m.label : m.title.text;
-    std::string line = m.description.text.empty() ? place_text(t) : m.description.text + "  " + place_text(t);
+    std::string title = m.title.text.empty() ? m.label : display_text(m.title);
+    std::string line = m.description.text.empty() ? place_text(t) : display_text(m.description) + "  " + place_text(t);
     frontend::vm::set_string(r, item + 8, "livery_title", title.c_str());
     frontend::vm::set_string(r, item + 8, "livery_description", line.c_str());
 }
@@ -735,6 +774,25 @@ bool commit_piece(void *vm)
     return true;
 }
 
+void move_row(void *vm, bool down)
+{
+    void *current[2]{};
+    reinterpret_cast<Resolve *>(resolve_at)(vm, current);
+    size_t index = at<size_t>(vm, VM_SELECTED_TILE);
+    size_t next = row_target(index, st.plan.tiles.size(), down);
+    if (next == index)
+        return;
+    void *r = vm_registry(), *parent = root_parent(vm);
+    void *node = tile_node(vm, next);
+    auto *set_ref = reinterpret_cast<Vm_Set_NodeRef_t *>(swofty::api->resolve("Vm_Set_NodeRef"));
+    auto *release = reinterpret_cast<Vm_Release_Node_t *>(swofty::api->resolve("Vm_Release_Node"));
+    auto **empty = reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle"));
+    if (r && parent && node && set_ref && release && empty)
+        frontend::node_ref::bind(
+            &node, empty, [&](void *handle) { return set_ref(r, parent, "selected_team", handle, 1); },
+            [&](void *value) { release(r, value); });
+}
+
 uint64_t command(void *vm, uint32_t **cmd)
 {
     uint32_t hash = 0;
@@ -743,6 +801,10 @@ uint64_t command(void *vm, uint32_t **cmd)
         std::lock_guard<std::mutex> g(lock);
         if (st.vm == vm && hash == SELECT_PRESSED && !commit_piece(vm))
             return 0;
+        if (st.vm == vm && (hash == ROW_UP || hash == ROW_DOWN)) {
+            move_row(vm, hash == ROW_DOWN);
+            return 0;
+        }
         if (hash == NEXT_PIP) {
             if (st.vm == vm && (probe_tile(vm) || step_tile(vm)))
                 return 0;

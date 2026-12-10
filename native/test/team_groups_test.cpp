@@ -93,6 +93,10 @@ static void test_probe()
 int main()
 {
     test_probe();
+    CHECK(tg::row_target(3, 14, true) == 10 && tg::row_target(10, 14, false) == 3,
+          "switching rows preserves the highlighted manufacturer column");
+    CHECK(tg::row_target(6, 12, true) == 6 && tg::row_target(10, 12, true) == 10 && tg::row_target(3, 12, false) == 3,
+          "a missing tile or row boundary keeps the selection");
     std::vector<tg::Group> groups = {
         group("swofty.gt3/bmw", 2, {"swy_gt3", "swy_gt3_tt"}, {"g3_bmw01", "g3_bmw02", "g3_bmw03"}),
         group("swofty.gt3/audi", 1, {"swy_gt3", "swy_gt3_tt"}, {"g3_audi01", "g3_audi02"}),

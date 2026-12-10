@@ -22,6 +22,16 @@ namespace frontend::team_groups {
 inline constexpr size_t MAX_PIPS = 9;
 inline constexpr uint32_t OUTSIDE_HANDLE = UINT32_MAX;
 
+inline size_t row_target(size_t index, size_t count, bool down)
+{
+    constexpr size_t columns = 7;
+    if (index >= count)
+        return index;
+    if (down)
+        return index < columns && index + columns < count ? index + columns : index;
+    return index >= columns ? index - columns : index;
+}
+
 struct Text {
     std::string text;
     bool literal = false;
