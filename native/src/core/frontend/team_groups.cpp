@@ -95,6 +95,7 @@ constexpr size_t MAX_CARS = 256;
 constexpr size_t MODE_SETUP = 0x88, SETUP_MODES = 0x260, SELECTED_LIST = 0xe18, LIST_NAME = 0x28, HOLDER_TEXT = 0x10;
 constexpr size_t TEAM_TABLES = 0x2c8, TEAM_TABLE = 0x10, TABLE_BEGIN = 0x8, TABLE_END = 0x10, TEAM_ENTRY = 0x10;
 constexpr size_t ENTRY_TEAM = 0x8, TEAM_NAME = 0x18;
+constexpr size_t ENTRANT_TEAM_HANDLE = 0x58;
 constexpr size_t NODE_LIST_BEGIN = 0x40, NODE_LIST_END = 0x48, MAX_TILES = 512, MAX_IDS = 4096;
 constexpr size_t ENTRY_ITEM_NODE = 0x8, ENTRY_SPAWN = 0x40;
 constexpr size_t PARAMS_P7 = 0x5c3d, PARAMS_P8 = 0x5c40, PARAMS_LIVERY = 0x30, BLOCK_SIZE = CAR_STRIDE + 0x100;
@@ -271,13 +272,17 @@ bool has_records()
 
 void *vm_registry() { return g_Vm_Registry.address() ? *g_Vm_Registry : nullptr; }
 
-std::string selected_list(const void *vm)
+const uint8_t *selected_entrant_list(const void *vm)
 {
     auto *mode = at<const uint8_t *>(vm, VM_MODE);
     auto *holder = at<const uint8_t *>(mode, MODE_SETUP);
     auto *setup = at<const uint8_t *>(holder, SETUP_MODES);
-    auto *list = at<const uint8_t *>(setup, SELECTED_LIST);
-    auto *name_holder = at<const uint8_t *>(list, LIST_NAME);
+    return at<const uint8_t *>(setup, SELECTED_LIST);
+}
+
+std::string selected_list(const void *vm)
+{
+    auto *name_holder = at<const uint8_t *>(selected_entrant_list(vm), LIST_NAME);
     auto *text = at<const char *>(name_holder, HOLDER_TEXT);
     std::string out;
     if (text && !mem::c_string(reinterpret_cast<uintptr_t>(text), out, 64))
@@ -304,19 +309,18 @@ std::string team_name(const void *vm, uint32_t handle)
     return out;
 }
 
-uint32_t team_handle(const void *vm, const std::string &label)
+uint32_t selected_list_team(const void *vm, const std::string &label)
 {
-    auto *teams = at<const uint8_t *>(vm, VM_TEAMS);
-    for (uint32_t kind = 0; kind < 3; kind++) {
-        auto *table = at<const uint8_t *>(teams, TEAM_TABLES + kind * TEAM_TABLE);
-        auto *begin = at<const uint8_t *>(table, TABLE_BEGIN), *end = at<const uint8_t *>(table, TABLE_END);
-        if (!begin || end <= begin || size_t(end - begin) / TEAM_ENTRY > MAX_IDS)
-            continue;
-        for (size_t i = 0; i < size_t(end - begin) / TEAM_ENTRY; i++) {
-            uint32_t handle = uint32_t(i) << 16 | kind;
-            if (team_name(vm, handle) == label)
-                return handle;
-        }
+    const auto *list = selected_entrant_list(vm);
+    const auto begin = at<uintptr_t>(list, runtime::era::LIST_ENTRANTS_BEGIN);
+    const auto end = at<uintptr_t>(list, runtime::era::LIST_ENTRANTS_END);
+    const auto count = runtime::era::entrant_count(begin, end);
+    // Sess_Get_SelectedEntrantIds takes this packed handle from the game's parsed entrant record.
+    for (int64_t i = 0; i < count; i++) {
+        uint32_t handle = OUTSIDE_HANDLE;
+        if (mem::read(begin + size_t(i) * runtime::era::ENTRANT_RECORD + ENTRANT_TEAM_HANDLE, handle) &&
+            team_name(vm, handle) == label)
+            return handle;
     }
     return OUTSIDE_HANDLE;
 }
@@ -773,8 +777,7 @@ bool commit_piece(void *vm)
     }
 
     const uint32_t representative = teams[ti];
-    // Loading the piece can register its team. Look it up against the table that will drive the session.
-    const uint32_t handle = team_handle(vm, member.label);
+    const uint32_t handle = selected_list_team(vm, member.label);
     void *chosen[2] = {nullptr, nullptr};
     if (handle != OUTSIDE_HANDLE) {
         teams[ti] = handle;
