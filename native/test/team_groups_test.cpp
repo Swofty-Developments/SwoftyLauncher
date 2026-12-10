@@ -28,7 +28,7 @@ static tg::Group group(const char *id, int order, std::vector<std::string> lists
     g.order = order;
     g.lists = std::move(lists);
     for (auto &l : labels)
-        g.members.push_back({std::string("swofty.gt3/") + l, l, {}, {}});
+        g.members.push_back({std::string("swofty.gt3/") + l, l, {}, {}, {}, {}});
     return g;
 }
 
@@ -135,6 +135,19 @@ int main()
           "a group's tile stands for the member last browsed when the tiles are built again");
     tg::Plan stale = tg::plan(ids, names, groups, active, {{"swofty.gt3/bmw", "g3_bmw09"}});
     CHECK(stale.tiles[2].current == 0, "a browsed member no longer in the list falls back to the first");
+
+    auto composed_groups = groups;
+    composed_groups[0].members[2].piece = "swy_gt3_g3_bmw03";
+    composed_groups[0].members[2].vehicle = "g3_bmw03";
+    auto composed = tg::plan(ids, names, composed_groups, active, {}, true);
+    CHECK((composed.tiles[2].handles == std::vector<uint32_t>{0x30000, 0x10000, tg::OUTSIDE_HANDLE}),
+          "a composed grid exposes a piece outside its field in the group's order");
+    CHECK(composed.ids == p.ids, "adding outside choices does not write absent handles into the game's tile list");
+    auto outside_standing = tg::plan(ids, names, composed_groups, active, {{"swofty.gt3/bmw", "g3_bmw03"}}, true);
+    CHECK(outside_standing.tiles[2].current == 2 && outside_standing.ids[2] == p.ids[2],
+          "restoring an outside choice keeps its in-list anchor");
+    auto non_composed = tg::plan(ids, names, composed_groups, active, {}, false);
+    CHECK(non_composed.tiles[2].handles == p.tiles[2].handles, "ordinary groups keep their in-list behavior");
 
     tg::Tile t = p.tiles[2];
     CHECK(tg::place_text(t) == "1 / 2", "the picker line gives the member's place");

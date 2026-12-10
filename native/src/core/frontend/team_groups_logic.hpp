@@ -20,6 +20,7 @@
 namespace frontend::team_groups {
 
 inline constexpr size_t MAX_PIPS = 9;
+inline constexpr uint32_t OUTSIDE_HANDLE = UINT32_MAX;
 
 struct Text {
     std::string text;
@@ -30,6 +31,7 @@ struct Member {
     std::string team;
     std::string label;
     Text title, description;
+    std::string piece, vehicle;
 };
 
 struct Group {
@@ -45,6 +47,7 @@ struct Tile {
     std::vector<uint32_t> handles;
     std::vector<size_t> members;
     size_t current = 0;
+    uint32_t anchor = OUTSIDE_HANDLE;
 };
 
 struct Plan {
@@ -73,9 +76,11 @@ inline std::vector<size_t> groups_of(const std::vector<Group> &groups, const std
 
 // The tiles for the list's team handles and their team names: a tile per active group with a member in the list
 // (standing for the member `standing` names for the group, else its first member in the list), then a tile per team
-// no active group names. A team two groups name stays in the first.
+// no active group names. A team two groups name stays in the first. An outside member of a composed box browses
+// through an in-list anchor until the actual pick, so no absent team handle is passed to the stock screen builder.
 inline Plan plan(const std::vector<uint32_t> &ids, const std::vector<std::string> &names, const std::vector<Group> &groups,
-                 const std::vector<size_t> &active, const std::map<std::string, std::string> &standing)
+                 const std::vector<size_t> &active, const std::map<std::string, std::string> &standing,
+                 bool allow_outside = false)
 {
     Plan p;
     std::vector<bool> taken(ids.size(), false);
@@ -84,22 +89,35 @@ inline Plan plan(const std::vector<uint32_t> &ids, const std::vector<std::string
         Tile t;
         t.group = int(gi);
         for (size_t m = 0; m < g.members.size(); m++) {
+            uint32_t handle = OUTSIDE_HANDLE;
+            bool in_list = false;
             for (size_t i = 0; i < ids.size() && i < names.size(); i++) {
-                if (taken[i] || names[i].empty() || names[i] != g.members[m].label)
+                if (names[i].empty() || names[i] != g.members[m].label)
+                    continue;
+                in_list = true;
+                if (taken[i])
                     continue;
                 taken[i] = true;
-                t.handles.push_back(ids[i]);
-                t.members.push_back(m);
+                handle = ids[i];
+                if (t.anchor == OUTSIDE_HANDLE) {
+                    t.anchor = handle;
+                    t.current = t.handles.size();
+                }
                 break;
             }
+            if (handle != OUTSIDE_HANDLE ||
+                (allow_outside && !in_list && !g.members[m].piece.empty() && !g.members[m].vehicle.empty())) {
+                t.handles.push_back(handle);
+                t.members.push_back(m);
+            }
         }
-        if (t.handles.empty())
+        if (t.anchor == OUTSIDE_HANDLE)
             continue;
         auto s = standing.find(g.id);
         for (size_t k = 0; s != standing.end() && k < t.members.size(); k++)
             if (g.members[t.members[k]].label == s->second)
                 t.current = k;
-        p.ids.push_back(t.handles[t.current]);
+        p.ids.push_back(t.handles[t.current] == OUTSIDE_HANDLE ? t.anchor : t.handles[t.current]);
         p.tiles.push_back(std::move(t));
         p.grouped++;
     }

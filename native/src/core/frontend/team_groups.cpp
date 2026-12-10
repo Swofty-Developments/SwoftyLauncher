@@ -1,3 +1,5 @@
+#include "core/apply/content/appliers.hpp"
+#include "core/boxes/picker/picker.hpp"
 #include "core/frontend/team_groups_logic.hpp"
 #include "core/frontend/vm_string.hpp"
 #include "core/guards/guard.hpp"
@@ -40,6 +42,9 @@
 //   (Game_GrandPrixContinueVm_SpawnDriverCareerVehicle with the scene car id u16 vm+0xc10). next_pip on a group's tile
 //   writes the next member's handle into vm+0x868[tile] and runs those four calls; select_pressed then resolves the
 //   same handle, so the pick is that member's team.
+//   A member outside a composed grid keeps an in-list handle on the tile while browsing. Its own vehicle is shown
+//   using the stock vehicle table. On an accepted select_pressed, the core composes the grid with the member's
+//   one-team piece, then gives the chosen handle to the game's normal selection path.
 // - Screen. The view model's root (vm+0x10) gets team_groups (true while a group's list is shown) and team_stock (its
 //   opposite) for the grid the UI build adds; each tile node (children of the list node vm+0x948, at +0x40..+0x48)
 //   gets group_name and one group_pip_<k> bool and group_pip_<k>_colour per member (up to 9), the current one bright;
@@ -77,10 +82,12 @@ constexpr const char *COPY_PARAMS = "Game_SceneSpawnParams_CopyConstruct";
 constexpr const char *PROBE_ENV = "SWOFTY_TEAM_GROUPS_PROBE";
 
 constexpr uint32_t NEXT_PIP = 0x7f0ae32c;
+constexpr uint32_t SELECT_PRESSED = 0x02b0357a;
 constexpr size_t FRAME_IDS_END = 0x230, FRAME_IDS_BEGIN = 0x228;
 constexpr size_t VM_ROOT = 0x10, VM_MODE = 0x660, VM_TEAMS = 0x680, VM_MODEL = 0x700, VM_MODEL_COUNT = 0x840;
 constexpr size_t VM_TILE_TEAMS = 0x868, VM_TILE_TEAMS_END = 0x870, VM_TILE_LIST = 0x948, VM_SELECTED_TILE = 0xc18;
 constexpr size_t VM_SCENE_CAR = 0xc10, VM_LOCKED = 0xc20, VM_CARS = 0xbc0, VM_CARS_END = 0xbc8, CAR_STRIDE = 0x6780;
+constexpr size_t VM_SCENE = 0x6a8, VM_CAN_SELECT = 0xc21, SCENE_BUSY_A = 0x130, SCENE_BUSY_B = 0x134;
 constexpr size_t MAX_CARS = 256;
 constexpr size_t MODE_SETUP = 0x88, SETUP_MODES = 0x260, SELECTED_LIST = 0xe18, LIST_NAME = 0x28, HOLDER_TEXT = 0x10;
 constexpr size_t TEAM_TABLES = 0x2c8, TEAM_TABLE = 0x10, TABLE_BEGIN = 0x8, TABLE_END = 0x10, TEAM_ENTRY = 0x10;
@@ -109,6 +116,7 @@ struct State {
     std::map<std::string, std::string> standing;
     void *vm = nullptr;
     std::string list;
+    std::vector<std::string> composition;
     Plan plan;
     bool tiles_dirty = false, ever_grouped = false;
     size_t shown_tile = SIZE_MAX, shown_member = SIZE_MAX;
@@ -117,14 +125,14 @@ struct State {
 
 std::mutex lock;
 State st;
-constinit guards::LogFirst<8> plan_lines, miss_lines, step_lines, refused_lines, probe_lines;
+constinit guards::LogFirst<8> plan_lines, miss_lines, step_lines, refused_lines, probe_lines, outside_lines;
 constinit guards::LogFirst<4> list_lines;
 
 struct ProbeState {
     bool read = false;
     Probe probe;
     uintptr_t entity_at = 0, copy_params_at = 0;
-    std::map<std::string, uint8_t *> blocks;
+    std::map<std::pair<uintptr_t, std::string>, uint8_t *> blocks;
 };
 
 ProbeState pr;
@@ -162,9 +170,52 @@ std::string list_name(reg::Store &store, const std::string &package)
     return std::string(r.value["entrant_list"].as_string());
 }
 
-std::vector<Group> read_groups()
+struct Piece {
+    std::string team, list, vehicle;
+    size_t seats;
+};
+
+std::map<std::string, Piece> read_pieces(reg::Store &store, const std::vector<std::string> &composition)
+{
+    if (composition.empty())
+        return {};
+    std::vector<Piece> pieces;
+    for (const auto &id : reg::older::in_load_order(store, "content.package")) {
+        auto r = store.get("content.package", id);
+        if (r.status != reg::Status::ok)
+            continue;
+        const Value &v = r.value;
+        if (!v["piece"].is_bool() || !v["piece"].as_bool() || !v["virtual_list"].is_bool() || !v["virtual_list"].as_bool() ||
+            !v["entrant_list"].is_string() || v["teams"].size() != 1)
+            continue;
+        const Value &team = v["teams"][size_t{0}];
+        if (!team["team"].is_string() || !team["vehicle"].is_string() || !team["drivers"].size())
+            continue;
+        auto vehicle = store.get("vehicle", std::string(team["vehicle"].as_string()));
+        if (vehicle.status == reg::Status::ok && vehicle.value["label"].is_string())
+            pieces.push_back({std::string(team["team"].as_string()), std::string(v["entrant_list"].as_string()),
+                              std::string(vehicle.value["label"].as_string()), team["drivers"].size()});
+    }
+    // Match the number of seats of the current composition. The same GT3 team has a one-seat Time Trial piece
+    // and a two-seat race piece. Mixing them would change the number of entrants and shift the drivers by seat.
+    size_t seats = 0;
+    for (const auto &list : composition) {
+        auto it = std::find_if(pieces.begin(), pieces.end(), [&](const Piece &p) { return p.list == list; });
+        if (it == pieces.end() || (seats && it->seats != seats))
+            return {};
+        seats = it->seats;
+    }
+    std::map<std::string, Piece> matching;
+    for (const auto &piece : pieces)
+        if (piece.seats == seats)
+            matching.try_emplace(piece.team, piece);
+    return matching;
+}
+
+std::vector<Group> read_groups(const std::vector<std::string> &composition)
 {
     auto &store = runtime::older_store();
+    const auto pieces = read_pieces(store, composition);
     std::vector<Group> out;
     for (auto &id : reg::older::in_load_order(store, REGISTRY)) {
         auto r = store.get(REGISTRY, id);
@@ -188,6 +239,10 @@ std::vector<Group> read_groups()
             mm.label = reg::older::key_of(mm.team);
             mm.title = text_of(m["title"]);
             mm.description = text_of(m["description"]);
+            if (auto piece = pieces.find(mm.team); piece != pieces.end()) {
+                mm.piece = piece->second.list;
+                mm.vehicle = piece->second.vehicle;
+            }
             g.members.push_back(std::move(mm));
         }
         if (g.members.empty() || g.lists.empty()) {
@@ -244,6 +299,32 @@ std::string team_name(const void *vm, uint32_t handle)
     return out;
 }
 
+uint32_t team_handle(const void *vm, const std::string &label)
+{
+    auto *teams = at<const uint8_t *>(vm, VM_TEAMS);
+    for (uint32_t kind = 0; kind < 3; kind++) {
+        auto *table = at<const uint8_t *>(teams, TEAM_TABLES + kind * TEAM_TABLE);
+        auto *begin = at<const uint8_t *>(table, TABLE_BEGIN), *end = at<const uint8_t *>(table, TABLE_END);
+        if (!begin || end <= begin || size_t(end - begin) / TEAM_ENTRY > MAX_IDS)
+            continue;
+        for (size_t i = 0; i < size_t(end - begin) / TEAM_ENTRY; i++) {
+            uint32_t handle = uint32_t(i) << 16 | kind;
+            if (team_name(vm, handle) == label)
+                return handle;
+        }
+    }
+    return OUTSIDE_HANDLE;
+}
+
+bool outside_bindings()
+{
+    if (!pr.entity_at)
+        pr.entity_at = swofty::api->resolve(ENTITY);
+    if (!pr.copy_params_at)
+        pr.copy_params_at = swofty::api->resolve(COPY_PARAMS);
+    return pr.entity_at && pr.copy_params_at;
+}
+
 void set_bool(void *r, void *parent, const char *name, bool value)
 {
     uint8_t v = value ? 1 : 0;
@@ -285,7 +366,8 @@ void ids_read(SwoftyContext *c)
         return;
     std::lock_guard<std::mutex> g(lock);
     std::string list = selected_list(vm);
-    st.groups = read_groups();
+    auto composition = swofty_core::apply::content::composed_lists(list).lists;
+    st.groups = read_groups(composition);
     std::vector<size_t> active = groups_of(st.groups, list);
     if (active.empty()) {
         if (auto line = list_lines.note())
@@ -303,7 +385,8 @@ void ids_read(SwoftyContext *c)
         mem::read(begin + i * 4, ids[i]);
         names[i] = team_name(vm, ids[i]);
     }
-    Plan p = plan(ids, names, st.groups, active, st.standing);
+    const bool outside = !composition.empty() && outside_bindings();
+    Plan p = plan(ids, names, st.groups, active, st.standing, outside);
     if (!p.grouped) {
         if (auto line = miss_lines.note()) {
             std::string seen;
@@ -322,6 +405,7 @@ void ids_read(SwoftyContext *c)
     *reinterpret_cast<uintptr_t *>(c->rsp + FRAME_IDS_END) = begin + p.ids.size() * 4;
     st.vm = vm;
     st.list = list;
+    st.composition = std::move(composition);
     st.plan = std::move(p);
     st.tiles_dirty = true;
     st.ever_grouped = true;
@@ -336,7 +420,8 @@ void ids_read(SwoftyContext *c)
 uint8_t *tile_node(void *vm, size_t i)
 {
     auto *list = at<uint8_t *>(vm, VM_TILE_LIST);
-    auto *b = at<uint8_t **>(list, NODE_LIST_BEGIN), **e = at<uint8_t **>(list, NODE_LIST_END);
+    auto **b = at<uint8_t **>(list, NODE_LIST_BEGIN);
+    auto **e = at<uint8_t **>(list, NODE_LIST_END);
     if (!b || e < b || size_t(e - b) > MAX_TILES || i >= size_t(e - b))
         return nullptr;
     return at<uint8_t *>(b + i, 0);
@@ -436,6 +521,8 @@ void refresh(void *vm)
     reinterpret_cast<Spawn *>(spawn_at)(vm, at<uint16_t>(vm, VM_SCENE_CAR), spawn);
 }
 
+bool show_outside(void *vm, const Member &member);
+
 bool step_tile(void *vm)
 {
     void *now[2] = {nullptr, nullptr};
@@ -445,17 +532,26 @@ bool step_tile(void *vm)
     if (ti >= st.plan.tiles.size() || !teams || teams_end <= teams || ti >= size_t(teams_end - teams))
         return false;
     Tile &t = st.plan.tiles[ti];
+    size_t previous = t.current;
     if (!step(t))
         return false;
     const Group &g = st.groups[size_t(t.group)];
     const Member &m = g.members[t.members[t.current]];
-    teams[ti] = t.handles[t.current];
-    st.plan.ids[ti] = t.handles[t.current];
+    uint32_t handle = t.handles[t.current];
+    if (handle == OUTSIDE_HANDLE) {
+        if (!show_outside(vm, m)) {
+            t.current = previous;
+            return true;
+        }
+    } else {
+        teams[ti] = handle;
+        st.plan.ids[ti] = handle;
+        refresh(vm);
+    }
     st.standing[g.id] = m.label;
     if (auto n = step_lines.note())
-        swofty::log("[team select] %s tile: member %zu of %zu, team %s (handle %08x)%s", g.id.c_str(), t.current + 1,
-                    t.handles.size(), m.label.c_str(), t.handles[t.current], n.tail ? n.tail : "");
-    refresh(vm);
+        swofty::log("[team select] %s tile: member %zu of %zu, team %s (%s)%s", g.id.c_str(), t.current + 1, t.handles.size(),
+                    m.label.c_str(), handle == OUTSIDE_HANDLE ? "outside the grid" : "in the grid", n.tail ? n.tail : "");
     write_tile(vm, ti, t);
     write_picker(vm);
     return true;
@@ -471,8 +567,7 @@ const Probe &probe()
     if (n && n < sizeof v)
         pr.probe = probe_of(v);
     if (!pr.probe.label.empty()) {
-        pr.entity_at = swofty::api->resolve(ENTITY);
-        pr.copy_params_at = swofty::api->resolve(COPY_PARAMS);
+        outside_bindings();
         swofty::log("[team select] probe: next_pip on the %s tile spawns vehicle %s (%s %s, %s %s)", pr.probe.group.c_str(),
                     pr.probe.label.c_str(), ENTITY, pr.entity_at ? "bound" : "unbound", COPY_PARAMS,
                     pr.copy_params_at ? "bound" : "unbound");
@@ -480,8 +575,8 @@ const Probe &probe()
     return pr.probe;
 }
 
-const uint8_t *vehicle_block(void *entrants, const std::string &label, const uint8_t *entry, uint32_t &handle,
-                             void *&vehicle, size_t &count, const char *&why)
+const uint8_t *vehicle_block(void *entrants, const std::string &label, const uint8_t *entry, uint32_t &handle, void *&vehicle,
+                             size_t &count, const char *&why)
 {
     Mem m;
     handle = vehicle_handle(m, uint64_t(uintptr_t(entrants)), label, count);
@@ -494,16 +589,43 @@ const uint8_t *vehicle_block(void *entrants, const std::string &label, const uin
         why = "its handle resolves to nothing";
         return nullptr;
     }
-    uint8_t *&block = pr.blocks[label];
-    if (!block) {
-        static const uint8_t no_livery[PARAMS_LIVERY] = {};
-        block = static_cast<uint8_t *>(::operator new(BLOCK_SIZE));
-        std::memset(block, 0, BLOCK_SIZE);
-        const uint8_t *params = entry + ENTRY_SPAWN;
-        reinterpret_cast<CopyParams *>(pr.copy_params_at)(block, vehicle, 0, nullptr, nullptr, nullptr, params + PARAMS_P7,
-                                                          params + PARAMS_P8, 0, no_livery);
+    const auto cache_key = std::pair{reinterpret_cast<uintptr_t>(vehicle), label};
+    if (auto cached = pr.blocks.find(cache_key); cached != pr.blocks.end())
+        return cached->second;
+    if (pr.blocks.size() >= MAX_CARS) {
+        why = "the turntable's outside vehicle cache is full";
+        return nullptr;
     }
+    static const uint8_t no_livery[PARAMS_LIVERY] = {};
+    auto *block = static_cast<uint8_t *>(::operator new(BLOCK_SIZE));
+    std::memset(block, 0, BLOCK_SIZE);
+    const uint8_t *params = entry + ENTRY_SPAWN;
+    reinterpret_cast<CopyParams *>(pr.copy_params_at)(block, vehicle, 0, nullptr, nullptr, nullptr, params + PARAMS_P7,
+                                                      params + PARAMS_P8, 0, no_livery);
+    pr.blocks.emplace(cache_key, block);
     return block;
+}
+
+bool show_outside(void *vm, const Member &member)
+{
+    void *model = model_of(vm);
+    auto *entry = model ? static_cast<const uint8_t *>(reinterpret_cast<FindEntry *>(find_entry_at)(model)) : nullptr;
+    void *entrants = at<void *>(vm, VM_TEAMS);
+    if (!entry || !entrants || !outside_bindings())
+        return false;
+    uint32_t handle = 0;
+    void *vehicle = nullptr;
+    size_t count = 0;
+    const char *why = nullptr;
+    const uint8_t *block = vehicle_block(entrants, member.vehicle, entry, handle, vehicle, count, why);
+    if (!block) {
+        if (auto n = outside_lines.note())
+            swofty::log("[team select] %s is unavailable on the turntable: %s%s", member.vehicle.c_str(), why,
+                        n.tail ? n.tail : "");
+        return false;
+    }
+    reinterpret_cast<Spawn *>(spawn_at)(vm, at<uint16_t>(vm, VM_SCENE_CAR), block);
+    return true;
 }
 
 bool probe_tile(void *vm)
@@ -553,19 +675,79 @@ bool probe_tile(void *vm)
     return true;
 }
 
+// False consumes the pick rather than handing the stock game the representative's handle as if it were the choice.
+bool commit_piece(void *vm)
+{
+    const auto *scene = at<const uint8_t *>(vm, VM_SCENE);
+    if (!scene || (at<uint32_t>(scene, SCENE_BUSY_A) & ~2u) || (at<uint32_t>(scene, SCENE_BUSY_B) & ~2u) ||
+        !at<uint8_t>(vm, VM_CAN_SELECT))
+        return true; // The game's own readiness checks will decline the command.
+    void *current[2] = {nullptr, nullptr};
+    reinterpret_cast<Resolve *>(resolve_at)(vm, current);
+    size_t ti = at<size_t>(vm, VM_SELECTED_TILE);
+    if (ti >= st.plan.tiles.size() || st.plan.tiles[ti].group < 0)
+        return true;
+    const Tile &tile = st.plan.tiles[ti];
+    if (tile.handles[tile.current] != OUTSIDE_HANDLE)
+        return true;
+    const Group &group = st.groups[size_t(tile.group)];
+    const Member &member = group.members[tile.members[tile.current]];
+    auto *teams = at<uint32_t *>(vm, VM_TILE_TEAMS), *end = at<uint32_t *>(vm, VM_TILE_TEAMS_END);
+    uint32_t handle = team_handle(vm, member.label);
+    if (!teams || end <= teams || ti >= size_t(end - teams) || handle == OUTSIDE_HANDLE)
+        return false;
+
+    size_t picked;
+    auto next = runtime::era::swap_in_piece(
+        st.composition, member.piece,
+        [&](const std::string &named, const std::string &) {
+            return std::any_of(group.members.begin(), group.members.end(), [&](const Member &m) { return m.piece == named; });
+        },
+        picked);
+    std::string why = "the selected car has no composed grid";
+    if (picked == std::string::npos || !era_picker::recompose(st.list.c_str(), next, why)) {
+        if (auto n = outside_lines.note())
+            swofty::log("[team select] could not put %s in %s: %s%s", member.label.c_str(), st.list.c_str(), why.c_str(),
+                        n.tail ? n.tail : "");
+        return false;
+    }
+
+    uint32_t representative = teams[ti];
+    teams[ti] = handle;
+    void *chosen[2] = {nullptr, nullptr};
+    reinterpret_cast<Resolve *>(resolve_at)(vm, chosen);
+    if (!chosen[0] || !chosen[1]) {
+        teams[ti] = representative;
+        std::string rollback;
+        bool restored = era_picker::recompose(st.list.c_str(), st.composition, rollback);
+        reinterpret_cast<Resolve *>(resolve_at)(vm, current);
+        if (auto n = outside_lines.note())
+            swofty::log("[team select] %s did not resolve to an entrant after recomposing %s; %s%s", member.label.c_str(),
+                        st.list.c_str(), restored ? "previous grid restored" : rollback.c_str(), n.tail ? n.tail : "");
+        return false;
+    }
+    st.composition = std::move(next);
+    swofty::log("[team select] picked %s from outside %s, replacing piece %zu (team handle %08x)", member.label.c_str(),
+                st.list.c_str(), picked + 1, handle);
+    return true;
+}
+
 uint64_t command(void *vm, uint32_t **cmd)
 {
     uint32_t hash = 0;
     uintptr_t p = 0;
-    if (cmd && !at<uint8_t>(vm, VM_LOCKED) && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash) &&
-        hash == NEXT_PIP) {
+    if (cmd && !at<uint8_t>(vm, VM_LOCKED) && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash)) {
         std::lock_guard<std::mutex> g(lock);
-        if (st.vm == vm && (probe_tile(vm) || step_tile(vm)))
+        if (st.vm == vm && hash == SELECT_PRESSED && !commit_piece(vm))
             return 0;
-        if (st.vm && st.vm != vm)
-            if (auto n = miss_lines.note())
-                swofty::log("[team select] next_pip on view model %p, the grouped tiles are on %p%s", vm, st.vm,
-                            n.tail ? n.tail : "");
+        if (hash == NEXT_PIP) {
+            if (st.vm == vm && (probe_tile(vm) || step_tile(vm)))
+                return 0;
+            if (st.vm && st.vm != vm)
+                if (auto n = miss_lines.note())
+                    swofty::log("[team select] next_pip on view model %p, the grouped tiles are on %p%s", vm, st.vm,
+                                n.tail ? n.tail : "");
+        }
     }
     return orig_command(vm, cmd);
 }
@@ -579,6 +761,16 @@ void tick(void *vm)
     if (st.tiles_dirty) {
         write_tiles(vm);
         st.tiles_dirty = false;
+    }
+    size_t ti = at<size_t>(vm, VM_SELECTED_TILE);
+    if (ti < st.plan.tiles.size()) {
+        const Tile &tile = st.plan.tiles[ti];
+        if (tile.group >= 0 && tile.handles[tile.current] == OUTSIDE_HANDLE &&
+            (st.shown_tile != ti || st.shown_member != tile.current)) {
+            const Member &member = st.groups[size_t(tile.group)].members[tile.members[tile.current]];
+            if (!show_outside(vm, member))
+                return;
+        }
     }
     write_picker(vm);
 }
