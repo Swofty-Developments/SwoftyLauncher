@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "name": "site_Game_TrackRecord_LoadGarageProbe",
+ "table": "globals",
+ "author": "gt3",
+ "row": {
+  "addr": "0x142e4c2a2",
+  "type": "code",
+  "level": "L1",
+  "subsystem": "game",
+  "evidence": "crash:steam-26566308-20261211-010612;disasm:steam-26566308",
+  "notes": "Before indexing the matched probe vector. RCX is begin, R15+0x30 is end, and RAX is the zero-based garage index. Confirmed Steam 26566308, Suzuka desktop dump."
+ },
+ "signature": {
+  "id": "game.track_record_garage_probe",
+  "section": ".xtls",
+  "pattern": "89 F8 49 8B 4F 28 48 8B 04 C1 48 8B 58 10 4D 85 F6",
+  "match": "0x142e4c29c",
+  "anchor": "0x6",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142e4c2a2",
+  "kind": "mid",
+  "expect": "48 8B 04 C1",
+  "names": [
+   "site_Game_TrackRecord_LoadGarageProbe"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-11",
+    "by": "gt3",
+    "how": "disassembled exact Steam image and inspected the desktop crash register dump"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/garage/garage_slots.cpp"
+  ],
+  "func_start": "0x142e4c210"
+ },
+ "verify": [],
+ "proofs": []
+}

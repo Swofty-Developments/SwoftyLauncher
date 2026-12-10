@@ -39,8 +39,12 @@ constexpr const char *LOAD = "site_Sess_GarageSlots_GarageLoad";
 constexpr const char *DONE = "site_Sess_GarageSlots_Done";
 constexpr const char *ASSIGN = "Sess_Assign_GarageSlotsByTeamOrder";
 constexpr const char *TT_MIXIN = "swofty_core.dll (GT3 Time Trial garage)";
+constexpr const char *PROBE_MIXIN = "swofty_core.dll (garage lighting probe guard)";
+constexpr const char *PROBE_SLOT = "site_Game_TrackRecord_LoadGarageProbe";
+constexpr const char *NO_PROBE = "site_Game_TrackRecord_NoGarageProbe";
 
 uintptr_t done = 0;
+uintptr_t no_probe = 0;
 gs::Seen seen;
 std::atomic<uint64_t> tt_player{};
 using Assign = void(void *, void *, void *, void *, void *);
@@ -155,6 +159,35 @@ void garage_load(SwoftyContext *c)
     c->rip = done;
 }
 
+// The chosen probe set is a separate vector from the world's logical garages. Suzuka
+// exposes 12 entries and the 13th GT3 garage has no corresponding baked probe.
+void garage_probe(SwoftyContext *c)
+{
+    uint64_t end = 0, count = 0;
+    const uint64_t begin = c->rcx, requested = c->rax;
+    auto has_probe = [begin](uint64_t index) {
+        uintptr_t row = 0, name = 0;
+        return mem::read(begin + index * sizeof(uintptr_t), row) && gs::user_pointer(row) &&
+               mem::read(row + 0x10, name) && gs::user_pointer(name);
+    };
+    if (mem::read(c->r15 + 0x30, end) && gs::count_of(begin, end, &count) && count <= 128) {
+        if (requested < count && has_probe(requested))
+            return;
+        if (count) {
+            for (uint64_t index = 0; index < count; ++index) {
+                if (!has_probe(index))
+                    continue;
+                c->rax = index;
+                swofty::log("[garage] lighting probe %llu unavailable in a %llu-entry set; using probe %llu",
+                            (unsigned long long)requested, (unsigned long long)count, (unsigned long long)index);
+                return;
+            }
+        }
+    }
+    c->rip = no_probe;
+    swofty::log("[garage] lighting probe %llu has no available fallback", (unsigned long long)requested);
+}
+
 namespace guards = swofty_core::guards;
 
 guards::SiteGuard guard{guards::CoreSetId::garage_slots,
@@ -171,7 +204,13 @@ guards::SiteGuard guard{guards::CoreSetId::garage_slots,
                                        {},
                                        {ASSIGN},
                                        {{ASSIGN, SWOFTY_MIXIN_WRAP, 100, (void *)&assign, (void **)&orig_assign}},
-                                       "assigns the selected human to the first GT3 garage"}},
+                                       "assigns the selected human to the first GT3 garage"},
+                                      {PROBE_MIXIN,
+                                       "[garage] lighting probes",
+                                       {{NO_PROBE, &no_probe}},
+                                       {PROBE_SLOT, NO_PROBE},
+                                       {{PROBE_SLOT, SWOFTY_MIXIN_SITE, 100, (void *)&garage_probe, nullptr}},
+                                       "uses a valid baked probe when a logical garage exceeds the probe set"}},
                         }};
 
 }

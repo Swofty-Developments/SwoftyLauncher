@@ -11365,6 +11365,12 @@
   "site_Sess_ControllerSystem_ApplyRecordCall": {
    "match": "0x389c7a3"
   },
+  "site_Game_TrackRecord_LoadGarageProbe": {
+   "match": "0x2e4e82c"
+  },
+  "site_Game_TrackRecord_NoGarageProbe": {
+   "match": "0x2e4e8bc"
+  },
   "site_Sess_GarageSlots_Done": {
    "match": "0x24aa15e"
   },

@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "name": "site_Game_TrackRecord_NoGarageProbe",
+ "table": "globals",
+ "author": "gt3",
+ "row": {
+  "addr": "0x142e4c32c",
+  "type": "code",
+  "level": "L1",
+  "subsystem": "game",
+  "evidence": "crash:steam-26566308-20261211-010612;disasm:steam-26566308",
+  "notes": "Stock no-probe branch that constructs an empty output path and returns. Confirmed Steam 26566308."
+ },
+ "signature": {
+  "id": "game.track_record_no_garage_probe",
+  "section": ".xtls",
+  "pattern": "48 8D 46 18 48 C7 46 08 80 00 00 00 48 89 46 10 C6 46 18 00",
+  "match": "0x142e4c32c",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142e4c32c",
+  "kind": "mid",
+  "expect": "48 8D 46 18",
+  "names": [
+   "site_Game_TrackRecord_NoGarageProbe"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-11",
+    "by": "gt3",
+    "how": "disassembled exact Steam image and inspected the desktop crash register dump"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/garage/garage_slots.cpp"
+  ],
+  "func_start": "0x142e4c210"
+ },
+ "verify": [],
+ "proofs": []
+}
