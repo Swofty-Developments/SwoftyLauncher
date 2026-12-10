@@ -95,9 +95,9 @@ impl Shell {
             })
             .on_click(cx.listener(|this, _, _, cx| this.show_coop_addons(cx)))
             .child(
-                div().absolute().top(px(-24.)).right(px(200.)).child(
+                div().absolute().top(px(-30.)).right(px(-18.)).child(
                     Icon::new(IconName::Users)
-                        .size(px(150.))
+                        .size(px(170.))
                         .text_color(tint.opacity(0.1)),
                 ),
             )
