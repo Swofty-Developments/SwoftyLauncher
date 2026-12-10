@@ -1581,6 +1581,9 @@
   "site_Career_RnDPageModifierList": {
    "match": "0x1c7808a"
   },
+  "Car_TerminalDamage_UpdateVehicle": {
+   "match": "0x2f0a470"
+  },
   "site_Career_RnDPanelModifierList": {
    "match": "0x1c88667"
   },
@@ -2314,9 +2317,6 @@
   },
   "Ne_AnimPacketS4_SampleTrack": {
    "match": "0x3a28f50"
-  },
-  "Car_TerminalDamage_UpdateVehicle": {
-   "match": "0x2f0a470"
   }
  },
  "unresolvable": {
