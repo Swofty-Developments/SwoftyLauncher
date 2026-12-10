@@ -15,7 +15,7 @@ use super::{
     FRONTEND_TRANSITION, GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow,
     OPTIONS_FLOW, OVERRIDES, PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA,
     WIZARD_ROUTES, Writer, car_category, career_row, career_select, check, era, home_rows, icons, mfd,
-    mfd_page_rows, mfd_templates, patch, pit_info, rows, stock_rows, tile_image, track_select,
+    mfd_page_rows, mfd_templates, patch, pit_info, rows, stock_rows, team_select, tile_image, track_select,
     track_select_gp, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
@@ -333,6 +333,7 @@ pub(super) fn write_frontend(
     writer: &Writer,
     show_panel: bool,
     tile_images: &[String],
+    manufacturer: bool,
     archives: &ArchiveWriter,
 ) -> Result<Frontend> {
     let (src_h, dst_h) = at;
@@ -376,6 +377,9 @@ pub(super) fn write_frontend(
         }
         None => false,
     };
+    if manufacturer {
+        team_select::add(input, track_select_gp::ARCHIVES[0], &mut frontend, &mut added)?;
+    }
     let mut home_lines = Vec::new();
     let mut home_warnings = Vec::new();
     let rows = match std::env::var_os("SWOFTY_HOME_ROWS") {

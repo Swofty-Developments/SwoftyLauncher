@@ -12,7 +12,7 @@ use super::archives::{Added, ArchiveWriter, read_frag, write_archive_copying};
 use super::era::{first_root, set_dbentry, set_layout, template_mut};
 use super::node::*;
 use super::track_select::{self as tt, TAB_BAR};
-use super::{Patch, Writer, check, hub, idf, ui_file};
+use super::{Patch, Writer, check, hub, idf, team_select, ui_file};
 use crate::Result;
 
 pub const ARCHIVES: [&str; 2] = ["flow_frontend.erp", "screens/solo_container.erp"];
@@ -299,14 +299,20 @@ pub(super) fn write_container(
     writer: &Writer,
     out: &Path,
     frontend: bool,
+    manufacturer: bool,
     lines: &mut Vec<String>,
     warnings: &mut Vec<String>,
     archives: &ArchiveWriter,
 ) -> Result<Vec<&'static str>> {
     let rel = ARCHIVES[1];
     let mut written = Vec::new();
-    if let Some(Edit { ui, added }) = edit(input, writer, rel, lines, warnings)? {
-        let src = input(&ui_file(rel));
+    let src = input(&ui_file(rel));
+    let mut patches = Vec::new();
+    let mut added = Vec::new();
+    let mut copied = Vec::new();
+    if let Some(edit) = edit(input, writer, rel, lines, warnings)? {
+        patches.push(Edit::patch(edit.ui));
+        added = edit.added;
         let have = tt::names_with_shared(input, rel)?;
         let plan = hub::copy_plan(&ErpFile::open(&input(&ui_file(ARCHIVES[0])))?, &have, &COMPONENTS)?;
         if !plan.add.is_empty() {
@@ -316,14 +322,13 @@ pub(super) fn write_container(
                 ARCHIVES[0]
             ));
         }
-        write_archive_copying(
-            &src,
-            &out.join(ui_file(rel)),
-            vec![Edit::patch(ui)],
-            added,
-            plan.add,
-            archives,
-        )?;
+        copied = plan.add;
+    }
+    if manufacturer {
+        team_select::add(input, rel, &mut patches, &mut added)?;
+    }
+    if !patches.is_empty() {
+        write_archive_copying(&src, &out.join(ui_file(rel)), patches, added, copied, archives)?;
         written.push(rel);
     }
     let checked: Vec<&str> = written
