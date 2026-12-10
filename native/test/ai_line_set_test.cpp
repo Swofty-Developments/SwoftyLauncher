@@ -1,6 +1,7 @@
 // Host-native unit test for the core's AI line set guard (native/src/core/guards/ai/ai_line_set_logic.hpp).
 // Built and run by native/test/run_tests.sh ai_line_set.
 
+#include "core/guards/ai/ai_donor_uri.hpp"
 #include "core/guards/ai/ai_line_set_logic.hpp"
 
 #include <cstdio>
@@ -62,8 +63,42 @@ static Memory build(unsigned records)
 
 static uint64_t slot(Memory &m, unsigned record, uint64_t s) { return m.words[RECORDS + record * al::RECORD_SIZE + s]; }
 
+static void donor_uris()
+{
+    namespace url = runtime::ai_donor_uri;
+    constexpr std::string_view literal = "environment_package/tracks/<track_name>/ai/f1_2026_vehicle_package/mercedes/";
+    constexpr std::string_view input =
+        "eaid://environment_package/tracks/abu_dhabi/ai/swy_gt3_vehicle_package/g3_amv01/g3_amv01.acpd";
+    constexpr std::string_view output =
+        "eaid://environment_package/tracks/abu_dhabi/ai/f1_2026_vehicle_package/mercedes/mercedes.acpd";
+    auto uri = url::parse(input);
+    auto redirected = url::redirect(uri, "mercedes", literal, literal, "mercedes");
+    expect(redirected == output && redirected.size() == input.size(),
+           "the GT3 runtime name uses the loaded donor without resizing");
+    expect(url::parse(output).asset.empty(), "the stock URI is outside the GT3 remap");
+    expect(url::parse("eaid://environment_package/tracks/jerez/ai/swy_gt3_vehicle_package/othercar/othercar.acpd").asset.empty(),
+           "an unrelated asset in the GT3 package is outside the remap");
+    expect(url::parse("eaid://environment_package/tracks/jerez/ai/swy_gt3_vehicle_package/g3_amv01/g3_amv01.idf").asset.empty(),
+           "non-AI resources in the GT3 package are outside the remap");
+    expect(url::redirect(uri, "fom_car", literal, literal, "fom_car").empty(),
+           "an unmatched donor stem cannot resize the game string");
+    expect(url::redirect(uri, "mercedes", literal, "a_different_archive", "mercedes").empty(),
+           "the donor must be the archive selected by both loader rows");
+    constexpr std::string_view brake =
+        "eaid://environment_package/tracks/abu_dhabi/ai/swy_gt3_vehicle_package/g3_amv01/mercedes.brakelinesettings";
+    expect(url::redirect(url::parse(brake), "mercedes", literal, literal, "mercedes")
+               .ends_with("/mercedes/mercedes.brakelinesettings"),
+           "the engine may already use the donor filename for brake line settings");
+    constexpr std::string_view fom = "environment_package/tracks/<track_name>/ai/f1_2026_vehicle_package/fom_car/";
+    constexpr std::string_view base =
+        "eaid://environment_package/tracks/jerez/ai/swy_gt3_vehicle_package/fom_car/fom_car.vp_chars";
+    expect(url::redirect(url::parse(base), "fom_car", fom, fom, "fom_car").size() == base.size(),
+           "the FOM base can reuse its own archive");
+}
+
 int main()
 {
+    donor_uris();
     {
         Memory m = build(21);
         al::Repair r = al::repair(read, write, &m, BUILDER);

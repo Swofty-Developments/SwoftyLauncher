@@ -1,9 +1,12 @@
 #include "core/guards/guard.hpp"
 #include "core/guards/memory.hpp"
+#include "core/runtime/hook_errors.hpp"
+#include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
 
+#include "core/guards/ai/ai_donor_uri.hpp"
 #include "core/guards/ai/ai_line_set_logic.hpp"
 
 #include <swofty/mixin.hpp>
@@ -53,6 +56,80 @@ namespace guards = swofty_core::guards;
 
 guards::LogFirst<al::LOG_FIRST> logged{"fixes"};
 
+namespace donor_uri = runtime::ai_donor_uri;
+
+// The loader honors the AI row's literal donor group, but this later name builder derives the resource's
+// identity from the custom vehicle name. Match the same builder on KB, current Steam and decrypted EA.
+constexpr runtime::Sig DONOR_URI{
+    "Ai_Build_DataFileNamesWithBaseCar",
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC B8 06 00 00 44 89 44 24 7C 48 89 4C 24 70 48 B8 F1 FF FF FF FF FF FF 7F",
+    0x610940,
+};
+
+safetyhook::InlineHook &donor_uri_hook()
+{
+    static safetyhook::InlineHook hook;
+    return hook;
+}
+
+void build_donor_uri(void *out, const void *profile, uint32_t type)
+{
+    donor_uri_hook().call<void>(out, profile, type);
+    struct GameString {
+        char *heap;
+        uint64_t inline_tail, size, capacity;
+    } value{};
+    static_assert(sizeof(GameString) == 0x20);
+    if (!guards::read_if_readable(reinterpret_cast<uintptr_t>(out), &value, sizeof value, nullptr) || value.size <= 15 ||
+        value.size > 512 || value.capacity < value.size || !value.heap ||
+        !runtime::pages::readable_in_region(reinterpret_cast<uintptr_t>(value.heap), size_t(value.size) + 1) ||
+        value.heap[value.size] != '\0')
+        return;
+    const auto uri = donor_uri::parse({value.heap, size_t(value.size)});
+    if (uri.asset.empty())
+        return;
+
+    // The original just queried this loaded database. The core cursor reads its map and makes thread-safe
+    // copies of the text without calling a flow-thread-only game API.
+    const SwoftyDb *db = runtime::db_table();
+    SwoftyDbCursor row{};
+    if (!db ||
+        db->row("ai.asset_data.swy_gt3_vehicle_package#asset_data", std::string(uri.asset).c_str(), &row) != SWOFTY_ASSET_OK)
+        return;
+    auto text = [&](const char *field) {
+        SwoftyDbValue cell{};
+        return db->cell(&row, field, &cell) == SWOFTY_ASSET_OK && cell.s ? std::string(cell.s) : std::string();
+    };
+    std::string replacement = donor_uri::redirect(uri, text("track_data_file_name"), text("track_data_file_path"),
+                                                  text("vehicle_performance_file_path"), text("vehicle_performance_file_name"));
+    // Preserve the game-owned allocation, length and terminator.
+    if (replacement.size() != value.size ||
+        !runtime::pages::writable_in_region(reinterpret_cast<uintptr_t>(value.heap), replacement.size()))
+        return;
+    static std::atomic<unsigned> reported{0};
+    if (reported.fetch_add(1, std::memory_order_relaxed) < 4)
+        swofty::log("[ai] gt3: %s uses %s", value.heap, replacement.c_str());
+    std::memcpy(value.heap, replacement.data(), replacement.size());
+}
+
+void install_donor_uri()
+{
+    if (!runtime::verified_build())
+        return;
+    auto &hook = donor_uri_hook();
+    auto installed = runtime::loader::install(hook, {DONOR_URI, "gt3 AI donor resources", "ai"},
+                                              reinterpret_cast<void *>(&build_donor_uri), safetyhook::InlineHook::StartDisabled);
+    if (!installed) {
+        swofty::log("[ai] gt3 donor resource names: %s", installed.why.c_str());
+        return;
+    }
+    if (auto enabled = hook.enable(); !enabled) {
+        swofty::log("[ai] gt3 donor resource names: %s", runtime::hook_error(enabled.error()).c_str());
+        return;
+    }
+    swofty::log("[ai] gt3 donor resource names armed");
+}
+
 void record_pushed(SwoftyContext *c)
 {
     al::Repair r = al::repair(guards::read_if_readable, guards::write_if_readable, nullptr, c->rbx);
@@ -75,6 +152,7 @@ guards::SiteGuard guard{guards::CoreSetId::ai_line_set,
                             .mixins = {{PUSHED, SWOFTY_MIXIN_SITE, 100, (void *)&record_pushed, nullptr}},
                             .armed = "a car no AI map lists borrows another car's tables and brake line settings",
                             .settles_when_off = true,
+                            .on_armed = install_donor_uri,
                         }};
 
 }
