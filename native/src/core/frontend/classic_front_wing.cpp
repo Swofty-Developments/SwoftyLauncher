@@ -14,7 +14,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <string>
 #include <string_view>
 #include <swofty/live.hpp>
 #include <swofty/mixin.hpp>
@@ -32,7 +31,7 @@ ActionPressed action_pressed{};
 uintptr_t game_manager{};
 std::array<uintptr_t, 2> ers_actions{};
 enum class Input { mfd, ers };
-std::string last_text;
+char last_text[17]{};
 constexpr int max_moves = 2;
 constexpr int trim_range = 3;
 struct Wing {
@@ -107,13 +106,12 @@ bool apply_step(uintptr_t aero, int next, const Wing &previous)
     return true;
 }
 
-void publish(std::string_view text, bool force = false)
+void publish(const char *text, bool force = false)
 {
-    if (!force && last_text == text)
+    if (!force && !std::strcmp(last_text, text))
         return;
-    const std::string value(text);
-    if (mfd_rows::set_classic_wing_text(value.c_str()))
-        last_text = value;
+    if (mfd_rows::set_classic_wing_text(text))
+        std::snprintf(last_text, sizeof last_text, "%s", text);
 }
 
 int ers_direction()
