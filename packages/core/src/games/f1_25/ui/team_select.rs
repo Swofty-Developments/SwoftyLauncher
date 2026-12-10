@@ -20,6 +20,11 @@ const COLUMNS: usize = 7;
 const ROWS: usize = 2;
 const PIPS: usize = 9;
 const LIVERY_PIPS: &str = "special_livery_pips";
+const LIVERY_PANEL: &str = "special_liveries_descriptions";
+const LIVERY_LISTENER: &str = "select_next_tile";
+const MODEL_LISTENER: &str = "gt3_next_model_input";
+const MODEL_TOOLTIP: &str = "gt3_next_model_tooltip";
+const FOOTER: &str = "tool_tip_interface";
 const PIP_STATES: [(&str, [u8; 4]); 2] = [
     ("inactive", [151, 151, 151, 255]),
     ("selected", [255, 255, 255, 255]),
@@ -99,6 +104,57 @@ fn route_input(wrapper: &mut Node, parent: &str) -> Result<()> {
     Ok(())
 }
 
+fn model_input(team: &mut Node) -> Result<()> {
+    let panel = team.child_mut(LIVERY_PANEL)?;
+    let context = panel.props()?.at("dataContext")?.clone();
+    panel.props_mut()?.drop_key("dataContext");
+    set_prop(panel.child_mut("description_content")?, "dataContext", context)?;
+    let stock = panel.child_mut(LIVERY_LISTENER)?;
+    let mut listener = stock.clone();
+    set_prop(stock, "enabled", bool_prop(true, Some("team_groups"), true))?;
+
+    rename(&mut listener, MODEL_LISTENER)?;
+    for prop in ["enabled", "visible"] {
+        set_prop(&mut listener, prop, bool_prop(false, Some("team_groups"), false))?;
+    }
+    *listener.slot_mut(EVENTS)? = vec![event(
+        "pressed",
+        vec![
+            sig(&format!("{SCREEN}.audio_theme_trigger"), "confirm", "pressed"),
+            sig_with(
+                SCREEN,
+                "raise_command",
+                "pressed",
+                &[("command", Attr::Map(vec![("name".into(), "next_pip".into())]))],
+            ),
+        ],
+    )];
+    fix_ids(&mut listener, Some(SCREEN));
+    team.slot_mut(CHILDREN)?.push(listener);
+    let target = format!("{SCREEN}.{MODEL_LISTENER}");
+    for (command, pin) in [("enable_input", "inputAllow"), ("disable_input", "inputDisallow")] {
+        wire_command(team, command, &target, pin)?;
+    }
+
+    let footer = team.child_mut(FOOTER)?;
+    let mut tooltip = clone_node(
+        footer.child("advance")?,
+        &format!("{SCREEN}.{FOOTER}"),
+        MODEL_TOOLTIP,
+    )?;
+    set_prop(
+        &mut tooltip,
+        "visible",
+        bool_prop(false, Some("team_groups"), false),
+    )?;
+    set_prop_value(&mut tooltip, "tooltipsName", Val::str("special_livery_select"))?;
+    let text = tooltip.child_mut("text")?;
+    set_prop(text, "text", prop(s("Next model"), None))?;
+    set_prop_value(text, "localise", Val::bool(false))?;
+    footer.slot_mut(CHILDREN)?.push(tooltip);
+    Ok(())
+}
+
 fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     let mut pkg = Pkg::parse(data)?;
     let root = pkg.root.o_mut()?;
@@ -157,6 +213,7 @@ fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     let gate = format!("{wrapper_path}.{GRID_GATE}");
     wire_command(team, "been_shown", &gate, "register")?;
     wire_command(team, "been_hidden", &gate, "unregister")?;
+    model_input(team)?;
 
     let out = pkg.to_bytes()?;
     let (_, _, problems) = check::integrity(&out)?;
@@ -272,6 +329,11 @@ mod tests {
             let bytes = read_frag(&archive, track_select_gp::UI, track_select_gp::FRAGMENT).unwrap();
             let mut doc = Pkg::parse(&bytes).unwrap();
             let template = template_mut(doc.root.o_mut().unwrap(), SCREEN).unwrap();
+            let listener = template.child(MODEL_LISTENER).unwrap();
+            assert!(canonical(listener).contains("next_pip"));
+            assert!(canonical(listener).contains("Menu Extra1"));
+            let tooltip = template.child(FOOTER).unwrap().child(MODEL_TOOLTIP).unwrap();
+            assert!(canonical(tooltip).contains("Next model"));
             let grid = template.find_mut("carousel.gt3_grid").unwrap();
             assert_eq!(grid.type_code(), "UITB");
             let tiles = grid.slot(CHILDREN).unwrap();
