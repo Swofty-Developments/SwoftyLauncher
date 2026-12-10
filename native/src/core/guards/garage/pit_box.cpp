@@ -49,8 +49,8 @@
 // Census sources (lanes/COMMON.md "Shared mechanisms" item 8 in the GT3 repo): while SWOFTY_FIELD_CENSUS is set, the
 // same wrap on Game_PitLane_UpdateMovement publishes the pit lane manager (its first argument) as pit.mgr and the pit
 // lane system it points to (+0xae8) as pit.sys, and the system's VehicleHelperSystem (+0x298) as vhs, so the census
-// can watch these heap objects. Trace-only: it calls the original and changes nothing; with the box 13 redirect off it
-// is the wrap's only job.
+// can watch these heap objects. Session init publishes the system and helper before the first movement tick, so a
+// load that fails before movement still produces a census. Both probes are read-only.
 
 namespace swofty_core::hooks {
 bool race_tyres_keep(uintptr_t tyre_component, bool pit_stop_call);
@@ -84,6 +84,21 @@ bool census_on = false;
 constexpr uintptr_t MGR_SYSTEM = 0xae8;
 constexpr uintptr_t SYSTEM_HELPER = 0x298;
 constexpr const char *CENSUS_MIXIN = "swofty_core.dll (pit lane census sources)";
+constexpr const char *CENSUS_LOAD_MIXIN = "swofty_core.dll (pit lane census at session init)";
+constexpr const char *INIT_FOR_SESSION = "Game_PitLane_InitForSession";
+
+void publish_system(void *sys)
+{
+    if (!sys)
+        return;
+    runtime::field_census::publish("pit.sys", sys);
+    auto *y = static_cast<uint8_t *>(sys);
+    void *helper = nullptr;
+    if (swofty::mem::readable(y + SYSTEM_HELPER, sizeof helper))
+        std::memcpy(&helper, y + SYSTEM_HELPER, sizeof helper);
+    if (helper)
+        runtime::field_census::publish("vhs", helper);
+}
 
 void publish_owners(void *mgr)
 {
@@ -94,15 +109,13 @@ void publish_owners(void *mgr)
     void *sys = nullptr;
     if (swofty::mem::readable(m + MGR_SYSTEM, sizeof sys))
         std::memcpy(&sys, m + MGR_SYSTEM, sizeof sys);
-    if (!sys)
-        return;
-    runtime::field_census::publish("pit.sys", sys);
-    auto *y = static_cast<uint8_t *>(sys);
-    void *helper = nullptr;
-    if (swofty::mem::readable(y + SYSTEM_HELPER, sizeof helper))
-        std::memcpy(&helper, y + SYSTEM_HELPER, sizeof helper);
-    if (helper)
-        runtime::field_census::publish("vhs", helper);
+    publish_system(sys);
+}
+
+void census_load(SwoftyContext *ctx)
+{
+    // PitLane vtable slot 11 takes the PitLaneSystem at rcx (V230018, re/db/verify.tsv).
+    publish_system(reinterpret_cast<void *>(ctx->rcx));
 }
 
 bool box13_engage(void *mgr, pb::Redirect &r)
@@ -201,7 +214,10 @@ private:
                  {{UPDATE_MOVEMENT, SWOFTY_MIXIN_WRAP, 100, (void *)&update_movement_entry, (void **)&orig_update_movement},
                   {MOVE_DOWN_SPLINE, SWOFTY_MIXIN_WRAP, 100, (void *)&move_down_entry, (void **)&orig_move_down}}});
         }
-        census_on = runtime::field_census::requested() && swofty::api->resolve(UPDATE_MOVEMENT);
+        const bool census_requested = runtime::field_census::requested();
+        if (census_requested && swofty::api->resolve(INIT_FOR_SESSION))
+            out.push_back({CENSUS_LOAD_MIXIN, {{INIT_FOR_SESSION, SWOFTY_MIXIN_SITE, 100, (void *)&census_load, nullptr}}});
+        census_on = census_requested && swofty::api->resolve(UPDATE_MOVEMENT);
         if (census_on && !box13_on)
             out.push_back(
                 {CENSUS_MIXIN,
@@ -229,7 +245,11 @@ private:
         if (offered_set(CENSUS_MIXIN) || (census_on && offered_set(BOX13_MIXIN)))
             swofty::log("[pit] census sources %s",
                         guards::install_state(runtime::core_mixins_active(box13_on ? BOX13_MIXIN : CENSUS_MIXIN),
-                                              "armed: pit.mgr and pit.sys are published for the field census"));
+                                              "armed: pit.mgr, pit.sys and vhs are published during movement"));
+        if (offered_set(CENSUS_LOAD_MIXIN))
+            swofty::log("[pit] census sources %s",
+                        guards::install_state(runtime::core_mixins_active(CENSUS_LOAD_MIXIN),
+                                              "armed: pit.sys and vhs are published at session init"));
         if (offered_set(BOX13_MIXIN))
             swofty::log("[pit] box 13 redirect %s",
                         guards::install_state(runtime::core_mixins_active(BOX13_MIXIN),
