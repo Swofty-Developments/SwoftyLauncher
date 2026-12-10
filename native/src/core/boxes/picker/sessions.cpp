@@ -6,10 +6,14 @@
 #include "core/apply/content/appliers.hpp"
 #include "core/apply/moments.hpp"
 #include "core/apply/scheduler.hpp"
+#include "core/apply/tracks/box.hpp"
 #include "core/boxes/box_grid.hpp"
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/registry/store.hpp"
+#include "core/registry/table.hpp"
+#include "core/testing/direct_start_tt.hpp"
 
 #include <optional>
 #include <set>
@@ -343,6 +347,29 @@ void follow_loaded_list(const LoadSeen &seen)
         swofty_core::apply::moments::box_picked(f.box.c_str(), reinterpret_cast<const void *>(seen.ctx));
 }
 
+void seed_gt3_time_trial(const LoadSeen &seen)
+{
+    namespace trk = swofty_core::apply::tracks;
+    namespace tt = runtime::direct_start::tt;
+    constexpr const char *package = "swofty.gt3/gt3_tt";
+    if (!seen.time_trial || seen.pressed != seen.list ||
+        swofty_core::apply::scheduler().find_package(seen.list) != package)
+        return;
+    auto &store = swofty_core::registry::store();
+    auto record = store.get("content.package", package);
+    if (record.status != swofty_core::registry::Status::ok || !record.value["world"]["auto_enable"].as_bool())
+        return;
+    std::string track = runtime::track_select_time_trial();
+    if (track.empty())
+        track = tt::session_track();
+    auto box = trk::box_info(store, package, seen.list);
+    if (box.own_world != "gt3" || !box.world_checked || !trk::facts_has(box.world_tracks, track))
+        return;
+    std::string why;
+    if (!tt::seed_frontend_hot_pair(seen.list, why))
+        swofty::log("[era] Time Trial %s: could not seed the selected car (%s)", seen.list.c_str(), why.c_str());
+}
+
 // The line that shows an online career's session load ran as a Driver Career's (its room's addon set is known), with the
 // list the session loads.
 void room_career_line(uintptr_t ctx, bool room_set)
@@ -457,6 +484,7 @@ void era_session_load()
         session_load_held(seen);
     }
     follow_loaded_list(seen);
+    seed_gt3_time_trial(seen);
 }
 
 namespace {

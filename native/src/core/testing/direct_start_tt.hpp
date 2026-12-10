@@ -35,6 +35,8 @@ uintptr_t set_setup_mode();
 // nothing is selected or the selected team is not in the list the Time Trial mode holds now.
 std::string player_team();
 bool player_team(uint32_t &ref, std::string &name);
+// Seed the declared team/vehicle pair from the currently selected list. An already engaged override wins.
+bool seed_frontend_hot_pair(const std::string &list_name, std::string &why);
 // The label of a team reference (a participant's team stat id) in the Time Trial mode's teams.
 std::string team_of(uint32_t ref);
 
