@@ -42,7 +42,7 @@ inline Registry<SelectGroup> select_groups{"team.select_group", { .applies = App
 - **A group's tile stands for one member**: the one last browsed, else the first of `members` the list holds. A member the list does not hold is left out of the tile; a team two groups name stays in the first.
 - **The special liveries button** (Menu Extra1) on a group's tile with two or more members steps to the next member: the turntable spawns its car and the panel shows its `title` and its place ("2 / 5"). On any other tile the button keeps its stock livery cycle.
 - **Picking the tile** picks the member it shows, so the session runs that team's own car, handling and AI.
-- **Each tile** gets `group_name` and one `group_pip_<k>` with `group_pip_<k>_colour` per member (up to 9, the current one lit) for the tile layout to bind.
+- **Each tile** gets `group_name` and three booleans per pip (up to 9). `group_pip_<k>` indicates an available model, `group_pip_<k>_selected` its selected pip, and `group_pip_<k>_inactive` an available model whose pip is dim.
 
 ## A GT3 make, as data
 

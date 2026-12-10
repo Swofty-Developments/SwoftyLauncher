@@ -151,9 +151,11 @@ int main()
 
     tg::Tile t = p.tiles[2];
     CHECK(tg::place_text(t) == "1 / 2", "the picker line gives the member's place");
-    CHECK(tg::pip_colour(t, 0) == tg::PIP_ON && tg::pip_colour(t, 1) == tg::PIP_OFF, "the current member's pip is lit");
+    CHECK(tg::pip_state(t, 0) == tg::Pip::selected && tg::pip_state(t, 1) == tg::Pip::inactive &&
+              tg::pip_state(t, 2) == tg::Pip::hidden,
+          "the current member's pip is selected, the next is dim, and unused pips are hidden");
     CHECK(tg::step(t) && t.current == 1 && tg::place_text(t) == "2 / 2", "the special liveries button steps to the next member");
-    CHECK(tg::pip_colour(t, 1) == tg::PIP_ON && tg::pip_colour(t, 0) == tg::PIP_OFF, "and the lit pip follows");
+    CHECK(tg::pip_state(t, 1) == tg::Pip::selected && tg::pip_state(t, 0) == tg::Pip::inactive, "and the lit pip follows");
     CHECK(tg::step(t) && t.current == 0, "past the last member it wraps to the first");
     tg::Tile one = p.tiles[1];
     CHECK(!tg::step(one), "a one-member tile does not step, so the stock button keeps its livery cycle");

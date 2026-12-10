@@ -144,10 +144,14 @@ inline bool step(Tile &t)
 // The picker's line under the model's name: its place among the tile's members.
 inline std::string place_text(const Tile &t) { return std::to_string(t.current + 1) + " / " + std::to_string(t.handles.size()); }
 
-inline constexpr const char *PIP_ON = "#ffffffff";
-inline constexpr const char *PIP_OFF = "#ff5a5a5a";
+enum class Pip { hidden, selected, inactive };
 
-inline const char *pip_colour(const Tile &t, size_t k) { return k == t.current ? PIP_ON : PIP_OFF; }
+inline Pip pip_state(const Tile &tile, size_t index)
+{
+    if (index >= tile.handles.size())
+        return Pip::hidden;
+    return index == tile.current ? Pip::selected : Pip::inactive;
+}
 
 // SWOFTY_TEAM_GROUPS_PROBE=<group>:<vehicle label>: next_pip on that group's tile spawns the labelled vehicle on the
 // turntable from its vehicle handle instead of stepping, whether or not the list holds it.

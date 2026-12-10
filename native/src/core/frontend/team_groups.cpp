@@ -47,7 +47,7 @@
 //   one-team piece, then gives the chosen handle to the game's normal selection path.
 // - Screen. The view model's root (vm+0x10) gets team_groups (true while a group's list is shown) and team_stock (its
 //   opposite) for the grid the UI build adds; each tile node (children of the list node vm+0x948, at +0x40..+0x48)
-//   gets group_name and one group_pip_<k> bool and group_pip_<k>_colour per member (up to 9), the current one bright;
+//   gets group_name and group_pip_<k>, group_pip_<k>_selected and group_pip_<k>_inactive bools for up to 9 members;
 //   the picker's entry (the model's current entry: item node at entry+0x8) gets the member's title and "k / n".
 //   SWOFTY_TEAM_GROUPS=0 or off turns it off.
 // - Probe (SWOFTY_TEAM_GROUPS_PROBE=<group>:<vehicle label>, off by default): next_pip on that group's tile spawns the
@@ -439,10 +439,13 @@ void write_tile(void *vm, size_t i, const Tile &t)
     set_bool(r, parent, "group_name_localised", !g.name.literal);
     char name[32];
     for (size_t k = 0; k < MAX_PIPS; k++) {
+        const Pip pip = pip_state(t, k);
         std::snprintf(name, sizeof name, "group_pip_%zu", k);
-        set_bool(r, parent, name, k < t.handles.size());
-        std::snprintf(name, sizeof name, "group_pip_%zu_colour", k);
-        frontend::vm::set_string(r, parent, name, k < t.handles.size() ? pip_colour(t, k) : PIP_OFF);
+        set_bool(r, parent, name, pip != Pip::hidden);
+        std::snprintf(name, sizeof name, "group_pip_%zu_selected", k);
+        set_bool(r, parent, name, pip == Pip::selected);
+        std::snprintf(name, sizeof name, "group_pip_%zu_inactive", k);
+        set_bool(r, parent, name, pip == Pip::inactive);
     }
 }
 
