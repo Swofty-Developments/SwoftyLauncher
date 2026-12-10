@@ -277,6 +277,7 @@ mod tests {
                     why: String::new(),
                     direct_start: "lobby".into(),
                     profile: None,
+                    local: None,
                 }),
                 ..Self::default()
             }
