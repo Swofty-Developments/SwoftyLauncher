@@ -178,7 +178,13 @@ fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     for key in ["visible", "handleInput"] {
         set_prop(stock, key, bool_prop(true, Some("team_stock"), false))?;
     }
-    let mut summary = visible_node(MODEL_SUMMARY, MODEL_SUMMARY, false, "team_groups", false);
+    let mut summary = visible_node(
+        MODEL_SUMMARY,
+        MODEL_SUMMARY,
+        false,
+        Some("team_groups"),
+        false,
+    );
     for (label, binding) in MODEL_SUMMARY_LABELS {
         let mut node = label_node(label, label, *b"stri", Some(binding), "", None);
         set_prop_value(&mut node, "localise", Val::bool(false))?;
