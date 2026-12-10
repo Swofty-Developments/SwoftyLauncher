@@ -433,7 +433,7 @@ inline void settle_virtual_lists(Expansion &x, const StatIds &stat)
 // names that no era.box opens (its package's list or its Time Trial list) and no virtual list's from_lists names, and
 // every virtual list whose record says "piece": true that no era.box opens, named or not (a piece a pick swaps into the
 // grid later, era_picker::recompose). They are never a box, so they take no scenario, category value or leaderboard,
-// and the cars only they name are set available (available_piece_vehicles). A virtual box's from_lists (1.10) leaves
+// and the teams and cars only they name are set available (available_piece_entrants). A virtual box's from_lists (1.10) leaves
 // its lists as they were. Package ids and their entrant lists.
 struct Pieces {
     std::set<std::string> packages, lists;
@@ -480,30 +480,35 @@ inline Pieces composed_pieces(registry::Store &st, const Lookup &lookup)
     return out;
 }
 
-// The game's startup loader registers only available vehicles, and its content pass makes available only the
-// vehicles a list it loads names (F1 1990 README, B-spec cars). After the virtual lists settle, a vehicle row an
-// addon added that only pieces of composed lists name is set available, and so is its package row when an addon
-// added it, so the composed grid's cars exist when its box is pressed. A vehicle a loaded list also names is left as
-// it is.
-inline void available_piece_vehicles(Expansion &x, const Pieces &pieces)
+// Startup only registers available teams and vehicles. The game's content pass sees only the loaded lists.
+// After the virtual lists settle, make addon teams and vehicles named only by composed pieces available;
+// the same goes for those vehicles' addon packages. Leave the loaded lists' entrants to the game.
+inline void available_piece_entrants(Expansion &x, const Pieces &pieces)
 {
     if (pieces.lists.empty())
         return;
     auto &e = x.engine;
     const std::string row = std::string(LISTS) + "_";
-    auto vehicles_of = [&](const std::string &list, std::set<std::string> &into) {
-        auto n = e.instance_count(list, "entrant");
-        for (int64_t j = 0; n && j < *n; j++)
-            if (auto v = e.text(list + ".entrant_" + std::to_string(j) + ".vehicle"); v && !v->empty())
-                into.insert(*v);
+    struct Members {
+        std::set<std::string> teams, vehicles;
     };
-    std::set<std::string> loaded, named;
+    auto members_of = [&](const std::string &list, Members &into) {
+        auto n = e.instance_count(list, "entrant");
+        for (int64_t j = 0; n && j < *n; j++) {
+            const auto entrant = list + ".entrant_" + std::to_string(j);
+            if (auto team = e.text(entrant + ".team"); team && !team->empty())
+                into.teams.insert(*team);
+            if (auto vehicle = e.text(entrant + ".vehicle"); vehicle && !vehicle->empty())
+                into.vehicles.insert(*vehicle);
+        }
+    };
+    Members loaded, named;
     auto count = e.instance_count("entrants.entrant_lists", "entrant_list");
     for (int64_t i = 0; count && i < *count; i++)
-        vehicles_of(row + std::to_string(i), loaded);
+        members_of(row + std::to_string(i), loaded);
     for (int64_t i = 10000; auto label = e.text(row + std::to_string(i) + "._metadata_"); i++)
         if (pieces.lists.count(*label))
-            vehicles_of(row + std::to_string(i), named);
+            members_of(row + std::to_string(i), named);
     auto make_available = [&](const std::string &at) {
         auto old = e.get(gvdb::fnv64(at + ".available"));
         if (!e.wrote_fresh(at + "._metadata_") || (old && old->text == "True"))
@@ -511,15 +516,19 @@ inline void available_piece_vehicles(Expansion &x, const Pieces &pieces)
         e.put_text(at + ".available", old ? old->tag : 5, "True");
         return true;
     };
-    std::size_t cars = 0, packages = 0;
+    e.attribute("swofty.core", "content.package");
+    std::size_t teams = 0, cars = 0, packages = 0;
+    for (const auto &team : named.teams)
+        if (!loaded.teams.count(team))
+            if (auto at = e.resolve(std::string(TEAMS) + "[_metadata_=" + team + "]"))
+                teams += make_available(*at);
     std::set<std::string> done;
-    for (auto &v : named) {
-        if (loaded.count(v))
+    for (const auto &v : named.vehicles) {
+        if (loaded.vehicles.count(v))
             continue;
         auto at = e.resolve(std::string(VEHICLES) + "[_metadata_=" + v + "]");
         if (!at)
             continue;
-        e.attribute("swofty.core", "content.package");
         cars += make_available(*at);
         auto pkg = e.text(*at + ".vehicle_package");
         if (!pkg || !done.insert(*pkg).second)
@@ -530,6 +539,9 @@ inline void available_piece_vehicles(Expansion &x, const Pieces &pieces)
     if (cars || packages)
         x.lines["content.package"].push_back("composed lists: " + std::to_string(cars) + " vehicle(s) and " +
                                              std::to_string(packages) + " package(s) only their pieces name set available");
+    if (teams)
+        x.lines["content.package"].push_back("composed lists: " + std::to_string(teams) +
+                                             " team(s) only their pieces name set available");
 }
 
 // Why a content.package's plan does not fit: one of the setup mode fields it appends its list to already names
@@ -968,7 +980,7 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
     }
     lower_seat_entrants(st, x, lookup, read, skip);
     settle_virtual_lists(x, stat);
-    available_piece_vehicles(x, pieces);
+    available_piece_entrants(x, pieces);
     cap_setup_mode_lists(x);
     for (auto &l : x.engine.lines)
         x.lines["content.package"].push_back(l);

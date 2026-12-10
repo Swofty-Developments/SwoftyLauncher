@@ -213,6 +213,28 @@ void composed_list_tests(const std::string &regs)
     check(counted.count("cl_box") && !counted.count("cl_piece_a") && !counted.count("cl_piece_b") && !counted.count("cl_vbox") &&
               counted.count(content::VIRTUAL_HOST_LIST),
           "the loaded composed box stays counted, the virtual lists move above the count");
+
+    Db team_db;
+    team_db.put("entrants.teams._team_instancecount_", 0, "3");
+    team_db.put("entrants.teams.team_0._metadata_", 4, "stock_team");
+    team_db.put("entrants.teams.team_0.available", 5, "False");
+    content::Expansion team_pass(team_db.base());
+    auto &team_rows = team_pass.engine;
+    team_rows.put_text("entrants.teams.team_1._metadata_", 4, "shown_team");
+    team_rows.put_text("entrants.teams.team_1.available", 5, "False");
+    team_rows.put_text("entrants.teams.team_2._metadata_", 4, "alternate_team");
+    team_rows.put_text("entrants.teams.team_2.available", 5, "False");
+    team_rows.put_text("entrants.entrant_lists._entrant_list_instancecount_", 0, "1");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_0._entrant_instancecount_", 0, "1");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_0.entrant_0.team", 4, "shown_team");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_10000._metadata_", 4, "alternate_piece");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_10000._entrant_instancecount_", 0, "2");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_10000.entrant_0.team", 4, "alternate_team");
+    team_rows.put_text("entrants.entrant_lists.entrant_list_10000.entrant_1.team", 4, "stock_team");
+    content::available_piece_entrants(team_pass, {{}, {"alternate_piece"}});
+    check(team_rows.text("entrants.teams.team_2.available") == "True", "an addon team named by a virtual piece loads at boot");
+    check(team_rows.text("entrants.teams.team_1.available") == "False", "the game still enables teams named by loaded lists");
+    check(team_rows.text("entrants.teams.team_0.available") == "False", "the virtual piece does not change a stock team row");
 }
 
 // Pieces a pick swaps in later ("piece": true): a virtual list no from_lists names is still a piece, with no scenario,
