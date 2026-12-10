@@ -231,3 +231,58 @@ pub(super) fn add<'a>(
     added.push((GT3_PIPS.to_owned(), "UILayout", vec![pips]));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::archives::{ArchiveWriter, write_archive};
+    use super::*;
+    use swofty_formats::erp::Packer;
+
+    #[test]
+    #[ignore = "needs SWOFTY_STOCK_GAME, a stock F1 25 folder"]
+    fn manufacturer_grid_and_pips_match_both_scene_archives() {
+        let stock = PathBuf::from(std::env::var_os("SWOFTY_STOCK_GAME").expect("set"));
+        let out = std::env::temp_dir().join(format!("swofty-manufacturer-grid-{}", std::process::id()));
+        let input = |path: &str| stock.join(path);
+        let packer = Packer::default();
+        let archive_writer = ArchiveWriter::new(&packer);
+        for rel in track_select_gp::ARCHIVES {
+            let mut patches = Vec::new();
+            let mut added = Vec::new();
+            add(&input, rel, &mut patches, &mut added).unwrap();
+            let archive = out.join(ui_file(rel));
+            write_archive(&input(&ui_file(rel)), &archive, patches, added, &archive_writer).unwrap();
+            let bytes = read_frag(&archive, track_select_gp::UI, track_select_gp::FRAGMENT).unwrap();
+            let mut doc = Pkg::parse(&bytes).unwrap();
+            let template = template_mut(doc.root.o_mut().unwrap(), SCREEN).unwrap();
+            let grid = template.find_mut("carousel.gt3_grid").unwrap();
+            assert_eq!(grid.type_code(), "UITB");
+            let tiles = grid.slot(CHILDREN).unwrap();
+            assert_eq!(tiles.len(), COLUMNS * ROWS);
+            for tile in tiles {
+                let pips = tile.child("content").unwrap().child(LIVERY_PIPS).unwrap();
+                let children = pips.slot(CHILDREN).unwrap();
+                assert_eq!(children.len(), PIPS);
+                for (i, pip) in children.iter().enumerate() {
+                    assert!(
+                        canonical(pip).contains(&format!("group_pip_{i}_colour")),
+                        "{rel}: pip {i} lacks its model colour"
+                    );
+                }
+            }
+            for name in [CAROUSEL_SCENE, GT3_TILE, GT3_PIPS] {
+                let scene = Pkg::parse(&read_frag(&archive, name, 0).unwrap()).unwrap();
+                assert!(idf::id_problems(&scene).unwrap().is_empty(), "{rel}: {name}");
+                assert!(idf::xref_mismatches(&scene).unwrap().is_empty(), "{rel}: {name}");
+            }
+        }
+        super::super::track_select::loader_check(
+            &input,
+            &out,
+            &track_select_gp::ARCHIVES,
+            "the GT3 manufacturer grid",
+        )
+        .unwrap();
+        std::fs::remove_dir_all(out).unwrap();
+    }
+}
