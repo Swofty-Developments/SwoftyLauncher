@@ -990,7 +990,9 @@ impl Multiplayer {
         let Some(withdrawn) = m.game.withdraw(m.session.as_ref(), m.leaving) else {
             return;
         };
-        diag::line("launch: the session no longer asks for F1 25; the room's Play is cancelled");
+        diag::line(
+            "launch: the session no longer asks for this launch of F1 25; the room's Play is cancelled",
+        );
         match withdrawn {
             Withdrawn::Checks => <H as Host<Launching>>::split(host).0.play_pending.cancel(),
             Withdrawn::Prompt if window.has_active_dialog(cx) => window.close_dialog(cx),
