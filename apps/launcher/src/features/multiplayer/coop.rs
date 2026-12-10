@@ -66,7 +66,6 @@ impl Shell {
                     .child(self.coop_list(elsewhere, p, cx))
                     .children(failed.map(Callout::error)),
             )
-            .children(self.room_addons_section(p, cx))
             .into_any_element()
     }
 
