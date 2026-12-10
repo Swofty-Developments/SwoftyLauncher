@@ -148,6 +148,7 @@ src/core/frontend/mfd.cpp: MfdTest mfd_test;
 src/core/frontend/player_name.cpp: TimeTrialName tt_name;
 src/core/frontend/popup.cpp: MessageSystem messages;
 src/core/frontend/team_groups.cpp: State st;
+src/core/frontend/team_groups.cpp: ProbeState pr;
 src/core/frontend/ui.cpp: ScreenLoader loader;
 src/core/frontend/view_state.cpp: ViewState view_state;
 src/core/guards/career/myteam_vehicle_keep.cpp: mk::Shadows shadows;

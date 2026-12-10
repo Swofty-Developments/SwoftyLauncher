@@ -1,4 +1,6 @@
 #pragma once
+#include "core/guards/career/myteam_vehicle_heal_logic.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -128,5 +130,41 @@ inline constexpr const char *PIP_ON = "#ffffffff";
 inline constexpr const char *PIP_OFF = "#ff5a5a5a";
 
 inline const char *pip_colour(const Tile &t, size_t k) { return k == t.current ? PIP_ON : PIP_OFF; }
+
+// SWOFTY_TEAM_GROUPS_PROBE=<group>:<vehicle label>: next_pip on that group's tile spawns the labelled vehicle on the
+// turntable from its vehicle handle instead of stepping, whether or not the list holds it.
+struct Probe {
+    std::string group, label;
+};
+
+inline Probe probe_of(const std::string &text)
+{
+    size_t colon = text.find(':');
+    if (colon == std::string::npos || colon == 0 || colon + 1 >= text.size())
+        return {};
+    return {text.substr(0, colon), text.substr(colon + 1)};
+}
+
+// The handle of the database vehicle labelled `label` (its row's _metadata_, at +0x70 of the vehicle): kind 0 with
+// its slot in the entrants system's stock vehicle table ([entrants+0x328], 16-byte slots, the vehicle at +8), which
+// holds every vehicle of the database, not only the list's. NO_VEHICLE when no slot holds it; count is the table's.
+template <class Mem> uint32_t vehicle_handle(Mem &mem, uint64_t entrants, const std::string &label, size_t &count)
+{
+    namespace mh = runtime::myteam_heal;
+    uint64_t begin = 0;
+    count = 0;
+    if (label.empty() || !mh::slots(mem, entrants, mh::KIND_STOCK, begin, count))
+        return mh::NO_VEHICLE;
+    size_t n = std::min<size_t>(std::min(count, mh::MAX_SLOTS), 0x10000);
+    std::string name;
+    for (size_t i = 0; i < n; i++) {
+        uint64_t v = 0;
+        if (!mem.u64(begin + i * mh::SLOT_SIZE + mh::SLOT_VEHICLE, v) || !v)
+            continue;
+        if (mh::label(mem, v, name) && name == label)
+            return uint32_t(mh::KIND_STOCK) | uint32_t(i) << 16;
+    }
+    return mh::NO_VEHICLE;
+}
 
 }

@@ -5,6 +5,7 @@
 #include "core/frontend/team_groups_logic.hpp"
 
 #include <cstdio>
+#include <map>
 
 static int failures;
 
@@ -31,8 +32,67 @@ static tg::Group group(const char *id, int order, std::vector<std::string> lists
     return g;
 }
 
+struct FakeMem {
+    std::map<uint64_t, uint64_t> words;
+    std::map<uint64_t, std::string> texts;
+
+    bool u64(uint64_t a, uint64_t &out)
+    {
+        auto it = words.find(a);
+        if (it == words.end())
+            return false;
+        out = it->second;
+        return true;
+    }
+
+    bool u32(uint64_t a, uint32_t &out)
+    {
+        uint64_t v = 0;
+        if (!u64(a, v))
+            return false;
+        out = uint32_t(v);
+        return true;
+    }
+
+    bool text(uint64_t a, std::string &out)
+    {
+        auto it = texts.find(a);
+        if (it == texts.end())
+            return false;
+        out = it->second;
+        return true;
+    }
+};
+
+static void test_probe()
+{
+    tg::Probe p = tg::probe_of("swofty.gt3/mercedes_amg:g3_f2901");
+    CHECK(p.group == "swofty.gt3/mercedes_amg" && p.label == "g3_f2901", "the probe names a group and a vehicle label");
+    CHECK(tg::probe_of("g3_f2901").label.empty() && tg::probe_of(":g3_f2901").label.empty() &&
+              tg::probe_of("swofty.gt3/bmw:").label.empty(),
+          "a probe without both halves is off");
+
+    FakeMem m;
+    m.words[0x1000 + 0x328] = 0x2000;
+    m.words[0x2000 + 0x8] = 0x3000;
+    m.words[0x2000 + 0x10] = 0x3000 + 3 * 0x10;
+    m.words[0x3000 + 0x8] = 0x4000;
+    m.texts[0x4000 + 0x70] = "mercedes_2026";
+    m.words[0x3010 + 0x8] = 0;
+    m.words[0x3020 + 0x8] = 0x5000;
+    m.texts[0x5000 + 0x70] = "g3_f2901";
+    size_t count = 0;
+    CHECK(tg::vehicle_handle(m, 0x1000, "g3_f2901", count) == 0x20000 && count == 3,
+          "a vehicle's handle is kind 0 with its slot in the stock vehicle table");
+    CHECK(tg::vehicle_handle(m, 0x1000, "g3_tgr01", count) == runtime::myteam_heal::NO_VEHICLE,
+          "a label no slot holds has no handle");
+    CHECK(tg::vehicle_handle(m, 0x9000, "g3_f2901", count) == runtime::myteam_heal::NO_VEHICLE && count == 0,
+          "nor does an unreadable entrants system");
+}
+
 int main()
 {
+    test_probe();
     std::vector<tg::Group> groups = {
         group("swofty.gt3/bmw", 2, {"swy_gt3", "swy_gt3_tt"}, {"g3_bmw01", "g3_bmw02", "g3_bmw03"}),
         group("swofty.gt3/audi", 1, {"swy_gt3", "swy_gt3_tt"}, {"g3_audi01", "g3_audi02"}),

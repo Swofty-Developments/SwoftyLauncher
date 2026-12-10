@@ -6,6 +6,8 @@
 #include "core/registry/store.hpp"
 #include "core/runtime/runtime.hpp"
 
+#include <windows.h>
+
 #include <swofty/game.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -14,6 +16,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -42,6 +45,13 @@
 //   gets group_name and one group_pip_<k> bool and group_pip_<k>_colour per member (up to 9), the current one bright;
 //   the picker's entry (the model's current entry: item node at entry+0x8) gets the member's title and "k / n".
 //   SWOFTY_TEAM_GROUPS=0 or off turns it off.
+// - Probe (SWOFTY_TEAM_GROUPS_PROBE=<group>:<vehicle label>, off by default): next_pip on that group's tile spawns the
+//   labelled vehicle instead of stepping, from its vehicle handle (team_groups_logic.hpp vehicle_handle), the way
+//   Vm_HomeSoloTeamSelect_Update builds a thumbnail car: Sess_ResolveEntityHandle on the entrants system vm+0x680
+//   (0x141bfb3e3), then Game_SceneSpawnParams_CopyConstruct into a 0x6780-byte block (0x141bfb75b) with the default
+//   livery entry's arguments (Game_Build_SpecialLiveryList's call at 0x14196ac76: no driver, no customisation set, the
+//   entry's +0x5c3d and +0x5c40, no livery override), then the turntable spawn. Each vehicle's block is built once
+//   and kept: no destructor of the 0x6780-byte block is known.
 
 namespace frontend::team_groups {
 
@@ -62,6 +72,9 @@ constexpr const char *RESOLVE = "Game_SoloTeamSelect_ResolveSelectedTeamAndEntra
 constexpr const char *SET_VEHICLE = "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk";
 constexpr const char *FIND_ENTRY = "Ui_Find_EntryByHandleKey_Stride6980";
 constexpr const char *SPAWN = "Game_GrandPrixContinueVm_SpawnDriverCareerVehicle";
+constexpr const char *ENTITY = "Sess_ResolveEntityHandle";
+constexpr const char *COPY_PARAMS = "Game_SceneSpawnParams_CopyConstruct";
+constexpr const char *PROBE_ENV = "SWOFTY_TEAM_GROUPS_PROBE";
 
 constexpr uint32_t NEXT_PIP = 0x7f0ae32c;
 constexpr size_t FRAME_IDS_END = 0x230, FRAME_IDS_BEGIN = 0x228;
@@ -74,6 +87,8 @@ constexpr size_t TEAM_TABLES = 0x2c8, TEAM_TABLE = 0x10, TABLE_BEGIN = 0x8, TABL
 constexpr size_t ENTRY_TEAM = 0x8, TEAM_NAME = 0x18;
 constexpr size_t NODE_LIST_BEGIN = 0x40, NODE_LIST_END = 0x48, MAX_TILES = 512, MAX_IDS = 4096;
 constexpr size_t ENTRY_ITEM_NODE = 0x8, ENTRY_SPAWN = 0x40;
+constexpr size_t PARAMS_P7 = 0x5c3d, PARAMS_P8 = 0x5c40, PARAMS_LIVERY = 0x30, BLOCK_SIZE = CAR_STRIDE + 0x100;
+constexpr size_t VEHICLE_LABEL = 0x70;
 
 using Command = uint64_t(void *vm, uint32_t **cmd);
 using Tick = void(void *vm);
@@ -81,6 +96,9 @@ using Resolve = void **(void *vm, void **out);
 using SetVehicle = void(void *model, const void *entrant);
 using FindEntry = void *(void *model);
 using Spawn = void(void *vm, uint64_t car, const void *spawn);
+using ResolveEntity = void *(void *entrants, const uint32_t *handle);
+using CopyParams = void *(void *out, const void *vehicle, uint8_t flag, const void *driver, const void *customisation,
+                          const void *tail, const void *p7, const void *p8, uint8_t p9, const void *livery);
 
 uintptr_t resolve_at = 0, set_vehicle_at = 0, find_entry_at = 0, spawn_at = 0;
 Command *orig_command = nullptr;
@@ -99,8 +117,25 @@ struct State {
 
 std::mutex lock;
 State st;
-constinit guards::LogFirst<8> plan_lines, miss_lines, step_lines, refused_lines;
+constinit guards::LogFirst<8> plan_lines, miss_lines, step_lines, refused_lines, probe_lines;
 constinit guards::LogFirst<4> list_lines;
+
+struct ProbeState {
+    bool read = false;
+    Probe probe;
+    uintptr_t entity_at = 0, copy_params_at = 0;
+    std::map<std::string, uint8_t *> blocks;
+};
+
+ProbeState pr;
+
+struct Mem {
+    bool u64(uint64_t a, uint64_t &out) { return mem::read(static_cast<uintptr_t>(a), out); }
+
+    bool u32(uint64_t a, uint32_t &out) { return mem::read(static_cast<uintptr_t>(a), out); }
+
+    bool text(uint64_t a, std::string &out) { return mem::c_string(static_cast<uintptr_t>(a), out, 0x100); }
+};
 
 template <class T> T at(const void *base, size_t off)
 {
@@ -426,6 +461,98 @@ bool step_tile(void *vm)
     return true;
 }
 
+const Probe &probe()
+{
+    if (pr.read)
+        return pr.probe;
+    pr.read = true;
+    char v[160] = {};
+    DWORD n = GetEnvironmentVariableA(PROBE_ENV, v, sizeof v);
+    if (n && n < sizeof v)
+        pr.probe = probe_of(v);
+    if (!pr.probe.label.empty()) {
+        pr.entity_at = swofty::api->resolve(ENTITY);
+        pr.copy_params_at = swofty::api->resolve(COPY_PARAMS);
+        swofty::log("[team select] probe: next_pip on the %s tile spawns vehicle %s (%s %s, %s %s)", pr.probe.group.c_str(),
+                    pr.probe.label.c_str(), ENTITY, pr.entity_at ? "bound" : "unbound", COPY_PARAMS,
+                    pr.copy_params_at ? "bound" : "unbound");
+    }
+    return pr.probe;
+}
+
+const uint8_t *vehicle_block(void *entrants, const std::string &label, const uint8_t *entry, uint32_t &handle,
+                             void *&vehicle, size_t &count, const char *&why)
+{
+    Mem m;
+    handle = vehicle_handle(m, uint64_t(uintptr_t(entrants)), label, count);
+    if (handle == runtime::myteam_heal::NO_VEHICLE) {
+        why = "no slot of the stock vehicle table holds it";
+        return nullptr;
+    }
+    vehicle = reinterpret_cast<ResolveEntity *>(pr.entity_at)(entrants, &handle);
+    if (!vehicle) {
+        why = "its handle resolves to nothing";
+        return nullptr;
+    }
+    uint8_t *&block = pr.blocks[label];
+    if (!block) {
+        static const uint8_t no_livery[PARAMS_LIVERY] = {};
+        block = static_cast<uint8_t *>(::operator new(BLOCK_SIZE));
+        std::memset(block, 0, BLOCK_SIZE);
+        const uint8_t *params = entry + ENTRY_SPAWN;
+        reinterpret_cast<CopyParams *>(pr.copy_params_at)(block, vehicle, 0, nullptr, nullptr, nullptr, params + PARAMS_P7,
+                                                          params + PARAMS_P8, 0, no_livery);
+    }
+    return block;
+}
+
+bool probe_tile(void *vm)
+{
+    const Probe &p = probe();
+    if (p.label.empty())
+        return false;
+    size_t ti = at<size_t>(vm, VM_SELECTED_TILE);
+    if (ti >= st.plan.tiles.size() || st.plan.tiles[ti].group < 0)
+        return false;
+    const Group &g = st.groups[size_t(st.plan.tiles[ti].group)];
+    if (g.id != p.group && reg::older::key_of(g.id) != p.group)
+        return false;
+    void *model = model_of(vm);
+    auto *entry = model ? static_cast<const uint8_t *>(reinterpret_cast<FindEntry *>(find_entry_at)(model)) : nullptr;
+    void *entrants = at<void *>(vm, VM_TEAMS);
+    uint32_t handle = runtime::myteam_heal::NO_VEHICLE;
+    void *vehicle = nullptr;
+    size_t count = 0;
+    const char *why = nullptr;
+    const uint8_t *block = nullptr;
+    if (!pr.entity_at || !pr.copy_params_at)
+        why = "a binding it calls is unbound";
+    else if (!entry || !entrants)
+        why = "the tile has no special livery entry or the entrants system is unread";
+    else
+        block = vehicle_block(entrants, p.label, entry, handle, vehicle, count, why);
+    if (!block) {
+        if (auto n = probe_lines.note())
+            swofty::log("[team select] probe: vehicle %s not spawned on the %s tile: %s (handle %08x, %zu slots)%s",
+                        p.label.c_str(), g.id.c_str(), why, handle, count, n.tail ? n.tail : "");
+        return false;
+    }
+    reinterpret_cast<Spawn *>(spawn_at)(vm, at<uint16_t>(vm, VM_SCENE_CAR), block);
+    std::string own;
+    if (!mem::c_string(reinterpret_cast<uintptr_t>(vehicle) + VEHICLE_LABEL, own, 0x100))
+        own = "?";
+    if (auto n = probe_lines.note())
+        swofty::log("[team select] probe: vehicle %s spawned on the %s tile from handle %08x (slot %u of %zu): resolved "
+                    "vehicle %p labelled %s, its handle %08x, spawn block %p, block handle %08x%s",
+                    p.label.c_str(), g.id.c_str(), handle, handle >> 16, count, vehicle, own.c_str(), at<uint32_t>(vehicle, 0),
+                    static_cast<const void *>(block), at<uint32_t>(block, 0), n.tail ? n.tail : "");
+    if (auto *item = at<uint8_t *>(entry, ENTRY_ITEM_NODE); item && vm_registry()) {
+        frontend::vm::set_string(vm_registry(), item + 8, "livery_title", p.label.c_str());
+        frontend::vm::set_string(vm_registry(), item + 8, "livery_description", "probe: outside the list");
+    }
+    return true;
+}
+
 uint64_t command(void *vm, uint32_t **cmd)
 {
     uint32_t hash = 0;
@@ -433,7 +560,7 @@ uint64_t command(void *vm, uint32_t **cmd)
     if (cmd && !at<uint8_t>(vm, VM_LOCKED) && mem::read(reinterpret_cast<uintptr_t>(cmd), p) && p && mem::read(p, hash) &&
         hash == NEXT_PIP) {
         std::lock_guard<std::mutex> g(lock);
-        if (st.vm == vm && step_tile(vm))
+        if (st.vm == vm && (probe_tile(vm) || step_tile(vm)))
             return 0;
         if (st.vm && st.vm != vm)
             if (auto n = miss_lines.note())
