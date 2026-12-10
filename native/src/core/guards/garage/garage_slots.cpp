@@ -165,17 +165,18 @@ void garage_probe(SwoftyContext *c)
 {
     uint64_t end = 0, count = 0;
     const uint64_t begin = c->rcx, requested = c->rax;
-    auto has_probe = [begin](uint64_t index) {
-        uintptr_t row = 0, name = 0;
+    auto read_probe_name = [begin](uint64_t index, uintptr_t &name) {
+        uintptr_t row = 0;
         return mem::read(begin + index * sizeof(uintptr_t), row) && gs::user_pointer(row) &&
-               mem::read(row + 0x10, name) && gs::user_pointer(name);
+               mem::read(row + 0x10, name);
     };
     if (mem::read(c->r15 + 0x30, end) && gs::count_of(begin, end, &count) && count <= 128) {
-        if (requested < count && has_probe(requested))
+        uintptr_t name = 0;
+        if (requested < count && read_probe_name(requested, name) && (!name || gs::user_pointer(name)))
             return;
         if (count) {
             for (uint64_t index = 0; index < count; ++index) {
-                if (!has_probe(index))
+                if (!read_probe_name(index, name) || !gs::user_pointer(name))
                     continue;
                 c->rax = index;
                 swofty::log("[garage] lighting probe %llu unavailable in a %llu-entry set; using probe %llu",

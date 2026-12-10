@@ -6,7 +6,7 @@
  "row": {
   "addr": "0x142e4c32c",
   "type": "code",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "evidence": "crash:steam-26566308-20261211-010612;disasm:steam-26566308",
   "notes": "Stock no-probe branch that constructs an empty output path and returns. Confirmed Steam 26566308."
@@ -28,6 +28,12 @@
   ],
   "verified": [
    {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-11",
+    "by": "gt3-ai-review",
+    "how": "bounded disassembly of the canonical Steam build"
+   },
+   {
     "build": "46009bd31f49d93a",
     "date": "2026-12-11",
     "by": "gt3",
@@ -39,6 +45,17 @@
   ],
   "func_start": "0x142e4c210"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "gt3-ai-review",
+   "kind": "global",
+   "item": "site_Game_TrackRecord_NoGarageProbe",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "disasm:steam-25251167;disasm:steam-26566308",
+   "notes": "GT3GPNoGarageProbe Independent disassembly of both Steam images agrees: the stock branch at KB 0x142e4c32c and Steam 26566308 0x142e4e8bc writes the empty inline string at RSI+0x18 and joins the shared epilogue. The function already branches there from the same stack frame."
+  }
+ ],
  "proofs": []
 }
