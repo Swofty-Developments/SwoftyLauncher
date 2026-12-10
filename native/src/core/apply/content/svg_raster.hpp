@@ -33,6 +33,9 @@ inline constexpr size_t MAX_BYTES = size_t(8) << 20;
 
 inline bool is_svg(std::string_view file, std::string_view bytes)
 {
+    // A PNG can carry XML inside an ancillary chunk. Its signature takes precedence over names and metadata.
+    if (bytes.starts_with("\x89PNG\r\n\x1a\n"))
+        return false;
     auto ends = [&](std::string_view s) {
         return file.size() >= s.size() && std::equal(s.rbegin(), s.rend(), file.rbegin(), [](char a, char b) {
                    return a == (b >= 'A' && b <= 'Z' ? char(b + 32) : b);
