@@ -520,7 +520,7 @@ inline void available_piece_entrants(Expansion &x, const Pieces &pieces)
     std::size_t teams = 0, cars = 0, packages = 0;
     for (const auto &team : named.teams)
         if (!loaded.teams.count(team))
-            if (auto at = e.resolve(std::string(TEAMS) + "[_metadata_=" + team + "]"))
+            if (auto at = e.resolve(std::string(TEAMS) + ".team[_metadata_=" + team + "]"))
                 teams += make_available(*at);
     std::set<std::string> done;
     for (const auto &v : named.vehicles) {
