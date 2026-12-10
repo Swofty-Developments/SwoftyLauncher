@@ -294,6 +294,7 @@ pub(super) fn edit(
 /// Writes screens/solo_container.erp with the Grand Prix track select edit, copying in from flow_frontend.erp any
 /// part of the tab bar's components it lacks, and checks it and (when `frontend`, flow_frontend.erp got the edit too)
 /// flow_frontend.erp against the game's UI loader rules. The archives it wrote.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn write_container(
     input: &dyn Fn(&str) -> PathBuf,
     writer: &Writer,

@@ -157,7 +157,7 @@ fn element_copy(template: &Node, name: &str, guid: u32) -> Result<Node> {
     idf::set_param(
         &mut new,
         "guid",
-        Val::str(&format!("07c71ec0-0571-4534-88bb-{guid:012x}")),
+        Val::str(format!("07c71ec0-0571-4534-88bb-{guid:012x}")),
     )?;
     Ok(new)
 }
@@ -166,7 +166,7 @@ fn retarget_preserving_material(e: &mut Node, scene: &str) -> Result<()> {
     let material = idf::param_str(e, "XrefMaterialBinding").map(str::to_owned);
     idf::retarget(e, scene)?;
     if let Some(material) = material {
-        idf::set_param(e, "XrefMaterialBinding", Val::str(&material))?;
+        idf::set_param(e, "XrefMaterialBinding", Val::str(material))?;
     }
     Ok(())
 }
