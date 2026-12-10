@@ -23,6 +23,8 @@ const TILE_FIRST_ROW_Y: f64 = 0.78;
 const SUMMARY_CENTER_X: f64 = 1.97;
 const LIVERY_PANEL: &str = "special_liveries_descriptions";
 const LIVERY_LISTENER: &str = "select_next_tile";
+const CONFIRM_LISTENER: &str = "gt3_confirm_input";
+const CONFIRM_GATE: &str = "gt3_confirm_gate";
 const MODEL_LISTENER: &str = "gt3_next_model_input";
 const MODEL_TOOLTIP: &str = "gt3_next_model_tooltip";
 const MODEL_SUMMARY: &str = "gt3_model_summary";
@@ -80,6 +82,15 @@ fn model_input(team: &mut Node) -> Result<()> {
     let template = stock.clone();
     set_prop(stock, "enabled", bool_prop(true, Some("team_groups"), true))?;
 
+    let raise = |pin: &str, command: &str| {
+        sig_with(
+            SCREEN,
+            "raise_command",
+            pin,
+            &[("command", Attr::Map(vec![("name".into(), command.into())]))],
+        )
+    };
+    let confirm_path = format!("{SCREEN}.{CONFIRM_GATE}");
     for (name, action, command, gate) in [
         (
             MODEL_LISTENER,
@@ -89,6 +100,7 @@ fn model_input(team: &mut Node) -> Result<()> {
         ),
         ("gt3_row_up", "Menu Up", "gt3_row_up", "team_groups"),
         ("gt3_row_down", "Menu Down", "gt3_row_down", "team_groups"),
+        (CONFIRM_LISTENER, "Menu Accept", "select_pressed", "team_groups"),
     ] {
         let mut listener = template.clone();
         rename(&mut listener, name)?;
@@ -96,15 +108,12 @@ fn model_input(team: &mut Node) -> Result<()> {
         for prop in ["enabled", "visible"] {
             set_prop(&mut listener, prop, bool_prop(false, Some(gate), false))?;
         }
-        *listener.slot_mut(EVENTS)? = vec![event(
-            "pressed",
-            vec![sig_with(
-                SCREEN,
-                "raise_command",
-                "pressed",
-                &[("command", Attr::Map(vec![("name".into(), command.into())]))],
-            )],
-        )];
+        let pressed = if name == CONFIRM_LISTENER {
+            sig(&confirm_path, "query", "pressed")
+        } else {
+            raise("pressed", command)
+        };
+        *listener.slot_mut(EVENTS)? = vec![event("pressed", vec![pressed])];
         fix_ids(&mut listener, Some(SCREEN));
         team.slot_mut(CHILDREN)?.push(listener);
         let target = format!("{SCREEN}.{name}");
@@ -112,6 +121,15 @@ fn model_input(team: &mut Node) -> Result<()> {
             wire_command(team, command, &target, pin)?;
         }
     }
+    let mut confirm = svcd_node(
+        CONFIRM_GATE,
+        *b"bool",
+        "true",
+        "can_select",
+        vec![event("yes", vec![raise("yes", "select_pressed")])],
+    );
+    fix_ids(&mut confirm, Some(SCREEN));
+    team.slot_mut(CHILDREN)?.push(confirm);
 
     let footer = team.child_mut(FOOTER)?;
     let mut tooltip = clone_node(
@@ -144,12 +162,28 @@ fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
     set_prop_value(&mut grid, "centeredScrollX", Val::bool(false))?;
     set_prop(&mut grid, "visible", bool_prop(false, Some("team_groups"), false))?;
     // Input handling is configured when the list is initialized. The focus gate enables
-    // just the visible carousel; its own input path handles mouse, controller and Back.
-    for key in ["handleInput", "canPressSelect", "canPressBack"] {
-        set_prop(&mut grid, key, prop(boolv(true), None))?;
+    // just the visible carousel. Confirm is handled once at the grouped screen root.
+    for (key, enabled) in [
+        ("handleInput", true),
+        ("canPressSelect", false),
+        ("canPressBack", true),
+    ] {
+        set_prop(&mut grid, key, prop(boolv(enabled), None))?;
     }
 
     let grid_path = format!("{wrapper_path}.{GRID}");
+    grid.slot_mut(CHILDREN)?
+        .retain(|child| child.name() != "select_listener");
+    let select_listener = format!("{grid_path}.select_listener");
+    super::era::named(&mut grid, COMMANDS, "commandName", "activate")?
+        .at_mut("signals")?
+        .a_mut()?
+        .retain(|sig| {
+            sig.as_obj().and_then(|obj| obj.str_at("to_object_name").ok()) != Some(select_listener.as_str())
+        });
+    grid.slot_mut(EVENTS)?.retain(|event| {
+        event.as_obj().and_then(|obj| obj.str_at("eventName").ok()) != Some("selectedPressed")
+    });
     let existing = grid
         .slot(CHILDREN)?
         .iter()
@@ -352,6 +386,11 @@ mod tests {
             let listener = template.child(MODEL_LISTENER).unwrap();
             assert!(canonical(listener).contains("next_pip"));
             assert!(canonical(listener).contains("Menu Extra1"));
+            let confirm = template.child(CONFIRM_LISTENER).unwrap();
+            assert!(canonical(confirm).contains("Menu Accept"));
+            assert!(canonical(confirm).contains(CONFIRM_GATE));
+            let gate = canonical(template.child(CONFIRM_GATE).unwrap());
+            assert!(gate.contains("can_select") && gate.contains("select_pressed"));
             let tooltip = template.child(FOOTER).unwrap().child(MODEL_TOOLTIP).unwrap();
             assert!(canonical(tooltip).contains("Next model"));
             let wrapper = template.child(CAROUSEL).unwrap();
@@ -359,13 +398,18 @@ mod tests {
             let stock = wrapper.child(CAROUSEL).unwrap();
             let props = grid.props().unwrap();
             assert_eq!(grid.type_code(), "UILA");
-            for key in ["handleInput", "canPressSelect", "canPressBack"] {
+            assert!(grid.child("select_listener").is_err());
+            for (key, enabled) in [
+                ("handleInput", true),
+                ("canPressSelect", false),
+                ("canPressBack", true),
+            ] {
                 let setting = props.at(key).unwrap().as_obj().unwrap();
                 let value = setting.at("value").unwrap().as_val().unwrap();
                 assert_eq!(value.ty, *b"bool");
                 assert!(
-                    matches!(&value.value, Value::Raw(bytes) if bytes.first() == Some(&1)),
-                    "{rel}: {key} must initialize enabled"
+                    matches!(&value.value, Value::Raw(bytes) if bytes.first() == Some(&u8::from(enabled))),
+                    "{rel}: {key} must initialize as {enabled}"
                 );
                 assert!(setting.get("dbentry").is_none(), "{rel}: {key} must be static");
             }
