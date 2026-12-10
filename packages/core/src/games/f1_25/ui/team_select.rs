@@ -18,9 +18,10 @@ const GRID_SCENE: &str = "gt3_item_container";
 const COLUMNS: usize = 7;
 const ROWS: usize = 2;
 // The stock carousel offsets its list and the summary's sibling anchor differently.
-const TILE_CENTER_X: f64 = -1.87;
+const TILE_CENTER_X: f64 = -3.53;
+const TILE_COLUMN_SPACING: f64 = 1.16;
 const TILE_FIRST_ROW_Y: f64 = 0.78;
-const SUMMARY_CENTER_X: f64 = 1.97;
+const SUMMARY_CENTER_X: f64 = 3.80;
 const LIVERY_PANEL: &str = "special_liveries_descriptions";
 const LIVERY_LISTENER: &str = "select_next_tile";
 const CONFIRM_LISTENER: &str = "gt3_confirm_input";
@@ -323,7 +324,7 @@ fn carousel_scene(stock: &[u8], livery: &[u8]) -> Result<Vec<u8>> {
         for i in 0..COLUMNS * ROWS {
             let mut item = element_copy(sample, &format!("gt3_item_{i}"), 10 + i as u32)?;
             retarget_preserving_material(&mut item, GT3_TILE)?;
-            let x = TILE_CENTER_X + ((i % COLUMNS) as f64 - (COLUMNS - 1) as f64 / 2.0) * 1.28;
+            let x = TILE_CENTER_X + ((i % COLUMNS) as f64 - (COLUMNS - 1) as f64 / 2.0) * TILE_COLUMN_SPACING;
             let y = TILE_FIRST_ROW_Y - (i / COLUMNS) as f64 * 0.97;
             place(&mut item, x, y, Some(0.72), None)?;
             children.push(item);
