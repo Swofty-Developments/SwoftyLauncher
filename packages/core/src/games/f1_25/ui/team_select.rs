@@ -142,6 +142,9 @@ fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     parent.slot_mut(CHILDREN)?.push(grid);
     route_input(parent, &wrapper_path)?;
     fix_ids(parent, Some(SCREEN));
+    let gate = format!("{wrapper_path}.{GRID_GATE}");
+    wire_command(team, "been_shown", &gate, "register")?;
+    wire_command(team, "been_hidden", &gate, "unregister")?;
 
     let out = pkg.to_bytes()?;
     let (_, _, problems) = check::integrity(&out)?;
