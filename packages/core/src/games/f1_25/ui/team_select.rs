@@ -138,8 +138,11 @@ fn stock_carousel(stock: &Node, wrapper_path: &str) -> Result<Node> {
         set_prop_value(&mut grid, key, Val::raw(*b"ui32", slots.to_le_bytes()))?;
     }
     set_prop_value(&mut grid, "centeredScrollX", Val::bool(false))?;
-    for key in ["visible", "handleInput"] {
-        set_prop(&mut grid, key, bool_prop(false, Some("team_groups"), false))?;
+    set_prop(&mut grid, "visible", bool_prop(false, Some("team_groups"), false))?;
+    // Input handling is configured when the list is initialized. The focus gate enables
+    // just the visible carousel; its own input path handles mouse, controller and Back.
+    for key in ["handleInput", "canPressSelect", "canPressBack"] {
+        set_prop(&mut grid, key, prop(boolv(true), None))?;
     }
 
     let grid_path = format!("{wrapper_path}.{GRID}");
@@ -185,9 +188,7 @@ fn build_ui(data: &[u8]) -> Result<Vec<u8>> {
     let wrapper_path = format!("{SCREEN}.{CAROUSEL}");
     let grid = stock_carousel(stock, &wrapper_path)?;
 
-    for key in ["visible", "handleInput"] {
-        set_prop(stock, key, bool_prop(true, Some("team_stock"), false))?;
-    }
+    set_prop(stock, "visible", bool_prop(true, Some("team_stock"), false))?;
     let mut summary = visible_node(
         MODEL_SUMMARY,
         MODEL_SUMMARY,
@@ -325,7 +326,7 @@ pub(super) fn add<'a>(
 mod tests {
     use super::super::archives::{ArchiveWriter, write_archive};
     use super::*;
-    use swofty_formats::erp::Packer;
+    use swofty_formats::{erp::Packer, pkg::Value};
 
     #[test]
     #[ignore = "needs SWOFTY_STOCK_GAME, a stock F1 25 folder"]
@@ -354,6 +355,16 @@ mod tests {
             let stock = wrapper.child(CAROUSEL).unwrap();
             let props = grid.props().unwrap();
             assert_eq!(grid.type_code(), "UILA");
+            for key in ["handleInput", "canPressSelect", "canPressBack"] {
+                let setting = props.at(key).unwrap().as_obj().unwrap();
+                let value = setting.at("value").unwrap().as_val().unwrap();
+                assert_eq!(value.ty, *b"bool");
+                assert!(
+                    matches!(&value.value, Value::Raw(bytes) if bytes.first() == Some(&1)),
+                    "{rel}: {key} must initialize enabled"
+                );
+                assert!(setting.get("dbentry").is_none(), "{rel}: {key} must be static");
+            }
             for (prop, dbentry) in [
                 ("data", "teams"),
                 ("dataContext", "teams"),
