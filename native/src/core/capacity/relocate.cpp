@@ -398,11 +398,26 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
     }
     DWORD64 base = 0;
     PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(x.at), &base, nullptr);
+    uint64_t begin = f ? base + f->BeginAddress : 0, end = f ? base + f->EndAddress : 0;
     if (!f) {
-        std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function");
-        return false;
+        for (const cap::LeafSpan &leaf : p.leaves) {
+            const uint64_t entry = swofty::api->resolve(leaf.entry), limit = entry + leaf.bytes.size();
+            if (!entry || x.at < entry || x.at + x.length > limit)
+                continue;
+            if (!swofty::mem::readable(uintptr_t(entry), leaf.bytes.size()) ||
+                std::memcmp(reinterpret_cast<const void *>(entry), leaf.bytes.data(), leaf.bytes.size()) != 0) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "does not match the declared leaf body");
+                return false;
+            }
+            begin = entry;
+            end = limit;
+            break;
+        }
+        if (!begin) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function or declared leaf body");
+            return false;
+        }
     }
-    uint64_t begin = base + f->BeginAddress, end = base + f->EndAddress;
     if (!swofty::mem::readable(uintptr_t(begin), size_t(end - begin))) {
         std::snprintf(x.patch.error, sizeof x.patch.error, "its function is not readable");
         return false;

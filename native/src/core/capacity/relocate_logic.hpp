@@ -94,6 +94,12 @@ struct Scan {
     std::span<const ScanCount> counts;
 };
 
+// An audited leaf absent from .pdata. Its full original body must match before a hooked accessor uses the span.
+struct LeafSpan {
+    const char *entry = nullptr;
+    std::span<const uint8_t> bytes;
+};
+
 struct Plan {
     const char *name = nullptr;
     const char *env = nullptr;
@@ -116,6 +122,7 @@ struct Plan {
     bool (*prepare)() = nullptr;
     // The vacated bytes reused by a table that grows in place. Clear them before the constructor runs.
     ReadyZero ready_zero = {};
+    std::span<const LeafSpan> leaves = {};
 };
 
 struct Layout {
