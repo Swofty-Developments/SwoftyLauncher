@@ -1487,7 +1487,7 @@ std::string world_name_for_box(const std::string &entrant_list)
     for (const auto &[id, rec] : p.list)
         if (rec && (*rec)["entrant_list"].is_string() && (*rec)["entrant_list"].as_string() == entrant_list) {
             const Value &name = (*rec)["world"]["name"];
-            return name.is_string() ? name.as_string() : std::string();
+            return name.is_string() ? std::string(name.as_string()) : std::string();
         }
     return {};
 }
