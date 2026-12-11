@@ -101,17 +101,40 @@ inline constexpr bool fixture_scope(const FixtureScope &scope)
            scope.entrant_list == "swy_gt3" && scope.track == "bahrain" && scope.entrants == 60;
 }
 
+// Capture admission before publishing high markers. The world can still unload when the menu has already changed
+// modes. Keeping the proof on the world generation restricts cleanup to the object that originally acquired it.
+class FixtureSession {
+public:
+    static constexpr FixtureSession admit(const FixtureScope &scope, std::uintptr_t owner, std::uint64_t generation)
+    {
+        return fixture_scope(scope) && owner && generation ? FixtureSession(owner, generation) : FixtureSession(0, 0);
+    }
+
+    constexpr bool owns(std::uintptr_t owner, std::uint64_t generation) const
+    {
+        return owner_ && owner == owner_ && generation == generation_;
+    }
+
+private:
+    constexpr FixtureSession(std::uintptr_t owner, std::uint64_t generation) : owner_(owner), generation_(generation) {}
+
+    std::uintptr_t owner_;
+    std::uint64_t generation_;
+};
+
 struct SteamTeardown {
-    std::uintptr_t owner = 0;
-    std::uintptr_t request_vtable = 0;
-    FixtureScope scope;
+    std::uintptr_t owner;
+    std::uintptr_t request_vtable;
+    std::uint64_t generation;
+    FixtureSession session;
 };
 
 template <class Read, class GameCode, class Dispatch>
 bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t kind, std::size_t slot,
                              std::uintptr_t marker, Read read, GameCode game_code, Dispatch dispatch)
 {
-    if (!fixture_scope(steam.scope) || !steam.owner || !steam.request_vtable || !marker || !high_slot(entries, kind, slot))
+    if (!steam.session.owns(steam.owner, steam.generation) || !steam.request_vtable || !marker ||
+        !high_slot(entries, kind, slot))
         return false;
 
     auto matches = [&](std::uintptr_t object, std::size_t want_kind, std::size_t want_slot) {

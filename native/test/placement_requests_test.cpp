@@ -43,17 +43,28 @@ static void steam_calls_are_checked_before_cleanup()
     refused_scope.sites_verified = false;
     assert(!placement::fixture_scope(refused_scope));
 
+    auto admitted = placement::FixtureSession::admit(scope, 0x1000, 1);
+    auto refused = placement::FixtureSession::admit(refused_scope, 0x1000, 1);
+    assert(admitted.owns(0x1000, 1));
+    assert(!admitted.owns(0x1000, 2));
+    assert(!admitted.owns(0x7000, 1));
+    assert(!refused.owns(0x1000, 1));
+
     assert(placement::register_marker(entries, 0, 59, 0x5000));
     assert(placement::register_marker(entries, 5, 59, 0x6000));
-    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, refused_scope}, 0, 59, 0x5000, read, game_code,
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, 1, refused}, 0, 59, 0x5000, read, game_code,
                                                dispatch));
     memory[0x3038] = 0x9999;
-    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, scope}, 0, 59, 0x5000, read, game_code,
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, 1, admitted}, 0, 59, 0x5000, read, game_code,
                                                dispatch));
     assert(calls.empty());
     assert(*placement::high_slot(entries, 5, 59) == 0x6000);
     memory[0x3038] = 0x8500;
-    assert(placement::deactivate_steam_marker(entries, {0x1000, 0x4000, scope}, 0, 59, 0x5000, read, game_code,
+    scope.mode = {};
+    assert(!placement::fixture_scope(scope));
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, 2, admitted}, 0, 59, 0x5000, read, game_code,
+                                               dispatch));
+    assert(placement::deactivate_steam_marker(entries, {0x1000, 0x4000, 1, admitted}, 0, 59, 0x5000, read, game_code,
                                               dispatch));
     assert(calls.size() == 1);
     assert((calls[0] == std::array<std::uintptr_t, 4>{0x8100, 0x8500, 0x2000, 0x6000}));
