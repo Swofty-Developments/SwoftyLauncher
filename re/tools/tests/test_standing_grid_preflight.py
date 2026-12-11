@@ -32,6 +32,21 @@ class StandingGridDraft(unittest.TestCase):
         self.assertEqual([i + 2 + body[i + 1] for i in (6, 15)], [len(body)] * 2)
         self.assertEqual(body[:3], bytes.fromhex('45 31 e4'))
 
+    def test_gated_registration_checks_high_publication(self):
+        body = grid.request_trampoline_bodies(gate=True)[0][2]
+        self.assertEqual(body[25:33], bytes(8))
+        self.assertEqual(body[23:25], bytes.fromhex('49 bb'))
+
+        def target(at):
+            return at + 2 + body[at + 1]
+
+        self.assertEqual(target(21), 39)
+        self.assertEqual([target(i) for i in (11, 16, 37)], [len(body) - 5] * 3)
+        check = body.index(bytes.fromhex('83 fb 20 72 0d'))
+        store = body.index(bytes.fromhex('48 89 34 d9'), check)
+        self.assertEqual([target(check + i) for i in (3, 10)], [store] * 2)
+        self.assertEqual(target(check + 16), len(body) - 5)
+
     def test_formation_find_branches(self):
         _, _, body, _ = grid.garage_and_formation_trampoline_bodies()[-2]
 

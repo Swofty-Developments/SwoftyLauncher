@@ -10,6 +10,7 @@
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/capacity/relocate.hpp"
 
 #include <optional>
 #include <set>
@@ -275,6 +276,13 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (chosen.empty() && list)
         if (const char *n = name_of(reinterpret_cast<void *>(list), LIST_NAME))
             chosen = n;
+    if (chosen == "swy_gt3" && mem::read(setup + SELECTED_LIST, list) && list) {
+        auto entrants = list_cars(reinterpret_cast<void *>(list)).cars;
+        if (entrants > 32)
+            if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
+                                                                         runtime::box_formation_disabled()))
+                stop_session_load(why);
+    }
     return chosen;
 }
 
@@ -449,6 +457,7 @@ namespace runtime {
 
 void era_session_load()
 {
+    swofty_core::capacity::placement_session_load();
     LoadSeen seen;
     std::set<std::string> room_addons;
     seen.room_set = online_career_room_set(room_addons);

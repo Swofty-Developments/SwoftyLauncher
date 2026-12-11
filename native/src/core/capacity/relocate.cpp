@@ -1,5 +1,6 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
+#include "core/capacity/placement_requests.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -929,6 +931,8 @@ bool apply(const cap::Plan &p)
     return true;
 }
 
+#include "core/capacity/placement_attach.inc"
+
 void apply_all()
 {
     char value[16] = {};
@@ -961,12 +965,50 @@ void apply_all()
         ok[i] = apply(*list[i]);
         done += ok[i];
     }
+    placement_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
 }
 
 namespace swofty_core::capacity {
+
+void placement_session_load()
+{
+    placement_attach::registration_open.store(0, std::memory_order_release);
+}
+
+const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
+                            bool formation_disabled)
+{
+    using namespace placement_attach;
+    if (!attached.load(std::memory_order_acquire))
+        return "the exact Steam placement transaction is unavailable";
+    gp::FixtureScope scope{mode, list, track, entrants, true, formation_disabled, true};
+    if (!gp::fixture_scope(scope))
+        return "the 60-car fixture requires a single-player GT3 Bahrain Grand Prix with Formation Lap off";
+    constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype", "pit crew", "pit system",
+                                        "pit manager"};
+    for (const char *need : required) {
+        auto live = std::span(states, state_count);
+        if (std::none_of(live.begin(), live.end(), [&](const State &s) { return !std::strcmp(s.plan->name, need); })) {
+            swofty::log("[cap] GT3 placement admission refused: plan %s is unavailable", need);
+            return "the native vehicle and pit capacity prerequisites have not all applied";
+        }
+    }
+    const uintptr_t placement = owner();
+    if (!swofty::mem::readable(placement, gp::EXPANDED_SIZE))
+        return "the enlarged placement owner is unavailable";
+    std::lock_guard<std::mutex> lock(scope_lock);
+    const auto entries = requests(placement);
+    if (std::any_of(entries.begin(), entries.end(), [](uintptr_t p) { return p != 0; }))
+        return "an earlier placement world still holds high-slot requests";
+    admitted = gp::FixtureSession::admit(scope, placement, ++generation);
+    registration_open.store(1, std::memory_order_release);
+    swofty::log("[cap] GT3 Bahrain placement admitted: %zu racers in world generation %llu", entrants,
+                (unsigned long long)generation);
+    return nullptr;
+}
 
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
 

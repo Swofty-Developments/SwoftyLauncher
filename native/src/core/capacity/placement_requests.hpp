@@ -12,6 +12,7 @@ namespace swofty_core::capacity::placement {
 
 // The extended rows retain the native 0x100-byte pitch. The stock rows and the stock grid message stay in place.
 // The Steam placement preflight verifies the matching sites and layout before a loader can publish this tail.
+inline constexpr std::string_view STEAM_SHA = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389";
 inline constexpr std::size_t STOCK_SLOTS = 32;
 inline constexpr std::size_t KINDS = 9;
 inline constexpr std::size_t HIGH_SLOTS = VEHICLES - STOCK_SLOTS;
@@ -130,11 +131,10 @@ struct SteamTeardown {
 };
 
 template <class Read, class GameCode, class Dispatch>
-bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t kind, std::size_t slot,
-                             std::uintptr_t marker, Read read, GameCode game_code, Dispatch dispatch)
+bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t kind, std::size_t slot, std::uintptr_t marker,
+                             Read read, GameCode game_code, Dispatch dispatch)
 {
-    if (!steam.session.owns(steam.owner, steam.generation) || !steam.request_vtable || !marker ||
-        !high_slot(entries, kind, slot))
+    if (!steam.session.owns(steam.owner, steam.generation) || !steam.request_vtable || !marker || !high_slot(entries, kind, slot))
         return false;
 
     auto matches = [&](std::uintptr_t object, std::size_t want_kind, std::size_t want_slot) {
@@ -148,10 +148,9 @@ bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t 
         return false;
 
     std::uintptr_t allocator = 0, allocator_vtable = 0, destroy = 0, free = 0;
-    if (kind == GRID_MARKER &&
-        (!read(steam.owner + 0x10, allocator) || !allocator || !read(allocator, allocator_vtable) || !allocator_vtable ||
-         !read(steam.request_vtable, destroy) || !destroy || !game_code(destroy) ||
-         !read(allocator_vtable + 0x38, free) || !free || !game_code(free)))
+    if (kind == GRID_MARKER && (!read(steam.owner + 0x10, allocator) || !allocator || !read(allocator, allocator_vtable) ||
+                                !allocator_vtable || !read(steam.request_vtable, destroy) || !destroy || !game_code(destroy) ||
+                                !read(allocator_vtable + 0x38, free) || !free || !game_code(free)))
         return false;
 
     return deactivate_marker(entries, kind, slot, marker, matches,
