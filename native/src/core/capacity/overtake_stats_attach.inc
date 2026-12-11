@@ -84,7 +84,7 @@ void install()
     for (size_t i = 0; i < SITES.size(); ++i) {
         const auto &site = SITES[i];
         const uintptr_t at = image_base() + site.rva;
-        extents[i] = {at, site.bytes.size(), 0};
+        extents[i] = {at, static_cast<uint32_t>(site.bytes.size()), 0};
         size_t a = 0, b = 0;
         if (!swofty::mem::readable(at, site.bytes.size()) ||
             std::memcmp(reinterpret_cast<const void *>(at), site.bytes.data(), site.bytes.size()) ||
