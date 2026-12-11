@@ -31779,6 +31779,8 @@ addr	name
 0x142bef850	Game_DRS_OnSafetyCarDeployment
 0x142bef9d0	Game_DRS_OnRedFlagReturnToGrid
 0x142befb40	Game_DRS_CollectZoneMarkup
+0x142befef0	Game_RepairTimes_QueueDamageRepairs_Thunk
+0x142bf0200	Game_RepairTimes_AddRepair_Thunk
 0x142bf03e0	Game_Unk_142bf03e0
 0x142bf07e0	Game_RepairTimes_FadeOut
 0x142bf0c20	Car_Repair_ReadEntry
