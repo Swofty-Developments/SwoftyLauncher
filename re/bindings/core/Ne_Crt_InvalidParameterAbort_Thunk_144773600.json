@@ -5,11 +5,11 @@
  "author": "vogtmarcel07-cloud",
  "row": {
   "addr": "0x144770c40",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "core",
   "proto": "void Ne_Crt_InvalidParameterAbort_Thunk_144773600(void)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x144773600 (RacingPC lab re_groups/_decomp)",
-  "notes": "(thunk) Calls Ne_Crt_InvalidParameterAbort and never returns (int3 after). Cold failure path next to the node pool grower at 0x144773610."
+  "evidence": "decomp:re/decomp/144770c40.c;xref:0x144770c40",
+  "notes": "Bound name. Body: calls Ne_Crt_InvalidParameterAbort then int3 (never returns). Thunk next to node pool grower; vtable-like data cell 0x159333890 only. No referencing site found (self cell). Raised by engine-re with --force 2026-12-11 at user request (lane owner review requested)."
  },
  "signature": {
   "id": "core.crt_invalid_parameter_abort_thunk_144773600",

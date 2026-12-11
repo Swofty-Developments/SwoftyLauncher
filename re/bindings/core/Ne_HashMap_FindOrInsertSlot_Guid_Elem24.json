@@ -5,11 +5,11 @@
  "author": "vogtmarcel07-cloud",
  "row": {
   "addr": "0x1447723d0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "core",
   "proto": "void Ne_HashMap_FindOrInsertSlot_Guid_Elem24(void *map, uint64_t *out_index_status, const uint8_t *guid16)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x144774d90 (RacingPC lab re_groups/_decomp);xref:0x1446f9440",
-  "notes": "(lib) Robin-hood hash map probe for a 16-byte key (FNV-1a over 16 bytes times seed +0x10) with 24-byte elements. Writes out {slot index, status}: 1 found, 2/3 slot opened for insert (elements shifted up), 0 failed after 256 retries. Grows or reseeds via FUN_144775480 when load limit +0x38 is hit; first use allocates 7+ slots (0x166 bytes)."
+  "evidence": "decomp:re/decomp/1447723d0.c;xref:0x1593338f0",
+  "notes": "Bound name. Body confirms: FNV-1a style hash over 16 key bytes times seed +0x10, robin-hood probe with info bytes, compares two 8-byte halves, 24-byte elements, status out 1 found / 2,3 inserted (elements shifted) / 0 fail after 0x100 retries, rehash via Ne_RobinHoodMap_Rehash_Guid16Inline24. Raised by engine-re with --force 2026-12-11 at user request (lane owner review requested)."
  },
  "signature": {
   "id": "core.hash_map_find_or_insert_slot_guid_elem24",
