@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace swofty_core::capacity::placement {
@@ -13,6 +14,10 @@ namespace swofty_core::capacity::placement {
 // The extended rows retain the native 0x100-byte pitch. The stock rows and the stock grid message stay in place.
 // The Steam placement preflight verifies the matching sites and layout before a loader can publish this tail.
 inline constexpr std::string_view STEAM_SHA = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389";
+inline constexpr std::string_view FIXTURE_WORLD = "gt3_capacity";
+inline constexpr std::string_view FIXTURE_LIST = "swy_gt3";
+inline constexpr std::string_view FIXTURE_TRACK = "bahrain";
+inline constexpr std::size_t FIXTURE_ENTRANTS = 60;
 inline constexpr std::size_t STOCK_SLOTS = 32;
 inline constexpr std::size_t KINDS = 9;
 inline constexpr std::size_t HIGH_SLOTS = VEHICLES - STOCK_SLOTS;
@@ -96,10 +101,25 @@ struct FixtureScope {
 };
 
 // The initial 60-car fixture is an offline, single-player Bahrain GP. Unknown or partial session facts refuse it.
+inline constexpr bool capacity_world(std::string_view world)
+{
+    return world == FIXTURE_WORLD;
+}
+
+inline constexpr bool capacity_archive_ready(std::string_view track, std::span<const std::string> installed_tracks)
+{
+    if (track != FIXTURE_TRACK)
+        return false;
+    for (const auto &installed : installed_tracks)
+        if (installed == track)
+            return true;
+    return false;
+}
+
 inline constexpr bool fixture_scope(const FixtureScope &scope)
 {
     return scope.opted_in && scope.sites_verified && scope.formation_disabled && scope.mode == "grand_prix" &&
-           scope.entrant_list == "swy_gt3" && scope.track == "bahrain" && scope.entrants == 60;
+           scope.entrant_list == FIXTURE_LIST && scope.track == FIXTURE_TRACK && scope.entrants == FIXTURE_ENTRANTS;
 }
 
 // Capture admission before publishing high markers. The world can still unload when the menu has already changed

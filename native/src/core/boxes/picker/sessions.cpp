@@ -11,6 +11,7 @@
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/capacity/placement_requests.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/guards/garage/garage_slots_logic.hpp"
 #include "core/registry/store.hpp"
@@ -23,6 +24,9 @@
 namespace era_picker {
 
 namespace {
+
+namespace placement = swofty_core::capacity::placement;
+namespace content = swofty_core::apply::content;
 
 void note_list(const std::string &name)
 {
@@ -216,23 +220,37 @@ std::string other_mode_list(uintptr_t ctx, std::string &what)
     return n ? std::string(n) : std::string();
 }
 
+bool uses_capacity_world(const std::string &list)
+{
+    return !list.empty() && placement::capacity_world(content::world_name_for_box(list));
+}
+
+void refuse_capacity_list(const std::string &list)
+{
+    if (uses_capacity_world(list))
+        stop_session_load("the experimental GT3 capacity world is restricted to the normal Grand Prix menu");
+}
+
 std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
 {
     swofty_core::apply::moments::grand_prix_track_check();
     auto [game_mode, track] = swofty_core::apply::moments::session_mode_track();
     std::string mode = swofty_core::apply::facts::box_mode(game_mode, room_set);
-    if (mode == "driver_career") {
-        driver_career_load(ctx, game_mode == "online_career");
-        return {};
+    if (mode != "grand_prix") {
+        std::string selected = other_mode_list(ctx, what);
+        refuse_capacity_list(selected);
+        if (mode == "driver_career") {
+            driver_career_load(ctx, game_mode == "online_career");
+            refuse_capacity_list(other_mode_list(ctx, what));
+        }
+        return runtime::tt_loaded::follows_list(mode) ? selected : std::string();
     }
-    if (mode != "grand_prix")
-        return runtime::tt_loaded::follows_list(mode) ? other_mode_list(ctx, what) : std::string();
-    const bool capacity_world = swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity";
+    const bool fixture_installed = uses_capacity_world(std::string(placement::FIXTURE_LIST));
     std::string track_why = logic::track_missing(swofty_core::apply::tracks::base(), track);
     uintptr_t holder = 0, setup = 0, entrant_setup = 0, list = 0, begin = 0, end = 0, gsm = 0, gsm_holder = 0, gsm_name = 0;
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup ||
         !mem::read(setup + SELECTED_LIST, list)) {
-        if (capacity_world)
+        if (fixture_installed)
             stop_session_load("the experimental GT3 capacity world requires verifiable Grand Prix setup metadata");
         if (!track_why.empty())
             stop_session_load(logic::continue_stop(track_why, {}, false));
@@ -284,14 +302,21 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (chosen.empty() && list)
         if (const char *n = name_of(reinterpret_cast<void *>(list), LIST_NAME))
             chosen = n;
-    if (capacity_world && chosen.empty())
+    if (fixture_installed && chosen.empty())
         stop_session_load("the experimental GT3 capacity world requires a verifiable Grand Prix entrant list");
-    if (chosen == "swy_gt3") {
+    const bool capacity_world = uses_capacity_world(chosen);
+    if (capacity_world || chosen == placement::FIXTURE_LIST) {
         const bool known_list = mem::read(setup + SELECTED_LIST, list) && list;
         const int64_t entrants = known_list ? list_cars(reinterpret_cast<void *>(list)).cars : -1;
-        if (capacity_world || entrants > 32) {
-            if (!capacity_world || entrants != 60)
-                stop_session_load("the experimental GT3 capacity world requires exactly 60 verified entrants");
+        if (capacity_world || entrants > int64_t(placement::STOCK_SLOTS)) {
+            if (!capacity_world || chosen != placement::FIXTURE_LIST || entrants != int64_t(placement::FIXTURE_ENTRANTS))
+                stop_session_load("the experimental GT3 capacity world requires the Bahrain fixture with exactly 60 "
+                                  "verified entrants");
+            const auto package = swofty_core::apply::scheduler().find_package(chosen);
+            const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
+            if (!box.world_checked || !placement::capacity_world(box.own_world) ||
+                !placement::capacity_archive_ready(track, box.world_tracks))
+                stop_session_load("the 60-car Grand Prix requires its installed Bahrain world with box-owned worlds enabled");
             if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
                                                                          runtime::box_formation_disabled()))
                 stop_session_load(why);
@@ -416,7 +441,7 @@ void session_load_held(LoadSeen &seen)
     uintptr_t slot = swofty::api ? swofty::api->resolve("g_Game_Manager") : 0, mgr = 0, ctx = 0, setup = 0;
     if (!slot || !mem::read(slot, mgr) || !mgr || !mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) ||
         !ctx) {
-        if (swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity")
+        if (uses_capacity_world(std::string(placement::FIXTURE_LIST)))
             stop_session_load("the installed GT3 capacity fixture requires verifiable Game Mode Context metadata");
         return;
     }
@@ -434,8 +459,7 @@ void session_load_held(LoadSeen &seen)
         return;
     }
     seen.time_trial = true;
-    if (swofty_core::apply::content::world_name_for_box("swy_gt3_tt") == "gt3_capacity")
-        stop_session_load("the experimental GT3 capacity world is restricted to the normal Grand Prix menu");
+    refuse_capacity_list("swy_gt3_tt");
     seen.ctx = ctx;
     seen.pressed = picker.last_press;
     seen.virtual_label = filled.label;
@@ -452,6 +476,8 @@ void session_load_held(LoadSeen &seen)
     auto lists = lists_of(reinterpret_cast<const uint8_t *>(entrant_setup), ptrs);
     logic::ListCars selected = list ? list_cars(reinterpret_cast<void *>(list)) : logic::ListCars{};
     logic::ListCars first = lists.empty() ? logic::ListCars{} : lists[0];
+    refuse_capacity_list(selected.name);
+    refuse_capacity_list(first.name);
     std::string line = setup_mode + "/" + selected.name + "/" + std::to_string(selected.cars);
     if (line != last_seen && lines.time_trial_list.note())
         swofty::log("[era] Time Trial session loads list %s (%lld cars) of setup mode %s (box pressed: %s)",
@@ -479,6 +505,7 @@ void session_load_held(LoadSeen &seen)
     hold.held.esm = esm;
     if (i >= 0) {
         void *fit = ptrs[size_t(i)];
+        refuse_capacity_list(lists[size_t(i)].name);
         ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = fit;
         seen.list = lists[size_t(i)].name;
         if (logic::oversized(first.cars) && i > 0)
@@ -505,7 +532,7 @@ namespace runtime {
 
 void era_session_load()
 {
-    swofty_core::capacity::placement_session_load();
+    swofty_core::capacity::placement_close_registration();
     garage_slots::set_time_trial_player();
     LoadSeen seen;
     std::set<std::string> room_addons;

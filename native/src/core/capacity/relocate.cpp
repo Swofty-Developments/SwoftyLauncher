@@ -993,7 +993,7 @@ void apply_all()
 
 namespace swofty_core::capacity {
 
-void placement_session_load()
+void placement_close_registration()
 {
     placement_attach::registration_open.store(0, std::memory_order_release);
 }
@@ -1016,6 +1016,8 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
             return "the native vehicle and pit capacity prerequisites have not all applied";
         }
     }
+    if (!overtake_stats_attach::live.load(std::memory_order_acquire))
+        return "the offline overtake bounds guard has not applied";
     const uintptr_t placement = owner();
     if (!swofty::mem::readable(placement, gp::EXPANDED_SIZE))
         return "the enlarged placement owner is unavailable";

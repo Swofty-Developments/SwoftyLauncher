@@ -14,8 +14,8 @@ std::span<const Plan *const> plans();
 // True once the plan was applied in this process.
 bool applied(const Plan &p);
 
-// Disarm high registrations for the next mode load. The existing admitted world keeps its cleanup authorization.
-void placement_session_load();
+// Disarm new high registrations. The existing admitted world keeps its cleanup authorization.
+void placement_close_registration();
 const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
                             bool formation_disabled);
 
