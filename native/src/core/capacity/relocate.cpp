@@ -1,9 +1,12 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
+#include "core/capacity/overtake_stats_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
+#include "core/apply/moments.hpp"
+#include "core/guards/session/replay_grid_logic.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -947,6 +950,7 @@ bool apply(const cap::Plan &p)
 }
 
 #include "core/capacity/placement_attach.inc"
+#include "core/capacity/overtake_stats_attach.inc"
 
 void apply_all()
 {
@@ -981,6 +985,7 @@ void apply_all()
         done += ok[i];
     }
     placement_attach::install();
+    overtake_stats_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
