@@ -476,8 +476,6 @@ void session_load_held(LoadSeen &seen)
     auto lists = lists_of(reinterpret_cast<const uint8_t *>(entrant_setup), ptrs);
     logic::ListCars selected = list ? list_cars(reinterpret_cast<void *>(list)) : logic::ListCars{};
     logic::ListCars first = lists.empty() ? logic::ListCars{} : lists[0];
-    refuse_capacity_list(selected.name);
-    refuse_capacity_list(first.name);
     std::string line = setup_mode + "/" + selected.name + "/" + std::to_string(selected.cars);
     if (line != last_seen && lines.time_trial_list.note())
         swofty::log("[era] Time Trial session loads list %s (%lld cars) of setup mode %s (box pressed: %s)",
@@ -488,6 +486,8 @@ void session_load_held(LoadSeen &seen)
     seen.list = selected.name;
     note_list(selected.name);
     if (!logic::oversized(selected.cars) && !logic::oversized(first.cars)) {
+        refuse_capacity_list(selected.name);
+        refuse_capacity_list(first.name);
         time_trial_budget(reinterpret_cast<void *>(ctx), setup);
         return;
     }
@@ -500,6 +500,11 @@ void session_load_held(LoadSeen &seen)
                 prefer.push_back(logic::list_for(box, true));
     }
     int64_t i = logic::time_trial_loaded(selected, first, lists, prefer);
+    const bool replace_first = logic::oversized(first.cars) && i > 0;
+    if (!replace_first)
+        refuse_capacity_list(first.name);
+    if (i < 0)
+        refuse_capacity_list(selected.name);
     auto *esm = reinterpret_cast<uint8_t *>(entrant_setup);
     hold.held = {};
     hold.held.esm = esm;
@@ -508,7 +513,7 @@ void session_load_held(LoadSeen &seen)
         refuse_capacity_list(lists[size_t(i)].name);
         ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = fit;
         seen.list = lists[size_t(i)].name;
-        if (logic::oversized(first.cars) && i > 0)
+        if (replace_first)
             logic::swap_into_first(hold.held, esm, size_t(i));
     }
     int32_t limit = 0;
