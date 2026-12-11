@@ -12,6 +12,7 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::path::PathBuf;
+use std::time::Duration;
 use swofty_core::addons::import::{self, Route};
 use swofty_core::profile::VANILLA;
 use swofty_i18n::{fill, tr, trf, trn};
@@ -205,9 +206,22 @@ impl Shell {
             self.addons.selection.retain(|id| listed.contains(id));
         }
         let list = self.addon_list(&query, highlight.as_ref(), split, p, cx);
-        let detail = selected
-            .filter(|_| split)
-            .map(|id| self.addon_detail(&id, false, p, cx));
+        let detail = selected.filter(|_| split).map(|id| {
+            let panel = self.addon_detail(&id, false, p, cx);
+            if cx.reduce_motion() {
+                return panel;
+            }
+            div()
+                .h_full()
+                .flex_shrink_0()
+                .child(panel)
+                .with_animation(
+                    SharedString::from(format!("addon-detail-enter-{id}")),
+                    Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+                    |el, t| el.opacity(0.65 + 0.35 * t),
+                )
+                .into_any_element()
+        });
         v_flex()
             .size_full()
             .child(self.header(Page::Addons.label(), subtitle, actions, p))
