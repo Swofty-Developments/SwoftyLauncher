@@ -1,3 +1,4 @@
+#include "core/capacity/pit_lane_logic.hpp"
 #include "core/diagnostics/field_census.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/runtime.hpp"
@@ -49,8 +50,9 @@
 // Census sources (lanes/COMMON.md "Shared mechanisms" item 8 in the GT3 repo): while SWOFTY_FIELD_CENSUS is set, the
 // same wrap on Game_PitLane_UpdateMovement publishes the pit lane manager (its first argument) as pit.mgr and the pit
 // lane system it points to (+0xae8) as pit.sys, and the system's VehicleHelperSystem (+0x298) as vhs, so the census
-// can watch these heap objects. Session init publishes the system and helper before the first movement tick, so a
-// load that fails before movement still produces a census. Both probes are read-only.
+// can watch these heap objects. Session init publishes all three before the first movement tick, so a load that
+// fails before movement still produces a census. SWOFTY_PIT_NATIVE_IDS=1 also logs the native IDs seen by the pit
+// lane and how many exceed its stock pair capacity. Both probes are read-only.
 
 namespace swofty_core::hooks {
 bool race_tyres_keep(uintptr_t tyre_component, bool pit_stop_call);
@@ -72,17 +74,26 @@ pb::Seen seen{"repairs"};
 constexpr const char *BOX13_MIXIN = "swofty_core.dll (pit box 13)";
 constexpr const char *UPDATE_MOVEMENT = "Game_PitLane_UpdateMovement";
 constexpr const char *MOVE_DOWN_SPLINE = "Game_PitLane_MoveDownSpline";
+using InitForSessionFn = void(void *sys);
 using UpdateMovementFn = void(void *mgr, float dt);
 using MoveDownSplineFn = void(void *pitlane, uint8_t car, void *teleport_req, bool alt_spline, float dt, bool p6, bool blend,
                               bool p8, bool p9);
+InitForSessionFn *orig_init_for_session = nullptr;
 UpdateMovementFn *orig_update_movement = nullptr;
 MoveDownSplineFn *orig_move_down = nullptr;
 thread_local int box13_depth = 0;
 std::atomic<bool> box13_logged{false};
 bool box13_on = false;
 bool census_on = false;
+bool census_at_init = false;
+bool native_ids_at_init = false;
 constexpr uintptr_t MGR_SYSTEM = 0xae8;
+constexpr uintptr_t SYSTEM_MANAGER = 0x48;
 constexpr uintptr_t SYSTEM_HELPER = 0x298;
+constexpr uintptr_t SYSTEM_VEHICLE_LIST = 0x2a8;
+constexpr uintptr_t LIST_BEGIN = 0x28, LIST_END = 0x30, LIST_STRIDE = 0x10;
+constexpr uintptr_t CAR_ID_OWNER = 0x58, NATIVE_ID = 0xe8;
+constexpr uintptr_t MAX_VEHICLE_LIST_BYTES = 256 * LIST_STRIDE;
 constexpr const char *CENSUS_MIXIN = "swofty_core.dll (pit lane census sources)";
 constexpr const char *CENSUS_LOAD_MIXIN = "swofty_core.dll (pit lane census at session init)";
 constexpr const char *INIT_FOR_SESSION = "Game_PitLane_InitForSession";
@@ -112,10 +123,56 @@ void publish_owners(void *mgr)
     publish_system(sys);
 }
 
-void census_load(SwoftyContext *ctx)
+template <class T> bool read_field(uintptr_t owner, uintptr_t offset, T &value)
 {
-    // PitLane vtable slot 11 takes the PitLaneSystem at rcx (V230018, re/db/verify.tsv).
-    publish_system(reinterpret_cast<void *>(ctx->rcx));
+    return owner && offset <= UINTPTR_MAX - owner && swofty::mem::read(owner + offset, value);
+}
+
+void observe_native_ids(uintptr_t sys, uintptr_t mgr)
+{
+    // Same owner and vehicle-list walk as the native session init (V230018, re/db/verify.tsv).
+    uintptr_t list = 0, begin = 0, end = 0;
+    if (!read_field(sys, SYSTEM_VEHICLE_LIST, list) || !read_field(list, LIST_BEGIN, begin) ||
+        !read_field(list, LIST_END, end) || end < begin || (end - begin) % LIST_STRIDE != 0 ||
+        end - begin > MAX_VEHICLE_LIST_BYTES || (!begin && end)) {
+        swofty::log("[pit] native IDs: session init refused an unreadable or invalid vehicle list (system %p, manager %p)",
+                    reinterpret_cast<void *>(sys), reinterpret_cast<void *>(mgr));
+        return;
+    }
+    const auto entries = static_cast<unsigned>((end - begin) / LIST_STRIDE);
+    constexpr unsigned stock = swofty_core::capacity::pit_lane::STOCK_RECORDS;
+    unsigned decoded = 0, overflow = 0;
+    int highest = -1;
+    for (uintptr_t entry = begin; entry < end; entry += LIST_STRIDE) {
+        uintptr_t car = 0, id_owner = 0;
+        uint8_t id = 0;
+        if (!read_field(entry, 0, car) || !read_field(car, CAR_ID_OWNER, id_owner) || !read_field(id_owner, NATIVE_ID, id))
+            continue;
+        decoded++;
+        if (id >= stock)
+            overflow++;
+        if (id > highest)
+            highest = id;
+    }
+    swofty::log("[pit] native IDs: session init: %u entry(s), %u decoded, %u refused, max ID %d, %u at or above stock "
+                "pair capacity %u (system %p, manager %p)",
+                entries, decoded, entries - decoded, highest, overflow, stock, reinterpret_cast<void *>(sys),
+                reinterpret_cast<void *>(mgr));
+}
+
+void init_for_session_entry(void *sys)
+{
+    const auto owner = reinterpret_cast<uintptr_t>(sys);
+    uintptr_t mgr = 0;
+    read_field(owner, SYSTEM_MANAGER, mgr);
+    if (native_ids_at_init)
+        observe_native_ids(owner, mgr);
+    if (census_at_init) {
+        publish_system(sys);
+        if (mgr)
+            runtime::field_census::publish("pit.mgr", reinterpret_cast<void *>(mgr));
+    }
+    orig_init_for_session(sys);
 }
 
 bool box13_engage(void *mgr, pb::Redirect &r)
@@ -214,10 +271,19 @@ private:
                  {{UPDATE_MOVEMENT, SWOFTY_MIXIN_WRAP, 100, (void *)&update_movement_entry, (void **)&orig_update_movement},
                   {MOVE_DOWN_SPLINE, SWOFTY_MIXIN_WRAP, 100, (void *)&move_down_entry, (void **)&orig_move_down}}});
         }
-        const bool census_requested = runtime::field_census::requested();
-        if (census_requested && swofty::api->resolve(INIT_FOR_SESSION))
-            out.push_back({CENSUS_LOAD_MIXIN, {{INIT_FOR_SESSION, SWOFTY_MIXIN_SITE, 100, (void *)&census_load, nullptr}}});
-        census_on = census_requested && swofty::api->resolve(UPDATE_MOVEMENT);
+        census_at_init = runtime::field_census::requested();
+        char native_ids[2] = {};
+        native_ids_at_init = GetEnvironmentVariableA("SWOFTY_PIT_NATIVE_IDS", native_ids, sizeof native_ids) == 1 &&
+                             native_ids[0] == '1';
+        if (census_at_init || native_ids_at_init) {
+            if (swofty::api->resolve(INIT_FOR_SESSION))
+                out.push_back({CENSUS_LOAD_MIXIN,
+                               {{INIT_FOR_SESSION, SWOFTY_MIXIN_WRAP, 100, (void *)&init_for_session_entry,
+                                 (void **)&orig_init_for_session}}});
+            else
+                swofty::log("[pit] session init observation unavailable: %s did not resolve", INIT_FOR_SESSION);
+        }
+        census_on = census_at_init && swofty::api->resolve(UPDATE_MOVEMENT);
         if (census_on && !box13_on)
             out.push_back(
                 {CENSUS_MIXIN,
@@ -247,9 +313,9 @@ private:
                         guards::install_state(runtime::core_mixins_active(box13_on ? BOX13_MIXIN : CENSUS_MIXIN),
                                               "armed: pit.mgr, pit.sys and vhs are published during movement"));
         if (offered_set(CENSUS_LOAD_MIXIN))
-            swofty::log("[pit] census sources %s",
+            swofty::log("[pit] session init observation %s",
                         guards::install_state(runtime::core_mixins_active(CENSUS_LOAD_MIXIN),
-                                              "armed: pit.sys and vhs are published at session init"));
+                                              "armed: pit owner and native vehicle observations"));
         if (offered_set(BOX13_MIXIN))
             swofty::log("[pit] box 13 redirect %s",
                         guards::install_state(runtime::core_mixins_active(BOX13_MIXIN),
