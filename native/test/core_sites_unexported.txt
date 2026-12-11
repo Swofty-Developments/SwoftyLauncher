@@ -6,3 +6,5 @@ site_Game_ParameterStudioSystem_VehicleSlotIndex	L2 record without an agree row 
 site_Game_ParameterStudioSystem_VehicleLoopNext	L2 record without an agree row from a second contributor yet (binding.py agree); until then the parameter studio slot guard stays off
 site_Game_VehicleHelper_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_VEHICLE_HELPER=1 are required.
 site_Game_VehicleHelper_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_VEHICLE_HELPER=1 are required.
+site_Game_CannotRegainPosition_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_VEHICLE_HELPER=1 are required.
+site_Game_CannotRegainPosition_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_VEHICLE_HELPER=1 are required.

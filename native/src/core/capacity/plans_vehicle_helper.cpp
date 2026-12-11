@@ -26,6 +26,15 @@ constexpr uint32_t STOCK_SLOTS = 27;
 constexpr Extension EXTENSIONS[] = {{.name = "per-vehicle cache", .base = CACHE_OFFSET, .stride = 8, .cap = STOCK_SLOTS}};
 constexpr Build STEAM = Build::steam_1_0_145;
 
+// CannotRegainPosition owns a trailing array at +0x40. Its reset in the protected game section uses the full
+// vehicle ID as an index. On Steam 1.0.145, ID 28 cleared the next channel's vtable because +0x120 was outside
+// this 0x118-byte object. Grow only the tail so the protected readers and both channels keep their layout.
+constexpr uint32_t CHANNEL_SIZE = 0x118;
+constexpr uint32_t CHANNEL_SLOTS = 0x40;
+constexpr uint32_t CHANNEL_GROWN_SIZE = CHANNEL_SLOTS + VEHICLES * sizeof(uint64_t);
+static_assert(CHANNEL_SIZE == CHANNEL_SLOTS + STOCK_SLOTS * sizeof(uint64_t));
+constexpr Accessor CHANNEL_ACCESSORS[] = {{"site_Game_CannotRegainPosition_AllocSize", Field::imm, CHANNEL_SIZE}};
+
 constexpr FnAt BUCKET_LOOKUP[] = {{Build::steam_1_0_145, 0x20, "4c 8b 94 f8 a0 00 00 00"}};
 constexpr FnAt BUCKET_FILL[] = {{Build::steam_1_0_145, 0x526, "4c 89 94 f8 a0 00 00 00"}};
 constexpr FnAt LIST_FILL[] = {{Build::steam_1_0_145, 0x2c0, "4e 89 8c c2 a0 00 00 00"}};
@@ -93,12 +102,22 @@ bool install_resets(uint64_t, uint64_t)
 
 }
 
+const Plan channel_plan{
+    .name = "vehicle helper channel",
+    .owner = Owner::heap("site_Game_CannotRegainPosition_AllocSize", CHANNEL_SIZE, CHANNEL_GROWN_SIZE),
+    .moves = {},
+    .accessors = CHANNEL_ACCESSORS,
+    .after = "vehicle system",
+    .ready = "site_Game_CannotRegainPosition_Allocated",
+    .prepare = prepare,
+};
+
 const Plan plan{
     .name = "vehicle helper prototype",
     .owner = Owner::heap("site_Game_VehicleHelper_AllocSize", STOCK_SIZE),
     .accessors = ACCESSORS,
     .finish = install_resets,
-    .after = "vehicle system",
+    .after = "vehicle helper channel",
     .extensions = EXTENSIONS,
     .ready = "site_Game_VehicleHelper_Allocated",
     .prepare = prepare,

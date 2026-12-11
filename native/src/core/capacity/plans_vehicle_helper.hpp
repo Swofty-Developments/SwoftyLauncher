@@ -4,6 +4,7 @@
 
 namespace swofty_core::capacity::vehicle_helper {
 
+extern const Plan channel_plan;
 extern const Plan plan;
 
 }

@@ -182,6 +182,21 @@ static void after_tests()
            "an unknown name is refused");
 }
 
+static void grow_tail_tests()
+{
+    static constexpr cap::Accessor SIZE[] = {{"site_size", cap::Field::imm, 0x118}};
+    cap::Plan tail{
+        .name = "helper channel",
+        .owner = cap::Owner::heap("site_size", 0x118, 0x240),
+        .moves = {},
+        .accessors = SIZE,
+    };
+    expect(!cap::layout(tail).ok, "growing a trailing array requires an allocator-ready site");
+    tail.ready = "site_ready";
+    const cap::Layout l = cap::layout(tail);
+    expect(cap::needs_ready(tail) && l.ok && l.size == 0x240, "a trailing array grows without moving its stock slots");
+}
+
 static void ready_zero_tests()
 {
     constexpr cap::Move TAIL[] = {{.from = 0x178, .to = 0x410, .size = 0x410 - 0x178}};
@@ -308,6 +323,7 @@ int main()
     commit_tests();
     after_tests();
     ready_zero_tests();
+    grow_tail_tests();
 
     if (failed) {
         std::printf("%d failed\n", failed);

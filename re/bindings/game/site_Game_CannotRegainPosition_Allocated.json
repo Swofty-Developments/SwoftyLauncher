@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "name": "site_Game_CannotRegainPosition_Allocated",
+ "table": "globals",
+ "author": "exit-ai",
+ "row": {
+  "addr": "0x142f25ce5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:re/decomp/142f24dc0.c;xref:0x142f25ce2,0x142f25ec5",
+  "notes": "After the CannotRegainPosition allocator call, RAX is the new channel before stock construction."
+ },
+ "signature": {
+  "id": "game.cannot_regain_position_allocated",
+  "section": ".xtls",
+  "pattern": "BA 18 01 00 00 41 B8 10 00 00 00 48 89 F9 FF 50 18 48 85 C0 0F 84 92 00 00 00",
+  "match": "0x142f25cd4",
+  "anchor": "0x11",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f25ce5",
+  "kind": "mid",
+  "expect": "48 85 C0",
+  "names": [
+   "site_Game_CannotRegainPosition_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   },
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_vehicle_helper.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f25cd4",
+    "target": "0x142f25ce5"
+   },
+   "sigcheck": "passed",
+   "digest": "f77bd46071f36996d7547ae7efd8122acbda25d734b236913864b7a91a9278de"
+  },
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f28264",
+    "target": "0x142f28275"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "7e379ab499d3095b6f41778263b4f38fa22d84c719b9600c06ebd6199641b6eb"
+  }
+ ]
+}

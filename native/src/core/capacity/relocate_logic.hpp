@@ -154,13 +154,24 @@ inline After after_state(std::span<const Plan *const> plans, size_t i, std::span
 
 inline uint32_t align16(uint32_t v) { return (v + 15u) & ~15u; }
 
-inline bool needs_ready(const Plan &p) { return !p.extensions.empty() || p.ready_zero.to != 0; }
+inline bool grows_tail(const Plan &p)
+{
+    return p.owner.kind == OwnerKind::heap && p.moves.empty() && p.extensions.empty() && p.owner.keep > p.owner.size;
+}
+
+inline bool needs_ready(const Plan &p) { return grows_tail(p) || !p.extensions.empty() || p.ready_zero.to != 0; }
 
 inline Layout layout(const Plan &p)
 {
     Layout l;
     const Owner &o = p.owner;
-    if ((p.moves.empty() && p.extensions.empty()) || p.moves.size() > MAX_MOVES || p.extensions.size() > MAX_EXTENSIONS) {
+    const bool grow = grows_tail(p);
+    if (grow && !p.ready) {
+        std::snprintf(l.error, sizeof l.error, "growing a heap tail requires an allocator-ready site");
+        return l;
+    }
+    if ((p.moves.empty() && p.extensions.empty() && !grow) || p.moves.size() > MAX_MOVES ||
+        p.extensions.size() > MAX_EXTENSIONS) {
         std::snprintf(l.error, sizeof l.error, "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions)",
                       p.moves.size(), p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
         return l;
