@@ -222,10 +222,13 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     }
     if (mode != "grand_prix")
         return runtime::tt_loaded::follows_list(mode) ? other_mode_list(ctx, what) : std::string();
+    const bool capacity_world = swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity";
     std::string track_why = logic::track_missing(swofty_core::apply::tracks::base(), track);
     uintptr_t holder = 0, setup = 0, entrant_setup = 0, list = 0, begin = 0, end = 0, gsm = 0, gsm_holder = 0, gsm_name = 0;
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup ||
         !mem::read(setup + SELECTED_LIST, list)) {
+        if (capacity_world)
+            stop_session_load("the experimental GT3 capacity world requires verifiable Grand Prix setup metadata");
         if (!track_why.empty())
             stop_session_load(logic::continue_stop(track_why, {}, false));
         return {};
@@ -276,12 +279,18 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (chosen.empty() && list)
         if (const char *n = name_of(reinterpret_cast<void *>(list), LIST_NAME))
             chosen = n;
-    if (chosen == "swy_gt3" && mem::read(setup + SELECTED_LIST, list) && list) {
-        auto entrants = list_cars(reinterpret_cast<void *>(list)).cars;
-        if (entrants > 32)
+    if (capacity_world && chosen.empty())
+        stop_session_load("the experimental GT3 capacity world requires a verifiable Grand Prix entrant list");
+    if (chosen == "swy_gt3") {
+        const bool known_list = mem::read(setup + SELECTED_LIST, list) && list;
+        const int64_t entrants = known_list ? list_cars(reinterpret_cast<void *>(list)).cars : -1;
+        if (capacity_world || entrants > 32) {
+            if (!capacity_world || entrants != 60)
+                stop_session_load("the experimental GT3 capacity world requires exactly 60 verified entrants");
             if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
                                                                          runtime::box_formation_disabled()))
                 stop_session_load(why);
+        }
     }
     return chosen;
 }
@@ -388,6 +397,8 @@ void session_load_held(LoadSeen &seen)
         return;
     }
     seen.time_trial = true;
+    if (swofty_core::apply::content::world_name_for_box("swy_gt3_tt") == "gt3_capacity")
+        stop_session_load("the experimental GT3 capacity world is restricted to the normal Grand Prix menu");
     seen.ctx = ctx;
     seen.pressed = picker.last_press;
     seen.virtual_label = filled.label;

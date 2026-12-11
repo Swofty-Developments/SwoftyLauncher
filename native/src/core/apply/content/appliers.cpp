@@ -1480,6 +1480,18 @@ size_t seats_for_box(const std::string &entrant_list)
     return package_seats(entrant_list, p.list);
 }
 
+std::string world_name_for_box(const std::string &entrant_list)
+{
+    Packages p;
+    collect_packages(p);
+    for (const auto &[id, rec] : p.list)
+        if (rec && (*rec)["entrant_list"].is_string() && (*rec)["entrant_list"].as_string() == entrant_list) {
+            const Value &name = (*rec)["world"]["name"];
+            return name.is_string() ? name.as_string() : std::string();
+        }
+    return {};
+}
+
 Composed composed_lists(const std::string &entrant_list)
 {
     Packages p;

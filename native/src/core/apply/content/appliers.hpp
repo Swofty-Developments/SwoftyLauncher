@@ -93,6 +93,7 @@ bool any_video_redirect();
 // The drivers of the content.package of the box with this entrant list (0 when it has none): how far past 22 cars the
 // era picker raises its grid.
 size_t seats_for_box(const std::string &entrant_list);
+std::string world_name_for_box(const std::string &entrant_list);
 // The entrant lists the box with this entrant list is made of when it is pressed (content.package 1.10 from_lists),
 // read from the record as it is now, so a layer that changes them while the game runs takes effect at the next press,
 // and whether each composed seat keeps the driver of the box's own entrant in that seat (1.11 drivers_by_seat).
