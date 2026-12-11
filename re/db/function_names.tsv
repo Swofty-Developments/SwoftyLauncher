@@ -59216,15 +59216,9 @@ addr	name
 0x144e421a0	Live_GrpcGrantTokenResponse_ToString_144e421a0
 0x144e422a0	Live_EadpRpc_GrantTokenResponse_Handle_A
 0x144e42790	Live_TokenService_RpcJobWrapper_CopyCtor_Generic
-<<<<<<< HEAD
 0x144e42880	Ne_Live_TokenSvc_MakeShared_RemoveAuthenticator
 0x144e42990	Ne_Live_TokenSvc_MakeSharedInline_RemoveAuthenticator
-0x144e42b90	Ne_EadpRequest_CreateOperation_144e42b90
-=======
-0x144e42880	Ne_EadpMakeShared_Op0xe8_144e42880
-0x144e42990	Ne_EadpMakeShared_Request0xf8_144e42990
 0x144e42b90	Ne_Live_TokenSvc_CreateOp_RemoveAuthenticator
->>>>>>> tmp-s5kc
 0x144e42da0	Live_GrpcGrantTokenResponse_ToString_144e42da0
 0x144e42ea0	Live_EadpRpcJob_DecodeResponseAndDeliver_144e42ea0
 0x144e43390	Live_TokenService_RpcJobWrapper_CopyCtor_RemoveAuthenticator
