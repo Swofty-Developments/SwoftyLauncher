@@ -11,11 +11,11 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
+  src/core/frontend/team_groups.cpp
   src/core/guards/cars/tow_pass.cpp
   src/core/capacity/pit_stream_trace.cpp
   src/core/capacity/pit_lane.cpp
   src/core/guards/ai/ai_vehicle_slots_guard.cpp
-  src/core/frontend/team_groups.cpp
   src/core/frontend/showroom_tiles.cpp
   src/core/audio/radio.cpp
   src/core/guards/engine/param_studio_slots_guard.cpp
