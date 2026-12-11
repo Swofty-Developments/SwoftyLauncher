@@ -95,12 +95,14 @@ constexpr uintptr_t SYSTEM_HELPER = 0x298;
 constexpr uintptr_t SYSTEM_VEHICLE_LIST = 0x2a8;
 constexpr uintptr_t LIST_BEGIN = 0x28, LIST_END = 0x30, LIST_STRIDE = 0x10;
 constexpr uintptr_t CAR_ID_OWNER = 0x58, NATIVE_ID = 0xe8;
-constexpr uintptr_t MAX_VEHICLE_LIST_BYTES = 256 * LIST_STRIDE;
+constexpr uintptr_t MAX_VEHICLE_LIST_ENTRIES = 256;
 constexpr const char *CENSUS_MIXIN = "swofty_core.dll (pit lane census sources)";
 constexpr const char *CENSUS_LOAD_MIXIN = "swofty_core.dll (pit lane census at session init)";
 constexpr const char *INIT_FOR_SESSION = "Game_PitLane_InitForSession";
 constexpr const char *MANAGER_TRACE_MIXIN = "swofty_core.dll (pit manager assignment trace)";
 constexpr const char *ASSIGN_GARAGES = "Game_PitLane_AssignGarageIndices";
+constexpr uintptr_t MANAGER_VEHICLE_LIST = 0xb00, MANAGER_SAFETY_LIST = 0xb38;
+constexpr uintptr_t SAFETY_BEGIN = 0x30, SAFETY_END = 0x38, SAFETY_STRIDE = 8;
 constexpr uintptr_t RECORD_GARAGE = 0xe0;
 using AssignGaragesFn = void(void *mgr);
 AssignGaragesFn *orig_assign_garages = nullptr;
@@ -145,19 +147,17 @@ struct NativeIds {
     bool valid = false;
 };
 
-NativeIds read_native_ids(uintptr_t sys)
+NativeIds read_native_ids(uintptr_t list, uintptr_t begin_at, uintptr_t end_at, uintptr_t stride)
 {
-    // Same owner and vehicle-list walk as the native session init (V230018, re/db/verify.tsv).
-    uintptr_t list = 0, begin = 0, end = 0;
-    if (!read_field(sys, SYSTEM_VEHICLE_LIST, list) || !read_field(list, LIST_BEGIN, begin) ||
-        !read_field(list, LIST_END, end) || end < begin || (end - begin) % LIST_STRIDE != 0 ||
-        end - begin > MAX_VEHICLE_LIST_BYTES || (!begin && end))
+    uintptr_t begin = 0, end = 0;
+    if (!read_field(list, begin_at, begin) || !read_field(list, end_at, end) || end < begin ||
+        (end - begin) % stride != 0 || end - begin > MAX_VEHICLE_LIST_ENTRIES * stride || (!begin && end))
         return {};
     NativeIds result;
     result.valid = true;
-    result.entries = static_cast<unsigned>((end - begin) / LIST_STRIDE);
+    result.entries = static_cast<unsigned>((end - begin) / stride);
     constexpr unsigned stock = swofty_core::capacity::pit_lane::STOCK_RECORDS;
-    for (uintptr_t entry = begin; entry < end; entry += LIST_STRIDE) {
+    for (uintptr_t entry = begin; entry < end; entry += stride) {
         uintptr_t car = 0, id_owner = 0;
         uint8_t id = 0;
         if (!read_field(entry, 0, car) || !read_field(car, CAR_ID_OWNER, id_owner) || !read_field(id_owner, NATIVE_ID, id))
@@ -173,9 +173,17 @@ NativeIds read_native_ids(uintptr_t sys)
     return result;
 }
 
+NativeIds system_native_ids(uintptr_t sys)
+{
+    // Same owner and vehicle-list walk as the native session init (V230018, re/db/verify.tsv).
+    uintptr_t list = 0;
+    return read_field(sys, SYSTEM_VEHICLE_LIST, list) ? read_native_ids(list, LIST_BEGIN, LIST_END, LIST_STRIDE)
+                                                       : NativeIds{};
+}
+
 void observe_native_ids(uintptr_t sys, uintptr_t mgr)
 {
-    const auto ids = read_native_ids(sys);
+    const auto ids = system_native_ids(sys);
     if (!ids.valid) {
         swofty::log("[pit] native IDs: session init refused an unreadable or invalid vehicle list (system %p, manager %p)",
                     reinterpret_cast<void *>(sys), reinterpret_cast<void *>(mgr));
@@ -187,11 +195,29 @@ void observe_native_ids(uintptr_t sys, uintptr_t mgr)
                 reinterpret_cast<void *>(sys), reinterpret_cast<void *>(mgr));
 }
 
-void log_manager_aliases(unsigned sample, const char *phase, uintptr_t mgr, uint64_t ids)
+struct ManagerAssignmentLists {
+    NativeIds link;
+    NativeIds safety;
+};
+
+ManagerAssignmentLists inspect_manager_lists(uintptr_t mgr)
+{
+    // Game_PitLane_AssignGarageIndices V100002: the link loop iterates by normal vector count, while the safety
+    // loop indexes the manager by the actual native ID read from each entry in its own pointer vector.
+    uintptr_t link = 0, safety = 0;
+    read_field(mgr, MANAGER_VEHICLE_LIST, link);
+    read_field(mgr, MANAGER_SAFETY_LIST, safety);
+    return {read_native_ids(link, LIST_BEGIN, LIST_END, LIST_STRIDE),
+            read_native_ids(safety, SAFETY_BEGIN, SAFETY_END, SAFETY_STRIDE)};
+}
+
+void log_manager_aliases(unsigned sample, const char *phase, uintptr_t mgr, const ManagerAssignmentLists &lists)
 {
     unsigned shown = 0;
     for (unsigned id = pit::STOCK_VEHICLES; id < 64 && shown < 6; ++id) {
-        if (!(ids & (uint64_t{1} << id)))
+        const bool link = lists.link.valid && id < lists.link.entries;
+        const bool safety = lists.safety.valid && (lists.safety.mask & (uint64_t{1} << id)) != 0;
+        if (!link && !safety)
             continue;
         const auto offset = pit::stock_manager_header_alias(id);
         if (!offset)
@@ -201,9 +227,9 @@ void log_manager_aliases(unsigned sample, const char *phase, uintptr_t mgr, uint
         const bool slot_ok = read_field(mgr, offset, alias);
         const bool first_ok = slot_ok && read_field(alias, 0, first);
         const bool garage_ok = slot_ok && read_field(alias, RECORD_GARAGE, garage);
-        swofty::log("[pit] manager assign #%u %s: high ID %u would read header +0x%x alias %p (readable %d); "
-                    "target first word %p (readable %d), +0xe0 0x%x (readable %d)",
-                    sample, phase, id, offset, reinterpret_cast<void *>(alias), slot_ok,
+        swofty::log("[pit] manager assign #%u %s: high ID %u link %d safety %d would read header +0x%x alias %p "
+                    "(readable %d); target first word %p (readable %d), +0xe0 0x%x (readable %d)",
+                    sample, phase, id, link, safety, offset, reinterpret_cast<void *>(alias), slot_ok,
                     reinterpret_cast<void *>(first), first_ok, garage, garage_ok);
         ++shown;
     }
@@ -218,20 +244,23 @@ void assign_garages_entry(void *mgr)
     uintptr_t system = 0, back = 0;
     const bool linked = read_field(manager, MGR_SYSTEM, system) && read_field(system, SYSTEM_MANAGER, back) &&
                         back == manager;
-    const auto ids = linked ? read_native_ids(system) : NativeIds{};
+    const auto ids = linked ? system_native_ids(system) : NativeIds{};
     swofty::log("[pit] manager assign #%u enter: mgr %p sys %p linked %d list valid %d decoded %u/%u highest %d "
                 "above stock %u",
                 sample, mgr, reinterpret_cast<void *>(system), linked, ids.valid, ids.decoded, ids.entries, ids.highest,
                 ids.overflow);
-    if (ids.valid)
-        log_manager_aliases(sample, "before", manager, ids.mask);
+    const auto lists = linked ? inspect_manager_lists(manager) : ManagerAssignmentLists{};
+    swofty::log("[pit] manager assign #%u inputs: link vector valid %d entries %u; safety vector valid %d decoded %u/%u max %d",
+                sample, lists.link.valid, lists.link.entries, lists.safety.valid, lists.safety.decoded,
+                lists.safety.entries, lists.safety.highest);
+    log_manager_aliases(sample, "before", manager, lists);
     orig_assign_garages(mgr);
     uintptr_t system_after = 0;
     const bool same = linked && read_field(manager, MGR_SYSTEM, system_after) && system_after == system &&
                       read_field(system, SYSTEM_MANAGER, back) && back == manager;
     swofty::log("[pit] manager assign #%u returned: manager back-pointer still matches %d", sample, same);
-    if (same && ids.valid)
-        log_manager_aliases(sample, "after", manager, ids.mask);
+    if (same)
+        log_manager_aliases(sample, "after", manager, lists);
 }
 
 void init_for_session_entry(void *sys)
