@@ -128,6 +128,12 @@ static void press()
     f.game_mode = "driver_career_25";
     f.mode_stat = f.want_stat = 70;
     expect(rl::press_refusal(f).empty(), "a stock career with its own group and mode passes");
+    f.stock[0] = f.card0 = {true, false, 7};
+    expect(!rl::opened_refusal(f).empty() && !rl::press_refusal(f).empty(),
+           "a stock career known only to the global list cannot be pressed");
+    f.stock[2] = {true, true, 7};
+    expect(rl::stock_card_index(f.stock, f.target) == 2 && rl::press_refusal(f).empty(),
+           "a stock career uses its populated card even when the first card is empty");
     expect(rl::group_choice("f1_career_2025", "f1_career_progressive", "x") == "f1_career_2025",
            "a row's own group is used first");
     expect(rl::group_choice("", "f1_career_progressive", "x") == "f1_career_progressive",

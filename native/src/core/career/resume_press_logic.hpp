@@ -57,13 +57,15 @@ inline bool group_ok(std::string_view want, std::string_view current) { return !
 
 inline bool group_needs_write(std::string_view want, std::string_view current) { return !want.empty() && want != current; }
 
-inline bool stock_has(const Card (&cards)[CARD_COUNT], uint64_t id)
+inline int stock_card_index(const Card (&cards)[CARD_COUNT], uint64_t id)
 {
-    for (const Card &c : cards)
-        if (c.read && c.has_save && c.id == id)
-            return true;
-    return false;
+    for (size_t i = 0; i < CARD_COUNT; ++i)
+        if (cards[i].read && cards[i].has_save && cards[i].id == id)
+            return static_cast<int>(i);
+    return -1;
 }
+
+inline bool stock_has(const Card (&cards)[CARD_COUNT], uint64_t id) { return stock_card_index(cards, id) >= 0; }
 
 inline std::string group_text(std::string_view g) { return g.empty() ? "(none)" : std::string(g); }
 
@@ -100,6 +102,8 @@ inline std::string opened_refusal(const Facts &f)
     std::string r = busy_reason(f);
     if (!r.empty())
         return r;
+    if (stock_group(f.want_group) && !stock_has(f.stock, f.target))
+        return "the built-in continue screen has no populated card for slot id " + std::to_string(f.target);
     if (!f.listed && !stock_has(f.stock, f.target))
         return "slot id " + std::to_string(f.target) + " is neither a saved card on the continue screen nor a listed career";
     return {};
@@ -107,9 +111,11 @@ inline std::string opened_refusal(const Facts &f)
 
 inline std::string press_refusal(const Facts &f)
 {
-    std::string r = busy_reason(f);
+    std::string r = opened_refusal(f);
     if (!r.empty())
         return r;
+    if (stock_group(f.want_group))
+        return wizard_reason(f);
     if (!f.card0.read || !f.card0.has_save)
         return "card 0 has no save, so PressSlot would start a new career (pending 3)";
     if (f.card0.id != f.target)
