@@ -11,8 +11,8 @@
 
 namespace swofty_core::capacity::pit {
 
-// Lifetime of the appended system pairs. This prototype has no registered plan or game hook. A future caller must
-// obtain the grown owner extent from its allocator-ready site and validate the native allocator before passing it in.
+// Lifetime of the appended system pairs. The caller must establish the grown owner extent at its allocator return
+// and use the allocator recorded on the stock states after the native constructor.
 inline constexpr size_t STATE_SIZE = 0x28;
 inline constexpr size_t STATE_ALIGNMENT = 0x10;
 inline constexpr size_t EXTRA_PAIRS = VEHICLES - STOCK_VEHICLES;
@@ -63,6 +63,21 @@ inline SystemPair read_system_pair(std::span<const std::byte> owner, size_t offs
     SystemPair pair;
     std::memcpy(&pair, owner.data() + offset, sizeof pair);
     return pair;
+}
+
+inline void *stock_pair_allocator(std::span<const std::byte> owner)
+{
+    if (!system_owner_extent(owner))
+        return nullptr;
+    void *allocator = read_system_pair(owner, SYSTEM_PAIRS_OLD).allocator;
+    if (!allocator)
+        return nullptr;
+    for (uint32_t id = 0; id < STOCK_VEHICLES; ++id) {
+        const auto pair = read_system_pair(owner, SYSTEM_PAIRS_OLD + id * PAIR);
+        if (pair.allocator != allocator || !pair.state)
+            return nullptr;
+    }
+    return allocator;
 }
 
 inline void write_system_pair(std::span<std::byte> owner, size_t offset, const SystemPair &pair)

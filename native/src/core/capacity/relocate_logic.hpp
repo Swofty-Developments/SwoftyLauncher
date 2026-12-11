@@ -100,6 +100,14 @@ struct LeafSpan {
     std::span<const uint8_t> bytes;
 };
 
+// An allocation path verified in the same routine as the size binding. The three byte virtual allocation call
+// and direct constructor call are independently checked on the running build before hooking the return.
+struct ReadyHandoff {
+    uint32_t allocator_call = 0;
+    uint32_t constructor_call = 0;
+    const char *constructor = nullptr;
+};
+
 struct Plan {
     const char *name = nullptr;
     const char *env = nullptr;
@@ -123,6 +131,9 @@ struct Plan {
     // The vacated bytes reused by a table that grows in place. Clear them before the constructor runs.
     ReadyZero ready_zero = {};
     std::span<const LeafSpan> leaves = {};
+    // The ready binding names the allocation-size instruction when a handoff is set.
+    ReadyHandoff ready_handoff = {};
+    void (*owner_ready)(void *owner, uint32_t size) = nullptr;
 };
 
 struct Layout {

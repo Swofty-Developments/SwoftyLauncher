@@ -106,6 +106,8 @@ void on_ready(size_t slot, uint64_t owner)
             std::memcpy(reinterpret_cast<void *>(owner + r.layout.ext[x].tag), &tag, sizeof tag);
         }
     latest[slot].store(owner, std::memory_order_release);
+    if (r.plan->owner_ready)
+        r.plan->owner_ready(reinterpret_cast<void *>(owner), r.layout.size);
     uint64_t n = made_owners[slot].fetch_add(1, std::memory_order_relaxed) + 1;
     if (n <= OWNERS_LOGGED)
         swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its %s zeroed",
@@ -463,6 +465,32 @@ uint64_t function_of(uint64_t at)
     return f ? base + f->BeginAddress : 0;
 }
 
+uint64_t handoff_return(const cap::ReadyHandoff &witness, uint64_t anchor)
+{
+    // The checked owner is allocated through the native allocator virtual slot +0x18.
+    constexpr uint8_t allocation[] = {0xff, 0x50, 0x18};
+    constexpr uint8_t near_call = 0xe8;
+    if (!anchor || !witness.allocator_call ||
+        witness.constructor_call <= witness.allocator_call + sizeof(allocation) ||
+        anchor > UINT64_MAX - witness.constructor_call - 5)
+        return 0;
+    const uint64_t alloc_at = anchor + witness.allocator_call;
+    const uint64_t ctor_at = anchor + witness.constructor_call;
+    const uint64_t function = function_of(anchor);
+    if (!function || function_of(alloc_at) != function || function_of(ctor_at) != function ||
+        !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
+        !swofty::mem::readable(uintptr_t(ctor_at), 5) ||
+        std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)) ||
+        *reinterpret_cast<const uint8_t *>(ctor_at) != near_call)
+        return 0;
+    int32_t relative;
+    std::memcpy(&relative, reinterpret_cast<const void *>(ctor_at + 1), sizeof(relative));
+    const uint64_t constructor = swofty::api->resolve(witness.constructor);
+    if (!constructor || ctor_at + 5 + int64_t(relative) != constructor)
+        return 0;
+    return alloc_at + sizeof(allocation);
+}
+
 // Why a plan's ready site at `at` is refused (item 11 amendment 5): it must follow a call, in the function of the
 // owner's size site (the imm row that takes the grown size). Null when it is fine.
 const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, uint64_t at)
@@ -699,6 +727,11 @@ bool apply(const cap::Plan &p)
     if (cap::needs_ready(p)) {
         uint64_t at = p.ready ? swofty::api->resolve(p.ready) : 0;
         const char *why = !p.ready ? "the plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        if (!why && p.ready_handoff.constructor) {
+            at = handoff_return(p.ready_handoff, at);
+            if (!at)
+                why = "allocator and constructor handoff does not match the running build";
+        }
         if (!why)
             why = ready_site(p, pending, at);
         if (!why) {

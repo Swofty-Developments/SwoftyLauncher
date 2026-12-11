@@ -62,5 +62,7 @@ static_assert(MGR_BOXES == 0xca0 && MGR_HANDLES == 0x1f30 && MGR_SPLINES == 0x20
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
+// QA lifecycle probe. Only the owner allocation grows. Native high-slot consumers are still a separate prerequisite.
+extern const Plan pair_owner_probe;
 
 }

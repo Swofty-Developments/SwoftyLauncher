@@ -183,6 +183,23 @@ void test_stock_state_alias()
            "teardown succeeds once each stock and appended state has distinct ownership");
 }
 
+void test_stock_allocator_witness()
+{
+    PairFixture fixture;
+    const auto allocator = fixture.allocator();
+    for (size_t id = 0; id < pit::STOCK_VEHICLES; ++id)
+        pit::write_system_pair(fixture.owner, pit::SYSTEM_PAIRS_OLD + id * pit::PAIR,
+                               {allocator.instance, fixture.states[id].bytes.data()});
+    expect(pit::stock_pair_allocator(fixture.owner) == allocator.instance,
+           "all native stock states identify the same allocator after construction");
+    constexpr size_t last = pit::SYSTEM_PAIRS_OLD + (pit::STOCK_VEHICLES - 1) * pit::PAIR;
+    auto pair = pit::read_system_pair(fixture.owner, last);
+    pit::write_system_pair(fixture.owner, last, {fixture.states.data(), pair.state});
+    expect(!pit::stock_pair_allocator(fixture.owner), "an inconsistent native allocator refuses append");
+    pit::write_system_pair(fixture.owner, last, {allocator.instance, nullptr});
+    expect(!pit::stock_pair_allocator(fixture.owner), "an incomplete native constructor refuses append");
+}
+
 void test_system_pair_owner_proof()
 {
     uint64_t cursor = pit::SYSTEM_SIZE;
@@ -276,6 +293,7 @@ int main()
     test_system_pair_lifetime();
     test_stock_state_alias();
     test_system_pair_owner_proof();
+    test_stock_allocator_witness();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }
