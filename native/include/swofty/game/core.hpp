@@ -364,7 +364,28 @@ using Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0", Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t> Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0", Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t> Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144347d60_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144347d60", Ne_Crt_InvalidParameterAbort_Thunk_144347d60_t> Ne_Crt_InvalidParameterAbort_Thunk_144347d60{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144382190_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144382190", Ne_Crt_InvalidParameterAbort_Thunk_144382190_t> Ne_Crt_InvalidParameterAbort_Thunk_144382190{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144383ce0_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144383ce0", Ne_Crt_InvalidParameterAbort_Thunk_144383ce0_t> Ne_Crt_InvalidParameterAbort_Thunk_144383ce0{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144384340_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144384340", Ne_Crt_InvalidParameterAbort_Thunk_144384340_t> Ne_Crt_InvalidParameterAbort_Thunk_144384340{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_14438f110_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_14438f110", Ne_Crt_InvalidParameterAbort_Thunk_14438f110_t> Ne_Crt_InvalidParameterAbort_Thunk_14438f110{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144391bb0_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144391bb0", Ne_Crt_InvalidParameterAbort_Thunk_144391bb0_t> Ne_Crt_InvalidParameterAbort_Thunk_144391bb0{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_1443947d0_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1443947d0", Ne_Crt_InvalidParameterAbort_Thunk_1443947d0_t> Ne_Crt_InvalidParameterAbort_Thunk_1443947d0{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144773600_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144773600", Ne_Crt_InvalidParameterAbort_Thunk_144773600_t> Ne_Crt_InvalidParameterAbort_Thunk_144773600{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_144775470_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144775470", Ne_Crt_InvalidParameterAbort_Thunk_144775470_t> Ne_Crt_InvalidParameterAbort_Thunk_144775470{}; // L2 experimental
+using Ne_Crt_InvalidParameterAbort_Thunk_44349cf0_t = void();
+inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_44349cf0", Ne_Crt_InvalidParameterAbort_Thunk_44349cf0_t> Ne_Crt_InvalidParameterAbort_Thunk_44349cf0{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_4625a0"> Ne_Crt_InvalidParameterAbort_Thunk_4625a0{}; // L2 experimental
+inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_5b0dd0"> Ne_Crt_InvalidParameterAbort_Thunk_5b0dd0{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_e7e250"> Ne_Crt_InvalidParameterAbort_Thunk_e7e250{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterDispatch"> Ne_Crt_InvalidParameterDispatch{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterNoReturn"> Ne_Crt_InvalidParameterNoReturn{}; // L2 experimental
@@ -435,6 +456,8 @@ inline constexpr address<"Ne_EventDispatcher_ProcessQueue"> Ne_EventDispatcher_P
 inline constexpr address<"Ne_EventDispatcher_SendEvent"> Ne_EventDispatcher_SendEvent{}; // L2 experimental
 inline constexpr address<"Ne_EventDispatcher_TrackQueuePeak"> Ne_EventDispatcher_TrackQueuePeak{}; // L2 experimental
 inline constexpr address<"Ne_EventQueue_DispatchPending"> Ne_EventQueue_DispatchPending{}; // L2 experimental
+using Ne_EventQueue_Push_Node32_Signal_t = uint64_t(void *queue, void *item);
+inline constexpr fn<"Ne_EventQueue_Push_Node32_Signal", Ne_EventQueue_Push_Node32_Signal_t> Ne_EventQueue_Push_Node32_Signal{}; // L2 experimental
 inline constexpr address<"Ne_Event_ResetWithErrorTrace"> Ne_Event_ResetWithErrorTrace{}; // L2 experimental
 inline constexpr address<"Ne_FatalFormat"> Ne_FatalFormat{}; // L2 experimental
 inline constexpr address<"Ne_FatalFormat_Trap"> Ne_FatalFormat_Trap{}; // L2 experimental
@@ -507,6 +530,8 @@ inline constexpr address<"Ne_HashMap_FatalStub_SkidmarksA"> Ne_HashMap_FatalStub
 inline constexpr address<"Ne_HashMap_FatalStub_SkidmarksB"> Ne_HashMap_FatalStub_SkidmarksB{}; // L2 experimental
 using Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8_t = void *(void *map, void *outSlotState, const uint8_t *key);
 inline constexpr fn<"Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8", Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8_t> Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8{}; // L2 experimental
+using Ne_HashMap_FindOrInsertSlot_Guid_Elem24_t = void(void *map, uint64_t *out_index_status, const uint8_t *guid16);
+inline constexpr fn<"Ne_HashMap_FindOrInsertSlot_Guid_Elem24", Ne_HashMap_FindOrInsertSlot_Guid_Elem24_t> Ne_HashMap_FindOrInsertSlot_Guid_Elem24{}; // L2 experimental
 using Ne_HashMap_FindOrInsert_ByteKey_t = void *(void *map, uint8_t key);
 inline constexpr fn<"Ne_HashMap_FindOrInsert_ByteKey", Ne_HashMap_FindOrInsert_ByteKey_t> Ne_HashMap_FindOrInsert_ByteKey{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_FindOrInsert_Float"> Ne_HashMap_FindOrInsert_Float{}; // L2 experimental
@@ -525,6 +550,8 @@ inline constexpr address<"Ne_HashMap_Guid128_Grow"> Ne_HashMap_Guid128_Grow{}; /
 inline constexpr address<"Ne_HashMap_Insert_DecalLinks"> Ne_HashMap_Insert_DecalLinks{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_MoveAssign_Decals"> Ne_HashMap_MoveAssign_Decals{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_Rehash"> Ne_HashMap_Rehash{}; // L2 experimental
+using Ne_HashMap_RehashPtrSlots_44349e40_t = void(void *map, uint64_t newBuckets, char freeOld);
+inline constexpr fn<"Ne_HashMap_RehashPtrSlots_44349e40", Ne_HashMap_RehashPtrSlots_44349e40_t> Ne_HashMap_RehashPtrSlots_44349e40{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_Rehash_142b52990"> Ne_HashMap_Rehash_142b52990{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_Rehash_142ee16d0"> Ne_HashMap_Rehash_142ee16d0{}; // L2 experimental
 inline constexpr address<"Ne_HashMap_Rehash_1435d8440"> Ne_HashMap_Rehash_1435d8440{}; // L2 experimental
@@ -677,6 +704,8 @@ inline constexpr address<"Ne_Math_Matrix4x4_Invert"> Ne_Math_Matrix4x4_Invert{};
 inline constexpr address<"Ne_Math_ObbOverlapTest"> Ne_Math_ObbOverlapTest{}; // L2 experimental
 inline constexpr address<"Ne_Math_QuatFromEulerXYZ"> Ne_Math_QuatFromEulerXYZ{}; // L2 experimental
 inline constexpr address<"Ne_MessageQueue_Alloc"> Ne_MessageQueue_Alloc{}; // L2 experimental
+using Ne_MessageQueue_Post_Msg40_145a76790_t = uint32_t(void *queue, void *msg);
+inline constexpr fn<"Ne_MessageQueue_Post_Msg40_145a76790", Ne_MessageQueue_Post_Msg40_145a76790_t> Ne_MessageQueue_Post_Msg40_145a76790{}; // L2 experimental
 inline constexpr address<"Ne_MipTailGeneratorFactory_ObtainGeneratorResource"> Ne_MipTailGeneratorFactory_ObtainGeneratorResource{}; // L2 experimental, NeMipTailGeneratorFactory::obtainGeneratorResource
 inline constexpr address<"Ne_MipTailGenerator_Construct"> Ne_MipTailGenerator_Construct{}; // L2 experimental, NeMipTailGenerator::NeMipTailGenerator
 inline constexpr address<"Ne_MipTailGenerator_CreateResources"> Ne_MipTailGenerator_CreateResources{}; // L2 experimental, NeMipTailGenerator::createResources
@@ -785,6 +814,8 @@ inline constexpr address<"Ne_Network_Init"> Ne_Network_Init{}; // L2 experimenta
 inline constexpr address<"Ne_Network_StartAsync"> Ne_Network_StartAsync{}; // L2 experimental, neon::NeNetwork::startAsync
 using Ne_NodePool_GrowBlock_Elem24_140fba280_t = void(void *pool);
 inline constexpr fn<"Ne_NodePool_GrowBlock_Elem24_140fba280", Ne_NodePool_GrowBlock_Elem24_140fba280_t> Ne_NodePool_GrowBlock_Elem24_140fba280{}; // L2 experimental
+using Ne_NodePool_Grow_Block_Elem176_t = void(void *pool);
+inline constexpr fn<"Ne_NodePool_Grow_Block_Elem176", Ne_NodePool_Grow_Block_Elem176_t> Ne_NodePool_Grow_Block_Elem176{}; // L2 experimental
 using Ne_NodePool_Grow_Elem96_t = void(void *pool);
 inline constexpr fn<"Ne_NodePool_Grow_Elem96", Ne_NodePool_Grow_Elem96_t> Ne_NodePool_Grow_Elem96{}; // L2 experimental
 inline constexpr address<"Ne_NodeTable_FindIndexByHash"> Ne_NodeTable_FindIndexByHash{}; // L2 experimental
@@ -875,6 +906,18 @@ inline constexpr address<"Ne_PoolList_Resize"> Ne_PoolList_Resize{}; // L2 exper
 inline constexpr address<"Ne_PoolList_Resize_B"> Ne_PoolList_Resize_B{}; // L2 experimental
 inline constexpr address<"Ne_Pool_ComputeBlockRange"> Ne_Pool_ComputeBlockRange{}; // L2 experimental
 inline constexpr address<"Ne_Pool_ReleaseVirtualBlock"> Ne_Pool_ReleaseVirtualBlock{}; // L2 experimental
+using Ne_PooledList_Free_BlockChain_A_t = void(void **allocatorSlot, void *block);
+inline constexpr fn<"Ne_PooledList_Free_BlockChain_A", Ne_PooledList_Free_BlockChain_A_t> Ne_PooledList_Free_BlockChain_A{}; // L2 experimental
+using Ne_PooledList_Free_BlockChain_B_t = void(void **allocatorSlot, void *block);
+inline constexpr fn<"Ne_PooledList_Free_BlockChain_B", Ne_PooledList_Free_BlockChain_B_t> Ne_PooledList_Free_BlockChain_B{}; // L2 experimental
+using Ne_PooledList_Insert_Before_GrowB_t = int32_t(void *list, void *posNode, void **value);
+inline constexpr fn<"Ne_PooledList_Insert_Before_GrowB", Ne_PooledList_Insert_Before_GrowB_t> Ne_PooledList_Insert_Before_GrowB{}; // L2 experimental
+using Ne_PooledList_SetCapacity_Node24_144364210_t = uint64_t(void *list, uint64_t capacity, uint64_t maxCapacity);
+inline constexpr fn<"Ne_PooledList_SetCapacity_Node24_144364210", Ne_PooledList_SetCapacity_Node24_144364210_t> Ne_PooledList_SetCapacity_Node24_144364210{}; // L2 experimental
+using Ne_PooledList_SetCapacity_Ptr_A_t = int32_t(void *list, uint64_t capacity, uint64_t maxCapacity);
+inline constexpr fn<"Ne_PooledList_SetCapacity_Ptr_A", Ne_PooledList_SetCapacity_Ptr_A_t> Ne_PooledList_SetCapacity_Ptr_A{}; // L2 experimental
+using Ne_PooledList_SetCapacity_Ptr_B_t = int32_t(void *list, uint64_t capacity, uint64_t maxCapacity);
+inline constexpr fn<"Ne_PooledList_SetCapacity_Ptr_B", Ne_PooledList_SetCapacity_Ptr_B_t> Ne_PooledList_SetCapacity_Ptr_B{}; // L2 experimental
 inline constexpr address<"Ne_PostProcessXGenerator_Copy_Render"> Ne_PostProcessXGenerator_Copy_Render{}; // L2 experimental, NePostProcessXGenerator_Copy::updateCrossFade
 using Ne_Post_BusMessage_t = uint64_t(void *bus, void *msg);
 inline constexpr fn<"Ne_Post_BusMessage", Ne_Post_BusMessage_t> Ne_Post_BusMessage{}; // L2 experimental
@@ -944,6 +987,12 @@ using Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b4e20_t = void(void *map, uint64
 inline constexpr fn<"Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b4e20", Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b4e20_t> Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b4e20{}; // L2 experimental
 using Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400_t = void(void *map, uint64_t new_bucket_count);
 inline constexpr fn<"Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400", Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400_t> Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400{}; // L2 experimental
+using Ne_RobinHoodMap_Rehash_Pool24_t = void(void *map, uint64_t newBuckets, char freeOld);
+inline constexpr fn<"Ne_RobinHoodMap_Rehash_Pool24", Ne_RobinHoodMap_Rehash_Pool24_t> Ne_RobinHoodMap_Rehash_Pool24{}; // L2 experimental
+using Ne_RobinHoodMap_Rehash_Pool64_t = void(void *map, uint64_t newBuckets, char freeOld);
+inline constexpr fn<"Ne_RobinHoodMap_Rehash_Pool64", Ne_RobinHoodMap_Rehash_Pool64_t> Ne_RobinHoodMap_Rehash_Pool64{}; // L2 experimental
+using Ne_RobinHoodMap_Rehash_StrKeyPtr_Node192_t = void(void *map, uint64_t newBuckets, uint8_t freeOld);
+inline constexpr fn<"Ne_RobinHoodMap_Rehash_StrKeyPtr_Node192", Ne_RobinHoodMap_Rehash_StrKeyPtr_Node192_t> Ne_RobinHoodMap_Rehash_StrKeyPtr_Node192{}; // L2 experimental
 using Ne_RobinHoodMap_Rehash_U64Key_Elem16_t = void(void *map, uint64_t newBuckets);
 inline constexpr fn<"Ne_RobinHoodMap_Rehash_U64Key_Elem16", Ne_RobinHoodMap_Rehash_U64Key_Elem16_t> Ne_RobinHoodMap_Rehash_U64Key_Elem16{}; // L2 experimental
 inline constexpr address<"Ne_RobinHoodMap_Str_FindIndex8"> Ne_RobinHoodMap_Str_FindIndex8{}; // L2 experimental
@@ -951,6 +1000,8 @@ inline constexpr address<"Ne_RobinHoodMap_Str_FindIndex_2"> Ne_RobinHoodMap_Str_
 using Ne_RobinHoodMap_U64_Rehash_Elem24_t = void(void *map, uint64_t new_bucket_count);
 inline constexpr fn<"Ne_RobinHoodMap_U64_Rehash_Elem24", Ne_RobinHoodMap_U64_Rehash_Elem24_t> Ne_RobinHoodMap_U64_Rehash_Elem24{}; // L2 experimental
 inline constexpr address<"Ne_RobinHoodMap_U8F_Insert"> Ne_RobinHoodMap_U8F_Insert{}; // L2 experimental
+using Ne_RobinHoodNodeMap_Rehash_CStrKey_Node176_t = void(void *map, uint64_t newBuckets, char forceFree);
+inline constexpr fn<"Ne_RobinHoodNodeMap_Rehash_CStrKey_Node176", Ne_RobinHoodNodeMap_Rehash_CStrKey_Node176_t> Ne_RobinHoodNodeMap_Rehash_CStrKey_Node176{}; // L2 experimental
 inline constexpr address<"Ne_RttRenderer_CreateSceneJob"> Ne_RttRenderer_CreateSceneJob{}; // L2 experimental
 inline constexpr address<"Ne_RttRenderer_FlushJobs"> Ne_RttRenderer_FlushJobs{}; // L2 experimental
 inline constexpr address<"Ne_RttRenderer_SubmitJob"> Ne_RttRenderer_SubmitJob{}; // L2 experimental
@@ -1180,6 +1231,8 @@ inline constexpr address<"Ne_Vector80_EmplaceBack"> Ne_Vector80_EmplaceBack{}; /
 inline constexpr address<"Ne_Vector88_CopyAssign"> Ne_Vector88_CopyAssign{}; // L2 experimental
 inline constexpr address<"Ne_Vector96_Resize"> Ne_Vector96_Resize{}; // L2 experimental
 inline constexpr address<"Ne_VectorOfFloatVec_Assign"> Ne_VectorOfFloatVec_Assign{}; // L2 experimental
+using Ne_Vector_AssignCopy_Elem64_t = void(void *dst_vec, void *src_vec);
+inline constexpr fn<"Ne_Vector_AssignCopy_Elem64", Ne_Vector_AssignCopy_Elem64_t> Ne_Vector_AssignCopy_Elem64{}; // L2 experimental
 using Ne_Vector_ConstructRange_Elem264_t = void(void *vec, uint64_t count, void **first, void **last);
 inline constexpr fn<"Ne_Vector_ConstructRange_Elem264", Ne_Vector_ConstructRange_Elem264_t> Ne_Vector_ConstructRange_Elem264{}; // L2 experimental
 using Ne_Vector_CopyConstruct_NamedEntry28_t = void *(void *dst, void *src);
