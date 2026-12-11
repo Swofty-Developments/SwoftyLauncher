@@ -208,7 +208,8 @@ static void ready_zero_tests()
 
     helper.ready = "site_ready";
     const cap::Layout grown = cap::layout(helper);
-    expect(cap::needs_ready(helper) && grown.ok && grown.offset[0] == 0x7b8 && grown.size == 0xa50,
+    // The moved tail starts after the aligned owner and keeps the old offset's alignment.
+    expect(cap::needs_ready(helper) && grown.ok && grown.offset[0] == 0x7c8 && grown.size == 0xa60,
            "a move-only plan can zero the reused heap bytes without moving the existing cache");
 
     helper.ready_zero.from--;
