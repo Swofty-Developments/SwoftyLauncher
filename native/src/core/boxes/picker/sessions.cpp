@@ -381,8 +381,11 @@ void session_load_held(LoadSeen &seen)
     put_back();
     uintptr_t slot = swofty::api ? swofty::api->resolve("g_Game_Manager") : 0, mgr = 0, ctx = 0, setup = 0;
     if (!slot || !mem::read(slot, mgr) || !mgr || !mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) ||
-        !ctx)
+        !ctx) {
+        if (swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity")
+            stop_session_load("the installed GT3 capacity fixture requires verifiable Game Mode Context metadata");
         return;
+    }
     note_setup_mode(ctx);
     if (!time_trial(reinterpret_cast<void *>(ctx))) {
         CareerSession career = career_session(ctx, seen.room_set);

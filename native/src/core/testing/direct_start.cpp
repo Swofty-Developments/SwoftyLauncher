@@ -1321,8 +1321,9 @@ ds::Setup new_grand_prix(std::string &why)
 
 ds::Setup set_up_target(std::string &why)
 {
-    if (swofty_core::apply::content::world_name_for_box(request["box"].str(DEFAULT_BOX)) == "gt3_capacity") {
-        why = "the experimental GT3 capacity world is restricted to the normal Grand Prix menu";
+    if (swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity" ||
+        swofty_core::apply::content::world_name_for_box(request["box"].str(DEFAULT_BOX)) == "gt3_capacity") {
+        why = "the installed GT3 capacity fixture requires the normal Grand Prix menu";
         return ds::Setup::failed;
     }
     if (driver.target.name == "session" && request["mode"].str() == "time_trial") {
