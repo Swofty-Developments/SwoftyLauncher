@@ -81,7 +81,7 @@ inline constexpr std::array<Override, 6> OVERRIDES{{
     {"loading_skip_talking_points", "Game.SkipTalkingPoints", Type::boolean, of_bool(true),
      "the talking points before a race or practice session generate no broadcast sequence and leave by their skipped "
      "link, or snapshot in a championship mode, on their next update"},
-    {"render_compile_missing_pipelines", "Renderer.Gfx.jitPsoCreation", Type::boolean, of_bool(true),
+    {"loading_compile_missing_pipelines", "Renderer.Gfx.jitPsoCreation", Type::boolean, of_bool(true),
      "the renderer may compile an unseen pipeline at its first draw"},
 }};
 
