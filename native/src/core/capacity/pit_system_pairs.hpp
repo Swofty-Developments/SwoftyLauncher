@@ -17,6 +17,12 @@ inline constexpr size_t STATE_SIZE = 0x28;
 inline constexpr size_t STATE_ALIGNMENT = 0x10;
 inline constexpr size_t EXTRA_PAIRS = VEHICLES - STOCK_VEHICLES;
 inline constexpr size_t SYSTEM_PAIRS_END = SYSTEM_SIZE + EXTRA_PAIRS * PAIR;
+inline constexpr Extension SYSTEM_PAIR_EXTENSION{
+    .name = "pit system per-car pairs",
+    .base = SYSTEM_PAIRS_OLD,
+    .stride = PAIR,
+    .cap = STOCK_VEHICLES,
+};
 
 struct SystemPair {
     void *allocator = nullptr;
@@ -34,11 +40,16 @@ struct PairAllocator {
     bool (*writable)(void *address, size_t size) = nullptr;
 };
 
-inline bool system_tail(std::span<std::byte> owner, const PairAllocator &allocator)
+inline bool system_owner_extent(std::span<const std::byte> owner)
 {
     const auto start = reinterpret_cast<uintptr_t>(owner.data());
     return start && start % alignof(SystemPair) == 0 && owner.size() == SYSTEM_PAIRS_END &&
-           start <= UINTPTR_MAX - owner.size() && allocator.instance && allocator.release && allocator.writable &&
+           start <= UINTPTR_MAX - owner.size();
+}
+
+inline bool system_tail(std::span<std::byte> owner, const PairAllocator &allocator)
+{
+    return system_owner_extent(owner) && allocator.instance && allocator.release && allocator.writable &&
            allocator.writable(owner.data() + SYSTEM_SIZE, EXTRA_PAIRS * PAIR);
 }
 
@@ -160,5 +171,102 @@ inline bool release_system_pairs(std::span<std::byte> owner, const PairAllocator
     }
     return true;
 }
+
+
+// A future ordinary allocator-ready caller provides the proven extent and saves this proof until native release.
+// Keep the lifetime slot alive across address reuse. Calls must run on the native owner's serialized lifecycle path.
+class SystemPairLifetime;
+
+struct SystemPairOwnerProof {
+    const SystemPairLifetime *issuer = nullptr;
+    const void *owner = nullptr;
+    uint64_t generation = 0;
+
+    bool operator==(const SystemPairOwnerProof &) const = default;
+};
+
+class SystemPairLifetime {
+public:
+    SystemPairLifetime() = default;
+    SystemPairLifetime(const SystemPairLifetime &) = delete;
+    SystemPairLifetime &operator=(const SystemPairLifetime &) = delete;
+
+    SystemPairOwnerProof ready(std::span<std::byte> owner)
+    {
+        if (phase_ != Phase::empty || generation_ == UINT64_MAX || !system_owner_extent(owner))
+            return {};
+        owner_ = owner;
+        ++generation_;
+        phase_ = Phase::ready;
+        return {this, owner.data(), generation_};
+    }
+
+    bool constructed(const SystemPairOwnerProof &proof, const void *native_result, const PairAllocator &allocator)
+    {
+        if (phase_ != Phase::ready || !matches(proof) || native_result != owner_.data())
+            return false;
+        phase_ = Phase::changing;
+        if (!initialize_system_pairs(owner_, allocator)) {
+            phase_ = Phase::ready;
+            return false;
+        }
+        allocator_ = allocator;
+        for (size_t i = 0; i < states_.size(); ++i)
+            states_[i] = read_system_pair(owner_, SYSTEM_SIZE + i * PAIR).state;
+        phase_ = Phase::live;
+        return true;
+    }
+
+    void *state(const SystemPairOwnerProof &proof, uint32_t id) const
+    {
+        const size_t offset = system_pair_offset(id);
+        if (phase_ != Phase::live || !matches(proof) || !offset || !system_tail(owner_, allocator_))
+            return nullptr;
+        const auto pair = read_system_pair(owner_, offset);
+        if (pair.allocator != allocator_.instance || pair.state != states_[id - STOCK_VEHICLES] ||
+            !allocator_.writable(pair.state, STATE_SIZE))
+            return nullptr;
+        return pair.state;
+    }
+
+    bool release(const SystemPairOwnerProof &proof)
+    {
+        if (!matches(proof) || (phase_ != Phase::ready && phase_ != Phase::live))
+            return false;
+        if (phase_ == Phase::live) {
+            if (!system_tail(owner_, allocator_))
+                return false;
+            for (size_t i = 0; i < states_.size(); ++i) {
+                const auto pair = read_system_pair(owner_, SYSTEM_SIZE + i * PAIR);
+                if (pair.allocator != allocator_.instance || pair.state != states_[i])
+                    return false;
+            }
+            phase_ = Phase::changing;
+            if (!release_system_pairs(owner_, allocator_)) {
+                phase_ = Phase::live;
+                return false;
+            }
+            states_.fill(nullptr);
+            allocator_ = {};
+        }
+        phase_ = Phase::empty;
+        owner_ = {};
+        return true;
+    }
+
+private:
+    enum class Phase { empty, ready, changing, live };
+
+    bool matches(const SystemPairOwnerProof &proof) const
+    {
+        return proof.owner && proof == SystemPairOwnerProof{this, owner_.data(), generation_};
+    }
+
+    std::span<std::byte> owner_;
+    PairAllocator allocator_;
+    std::array<void *, EXTRA_PAIRS> states_{};
+    uint64_t generation_ = 0;
+    Phase phase_ = Phase::empty;
+};
 
 }

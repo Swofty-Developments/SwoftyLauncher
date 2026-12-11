@@ -147,6 +147,55 @@ void test_system_pair_lifetime()
            "allocation failure rolls back acquired states in reverse without publishing any pair");
 }
 
+void test_system_pair_owner_proof()
+{
+    uint64_t cursor = pit::SYSTEM_SIZE;
+    cap::ExtLayout extension;
+    char error[cap::ERROR_SIZE] = {};
+    expect(cap::extension_place(pit::SYSTEM_PAIR_EXTENSION, pit::SYSTEM_SIZE, cursor, extension, error, sizeof error) &&
+               extension.start == 0x320 && extension.end == 0x570 && extension.gap == 0x110 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 26) == 0x200 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 27) == 0x320 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 63) == 0x560,
+           "the shared extension layout agrees with the stock and appended pair addresses");
+
+    PairFixture first, other;
+    pit::SystemPairLifetime lifetime, separate;
+    expect(!lifetime.ready(std::span{first.owner}.first(pit::SYSTEM_SIZE)).owner,
+           "stock allocation size cannot issue a grown owner proof");
+    const auto proof = lifetime.ready(first.owner);
+    const auto unrelated = separate.ready(other.owner);
+    expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() &&
+               !lifetime.ready(other.owner).owner && !lifetime.state(proof, 27),
+           "ready records only one owner and offers no child before construction");
+    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator()) &&
+               !lifetime.constructed(unrelated, first.owner.data(), first.allocator()) && first.attempts == 0,
+           "an unrelated proof or constructor result cannot allocate any appended child");
+    expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) &&
+               !lifetime.state(proof, 26) && !lifetime.state(proof, 64) && !lifetime.state(unrelated, 27) &&
+               lifetime.state(proof, 27) == first.states.front().bytes.data() &&
+               lifetime.state(proof, 63) == first.states.back().bytes.data(),
+           "matching construction enables only appended IDs of its own allocation");
+    const auto pair = pit::read_system_pair(first.owner, pit::system_pair_offset(27));
+    pit::write_system_pair(first.owner, pit::system_pair_offset(27), {pair.allocator, other.states.front().bytes.data()});
+    expect(!lifetime.state(proof, 27) && !lifetime.release(proof) && first.frees == 0,
+           "a substituted writable state cannot be returned or released as this owner's acquired child");
+    pit::write_system_pair(first.owner, pit::system_pair_offset(27), pair);
+    expect(lifetime.release(proof) && !lifetime.state(proof, 27) && !lifetime.release(proof) &&
+               first.frees == pit::EXTRA_PAIRS && first.stock_intact() && first.tail_empty(),
+           "successful release consumes its owner proof and preserves stock");
+    expect(separate.release(unrelated) && other.attempts == 0 && other.frees == 0,
+           "an owner released before construction never calls the child allocator");
+
+    first.attempts = 0;
+    first.frees = 0;
+    const auto reused = lifetime.ready(first.owner);
+    expect(reused.owner == proof.owner && reused.generation != proof.generation &&
+               lifetime.constructed(reused, first.owner.data(), first.allocator()) && !lifetime.state(proof, 27) &&
+               !lifetime.release(proof) && first.frees == 0 && lifetime.release(reused),
+           "reusing the same native address cannot revive a stale generation");
+}
+
 }
 
 int main()
@@ -183,6 +232,7 @@ int main()
         expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
     test_system_pair_lifetime();
+    test_system_pair_owner_proof();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }
