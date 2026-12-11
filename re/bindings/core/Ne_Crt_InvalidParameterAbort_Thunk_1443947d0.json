@@ -5,11 +5,11 @@
  "author": "vogtmarcel07-cloud",
  "row": {
   "addr": "0x144392200",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "core",
   "proto": "void Ne_Crt_InvalidParameterAbort_Thunk_1443947d0(void)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x1443947d0 (RacingPC lab re_groups/_decomp);xref:0x1442870c0,0x1442c1a20",
-  "notes": "(thunk) Only calls Ne_Crt_InvalidParameterAbort and then int3; no-return overflow handler for the hash map at 0x144394200."
+  "evidence": "decomp:re/decomp/144392200.c;xref:0x159329b28,0x1443929ee",
+  "notes": "thunk: calls Ne_Crt_InvalidParameterAbort then int3 (swi 3); bound name kept. Raised by engine-re with --force 2026-12-11 at user request (lane owner review requested)."
  },
  "signature": {
   "id": "core.crt_invalid_parameter_abort_thunk_1443947d0",
