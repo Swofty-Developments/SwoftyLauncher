@@ -2,7 +2,7 @@
 
 A future capacity plan supplies a contiguous 64-byte grid owner table inside the enlarged placement system.
 It must migrate stock owners and initialize empty slots to 0xff before the reader can use the new table.
-The request table and PlaceOnSlot need independent extensions; this preview publishes no runtime patch.
+The request hooks preserve stock slots and redirect high slots. This preview publishes no runtime patch.
 """
 
 import argparse
@@ -12,11 +12,15 @@ from pathlib import Path
 
 STEAM_145_SHA256 = '46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389'
 GRID_CAPACITY = 64
+STOCK_SLOTS = 32
 PLACEMENT_KINDS = 9
 STOCK_OWNER_SIZE = 0xad8
 GRID_OWNER_TAIL = 0xae0
 REQUESTS_TAIL = GRID_OWNER_TAIL + GRID_CAPACITY
-EXPANDED_OWNER_SIZE = REQUESTS_TAIL + PLACEMENT_KINDS * GRID_CAPACITY * 8
+# Keep the engine's 0x100-byte kind stride. The tail holds only IDs 32 through 63.
+REQUEST_ROW_BYTES = (GRID_CAPACITY - STOCK_SLOTS) * 8
+REQUESTS_HIGH_BASE = REQUESTS_TAIL - STOCK_SLOTS * 8
+EXPANDED_OWNER_SIZE = REQUESTS_TAIL + PLACEMENT_KINDS * REQUEST_ROW_BYTES
 TRACE_VA = 0x146fb1000
 TRACE_FILE_OFFSET = 0x60fa000
 TEXT_VA = 0x140001000
@@ -35,15 +39,32 @@ GRID_WRITERS = (
 OWNER_LOOP_CALL = (0x14f57e10f, bytes.fromhex('e8 4c 88 9b f3'))
 OWNER_LOOP_BOUND = (0x14f57e117, bytes.fromhex('49 83 fe 20'))
 OWNER_LOOP_READ = (0x14f57e121, bytes.fromhex('42 0f b6 94 36 88 09 00 00'))
-SLOT_BOUND = (0x142f369d3, bytes.fromhex('83 fd 1f 0f 87 d4 00 00 00'))
-SLOT_TABLE_READ = (0x142f369e2, bytes.fromhex('48 c1 e1 08 48 01 f9 4c 8b 64 c1 38'))
 REQUEST_STORE = (0x142f632ec, bytes.fromhex(
     '0f b6 46 1c 48 89 c1 48 c1 e1 08 48 63 5e 18 48 01 f9 48 83 c1 38 48 89 34 d9'))
+DERIVED_REQUEST_BASE = (0x142f6336d, bytes.fromhex('48 8d 47 38 4c 8d 3c d8'))
+REQUEST_LOOKUP = (0x142f369d3, bytes.fromhex(
+    '83 fd 1f 0f 87 d4 00 00 00 89 e8 40 0f b6 ce 48 c1 e1 08 48 01 f9 4c 8b 64 c1 38'))
+# ResolveTransform follows the type-5 request into type 2 and then the authored type-0 marker.
+RESOLVE_OWNER = (0x142f64b54, bytes.fromhex('0f b6 84 1f 88 09 00 00'))
+RESOLVE_BOUNDS = (
+    (0x142f64b4a, bytes.fromhex('48 83 fb 1f')),
+    (0x142f64c9f, bytes.fromhex('83 fb 1f')),
+    (0x142f64d2b, bytes.fromhex('83 fb 1f')),
+)
+RESOLVE_REQUESTS = (
+    (0x142f64be2, bytes.fromhex('48 8b 5c df 38')),
+    (0x142f64caa, bytes.fromhex('48 8b 5c df 38')),
+    (0x142f64d88, bytes.fromhex('48 8b 5c df 38')),
+)
+RESOLVE_TYPE_2 = (0x142f64e1e, bytes.fromhex('4c 8b bc df 38 02 00 00'))
+RESOLVE_BASE = (0x142f64f8f, bytes.fromhex('48 8b 5c c1 38'))
+RELEASE_CALLBACK = (0x142f63740, bytes.fromhex('e9 7b 5c 60 0c'))
 REQUEST_RELEASE = (0x14f5693dd, bytes.fromhex(
     '44 0f b6 79 1c 4c 63 61 18 4c 8d 6d 38 4a 8b 9c e5 38 01 00 00'))
 STOCK_SITES = (
     ALLOCATION_SIZE, INIT_REQUESTS, INIT_OWNERS, RESET_OWNERS, *GRID_WRITERS[0], *GRID_WRITERS[1],
-    OWNER_LOOP_CALL, OWNER_LOOP_BOUND, OWNER_LOOP_READ, SLOT_BOUND, SLOT_TABLE_READ, REQUEST_STORE, REQUEST_RELEASE,
+    OWNER_LOOP_CALL, OWNER_LOOP_BOUND, OWNER_LOOP_READ, REQUEST_STORE, DERIVED_REQUEST_BASE, REQUEST_LOOKUP, RELEASE_CALLBACK, REQUEST_RELEASE,
+    RESOLVE_OWNER, *RESOLVE_BOUNDS, *RESOLVE_REQUESTS, RESOLVE_TYPE_2, RESOLVE_BASE,
 )
 
 
@@ -80,12 +101,9 @@ def storage_replacements():
     """Draft allocator, standing reader and two observed local owner writers as one layout."""
     size_address, size_bytes = ALLOCATION_SIZE
     allocation = size_address, size_bytes, size_bytes[:1] + struct.pack('<I', EXPANDED_OWNER_SIZE)
-    changes = [allocation, *reader_replacements(GRID_OWNER_TAIL, STOCK_OWNER_SIZE, EXPANDED_OWNER_SIZE)]
-    for (bound, bound_bytes), (write, write_bytes) in GRID_WRITERS:
-        changes.extend((
-            (bound, bound_bytes, bound_bytes[:-1] + bytes([GRID_CAPACITY - 1])),
-            (write, write_bytes, write_bytes[:-4] + struct.pack('<i', GRID_OWNER_TAIL)),
-        ))
+    changes = [allocation, reader_replacements(GRID_OWNER_TAIL, STOCK_OWNER_SIZE, EXPANDED_OWNER_SIZE)[0]]
+    changes.extend((bound, old, old[:-1] + bytes([GRID_CAPACITY - 1])) for (bound, old), _ in GRID_WRITERS)
+    changes.extend((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])) for at, old in RESOLVE_BOUNDS)
     return changes
 
 
@@ -105,7 +123,7 @@ def storage_trampoline_bodies():
         bytes.fromhex('9c 50 51 57 fc 48 8d bf')
         + struct.pack('<i', REQUESTS_TAIL)
         + bytes.fromhex('b9')
-        + struct.pack('<I', GRID_CAPACITY * PLACEMENT_KINDS)
+        + struct.pack('<I', REQUEST_ROW_BYTES * PLACEMENT_KINDS // 8)
         + bytes.fromhex('31 c0 f3 48 ab 5f 59 58 9d')
     )
     init = init_stock + fill_grid_owners(bytes.fromhex('c5 fa 7f 87')) + clear_requests
@@ -114,6 +132,87 @@ def storage_trampoline_bodies():
         (init_at, init_stock, init, init_at + len(init_stock)),
         (reset_at, reset_stock, reset, reset_at + len(reset_stock)),
     )
+
+
+def extension_base(stock, high):
+    """Select the displaced base using the preceding comparison with stock capacity."""
+    return bytes([0x73, len(stock) + 2]) + stock + bytes([0xeb, len(high)]) + high
+
+
+def owner_access_trampoline_bodies():
+    """Keep IDs 0–31 compatible with the original owner table and its message layout."""
+    sites = (
+        (OWNER_LOOP_READ, '41 83 fe 20'),  # r14d
+        (RESOLVE_OWNER, '83 fb 20'),     # ebx
+        (GRID_WRITERS[0][1], '83 f9 20'),  # ecx
+        (GRID_WRITERS[1][1], '83 fa 20'),  # edx
+    )
+    out = []
+    for (at, stock), compare in sites:
+        high = stock[:-4] + struct.pack('<i', GRID_OWNER_TAIL)
+        body = b'\x9c' + bytes.fromhex(compare) + extension_base(stock, high) + b'\x9d'
+        out.append((at, stock, body, at + len(stock)))
+    return out
+
+
+def request_trampoline_bodies():
+    """Site-local request bodies with native code retaining transform and allocator ownership."""
+    high = struct.pack('<i', REQUESTS_HIGH_BASE)
+
+    # Preserve rdi (owner), rsi (request), rbx (slot) and rax (kind for the following derived-kind switch).
+    select_write = extension_base(bytes.fromhex('48 83 c1 38'), bytes.fromhex('48 81 c1') + high)
+    write = bytes.fromhex('48 89 c1 48 c1 e1 08 48 01 f9 83 fb 20') + select_write + bytes.fromhex('48 89 34 d9')
+    # Out-of-range values take the native non-derived return path. The unsigned check rejects a negative slot as well.
+    skip_write = bytes.fromhex('b8 01 00 00 00')
+    register = (
+        bytes.fromhex('0f b6 46 1c 48 63 5e 18 83 f8 09') + bytes([0x73, len(write) + 7])
+        + bytes.fromhex('83 fb 40') + bytes([0x73, len(write) + 2])
+        + write + bytes([0xeb, len(skip_write)]) + skip_write
+    )
+
+    # The original derived-kind loop keeps its 0x100-byte stride and still allocates native request objects.
+    derived = (
+        bytes.fromhex('83 fb 20')
+        + extension_base(bytes.fromhex('48 8d 47 38'), bytes.fromhex('48 8d 87') + high)
+        + bytes.fromhex('4c 8d 3c d8')
+    )
+
+    # Pass r12 = nullptr to the native fallback for any out-of-range kind or slot.
+    select_read = extension_base(bytes.fromhex('48 83 c1 38'), bytes.fromhex('48 81 c1') + high)
+    read = bytes.fromhex('89 e8 48 c1 e1 08 48 01 f9 83 fd 20') + select_read + bytes.fromhex('4c 8b 24 c1')
+    lookup = (
+        bytes.fromhex('45 31 e4 83 fd 40') + bytes([0x73, len(read) + 9])
+        + bytes.fromhex('40 0f b6 ce 83 f9 09') + bytes([0x73, len(read)])
+        + read
+    )
+
+    # The native deactivator uses r13 for every subsequent derived release and slot clear.
+    # A live installer must route invalid requests to the base component cleanup before this fragment.
+    # Type 5 also needs its independently owned release path before this fragment can be installed.
+    release = (
+        bytes.fromhex('44 0f b6 79 1c 4c 63 61 18 41 83 fc 20')
+        + extension_base(bytes.fromhex('4c 8d 6d 38'), bytes.fromhex('4c 8d ad') + high)
+        + bytes.fromhex('4b 8b 9c e5 00 01 00 00')
+    )
+    marker_displacement = struct.pack('<i', REQUESTS_HIGH_BASE)
+    resolve_marker = (
+        bytes.fromhex('83 fb 20')
+        + extension_base(bytes.fromhex('48 8b 5c df 38'), bytes.fromhex('48 8b 9c df') + marker_displacement)
+    )
+    resolve_type_2 = (
+        bytes.fromhex('83 fb 20')
+        + extension_base(RESOLVE_TYPE_2[1], bytes.fromhex('4c 8b bc df')
+                         + struct.pack('<i', REQUESTS_HIGH_BASE + 2 * REQUEST_ROW_BYTES))
+    )
+    resolve_base = (
+        bytes.fromhex('83 f8 20')
+        + extension_base(RESOLVE_BASE[1], bytes.fromhex('48 8b 9c c1') + marker_displacement)
+    )
+    sites_and_bodies = (
+        (REQUEST_STORE, register), (DERIVED_REQUEST_BASE, derived), (REQUEST_LOOKUP, lookup), (REQUEST_RELEASE, release),
+        *((site, resolve_marker) for site in RESOLVE_REQUESTS), (RESOLVE_TYPE_2, resolve_type_2), (RESOLVE_BASE, resolve_base),
+    )
+    return tuple((at, stock, body, at + len(stock)) for (at, stock), body in sites_and_bodies)
 
 
 def integer(value):
@@ -139,9 +238,9 @@ def main():
                   f'owners +{GRID_OWNER_TAIL:#x}, requests +{REQUESTS_TAIL:#x}')
             for at, old, new in storage_replacements():
                 print(f'{at:#x} {old.hex(" ")} -> {new.hex(" ")}')
-            for at, stock, body, resume in storage_trampoline_bodies():
+            for at, stock, body, resume in (*storage_trampoline_bodies(), *owner_access_trampoline_bodies(), *request_trampoline_bodies()):
                 print(f'{at:#x} {len(stock)}-byte window, resume {resume:#x}, body {body.hex(" ")}')
-            print('Requires request registration and release, stock owner coherence and traffic/session consumers.')
+            print('Requires type-5 release proof, traffic/session consumers and offline mode gating before installation.')
         elif any(value is not None for value in layout):
             if any(value is None for value in layout):
                 raise ValueError('provide the owner offset and both allocation sizes together')

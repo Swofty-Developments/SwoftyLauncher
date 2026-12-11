@@ -1,0 +1,42 @@
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import standing_grid_preflight as grid
+
+
+class StandingGridDraft(unittest.TestCase):
+    def test_extended_rows_fit(self):
+        for kind in range(grid.PLACEMENT_KINDS):
+            row = grid.REQUESTS_HIGH_BASE + kind * grid.REQUEST_ROW_BYTES
+            first = row + grid.STOCK_SLOTS * 8
+            end = row + grid.GRID_CAPACITY * 8
+            self.assertEqual(first, grid.REQUESTS_TAIL + kind * 0x100)
+            self.assertEqual(end - first, 0x100)
+            self.assertLessEqual(end, grid.EXPANDED_OWNER_SIZE)
+
+    def test_owner_access_keeps_stock_bytes(self):
+        for _, stock, body, _ in grid.owner_access_trampoline_bodies():
+            self.assertIn(stock, body)
+            self.assertIn(stock[:-4] + struct.pack('<i', grid.GRID_OWNER_TAIL), body)
+            self.assertEqual((body[0], body[-1]), (0x9c, 0x9d))
+
+    def test_invalid_registration_and_lookup_follow_the_guard(self):
+        register, _, lookup = grid.request_trampoline_bodies()[:3]
+        body = register[2]
+        self.assertEqual([i + 2 + body[i + 1] for i in (11, 16)], [len(body) - 5] * 2)
+        self.assertEqual(body[-5:], bytes.fromhex('b8 01 00 00 00'))
+        body = lookup[2]
+        self.assertEqual([i + 2 + body[i + 1] for i in (6, 15)], [len(body)] * 2)
+        self.assertEqual(body[:3], bytes.fromhex('45 31 e4'))
+
+    def test_bad_owner_layout_refuses(self):
+        for args in ((0xad7, 0xad8, 0xb20), (0xae0, 0xad8, 0xb1f), (0x80000000, 0xad8, 0x80000040)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                grid.reader_replacements(*args)
+
+
+if __name__ == '__main__':
+    unittest.main()
