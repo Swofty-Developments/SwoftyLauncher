@@ -39,7 +39,18 @@
   "made_on_target": "0x144126760",
   "twin": "made on steam-26566308; the target 0x144126760 is KB 0x144124190: Ne_UserId_ToDisplayString (0x4124cd0) and Ne_PresenceNameResolverEADP_UpdateToResolveList (0x4128c80) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144124190",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144124190.c;xref:0x144124190",
+   "notes": "V212570 blind re-read of the body: Resets dest end to begin then appends each 64-byte element of source with 1.5x growth realloc and memcpy; also inlined RNG init noise (g_Car_ObfRng) around it."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

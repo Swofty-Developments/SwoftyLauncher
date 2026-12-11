@@ -40,7 +40,18 @@
   "made_on_target": "0x1443a2d00",
   "twin": "made on steam-26566308; the target 0x1443a2d00 is KB 0x1443a0730: Ne_HashMap_Rehash_1443908e0 (0x4392eb0) and Ne_AnimClipResourceFactory_CreateResource (0x43b7e50) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x1443a0730",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1443a0730.c;xref:0x1443a0730",
+   "notes": "V213128 blind re-read of the body: Under critical section allocs 0x28-byte message, copies fields from src, appends to linked queue (+0x58/+0x60), SetEvent to wake consumer; the 145a76790 suffix is only a tag"
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

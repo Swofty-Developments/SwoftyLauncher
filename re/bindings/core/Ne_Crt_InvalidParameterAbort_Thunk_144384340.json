@@ -40,7 +40,18 @@
   "made_on_target": "0x144384340",
   "twin": "made on steam-26566308; the target 0x144384340 is KB 0x144381d70: Ne_StringMap_EmplaceNode (0x434aff0) and Ne_Crt_ThrowOverflow_B (0x4385690) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144381d70",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144381d70.c;xref:0x144381d70",
+   "notes": "V213073 blind re-read of the body: Calls Ne_Crt_InvalidParameterAbort then int3; pure abort thunk. Suffix address cannot be checked from body."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

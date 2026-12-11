@@ -40,7 +40,18 @@
   "made_on_target": "0x1444e8980",
   "twin": "made on steam-26566308; the target 0x1444e8980 is KB 0x1444e63b0: Ne_WorldLayerModule_DeregisterLayer (0x44c1810) and Ne_HashMap_EmplaceNode (0x44ebe20) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x1444e63b0",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1444e63b0.c;xref:0x1444e63b0",
+   "notes": "V213322 blind re-read of the body: If size==limit grows capacity by 1.5x (min size+1, capped by max) via SetCapacity_Ptr_B, ENOMEM trace on overflow; then inserts node from free list before param_2 with value *param_3."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

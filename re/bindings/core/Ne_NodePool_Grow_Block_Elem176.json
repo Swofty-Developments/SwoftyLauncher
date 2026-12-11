@@ -40,7 +40,18 @@
   "made_on_target": "0x144773610",
   "twin": "made on steam-26566308; the target 0x144773610 is KB 0x144770c50: Ne_RobinHoodMap_Str_FindIndex8 (0x476e990) and Ne_HashMap_FatalStub_SkidmarksA (0x4777b10) on either side both sit 0x29c0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144770c50",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144770c50.c;xref:0x144770c50",
+   "notes": "V213452 blind re-read of the body: Free-list node pool grow: doubling 4..0x2000, allocs n*0xb0+8, links 176-byte nodes."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

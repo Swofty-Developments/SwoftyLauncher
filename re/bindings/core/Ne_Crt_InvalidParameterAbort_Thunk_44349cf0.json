@@ -40,7 +40,18 @@
   "made_on_target": "0x144349cf0",
   "twin": "made on steam-26566308; the target 0x144349cf0 is KB 0x144347720: Ne_Make_StrFromBuffer (0x4339fc0) and Ne_StringMap_EmplaceNode (0x434aff0) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144347720",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144347720.c;xref:0x144347720",
+   "notes": "V212726 blind re-read of the body: Calls Ne_Crt_InvalidParameterAbort then swi(3); pure thunk"
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

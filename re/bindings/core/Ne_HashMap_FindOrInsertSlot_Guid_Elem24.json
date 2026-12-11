@@ -40,7 +40,18 @@
   "made_on_target": "0x144774d90",
   "twin": "made on steam-26566308; the target 0x144774d90 is KB 0x1447723d0: Ne_RobinHoodMap_Str_FindIndex8 (0x476e990) and Ne_HashMap_FatalStub_SkidmarksA (0x4777b10) on either side both sit 0x29c0 above their KB addresses; the match 0x1446f9e3e is KB 0x1446f74ce: Game_FfbThrustmaster_ConfigureEffects (0x46f74f0) and Game_Particles_FindVehicleIndex (0x47073b0) on either side both sit 0x2970 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x1447723d0",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1447723d0.c;xref:0x1447723d0",
+   "notes": "V213456 blind re-read of the body: Robin-hood FindOrInsertSlot: FNV over 16 key bytes, compares two qwords, 0x18-stride slots, shifts on insert, rehash call when full."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

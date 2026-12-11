@@ -39,7 +39,18 @@
   "made_on_target": "0x1443947d0",
   "twin": "made on steam-26566308; the target 0x1443947d0 is KB 0x144392200: Ne_HashMap_Rehash_1443908e0 (0x4392eb0) and Ne_AnimClipResourceFactory_CreateResource (0x43b7e50) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144392200",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144392200.c;xref:0x144392200",
+   "notes": "V213088 blind re-read of the body: Calls Ne_Crt_InvalidParameterAbort then int3; pure abort thunk. Suffix address cannot be checked from body."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

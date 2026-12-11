@@ -40,7 +40,18 @@
   "made_on_target": "0x1447722f0",
   "twin": "made on steam-26566308; the target 0x1447722f0 is KB 0x14476f930: Ne_RobinHoodMap_Str_FindIndex8 (0x476e990) and Ne_HashMap_FatalStub_SkidmarksA (0x4777b10) on either side both sit 0x29c0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x14476f930",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14476f930.c;xref:0x14476f930",
+   "notes": "V213450 blind re-read of the body: Under critsec allocs 0x20 node, copies 3 fields from param_2, appends to tail list, SetEvent; error/errno trace paths."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

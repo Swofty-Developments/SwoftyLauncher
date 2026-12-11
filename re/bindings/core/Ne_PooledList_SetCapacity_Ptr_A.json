@@ -40,7 +40,18 @@
   "made_on_target": "0x1444e7dc0",
   "twin": "made on steam-26566308; the target 0x1444e7dc0 is KB 0x1444e57f0: Ne_WorldLayerModule_DeregisterLayer (0x44c1810) and Ne_HashMap_EmplaceNode (0x44ebe20) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x1444e57f0",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1444e57f0.c;xref:0x1444e57f0",
+   "notes": "V213321 blind re-read of the body: Resizes pooled list: shrinks by moving nodes to free list, or allocates block of n*0x18 nodes and links them; recursive helper with InsertBefore_Ptr; sets capacity fields +0x38/+0x40."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

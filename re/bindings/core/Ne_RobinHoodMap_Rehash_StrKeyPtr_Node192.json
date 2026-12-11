@@ -40,7 +40,18 @@
   "made_on_target": "0x14476e2d0",
   "twin": "made on steam-26566308; the target 0x14476e2d0 is KB 0x14476b910: Ne_Crt_ThrowOverflow_C (0x476e150) and Ne_RobinHoodMap_Str_FindIndex8 (0x476e990) on either side both sit 0x29c0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x14476b910",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14476b910.c;xref:0x14476b910",
+   "notes": "V213449 blind re-read of the body: Robin-hood table rehash: FNV-1a over C string reached via *(ptr), reinserts slots; old block returned to 0xc0 (192) node pool."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

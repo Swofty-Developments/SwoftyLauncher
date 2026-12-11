@@ -40,7 +40,18 @@
   "made_on_target": "0x144773600",
   "twin": "made on steam-26566308; the target 0x144773600 is KB 0x144770c40: Ne_RobinHoodMap_Str_FindIndex8 (0x476e990) and Ne_HashMap_FatalStub_SkidmarksA (0x4777b10) on either side both sit 0x29c0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x144770c40",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/144770c40.c;xref:0x144770c40",
+   "notes": "V213451 blind re-read of the body: Calls Ne_Crt_InvalidParameterAbort then int3; pure thunk."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",

@@ -40,7 +40,18 @@
   "made_on_target": "0x144391bb0",
   "twin": "made on steam-26566308; the target 0x144391bb0 is KB 0x14438f5e0: Ne_Crt_ThrowOverflow_B (0x4385690) and Ne_Container_AbortNoReturn_1443908d0 (0x4392ea0) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-11",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x14438f5e0",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14438f5e0.c;xref:0x14438f5e0",
+   "notes": "V213086 blind re-read of the body: Calls Ne_Crt_InvalidParameterAbort then int3; pure abort thunk. Suffix address cannot be checked from body."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
