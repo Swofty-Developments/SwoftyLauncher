@@ -18,7 +18,7 @@ namespace {
 
 // The 27 stock pointers end at +0x178, where the original helper's service fields start.
 // Keep all 0x7b8 stock bytes. IDs 27–63 occupy +0x7c8–+0x8ef in the grown allocation.
-// Only the four audited ordinary cache accesses below are covered. In particular, the protected safety-car
+// Only the audited ordinary cache accesses below are covered. The protected safety-car
 // subscriber still has its stock cache access and 32-bit mask. The terminal-damage plan's guard stays in place.
 constexpr uint32_t STOCK_SIZE = 0x7b8;
 constexpr uint32_t CACHE_OFFSET = 0xa0;
@@ -39,7 +39,11 @@ constexpr FnAt BUCKET_LOOKUP[] = {{Build::steam_1_0_145, 0x20, "4c 8b 94 f8 a0 0
 constexpr FnAt BUCKET_FILL[] = {{Build::steam_1_0_145, 0x526, "4c 89 94 f8 a0 00 00 00"}};
 constexpr FnAt LIST_FILL[] = {{Build::steam_1_0_145, 0x2c0, "4e 89 8c c2 a0 00 00 00"}};
 constexpr FnAt TUNING_FILL[] = {{Build::steam_1_0_145, 0xa0, "4e 89 8c c2 a0 00 00 00"}};
-static_assert(fn_table_ok(BUCKET_LOOKUP) && fn_table_ok(BUCKET_FILL) && fn_table_ok(LIST_FILL) && fn_table_ok(TUNING_FILL));
+// DriverVariationInRaceSystem_Setup can ask for a named entry for any participant, including ID 27.
+constexpr FnAt NAMED_ENTRY_LOOKUP[] = {{Build::steam_1_0_145, 0x3f, "48 8b 84 f9 a0 00 00 00"}};
+constexpr FnAt NAMED_ENTRY_FILL[] = {{Build::steam_1_0_145, 0x129, "48 89 84 f9 a0 00 00 00"}};
+static_assert(fn_table_ok(BUCKET_LOOKUP) && fn_table_ok(BUCKET_FILL) && fn_table_ok(LIST_FILL) && fn_table_ok(TUNING_FILL) &&
+              fn_table_ok(NAMED_ENTRY_LOOKUP) && fn_table_ok(NAMED_ENTRY_FILL));
 
 constexpr Accessor ACCESSORS[] = {
     {"site_Game_VehicleHelper_AllocSize", Field::imm, STOCK_SIZE},
@@ -51,6 +55,10 @@ constexpr Accessor ACCESSORS[] = {
      .fn = {"Sess_Setup_VehicleComponents", LIST_FILL}},
     {.site = "vehicle helper tuning cache fill", .field = Field::ext_scaled, .old_value = CACHE_OFFSET,
      .fn = {"Game_VehicleSystem_LoadTuning", TUNING_FILL}},
+    {.site = "vehicle helper named-entry cache lookup", .field = Field::ext_scaled, .old_value = CACHE_OFFSET,
+     .fn = {"Sess_RaceState_VehicleHasNamedEntry", NAMED_ENTRY_LOOKUP}},
+    {.site = "vehicle helper named-entry cache fill", .field = Field::ext_scaled, .old_value = CACHE_OFFSET,
+     .fn = {"Sess_RaceState_VehicleHasNamedEntry", NAMED_ENTRY_FILL}},
 };
 
 // Both reset sites hold the helper in RCX. Use the ordinary jump into the protected primary reset at its entry.
