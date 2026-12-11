@@ -23,7 +23,7 @@ impl Shell {
         layout_width: f32,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let shown_tabs = self.game_tabs();
         let labels: Vec<&str> = shown_tabs.iter().map(|t| t.label()).collect();
         let step = fit::choose(
@@ -88,32 +88,51 @@ impl Shell {
             .gap(fixed(10.))
             .child(actions)
             .child(self.account_block(account, action_focus(2), p, cx));
+        let bar = h_flex()
+            .id("top-bar")
+            .w_full()
+            .h_full()
+            .items_stretch()
+            .gap(fixed(fit::GAP))
+            .child(h_flex().id("top-bar-left").flex_1().child(left))
+            .child(
+                self.game_fade(
+                    "game-fade-tabs",
+                    0.,
+                    h_flex()
+                        .id("top-bar-tabs")
+                        .flex_shrink_0()
+                        .items_center()
+                        .child(tabs),
+                    cx.reduce_motion(),
+                ),
+            )
+            .child(right);
+        #[cfg(target_os = "windows")]
+        {
+            let radii = gpui_kit::component::window_corner_radii(window, cx);
+            h_flex()
+                .h(fixed(BAR_HEIGHT))
+                .flex_shrink_0()
+                .rounded_tl(radii.top_left)
+                .rounded_tr(radii.top_right)
+                .bg(p.chrome)
+                .overflow_hidden()
+                .child(
+                    bar.flex_1()
+                        .min_w_0()
+                        .window_control_area(WindowControlArea::Drag),
+                )
+                .child(caption_controls(window, p))
+                .into_any_element()
+        }
+        #[cfg(not(target_os = "windows"))]
         crate::ui::title_bar(p)
             .h(fixed(BAR_HEIGHT))
             .pl(fixed(0.))
             .border_0()
-            .child(
-                h_flex()
-                    .id("top-bar")
-                    .w_full()
-                    .h_full()
-                    .items_stretch()
-                    .gap(fixed(fit::GAP))
-                    .child(h_flex().id("top-bar-left").flex_1().child(left))
-                    .child(
-                        self.game_fade(
-                            "game-fade-tabs",
-                            0.,
-                            h_flex()
-                                .id("top-bar-tabs")
-                                .flex_shrink_0()
-                                .items_center()
-                                .child(tabs),
-                            cx.reduce_motion(),
-                        ),
-                    )
-                    .child(right),
-            )
+            .child(bar)
+            .into_any_element()
     }
 
     pub(super) fn icon_button(
@@ -585,6 +604,62 @@ impl Shell {
             }))
             .into_any_element()
     }
+}
+
+#[cfg(target_os = "windows")]
+fn caption_controls(window: &Window, p: Palette) -> impl IntoElement {
+    let controls = window.window_controls();
+    let (maximize_icon, maximize_label) = if window.is_maximized() {
+        (IconName::WindowRestore, tr("Restore"))
+    } else {
+        (IconName::WindowMaximize, tr("Maximize"))
+    };
+    let button = |area, icon, title: &'static str, close| {
+        h_flex()
+            .id(title)
+            .window_control_area(area)
+            .w(gpui_kit::component::TITLE_BAR_HEIGHT)
+            .h_full()
+            .justify_center()
+            .items_center()
+            .text_color(p.text_muted)
+            .hover(move |s| {
+                if close {
+                    s.bg(p.error).text_color(p.chrome)
+                } else {
+                    s.bg(p.hover).text_color(p.text)
+                }
+            })
+            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+            .child(Icon::new(icon).size(fixed(16.)))
+    };
+    h_flex()
+        .flex_shrink_0()
+        .h_full()
+        .border_l_1()
+        .border_color(p.border_variant)
+        .when(controls.minimize, |d| {
+            d.child(button(
+                WindowControlArea::Min,
+                IconName::WindowMinimize,
+                tr("Minimize"),
+                false,
+            ))
+        })
+        .when(controls.maximize, |d| {
+            d.child(button(
+                WindowControlArea::Max,
+                maximize_icon,
+                maximize_label,
+                false,
+            ))
+        })
+        .child(button(
+            WindowControlArea::Close,
+            IconName::WindowClose,
+            tr("Close"),
+            true,
+        ))
 }
 
 fn window_buttons(window: &Window) -> usize {
