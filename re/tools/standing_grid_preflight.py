@@ -58,6 +58,20 @@ RESOLVE_REQUESTS = (
 )
 RESOLVE_TYPE_2 = (0x142f64e1e, bytes.fromhex('4c 8b bc df 38 02 00 00'))
 RESOLVE_BASE = (0x142f64f8f, bytes.fromhex('48 8b 5c c1 38'))
+GARAGE_BOUNDS = (
+    (0x14feb967d, bytes.fromhex('41 83 f8 1f'), GRID_CAPACITY - 1),
+    (0x140388eea, bytes.fromhex('83 fd 0f'), GRID_CAPACITY // 2 - 1),
+    (0x140388f55, bytes.fromhex('83 fb 1f'), GRID_CAPACITY - 1),
+)
+GARAGE_REQUESTS = (
+    ((0x14feb968d, bytes.fromhex('48 8b 94 d9 38 06 00 00')), '83 fb 20'),
+    ((0x14feb96a3, bytes.fromhex('48 8b bc d9 38 06 00 00')), '83 fb 20'),
+    ((0x140388efd, bytes.fromhex('48 8b b4 c1 38 06 00 00')), '83 f8 20'),
+    ((0x140388f6c, bytes.fromhex('48 8b 9c c1 38 06 00 00')), '83 f8 20'),
+)
+FORMATION_FIND_OWNER = (0x14361511f, bytes.fromhex('b9 88 09 00 00 48 03 8f 90 00 00 00 e8 a0 16 92 ff'))
+FORMATION_BOUND = (0x143615145, bytes.fromhex('83 f8 1f'))
+FORMATION_REQUEST = (0x143615153, bytes.fromhex('48 8b bc c1 38 05 00 00'))
 RELEASE_CALLBACK = (0x142f63740, bytes.fromhex('e9 7b 5c 60 0c'))
 REQUEST_RELEASE = (0x14f5693dd, bytes.fromhex(
     '44 0f b6 79 1c 4c 63 61 18 4c 8d 6d 38 4a 8b 9c e5 38 01 00 00'))
@@ -65,6 +79,8 @@ STOCK_SITES = (
     ALLOCATION_SIZE, INIT_REQUESTS, INIT_OWNERS, RESET_OWNERS, *GRID_WRITERS[0], *GRID_WRITERS[1],
     OWNER_LOOP_CALL, OWNER_LOOP_BOUND, OWNER_LOOP_READ, REQUEST_STORE, DERIVED_REQUEST_BASE, REQUEST_LOOKUP, RELEASE_CALLBACK, REQUEST_RELEASE,
     RESOLVE_OWNER, *RESOLVE_BOUNDS, *RESOLVE_REQUESTS, RESOLVE_TYPE_2, RESOLVE_BASE,
+    *((at, old) for at, old, _ in GARAGE_BOUNDS), *(site for site, _ in GARAGE_REQUESTS),
+    FORMATION_FIND_OWNER, FORMATION_BOUND, FORMATION_REQUEST,
 )
 
 
@@ -104,6 +120,9 @@ def storage_replacements():
     changes = [allocation, reader_replacements(GRID_OWNER_TAIL, STOCK_OWNER_SIZE, EXPANDED_OWNER_SIZE)[0]]
     changes.extend((bound, old, old[:-1] + bytes([GRID_CAPACITY - 1])) for (bound, old), _ in GRID_WRITERS)
     changes.extend((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])) for at, old in RESOLVE_BOUNDS)
+    changes.extend((at, old, old[:-1] + bytes([bound])) for at, old, bound in GARAGE_BOUNDS)
+    at, old = FORMATION_BOUND
+    changes.append((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])))
     return changes
 
 
@@ -215,6 +234,30 @@ def request_trampoline_bodies():
     return tuple((at, stock, body, at + len(stock)) for (at, stock), body in sites_and_bodies)
 
 
+def garage_and_formation_trampoline_bodies():
+    """The native type-6 garage readers and the formation presentation's type-5 lookup."""
+    garage_disp = struct.pack('<i', REQUESTS_HIGH_BASE + 6 * REQUEST_ROW_BYTES)
+    out = []
+    for (at, stock), compare in GARAGE_REQUESTS:
+        body = bytes.fromhex(compare) + extension_base(stock, stock[:-4] + garage_disp)
+        out.append((at, stock, body, at + len(stock)))
+
+    # Search the stock owner table first, then IDs 32–63. The native function returns -1 for a miss.
+    find = bytes.fromhex(
+        '48 8b 8f 90 00 00 00 31 c0 '
+        '38 94 01 88 09 00 00 74 1c ff c0 83 f8 20 72 f0 '
+        '38 94 01') + struct.pack('<i', GRID_OWNER_TAIL) + bytes.fromhex(
+        '74 0c ff c0 83 f8 40 72 f0 b8 ff ff ff ff')
+    at, stock = FORMATION_FIND_OWNER
+    out.append((at, stock, find, at + len(stock)))
+
+    at, stock = FORMATION_REQUEST
+    formation_disp = struct.pack('<i', REQUESTS_HIGH_BASE + 5 * REQUEST_ROW_BYTES)
+    body = bytes.fromhex('83 f8 20') + extension_base(stock, stock[:-4] + formation_disp)
+    out.append((at, stock, body, at + len(stock)))
+    return out
+
+
 def integer(value):
     return int(value, 0)
 
@@ -238,9 +281,13 @@ def main():
                   f'owners +{GRID_OWNER_TAIL:#x}, requests +{REQUESTS_TAIL:#x}')
             for at, old, new in storage_replacements():
                 print(f'{at:#x} {old.hex(" ")} -> {new.hex(" ")}')
-            for at, stock, body, resume in (*storage_trampoline_bodies(), *owner_access_trampoline_bodies(), *request_trampoline_bodies()):
+            trampolines = (
+                *storage_trampoline_bodies(), *owner_access_trampoline_bodies(), *request_trampoline_bodies(),
+                *garage_and_formation_trampoline_bodies(),
+            )
+            for at, stock, body, resume in trampolines:
                 print(f'{at:#x} {len(stock)}-byte window, resume {resume:#x}, body {body.hex(" ")}')
-            print('Requires type-5 release proof, traffic/session consumers and offline mode gating before installation.')
+            print('Requires type-5 release proof, offline mode gating and validation of remaining session consumers.')
         elif any(value is not None for value in layout):
             if any(value is None for value in layout):
                 raise ValueError('provide the owner offset and both allocation sizes together')

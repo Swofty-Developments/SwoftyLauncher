@@ -32,6 +32,16 @@ class StandingGridDraft(unittest.TestCase):
         self.assertEqual([i + 2 + body[i + 1] for i in (6, 15)], [len(body)] * 2)
         self.assertEqual(body[:3], bytes.fromhex('45 31 e4'))
 
+    def test_formation_find_branches(self):
+        _, _, body, _ = grid.garage_and_formation_trampoline_bodies()[-2]
+
+        def target(at):
+            return at + 2 + int.from_bytes(body[at + 1:at + 2], signed=True)
+
+        self.assertEqual([target(16), target(32)], [len(body)] * 2)
+        self.assertEqual([target(23), target(39)], [9, 25])
+        self.assertEqual(body[-5:], bytes.fromhex('b8 ff ff ff ff'))
+
     def test_bad_owner_layout_refuses(self):
         for args in ((0xad7, 0xad8, 0xb20), (0xae0, 0xad8, 0xb1f), (0x80000000, 0xad8, 0x80000040)):
             with self.subTest(args=args), self.assertRaises(ValueError):
