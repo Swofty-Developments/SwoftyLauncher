@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace swofty_core::capacity::placement {
 
@@ -83,17 +84,34 @@ bool deactivate_marker(Requests entries, std::size_t kind, std::size_t slot, std
 // Steam 1.0.145 placement objects expose the borrowed marker id and kind at the same offsets as derived requests.
 // The register routine allocates each derived kind through owner + 0x10, vtable + 0x18. Native deactivation of
 // kinds 1–4 calls request vtable slot 0 with flags=0, then the paired allocator vtable + 0x38 release.
+struct FixtureScope {
+    std::string_view mode;
+    std::string_view entrant_list;
+    std::string_view track;
+    std::size_t entrants = 0;
+    bool opted_in = false;
+    bool formation_disabled = false;
+    bool sites_verified = false;
+};
+
+// The initial 60-car fixture is an offline, single-player Bahrain GP. Unknown or partial session facts refuse it.
+inline constexpr bool fixture_scope(const FixtureScope &scope)
+{
+    return scope.opted_in && scope.sites_verified && scope.formation_disabled && scope.mode == "grand_prix" &&
+           scope.entrant_list == "swy_gt3" && scope.track == "bahrain" && scope.entrants == 60;
+}
+
 struct SteamTeardown {
     std::uintptr_t owner = 0;
     std::uintptr_t request_vtable = 0;
-    bool offline_gt3_gp = false;
+    FixtureScope scope;
 };
 
 template <class Read, class GameCode, class Dispatch>
 bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t kind, std::size_t slot,
                              std::uintptr_t marker, Read read, GameCode game_code, Dispatch dispatch)
 {
-    if (!steam.offline_gt3_gp || !steam.owner || !steam.request_vtable || !marker || !high_slot(entries, kind, slot))
+    if (!fixture_scope(steam.scope) || !steam.owner || !steam.request_vtable || !marker || !high_slot(entries, kind, slot))
         return false;
 
     auto matches = [&](std::uintptr_t object, std::size_t want_kind, std::size_t want_slot) {

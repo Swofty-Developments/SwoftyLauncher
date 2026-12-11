@@ -28,17 +28,32 @@ static void steam_calls_are_checked_before_cleanup()
         calls.push_back({destroy, free, allocator, record});
     };
 
+    placement::FixtureScope scope{
+        .mode = "grand_prix", .entrant_list = "swy_gt3", .track = "bahrain", .entrants = 60,
+        .opted_in = true, .formation_disabled = true, .sites_verified = true,
+    };
+    // These facts come from the local normal-menu Grand Prix entry. Unknown facts and online modes refuse.
+    assert(placement::fixture_scope(scope));
+    auto refused_scope = scope;
+    refused_scope.mode = "online_career";
+    assert(!placement::fixture_scope(refused_scope));
+    refused_scope.mode = "split_screen";
+    assert(!placement::fixture_scope(refused_scope));
+    refused_scope = scope;
+    refused_scope.sites_verified = false;
+    assert(!placement::fixture_scope(refused_scope));
+
     assert(placement::register_marker(entries, 0, 59, 0x5000));
     assert(placement::register_marker(entries, 5, 59, 0x6000));
-    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, false}, 0, 59, 0x5000, read, game_code,
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, refused_scope}, 0, 59, 0x5000, read, game_code,
                                                dispatch));
     memory[0x3038] = 0x9999;
-    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, true}, 0, 59, 0x5000, read, game_code,
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, scope}, 0, 59, 0x5000, read, game_code,
                                                dispatch));
     assert(calls.empty());
     assert(*placement::high_slot(entries, 5, 59) == 0x6000);
     memory[0x3038] = 0x8500;
-    assert(placement::deactivate_steam_marker(entries, {0x1000, 0x4000, true}, 0, 59, 0x5000, read, game_code,
+    assert(placement::deactivate_steam_marker(entries, {0x1000, 0x4000, scope}, 0, 59, 0x5000, read, game_code,
                                               dispatch));
     assert(calls.size() == 1);
     assert((calls[0] == std::array<std::uintptr_t, 4>{0x8100, 0x8500, 0x2000, 0x6000}));
