@@ -5313,6 +5313,8 @@ pub type Ne_AnimPacketL4_SampleTrack_t =
     unsafe extern "C" fn(packet: *mut c_void, track: *mut c_void, index: u32, time: f32, out: *mut c_void);
 pub type Ne_AnimPacketS4_SampleTrack_t =
     unsafe extern "C" fn(packet: *mut c_void, track: *mut c_void, index: u32, time: f32, out: *mut c_void);
+pub type Ne_AsyncQueue_Post_Msg_14568abd8_t =
+    unsafe extern "C" fn(queue: *mut c_void, msg: *mut c_void) -> u64;
 pub type Ne_Compare_StringNoCase_t = unsafe extern "C" fn(a: *const c_char, b: *const c_char) -> i32;
 pub type Ne_Copy_Range_ByteVecFlag_Elem28_t = unsafe extern "C" fn(
     outIt: *mut *mut c_void,
@@ -5337,6 +5339,8 @@ pub type Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0_t = unsafe extern "C" fn()
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t = unsafe extern "C" fn();
+pub type Ne_DataArray_GetElem_AsU64_t =
+    unsafe extern "C" fn(arr: *mut c_void, index: u64, out: *mut u64) -> c_int;
 pub type Ne_Detach_ChildNode_t = unsafe extern "C" fn(parent: *mut c_void, child: *mut c_void) -> c_int;
 pub type Ne_Entity_FindComponent_t =
     unsafe extern "C" fn(entity: *mut c_void, r#type: *const c_void) -> *mut c_void;
@@ -5355,12 +5359,20 @@ pub type Ne_Handle_WebSocketUpgradeWait_t = unsafe extern "C" fn(
 );
 pub type Ne_HashMap_AtByteKey_OrThrow_t =
     unsafe extern "C" fn(map_ref: *mut *mut c_void, key_obj: *mut c_void);
+pub type Ne_HashMap_CopyCtor_Elem20_t =
+    unsafe extern "C" fn(dst: *mut c_void, src: *const c_void) -> *mut c_void;
+pub type Ne_HashMap_CopyCtor_U32Key_PooledNodes_t =
+    unsafe extern "C" fn(dst: *mut c_void, src: *mut c_void) -> *mut c_void;
 pub type Ne_HashMap_DestroyBuckets_NestedMapValues_t = unsafe extern "C" fn(map: *mut c_void);
 pub type Ne_HashMap_Emplace_StrStrNode_t =
     unsafe extern "C" fn(map: *mut c_void, out_result: *mut c_void) -> *mut c_void;
 pub type Ne_HashMap_Erase_U16Key_NestedMapValue_t = unsafe extern "C" fn(map: *mut c_void, key: *mut u16);
+pub type Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8_t =
+    unsafe extern "C" fn(map: *mut c_void, outSlotState: *mut c_void, key: *const u8) -> *mut c_void;
 pub type Ne_HashMap_FindOrInsert_ByteKey_t = unsafe extern "C" fn(map: *mut c_void, key: u8) -> *mut c_void;
 pub type Ne_HashMap_Rehash_KeyU16_Elem0C_t = unsafe extern "C" fn(map: *mut c_void, newBucketCount: u64);
+pub type Ne_HashMap_Rehash_KeyU16_OwnedPtrVec_Elem28_t =
+    unsafe extern "C" fn(map: *mut c_void, newBucketCount: u64);
 pub type Ne_HashMap_Rehash_KeyU32_U32Vec_Elem28_t =
     unsafe extern "C" fn(map: *mut c_void, newBucketCount: u64);
 pub type Ne_HashMap_Rehash_KeyU8_StrVec_Elem30_t =
@@ -5399,6 +5411,7 @@ pub type Ne_Map_EraseSubtree_NodeAlloc_t =
 pub type Ne_Map_InsertUnique_StringKey_t =
     unsafe extern "C" fn(map: *mut c_void, out_it: *mut c_void, key_node: *mut c_void) -> *mut c_void;
 pub type Ne_NodePool_GrowBlock_Elem24_140fba280_t = unsafe extern "C" fn(pool: *mut c_void);
+pub type Ne_NodePool_Grow_Elem96_t = unsafe extern "C" fn(pool: *mut c_void);
 pub type Ne_Optional_Assign_InlineVec_Elem48_t = unsafe extern "C" fn(dst: *mut c_void, src: *const c_void);
 pub type Ne_Parse_Long_t = unsafe extern "C" fn(text: *const c_char, end: *mut *mut c_char, base: i32) -> i32;
 pub type Ne_PhysBody_ApplyImpulse_t =
@@ -5417,8 +5430,12 @@ pub type Ne_Post_BusMessage_t = unsafe extern "C" fn(bus: *mut c_void, msg: *mut
 pub type Ne_Ref_AssignIntrusiveRc16_t =
     unsafe extern "C" fn(dst: *mut *mut c_void, src: *mut *mut c_void) -> *mut *mut c_void;
 pub type Ne_Rng_Mt19937_Refill_t = unsafe extern "C" fn(state: *mut u32) -> u32;
+pub type Ne_RobinHoodMapU16_FindOrReserveSlot_OwnedPtr_t =
+    unsafe extern "C" fn(map: *mut c_void, out_index_status: *mut u64, key: *mut u16);
 pub type Ne_RobinHoodMapU16_InsertKey_PtrSlot_140fb9ca0_t =
     unsafe extern "C" fn(map: *mut c_void, out_idx_state: *mut u64, key: *mut u16) -> *mut c_void;
+pub type Ne_RobinHoodMap_CopyConstruct_Elem16_140d41300_t =
+    unsafe extern "C" fn(dst: *mut c_void, src: *mut c_void) -> *mut c_void;
 pub type Ne_RobinHoodMap_EraseShiftBack_Elem24_t = unsafe extern "C" fn(map: *mut c_void, slot: i64);
 pub type Ne_RobinHoodMap_InsertSlot_ByteKey_Elem16_1412baa10_t =
     unsafe extern "C" fn(map: *mut c_void, out_slot_state: *mut u64, key: *mut u8) -> *mut u64;
@@ -5430,6 +5447,7 @@ pub type Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b4e20_t =
     unsafe extern "C" fn(map: *mut c_void, new_bucket_count: u64);
 pub type Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400_t =
     unsafe extern "C" fn(map: *mut c_void, new_bucket_count: u64);
+pub type Ne_RobinHoodMap_Rehash_U64Key_Elem16_t = unsafe extern "C" fn(map: *mut c_void, newBuckets: u64);
 pub type Ne_RobinHoodMap_U64_Rehash_Elem24_t = unsafe extern "C" fn(map: *mut c_void, new_bucket_count: u64);
 pub type Ne_SaveSystem2Win_Mount_t = unsafe extern "C" fn(
     device: *mut c_void,
@@ -5452,6 +5470,8 @@ pub type Ne_Sort_IntrosortDriverPtrsByKey_t =
 pub type Ne_Sort_IntrosortPtr_ByPackedU16At0C_t =
     unsafe extern "C" fn(first: *mut *mut c_void, last: *mut *mut c_void, depth_budget: u64);
 pub type Ne_Sort_IntrosortU16_t = unsafe extern "C" fn(first: *mut u16, last: *mut u16, depth: i64);
+pub type Ne_Sort_Introsort_Elem168_ByByteAt60_t =
+    unsafe extern "C" fn(first: *mut c_void, last: *mut c_void, depth_budget: u64);
 pub type Ne_Sort_Introsort_OwnedPtrPair16_t =
     unsafe extern "C" fn(first: *mut c_void, last: *mut c_void, depthBudget: i64);
 pub type Ne_Sort_Introsort_Ptr8_CmpFn_t =
@@ -5462,10 +5482,30 @@ pub type Ne_Sort_Introsort_PtrByWeightedScore_t = unsafe extern "C" fn(
     depth_budget: i64,
     ctx: *mut c_void,
 );
+pub type Ne_Sort_PartitionByMedian_Elem168_KeyU8_t =
+    unsafe extern "C" fn(out_pair: *mut *mut c_void, first: *mut c_void, last: *mut c_void);
 pub type Ne_Sort_PartitionMedianGuess_Elem64_ByteKey_t =
     unsafe extern "C" fn(out_pair: *mut *mut c_void, first: *mut u8, last: *mut u8);
 pub type Ne_Sort_PartitionMedian_Elem56_ByteKey_t =
     unsafe extern "C" fn(out_pair: *mut *mut c_void, first: *mut u8, last: *mut u8) -> *mut c_void;
+pub type Ne_StableSort_BufferedMerge_PtrByFloatA8_t = unsafe extern "C" fn(
+    first: *mut *mut c_void,
+    mid: *mut *mut c_void,
+    last: *mut *mut c_void,
+    count1: i64,
+    count2: i64,
+    temp_buf: *mut *mut c_void,
+    temp_cap: i64,
+);
+pub type Ne_StdHash_ForcedRehash_Key8_140b42c10_t = unsafe extern "C" fn(hash: *mut c_void, buckets: u64);
+pub type Ne_StdMap_TryEmplace_U64Key_Node48_t =
+    unsafe extern "C" fn(map: *mut c_void, out_it_bool: *mut c_void, key: *const u64) -> *mut c_void;
+pub type Ne_StdUnorderedSet_Emplace_U64_Node24_t =
+    unsafe extern "C" fn(set: *mut c_void, outPair: *mut c_void, key: *const u64) -> *mut c_void;
+pub type Ne_Std_IntroSortLoop_Pair16ByCStrAt10_t =
+    unsafe extern "C" fn(first: *mut c_void, last: *mut c_void, depth_limit: i64);
+pub type Ne_Std_IntroSortLoop_Pair16ByU16Key_t =
+    unsafe extern "C" fn(first: *mut c_void, last: *mut c_void, depth_limit: i64);
 pub type Ne_Std_ToString_Int32_t = unsafe extern "C" fn(out_string: *mut c_void, value: c_int) -> *mut c_void;
 pub type Ne_StringTable_Lookup_t = unsafe extern "C" fn(table: *mut c_void, hash: u64) -> *const c_char;
 pub type Ne_Subscribe_BusMessage_t =
@@ -5473,6 +5513,8 @@ pub type Ne_Subscribe_BusMessage_t =
 pub type Ne_TempPool_Alloc_t = unsafe extern "C" fn(pool: *mut c_void, size: u64, align: u64) -> *mut c_void;
 pub type Ne_Tree_EraseSubtree_NodeFlag19_t =
     unsafe extern "C" fn(tree: *mut c_void, alloc: *mut *mut c_void, node: *mut c_void);
+pub type Ne_VariantArray_Get_Value16_t =
+    unsafe extern "C" fn(arr: *mut c_void, index: u64, out: *mut u16) -> u32;
 pub type Ne_Vector_ConstructRange_Elem264_t =
     unsafe extern "C" fn(vec: *mut c_void, count: u64, first: *mut *mut c_void, last: *mut *mut c_void);
 pub type Ne_Vector_CopyConstruct_NamedEntry28_t =
@@ -5507,6 +5549,7 @@ pub type Ne_Vector_EmplaceBack_Elem48_TwoStrAlloc_t = unsafe extern "C" fn(
     strB: *const c_char,
     strA: *const c_char,
 ) -> u64;
+pub type Ne_Vector_EmplaceBack_OwnedPtr16_Empty_140cdd630_t = unsafe extern "C" fn(vec: *mut c_void) -> u64;
 pub type Ne_Vector_MoveAssign_StrElem30_t =
     unsafe extern "C" fn(dst: *mut c_void, src: *mut c_void) -> *mut c_void;
 pub type Ne_Vector_PushBack_Elem1008_RnDViewModel_t =
@@ -5514,12 +5557,15 @@ pub type Ne_Vector_PushBack_Elem1008_RnDViewModel_t =
 pub type Ne_Vector_PushBack_Elem328_VmSlot_t = unsafe extern "C" fn(vec: *mut c_void, elem: *mut c_void);
 pub type Ne_Vector_PushBack_Elem64_WithCallback_t =
     unsafe extern "C" fn(vec: *mut *mut c_void, elem: *mut c_void) -> u64;
+pub type Ne_Vector_PushBack_OwnedPtr16_Move_140cdd770_t =
+    unsafe extern "C" fn(vec: *mut c_void, elem: *mut c_void) -> u64;
 pub type Ne_Vector_PushBack_SharedPtrFromOwned_t =
     unsafe extern "C" fn(vec: *mut c_void, owned_pair: *mut c_void) -> u64;
 pub type Ne_Vector_PushBack_U16U32Pair_Elem8_t =
     unsafe extern "C" fn(vec: *mut c_void, a: *mut u16, b: *mut u32);
 pub type Ne_Vector_ReallocInsert_Elem40_NestedVec264_t =
     unsafe extern "C" fn(vec: *mut c_void, pos: *mut c_void, src: *mut c_void);
+pub type Ne_Vector_Reserve_Elem72_TwoInnerVecs_t = unsafe extern "C" fn(vec: *mut c_void, n: u64);
 pub type Ne_Wwise_ConvolutionReverb_InitImpl_t =
     unsafe extern "C" fn(fx: *mut c_void, a2: u32, a3: u32) -> u64;
 pub type Sess_Apply_ContentAvailability_t =
@@ -15382,6 +15428,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_AsyncQueue_Post_Msg_14568abd8: Binding = Binding {
+        id: "Ne_AsyncQueue_Post_Msg_14568abd8",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_AudioIo_OpenFileRequest: Binding = Binding {
         id: "Ne_AudioIo_OpenFileRequest",
         kind: "func",
@@ -16027,6 +16078,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_DataArray_GetElem_AsU64: Binding = Binding {
+        id: "Ne_DataArray_GetElem_AsU64",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_DataReader_DetectFormat: Binding = Binding {
         id: "Ne_DataReader_DetectFormat",
         kind: "func",
@@ -16387,6 +16443,16 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_HashMap_CopyCtor_Elem20: Binding = Binding {
+        id: "Ne_HashMap_CopyCtor_Elem20",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_HashMap_CopyCtor_U32Key_PooledNodes: Binding = Binding {
+        id: "Ne_HashMap_CopyCtor_U32Key_PooledNodes",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_HashMap_DestroyBuckets_NestedMapValues: Binding = Binding {
         id: "Ne_HashMap_DestroyBuckets_NestedMapValues",
         kind: "func",
@@ -16439,6 +16505,11 @@ pub mod bindings {
     };
     pub const Ne_HashMap_FatalStub_SkidmarksB: Binding = Binding {
         id: "Ne_HashMap_FatalStub_SkidmarksB",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8: Binding = Binding {
+        id: "Ne_HashMap_FindOrAllocSlot_KeyU8_Elem8",
         kind: "func",
         status: Status::Experimental,
     };
@@ -16554,6 +16625,11 @@ pub mod bindings {
     };
     pub const Ne_HashMap_Rehash_KeyU16_Elem0C: Binding = Binding {
         id: "Ne_HashMap_Rehash_KeyU16_Elem0C",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_HashMap_Rehash_KeyU16_OwnedPtrVec_Elem28: Binding = Binding {
+        id: "Ne_HashMap_Rehash_KeyU16_OwnedPtrVec_Elem28",
         kind: "func",
         status: Status::Experimental,
     };
@@ -17707,6 +17783,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_NodePool_Grow_Elem96: Binding = Binding {
+        id: "Ne_NodePool_Grow_Elem96",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_NodeTable_FindIndexByHash: Binding = Binding {
         id: "Ne_NodeTable_FindIndexByHash",
         kind: "func",
@@ -18342,6 +18423,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_RobinHoodMapU16_FindOrReserveSlot_OwnedPtr: Binding = Binding {
+        id: "Ne_RobinHoodMapU16_FindOrReserveSlot_OwnedPtr",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_RobinHoodMapU16_InsertKey_PtrSlot_140fb9ca0: Binding = Binding {
         id: "Ne_RobinHoodMapU16_InsertKey_PtrSlot_140fb9ca0",
         kind: "func",
@@ -18349,6 +18435,11 @@ pub mod bindings {
     };
     pub const Ne_RobinHoodMap_ClearDestroy: Binding = Binding {
         id: "Ne_RobinHoodMap_ClearDestroy",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_RobinHoodMap_CopyConstruct_Elem16_140d41300: Binding = Binding {
+        id: "Ne_RobinHoodMap_CopyConstruct_Elem16_140d41300",
         kind: "func",
         status: Status::Experimental,
     };
@@ -18389,6 +18480,11 @@ pub mod bindings {
     };
     pub const Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400: Binding = Binding {
         id: "Ne_RobinHoodMap_Rehash_ByteKey_Elem16_1411b5400",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_RobinHoodMap_Rehash_U64Key_Elem16: Binding = Binding {
+        id: "Ne_RobinHoodMap_Rehash_U64Key_Elem16",
         kind: "func",
         status: Status::Experimental,
     };
@@ -18772,6 +18868,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Sort_Introsort_Elem168_ByByteAt60: Binding = Binding {
+        id: "Ne_Sort_Introsort_Elem168_ByByteAt60",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Sort_Introsort_Elem48: Binding = Binding {
         id: "Ne_Sort_Introsort_Elem48",
         kind: "func",
@@ -18802,6 +18903,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Sort_PartitionByMedian_Elem168_KeyU8: Binding = Binding {
+        id: "Ne_Sort_PartitionByMedian_Elem168_KeyU8",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Sort_PartitionMedianGuess_Elem64_ByteKey: Binding = Binding {
         id: "Ne_Sort_PartitionMedianGuess_Elem64_ByteKey",
         kind: "func",
@@ -18809,6 +18915,16 @@ pub mod bindings {
     };
     pub const Ne_Sort_PartitionMedian_Elem56_ByteKey: Binding = Binding {
         id: "Ne_Sort_PartitionMedian_Elem56_ByteKey",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_StableSort_BufferedMerge_PtrByFloatA8: Binding = Binding {
+        id: "Ne_StableSort_BufferedMerge_PtrByFloatA8",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_StdHash_ForcedRehash_Key8_140b42c10: Binding = Binding {
+        id: "Ne_StdHash_ForcedRehash_Key8_140b42c10",
         kind: "func",
         status: Status::Experimental,
     };
@@ -18822,8 +18938,28 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_StdMap_TryEmplace_U64Key_Node48: Binding = Binding {
+        id: "Ne_StdMap_TryEmplace_U64Key_Node48",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_StdUnorderedSet_Emplace_U64_Node24: Binding = Binding {
+        id: "Ne_StdUnorderedSet_Emplace_U64_Node24",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Std_FatalExceptionTerminate: Binding = Binding {
         id: "Ne_Std_FatalExceptionTerminate",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Std_IntroSortLoop_Pair16ByCStrAt10: Binding = Binding {
+        id: "Ne_Std_IntroSortLoop_Pair16ByCStrAt10",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Std_IntroSortLoop_Pair16ByU16Key: Binding = Binding {
+        id: "Ne_Std_IntroSortLoop_Pair16ByU16Key",
         kind: "func",
         status: Status::Experimental,
     };
@@ -19317,6 +19453,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_VariantArray_Get_Value16: Binding = Binding {
+        id: "Ne_VariantArray_Get_Value16",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Variant_FormatToString: Binding = Binding {
         id: "Ne_Variant_FormatToString",
         kind: "func",
@@ -19407,6 +19548,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Vector_EmplaceBack_OwnedPtr16_Empty_140cdd630: Binding = Binding {
+        id: "Ne_Vector_EmplaceBack_OwnedPtr16_Empty_140cdd630",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Vector_GrowEmplace_Elem384: Binding = Binding {
         id: "Ne_Vector_GrowEmplace_Elem384",
         kind: "func",
@@ -19442,6 +19588,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Vector_PushBack_OwnedPtr16_Move_140cdd770: Binding = Binding {
+        id: "Ne_Vector_PushBack_OwnedPtr16_Move_140cdd770",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Vector_PushBack_Ptr_Locked: Binding = Binding {
         id: "Ne_Vector_PushBack_Ptr_Locked",
         kind: "func",
@@ -19459,6 +19610,11 @@ pub mod bindings {
     };
     pub const Ne_Vector_ReallocInsert_Elem40_NestedVec264: Binding = Binding {
         id: "Ne_Vector_ReallocInsert_Elem40_NestedVec264",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Vector_Reserve_Elem72_TwoInnerVecs: Binding = Binding {
+        id: "Ne_Vector_Reserve_Elem72_TwoInnerVecs",
         kind: "func",
         status: Status::Experimental,
     };
