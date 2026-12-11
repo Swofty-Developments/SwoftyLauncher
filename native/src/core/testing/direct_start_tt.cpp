@@ -374,6 +374,29 @@ uint8_t *tt_component(uint8_t *mode)
     return nullptr;
 }
 
+uint8_t *hot_holder(uint8_t *mode, std::string &why)
+{
+    auto *comp = tt_component(mode);
+    if (!comp) {
+        why = "the Time Trial component (vtable 0x1457b13d0) is not among the mode's components";
+        return nullptr;
+    }
+    auto *hot = at<uint8_t *>(comp, TT_HOT_LOAD);
+    if (!hot || !swofty::mem::readable(hot, HOT_TEAM_SET + 8)) {
+        why = "the Time Trial component has no hot load holder";
+        return nullptr;
+    }
+    return hot;
+}
+
+void write_hot_pair(uint8_t *hot, uint32_t team, uint32_t vehicle)
+{
+    std::memcpy(hot + HOT_VEHICLE, &vehicle, sizeof vehicle);
+    std::memcpy(hot + HOT_TEAM, &team, sizeof team);
+    hot[HOT_VEHICLE_SET] = 1;
+    hot[HOT_TEAM_SET] = 1;
+}
+
 Setup set_team(uint8_t *e, uint8_t *list, const std::string &want, std::string &why)
 {
     auto *begin = at<uint8_t *>(list, LIST_BEGIN), *end = at<uint8_t *>(list, LIST_END);
@@ -406,28 +429,18 @@ Setup set_team(uint8_t *e, uint8_t *list, const std::string &want, std::string &
         why = "the list's " + labels[size_t(i)] + " entrant has no vehicle";
         return Setup::failed;
     }
-    uint8_t *comp = tt_component(st.mode);
-    if (!comp) {
-        why = "the Time Trial component (vtable 0x1457b13d0) is not among the mode's components";
+    auto *hot = hot_holder(st.mode, why);
+    if (!hot)
         return Setup::failed;
-    }
-    auto *hot = at<uint8_t *>(comp, TT_HOT_LOAD);
-    if (!hot || !swofty::mem::readable(hot, HOT_TEAM_SET + 8)) {
-        why = "the Time Trial component has no hot load holder";
-        return Setup::failed;
-    }
-    *reinterpret_cast<uint32_t *>(hot + HOT_VEHICLE) = vehicle;
-    hot[HOT_VEHICLE_SET] = 1;
-    *reinterpret_cast<uint32_t *>(hot + HOT_TEAM) = team;
-    hot[HOT_TEAM_SET] = 1;
+    write_hot_pair(hot, team, vehicle);
     int guard = *ptr<int>(game().player_guard), p = player_index();
     if (guard != 0 && guard != -1) {
         auto *sel = ptr<uint8_t>(game().player_entrants) + size_t(p) * PLAYER_STRIDE;
         *reinterpret_cast<uint32_t *>(sel + PLAYER_TEAM) = team;
         sel[PLAYER_TEAM_SET] = 1;
     }
-    swofty::log("[direct] Time Trial: team %s (team ref %08x, vehicle ref %08x) in the hot load holder %p of %p%s",
-                labels[size_t(i)].c_str(), team, vehicle, hot, comp,
+    swofty::log("[direct] Time Trial: team %s (team ref %08x, vehicle ref %08x) in the hot load holder %p%s",
+                labels[size_t(i)].c_str(), team, vehicle, hot,
                 guard != 0 && guard != -1 ? " and the player's entrant selection" : "");
     return Setup::done;
 }
@@ -795,6 +808,50 @@ std::string player_team()
     std::string name;
     player_team(ref, name);
     return name;
+}
+
+bool frontend_garage_pair(const std::string &list_name, uint32_t &team, uint32_t &vehicle, std::string &why)
+{
+    void *mode = nullptr, *entity = nullptr;
+    mode_objects(mode, entity);
+    auto *hot = hot_holder(static_cast<uint8_t *>(mode), why);
+    if (!hot)
+        return false;
+    // An existing override belongs to a direct start, replay, or in-session car change.
+    if (hot[HOT_VEHICLE_SET] || hot[HOT_TEAM_SET])
+        return false;
+    std::string name;
+    if (!entity || !swofty::mem::readable(entity, ENTITY_LIST + 8) || !player_team(team, name)) {
+        why = "the front end has no selected team in the Time Trial list";
+        return false;
+    }
+    auto *list = at<uint8_t *>(entity, ENTITY_LIST);
+    if (!list || !swofty::mem::readable(list, LIST_NAME + 8)) {
+        why = "the Time Trial list is unreadable";
+        return false;
+    }
+    const char *label = holder_name(list, LIST_NAME);
+    if (!label || list_name != label) {
+        why = "the Time Trial mode has a different entrant list";
+        return false;
+    }
+    uintptr_t begin = at<uintptr_t>(list, LIST_BEGIN), end = at<uintptr_t>(list, LIST_END);
+    if (!begin || end <= begin || (end - begin) % RECORD || (end - begin) / RECORD > 4096 ||
+        !swofty::mem::readable(ptr<void>(begin), end - begin)) {
+        why = "the selected Time Trial list has no readable entrants";
+        return false;
+    }
+    for (uintptr_t record = begin; record < end; record += RECORD) {
+        const auto *row = ptr<const uint8_t>(record);
+        if (at<uint32_t>(row, RECORD_TEAM) != team)
+            continue;
+        vehicle = at<uint32_t>(row, RECORD_VEHICLE);
+        if (ref_index(vehicle) == NO_REF)
+            break;
+        return true;
+    }
+    why = "the selected Time Trial entrant has no vehicle";
+    return false;
 }
 
 std::string team_of(uint32_t ref)

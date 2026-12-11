@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "name": "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk",
+ "table": "functions",
+ "author": "swofty",
+ "row": {
+  "addr": "0x141969d50",
+  "level": "L2",
+  "subsystem": "ui",
+  "proto": "void Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk(void *model, const void *entrant)",
+  "evidence": "decomp:re/decomp/141969d50.c;xref:0x141bfc116,0x141bfeb46,0x141bfebbc,0x141deff8e,0x141df165f,0x141df18a7",
+  "notes": "Thunk (jmp) into the .data1 body 0x14bb8d450. The special livery list model (team select vm+0x700): writes the u32 at the entrant (vehicle key: kind byte +0, u16 index +2) to model+0x120, sets each entry's bool node +0x6930 to whether its vehicle node matches, then points current_livery (model+0x48) at the matching node's selected entry (index node+0x50) and copies that entry's livery_owned into show_livery_panel (model+0x88). The team select tick 0x141bfd390 calls it with Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant's out[1] on every selection change, before Ui_Find_EntryByHandleKey_Stride6980 and the turntable spawn 0x141bffb30."
+ },
+ "signature": {
+  "id": "ui.special_livery_model_set_current_vehicle_thunk",
+  "section": ".xtls",
+  "pattern": "48 8B 94 24 88 07 00 00 48 89 F9 E8 ?? ?? ?? ?? C5 C8 57 F6 C5 F8 29 B4 24 E0 02 00 00",
+  "match": "0x141bfc10b",
+  "anchor": "0xc",
+  "resolve": {
+   "kind": "rel32",
+   "insn": 11
+  },
+  "target": "0x141969d50",
+  "kind": "call",
+  "names": [
+   "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-10",
+    "by": "codex",
+    "how": "static"
+   },
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-10",
+    "by": "codex",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/frontend/team_groups.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "codex",
+   "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141bfdd0b",
+    "target": "0x14196b530"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "b9a868a983844e53c63c5c7ac4937c65865de470545db43adce8a47e11612437"
+  },
+  {
+   "by": "codex",
+   "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141bfc10b",
+    "target": "0x141969d50"
+   },
+   "sigcheck": "passed",
+   "digest": "222524cff3509078dec4ba462d2d7c3cba37637488b8148d04bd38620cae5a31"
+  }
+ ]
+}

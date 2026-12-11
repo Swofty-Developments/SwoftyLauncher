@@ -480,7 +480,7 @@ inline BoxInfo box_from_package(const std::string &id, const Value &pkg, const L
     if (pkg["setup_mode"].is_string())
         b.setup_mode = std::string(pkg["setup_mode"].as_string());
     // The list's season, its row found by index, only for a box that names its own world (content.package 1.7
-    // world, on with SWOFTY_BOX_OWN_WORLDS=1): its swofty_world_ season gives the world the guard checks. Other boxes
+    // world): its swofty_world_ season gives the world the guard checks. Other boxes
     // leave it unread, as they always have in game: their season would narrow worlds_for, and an 11 or 12 team box's
     // garage world (a swofty_box_ season) would get the garages rule, a change to boxes players run today.
     if (pkg["world"]["name"].is_string())
@@ -488,10 +488,23 @@ inline BoxInfo box_from_package(const std::string &id, const Value &pkg, const L
             b.season = db_text(live.text, *row + ".season");
     b.layer = own_layer(live, b.season);
     if (pkg["world"]["name"].is_string() && b.season.rfind("swofty_world_", 0) == 0) {
-        b.own_world = std::string(pkg["world"]["name"].as_string());
-        if (auto t = tracks ? tracks(b.own_world) : std::nullopt) {
-            b.world_checked = true;
-            b.world_tracks = *t;
+        namespace bw = content::box_world;
+        std::string name(pkg["world"]["name"].as_string());
+        // An opt-in box can carry the named season even when its archive is absent and its layer is stock.
+        bool uses_archive = true;
+        if (pkg["world"]["auto_enable"].as_bool()) {
+            auto layer = live.row ? live.row(std::string(bw::LAYERS) + "#" + bw::LAYER_ROW, b.season + "_world")
+                                  : std::nullopt;
+            uses_archive = layer && live.text &&
+                           db_text(live.text, db_row_path(bw::LAYERS, bw::LAYER_ROW, *layer) + ".worldEri") ==
+                               bw::world_eri(name);
+        }
+        if (uses_archive) {
+            b.own_world = std::move(name);
+            if (auto t = tracks ? tracks(b.own_world) : std::nullopt) {
+                b.world_checked = true;
+                b.world_tracks = *t;
+            }
         }
     }
     auto teams = pkg["teams"].if_array();

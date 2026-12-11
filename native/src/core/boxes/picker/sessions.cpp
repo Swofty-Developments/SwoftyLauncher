@@ -6,11 +6,16 @@
 #include "core/apply/content/appliers.hpp"
 #include "core/apply/moments.hpp"
 #include "core/apply/scheduler.hpp"
+#include "core/apply/tracks/box.hpp"
 #include "core/boxes/box_grid.hpp"
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
 #include "core/capacity/relocate.hpp"
+#include "core/guards/garage/garage_slots_logic.hpp"
+#include "core/registry/store.hpp"
+#include "core/registry/table.hpp"
+#include "core/testing/direct_start_tt.hpp"
 
 #include <optional>
 #include <set>
@@ -360,6 +365,35 @@ void follow_loaded_list(const LoadSeen &seen)
         swofty_core::apply::moments::box_picked(f.box.c_str(), reinterpret_cast<const void *>(seen.ctx));
 }
 
+void arm_gt3_time_trial_garage(const LoadSeen &seen)
+{
+    namespace trk = swofty_core::apply::tracks;
+    namespace tt = runtime::direct_start::tt;
+    constexpr const char *package = "swofty.gt3/gt3_tt";
+    if (!seen.time_trial || seen.pressed != seen.list ||
+        swofty_core::apply::scheduler().find_package(seen.list) != package)
+        return;
+    auto &store = swofty_core::registry::store();
+    auto record = store.get("content.package", package);
+    if (record.status != swofty_core::registry::Status::ok || !record.value["world"]["auto_enable"].as_bool())
+        return;
+    std::string track = runtime::track_select_time_trial();
+    if (track.empty())
+        track = tt::session_track();
+    auto box = trk::box_info(store, package, seen.list);
+    if (box.own_world != "gt3" || !box.world_checked || !trk::facts_has(box.world_tracks, track))
+        return;
+    uint32_t team = 0, vehicle = 0;
+    std::string why;
+    if (tt::frontend_garage_pair(seen.list, team, vehicle, why)) {
+        runtime::garage_slots::set_time_trial_player(team, vehicle);
+        swofty::log("[garage] Time Trial %s at %s: selected team %08x, vehicle %08x",
+                    seen.list.c_str(), track.c_str(), team, vehicle);
+    } else if (!why.empty()) {
+        swofty::log("[garage] Time Trial %s: could not resolve the selected car (%s)", seen.list.c_str(), why.c_str());
+    }
+}
+
 // The line that shows an online career's session load ran as a Driver Career's (its room's addon set is known), with the
 // list the session loads.
 void room_career_line(uintptr_t ctx, bool room_set)
@@ -472,6 +506,7 @@ namespace runtime {
 void era_session_load()
 {
     swofty_core::capacity::placement_session_load();
+    garage_slots::set_time_trial_player();
     LoadSeen seen;
     std::set<std::string> room_addons;
     seen.room_set = online_career_room_set(room_addons);
@@ -480,6 +515,7 @@ void era_session_load()
         session_load_held(seen);
     }
     follow_loaded_list(seen);
+    arm_gt3_time_trial_garage(seen);
 }
 
 namespace {
@@ -628,6 +664,8 @@ void era_session_trace(const char *state, int to)
 
 void era_session_unloaded(const char *state, int to)
 {
+    if (state && to == 1 && !std::strcmp(state, "StateUnloadSession"))
+        garage_slots::set_time_trial_player();
     if (!state || !logic::time_trial_cut_off(state, to))
         return;
     time_trial_guard.budget = -1;

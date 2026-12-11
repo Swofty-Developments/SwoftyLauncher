@@ -5096,6 +5096,8 @@ pub type Game_OptionRestriction_Register_t = unsafe extern "C" fn(restriction: *
 pub type Game_OptionsStore_FindOption_t =
     unsafe extern "C" fn(map: *mut c_void, name: *mut *const c_char) -> u64;
 pub type Game_PauseAvailabilityVM_OnActivate_t = unsafe extern "C" fn(vm: *mut c_void);
+pub type Game_PerCarValueBucket_PostChangeMessage_t =
+    unsafe extern "C" fn(self_: *mut c_void, vehicle_id: u8);
 pub type Game_PhotoMode_InitDependencies_t =
     unsafe extern "C" fn(self_: *mut c_void, serviceProvider: *mut c_void) -> c_int;
 pub type Game_PhysicsObjects_LoadResource_t = unsafe extern "C" fn(
@@ -13136,6 +13138,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_PerCarValueBucket_PostChangeMessage: Binding = Binding {
+        id: "Game_PerCarValueBucket_PostChangeMessage",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_PhotoModeHelper_CaptureFrame: Binding = Binding {
         id: "Game_PhotoModeHelper_CaptureFrame",
         kind: "func",
@@ -14258,6 +14265,11 @@ pub mod bindings {
     };
     pub const Game_Social_OnFriendSearchDone: Binding = Binding {
         id: "Game_Social_OnFriendSearchDone",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_SoloTeamSelectVm_HandleCommand: Binding = Binding {
+        id: "Game_SoloTeamSelectVm_HandleCommand",
         kind: "func",
         status: Status::Experimental,
     };
@@ -24718,6 +24730,16 @@ pub mod bindings {
     };
     pub const site_Game_TrackInfoHeightTileGrowLimit: Binding = Binding {
         id: "site_Game_TrackInfoHeightTileGrowLimit",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_LoadGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_LoadGarageProbe",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_NoGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_NoGarageProbe",
         kind: "site",
         status: Status::Experimental,
     };

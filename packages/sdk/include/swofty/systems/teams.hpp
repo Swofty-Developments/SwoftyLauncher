@@ -124,6 +124,28 @@ struct VehicleOverride {
 SWOFTY_RECORD(VehicleOverride, package, team, drivers, vehicle, livery, when)
 SWOFTY_RECORD_REGISTRY(VehicleOverride, "team.vehicle_override")
 
+// One team of a select group's tile.
+struct SelectGroupMember {
+    Ref<Identity> team;
+    Text title;       // the model's name in the special liveries panel; empty: the team's row label
+    Text description; // a line under the name, before the member's place ("2 / 5")
+};
+SWOFTY_RECORD(SelectGroupMember, team, title, description)
+
+// Teams of a box list shown on the Grand Prix and Time Trial team select as one tile (experimental): the special
+// liveries button steps the tile and the turntable through its members, and picking the tile picks the member shown.
+// A list no group names keeps the stock tiles.
+struct SelectGroup {
+    static constexpr Version version{1, 0};
+    std::vector<Ref<content::Package>> lists; // the packages whose entrant lists show the group
+    Text name;                                // the tile's name (a make)
+    int order = 0;                            // lowest first among the list's groups, then by id
+    std::vector<SelectGroupMember> members;
+    json::Value extra;
+};
+SWOFTY_RECORD(SelectGroup, lists, name, order, members)
+SWOFTY_RECORD_REGISTRY(SelectGroup, "team.select_group")
+
 inline Registry<Constructor> constructors{"team.constructor",
                                           {.applies = Applies::boot, .shared = {.provider_registry = "team.identity"}}};
 inline Registry<Identity> identities{"team.identity", {.applies = Applies::boot}};
@@ -131,6 +153,7 @@ inline Registry<Logo> logos{"team.logo", {.applies = Applies::read}};
 inline Registry<PitTimes> pit_times{"team.pit_times", {.applies = Applies::boot}};
 inline Registry<Garage> garages{"team.garage", {.applies = Applies::boot}};
 inline Registry<VehicleOverride> vehicle_overrides{"team.vehicle_override", {.applies = Applies::session}};
+inline Registry<SelectGroup> select_groups{"team.select_group", {.applies = Applies::read}};
 
 inline Result set_logo(Ref<Identity> team, Ref<Logo> logo)
 {
