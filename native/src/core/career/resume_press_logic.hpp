@@ -67,6 +67,11 @@ inline int stock_card_index(const Card (&cards)[CARD_COUNT], uint64_t id)
 
 inline bool stock_has(const Card (&cards)[CARD_COUNT], uint64_t id) { return stock_card_index(cards, id) >= 0; }
 
+inline bool stock_card_can_load(const Facts &f)
+{
+    return stock_has(f.stock, f.target) || (f.card0.read && f.card0.has_save && f.card0.id != 0);
+}
+
 inline std::string group_text(std::string_view g) { return g.empty() ? "(none)" : std::string(g); }
 
 inline std::string busy_reason(const Facts &f)
@@ -102,8 +107,8 @@ inline std::string opened_refusal(const Facts &f)
     std::string r = busy_reason(f);
     if (!r.empty())
         return r;
-    if (stock_group(f.want_group) && !stock_has(f.stock, f.target))
-        return "the built-in continue screen has no populated card for slot id " + std::to_string(f.target);
+    if (stock_group(f.want_group) && !stock_card_can_load(f))
+        return "the built-in continue screen has no populated card to load slot id " + std::to_string(f.target);
     if (!f.listed && !stock_has(f.stock, f.target))
         return "slot id " + std::to_string(f.target) + " is neither a saved card on the continue screen nor a listed career";
     return {};
@@ -114,8 +119,11 @@ inline std::string press_refusal(const Facts &f)
     std::string r = opened_refusal(f);
     if (!r.empty())
         return r;
-    if (stock_group(f.want_group))
+    if (stock_group(f.want_group)) {
+        if (!stock_has(f.stock, f.target))
+            return "no populated card holds the requested slot id " + std::to_string(f.target);
         return wizard_reason(f);
+    }
     if (!f.card0.read || !f.card0.has_save)
         return "card 0 has no save, so PressSlot would start a new career (pending 3)";
     if (f.card0.id != f.target)

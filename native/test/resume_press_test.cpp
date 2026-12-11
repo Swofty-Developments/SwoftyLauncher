@@ -130,10 +130,16 @@ static void press()
     expect(rl::press_refusal(f).empty(), "a stock career with its own group and mode passes");
     f.stock[0] = f.card0 = {true, false, 7};
     expect(!rl::opened_refusal(f).empty() && !rl::press_refusal(f).empty(),
-           "a stock career known only to the global list cannot be pressed");
+           "a stock career cannot load through an empty fallback card");
     f.stock[2] = {true, true, 7};
     expect(rl::stock_card_index(f.stock, f.target) == 2 && rl::press_refusal(f).empty(),
            "a stock career uses its populated card even when the first card is empty");
+    f.stock[2] = {};
+    f.stock[0] = f.card0 = {true, true, 12};
+    expect(rl::opened_refusal(f).empty() && !rl::press_refusal(f).empty(),
+           "a listed stock career can prepare a populated fallback card but must verify its new slot before pressing");
+    f.stock[0] = f.card0 = {true, true, 7};
+    expect(rl::press_refusal(f).empty(), "a prepared and reread fallback card can continue the stock career");
     expect(rl::group_choice("f1_career_2025", "f1_career_progressive", "x") == "f1_career_2025",
            "a row's own group is used first");
     expect(rl::group_choice("", "f1_career_progressive", "x") == "f1_career_progressive",
