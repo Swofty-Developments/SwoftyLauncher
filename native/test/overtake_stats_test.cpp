@@ -26,7 +26,7 @@ int main()
     assert(!stats::extended_offline_gp(true, 26));
     assert(stats::extended_offline_gp(true, 28));
     assert(stats::extended_offline_gp(true, 60));
-    assert(!stats::extended_offline_gp(true, 61));
+    assert(!stats::extended_offline_gp(true, swofty_core::capacity::VEHICLES + 1));
     assert(!stats::skip_scan_vehicle(25));
     assert(stats::skip_scan_vehicle(26));
     assert(stats::skip_scan_vehicle(59));
