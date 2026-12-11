@@ -69,7 +69,7 @@ const runtime::Sig S_UPDATE_VEHICLE{
     "29 84 24 D0 00 00 00 C5 F8 29 BC 24 C0 00 00 00 C5 F8 29 B4 24 B0 00 00 00 48 89 CF 44 0F B6 FA 48 8B 81 10 01 00 00 48 8B "
     "89 18 01 00 00",
     0x2e93110};
-constexpr size_t SYSTEM_LIST = 0x110, SYSTEM_LIST_END = 0x118, SYSTEM_LIST_CAP = 0x120, COUNT_IDS = tmod::MAX_LIST;
+constexpr size_t SYSTEM_LIST = 0x110, SYSTEM_LIST_END = 0x118, COUNT_IDS = tmod::MAX_LIST;
 std::atomic<uint32_t> update_counts[COUNT_IDS];
 std::atomic<uintptr_t> update_system{0};
 safetyhook::InlineHook update_hook_handle;
@@ -86,11 +86,10 @@ std::atomic<int> list_logged{0};
 
 tmod::ListBounds read_update_list(uintptr_t system, uintptr_t &begin)
 {
-    uintptr_t end = 0, limit = 0;
-    if (!system || !mem::read(system + SYSTEM_LIST, begin) || !mem::read(system + SYSTEM_LIST_END, end) ||
-        !mem::read(system + SYSTEM_LIST_CAP, limit))
+    uintptr_t end = 0;
+    if (!system || !mem::read(system + SYSTEM_LIST, begin) || !mem::read(system + SYSTEM_LIST_END, end))
         return {};
-    return tmod::list_bounds(begin, end, limit);
+    return tmod::list_bounds(begin, end);
 }
 
 void update_extras(void *system, uint32_t bound, float dt, void *camera, float scale, uint32_t cam)
@@ -136,8 +135,8 @@ void update_vehicle_hook(void *system, uint8_t idx, float dt, void *camera, floa
     if (sampled) {
         uintptr_t begin = 0;
         const auto list = read_update_list(uintptr_t(system), begin);
-        swofty::log("[tyres] native update enter: index %u, list valid %d, %zu entries, %zu capacity", unsigned(idx),
-                    list.valid, list.count, list.capacity);
+        swofty::log("[tyres] native update enter: index %u, list valid %d, %zu entries", unsigned(idx), list.valid,
+                    list.count);
     }
     update_hook_handle.call<void>(system, idx, dt, camera, scale, cam);
     if (sampled)
@@ -328,8 +327,7 @@ void log_update_counts(const char *when, uintptr_t car_list)
         swofty::log("[tyres] tyre system list (%s): the system %p could not be read", when, (void *)sys);
         return;
     }
-    swofty::log("[tyres] tyre system list (%s): %p, %llu entr(ies), capacity %llu", when, (void *)sys,
-                (unsigned long long)list.count, (unsigned long long)list.capacity);
+    swofty::log("[tyres] tyre system list (%s): %p, %zu entr(ies)", when, (void *)sys, list.count);
     for (size_t i = 0; i < list.count; i++) {
         uintptr_t entry = 0, car = 0, live = 0;
         uint8_t id = 0xff;

@@ -118,13 +118,15 @@ int main()
 
     constexpr uintptr_t base = 0x1000;
     constexpr size_t stride = sizeof(uintptr_t);
-    constexpr auto large = tmod::list_bounds(base, base + 61 * stride, base + 80 * stride);
-    CHECK(large.valid && large.count == 61 && large.capacity == 80, "the 60 racers and safety car fit the tyre list");
-    CHECK(!tmod::list_bounds(base, base - stride, base).valid &&
-              !tmod::list_bounds(base, base + stride, base).valid &&
-              !tmod::list_bounds(base, base + 1, base + stride).valid &&
-              !tmod::list_bounds(base, base + 65 * stride, base + 65 * stride).valid,
-          "malformed or oversized tyre vectors are rejected before any supplemental updates");
+    constexpr auto large = tmod::list_bounds(base, base + 61 * stride);
+    CHECK(large.valid && large.count == 61, "the 60 racers and safety car fit the tyre list");
+    CHECK(tmod::list_bounds(0, 0).valid && tmod::list_bounds(0, 0).count == 0 &&
+              tmod::list_bounds(base, base).valid && tmod::list_bounds(base, base).count == 0,
+          "unallocated and allocated empty tyre lists have zero entries");
+    CHECK(!tmod::list_bounds(0, stride).valid && !tmod::list_bounds(base, base - stride).valid &&
+              !tmod::list_bounds(base, base + 1).valid && !tmod::list_bounds(base + 1, base + stride + 1).valid &&
+              !tmod::list_bounds(base, base + 65 * stride).valid,
+          "malformed or oversized tyre lists are rejected before any supplemental updates");
     CHECK(tmod::vehicle_bit(60) == (uint64_t{1} << 60) && tmod::vehicle_bit(32) != tmod::vehicle_bit(0) &&
               tmod::vehicle_bit(64) == 0 && tmod::vehicle_bit(255) == 0,
           "large valid IDs have unique bits and invalid IDs have none");

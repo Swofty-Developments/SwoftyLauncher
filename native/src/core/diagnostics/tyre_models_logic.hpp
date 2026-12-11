@@ -107,18 +107,16 @@ constexpr size_t MAX_LIST = 64;
 
 struct ListBounds {
     size_t count;
-    size_t capacity;
     bool valid;
 };
 
-// Check the native vector before deriving its count or indexing it. Capacity can exceed the active grid size.
-constexpr ListBounds list_bounds(uintptr_t begin, uintptr_t end, uintptr_t limit)
+// The verified native list exposes begin and end only. A null pair is empty before the list is allocated.
+constexpr ListBounds list_bounds(uintptr_t begin, uintptr_t end)
 {
     constexpr size_t stride = sizeof(uintptr_t);
-    if (!begin || begin % stride || end < begin || limit < end ||
-        (end - begin) % stride || (limit - begin) % stride || (end - begin) / stride > MAX_LIST)
+    if ((!begin && end) || end < begin || begin % stride || end % stride || (end - begin) / stride > MAX_LIST)
         return {};
-    return {(end - begin) / stride, (limit - begin) / stride, true};
+    return {(end - begin) / stride, true};
 }
 
 constexpr uint64_t vehicle_bit(uint8_t id)
