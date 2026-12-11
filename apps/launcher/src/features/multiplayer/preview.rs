@@ -451,7 +451,7 @@ fn answer(phase: &str, reason: Option<&str>, host: bool, steps: Value, stage: &s
         "state": {
             "phase": phase, "host": host,
             "room": {"code": "F1-7KQ2MX", "name": "Sunday league", "public": true, "category": "f1_2025",
-                     "max_members": 20, "started": false, "host": "u1"},
+                     "max_members": 10, "started": false, "host": "u1"},
             "self_member": (if host { 1 } else { 2 }),
             "members": [
                 member("u1", if host { "You" } else { "Ana" }, 1, true, host, stage),
@@ -894,13 +894,13 @@ mod tests {
         std::fs::write(
             &file,
             r#"[{"code":"ABC123","name":"Sunday league","host":{"id":"u1","name":"swofty"},
-                "members":3,"max_members":20,"category":"f1_2025"}]"#,
+                "members":3,"max_members":10,"category":"f1_2025"}]"#,
         )
         .unwrap();
         assert!(rooms(false, Some(file.as_os_str())).is_none(), "a release build");
         let list = rooms(true, Some(file.as_os_str())).expect("a debug build");
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].max_members, 20);
+        assert_eq!(list[0].max_members, 10);
         assert!(rooms(true, None).is_none());
         std::fs::remove_dir_all(&dir).ok();
     }

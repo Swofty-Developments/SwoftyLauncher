@@ -42,7 +42,7 @@ pub(super) const EXIT_WAIT: Duration = Duration::from_secs(5);
 /// How long the room-outro interstitial holds before the player can dismiss it.
 pub(super) const OUTRO: Duration = Duration::from_secs(5);
 pub(super) const MIN_PLAYERS: u8 = 2;
-pub(super) const MAX_PLAYERS: u8 = 24;
+pub(super) const MAX_PLAYERS: u8 = 10;
 pub(super) const AVATARS_DIR: &str = "avatars";
 
 /// Every room size the create form offers, as the room server accepts them.
