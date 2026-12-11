@@ -1,7 +1,7 @@
 use crate::shell::{Shell, SliderSlot};
+use crate::ui::Toggle;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Toggle, label};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -42,12 +42,10 @@ impl Shell {
             .collect();
         v_flex()
             .gap(px(6.))
-            .child(
-                h_flex()
-                    .max_w(px(760.))
-                    .justify_between()
-                    .child(label(tr("SETTINGS"), p))
-                    .children(reset),
+            .children(
+                reset
+                    .into_iter()
+                    .map(|reset| h_flex().max_w(px(760.)).justify_end().child(reset)),
             )
             .child(
                 v_flex()
@@ -101,8 +99,8 @@ impl Shell {
                     }))
                     .into_any_element()
             }
-            OptionType::Choice => self.choice(&key, man, o, &value, cx),
-            OptionType::Slider => self.slider(&key, o, &value, p, cx),
+            OptionType::Choice => self.choice(&key, man, o, &value, locked, cx),
+            OptionType::Slider => self.slider(&key, o, &value, locked, p, cx),
         };
         h_flex()
             .px(px(12.))
@@ -151,6 +149,7 @@ impl Shell {
         man: &AddonManifest,
         o: &AddonOption,
         value: &serde_json::Value,
+        locked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let states = o.states();
@@ -163,7 +162,7 @@ impl Shell {
             .min_w(px(168.))
             .label(o.text(value))
             .dropdown_caret(true)
-            .disabled(self.vanilla())
+            .disabled(self.vanilla() || locked)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 for (i, s) in states.iter().enumerate() {
                     let (shell, man, id, v) = (shell.clone(), man.clone(), id.clone(), s.value.clone());
@@ -192,6 +191,7 @@ impl Shell {
         key: &str,
         o: &AddonOption,
         value: &serde_json::Value,
+        locked: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -207,7 +207,11 @@ impl Shell {
             .w(px(260.))
             .h(px(28.))
             .gap(px(12.))
-            .child(Slider::new(&slot.state).disabled(self.vanilla()).flex_1())
+            .child(
+                Slider::new(&slot.state)
+                    .disabled(self.vanilla() || locked)
+                    .flex_1(),
+            )
             .child(
                 div()
                     .w(px(48.))

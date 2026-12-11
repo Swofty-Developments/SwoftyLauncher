@@ -170,6 +170,7 @@ pub(crate) struct AddonsPage {
     pub(super) scroll_pending: bool,
     /// The addon a row click opened, and where the list was scrolled then.
     pub(super) opened_from: Option<(String, ListOffset)>,
+    pub(super) settings_addon: Option<String>,
     pub(super) animating: bool,
     pub(super) read_at: Option<Instant>,
     pub(super) open_pairs: HashSet<(String, String)>,
@@ -214,6 +215,7 @@ impl AddonsPage {
             seen: None,
             scroll_pending: false,
             opened_from: None,
+            settings_addon: None,
             animating: false,
             read_at: None,
             open_pairs: HashSet::new(),

@@ -10,7 +10,7 @@ use crate::ui::{Callout, addon_icon, back_row, chevron, fact, label, logo, tag};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, Selectable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::{AddonManifest, Category};
@@ -45,6 +45,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let show_settings = self.addons.settings_addon.as_deref() == Some(id);
         let changes = self.changes_of(id);
         let changelog = self
             .library
@@ -87,11 +88,8 @@ impl Shell {
         let advanced = self.detail_advanced(man, p, cx);
         let what = detail_what(m, &changes, p);
         let (actions, remove) = self.detail_buttons(m, p, cx);
-        let settings = if man.options.is_empty() {
-            None
-        } else {
-            Some(self.options_panel(man, p, cx).into_any_element())
-        };
+        let has_settings = !man.options.is_empty();
+        let show_settings = show_settings && has_settings;
         let conflicts = self.conflicts_block(id, p, cx).into_any_element();
         let flag = self.problem_list(id, p, cx);
         let withdrawn = self.withdrawn_callout(m, cx);
@@ -123,11 +121,45 @@ impl Shell {
             .children(changelog)
             .child(what)
             .child(conflicts)
-            .children(settings)
             .child(advanced);
-        let key = SharedString::from(format!("detail-{id}"));
+        let tabs = has_settings.then(|| {
+            let id = id.to_owned();
+            h_flex()
+                .gap(px(6.))
+                .child(
+                    Button::new("addon-overview")
+                        .tap_sm()
+                        .outline()
+                        .selected(!show_settings)
+                        .label(tr("Overview"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.addons.settings_addon = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("addon-settings")
+                        .tap_sm()
+                        .outline()
+                        .selected(show_settings)
+                        .label(tr("Settings"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.addons.settings_addon = Some(id.clone());
+                            cx.notify();
+                        })),
+                )
+        });
+        let body = if show_settings {
+            v_flex().child(self.options_panel(man, p, cx))
+        } else {
+            body
+        };
+        let key = SharedString::from(format!("detail-{id}-{show_settings}"));
         if inline {
-            return body
+            return v_flex()
+                .gap(px(14.))
+                .children(tabs)
+                .child(body)
                 .id(key)
                 .flex_shrink_0()
                 .px(px(20.))
@@ -154,6 +186,7 @@ impl Shell {
             .bg(p.surface)
             .overflow_hidden()
             .child(back)
+            .children(tabs.map(|tabs| tabs.px(px(18.)).pt(px(10.))))
             .child(
                 div()
                     .flex_1()
@@ -181,6 +214,7 @@ impl Shell {
         let Some(id) = self.navigation.open_addon.take() else {
             return;
         };
+        self.addons.settings_addon = None;
         let opened_from = self.addons.opened_from.take();
         let a = &self.addons;
         if self.layout.content_width < SPLIT_AT
