@@ -21,4 +21,17 @@ int main()
     assert(stats::live_vehicle(true, 28, 27, 0, 0) == stats::NO_VEHICLE);
     assert(stats::live_vehicle(true, 28, 27, stock, begin) == stats::NO_VEHICLE);
     assert(stats::live_vehicle(true, 28, 25, 0, 0) == 25);
+
+    assert(!stats::extended_offline_gp(false, 60));
+    assert(!stats::extended_offline_gp(true, 26));
+    assert(stats::extended_offline_gp(true, 28));
+    assert(stats::extended_offline_gp(true, 60));
+    assert(!stats::extended_offline_gp(true, 61));
+    assert(!stats::skip_scan_vehicle(25));
+    assert(stats::skip_scan_vehicle(26));
+    assert(stats::skip_scan_vehicle(59));
+    assert(stats::mask_vehicle(31) == 31);
+    assert(stats::mask_vehicle(32) == stats::NO_VEHICLE);
+    assert(stats::mask_vehicle(59) == stats::NO_VEHICLE);
+    assert(stats::mask_vehicle(stats::NO_VEHICLE) == stats::NO_VEHICLE);
 }
