@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::model::{back_offset, row_of};
 use super::needs::{Need, NeedKind};
 use super::row::{experimental_labels, fallback_icon};
@@ -126,8 +128,19 @@ impl Shell {
             .children(settings)
             .child(advanced);
         let key = SharedString::from(format!("detail-{id}"));
+        let body = if cx.reduce_motion() {
+            body.into_any_element()
+        } else {
+            body.with_animation(
+                SharedString::from(format!("addon-detail-enter-{id}")),
+                Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
+                |el, t| el.opacity(0.65 + 0.35 * t),
+            )
+            .into_any_element()
+        };
         if inline {
-            return body
+            return v_flex()
+                .child(body)
                 .id(key)
                 .flex_shrink_0()
                 .px(px(20.))
@@ -158,7 +171,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(body.size_full().p(px(18.)).scroll_y(key)),
+                    .child(v_flex().size_full().p(px(18.)).scroll_y(key).child(body)),
             )
             .into_any_element()
     }
