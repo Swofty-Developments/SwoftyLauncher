@@ -514,15 +514,15 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
 extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockLens(const char *addon_id, const char *pass, bool enabled)
 {
     return render::postfx::replace_stock_effect(addon_id, pass, render::StockEffect::lens_waterdrops, enabled,
-                                               __builtin_return_address(0));
+                                                __builtin_return_address(0));
 }
 
-extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockEffect(const char *addon_id, const char *pass,
-                                                                    uint32_t target, bool enabled)
+extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockEffect(const char *addon_id, const char *pass, uint32_t target,
+                                                                        bool enabled)
 {
     using render::StockEffect;
     if (target > static_cast<uint32_t>(StockEffect::dry_screen_splats))
         return -1;
     return render::postfx::replace_stock_effect(addon_id, pass, static_cast<StockEffect>(target), enabled,
-                                               __builtin_return_address(0));
+                                                __builtin_return_address(0));
 }

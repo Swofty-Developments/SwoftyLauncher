@@ -22,13 +22,13 @@ class StockLensRequests {
 
     static auto find(auto &requests, const std::string &addon, const std::string &pass, StockEffect target)
     {
-        return std::find_if(requests.begin(), requests.end(),
-                            [&](const Request &request) { return request.addon == addon && request.pass == pass && request.target == target; });
+        return std::find_if(requests.begin(), requests.end(), [&](const Request &request) {
+            return request.addon == addon && request.pass == pass && request.target == target;
+        });
     }
 
 public:
-    void set(const std::string &addon, const std::string &pass, bool enabled,
-             StockEffect target = StockEffect::lens_waterdrops)
+    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target = StockEffect::lens_waterdrops)
     {
         auto it = find(requests, addon, pass, target);
         if (enabled && it == requests.end())

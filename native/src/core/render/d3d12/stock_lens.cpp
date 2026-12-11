@@ -27,8 +27,10 @@ constexpr uint8_t VS_HASH[] = {0xf8, 0x44, 0x2e, 0x43, 0xfe, 0x3f, 0x14, 0x59, 0
 constexpr uint8_t PS_HASH[] = {0xbf, 0x58, 0x92, 0x5d, 0xc5, 0xaa, 0x32, 0xf8, 0xc5, 0x30, 0x77, 0x13, 0x75, 0x37, 0x07, 0x53};
 
 // Verified on Steam 26566308 against indexed draws sampling both screen foliage atlas textures.
-constexpr uint8_t DRY_VS_HASH[] = {0x15, 0x90, 0x96, 0xb4, 0x48, 0x61, 0x82, 0xd4, 0x3e, 0xd1, 0x8e, 0x37, 0x57, 0xb8, 0xd9, 0x0d};
-constexpr uint8_t DRY_PS_HASH[] = {0x7a, 0xe5, 0xf9, 0x13, 0x02, 0x32, 0x90, 0x72, 0xf5, 0x3b, 0xa4, 0xb1, 0xe1, 0xad, 0x7c, 0x0f};
+constexpr uint8_t DRY_VS_HASH[] = {0x15, 0x90, 0x96, 0xb4, 0x48, 0x61, 0x82, 0xd4,
+                                   0x3e, 0xd1, 0x8e, 0x37, 0x57, 0xb8, 0xd9, 0x0d};
+constexpr uint8_t DRY_PS_HASH[] = {0x7a, 0xe5, 0xf9, 0x13, 0x02, 0x32, 0x90, 0x72,
+                                   0xf5, 0x3b, 0xa4, 0xb1, 0xe1, 0xad, 0x7c, 0x0f};
 
 UINT number(const uint8_t *p)
 {
@@ -58,8 +60,8 @@ bool matches(D3D12_SHADER_BYTECODE code, const uint8_t (&hash)[16])
 MatchedPipelines *lens(const D3D12_GRAPHICS_PIPELINE_STATE_DESC &desc)
 {
     if (desc.NumRenderTargets != 1 || desc.RTVFormats[0] != DXGI_FORMAT_R11G11B10_FLOAT ||
-        desc.PrimitiveTopologyType != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !desc.pRootSignature ||
-        desc.HS.BytecodeLength || desc.DS.BytecodeLength || desc.GS.BytecodeLength || desc.StreamOutput.NumEntries)
+        desc.PrimitiveTopologyType != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE || !desc.pRootSignature || desc.HS.BytecodeLength ||
+        desc.DS.BytecodeLength || desc.GS.BytecodeLength || desc.StreamOutput.NumEntries)
         return nullptr;
     if (matches(desc.VS, VS_HASH) && matches(desc.PS, PS_HASH))
         return &matched_water;
@@ -218,9 +220,8 @@ HRESULT STDMETHODCALLTYPE stream_hook(ID3D12Device2 *device, const D3D12_PIPELIN
 
 bool matched_pipeline(const MatchedPipelines &matched, ID3D12PipelineState *pso)
 {
-    return pso && std::any_of(matched.begin(), matched.end(), [pso](const auto &entry) {
-        return entry.load(std::memory_order_acquire) == pso;
-    });
+    return pso && std::any_of(matched.begin(), matched.end(),
+                              [pso](const auto &entry) { return entry.load(std::memory_order_acquire) == pso; });
 }
 
 void STDMETHODCALLTYPE draw_hook(ID3D12GraphicsCommandList *list, UINT count, UINT instances, UINT first, INT base, UINT start)
