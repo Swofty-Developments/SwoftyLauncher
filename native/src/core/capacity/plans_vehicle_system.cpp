@@ -4,16 +4,19 @@
 #include "core/capacity/vehicle_system_logic.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 
+#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <safetyhook.hpp>
 
 #include <windows.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 // The VehicleSystem plan (lanes/COMMON.md item 11). The VehicleSystem (0x290 bytes, singleton g_Game_VehicleSystem)
 // keeps one pointer per vehicle id at +0xb0 and their count at +0xb0 + 26 * 8 = +0x180, room for 26. Its list builder,
@@ -81,6 +84,8 @@
 // [[[0x146095788]+0x38]+0xc8][id]+0x1c0 for ids below 27 (cmp 0x1b) only. It goes in with the port or as its own
 // extension entry, with a check, once the readers of that mask are known.
 //
+// SWOFTY_CAP_VEHICLE_TRACK_TRACE=1 compares the tyre track reader's component pointers with the completed list for
+// the first three seconds after each list build. It observes the native result without changing it.
 // SWOFTY_CAP_VEHICLE_SYSTEM=0 turns the plan off.
 
 namespace swofty_core::capacity::vehicle_system {
@@ -93,6 +98,11 @@ constexpr const char *LIST_START = "site_Sess_SetupVehicleComponents_ListStart";
 constexpr const char *LIST_BUILT = "site_Sess_SetupVehicleComponents_ListBuilt";
 constexpr const char *CAR_INPUT = "Sess_ControllerSystem_UpdateCarInput_Thunk";
 constexpr const char *CHECK_ENV = "SWOFTY_CAP_VEHICLE_SYSTEM_CHECK";
+constexpr const char *TRACK_FACTOR = "Sess_Get_VehicleTrackFactor";
+constexpr const char *TRACK_TRACE_ENV = "SWOFTY_CAP_VEHICLE_TRACK_TRACE";
+constexpr uintptr_t TRACK_FACTOR_VEHICLES = 0xd8;
+constexpr uint64_t TRACK_TRACE_MS = 3000;
+static_assert(VEHICLES == 64);
 constexpr uint32_t CHECK_LINES = 8;
 
 constexpr Extension EXTENSIONS[] = {EXTENSION};
@@ -116,6 +126,30 @@ constexpr LeafSpan LEAVES[] = {{"site_Game_VehicleSystem_CarsStateBitCount", CAR
 constinit safetyhook::MidHook *start_hook = nullptr;
 constinit safetyhook::MidHook *built_hook = nullptr;
 constinit safetyhook::InlineHook *input_hook = nullptr;
+constinit safetyhook::InlineHook *track_hook = nullptr;
+constinit std::atomic<bool> tracing_track = false;
+constinit std::atomic<uint64_t> track_deadline = 0;
+
+struct TrackSlot {
+    uint64_t component = 0;
+    uint64_t car = 0;
+    bool component_read = false;
+    bool car_read = false;
+
+    bool operator==(const TrackSlot &) const = default;
+};
+
+struct TrackSnapshot {
+    uint64_t owner = 0;
+    uint64_t total = 0;
+    uint64_t generation = 0;
+    uint64_t logged = 0;
+    uint64_t warned = 0;
+    std::array<TrackSlot, VEHICLES> slots{};
+};
+
+std::mutex track_mutex;
+TrackSnapshot track_snapshot;
 constinit std::atomic<bool> checking = false;
 constinit std::atomic<bool> start_seen = false;
 constinit std::atomic<bool> built_seen = false;
@@ -126,10 +160,89 @@ constinit std::atomic<uint32_t> holes = 0;
 
 uint64_t word(uint64_t at) { return *reinterpret_cast<const volatile uint64_t *>(at); }
 
+TrackSlot track_slot(uintptr_t at)
+{
+    TrackSlot result;
+    result.component_read = at && swofty::mem::read(at, result.component);
+    result.car_read = result.component && swofty::mem::read(result.component + SLOT_CAR, result.car);
+    return result;
+}
+
+void snapshot_track_slots(uint64_t owner, uint64_t total)
+{
+    if (!tracing_track.load(std::memory_order_relaxed))
+        return;
+    std::lock_guard lock(track_mutex);
+    const uint64_t generation = track_snapshot.generation + 1;
+    track_snapshot = {};
+    track_snapshot.generation = generation;
+    track_snapshot.owner = owner;
+    track_snapshot.total = total;
+    for (uint32_t id = 0; id < total && id < VEHICLES; ++id)
+        track_snapshot.slots[id] = track_slot(uintptr_t(ext::slot(plan, EXT_VEHICLES, owner, id)));
+    track_deadline.store(GetTickCount64() + TRACK_TRACE_MS, std::memory_order_release);
+    swofty::log("[cap] tyre track: generation %llu snapshot owner 0x%llx, %llu entries, thread %lu",
+                (unsigned long long)generation, (unsigned long long)owner, (unsigned long long)total,
+                GetCurrentThreadId());
+}
+
+// The verified reader's first argument holds the VehicleSystem at +0xd8. Capture that exact owner, not just the global
+// system that ListBuilt already validated. A foreign owner may still have stock slots, but has no proven extension.
+bool track_read_seen(void *system, uint8_t id)
+{
+    if (GetTickCount64() >= track_deadline.load(std::memory_order_acquire) || id >= VEHICLES)
+        return false;
+    std::lock_guard lock(track_mutex);
+    const TrackSnapshot &snap = track_snapshot;
+    if (!snap.owner)
+        return false;
+
+    uint64_t owner = 0;
+    const bool owner_read = system && swofty::mem::read(uintptr_t(system) + TRACK_FACTOR_VEHICLES, owner);
+    const bool same_owner = owner_read && owner == snap.owner;
+    uintptr_t at = 0;
+    if (same_owner)
+        at = uintptr_t(ext::slot(plan, EXT_VEHICLES, owner, id));
+    else if (owner && id < GAME_SLOTS)
+        at = owner + TABLE + uint64_t(id) * SLOT;
+
+    const TrackSlot now = track_slot(at);
+    const TrackSlot &before = snap.slots[id];
+    const bool changed = !(before == now);
+    const uint64_t bit = UINT64_C(1) << id;
+    const bool suspect = !same_owner || id >= snap.total || changed || !now.car;
+    if ((snap.logged & bit) && (!suspect || (snap.warned & bit)))
+        return false;
+    track_snapshot.logged |= bit;
+    if (suspect)
+        track_snapshot.warned |= bit;
+
+    swofty::log("[cap] tyre track: enter generation %llu id %u system %p owner 0x%llx read %u expected 0x%llx "
+                "slot 0x%llx component 0x%llx read %u car 0x%llx read %u built component 0x%llx car 0x%llx changed %u "
+                "thread %lu",
+                (unsigned long long)snap.generation, unsigned(id), system, (unsigned long long)owner, unsigned(owner_read),
+                (unsigned long long)snap.owner, (unsigned long long)at, (unsigned long long)now.component,
+                unsigned(now.component_read), (unsigned long long)now.car, unsigned(now.car_read),
+                (unsigned long long)before.component, (unsigned long long)before.car, unsigned(changed),
+                GetCurrentThreadId());
+    return true;
+}
+
+float track_factor(void *system, uint8_t id)
+{
+    const bool traced = track_read_seen(system, id);
+    float factor = track_hook->unsafe_call<float>(system, id);
+    if (traced)
+        swofty::log("[cap] tyre track: returned id %u value %.9g thread %lu", unsigned(id), double(factor),
+                    GetCurrentThreadId());
+    return factor;
+}
+
 void on_list_start(safetyhook::Context &c)
 {
     if (!start_seen.exchange(true))
         swofty::log("[cap] vehicle system: the list builder starts on thread %lu", GetCurrentThreadId());
+    track_deadline.store(0, std::memory_order_release);
     *reinterpret_cast<volatile uint64_t *>(c.rsi + COUNT) = 0;
 }
 
@@ -152,6 +265,7 @@ void on_list_built(safetyhook::Context &c)
         return;
     uint64_t total = ext::total(plan, EXT_VEHICLES, c.rsi);
     *reinterpret_cast<volatile uint64_t *>(c.rsi + COUNT) = game_count(total);
+    snapshot_track_slots(c.rsi, total);
     if (!built_seen.exchange(true))
         swofty::log("[cap] vehicle system: the list builder holds %llu vehicles on thread %lu; the game's count is %llu",
                     (unsigned long long)total, GetCurrentThreadId(), (unsigned long long)game_count(total));
@@ -263,10 +377,10 @@ void car_input(void *controller, uint64_t rdx)
     input_hook->unsafe_call<void>(controller, rdx);
 }
 
-bool check_on()
+bool check_on(const char *env)
 {
     char value[16] = {};
-    DWORD n = GetEnvironmentVariableA(CHECK_ENV, value, sizeof value);
+    DWORD n = GetEnvironmentVariableA(env, value, sizeof value);
     return n && n < sizeof value && std::strcmp(value, "1") == 0;
 }
 
@@ -318,6 +432,35 @@ void place_port()
         swofty::log("[cap] vehicle system: the hook on %s could not be enabled; cars from 26 get no steering ratio", CAR_INPUT);
 }
 
+void place_track_trace()
+{
+    if (!check_on(TRACK_TRACE_ENV))
+        return;
+    const uint64_t at = swofty::api->resolve(TRACK_FACTOR);
+    if (!at) {
+        swofty::log("[cap] tyre track: %s does not resolve; trace disabled", TRACK_FACTOR);
+        return;
+    }
+    auto *h = new safetyhook::InlineHook;
+    ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), TRACK_FACTOR,
+                                                               reinterpret_cast<void *>(&track_factor),
+                                                               safetyhook::InlineHook::StartDisabled);
+    if (!r) {
+        swofty::log("[cap] tyre track: %s; trace disabled", r.why.c_str());
+        delete h;
+        return;
+    }
+    if (!claim_hook(plan, TRACK_FACTOR, at, h->original_bytes().size()))
+        return;
+    track_hook = h;
+    if (!h->enable()) {
+        swofty::log("[cap] tyre track: the hook on %s could not be enabled", TRACK_FACTOR);
+        return;
+    }
+    tracing_track.store(true, std::memory_order_relaxed);
+    swofty::log("[cap] tyre track: recording read-only VehicleSystem snapshots and stock return values");
+}
+
 bool install_hooks(uint64_t, uint64_t)
 {
     start_hook = place(LIST_START, on_list_start);
@@ -327,8 +470,9 @@ bool install_hooks(uint64_t, uint64_t)
             (void)start_hook->disable();
         return false;
     }
-    checking = check_on();
+    checking = check_on(CHECK_ENV);
     place_port();
+    place_track_trace();
     return true;
 }
 
