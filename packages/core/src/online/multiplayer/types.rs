@@ -141,7 +141,7 @@ impl Default for RoomSettings {
         Self {
             name: None,
             public: true,
-            max_members: 20,
+            max_members: 10,
             category: Category::F12026,
             mode: RoomMode::Race,
             career_id: None,
