@@ -242,7 +242,7 @@ int main()
     {
         pl::CrewReadyShape stock;
         pl::CrewReadyStep s = pl::crew_ready_record(stock, 26);
-        expect(s.record && s.record_at == 0x938 + 26 * 0x10, "the stock handler reads record 26 at +0xae8");
+        expect(s.record && s.record_at == 0x938 + 26 * 0x10, "the stock handler reads record 26 at +0xad8");
         expect(!pl::crew_ready_record(stock, 27).record, "the stock shape stops at 27 records");
         s = pl::crew_ready_slot(stock, s, 99);
         expect(s.garage && s.slot == 12, "the stock safety car writes slot 12");
@@ -267,6 +267,12 @@ int main()
         expect(s.garage && s.slot == 32, "the safety car writes its own slot past the teams");
         expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
+    expect(pit::stock_manager_header_alias(26) == 0, "the last stock record is not a header alias");
+    expect(pit::stock_manager_header_alias(27) == pit::MANAGER_SYSTEM, "stock ID 27 aliases the manager's system link");
+    expect(pit::stock_manager_header_alias(28) == 0xaf8, "stock ID 28 aliases the next header word at +0xaf8");
+    expect(pit::stock_manager_header_alias(54) == pit::MANAGER_SIZE - 8, "the diagnostic can read the final header word");
+    expect(pit::stock_manager_header_alias(55) == 0 && pit::stock_manager_header_alias(UINT32_MAX) == 0,
+           "the diagnostic never computes a lookup outside the manager allocation");
     test_system_pair_lifetime();
     test_stock_state_alias();
     test_system_pair_owner_proof();
