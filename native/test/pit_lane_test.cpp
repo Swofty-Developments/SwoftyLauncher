@@ -36,6 +36,8 @@ struct PairFixture {
     size_t attempts = 0;
     size_t frees = 0;
     size_t limit = pit::EXTRA_PAIRS;
+    size_t stock_reuse_at = pit::EXTRA_PAIRS;
+    void *stock_state = nullptr;
     bool native_request = true;
 
     PairFixture()
@@ -50,6 +52,8 @@ struct PairFixture {
         auto &self = *static_cast<PairFixture *>(owner);
         self.native_request = self.native_request && size == pit::STATE_SIZE && alignment == pit::STATE_ALIGNMENT;
         const size_t index = self.attempts++;
+        if (index == self.stock_reuse_at)
+            return self.stock_state;
         return index < self.limit ? self.states[index].bytes.data() : nullptr;
     }
 
@@ -147,6 +151,38 @@ void test_system_pair_lifetime()
            "allocation failure rolls back acquired states in reverse without publishing any pair");
 }
 
+void test_stock_state_alias()
+{
+    PairFixture fixture;
+    PairFixture::State stock;
+    stock.bytes.fill(std::byte{0x33});
+    fixture.stock_state = stock.bytes.data();
+    fixture.stock_reuse_at = 2;
+    const auto allocator = fixture.allocator();
+    constexpr size_t stock_pair = pit::SYSTEM_PAIRS_OLD + (pit::STOCK_VEHICLES - 1) * pit::PAIR;
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
+    const auto snapshot = fixture.owner;
+    const auto stock_before = stock.bytes;
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 3 && fixture.frees == 2 &&
+               fixture.freed[0] == fixture.states[1].bytes.data() && fixture.freed[1] == fixture.states[0].bytes.data() &&
+               fixture.owner == snapshot && stock.bytes == stock_before,
+           "allocation rejects aliasing a stock state without freeing or initializing it");
+
+    fixture.attempts = 0;
+    fixture.frees = 0;
+    fixture.stock_reuse_at = pit::EXTRA_PAIRS;
+    pit::SystemPairLifetime lifetime;
+    const auto proof = lifetime.ready(fixture.owner);
+    const bool constructed = lifetime.constructed(proof, fixture.owner.data(), allocator);
+    void *high_state = lifetime.state(proof, 27);
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, high_state});
+    expect(constructed && high_state && !lifetime.release(proof) && fixture.frees == 0,
+           "teardown leaves a high state alone while stock also claims it");
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
+    expect(lifetime.release(proof) && fixture.frees == pit::EXTRA_PAIRS && fixture.owner == snapshot,
+           "teardown succeeds once each stock and appended state has distinct ownership");
+}
+
 void test_system_pair_owner_proof()
 {
     uint64_t cursor = pit::SYSTEM_SIZE;
@@ -232,6 +268,7 @@ int main()
         expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
     test_system_pair_lifetime();
+    test_stock_state_alias();
     test_system_pair_owner_proof();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

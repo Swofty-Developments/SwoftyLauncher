@@ -96,12 +96,27 @@ inline bool new_state_address(std::span<const std::byte> owner, void *state)
     return address + STATE_SIZE <= start || address >= start + owner.size();
 }
 
-inline bool overlaps_state(std::span<void *const> states, void *state)
+inline bool states_overlap(const void *first, const void *second)
 {
-    const auto start = reinterpret_cast<uintptr_t>(state);
-    for (void *other : states) {
-        const auto other_start = reinterpret_cast<uintptr_t>(other);
-        if (start < other_start + STATE_SIZE && other_start < start + STATE_SIZE)
+    if (!first || !second)
+        return false;
+    const auto a = reinterpret_cast<uintptr_t>(first), b = reinterpret_cast<uintptr_t>(second);
+    return (a < b ? b - a : a - b) < STATE_SIZE;
+}
+
+inline bool overlaps_state(std::span<void *const> states, const void *state)
+{
+    for (const void *other : states)
+        if (states_overlap(other, state))
+            return true;
+    return false;
+}
+
+inline bool overlaps_stock_state(std::span<const std::byte> owner, const void *state)
+{
+    for (size_t id = 0; id < STOCK_VEHICLES; ++id) {
+        const auto stock = read_system_pair(owner, SYSTEM_PAIRS_OLD + id * PAIR);
+        if (states_overlap(stock.state, state))
             return true;
     }
     return false;
@@ -126,8 +141,8 @@ inline bool initialize_system_pairs(std::span<std::byte> owner, const PairAlloca
     for (size_t i = 0; i < allocated.size(); ++i) {
         void *state = allocator.allocate(allocator.instance, STATE_SIZE, STATE_ALIGNMENT);
         const auto prior = std::span{allocated}.first(i);
-        if (!new_state_address(owner, state) || overlaps_state(prior, state)) {
-            // A malformed return might point inside another object. Roll back only the known acquisitions.
+        if (!new_state_address(owner, state) || overlaps_stock_state(owner, state) || overlaps_state(prior, state)) {
+            // A malformed return may belong to stock or duplicate a prior acquisition. Free only proven new states.
             release_new_states(allocator, prior);
             return false;
         }
@@ -155,7 +170,8 @@ inline bool release_system_pairs(std::span<std::byte> owner, const PairAllocator
         if (!pair.allocator && !pair.state)
             continue;
         if (pair.allocator != allocator.instance || !new_state_address(owner, pair.state) ||
-            !allocator.writable(pair.state, STATE_SIZE) || overlaps_state(std::span{allocated}.first(count), pair.state))
+            overlaps_stock_state(owner, pair.state) || !allocator.writable(pair.state, STATE_SIZE) ||
+            overlaps_state(std::span{allocated}.first(count), pair.state))
             return false;
         allocated[count++] = pair.state;
     }
