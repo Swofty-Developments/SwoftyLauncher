@@ -5,11 +5,11 @@
  "author": "vogtmarcel07-cloud",
  "row": {
   "addr": "0x144347720",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "core",
   "proto": "void Ne_Crt_InvalidParameterAbort_Thunk_44349cf0(void)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x144349cf0 (RacingPC lab re_groups/_decomp);xref:0x144179a40",
-  "notes": "(thunk) Calls Ne_Crt_InvalidParameterAbort then int3, no return. Used as the overflow abort of the hash map rehash at 0x144349e40."
+  "evidence": "decomp:re/decomp/144347720.c;xref:0x144347720",
+  "notes": "thunk: calls Ne_Crt_InvalidParameterAbort then int3, no return; called from Ne_HashMap_RehashPtrSlots_44349e40 when info increment < 3. No referencing site found (self cell). Raised by engine-re with --force 2026-12-11 at user request (lane owner review requested)."
  },
  "signature": {
   "id": "core.crt_invalid_parameter_abort_thunk_44349cf0",
