@@ -2,12 +2,51 @@
 
 #include <array>
 #include <cassert>
+#include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 namespace placement = swofty_core::capacity::placement;
 
+static void steam_calls_are_checked_before_cleanup()
+{
+    std::array<std::uintptr_t, placement::REQUEST_COUNT> entries{};
+    std::unordered_map<std::uintptr_t, std::uintptr_t> memory{
+        {0x1010, 0x2000}, {0x2000, 0x3000}, {0x3038, 0x8500}, {0x4000, 0x8100},
+        {0x5000, 0x4000}, {0x5018, 59}, {0x501c, 0}, {0x6000, 0x4000}, {0x6018, 59}, {0x601c, 5},
+    };
+    std::vector<std::array<std::uintptr_t, 4>> calls;
+    auto read = [&](std::uintptr_t address, auto &out) {
+        auto it = memory.find(address);
+        if (it == memory.end())
+            return false;
+        out = static_cast<std::remove_reference_t<decltype(out)>>(it->second);
+        return true;
+    };
+    auto game_code = [](auto address) { return address == 0x8100 || address == 0x8500; };
+    auto dispatch = [&](auto destroy, auto free, auto allocator, auto record) {
+        calls.push_back({destroy, free, allocator, record});
+    };
+
+    assert(placement::register_marker(entries, 0, 59, 0x5000));
+    assert(placement::register_marker(entries, 5, 59, 0x6000));
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, false}, 0, 59, 0x5000, read, game_code,
+                                               dispatch));
+    memory[0x3038] = 0x9999;
+    assert(!placement::deactivate_steam_marker(entries, {0x1000, 0x4000, true}, 0, 59, 0x5000, read, game_code,
+                                               dispatch));
+    assert(calls.empty());
+    assert(*placement::high_slot(entries, 5, 59) == 0x6000);
+    memory[0x3038] = 0x8500;
+    assert(placement::deactivate_steam_marker(entries, {0x1000, 0x4000, true}, 0, 59, 0x5000, read, game_code,
+                                              dispatch));
+    assert(calls.size() == 1);
+    assert((calls[0] == std::array<std::uintptr_t, 4>{0x8100, 0x8500, 0x2000, 0x6000}));
+}
+
 int main()
 {
+    steam_calls_are_checked_before_cleanup();
     std::array<std::uintptr_t, placement::REQUEST_COUNT> entries{};
     std::vector<std::uintptr_t> released;
     auto valid = [](std::uintptr_t record, std::size_t kind, std::size_t slot) {

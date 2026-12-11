@@ -80,4 +80,41 @@ bool deactivate_marker(Requests entries, std::size_t kind, std::size_t slot, std
     return true;
 }
 
+// Steam 1.0.145 placement objects expose the borrowed marker id and kind at the same offsets as derived requests.
+// The register routine allocates each derived kind through owner + 0x10, vtable + 0x18. Native deactivation of
+// kinds 1–4 calls request vtable slot 0 with flags=0, then the paired allocator vtable + 0x38 release.
+struct SteamTeardown {
+    std::uintptr_t owner = 0;
+    std::uintptr_t request_vtable = 0;
+    bool offline_gt3_gp = false;
+};
+
+template <class Read, class GameCode, class Dispatch>
+bool deactivate_steam_marker(Requests entries, SteamTeardown steam, std::size_t kind, std::size_t slot,
+                             std::uintptr_t marker, Read read, GameCode game_code, Dispatch dispatch)
+{
+    if (!steam.offline_gt3_gp || !steam.owner || !steam.request_vtable || !marker || !high_slot(entries, kind, slot))
+        return false;
+
+    auto matches = [&](std::uintptr_t object, std::size_t want_kind, std::size_t want_slot) {
+        std::uintptr_t vtable = 0;
+        std::uint32_t object_slot = 0;
+        std::uint8_t object_kind = 0;
+        return read(object, vtable) && vtable == steam.request_vtable && read(object + 0x18, object_slot) &&
+               read(object + 0x1c, object_kind) && object_slot == want_slot && object_kind == want_kind;
+    };
+    if (!matches(marker, kind, slot))
+        return false;
+
+    std::uintptr_t allocator = 0, allocator_vtable = 0, destroy = 0, free = 0;
+    if (kind == GRID_MARKER &&
+        (!read(steam.owner + 0x10, allocator) || !allocator || !read(allocator, allocator_vtable) || !allocator_vtable ||
+         !read(steam.request_vtable, destroy) || !destroy || !game_code(destroy) ||
+         !read(allocator_vtable + 0x38, free) || !free || !game_code(free)))
+        return false;
+
+    return deactivate_marker(entries, kind, slot, marker, matches,
+                             [&](std::uintptr_t record) { dispatch(destroy, free, allocator, record); });
+}
+
 }
