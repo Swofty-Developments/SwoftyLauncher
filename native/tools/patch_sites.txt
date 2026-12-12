@@ -79,11 +79,13 @@ core/boxes/picker/time_trial.cpp: auto r = runtime::loader::install(entrant_cap.
 core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE UNSUBSCRIBE
 core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::loader::install(h, where, what, detour); => inline binding WRITE READ
 core/capacity/plans_ai_track_space.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), RESET, on_reset); => mid binding RESET
-core/capacity/plans_vehicle_helper.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), clear_cache, safetyhook::MidHook::StartDisabled); => mid sig PRIMARY_RESET TIMING_RESET
+core/capacity/plans_vehicle_helper.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), callbacks[i], safetyhook::MidHook::StartDisabled); => mid sig PRIMARY_RESET TIMING_RESET
 core/capacity/relocate.cpp: bool write_code(uint64_t at, uint64_t bytes, size_t n) => none
 core/capacity/relocate.cpp: if (!VirtualProtect(reinterpret_cast<void *>(at), n, PAGE_EXECUTE_READWRITE, &old)) => via
 core/capacity/relocate.cpp: return write_code(x.at + x.patch.offset, x.patch.bytes, x.patch.size); => bytes=8 accessors-in core/capacity/plans*.cpp core/capacity/plans*.inc
 core/capacity/relocate.cpp: return write_code(x.at + x.patch.offset, x.old, x.patch.size); => via
+core/capacity/relocate.cpp: if (!write_code(j.at + 1, rel, sizeof rel)) => bytes=5 accessors-in core/capacity/ports*.inc
+core/capacity/relocate.cpp: (void)write_code(jumps[i].at + 1, old[i], sizeof old[i]); => via
 core/capacity/relocate.cpp: auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(x.at), stub, safetyhook::InlineHook::StartDisabled); => inline accessors-in core/capacity/plans*.cpp core/capacity/plans*.inc
 core/capacity/relocate.cpp: safetyhook::MidHook::create(reinterpret_cast<void *>(at), READY_HOOKS[slot], safetyhook::MidHook::StartDisabled); => mid ready-in core/capacity/plans*.cpp
 core/capacity/plans_terminal_damage.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), WRITER, on_rebuild); => mid binding WRITER

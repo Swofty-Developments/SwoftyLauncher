@@ -89,6 +89,9 @@ static void messages()
     CHECK(td::posts_message(0) && td::posts_message(26), "vehicles 0 to 26 get their terminal damage message");
     CHECK(!td::posts_message(27) && !td::posts_message(63) && !td::posts_message(255),
           "vehicles from 27 on get none while the subscribers hold 27");
+    CHECK(td::posts_message(26, true) && td::posts_message(27, true) && td::posts_message(63, true),
+          "with the safety car handler ported, vehicles up to 63 get their message");
+    CHECK(!td::posts_message(64, true) && !td::posts_message(255, true), "no vehicle past the capacity gets one");
 }
 
 static void fresh_record()

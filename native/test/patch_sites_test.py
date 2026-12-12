@@ -365,6 +365,26 @@ class Generate(Fixture):
         self.assertNotIn((PORT_SHA, 'Game_Func+0x20', 'bytes'), rows)
         self.assertEqual(rows[(KB_SHA, 'site_Game', 'bytes')]['rva'], 0x5100)
 
+    def test_image_rows(self):
+        self.write('core/a/relocate.cpp', RELOCATE)
+        image = PLANS_FN.replace('};\nconstexpr cap::Accessor', '};\nconstexpr cap::FnAt AT_3[] = {{cap::Build::steam_1_0_145, 0x2f2b48f, '
+                                 '"488b84f9a0000000"}};\nconstexpr cap::Accessor', 1)
+        image = image.replace('AT_2}}};', 'AT_2}},\n    {.site = "helper 0x142f2b48f", .field = cap::Field::ext_scaled, '
+                              '.old_value = 0xa0, .fn = {"<image>", AT_3}}};')
+        self.write('core/a/plans.cpp', image)
+        self.write('core/runtime/build_proof.hpp', BUILD_PROOF)
+        put(self.list, LIST + RELOCATE_ENTRY)
+        self.assertEqual(self.problems(), [])
+        saved, ps.BUILDS = ps.BUILDS, None
+        try:
+            _, rows = self.generate()
+        finally:
+            ps.BUILDS = saved
+        row = rows[(PORT_SHA, 'helper 0x142f2b48f', 'bytes')]
+        self.assertEqual((row['rva'], row['length'], row['source'], row['owner']), (0x2f2b48f, 8, 'image', 'core/a/plans.cpp'))
+        self.assertNotIn((KB_SHA, 'helper 0x142f2b48f', 'bytes'), rows)
+        self.assertEqual(rows[(PORT_SHA, 'Game_Func+0x10', 'bytes')]['rva'], 0x6016)
+
     def test_function_scoped_rows_need_their_table(self):
         self.write('core/a/relocate.cpp', RELOCATE)
         self.write('core/a/plans.cpp', PLANS_FN.replace('"Game_Func", AT_2', '"Game_Func", AT_3'))
