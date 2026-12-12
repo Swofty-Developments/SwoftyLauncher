@@ -588,8 +588,7 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
     const bool past = x.accessor.field == cap::Field::wide && x.encoded.original >= orig.size();
-    if (!tramp || (!past && (orig.size() < x.encoded.original ||
-                             std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
+    if (!tramp || (!past && (orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
         return "the trampoline does not start with the site's instruction";
     uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
     if (built_stub(x.accessor.field)) {

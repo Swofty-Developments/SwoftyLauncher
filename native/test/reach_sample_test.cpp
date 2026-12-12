@@ -64,7 +64,8 @@ int main()
     {
         expect(rs::setting("25", 10, 1, 1000) == 25, "a whole number in range is taken");
         expect(rs::setting("0", 10, 1, 1000) == 10 && rs::setting("2000", 10, 1, 1000) == 10, "out of range keeps the default");
-        expect(rs::setting("5ms", 10, 1, 1000) == 10 && rs::setting("", 10, 1, 1000) == 10 && rs::setting(nullptr, 10, 1, 1000) == 10,
+        expect(rs::setting("5ms", 10, 1, 1000) == 10 && rs::setting("", 10, 1, 1000) == 10 &&
+                   rs::setting(nullptr, 10, 1, 1000) == 10,
                "text that is not a whole number keeps the default");
     }
     {
@@ -101,7 +102,8 @@ int main()
         rs::record(t, again, 2, true);
         got.clear();
         n = rs::lines(t, "[reach] race new:", true, line, sizeof line, [&](const char *l) { got.push_back(l); });
-        expect(n == 1 && got.size() == 1 && got[0] == "[reach] race new: 150000:1:0:0", "only a function first seen since is new");
+        expect(n == 1 && got.size() == 1 && got[0] == "[reach] race new: 150000:1:0:0",
+               "only a function first seen since is new");
         got.clear();
         n = rs::lines(t, "[reach] race final:", false, line, sizeof line, [&](const char *l) { got.push_back(l); });
         bool counted = false;

@@ -456,8 +456,7 @@ void reach_sample_setup()
     for (size_t i = 0; i < 3; i++) {
         uint32_t token = 0;
         if (!ev || ev->subscribe(names[i], on_event, reinterpret_cast<void *>(phases[i]), &token) != SWOFTY_ASSET_OK)
-            swofty::log("[reach] %s is not read: the core's events are off, so its samples stay in the phase before",
-                        names[i]);
+            swofty::log("[reach] %s is not read: the core's events are off, so its samples stay in the phase before", names[i]);
     }
     HANDLE t = CreateThread(nullptr, 256 << 10, sampler, nullptr, 0, nullptr);
     if (!t) {
@@ -465,8 +464,8 @@ void reach_sample_setup()
         return;
     }
     CloseHandle(t);
-    swofty::log("[reach] sampling the %u busiest threads every %u ms, %u frames deep; new functions every %u s",
-                settings.threads, settings.period_ms, settings.depth, settings.flush_s);
+    swofty::log("[reach] sampling the %u busiest threads every %u ms, %u frames deep; new functions every %u s", settings.threads,
+                settings.period_ms, settings.depth, settings.flush_s);
 }
 
 }

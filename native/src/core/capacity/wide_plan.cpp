@@ -32,8 +32,8 @@ std::optional<safetyhook::MidHook> mid(const Plan &p, const runtime::Sig &sig, s
         return std::nullopt;
     auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn, safetyhook::MidHook::StartDisabled);
     if (!hook || hook->original_bytes().size() != length || !claim_hook(p, sig.what, at, length)) {
-        swofty::log("[cap] %s: the hook at %s (0x%llx) did not install over %zu bytes", p.name, sig.what,
-                    (unsigned long long)at, length);
+        swofty::log("[cap] %s: the hook at %s (0x%llx) did not install over %zu bytes", p.name, sig.what, (unsigned long long)at,
+                    length);
         return std::nullopt;
     }
     return std::move(*hook);
@@ -63,8 +63,7 @@ void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std
         int n = std::snprintf(offsets + len, sizeof offsets - len, "%s+0x%x", i ? ", " : "", at[i]);
         len += n > 0 ? size_t(n) : 0;
     }
-    swofty::log("[cap] %s: %s 0x%llx: upper halves %s zeroed (logged once)", p.name, what, (unsigned long long)owner,
-                offsets);
+    swofty::log("[cap] %s: %s 0x%llx: upper halves %s zeroed (logged once)", p.name, what, (unsigned long long)owner, offsets);
 }
 
 }

@@ -74,14 +74,8 @@ constexpr runtime::Sig CTOR_JOIN{"Alongside test constructor join",
                                  ".tls$"};
 constexpr size_t CTOR_JOIN_LENGTH = 8;
 
-constexpr runtime::Sig BLOCK_FLAGS{"Block test side flags",
-                                   "83 78 58 00 0F 95 C0 89 44 24 38 49 8B 51 78",
-                                   0x625a24,
-                                   runtime::Sig::addr,
-                                   0,
-                                   0x4,
-                                   0,
-                                   ".tls$"};
+constexpr runtime::Sig BLOCK_FLAGS{
+    "Block test side flags", "83 78 58 00 0F 95 C0 89 44 24 38 49 8B 51 78", 0x625a24, runtime::Sig::addr, 0, 0x4, 0, ".tls$"};
 constexpr size_t BLOCK_FLAGS_LENGTH = 7;
 
 #include "core/capacity/ports_ai_neighbours.inc"
