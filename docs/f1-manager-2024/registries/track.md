@@ -60,6 +60,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week.
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
 - **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own. `loading` isn't applied yet: the slot shows the game's own loading screen, and the build warns.
+- **`levels`**: scenery the addon brings as cooked levels (an F1 Manager 2024 / Unreal 5.1 IoStore cook) in its `paks/` folder, such as `{ "add": ["/Game/SwoftyTracks/Jerez/Lvl_Jerez"] }`. The slot's level streams them in place of the base track's scenery. It keeps the base's lighting levels and full-screen map unless `keep` lists other parts of package names (`[]` keeps none). Package names start with `/Game/` and hold no dots. The build warns when no container in `paks/` holds an added level.
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
@@ -77,6 +78,12 @@ A track that can't be built is left out with a warning, and the slot keeps the g
 
 ```text
 yourname.tracks: registry/track.json: track imola-classic is left out: calendar.replaces "sochi" is not a race in the stock calendar
+```
+
+A track with `levels` gets a second line:
+
+```text
+track: swofty.f1m-jerez/jerez streams /Game/SwoftyTracks/Jerez/Lvl_Jerez in place of the bahrain scenery, keeping its levels named Lighting_High, Lighting_Mobile, /FullScreenMap/
 ```
 
 A track with `art.loading` builds, with a warning:

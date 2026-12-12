@@ -7,6 +7,7 @@ pub mod assets;
 pub mod component;
 pub mod reverse;
 pub mod tables;
+pub mod tiles;
 
 #[cfg(test)]
 mod tests;
@@ -187,6 +188,28 @@ pub struct Track {
     pub art: BTreeMap<String, String>,
     #[serde(default)]
     pub db: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub levels: Option<Levels>,
+}
+
+/// Scenery the addon brings as cooked levels in its `paks/` containers, streamed by the slot's level in place of the
+/// base track's.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Levels {
+    /// The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez`.
+    pub add: Vec<String>,
+    /// The base track's levels to keep, by a part of their package names; [`tiles::DEFAULT_KEEP`] when left out.
+    #[serde(default)]
+    pub keep: Option<Vec<String>>,
+}
+
+impl Levels {
+    pub fn keep(&self) -> Vec<String> {
+        match &self.keep {
+            Some(k) => k.clone(),
+            None => tiles::DEFAULT_KEEP.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -245,6 +268,14 @@ impl Applier for Tracks {
         }
         let mut built = Vec::new();
         for p in planned {
+            if let Some(levels) = &p.track.levels {
+                for missing in tiles::missing_in(&p.addon.dir, &levels.add) {
+                    out.warnings.push(format!(
+                        "{}: {}: track {}: no container in the addon's paks/ holds the level {missing}",
+                        p.record.addon, p.record.file, p.record.key
+                    ));
+                }
+            }
             match level(&p, cx) {
                 Ok(package) => {
                     out.packages.extend(package);
@@ -293,6 +324,15 @@ impl Applier for Tracks {
                     Layout::File(f) => format!("the line in {f}"),
                 }
             ));
+            if let Some(levels) = &p.track.levels {
+                out.lines.push(format!(
+                    "track: {} streams {} in place of the {} scenery, keeping its levels named {}",
+                    p.record.id,
+                    levels.add.join(", "),
+                    p.base.key,
+                    levels.keep().join(", ")
+                ));
+            }
             if p.track.art.contains_key("loading") {
                 out.warnings.push(format!(
                     "{}: {}: track {}: the loading art isn't applied yet; the {} slot shows the game's own",
@@ -352,7 +392,7 @@ fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
 /// keeps its own level as it is.
 fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     let layout = p.track.layout();
-    if p.slot == p.base && layout == Layout::Base {
+    if p.slot == p.base && layout == Layout::Base && p.track.levels.is_none() {
         return Ok(None);
     }
     let rel = p.base.level();
@@ -380,6 +420,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
             zen.replace_export(at, &line)?
         }
     };
+    if let Some(levels) = &p.track.levels {
+        bytes = tiles::restream_level(&bytes, &levels.keep(), &levels.add)?;
+    }
     if p.slot != p.base {
         bytes = Zen::parse(&bytes)?.rename(&p.slot.package())?;
     }

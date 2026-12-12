@@ -206,6 +206,33 @@
         }
       }
     },
+    "levels": {
+      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels and full-screen map stay unless `keep` says otherwise; every other base level goes. Left out, the base track's scenery stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "add"
+      ],
+      "properties": {
+        "add": {
+          "description": "The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez` (no dots: Unreal package names cannot hold one).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^/Game/[A-Za-z0-9_/-]+$"
+          }
+        },
+        "keep": {
+          "description": "The base track's levels to keep, each by a part of its package name (`Lighting_High`, `/FullScreenMap/`). Defaults to `[\"Lighting_High\", \"Lighting_Mobile\", \"/FullScreenMap/\"]`; `[]` drops them all.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "db": {
       "description": "Races_Tracks fields to set on the slot's row, by column name, on top of the base track's values (for example `{ \"SafetyCarChance\": 0.5 }`).",
       "type": "object",

@@ -457,3 +457,72 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         }
     }
 }
+
+/// The game's own Bahrain built into the Paul Ricard slot with an addon's cooked level in place of its scenery: the
+/// level streams Bahrain's lighting and full-screen map and the addon's level, and keeps Bahrain's race line.
+#[test]
+fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("levels");
+    let on = vec![addon(&dir.0)];
+    let ours = "/Game/SwoftyTracks/TestLoop/Lvl_TestLoop";
+    let r = record(
+        &on[0],
+        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
+        "levels": { "add": [ours] } }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.warnings[0].contains("no container in the addon's paks/"));
+    assert_eq!(
+        out.packages[0].path,
+        "F1Manager24/Content/Circuits/PaulRicard/Lvl_PaulRicard.umap"
+    );
+    let level = Zen::parse(&out.packages[0].data).unwrap();
+    assert_eq!(level.name, "/Game/Circuits/PaulRicard/Lvl_PaulRicard");
+    let at = level
+        .exports()
+        .iter()
+        .position(|e| e.name == "WorldComposition")
+        .unwrap();
+    let c = tiles::Composition::parse(level.export_data(at).unwrap()).unwrap();
+    let streamed: Vec<&str> = c
+        .tiles
+        .iter()
+        .map(|t| level.names[t.package.index as usize].as_str())
+        .collect();
+    assert_eq!(
+        streamed,
+        [
+            "/Game/Circuits/Bahrain/FullScreenMap/Lvl_Bahrain_FullScreenMap",
+            "/Game/Circuits/Bahrain/Levels/Lvl_Lighting_High",
+            "/Game/Circuits/Bahrain/Levels/Lvl_Lighting_Mobile",
+            ours,
+        ]
+    );
+    assert_eq!(c.streaming, vec![0; 4]);
+    let bahrain = paks
+        .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    let bahrain = Zen::parse(&bahrain).unwrap();
+    let line = |z: &Zen| {
+        let at = z
+            .exports()
+            .iter()
+            .position(|e| e.name == "RaceTrackSpline")
+            .unwrap();
+        z.export_data(at).unwrap().to_vec()
+    };
+    assert!(line(&level) == line(&bahrain));
+}
