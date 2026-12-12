@@ -11,9 +11,11 @@
 //
 // The same two loops are in Game_SessionMsg_Handle_SetClearSlotFlagBits (0x142907ce0), and the set loop again in the
 // message handler 0x14d13eb40 (run 20261212-224918-f1, +0x12e). A per-vehicle path at 0x142973dd9 and 0x142973ed3
-// sets and clears the bits of one vehicle's slot (id at [rsi+0x3b]) through the global records pointer 0x146670c28.
+// sets and clears the bits of one vehicle's slot (id at [rsi+0x3b]) through the global records pointer 0x146070c28.
 // The loop hooks bound each loop count at the 26 vehicles the slots hold, and the per-vehicle hooks skip the writes
-// for a vehicle id of 26 or more, so vehicles from 26 on get no flag record until a plan grows the array.
+// for a vehicle id of 26 or more, so vehicles from 26 on get no flag record until a plan grows the array. When the
+// engine mode records plan applies (plans_engine_modes.cpp, SWOFTY_CAP_ENGINE_MODES=1) the array holds 64 records and
+// the clamp stands down.
 //
 // SWOFTY_CAP_SESSION_FLAG_SLOTS_CLAMP=1 turns it on (off by default).
 namespace session_flag_slots_clamp_attach {
@@ -106,6 +108,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_SESSION_FLAG_SLOTS_CLAMP"))
         return;
+    if (cap::applied(cap::engine_modes::plan)) {
+        swofty::log("[cap] %s stands down: the engine mode records plan holds %u records", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{CLEAR_RECORDS_RVA, CLEAR_RECORDS},
                                                {SET_RECORDS_RVA, SET_RECORDS},
                                                {SET_FLAG_RVA, SET_FLAG},
