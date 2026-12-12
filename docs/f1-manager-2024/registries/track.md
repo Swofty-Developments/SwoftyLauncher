@@ -63,7 +63,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's draft schema (games/f1_manager_24/std/schemas/track.json) and tracks/, uncommitted (read 2026-12-12 ~22:40). The schema says art.loading is not applied yet (the Sochi slot shows the game's generic loading image). Check every field when committed, and the Bahrain Reverse values (laps, length, db) against the track lane's addon. Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md); calendar.replaces takes that race's week and turns its template off; no calendar gives a template that is turned off. -->
+<!-- TODO(docs): from the track lane's draft schema (games/f1_manager_24/std/schemas/track.json) and tracks/, uncommitted (read 2026-12-12 ~22:20). The schema says art.loading is not applied yet (the Sochi slot shows the game's generic loading image). Check every field when committed, and the Bahrain Reverse values (laps, length, db) against the track lane's addon. Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md); calendar.replaces takes that race's week and turns its template off; no calendar gives a template that is turned off. -->
 
 ## Slots
 
