@@ -6,6 +6,7 @@
 #include "core/capacity/grid_order_logic.hpp"
 #include "core/capacity/team_list_logic.hpp"
 #include "core/capacity/result_rows_logic.hpp"
+#include "core/capacity/minimap_markers_logic.hpp"
 #include "core/diagnostics/field_census.hpp"
 #include "core/capacity/wide_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
@@ -1106,6 +1107,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/broadcast_rundown_clamp_attach.inc"
 #include "core/capacity/misconduct_pairs_clamp_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
+#include "core/capacity/minimap_markers_attach.inc"
 
 void apply_all()
 {
@@ -1156,6 +1158,7 @@ void apply_all()
     broadcast_rundown_clamp_attach::install();
     misconduct_pairs_clamp_attach::install();
     result_rows_attach::install();
+    minimap_markers_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
