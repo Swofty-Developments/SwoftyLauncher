@@ -28,6 +28,9 @@ pub struct Out {
     pub packages: Vec<Package>,
     /// Files for the generated pak, by path under `/Game/UIGameface/`.
     pub ui: Vec<(String, Vec<u8>)>,
+    /// Other files for the generated pak, by path below its mount root (`F1Manager24/Content/...`), each over the
+    /// game's own file at that path.
+    pub files: Vec<(String, Vec<u8>)>,
     /// Runtime records for `swofty/registry.json`, after the addons' own.
     pub records: Vec<Record>,
     pub lines: Vec<String>,

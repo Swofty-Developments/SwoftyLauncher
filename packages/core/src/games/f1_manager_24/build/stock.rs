@@ -56,6 +56,8 @@ pub fn paks_dir(game_dir: &Path) -> PathBuf {
 pub trait Stock {
     /// The size of the stock file at `rel`, from the pak index alone.
     fn size(&self, rel: &str) -> Result<u64>;
+    /// The stock file at `rel` in the base paks.
+    fn file(&self, rel: &str) -> Result<Vec<u8>>;
     /// The stock package at `rel`.
     fn package(&self, rel: &str) -> Result<Vec<u8>>;
     /// The stock package's store entry: the export counts and imported packages the loader reads from its
@@ -127,19 +129,30 @@ impl Paks {
     }
 }
 
-impl Stock for Paks {
-    fn size(&self, rel: &str) -> Result<u64> {
+impl Paks {
+    fn pak_of(&self, rel: &str) -> Result<PakReader> {
         let key = key();
         for pak in self.containers("pak") {
             let reader = PakReader::open(&pak, Some(&key)).map_err(formats_at(&pak))?;
-            if let Some(e) = reader.entry(rel) {
-                return Ok(e.uncompressed_size);
+            if reader.entry(rel).is_some() {
+                return Ok(reader);
             }
         }
         Err(Error::Other(format!(
             "{rel} is in none of the game's paks in {}",
             self.dir.display()
         )))
+    }
+}
+
+impl Stock for Paks {
+    fn size(&self, rel: &str) -> Result<u64> {
+        let reader = self.pak_of(rel)?;
+        Ok(reader.entry(rel).map_or(0, |e| e.uncompressed_size))
+    }
+
+    fn file(&self, rel: &str) -> Result<Vec<u8>> {
+        Ok(self.pak_of(rel)?.read(rel)?)
     }
 
     fn package(&self, rel: &str) -> Result<Vec<u8>> {

@@ -80,6 +80,7 @@ impl Drop for Tree {
 #[derive(Default)]
 struct FakeStock {
     sizes: BTreeMap<String, u64>,
+    files: BTreeMap<String, Vec<u8>>,
     packages: BTreeMap<String, Vec<u8>>,
     stores: BTreeMap<String, StoreEntry>,
 }
@@ -98,6 +99,13 @@ impl Stock for FakeStock {
         self.sizes
             .get(rel)
             .copied()
+            .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
+    }
+
+    fn file(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        self.files
+            .get(rel)
+            .cloned()
             .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
     }
 

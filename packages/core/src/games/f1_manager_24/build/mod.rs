@@ -264,6 +264,19 @@ pub fn build(
     for (rel, file) in &tree.files {
         writer.add(format!("{UI_ROOT}/{rel}"), file.src.read()?);
     }
+    if !out.files.is_empty() {
+        built.lines.push(format!(
+            "files: {}",
+            out.files
+                .iter()
+                .map(|(rel, _)| rel.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    for (rel, bytes) in out.files.drain(..) {
+        writer.add(rel, bytes);
+    }
     clear(dir)?;
     let mut written = Vec::new();
     if !packages.is_empty() {
