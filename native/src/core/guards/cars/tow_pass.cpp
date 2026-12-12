@@ -1,3 +1,4 @@
+#include "core/guards/cars/tow_pass.hpp"
 #include "core/guards/cars/tow_pass_logic.hpp"
 #include "core/guards/env.hpp"
 #include "core/guards/guard.hpp"
@@ -43,6 +44,7 @@ namespace at = runtime::tow_pass::at;
 namespace guards = swofty_core::guards;
 
 constexpr const char *MIXIN = "swofty_core.dll (slipstream pass)";
+constexpr const char *ENV = "SWOFTY_TOW_PASS";
 constexpr const char *START = "site_Car_PhysicsPreAdvance_TowStart";
 constexpr const char *ADVANCE = "site_Car_PhysicsPreAdvance_CarsAdvance";
 constexpr const char *CHECK_ENV = "SWOFTY_TOW_PASS_CHECK";
@@ -226,4 +228,10 @@ private:
 
 TowPass guard;
 
+}
+
+bool runtime::tow_pass::admits()
+{
+    char value[16];
+    return !swofty_core::guards::env_off(ENV, value) && ::runtime::proven(GATE);
 }
