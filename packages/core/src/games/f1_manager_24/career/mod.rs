@@ -9,6 +9,7 @@ pub mod edit;
 mod game_names;
 pub mod names;
 mod person;
+pub mod presets;
 pub mod sections;
 #[cfg(test)]
 mod tests;
@@ -110,6 +111,16 @@ impl Career {
         self.changes.extend(made.iter().cloned());
         self.edits += usize::from(!made.is_empty());
         Ok((out, made))
+    }
+
+    /// Makes the preset `id` (see [`presets`]) as one write; gives the changes.
+    pub fn preset(&mut self, id: &str) -> Result<Vec<Change>> {
+        let preset = presets::find(id).ok_or_else(|| Error::Other(format!("there is no preset {id}")))?;
+        self.write(|w| {
+            w.label(format!("Preset: {}", preset.title));
+            (preset.run)(w)
+        })
+        .map(|(_, made)| made)
     }
 
     /// Applies `edits` together, or none of them; gives the changes made, the cells that moved with them included.

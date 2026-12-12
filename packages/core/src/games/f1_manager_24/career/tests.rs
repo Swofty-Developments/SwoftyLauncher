@@ -51,7 +51,7 @@ CREATE TABLE Building_Enum_States (State INTEGER PRIMARY KEY NOT NULL, Name TEXT
 CREATE TABLE Buildings (BuildingID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Type INTEGER NOT NULL,
   Name TEXT NOT NULL, UpgradeLevel INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (Type) REFERENCES Building_Enum_Types (Type));
 CREATE TABLE Buildings_HQ (BuildingID INTEGER NOT NULL, BuildingType INTEGER NOT NULL, TeamID INTEGER NOT NULL,
-  DegradationValue decimal (4, 3) NOT NULL DEFAULT (1), BuildingState INTEGER NOT NULL,
+  DegradationValue decimal (4, 3) NOT NULL DEFAULT (1), BuildingState INTEGER NOT NULL, WorkDone INTEGER DEFAULT NULL,
   PRIMARY KEY (BuildingType, TeamID), FOREIGN KEY (BuildingID) REFERENCES Buildings (BuildingID),
   FOREIGN KEY (BuildingState) REFERENCES Building_Enum_States (State), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
 CREATE TABLE Parts_Enum_Type (Value INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
@@ -156,7 +156,8 @@ INSERT INTO Building_Enum_Types VALUES (1, 'Weather Centre'), (2, 'Design Centre
 INSERT INTO Building_Enum_States VALUES (1, 'Constructing'), (2, 'Open');
 INSERT INTO Buildings VALUES (10, 1, '[Building_Weather0]', 0), (11, 1, '[Building_Weather1]', 1),
   (12, 1, '[Building_Weather2]', 2), (20, 2, '[Building_Design1]', 1), (21, 2, '[Building_Design2]', 2);
-INSERT INTO Buildings_HQ VALUES (11, 1, 1, 0.5, 2), (20, 2, 1, 0.9, 2), (12, 1, 2, 0.99, 2), (21, 2, 2, 1.0, 2);
+INSERT INTO Buildings_HQ VALUES (11, 1, 1, 0.5, 2, NULL), (20, 2, 1, 0.9, 2, NULL), (12, 1, 2, 0.99, 2, NULL),
+  (21, 2, 2, 1.0, 2, NULL);
 INSERT INTO Parts_Enum_Type VALUES (0, 'Engine'), (1, 'ERS'), (2, 'Gearbox'), (4, 'FrontWing');
 INSERT INTO Parts_Enum_Stats VALUES (7, 'LowSpeedDownforce'), (10, 'Power'), (11, 'DEPRECATED_PerformanceThreshold'),
   (15, 'Durability');
@@ -609,6 +610,75 @@ fn the_ai_works_down_one_list_of_steps() {
             .unwrap(),
         Cell::Int(70)
     );
+}
+
+#[test]
+fn max_facilities_puts_every_building_of_the_players_team_at_its_top_level() {
+    let (_, path) = fixture("max-facilities");
+    let mut career = Career::open(&path).unwrap();
+    career
+        .db
+        .conn
+        .execute_batch(
+            "UPDATE Buildings_HQ SET BuildingID = 10, DegradationValue = 0.3, BuildingState = 1, WorkDone = 40 \
+             WHERE TeamID = 2 AND BuildingType = 1",
+        )
+        .unwrap();
+    career.preset("max-facilities").unwrap();
+    let hq = |team: i64| -> Vec<(i64, f64, i64, Option<i64>)> {
+        career
+            .db()
+            .conn
+            .prepare(
+                "SELECT BuildingID, DegradationValue, BuildingState, WorkDone FROM Buildings_HQ WHERE TeamID = ?1 \
+                 ORDER BY BuildingType",
+            )
+            .unwrap()
+            .query_map([team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    assert_eq!(hq(2), [(12, 1.0, 2, None), (21, 1.0, 2, None)]);
+    assert_eq!(hq(1), [(11, 0.5, 2, None), (20, 0.9, 2, None)]);
+    assert!(
+        career
+            .changes()
+            .iter()
+            .any(|c| c.label == "Preset: Max facilities")
+    );
+    assert!(
+        career
+            .preset("chaos")
+            .unwrap_err()
+            .to_string()
+            .contains("no preset chaos")
+    );
+    assert!(presets::PRESETS.iter().all(|p| !p.proven));
+}
+
+#[test]
+fn equal_cars_gives_every_f1_car_the_grids_average() {
+    let (_, path) = fixture("equal-cars");
+    let mut career = Career::open(&path).unwrap();
+    career.preset("equal-cars").unwrap();
+    let stat = |design: i64, stat: i64| -> (f64, f64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Value, UnitValue FROM Parts_Designs_StatValues WHERE DesignID = ?1 AND PartStat = ?2",
+                [design, stat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!((stat(1, 10), stat(3, 10)), ((625.0, 92.5), (625.0, 92.5)));
+    assert_eq!((stat(6, 15), stat(8, 15)), ((350.0, 55.0), (350.0, 55.0)));
+    let (wing, unit) = stat(4, 7);
+    assert!((wing - 523.1).abs() < 1e-9 && (unit - 4.05).abs() < 1e-9);
+    assert_eq!(stat(5, 7), (597.8, 4.2));
+    assert_eq!(stat(10, 10), (1000.0, 100.0));
 }
 
 #[test]

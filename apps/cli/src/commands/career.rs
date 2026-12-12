@@ -88,6 +88,15 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
+        about = "Make a preset across the whole save (max-facilities, equal-cars) and write the save back after a backup"
+    )]
+    Preset {
+        save: String,
+        id: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
         about = "Swap the seats of two people of one kind (by the row ids `show` prints): teams, seats, car numbers and race engineers; a free agent takes the other's seat"
     )]
     Swap {
@@ -276,6 +285,12 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let made = career.remove_row(&section, row)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::Preset { save, id, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.preset(&id)?;
                 write(root, &mut career, &made)?;
             }
             Self::AddRace {
