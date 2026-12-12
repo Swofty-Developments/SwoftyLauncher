@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::art;
 use swofty_core::games::f1_manager_24::career::{
-    CarStat, Career, Kind, Page as TablePage, Table, TeamInfo, View,
+    CarStat, Career, Kind, Page as TablePage, RowView, Table, TeamInfo, View,
 };
+use swofty_core::games::f1_manager_24::career::{art, names, sections};
 use swofty_core::games::f1_manager_24::saves::Listed;
 use swofty_i18n::tr;
 
@@ -68,6 +68,13 @@ impl Pictures {
     }
 }
 
+/// What the search looks through in every section and table of the career, read once for each of its revisions.
+pub(crate) struct Found {
+    revision: u64,
+    sections: Vec<(&'static str, Vec<String>)>,
+    tables: Vec<String>,
+}
+
 /// A save open in the editor and what the page shows of it.
 pub(crate) struct Opened {
     pub(crate) name: String,
@@ -92,6 +99,7 @@ pub(crate) struct Opened {
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
     pub(crate) pictures: Pictures,
+    pub(crate) found: Option<Found>,
 }
 
 impl Opened {
@@ -116,6 +124,7 @@ impl Opened {
             car: Vec::new(),
             car_part: None,
             pictures: Pictures::default(),
+            found: None,
         };
         open.reload("");
         open
@@ -160,6 +169,52 @@ impl Opened {
         if let Err(e) = read {
             self.trouble = Some(e.to_string());
         }
+        self.find(search.unwrap_or_default());
+    }
+
+    /// Reads what the search looks through in every section and table, while there is a search and the career
+    /// changed since it was last read.
+    pub(crate) fn find(&mut self, search: &str) {
+        let Some(career) = self.career.as_ref() else {
+            return;
+        };
+        let read = self
+            .found
+            .as_ref()
+            .is_some_and(|f| f.revision == career.revision());
+        if search.is_empty() || read {
+            return;
+        }
+        let sections = sections::list()
+            .map(|s| {
+                let rows = career
+                    .view(s.id)
+                    .map(|v| v.rows.iter().map(RowView::hay).collect())
+                    .unwrap_or_default();
+                (s.id, rows)
+            })
+            .collect();
+        let tables = career
+            .db()
+            .tables()
+            .map(|t| t.iter().map(|t| names::folded(&t.name)).collect())
+            .unwrap_or_default();
+        self.found = Some(Found {
+            revision: career.revision(),
+            sections,
+            tables,
+        });
+    }
+
+    /// How many rows of the section `id`, or tables of the database for None, have every word of the search; None
+    /// without a search.
+    pub(crate) fn hits(&self, id: Option<&str>, terms: &[String]) -> Option<usize> {
+        let found = self.found.as_ref().filter(|_| !terms.is_empty())?;
+        let hay = match id {
+            Some(id) => &found.sections.iter().find(|(s, _)| *s == id)?.1,
+            None => &found.tables,
+        };
+        Some(hay.iter().filter(|h| names::found(h, terms)).count())
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -226,7 +281,7 @@ pub(crate) struct SaveEditor {
 
 impl SaveEditor {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search this section")));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
         let changed = cx.subscribe(&search, |this: &mut Shell, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.career_searched(cx);

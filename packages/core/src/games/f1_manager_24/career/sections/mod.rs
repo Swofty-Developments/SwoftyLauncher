@@ -308,15 +308,17 @@ impl RowView {
     /// Whether the row has every word of a search ([`names::terms`]) in its label or its cells; any row matches no
     /// words.
     pub fn matches(&self, terms: &[String]) -> bool {
-        if terms.is_empty() {
-            return true;
-        }
+        terms.is_empty() || names::found(&self.hay(), terms)
+    }
+
+    /// The row's label and cells as one folded text, the text a search looks through.
+    pub fn hay(&self) -> String {
         let mut hay = names::folded(&self.label);
         for c in &self.cells {
             hay.push('\n');
             hay.push_str(&names::folded(&c.text));
         }
-        terms.iter().all(|t| hay.contains(t.as_str()))
+        hay
     }
 }
 

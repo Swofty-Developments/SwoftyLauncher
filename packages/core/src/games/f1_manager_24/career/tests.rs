@@ -826,6 +826,9 @@ fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
     assert!(err.contains("number 7 is"), "{err}");
     assert_eq!((number(&career, 1), number(&career, 3)), before);
     assert_eq!(career.edits(), 1);
+    assert_eq!(career.revision(), 1);
+    career.discard().unwrap();
+    assert_eq!(career.revision(), 2);
 }
 
 #[test]

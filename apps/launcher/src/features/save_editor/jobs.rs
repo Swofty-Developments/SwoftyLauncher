@@ -168,6 +168,7 @@ impl Shell {
         if open.place == place {
             return;
         }
+        let table = matches!(open.place, Place::Table(_)) || matches!(place, Place::Table(_));
         open.place = place;
         open.offset = 0;
         open.person = None;
@@ -178,7 +179,9 @@ impl Shell {
         self.save_editor
             .rows_scroll
             .scroll_to_item(0, ScrollStrategy::Top);
-        self.career_clear_search(window, cx);
+        if table {
+            self.career_clear_search(window, cx);
+        }
         self.career_reload(cx);
     }
 
@@ -215,7 +218,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// The search changed: a table's rows are read again from the first page, a section filters as it draws.
+    /// The search changed: a table's rows are read again from the first page, a section filters as it draws, and the
+    /// sidebar counts what every section has of it.
     pub(crate) fn career_searched(&mut self, cx: &mut Context<Self>) {
         let table = self
             .save_editor
@@ -228,6 +232,10 @@ impl Shell {
             }
             self.career_reload(cx);
         } else {
+            let search = self.career_search_text(cx);
+            if let Some(open) = self.save_editor.open.as_mut() {
+                open.find(&search);
+            }
             cx.notify();
         }
     }

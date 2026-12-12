@@ -64,6 +64,11 @@ pub fn terms(search: &str) -> Vec<String> {
     folded(search).split_whitespace().map(str::to_owned).collect()
 }
 
+/// Whether folded text holds every word of a search.
+pub fn found(hay: &str, terms: &[String]) -> bool {
+    terms.iter().all(|t| hay.contains(t.as_str()))
+}
+
 /// Text in lower case with its accents taken off, so that `perez` finds Pérez.
 pub fn folded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

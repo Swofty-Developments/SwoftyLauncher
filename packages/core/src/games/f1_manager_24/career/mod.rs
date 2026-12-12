@@ -47,6 +47,7 @@ pub struct Career {
     changes: Vec<Change>,
     edits: usize,
     replaced: bool,
+    revision: u64,
 }
 
 impl Career {
@@ -65,6 +66,7 @@ impl Career {
             changes: Vec::new(),
             edits: 0,
             replaced: false,
+            revision: 0,
         })
     }
 
@@ -86,6 +88,11 @@ impl Career {
     /// anything, however many cells it moved.
     pub fn edits(&self) -> usize {
         self.edits
+    }
+
+    /// A number that changes whenever the database does: an edit, a discard or an import.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Whether there is anything [`Career::save`] would write.
@@ -121,6 +128,7 @@ impl Career {
         })?;
         self.changes.extend(made.iter().cloned());
         self.edits += usize::from(!made.is_empty());
+        self.revision += u64::from(!made.is_empty());
         Ok((out, made))
     }
 
@@ -132,10 +140,7 @@ impl Career {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
-        let found = |name: &str| {
-            let name = names::folded(name);
-            terms.iter().all(|t| name.contains(t.as_str()))
-        };
+        let found = |name: &str| names::found(&names::folded(name), &terms);
         let mut hits = Vec::new();
         for s in sections::list() {
             let view = self.view(s.id)?;
@@ -349,6 +354,7 @@ impl Career {
         self.changes.clear();
         self.edits = 0;
         self.replaced = false;
+        self.revision += 1;
         Ok(())
     }
 
@@ -381,6 +387,7 @@ impl Career {
         self.changes.clear();
         self.edits = 0;
         self.replaced = true;
+        self.revision += 1;
         Ok(())
     }
 

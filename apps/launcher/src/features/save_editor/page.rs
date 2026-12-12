@@ -147,6 +147,20 @@ pub(super) fn nav_row(
         .child(div().flex_1().min_w_0().truncate().child(title.into()))
 }
 
+/// A sidebar row with what it has of the search: how many rows match, or dimmed for none.
+fn hit_count(row: Stateful<Div>, n: usize, p: Palette) -> Stateful<Div> {
+    match n {
+        0 => row.opacity(0.45),
+        n => row.child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(11.))
+                .text_color(p.text_placeholder)
+                .child(n.to_string()),
+        ),
+    }
+}
+
 /// The manager, team, date and round a save's load screen shows.
 fn describe(l: &Listed) -> (String, String, String) {
     match &l.meta {
@@ -461,6 +475,7 @@ impl Shell {
             return div().into_any_element();
         };
         let place = open.place.clone();
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let groups: Vec<AnyElement> = nav_groups()
             .into_iter()
             .map(|(group, items)| {
@@ -475,6 +490,7 @@ impl Shell {
                             place == Place::Section(id),
                             p,
                         )
+                        .when_some(open.hits(Some(id), &words), |row, n| hit_count(row, n, p))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.career_go(Place::Section(id), window, cx)
                         }))
@@ -518,6 +534,7 @@ impl Shell {
                             .child(label(tr("DATABASE"), p).px(px(10.)).pb(px(4.)))
                             .child(
                                 nav_row("career-nav-tables", IconName::Table2, tr("All tables"), tables, p)
+                                    .when_some(open.hits(None, &words), |row, n| hit_count(row, n, p))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.career_go(Place::Tables, window, cx)
                                     })),
