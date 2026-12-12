@@ -37,15 +37,15 @@ Linux     <Steam library>/steamapps/compatdata/2591280/pfx/drive_c/users/steamus
 The sidebar groups the sections:
 
 - **CAREER**
-  - **Career**: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
+  - **Career**, one sheet of fields: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
 - **PEOPLE**
-  - **Drivers**: name, driver code, race number (shown, not changed), nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
+  - **Drivers**: name, driver code, race number (shown; changing it waits for a box run), nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
   - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating.
 - **TEAMS**
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
   - **Pit crew**: each team's pit crew: every rating.
-  - **Car performance**: each part on each team's car: the rating and value of every stat the game uses. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
+  - **Car performance**: each part on each team's car: the figure and score of every stat the game uses. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it. The bars compare every team's score out of 100.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
   - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
@@ -150,7 +150,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; the race number's setter is 8ee15e6f7, held back (unproven) until a box run; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 
