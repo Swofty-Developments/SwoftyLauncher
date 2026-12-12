@@ -1125,6 +1125,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/pit_follow_clamp_attach.inc"
 #include "core/capacity/car_physics_slot_clamp_attach.inc"
 #include "core/capacity/session_flag_slots_clamp_attach.inc"
+#include "core/capacity/param_studio_slot_clamp_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
 #include "core/capacity/minimap_markers_attach.inc"
@@ -1185,6 +1186,7 @@ void apply_all()
     pit_follow_clamp_attach::install();
     car_physics_slot_clamp_attach::install();
     session_flag_slots_clamp_attach::install();
+    param_studio_slot_clamp_attach::install();
     strategy_replay_bound_attach::install();
     result_rows_attach::install();
     minimap_markers_attach::install();

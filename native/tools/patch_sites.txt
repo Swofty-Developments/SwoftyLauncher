@@ -73,6 +73,7 @@ helper core/capacity/pit_entering_clamp_attach.inc \battach\(NAME,
 helper core/capacity/pit_follow_clamp_attach.inc \battach\(NAME,
 helper core/capacity/car_physics_slot_clamp_attach.inc \battach\(NAME,
 helper core/capacity/session_flag_slots_clamp_attach.inc \battach\(NAME,
+helper core/capacity/param_studio_slot_clamp_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
 helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
@@ -175,6 +176,8 @@ core/capacity/car_physics_slot_clamp_attach.inc: void install() => none
 core/capacity/car_physics_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics frame update")) => mid image steam_1_0_145 FRAME_ENTRY_RVA
 core/capacity/session_flag_slots_clamp_attach.inc: void install() => none
 core/capacity/session_flag_slots_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session flag record loops")) => mid image steam_1_0_145 CLEAR_BOUND_RVA SET_BOUND_RVA
+core/capacity/param_studio_slot_clamp_attach.inc: void install() => none
+core/capacity/param_studio_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam parameter studio vehicle loop")) => mid image steam_1_0_145 SLOT_INDEX_RVA
 core/capacity/result_rows_attach.inc: void install() => none
 core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
 core/capacity/minimap_markers_attach.inc: void install() => none
