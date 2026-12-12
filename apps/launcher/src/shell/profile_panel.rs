@@ -8,6 +8,8 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 use swofty_i18n::{tr, trf};
 
@@ -18,7 +20,73 @@ const OPEN_W: f32 = 244.;
 const ROW_H: f32 = 38.;
 const FACE: f32 = 26.;
 
+/// Where the notch hangs, measured as the last frame was laid out: the top of the open page's list
+/// and the area the notch is drawn in.
+#[derive(Clone, Default)]
+pub(crate) struct NotchAnchor {
+    top: Rc<Cell<Option<(Page, Pixels)>>>,
+    frame: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+/// Fills its parent and keeps `cell` at what `read` makes of its bounds, drawing the view again when
+/// that changes.
+fn measure<T: Copy + PartialEq + 'static>(
+    cell: Rc<Cell<Option<T>>>,
+    read: impl FnOnce(Bounds<Pixels>) -> T + 'static,
+    view: WeakEntity<Shell>,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, _, cx| {
+            let value = Some(read(bounds));
+            if cell.get() != value {
+                cell.set(value);
+                cx.defer(move |cx| {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                });
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// Where the notch goes in `frame` for a list starting at `top`: level with the list, and at most
+/// 60 % of the frame tall without running past its bottom.
+fn notch_place(frame: Bounds<Pixels>, top: Pixels) -> (f32, f32) {
+    let height = frame.size.height.as_f32();
+    let y = (top.as_f32() - frame.origin.y.as_f32()).clamp(0., height);
+    let room = (height - y - 24.).min(height * 0.6);
+    (y, room.max(ROW_H * 2.))
+}
+
 impl Shell {
+    /// Marks where the page's list starts; the notch lines up with it.
+    pub(crate) fn notch_anchor(&self, cx: &mut Context<Self>) -> Div {
+        let page = self.navigation.page;
+        div().relative().w_full().h(px(0.)).flex_shrink_0().child(measure(
+            self.navigation.notch.top.clone(),
+            move |b| (page, b.origin.y),
+            cx.entity().downgrade(),
+        ))
+    }
+
+    /// The strip at the page's left edge the closed notch sits over.
+    pub(crate) fn profiles_gutter(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .relative()
+            .w(px(self.profiles_width()))
+            .h_full()
+            .flex_shrink_0()
+            .child(measure(
+                self.navigation.notch.frame.clone(),
+                |b| b,
+                cx.entity().downgrade(),
+            ))
+    }
+
     /// The profiles notch on the Addons and Careers pages: a tab at the left edge, as tall as its
     /// profiles, that opens over the page on hover.
     pub(crate) fn profiles_sidebar(&mut self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -57,13 +125,26 @@ impl Shell {
         } else {
             (OPEN_W, CLOSED_W)
         };
+        let page = self.navigation.page;
+        let anchor = self.navigation.notch.top.get().filter(|(at, _)| *at == page);
+        let place = self
+            .navigation
+            .notch
+            .frame
+            .get()
+            .zip(anchor)
+            .map(|(f, (_, y))| notch_place(f, y));
         let notch = v_flex()
             .id("profiles-notch")
             .absolute()
             .left_0()
-            .top(fixed(super::topbar::SUB_HEIGHT - 20.) + px(24.))
+            .map(|d| match place {
+                Some((y, room)) => d.top(gpui_kit::px(y)).max_h(gpui_kit::px(room)),
+                None => d
+                    .top(fixed(super::topbar::SUB_HEIGHT - 20.) + px(24.))
+                    .max_h(relative(0.6)),
+            })
             .w(px(to))
-            .max_h(relative(0.6))
             .overflow_hidden()
             .rounded_tr(px(14.))
             .rounded_br(px(14.))

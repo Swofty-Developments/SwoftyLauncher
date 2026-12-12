@@ -190,6 +190,7 @@ impl Shell {
                 frost: false,
                 frost_seq: 0,
                 notice_tab: Default::default(),
+                notch: Default::default(),
             },
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);
