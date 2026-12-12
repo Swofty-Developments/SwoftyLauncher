@@ -275,15 +275,16 @@ impl Shell {
         )
     }
 
-    /// Opens the player's own profile, or its editor when `edit`. This is the seam for `Page::Profile` (lane NAV)
-    /// and the profile editor (lane SOCB); until they land it only notes the request in the app log.
+    /// Opens the player's own profile, or its editor when `edit`. The profile editor (lane SOCB) takes over the
+    /// `edit` case; until it lands both open the profile page.
     pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
         crate::app::app_log::note(if edit {
             "settings: edit own profile"
         } else {
             "settings: view own profile"
         });
-        cx.notify();
+        self.navigation.popover = None;
+        self.open_page(crate::shell::Page::Profile, cx);
     }
 
     pub(crate) fn pick_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {

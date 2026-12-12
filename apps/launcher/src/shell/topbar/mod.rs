@@ -143,7 +143,7 @@ impl Shell {
     /// Opens `tab`: the page it was left on when it is the current tab, else its home. A tab of the right-hand
     /// group opens the log in sheet while signed out.
     pub(crate) fn open_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if tab.social() && !self.signed_in() {
+        if tab.needs_session() && !self.signed_in() {
             self.open_login_sheet(cx);
             return;
         }
@@ -182,8 +182,8 @@ impl Shell {
                 ],
                 3,
             ),
-            Some(Tab::Multiplayer) => {
-                let links: Vec<Link> = online_pages(self.nav_mp(), self.tt_admin())
+            Some(Tab::Multiplayer) if self.tt_admin() => {
+                let links: Vec<Link> = online_pages(self.nav_mp(), true)
                     .into_iter()
                     .map(|page| match page {
                         Page::Multiplayer => Link::named(page, self.rooms_tab_label()),

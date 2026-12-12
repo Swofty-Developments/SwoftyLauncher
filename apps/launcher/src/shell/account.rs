@@ -454,23 +454,23 @@ mod account_tests {
 
         let out = Account::default();
         assert!(!out.coop(), "signed out");
-        assert!(pages(&out) == vec![Page::Online]);
+        assert!(pages(&out).is_empty());
 
         let unsaid = signed_in(serde_json::json!({"allowed": true}));
         assert!(
             !unsaid.coop(),
             "a sign-in the server said nothing about co-op for"
         );
-        assert!(pages(&unsaid) == vec![Page::Multiplayer, Page::Online]);
+        assert!(pages(&unsaid) == vec![Page::Multiplayer]);
         let refused = signed_in(serde_json::json!({"allowed": true, "coop": false}));
         assert!(!refused.coop());
 
         let cleared = signed_in(serde_json::json!({"allowed": true, "coop": true}));
         assert!(cleared.coop());
-        assert!(pages(&cleared) == vec![Page::Multiplayer, Page::Online]);
+        assert!(pages(&cleared) == vec![Page::Multiplayer]);
         let alone = signed_in(serde_json::json!({"allowed": false, "coop": true}));
         assert!(alone.coop());
-        assert!(pages(&alone) == vec![Page::Online]);
+        assert!(pages(&alone).is_empty());
     }
 
     #[test]
