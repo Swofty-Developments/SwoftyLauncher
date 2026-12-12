@@ -183,7 +183,7 @@ INSERT INTO Parts_Enum_EngineManufacturers VALUES (1, 'Ferrari', 1, 1, 6, 7), (2
 INSERT INTO Parts_TeamHistory VALUES (2025, 1, 1), (2025, 2, 2), (2024, 2, 2);
 INSERT INTO Parts_EnginePurchase_MonthlyPayments VALUES (1, 1, 4), (2, 2, 4);
 INSERT INTO Finance_Transactions VALUES (1, 45700, -1000000, 1, NULL, 1), (1, 45710, -500000, 1, NULL, 1),
-  (1, 45710, 999, 2, NULL, 0), (2, 45720, -2000000, 1, NULL, 1), (2, 45000, -7, 1, NULL, 1);
+  (1, 45710, 999, 2, NULL, 0), (1, 45711, 5750000, 0, 1, 1), (2, 45720, -2000000, 1, NULL, 1), (2, 45000, -7, 1, NULL, 1);
 INSERT INTO Seasons_Deadlines VALUES (2025, 1, 45658), (2025, 2, 46022);
 INSERT INTO Staff_PitCrew_PerformanceStats VALUES (1, 32, 72.5, 72.5), (1, 35, 60, 60), (2, 32, 80, 80), (2, 35, 70, 70);
 INSERT INTO Races_Results VALUES (2025, 1, 1, 3, 2, 26, 0, 1), (2025, 1, 2, 2, 1, 18, 0, 2), (2025, 1, 3, 1, 1, 15, 0, 3),
