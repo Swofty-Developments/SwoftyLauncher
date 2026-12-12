@@ -52,8 +52,9 @@ impl RenderOnce for SettingsSection {
             .gap(px(10.))
             .child(
                 h_flex()
+                    .h(px(28.))
                     .gap(px(12.))
-                    .items_end()
+                    .items_center()
                     .child(
                         v_flex().flex_1().min_w_0().gap(px(2.)).child(
                             div()

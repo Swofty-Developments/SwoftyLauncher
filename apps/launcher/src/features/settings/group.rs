@@ -99,16 +99,26 @@ impl Group {
             .fold(section, |section, entry| section.row(entry.row))
     }
 
-    /// The rows that match `query` with how tall each counts, where `context` (the category's name) counts as
-    /// part of every row.
-    pub(super) fn matching(self, query: &Query, context: &str) -> Vec<(AnyElement, usize)> {
-        let title = self.title;
+    /// The rows that match `query`, where `context` (the category's name) counts as part of every row.
+    pub(super) fn matching(self, query: &Query, context: &str) -> Vec<Found> {
+        let (title, full) = (self.title, self.full);
         self.entries
             .into_iter()
             .filter(|e| query.matches(&format!("{context} {title} {}", e.text)))
-            .map(|e| (e.row, e.weight))
+            .map(|e| Found {
+                row: e.row,
+                weight: e.weight,
+                full,
+            })
             .collect()
     }
+}
+
+/// A row the search found, with how tall it counts and whether its card spans both columns.
+pub(super) struct Found {
+    pub(super) row: AnyElement,
+    pub(super) weight: usize,
+    pub(super) full: bool,
 }
 
 /// What the player typed in the Settings search: lower-case words that must each start a word of a row.
