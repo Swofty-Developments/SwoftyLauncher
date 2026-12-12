@@ -1122,6 +1122,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 log.core.error("the game's Preact is not available: areas and the SWOFTY menu are off");
                 return null;
             }
+            slots.setView(status.view);
             slots.attach(modules.preact);
             menu.setup(modules.preact, coreInfo());
             menu.install();

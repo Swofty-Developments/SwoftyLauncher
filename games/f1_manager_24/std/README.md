@@ -226,8 +226,10 @@ Areas: `<screen>` or `<screen>.<corner>`, where `<screen>` is `screen` (every sc
 session view: the race or practice screen with the timing tower; a full-screen game page such as the strategy
 editor, the pit options or a cinematic covers it, see `std.screen.covered`), `menu` (the main menu) or `hub` (team
 management), and `<corner>` is `top-left`, `top`, `top-right`,
-`left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right`. Mounts in an area stack in a column from its
-corner. The layer lets the mouse through: give interactive elements `pointer-events: auto`.
+`left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right`. `raceweekend` and `raceweekend.<corner>` cover
+the whole race weekend view instead, on every screen in it (the session view, the strategy and pit pages, the
+results and the cinematics), so their mounts stay up across those screens. Mounts in an area stack in a column from
+its corner. The layer lets the mouse through: give interactive elements `pointer-events: auto`.
 
 ### Race state: `std.race`
 
@@ -241,7 +243,7 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `std.race.car(carId)`, `std.race.carOfDriver(driverId)`, `std.race.leader()` | One car, or `null` |
 | `std.race.drivers`, `std.race.teams` | The drivers and teams of the cars on track |
 | `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }` |
-| `std.race.team(id)` | `{ id, name, colour, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `className` the game's `team<id>` class, the logos follow the image registry |
+| `std.race.team(id)` | `{ id, name, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `colourHex` the same colour as `#RRGGBB` (`null` when the game has none for the team), `className` the game's `team<id>` class, the logos follow the image registry |
 | `std.race.player` | The player's two cars: `{ index, position, lap, speed, gear, rpm, drs, ersMode, ersCharge, ersDeploy, battery, fuel, fuelLaps, distanceToPit, finalLap }` |
 | `std.race.follow(carId)` | Points the race camera at a car, as clicking it in the timing tower does; `true` when sent |
 
@@ -255,6 +257,10 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `state` | `"inactive"`, `"active"`, `"waiting-for-lights"`, `"chequered"`, `"finishing"`, `"finished"` |
 | `weekendType` | `"normal"`, `"sprint"` or `"rqf"` |
 | `lap`, `totalLaps`, `timeRemaining`, `paused` | The leader's lap, the race distance, the time left, whether the sim is paused |
+| `raceTime` | The session clock, in seconds |
+| `redFlag` | Whether the session is stopped under a red flag |
+| `cutoff` | In qualifying and sprint qualifying, the last position that goes through to the next part; else `null` |
+| `sprint` | The session is sprint qualifying or the sprint |
 | `flag` | `{ type, name, sector }`; `name` is `none`, `yellow`, `yellow-ended`, `safety-car`, `safety-car-ending`, `safety-car-ended`, `vsc`, `vsc-ending`, `vsc-ended`, `red`, `red-ended`, `chequered`, `session-start` or `session-end` |
 | `safetyCar`, `vsc` | Whether the safety car or the virtual safety car is out |
 | `fastestLap` | `{ driverId, carId, time, lap }`, kept after the session like `cars` |
@@ -273,7 +279,9 @@ A car:
 | `lastLap`, `bestLap`, `sectors`, `sectorStates` | Lap and sector times; a sector state is `open`, `done`, `session-best`, `personal-best`, `pit-out`, `pit-in`, `race-start` or `stopped` |
 | `tyre`, `tyreWear`, `tyreAge` | `hard`, `medium`, `soft`, `inter` or `wet`; wear in percent; laps on this set (`null` until the std lib has seen the set fitted) |
 | `stops`, `inPit`, `inGarage`, `penalty` | Pit stops made, in the pit lane, in the garage, penalty seconds |
-| `finished`, `status` | `status` is `running`, `finished`, `lapped` or `dnf` |
+| `finished`, `status` | `status` is `running`, `finished`, `lapped` or `dnf` (the game keeps no disqualification) |
+| `outLap` | On an out lap from the pits |
+| `points`, `raceTime` | In the race and the sprint, the points this result gives and, once the car has finished, its total race time; else `null` |
 | `isPlayer` | One of the player's cars |
 
 ### Events: `std.events`
@@ -326,6 +334,18 @@ std lib feature instead.
 | `std.game.data.get/getMany/children/watch/watchChildren` | The DataStore by path |
 | `std.game.hide(selector, { screen, mode })`, `std.game.cssText(css)` | A raw hide rule or stylesheet |
 | `std.game.elements()`, `std.game.registry()` | Which stock elements are replaced or hidden and by whom; a copy of the resolved registry |
+
+## Internals
+
+**The game's Preact is pure by default.** `js/common/lib/preact.js` is a Preact 8 fork. A component with no
+`shouldComponentUpdate` skips its render when every prop, state and context value is `==` to the previous one,
+and function components count too. `forceUpdate()` redraws only the component it is called on: its children still
+go through the compare. So a component that reads `std.race` or the DataStore in `render`, with nothing new in its
+props, would stay as it first drew. The std lib makes `std.h` function components always redraw (a class whose
+`shouldComponentUpdate` returns `true`). Its live wrappers (`std.ui.mount`, `ui.element`, menu pages) pass a `tick`
+prop that changes at every redraw. A component made without `std.h`, such as one from `std.game.require` or a
+class with no `shouldComponentUpdate`, still follows the game's rule. Give it a changing prop or call its
+`forceUpdate()`. [`../core/README.md`](../core/README.md) has the loader's side.
 
 ## Files
 
