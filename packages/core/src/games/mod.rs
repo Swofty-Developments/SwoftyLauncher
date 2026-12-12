@@ -514,6 +514,12 @@ pub trait Addons: Sync {
         Vec::new()
     }
 
+    /// Why Play would refuse the game's next build, such as the core missing a folder it needs, which the launcher
+    /// shows on the game's Swofty card.
+    fn core_problems(&self, _root: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Sets one of the core's options from the next build on.
     fn set_core_option(&self, _root: &Path, id: &str, _value: serde_json::Value) -> crate::Result<()> {
         Err(crate::Error::Other(format!(

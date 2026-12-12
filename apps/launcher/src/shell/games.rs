@@ -92,6 +92,8 @@ pub(crate) struct Side {
     pub(crate) waits: bool,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
+    /// Why Play would refuse the game's next build, which its Swofty card shows.
+    pub(crate) core_problems: Vec<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -118,6 +120,7 @@ impl Side {
             made_setup: None,
             waits: false,
             core_options: Vec::new(),
+            core_problems: Vec::new(),
             gave_up: None,
             following: false,
         };
@@ -133,6 +136,7 @@ impl Side {
     pub(crate) fn reload(&mut self, root: &Path) {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
+        self.core_problems = self.shelf.core_problems(root);
         let items = self
             .listing
             .addons

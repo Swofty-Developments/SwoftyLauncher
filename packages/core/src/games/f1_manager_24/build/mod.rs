@@ -64,6 +64,10 @@ pub struct Built {
     /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Why Play mustn't place the build: Swofty Std's schemas folder is missing or unreadable, or records were left
+    /// out for a reason other than their addon being off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -101,6 +105,8 @@ pub struct Std {
     pub appliers: Vec<Box<dyn apply::Applier>>,
     /// What went wrong reading the schemas.
     pub warnings: Vec<String>,
+    /// Why no build with this std lib can be trusted: its schemas folder is missing or unreadable.
+    pub problems: Vec<String>,
 }
 
 impl Std {
@@ -108,15 +114,21 @@ impl Std {
     pub fn at(core: Option<CoreDir>) -> Self {
         let exe = std::env::current_exe().ok();
         let env = std::env::var_os(core_dir::SCHEMAS_ENV).map(PathBuf::from);
-        let (schemas, warnings) = match core_dir::schemas_for(core.as_ref(), env, exe.as_deref()) {
-            Some(dir) => Schemas::built_in().with_dir(&dir),
+        let dir = core_dir::schemas_for(core.as_ref(), env, exe.as_deref());
+        let (schemas, warnings) = match &dir {
+            Some(dir) => Schemas::built_in().with_dir(dir),
             None => (Schemas::built_in(), Vec::new()),
+        };
+        let problems = match &core {
+            Some(core) => schemas_problems(core, dir.as_deref(), &warnings),
+            None => Vec::new(),
         };
         Self {
             core,
             schemas,
             appliers: apply::appliers(),
             warnings,
+            problems,
         }
     }
 
@@ -124,6 +136,67 @@ impl Std {
     pub fn find() -> Self {
         Self::at(core_dir::find().filter(|c| CoreDir::holds_core(&c.0)))
     }
+}
+
+/// What is wrong with the schemas folder `dir` of the std lib in `core`, the one [`core_dir::schemas_for`] found,
+/// with the `warnings` reading it gave: missing, unreadable, or with a schema that isn't JSON.
+pub fn schemas_problems(core: &CoreDir, dir: Option<&Path>, warnings: &[String]) -> Vec<String> {
+    let missing = |d: &Path| {
+        format!(
+            "Swofty Std's schemas folder {} is missing, so the build would leave the addons' records out",
+            d.display()
+        )
+    };
+    match dir {
+        None => vec![missing(&core.0.join(core_dir::SCHEMAS))],
+        Some(d) if !d.is_dir() => vec![missing(d)],
+        Some(d) => match std::fs::read_dir(d) {
+            Err(e) => vec![format!(
+                "Swofty Std's schemas folder {} can't be read: {e}",
+                d.display()
+            )],
+            Ok(_) => warnings
+                .iter()
+                .map(|w| format!("Swofty Std's schemas folder {}: {w}", d.display()))
+                .collect(),
+        },
+    }
+}
+
+/// How many of a build's problems Play's refusal names.
+const NAMED_PROBLEMS: usize = 5;
+
+/// Why Play refuses a build with `problems`, whose summary is the file `summary`.
+pub fn refusal(problems: &[String], summary: &Path) -> String {
+    let named: Vec<&str> = problems.iter().take(NAMED_PROBLEMS).map(String::as_str).collect();
+    let more = match problems.len().saturating_sub(NAMED_PROBLEMS) {
+        0 => String::new(),
+        n => format!("; and {n} more, all listed in {}", summary.display()),
+    };
+    format!(
+        "the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: {}{more}",
+        named.join("; ")
+    )
+}
+
+/// Why Play would refuse the next build of the addons on in the data folder `root`, which the launcher shows on the
+/// game's Swofty card before Play.
+pub fn problems(root: &Path) -> Vec<String> {
+    problems_with(&Folder::new(root), &Std::find())
+}
+
+/// [`problems`] for the addons `source` has on, with `std_lib`: what [`build`] puts in [`Built::problems`], without
+/// building.
+pub fn problems_with(source: &dyn Source, std_lib: &Std) -> Vec<String> {
+    let (on, left) = source.on();
+    let resolved = records::resolve(&on, &std_lib.schemas, &source.picks());
+    std_lib
+        .problems
+        .iter()
+        .chain(&left)
+        .chain(&resolved.dropped)
+        .cloned()
+        .collect()
 }
 
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`.
@@ -177,6 +250,10 @@ pub fn build(
         Some(url) => format!("{extra}\nbridge {url}"),
         None => extra,
     };
+    let extra = match std_lib.problems.is_empty() {
+        true => extra,
+        false => format!("{extra}\nproblems {}", std_lib.problems.join("\n")),
+    };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.reused = true;
@@ -185,6 +262,7 @@ pub fn build(
     std::fs::create_dir_all(dir).map_err(io_err(dir))?;
     let mut built = Built {
         hash,
+        problems: std_lib.problems.iter().chain(&left).cloned().collect(),
         warnings: left,
         ..Built::default()
     };
@@ -224,6 +302,7 @@ pub fn build(
 
     let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
     built.warnings.append(&mut resolved.warnings);
+    built.problems.extend(resolved.dropped.iter().cloned());
     built.conflicts.extend(resolved.conflicts.iter().cloned());
     let counts: Vec<String> = resolved
         .records

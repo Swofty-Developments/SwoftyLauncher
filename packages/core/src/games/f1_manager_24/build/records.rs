@@ -198,6 +198,9 @@ pub struct Resolved {
     pub records: BTreeMap<String, Vec<Record>>,
     pub conflicts: Vec<Conflict>,
     pub warnings: Vec<String>,
+    /// The warnings of records left out for a reason other than their addon being off: a file or record that can't
+    /// be read, a key used twice, a record its registry's schema refuses or a registry this launcher doesn't know.
+    pub dropped: Vec<String>,
 }
 
 impl Resolved {
@@ -410,36 +413,55 @@ pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
     }
 }
 
+/// Notes `text` about a record left out for a reason other than its addon being off.
+fn left_out(warnings: &mut Vec<String>, dropped: &mut Vec<String>, text: String) {
+    dropped.push(text.clone());
+    warnings.push(text);
+}
+
 /// The records of the addons `on` a build uses, checked against `schemas`, layered and with conflicts settled by
 /// [`settle`].
 pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
     let (records, layers, mut warnings) = collect(on);
+    let mut dropped = warnings.clone();
     let mut kept: Vec<Record> = Vec::new();
     for r in records {
         if let Some(first) = kept.iter().find(|k| k.registry == r.registry && k.id == r.id) {
-            warnings.push(format!(
-                "{} is left out: {} already has a {} record with that key ({})",
-                r.named(),
-                r.addon,
-                r.registry,
-                first.file
-            ));
+            left_out(
+                &mut warnings,
+                &mut dropped,
+                format!(
+                    "{} is left out: {} already has a {} record with that key ({})",
+                    r.named(),
+                    r.addon,
+                    r.registry,
+                    first.file
+                ),
+            );
             continue;
         }
         match schemas.get(&r.registry) {
             Some(s) => {
                 if let Err(e) = schema::check(s, &r.data) {
-                    warnings.push(format!("{} is left out: {e}", r.named()));
+                    left_out(
+                        &mut warnings,
+                        &mut dropped,
+                        format!("{} is left out: {e}", r.named()),
+                    );
                     continue;
                 }
             }
             None if r.file == MANIFEST => {}
             None => {
-                warnings.push(format!(
-                    "{} is left out: this launcher doesn't know the {} registry",
-                    r.named(),
-                    r.registry
-                ));
+                left_out(
+                    &mut warnings,
+                    &mut dropped,
+                    format!(
+                        "{} is left out: this launcher doesn't know the {} registry",
+                        r.named(),
+                        r.registry
+                    ),
+                );
                 continue;
             }
         }
@@ -457,7 +479,11 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
         let mut data = r.data.clone();
         merge(&mut data, &l.data);
         if let Some(Err(e)) = schemas.get(&l.registry).map(|s| schema::check(s, &data)) {
-            warnings.push(format!("{} is left out: with it, {e}", l.named()));
+            left_out(
+                &mut warnings,
+                &mut dropped,
+                format!("{} is left out: with it, {e}", l.named()),
+            );
             continue;
         }
         r.data = data;
@@ -512,6 +538,7 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
     let mut resolved = Resolved {
         conflicts,
         warnings,
+        dropped,
         ..Resolved::default()
     };
     for (r, _) in kept.into_iter().zip(out).filter(|(_, keep)| *keep) {

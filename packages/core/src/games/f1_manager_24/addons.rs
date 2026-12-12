@@ -68,6 +68,10 @@ impl Shelved for Manifest {
             .collect()
     }
 
+    fn core_problems(root: &Path) -> Vec<String> {
+        build::problems(root)
+    }
+
     fn set_core_option(root: &Path, id: &str, value: Value) -> Result<()> {
         let Some(option) = <Self as Shelved>::core_options(root)
             .into_iter()

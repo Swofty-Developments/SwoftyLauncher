@@ -294,6 +294,10 @@ fn apply_unless(
         };
     }
     let built = build::run(root, game_dir)?;
+    if !built.problems.is_empty() {
+        let summary = build::build_dir(root).join(build::SAVED_FILE);
+        return Err(Error::Other(build::refusal(&built.problems, &summary)));
+    }
     if busy() {
         return Ok(None);
     }
@@ -582,6 +586,11 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     let built = build::run(root, game_dir)?;
     lines.extend(built.lines);
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
+    if !built.problems.is_empty() {
+        let summary = build::build_dir(root).join(build::SAVED_FILE);
+        lines.push(format!("refuse: {}", build::refusal(&built.problems, &summary)));
+        return Ok(lines);
+    }
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
     let on = addons::anything_on(&store);

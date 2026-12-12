@@ -158,7 +158,7 @@ fn ui_addon(t: &Tree, rel: &str, id: &str, game: &str) -> PathBuf {
             "author": "swofty",
             "compat": { "game": game },
             "kind": ["ui"],
-            "options": [{ "id": "size", "type": "slider", "default": 2 }],
+            "options": [{ "id": "size", "type": "slider", "default": 2, "min": 1, "max": 5 }],
         })
         .to_string()
         .as_bytes(),
@@ -631,6 +631,69 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("already running (pid 41)"), "{e}");
+}
+
+#[test]
+fn play_refuses_a_build_that_left_records_out_and_the_swofty_card_says_why_before_play() {
+    use crate::games::Addons as _;
+    let t = Tree::new("play-refuses");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let src = ui_addon(&t, "src/o", "a.ui", "f1_manager_24");
+    t.file(
+        "src/o/registry/broken.json",
+        serde_json::json!({ "records": [
+            { "registry": "nope", "key": "x", "data": {} },
+            { "registry": "option", "key": "big", "data": { "type": "slider", "default": 1 } }
+        ] })
+        .to_string()
+        .as_bytes(),
+    );
+    let store = addons::Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+
+    let problems = SHELF.core_problems(&data);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(
+        problems[0],
+        "a.ui: registry/broken.json: nope x is left out: this launcher doesn't know the nope registry"
+    );
+    assert!(
+        problems[1].starts_with("a.ui: registry/broken.json: option big is left out"),
+        "{problems:?}"
+    );
+
+    let mut host = FakeHost::default();
+    let e = play::start_with(&data, &game, &play::Route::Direct, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("isn't whole, so nothing was placed in the game"),
+        "{e}"
+    );
+    assert!(e.contains(&problems[0]) && e.contains(&problems[1]), "{e}");
+    assert!(
+        host.asked.is_empty() && host.launched.is_none(),
+        "{:?}",
+        host.asked
+    );
+    assert!(applied::Applied::read(&store).is_none());
+    assert_eq!(snapshot(&game), stock);
+
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("isn't whole") && l.contains(&problems[0])),
+        "{lines:?}"
+    );
+    assert!(applied::Applied::read(&store).is_none());
+
+    std::fs::remove_file(data.join("games/f1_manager_24/addons/a.ui/registry/broken.json")).unwrap();
+    assert!(SHELF.core_problems(&data).is_empty());
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(applied::Applied::read(&store).is_some());
 }
 
 #[test]

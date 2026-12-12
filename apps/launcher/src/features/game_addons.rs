@@ -55,7 +55,7 @@ impl Shell {
         let folder = side.shelf.addons_dir(&root);
         let listing = side.listing.clone();
         let on = side.on();
-        let core = self.side_core_card(name, &side.core_options, p, cx);
+        let core = self.side_core_card(name, &side.core_options, &side.core_problems, p, cx);
         let waits = side.waits.then(|| {
             div().px(px(GUTTER)).pb(px(8.)).child(
                 Callout::info(trf!(
@@ -170,12 +170,18 @@ impl Shell {
         &self,
         game: &str,
         options: &[CoreOption],
+        problems: &[String],
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if options.is_empty() {
+        if options.is_empty() && problems.is_empty() {
             return None;
         }
+        let refused = (!problems.is_empty()).then(|| {
+            Callout::error(problems.join("\n"))
+                .icon(IconName::TriangleAlert)
+                .title(tr("Play won't start the game until this is fixed"))
+        });
         let customised: Vec<(String, serde_json::Value)> = options
             .iter()
             .filter(|o| o.value != o.default)
@@ -266,13 +272,16 @@ impl Shell {
                         )
                         .children(reset),
                 )
-                .child(
-                    v_flex()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(p.border_variant)
-                        .children(rows),
-                )
+                .children(refused)
+                .when(!options.is_empty(), |d| {
+                    d.child(
+                        v_flex()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(p.border_variant)
+                            .children(rows),
+                    )
+                })
                 .into_any_element(),
         )
     }

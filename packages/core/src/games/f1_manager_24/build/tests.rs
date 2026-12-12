@@ -210,6 +210,142 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
 }
 
 #[test]
+fn a_std_lib_whose_schemas_folder_is_missing_or_unreadable_makes_every_build_refuse_naming_the_folder() {
+    let t = Tree::new("schemas-missing");
+    let core = t.core();
+    let folder = core.0.join(core_dir::SCHEMAS);
+    let missing = schemas_problems(&core, None, &[]);
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(
+        missing[0].contains(&folder.display().to_string()) && missing[0].contains("is missing"),
+        "{missing:?}"
+    );
+    let elsewhere = t.0.join("nowhere");
+    assert!(schemas_problems(&core, Some(&elsewhere), &[])[0].contains(&elsewhere.display().to_string()));
+
+    t.file("core/schemas/thing.json", b"{ not json");
+    t.file("core/schemas/fine.json", br#"{"type":"object"}"#);
+    let (_, warnings) = Schemas::built_in().with_dir(&folder);
+    let unreadable = schemas_problems(&core, Some(&folder), &warnings);
+    assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+    assert!(
+        unreadable[0].contains(&folder.display().to_string())
+            && unreadable[0].contains("the thing registry's schema can't be read"),
+        "{unreadable:?}"
+    );
+    std::fs::remove_file(folder.join("thing.json")).unwrap();
+    let (_, warnings) = Schemas::built_in().with_dir(&folder);
+    assert!(schemas_problems(&core, Some(&folder), &warnings).is_empty());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = std::fs::read_dir(&folder).is_err();
+        let problems = schemas_problems(&core, Some(&folder), &[]);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if locked {
+            assert!(problems[0].contains("can't be read"), "{problems:?}");
+        }
+    }
+
+    t.addon("a.on", "ui".into(), json!({}));
+    t.enable(&["a.on"]);
+    let std_lib = Std {
+        problems: missing.clone(),
+        ..std_of(Some(&core))
+    };
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert_eq!(built.problems, missing);
+    let summary = build_dir(&t.data()).join(SAVED_FILE);
+    let reused = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(reused.reused);
+    assert_eq!(reused.problems, missing);
+    let text = refusal(&built.problems, &summary);
+    assert!(
+        text.contains("isn't whole") && text.contains(&folder.display().to_string()),
+        "{text}"
+    );
+    assert!(run(&t, &FakeStock::pages(), Some(&core)).problems.is_empty());
+}
+
+#[test]
+fn a_build_names_every_record_it_left_out_unless_its_addon_is_off_and_play_sees_the_same_before_building() {
+    let t = Tree::new("problems");
+    let core = t.core();
+    let records = |id: &str| {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/{id}/registry/r.json"),
+            json!({ "records": [
+                { "registry": "thing", "key": "good", "data": { "n": 1 } },
+                { "registry": "thing", "key": "bad", "data": { "n": "one" } },
+                { "registry": "nope", "key": "x", "data": {} },
+                { "registry": "thing", "layer": "b.off/good", "data": { "n": 2 } }
+            ] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    t.addon("a.on", "ui".into(), json!({}));
+    t.addon("b.off", "ui".into(), json!({}));
+    records("a.on");
+    records("b.off");
+    t.enable(&["a.on", "c.gone"]);
+    let mut std_lib = std_of(Some(&core));
+    std_lib.schemas.insert(
+        "thing",
+        json!({ "type": "object", "properties": { "n": { "type": "number" } } }),
+    );
+
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert_eq!(built.problems.len(), 3, "{:?}", built.problems);
+    assert!(
+        built.problems[0].starts_with("c.gone is left out"),
+        "{:?}",
+        built.problems
+    );
+    assert!(
+        built.problems[1].starts_with("a.on: registry/r.json: thing bad is left out"),
+        "{:?}",
+        built.problems
+    );
+    assert_eq!(
+        built.problems[2],
+        "a.on: registry/r.json: nope x is left out: this launcher doesn't know the nope registry"
+    );
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.contains("the thing layer on b.off/good is left out: no addon on has that record")),
+        "{:?}",
+        built.warnings
+    );
+    assert!(built.problems.iter().all(|p| !p.contains("b.off")));
+    assert_eq!(problems_with(&Folder::new(&t.data()), &std_lib), built.problems);
+    let reused = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(reused.reused);
+    assert_eq!(reused.problems, built.problems);
+
+    let many: Vec<String> = (1..=7).map(|i| format!("record {i} is left out")).collect();
+    let summary = build_dir(&t.data()).join(SAVED_FILE);
+    let text = refusal(&many, &summary);
+    assert!(
+        text.contains("record 5 is left out") && !text.contains("record 6"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(&format!("and 2 more, all listed in {}", summary.display())),
+        "{text}"
+    );
+
+    std::fs::remove_file(t.data().join("games/f1_manager_24/addons/a.on/registry/r.json")).unwrap();
+    t.enable(&["a.on"]);
+    assert!(problems_with(&Folder::new(&t.data()), &std_lib).is_empty());
+    assert!(run_std(&t, &FakeStock::pages(), &std_lib).problems.is_empty());
+}
+
+#[test]
 fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
     let t = Tree::new("whole");
     let core = t.core();
@@ -747,9 +883,11 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
     t.enable(&["swofty.hello-weekend"]);
     let std_lib = Std::at(Some(core.clone()));
     assert!(std_lib.warnings.is_empty(), "{:?}", std_lib.warnings);
+    assert!(std_lib.problems.is_empty(), "{:?}", std_lib.problems);
     assert!(std_lib.schemas.get("menu.page").is_some());
     let built = run_std(&t, &FakeStock::pages(), &std_lib);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
 
     let pak = read_pak(&built.files[0].src);
     assert!(pak.contains_key(&ui_path("swofty/core.js")));
