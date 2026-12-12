@@ -340,6 +340,8 @@ struct Decoded {
     bool widens_in_place = false;
     uint8_t rex_offset = 0;
     uint8_t rex_wide = 0;
+    // `lea r64, [base + disp]` with no index and no rip base: a stepped walk's end (ext_end).
+    bool base_lea = false;
 };
 
 struct Where {
@@ -511,8 +513,32 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         out.ok = true;
         return out;
     }
-    case Field::ext_end:
-        return fail(out, "is an ext_end, which ext_scaled (lea) or ext_index (imul) covers");
+    case Field::ext_end: {
+        int x = extension_of(p, a.field, a.old_value);
+        if (x < 0)
+            return fail(out, x == -2 ? "names two extensions" : "names no extension of the plan");
+        if (image)
+            return fail(out, "an extension needs a heap owner");
+        if (!d.base_lea || d.disp_size != 4)
+            return fail(out, "is not a lea of an owner offset with no index and a 32-bit displacement");
+        const Extension &e = p.extensions[size_t(x)];
+        const int64_t stock = int64_t(stock_end(e)) + e.step_at;
+        if (d.disp != stock || (a.value != DERIVE && a.value != stock)) {
+            std::snprintf(text, sizeof text, "displacement 0x%llx, the table's stock end for its walk is 0x%llx",
+                          (unsigned long long)d.disp, (unsigned long long)stock);
+            return fail(out, text);
+        }
+        const int64_t next = int64_t(l.ext[size_t(x)].end) + e.step_at;
+        if (!fits_signed(next, 32))
+            return fail(out, "the extension's end does not fit 32 bits");
+        out.offset = d.disp_offset;
+        out.size = 4;
+        out.bytes = uint64_t(next) & 0xffffffffull;
+        out.from = d.disp;
+        out.to = next;
+        out.ok = true;
+        return out;
+    }
     case Field::wide: {
         if (a.old_value != 32 || a.value != DERIVE)
             return fail(out, "a wide accessor names old value 32 and no new value");

@@ -256,8 +256,26 @@ static void counts()
            "an ext_scaled whose base already holds the table (value 0, no displacement) is hooked with the same gap");
     expect(!cap::patch(DAMAGE, l, scaled[1], disp(0x50, 4), {}).ok && !cap::patch(DAMAGE, l, scaled[0], disp(0, 0), {}).ok,
            "an ext_scaled is refused when its displacement is not the one the row names");
-    constexpr cap::Accessor end[] = {{"site_e", cap::Field::ext_end, 0x50}};
-    expect(!cap::patch(DAMAGE, l, end[0], disp(0x50, 4), {}).ok, "ext_end is refused: lea and imul sites cover it");
+    constexpr cap::Accessor end[] = {{"site_e", cap::Field::ext_end, 0x50}, {"site_v", cap::Field::ext_end, 0x50, 0xc20},
+                                     {"site_w", cap::Field::ext_end, 0x50, 0xc28}};
+    cap::Decoded lea = disp(0xc20, 4);
+    lea.base_lea = true;
+    p = cap::patch(DAMAGE, l, end[0], lea, {});
+    expect(p.ok && !p.hooked && p.size == 4 && p.offset == 3 && p.bytes == 0x1fe0,
+           "an ext_end lea of the records' stock end 0xc20 is rewritten in place to the extension's end 0x1fe0");
+    expect(cap::patch(DAMAGE, l, end[1], lea, {}).ok && !cap::patch(DAMAGE, l, end[2], lea, {}).ok,
+           "an ext_end that names a displacement takes only the stock end");
+    expect(!cap::patch(DAMAGE, l, end[0], disp(0xc20, 4), {}).ok, "an ext_end that is not a lea with no index is refused");
+    lea.disp = 0xc28;
+    expect(!cap::patch(DAMAGE, l, end[0], lea, {}).ok, "an ext_end lea of another offset is refused");
+    lea = disp(0x50 + 27 * 0x30 + 0x24, 4);
+    lea.base_lea = true;
+    constexpr cap::Extension inner[] = {{.name = "inner", .base = 0x50, .stride = 0x30, .cap = 27, .step_at = 0x24}};
+    const cap::Plan INNER = with("inner", cap::Owner::heap("s", 0x600), inner);
+    cap::Layout il = cap::layout(INNER);
+    p = cap::patch(INNER, il, end[0], lea, {});
+    expect(il.ok && p.ok && p.bytes == il.ext[0].end + 0x24,
+           "a walk 0x24 into each slot ends 0x24 past the extension's end");
 }
 
 int main()

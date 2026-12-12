@@ -282,6 +282,7 @@ WALK = 0x1030          # lea rbx, [rsi+0x50]
 EXT_STEP = 0x1040      # add rbx, 0x70
 OTHER_STEP = 0x1050    # add rbx, 0x10
 EXT_VIA = 0x1060       # mov rdx, [rbx+rcx]
+EXT_END = 0x1070       # lea r13, [rsi+0xae0]
 
 
 def extension_image():
@@ -291,7 +292,8 @@ def extension_image():
                 (WALK - 0x1000, bytes.fromhex('488d5e50')),
                 (EXT_STEP - 0x1000, bytes.fromhex('4883c370')),
                 (OTHER_STEP - 0x1000, bytes.fromhex('4883c310')),
-                (EXT_VIA - 0x1000, bytes.fromhex('488b140b')))
+                (EXT_VIA - 0x1000, bytes.fromhex('488b140b')),
+                (EXT_END - 0x1000, bytes.fromhex('4c8daee00a0000')))
     return pe({'.xtls': (0x1000, CODE, xtls), '.rdata': (0x3000, DATA, page())})
 
 
@@ -312,10 +314,11 @@ class Extensions(unittest.TestCase):
             [hex(BASE + EXT_INDEX), 'ext_index', '0x70', '', '', '.xtls', 'scan', 'record offset'],
             [hex(BASE + EXT_SCALED), 'ext_scaled', '0xb0', '', '', '.xtls', 'scan', 'byte offset read'],
             [hex(BASE + EXT_STEP), 'ext_step', '0x70', '', '', '.xtls', 'scan', f'walk start {hex(BASE + WALK)}: rbx = rsi+0x50'],
+            [hex(BASE + EXT_END), 'ext_end', '0x930', '0xae0', '', '.xtls', 'scan', 'walk end'],
         ]))
         code, out = self.run_cmd(relocations.cmd_check, tsv=path, kb=self.exe)
         self.assertEqual(code, 0, out)
-        self.assertEqual(out.count('ok  '), 4)
+        self.assertEqual(out.count('ok  '), 5)
 
     def test_check_refuses_extension_rows_that_do_not_hold(self):
         path = self.write('plan.tsv', tsv([
@@ -325,10 +328,18 @@ class Extensions(unittest.TestCase):
             [hex(BASE + OTHER_STEP), 'ext_step', '0x70', '', '', '.xtls', 'scan', f'walk start {hex(BASE + WALK)}'],
             [hex(BASE + EXT_STEP), 'ext_step', '0x70', '', '', '.xtls', 'scan', 'no walk start'],
             [hex(BASE + EXT_STEP), 'ext_step', '0x70', '', '', '.xtls', 'scan', f'walk start {hex(BASE + OTHER_STEP)}'],
+            [hex(BASE + EXT_END), 'ext_end', '0x930', '', '', '.xtls', 'scan', 'no displacement named'],
+            [hex(BASE + EXT_END), 'ext_end', '0x930', '0xae8', '', '.xtls', 'scan', 'another displacement'],
+            [hex(BASE + EXT_SCALED), 'ext_end', '0x50', '0xb0', '', '.xtls', 'scan', 'indexed'],
+            [hex(BASE + EXT_END), 'ext_end', '0xb00', '0xae0', '', '.xtls', 'scan', 'before the table'],
         ]))
         code, out = self.run_cmd(relocations.cmd_check, tsv=path, kb=self.exe)
         self.assertEqual(code, 1)
-        self.assertEqual(out.count('FAIL'), 6, out)
+        self.assertEqual(out.count('FAIL'), 10, out)
+        self.assertIn('names no displacement', out)
+        self.assertIn('is not a lea of the owner offset 0xae8 with no index', out)
+        self.assertIn('is not a lea of the owner offset 0xb0 with no index', out)
+        self.assertIn('is not past the table offset 0xb00', out)
         self.assertIn('has no displacement of 0xc28', out)
         self.assertIn('is not an imul by 0x70', out)
         self.assertIn('has no indexed memory operand at 0xc20', out)
@@ -386,10 +397,12 @@ class Extensions(unittest.TestCase):
         path = self.write('plan.tsv', tsv([
             [hex(BASE + EXT_COUNT), 'ext_count', '0xc20', '', 'site_Count', '.xtls', 'scan', ''],
             [hex(BASE + EXT_STEP), 'ext_step', '0x70', '', 'site_Step', '.xtls', 'scan', f'walk start {hex(BASE + WALK)}'],
+            [hex(BASE + EXT_END), 'ext_end', '0x930', '0xae0', 'site_End', '.xtls', 'scan', 'walk end'],
         ]))
         code, out = self.run_cmd(relocations.cmd_emit, tsv=path)
         self.assertEqual(out.splitlines(), ['    {"site_Count", cap::Field::ext_count, 0xc20},',
-                                            '    {"site_Step", cap::Field::ext_step, 0x70},'])
+                                            '    {"site_Step", cap::Field::ext_step, 0x70},',
+                                            '    {"site_End", cap::Field::ext_end, 0x930, 0xae0},'])
 
     def test_a_scaled_row_through_a_table_pointer_names_its_displacement_and_base(self):
         via = f'table via {hex(BASE + WALK)}: rbx = rsi+0x50'

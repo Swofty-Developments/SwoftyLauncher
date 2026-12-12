@@ -280,6 +280,11 @@ bool decode_insn(uint64_t at, cap::Decoded &d)
     d.widens_in_place = f.ok;
     d.rex_offset = f.offset;
     d.rex_wide = f.rex;
+    const bool modrm = (i.attributes & ZYDIS_ATTRIB_HAS_MODRM) != 0;
+    const bool sib = (i.attributes & ZYDIS_ATTRIB_HAS_SIB) != 0;
+    const bool indexed = sib && (i.raw.sib.index != 4 || i.raw.rex.X);
+    d.base_lea = i.mnemonic == ZYDIS_MNEMONIC_LEA && i.operand_width == 64 && modrm && i.raw.modrm.mod != 3 &&
+                 !d.rip_relative && !indexed;
     return true;
 }
 
