@@ -199,7 +199,7 @@ impl Shell {
                 .gap(px(10.))
                 .items_center()
                 .when(!reachable, |d| d.opacity(0.5))
-                .child(self.card_face(&f.user, 30., p.elevated, p))
+                .child(self.social_face_dot(&f.user, 30., p.elevated, p))
                 .child(
                     v_flex()
                         .flex_1()

@@ -12,7 +12,7 @@ use swofty_core::online::multiplayer::types::{CareerMember, MemberState, RoomPla
 use swofty_core::social::{RoomUser, UserCard, mock};
 use swofty_i18n::tr;
 
-use super::profile::{PersonAction, accent_colour};
+use super::profile::PersonAction;
 use crate::shell::Shell;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
@@ -95,29 +95,6 @@ pub(crate) fn rest(total: usize, shown: usize) -> Option<String> {
     (total > shown).then(|| format!("+{}", total - shown))
 }
 
-/// A round picture: `image` once it is in, else the first letter of `name` on `colour`.
-fn face_of(image: Option<Arc<Image>>, name: &str, colour: Hsla, size: f32, p: Palette) -> Div {
-    let face = div()
-        .size(px(size))
-        .flex_shrink_0()
-        .rounded_full()
-        .overflow_hidden();
-    match image {
-        Some(image) => face.child(img(image).size_full().rounded_full()),
-        None => {
-            let letter: String = name.trim().chars().take(1).flat_map(char::to_uppercase).collect();
-            face.flex()
-                .items_center()
-                .justify_center()
-                .bg(colour)
-                .text_color(p.on_accent)
-                .text_size(px(size * 0.44))
-                .font_weight(FontWeight::BOLD)
-                .child(letter)
-        }
-    }
-}
-
 /// The small card that shows over someone's picture or name: who they are, and the way to their profile or to
 /// a friend request.
 #[derive(Clone)]
@@ -126,7 +103,6 @@ pub(crate) struct PersonCard {
     name: String,
     handle: Option<String>,
     face: Option<Arc<Image>>,
-    colour: Hsla,
     friend: bool,
     me: bool,
     requested: bool,
@@ -194,7 +170,13 @@ impl Render for PersonCard {
                 h_flex()
                     .gap(px(10.))
                     .items_center()
-                    .child(face_of(self.face.clone(), &self.name, self.colour, CARD_FACE, p))
+                    .child(crate::ui::face(
+                        self.face.as_ref(),
+                        &self.id,
+                        &self.name,
+                        CARD_FACE,
+                        p,
+                    ))
                     .child(
                         v_flex()
                             .min_w_0()
@@ -261,18 +243,13 @@ impl Shell {
             .or_else(|| super::mock().then(|| mock::card(id)).flatten())
     }
 
-    fn person_card(&self, who: &Person, p: Palette, cx: &mut Context<Self>) -> PersonCard {
+    fn person_card(&self, who: &Person, cx: &mut Context<Self>) -> PersonCard {
         let known = self.known_card(&who.id);
-        let accent = known.as_ref().and_then(|c| c.accent.clone());
         PersonCard {
             id: who.id.clone(),
             name: who.name.clone(),
             handle: known.map(|c| c.handle).filter(|h| !h.is_empty()),
             face: who.avatar.as_deref().and_then(|u| self.fetched_image(u)),
-            colour: match &accent {
-                Some(_) => accent_colour(accent.as_deref(), p),
-                None => crate::ui::face_color(&who.id, p),
-            },
             friend: self.person_friend(who),
             me: who.me,
             requested: self.social.invites.requested(&who.id)
@@ -292,7 +269,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let friend = self.person_friend(who);
-        let card = self.person_card(who, p, cx);
+        let card = self.person_card(who, cx);
         let target = (!who.me).then(|| who.id.clone());
         h_flex()
             .id(SharedString::from(format!("{key}-name-{}", who.id)))
@@ -327,8 +304,8 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let card = self.person_card(who, p, cx);
-        let face = face_of(card.face.clone(), &who.name, card.colour, size, p);
+        let card = self.person_card(who, cx);
+        let face = crate::ui::face(card.face.as_ref(), &who.id, &who.name, size, p);
         let target = (!who.me).then(|| who.id.clone());
         div()
             .id(SharedString::from(format!("{key}-face-{}", who.id)))

@@ -260,7 +260,7 @@ impl Shell {
 
     fn report_person(&self, card: Option<&UserCard>, size: f32, p: Palette) -> Div {
         match card {
-            Some(u) => self.person_face(&u.id, &u.name, u.avatar.as_deref(), u.accent.as_deref(), size, p),
+            Some(u) => self.social_face(u, size, p),
             None => div().size(px(size)).rounded_full().bg(p.elevated),
         }
     }
