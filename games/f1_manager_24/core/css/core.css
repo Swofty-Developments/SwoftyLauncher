@@ -255,6 +255,13 @@
     padding: 2vh 10vh;
 }
 
+.swofty-note {
+    margin-top: 1.2vh;
+    padding-left: 0.4vh;
+    font-size: 1.5vh;
+    color: rgba(255, 255, 255, 0.45);
+}
+
 .swofty-about {
     display: flex;
     flex-direction: column;

@@ -315,7 +315,10 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         focusables = found;
         if (focus >= found.length)
             focus = found.length - 1;
-        return h("div", { className: "swofty-list" }, rows);
+        const note = found.length && info.bridged && !info.bridged()
+            ? h("div", { key: "swofty-note", className: "swofty-note" }, "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere.")
+            : null;
+        return h("div", { className: "swofty-list" }, rows, note);
     }
 
     function TracksPage() {
