@@ -55,7 +55,7 @@ The sidebar groups the sections:
   - **Race results**, **Constructors** and **Career records** are read only.
   - **Regulations**: the current value of each rule, between its lowest and highest.
 - **DATABASE**
-  - **All tables**: every table of the career's database as the game keeps it.
+  - **All tables**: every table of the career's database as the game keeps it. It warns: `Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.`
 
 **Search this section** keeps the rows that have every word of the search.
 
@@ -119,7 +119,9 @@ swofty --game f1_manager_24 career show save1 --section drivers --search Norris
 swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 200 --json
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
-swofty --game f1_manager_24 career swap save1 12 38                       # two drivers' race seats, by the row ids show prints
+swofty --game f1_manager_24 career swap save1 12 38                       # two people's seats, by the row ids show prints
+swofty --game f1_manager_24 career add-row save1 drivers --from 12        # a copy of a row, without a team
+swofty --game f1_manager_24 career remove-row save1 drivers 412          # someone with no contract and no record in the game
 swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
@@ -128,7 +130,17 @@ swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-race`, `remove-race` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race` and `import` back the save up and write it at once.
+
+`swap` takes two people of one kind. A free agent takes the other's seat.
+
+The command line also makes edits no test run has shown the game takes yet, which the tab doesn't offer. `show` marks a field the tab offers with `*` and one it doesn't with `?`, and `edit` warns on one:
+
+```text
+note: no box run has shown F1 Manager 2024 takes a change of Colour yet
+```
+
+Adding and removing rows, races included, is in that group.
 
 `add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
 
@@ -138,7 +150,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430). Not in the DB Editor tab yet: add the tab's controls when career commits them. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 
