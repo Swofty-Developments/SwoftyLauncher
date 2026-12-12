@@ -269,7 +269,7 @@ pub struct Person {
     pub team: i64,
 }
 
-/// The F1 drivers under contract, by team and seat.
+/// The F1 race drivers, by team and seat.
 pub fn people(db: &Db) -> Result<Vec<Person>> {
     let mut stmt = db
         .conn
@@ -277,7 +277,8 @@ pub fn people(db: &Db) -> Result<Vec<Person>> {
             "SELECT c.StaffID, b.FirstName, b.LastName, c.TeamID FROM Staff_Contracts c \
              JOIN Staff_GameData g ON g.StaffID = c.StaffID JOIN Staff_BasicData b ON b.StaffID = c.StaffID \
              JOIN Teams t ON t.TeamID = c.TeamID \
-             WHERE c.ContractType = 0 AND g.StaffType = 0 AND t.Formula = 1 ORDER BY c.TeamID, c.PosInTeam",
+             WHERE c.ContractType = 0 AND g.StaffType = 0 AND t.Formula = 1 AND c.PosInTeam <= 2 \
+             ORDER BY c.TeamID, c.PosInTeam",
         )
         .map_err(sql)?;
     let rows = stmt
