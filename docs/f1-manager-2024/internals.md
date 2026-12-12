@@ -93,7 +93,7 @@ cores/f1_manager_24/
 ├── core.json                  the versions, { "core": "0.2.0", "std": "1.0.0" }
 ├── std.js                     swofty/std: VERSION, ready, and forAddon(id), one addon's std object
 ├── std/                       elements, fonts, images, race, strings: the runtime registries and std.race
-├── lib/                       log, game, data, events, style, screens, slots, menu, entry, input, guard
+├── lib/                       log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge
 ├── css/core.css               the areas and the SWOFTY menu
 └── img/swofty.svg             the SWOFTY button's icon
 ```
@@ -154,13 +154,21 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
     "ui.element": [
       { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "replace", "component": "FastestLapBanner" } }
     ]
-  }
+  },
+  "bridge": { "options": "http://127.0.0.1:47990/swofty/f1m/<secret>/options" }
 }
 ```
 
 - **`std`** and **`core`** come from the core's `core.json`. **`game_build`** is the Steam build of the copy, when known.
 - **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all. **`entry`** is `null` for an addon with no JavaScript.
-- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`. Gameface gives each view its own `localStorage`, so the change stays in its view. Gameface keeps `localStorage` in memory: nothing reaches the disk, and a new game start begins from the launcher's values.
+- **`options`** are the player's values from the launcher, else each option's `default`. While the game runs, the core reads every value from **`bridge.options`** once a second and sends each change made in game there. Without a bridge, a change made in game is kept in that view's in-memory `localStorage` under `swofty.f1m.options`, until the game closes.
+- **`bridge`**, while Play serves it, is the launcher's options bridge: an HTTP listener on `127.0.0.1`, on the first free port from 47990 to 47999, under a path with a secret made once per data folder and kept in `bridge.json`. `GET` returns `{ "options": { "<addon>": { "<key>": value } } }` for every addon on and the core. `POST { "addon", "key", "value" }` checks the value against the option, writes it to `addon-data/<id>/options.json` and returns the same. It answers no other host and no web page. `SWOFTY_F1M_BRIDGE_URL` puts another URL in the registry, and Play serves nothing. Each session's folder has a `bridge.log`:
+
+```text [bridge.log]
++6.1s options bridge on 127.0.0.1:47990
++40.5s first GET answered
++102.0s POST set {"addon":"swofty.hello-weekend","key":"corner","value":"bottom-left"}
+```
 - **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
 - An addon's `options` in `swofty.json` are `option` records here.
 - Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.
