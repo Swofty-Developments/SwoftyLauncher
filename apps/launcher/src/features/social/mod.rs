@@ -33,6 +33,14 @@ use swofty_i18n::tr;
 use crate::shell::Shell;
 pub(crate) use state::{Data, Load};
 
+/// A message the server's screening turned down: the conversation, the text put back, and the server's sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Blocked {
+    pub(crate) conversation: String,
+    pub(crate) text: String,
+    pub(crate) message: String,
+}
+
 /// The input boxes, scroll positions and open dialogs of the Friends page.
 pub(crate) struct Ui {
     pub(crate) search: Entity<InputState>,
@@ -54,6 +62,8 @@ pub(crate) struct Ui {
     pub(crate) menu: bool,
     /// A link waiting for "Leave the launcher?".
     pub(crate) link: Option<String>,
+    /// The message screening blocked, shown under the composer until its text changes.
+    pub(crate) blocked: Option<Blocked>,
     pub(crate) copied: Option<Instant>,
 }
 
@@ -116,7 +126,19 @@ impl Social {
                 window,
                 |this: &mut Shell, _, e: &InputEvent, window, cx| match e {
                     InputEvent::PressEnter { shift: false, .. } => this.social_send(window, cx),
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => {
+                        let text = this.social.ui.composer.read(cx).value();
+                        if this
+                            .social
+                            .ui
+                            .blocked
+                            .as_ref()
+                            .is_some_and(|b| b.text != text.as_ref())
+                        {
+                            this.social.ui.blocked = None;
+                        }
+                        cx.notify();
+                    }
                     _ => {}
                 },
             ),
@@ -174,6 +196,7 @@ impl Social {
                 rail: ScrollHandle::new(),
                 menu: false,
                 link: None,
+                blocked: None,
                 copied: None,
             },
             window: window.window_handle(),

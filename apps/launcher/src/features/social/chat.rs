@@ -551,6 +551,25 @@ impl Shell {
                     .child(tr("You can only message friends."))
                     .into_any_element(),
             })
+            .when_some(
+                self.social
+                    .ui
+                    .blocked
+                    .as_ref()
+                    .filter(|b| allowed && b.conversation == user.id)
+                    .map(|b| b.message.clone()),
+                |d, message| {
+                    d.child(
+                        h_flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .text_size(px(12.))
+                            .text_color(p.error)
+                            .child(Icon::new(IconName::CircleAlert).size(px(13.)))
+                            .child(message),
+                    )
+                },
+            )
             .when(allowed && count > COUNTER_FROM, |d| {
                 d.child(
                     div()

@@ -101,6 +101,12 @@ impl Conversation {
         p.failed = None;
         Some(p.body.clone())
     }
+
+    /// Takes a message out of the thread for good, as when screening blocked it; its text, when there was one.
+    pub(crate) fn withdrawn(&mut self, nonce: &str) -> Option<String> {
+        let at = self.pending.iter().position(|p| p.nonce == nonce)?;
+        Some(self.pending.remove(at).body)
+    }
 }
 
 /// Everything the launcher knows of the player's social side.
