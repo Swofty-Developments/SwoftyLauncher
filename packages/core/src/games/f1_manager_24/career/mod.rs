@@ -24,6 +24,7 @@ mod tests;
 mod transfer;
 pub mod weather;
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 pub use db::{Affinity, Cell, Column, Db, Page, Row, Table};
@@ -46,6 +47,18 @@ pub struct Hit {
     pub label: String,
 }
 
+/// How many writes [`Career::undo`] can take back.
+const UNDO_STEPS: usize = 30;
+
+/// The database as it was before one write, compressed, with the change list and edit count it had then and the
+/// write's label.
+struct Step {
+    db: Vec<u8>,
+    changes: usize,
+    edits: usize,
+    label: String,
+}
+
 /// A career save open in the editor.
 pub struct Career {
     pub path: PathBuf,
@@ -56,6 +69,7 @@ pub struct Career {
     edits: usize,
     replaced: bool,
     revision: u64,
+    undo: VecDeque<Step>,
 }
 
 impl Career {
@@ -75,6 +89,7 @@ impl Career {
             edits: 0,
             replaced: false,
             revision: 0,
+            undo: VecDeque::new(),
         })
     }
 
@@ -129,11 +144,25 @@ impl Career {
     /// Runs `change` as one write, with the work the game does after it (see [`sections`]), and keeps the changes
     /// it made; gives what `change` returned and those changes. Nothing changes when it fails.
     pub fn write<T>(&mut self, change: impl FnOnce(&mut Writer) -> Result<T>) -> Result<(T, Vec<Change>)> {
+        let before = self.db.bytes()?;
         let (out, made) = edit::write(&mut self.db, &self.links, |w| {
             let out = change(w)?;
             sections::after(w)?;
             Ok(out)
         })?;
+        if let Some(first) = made.first() {
+            let db =
+                zstd::encode_all(before.as_slice(), 1).map_err(|e| Error::Other(format!("undo: {e}")))?;
+            if self.undo.len() == UNDO_STEPS {
+                self.undo.pop_front();
+            }
+            self.undo.push_back(Step {
+                db,
+                changes: self.changes.len(),
+                edits: self.edits,
+                label: first.label.clone(),
+            });
+        }
         self.changes.extend(made.iter().cloned());
         self.edits += usize::from(!made.is_empty());
         self.revision += u64::from(!made.is_empty());
@@ -356,9 +385,31 @@ impl Career {
         self.set_cell(&at, Kind::Text, text, &label)
     }
 
+    /// The label of the write [`Career::undo`] would take back.
+    pub fn undoable(&self) -> Option<&str> {
+        self.undo.back().map(|s| s.label.as_str())
+    }
+
+    /// Takes back the last write, putting the database and the change list back as they were before it; gives its
+    /// label. The last [`UNDO_STEPS`] writes since the save was opened, last written, discarded or imported can be
+    /// taken back.
+    pub fn undo(&mut self) -> Result<Option<String>> {
+        let Some(step) = self.undo.back() else {
+            return Ok(None);
+        };
+        let bytes = zstd::decode_all(step.db.as_slice()).map_err(|e| Error::Other(format!("undo: {e}")))?;
+        self.db = Db::open(&bytes)?;
+        let step = self.undo.pop_back().expect("checked above");
+        self.changes.truncate(step.changes);
+        self.edits = step.edits;
+        self.revision += 1;
+        Ok(Some(step.label))
+    }
+
     /// Throws away every change since the save was opened or last written.
     pub fn discard(&mut self) -> Result<()> {
         self.db = Db::open(&self.save.db)?;
+        self.undo.clear();
         self.changes.clear();
         self.edits = 0;
         self.replaced = false;
@@ -392,6 +443,7 @@ impl Career {
         }
         self.links = db.broken_links()?;
         self.db = db;
+        self.undo.clear();
         self.changes.clear();
         self.edits = 0;
         self.replaced = true;
@@ -411,6 +463,7 @@ impl Career {
         describe(&self.db, &mut save)?;
         let backup = saves::write(root, &self.path, &save)?;
         self.save = save;
+        self.undo.clear();
         self.changes.clear();
         self.edits = 0;
         self.replaced = false;

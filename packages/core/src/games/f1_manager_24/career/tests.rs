@@ -836,6 +836,57 @@ fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
 }
 
 #[test]
+fn undo_takes_back_the_last_write_and_only_that() {
+    let (_, path) = fixture("undo");
+    let mut career = Career::open(&path).unwrap();
+    assert_eq!(career.undoable(), None);
+    assert_eq!(career.undo().unwrap(), None);
+    let titles = |career: &Career| {
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                1,
+                "TotalConstructorChampionshipWins",
+            )
+            .unwrap()
+    };
+    let people = |career: &Career| {
+        career
+            .db()
+            .conn
+            .query_row("SELECT count(*) FROM Staff_BasicData", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let (start, staff) = (titles(&career), people(&career));
+    career.set_rows("history", &[1], "constructors", "10").unwrap();
+    let after_one = career.changes().to_vec();
+    let (_, added) = career.add_row("drivers", None).unwrap();
+    assert_eq!((people(&career), career.edits()), (staff + 1, 2));
+    let revision = career.revision();
+
+    let undone = career.undo().unwrap().unwrap();
+    assert_eq!(undone, added[0].label);
+    assert_eq!(people(&career), staff);
+    assert_eq!(titles(&career), Cell::Int(10));
+    assert_eq!((career.changes(), career.edits()), (after_one.as_slice(), 1));
+    assert!(career.revision() > revision);
+    assert!(career.dirty());
+
+    assert_eq!(career.undoable(), Some(after_one[0].label.as_str()));
+    career.undo().unwrap();
+    assert_eq!(
+        (titles(&career), career.edits(), career.dirty()),
+        (start.clone(), 0, false)
+    );
+    assert_eq!(career.undo().unwrap(), None);
+
+    career.set_rows("history", &[1], "constructors", "11").unwrap();
+    career.discard().unwrap();
+    assert_eq!((career.undoable(), titles(&career)), (None, start));
+}
+
+#[test]
 fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
     let (_, path) = fixture("bulk");
     let mut career = Career::open(&path).unwrap();
