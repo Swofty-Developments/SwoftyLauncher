@@ -74,6 +74,11 @@ pub fn unavailable(e: &ApiError) -> bool {
     e.status == 0 || e.status == 404
 }
 
+/// Whether `e` is the content screening refusing the text: a slur or a threat, so nothing was stored.
+pub fn blocked(e: &ApiError) -> bool {
+    e.status == 422
+}
+
 /// The path of a page of `addon`'s comments, sorted by `sort`, after `cursor`.
 pub fn list_path(addon: &str, sort: Sort, cursor: Option<&str>) -> String {
     let mut path = format!("/v1/addons/{}/comments?sort={}", encode(addon), sort.key());
@@ -207,6 +212,21 @@ mod tests {
             r#"{"error":"muted","message":"You are muted."}"#
         )));
         assert!(!unavailable(&ApiError::from_body(500, "")));
+    }
+
+    #[test]
+    fn a_screened_comment_says_why() {
+        let e = ApiError::from_body(
+            422,
+            r#"{"error":"blocked","reason":"threat","message":"This breaks the community rules (slurs or threats), so it wasn't sent."}"#,
+        );
+        assert!(blocked(&e));
+        assert_eq!(
+            e.message,
+            "This breaks the community rules (slurs or threats), so it wasn't sent."
+        );
+        assert!(!blocked(&ApiError::from_body(403, r#"{"error":"muted"}"#)));
+        assert!(!blocked(&ApiError::network("offline")));
     }
 
     #[test]

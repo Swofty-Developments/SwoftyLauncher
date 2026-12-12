@@ -281,11 +281,6 @@ impl Browser {
         self.addons.iter().find(|a| a.id == id)
     }
 
-    /// Whether the user `id` publishes a listed addon, so the browser has a page for them.
-    pub(crate) fn publishes_listed(&self, id: &str) -> bool {
-        self.addons.iter().any(|a| a.published_by(id))
-    }
-
     /// Whether `a` works in career rooms: one only they list, one whose version says so, or one the room server
     /// marks.
     pub(super) fn coop_fit(&self, a: &Addon) -> bool {
