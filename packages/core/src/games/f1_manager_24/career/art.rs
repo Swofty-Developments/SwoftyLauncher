@@ -183,25 +183,10 @@ pub fn flag_key(country: &str) -> String {
 
 /// The key a team logo or a flag is found by: lowercase letters and digits only.
 pub fn plain_key(name: &str) -> String {
-    name.chars()
-        .map(fold)
+    names::folded(name)
+        .chars()
         .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase()
-}
-
-fn fold(c: char) -> char {
-    match c {
-        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'Á' | 'À' | 'Â' | 'Ä' | 'Ã' | 'Å' => 'a',
-        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ø' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
-        'ñ' | 'Ñ' => 'n',
-        'ç' | 'Ç' => 'c',
-        'ß' => 's',
-        other => other,
-    }
+        .collect()
 }
 
 /// A named face's file name as a key: `4K_FF_HD_TK_Adrian_Newey` and `Adrian_Newey_TN` are both `adrian_newey`.

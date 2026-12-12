@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::art;
 use swofty_core::games::f1_manager_24::career::{
     CarStat, Career, Kind, Page as TablePage, RowView, Table, TeamInfo, View,
 };
+use swofty_core::games::f1_manager_24::career::{art, names};
 use swofty_core::games::f1_manager_24::saves::Listed;
 use swofty_i18n::tr;
 
@@ -257,9 +257,12 @@ impl SaveEditor {
     }
 }
 
-/// The words of a search, lowercase.
+/// The words of a search, lowercase and without accents.
 pub(crate) fn terms(search: &str) -> Vec<String> {
-    search.split_whitespace().map(str::to_lowercase).collect()
+    names::folded(search)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether a section's row has every word of a search in its label or its cells.
@@ -267,10 +270,10 @@ pub(crate) fn row_matches(row: &RowView, terms: &[String]) -> bool {
     if terms.is_empty() {
         return true;
     }
-    let mut hay = row.label.to_lowercase();
+    let mut hay = names::folded(&row.label);
     for c in &row.cells {
         hay.push('\n');
-        hay.push_str(&c.text.to_lowercase());
+        hay.push_str(&names::folded(&c.text));
     }
     terms.iter().all(|t| hay.contains(t.as_str()))
 }
@@ -330,6 +333,10 @@ mod tests {
         assert!(row_matches(&lewis, &terms("ham ferrari")));
         assert!(row_matches(&lewis, &terms("United")));
         assert!(!row_matches(&lewis, &terms("ham mclaren")));
+        let checo = row("Sergio Pérez", &["PER", "Red Bull Racing"]);
+        assert!(row_matches(&checo, &terms("perez")));
+        assert!(row_matches(&checo, &terms("PÉREZ red")));
+        assert!(row_matches(&row("Timo Groß", &[]), &terms("gross")));
     }
 
     #[test]

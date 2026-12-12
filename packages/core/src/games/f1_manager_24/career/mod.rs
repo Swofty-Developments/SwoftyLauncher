@@ -6,6 +6,7 @@ pub mod art;
 pub mod calendar;
 pub mod db;
 pub mod edit;
+mod game_names;
 pub mod names;
 mod person;
 pub mod sections;

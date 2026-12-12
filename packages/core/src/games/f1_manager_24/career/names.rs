@@ -1,5 +1,7 @@
 //! The game's name keys and days as a player reads them.
 
+use super::game_names::NAMES;
+
 /// The day the game counts from, as days since the Unix epoch: day 25569 is 1 January 1970, the way spreadsheets
 /// count, so 45737 is 21 March 2025.
 const EPOCH_DAY: i64 = 25_569;
@@ -7,8 +9,8 @@ const EPOCH_DAY: i64 = 25_569;
 /// How the game writes a name that is text rather than a key: `[STRING_LITERAL:Value=|Custom|]`.
 const LITERAL: (&str, &str) = ("[STRING_LITERAL:Value=|", "|]");
 
-/// The text a name key such as `[StaffName_Forename_Male_Lewis]` stands for, near enough: its last part, with a
-/// driver code in capitals. A literal comes back as its text, and text that isn't a key as it is.
+/// The text a name key such as `[StaffName_Forename_Male_Lewis]` stands for: the game's spelling when it differs
+/// from the key, else its last part, with a driver code in capitals. A literal comes back as its text, and text that isn't a key as it is.
 pub fn pretty(key: &str) -> String {
     if let Some(text) = key
         .strip_prefix(LITERAL.0)
@@ -25,6 +27,9 @@ pub fn pretty(key: &str) -> String {
     }
     if !inner.starts_with("StaffName_") {
         return last.to_owned();
+    }
+    if let Ok(i) = NAMES.binary_search_by(|(k, _)| (*k).cmp(inner)) {
+        return NAMES[i].1.to_owned();
     }
     let name = match last.trim_end_matches(|c: char| c.is_ascii_digit()) {
         "" => last,
@@ -47,6 +52,36 @@ pub fn literal(text: &str) -> String {
 /// Whether `text` can be a [`literal`]: the game's literal ends at the first `|`.
 pub fn literal_ok(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains(['|', '[', ']'])
+}
+
+/// Text in lower case with its accents taken off, so that `perez` finds Pérez.
+pub fn folded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            'ß' => {
+                out.push_str("ss");
+                continue;
+            }
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'é' | 'è' | 'ê' | 'ë' | 'ě' | 'ē' | 'ę' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'ī' | 'ı' => 'i',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ō' | 'ø' | 'ő' => 'o',
+            'ś' | 'š' | 'ş' => 's',
+            'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ž' | 'ź' | 'ż' => 'z',
+            'ł' => 'l',
+            'ř' => 'r',
+            'ť' => 't',
+            'ď' => 'd',
+            c => c,
+        };
+        out.push(plain);
+    }
+    out
 }
 
 /// Words a name keeps in lower case after its first word.
@@ -147,14 +182,22 @@ mod tests {
         assert_eq!(pretty("[StaffName_Surname_Hamilton]"), "Hamilton");
         assert_eq!(pretty("[TeamName_F1_McLaren]"), "McLaren");
         assert_eq!(pretty("[DriverCode_Ham]"), "HAM");
-        assert_eq!(pretty("[StaffName_Surname_Perez1]"), "Perez");
-        assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Theo");
+        assert_eq!(pretty("[StaffName_Surname_Perez1]"), "Pérez");
+        assert_eq!(pretty("[StaffName_Surname_Hulkenberg1]"), "Hülkenberg");
+        assert_eq!(pretty("[StaffName_Surname_Marti1]"), "Martí");
+        assert_eq!(pretty("[StaffName_Surname_deVries]"), "de Vries");
+        assert_eq!(pretty("[StaffName_Forename_Male_AndreaKimi]"), "Andrea Kimi");
+        assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Théo");
+        assert_eq!(pretty("[StaffName_Forename_Male_Theo2]"), "Theo");
+        assert!(NAMES.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(pretty("[StaffName_Surname_OWard]"), "O'Ward");
         assert_eq!(pretty("[StaffName_Forename_Male_Oliver]"), "Oliver");
         assert_eq!(pretty("Jacob"), "Jacob");
         assert_eq!(pretty("[STRING_LITERAL:Value=|Custom|]"), "Custom");
         assert_eq!(pretty(&literal("Max Verstappen")), "Max Verstappen");
         assert!(literal_ok("Kimi") && !literal_ok("a|b") && !literal_ok(" "));
+        assert_eq!(folded("Sergio PÉREZ"), "sergio perez");
+        assert_eq!(folded("Timo Groß, Bölükbaşı"), "timo gross, bolukbasi");
         assert_eq!(spaced("FrontWingAndNose"), "Front Wing and Nose");
         assert_eq!(spaced("CircuitOfTheAmericas"), "Circuit of the Americas");
         assert_eq!(spaced("HermanosRodriguez"), "Hermanos Rodríguez");
