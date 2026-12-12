@@ -109,8 +109,7 @@ void leave(safetyhook::Context &c, uintptr_t to, uint64_t id, const char *walk)
     c.rip = image_base() + to;
     skipped.fetch_add(1, std::memory_order_relaxed);
     if (!said.exchange(true))
-        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once)", NAME,
-                    (unsigned long long)id, walk);
+        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once)", NAME, (unsigned long long)id, walk);
 }
 
 void check(uintptr_t flags)
@@ -239,18 +238,12 @@ struct Site {
 };
 
 constexpr Site SITES[] = {
-    {REASON_WALK, REASON_WALK_BYTES, reason_walk},
-    {DIAGONAL_WALK, DIAGONAL_WALK_BYTES, diagonal_walk},
-    {INDEX_PASS, INDEX_PASS_BYTES, index_pass},
-    {MASK_WALK, MASK_WALK_BYTES, mask_walk},
-    {PAIR_OUTER, PAIR_OUTER_BYTES, pair_outer},
-    {PAIR_INNER, PAIR_INNER_BYTES, pair_inner},
-    {NEAR_OUTER, NEAR_OUTER_BYTES, near_outer},
-    {NEAR_INNER, NEAR_INNER_BYTES, near_inner},
-    {POST_REASON, POST_REASON_BYTES, post_reason},
-    {INDEX_REASON, INDEX_REASON_BYTES, index_reason},
-    {APPLY_WALK, APPLY_WALK_BYTES, apply_walk},
-    {ROW_CLEAR, ROW_CLEAR_BYTES, row_clear},
+    {REASON_WALK, REASON_WALK_BYTES, reason_walk},    {DIAGONAL_WALK, DIAGONAL_WALK_BYTES, diagonal_walk},
+    {INDEX_PASS, INDEX_PASS_BYTES, index_pass},       {MASK_WALK, MASK_WALK_BYTES, mask_walk},
+    {PAIR_OUTER, PAIR_OUTER_BYTES, pair_outer},       {PAIR_INNER, PAIR_INNER_BYTES, pair_inner},
+    {NEAR_OUTER, NEAR_OUTER_BYTES, near_outer},       {NEAR_INNER, NEAR_INNER_BYTES, near_inner},
+    {POST_REASON, POST_REASON_BYTES, post_reason},    {INDEX_REASON, INDEX_REASON_BYTES, index_reason},
+    {APPLY_WALK, APPLY_WALK_BYTES, apply_walk},       {ROW_CLEAR, ROW_CLEAR_BYTES, row_clear},
     {REASON_CLEAR, REASON_CLEAR_BYTES, reason_clear},
 };
 
@@ -287,8 +280,8 @@ void install()
         hooks[i] = {{SITES[i].rva, SITES[i].bytes}, SITES[i].fn};
     if (!ea::attach(NAME, checks, hooks, "exact Steam yellow flag walk"))
         return;
-    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s", NAME,
-                std::size(SITES), (unsigned long long)held, checking ? "; check on" : "");
+    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s", NAME, std::size(SITES),
+                (unsigned long long)held, checking ? "; check on" : "");
 }
 
 } // namespace yellow_reasons_attach
