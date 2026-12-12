@@ -235,14 +235,14 @@ impl Shell {
     }
 
     /// Plays the game a game invite is for: shows that game, then presses its Play when its copy is ready. A game
-    /// that isn't on this computer is only shown; its page says how to get it.
+    /// that isn't on this computer is only shown; its page says how to get it. The invite stays unread while the
+    /// launcher can't switch to the game yet.
     pub(crate) fn play_from_invite(
         &mut self,
         n: &swofty_core::social::Notification,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.social.read_notification(&n.id, cx);
         let Some(game) = invited_game(n) else {
             return;
         };
@@ -252,6 +252,7 @@ impl Shell {
                 return;
             }
         }
+        self.social.read_notification(&n.id, cx);
         match self.games.side_of(game).map(|s| s.state()) {
             Some(SideState::Ready) => self.play_side(window, cx),
             Some(_) => {}
