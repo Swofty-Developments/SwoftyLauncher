@@ -374,14 +374,6 @@ impl Builder {
         self
     }
 
-    /// The field before waits for a box run, though the fields around it are proven.
-    fn unproven(mut self) -> Self {
-        if let Some(f) = self.fields.last_mut() {
-            f.proven = false;
-        }
-        self
-    }
-
     fn show(mut self, key: &str, label: &str, kind: Kind, expr: &str) -> Self {
         self.fields.push(Field {
             key: key.into(),

@@ -91,8 +91,7 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
                  (SELECT min(n.Number) FROM Staff_DriverNumbers n WHERE n.CurrentHolder = b.StaffID))",
                 "Staff_DriverNumbers",
                 set_number,
-            )
-            .unproven();
+            );
     }
     b = b
         .edit(

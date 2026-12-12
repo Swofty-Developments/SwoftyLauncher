@@ -510,7 +510,7 @@ fn a_driver_takes_a_free_race_number_and_the_champion_keeps_the_1() {
     };
     let drivers = career.view("drivers").unwrap();
     let f = drivers.field("number").unwrap();
-    assert!(drivers.fields[f].editable && !drivers.fields[f].proven);
+    assert!(drivers.fields[f].editable && drivers.fields[f].proven);
 
     career.set_field("drivers", 1, "number", "#7").unwrap();
     assert_eq!(number(&career, 1), Cell::Int(7));
