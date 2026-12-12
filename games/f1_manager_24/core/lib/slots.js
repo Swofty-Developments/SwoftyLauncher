@@ -6,10 +6,15 @@ define(["require", "exports", "./log", "./guard"], function (require, exports, l
 
     const AREAS = ["", "top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"];
     const SCREENS = { screen: null, weekend: ["weekend"], menu: ["mainmenu"], hub: ["hub"] };
+    const VIEWS = { raceweekend: "RaceWeekend" };
     const SLOTS = {};
     for (const base of Object.keys(SCREENS)) {
         for (const area of AREAS)
-            SLOTS[area ? base + "." + area : base] = { screens: SCREENS[base], area: area || "full" };
+            SLOTS[area ? base + "." + area : base] = { screens: SCREENS[base], view: null, area: area || "full" };
+    }
+    for (const base of Object.keys(VIEWS)) {
+        for (const area of AREAS)
+            SLOTS[area ? base + "." + area : base] = { screens: null, view: VIEWS[base], area: area || "full" };
     }
 
     let preact = null;
@@ -17,6 +22,7 @@ define(["require", "exports", "./log", "./guard"], function (require, exports, l
     let root = null;
     let ready = false;
     let screen = null;
+    let view = null;
     let serial = 0;
     const slotElements = {};
     const mounts = [];
@@ -72,8 +78,10 @@ define(["require", "exports", "./log", "./guard"], function (require, exports, l
     }
 
     function visible(name) {
-        const screens = SLOTS[name].screens;
-        return !screens || (!!screen && screens.indexOf(screen) >= 0);
+        const def = SLOTS[name];
+        if (def.view)
+            return view === def.view;
+        return !def.screens || (!!screen && def.screens.indexOf(screen) >= 0);
     }
 
     function render(entry) {
@@ -195,6 +203,10 @@ define(["require", "exports", "./log", "./guard"], function (require, exports, l
     exports.mount = mount;
     exports.removeOwner = removeOwner;
     exports.setScreen = setScreen;
+    exports.setView = (v) => {
+        view = v || null;
+        refresh();
+    };
     exports.names = () => Object.keys(SLOTS);
     exports.root = () => ensureRoot();
     exports.isPreact10 = () => !!preact && isPreact10(preact);

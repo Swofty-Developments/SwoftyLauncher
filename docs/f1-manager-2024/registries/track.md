@@ -1,0 +1,117 @@
+---
+title: track
+description: A track record puts a custom track in one of F1 Manager 2024's slots - the free Sochi and Paul Ricard slots or a stock track's - built from a stock level with its own layout, name, laps, minimaps and art. The standard library builds the level, the race data, the database rows, the strings and the images.
+---
+
+# track
+
+A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, and the strings and images for its names and art. The slot's past races with no results, such as the stock Sochi 2021 race, are taken out of `Races`.
+
+```json [registry/track.json]
+{
+  "records": [
+    {
+      "registry": "track",
+      "key": "bahrain-reverse",
+      "data": {
+        "slot": "sochi",
+        "base": "bahrain",
+        "layout": "reverse",
+        "name": "Bahrain Reverse",
+        "race_name": "Bahrain Reverse Grand Prix",
+        "country": "Bahrain",
+        "city": "Sakhir",
+        "laps": 57,
+        "length_km": 5.412,
+        "calendar": { "replaces": "bahrain" },
+        "minimap": {
+          "small_light": "art/minimap-small-light.svg",
+          "small_dark": "art/minimap-small-dark.svg",
+          "medium": "art/minimap-medium.svg",
+          "large": "art/minimap-large.svg",
+          "large_dark": "art/minimap-large-dark.svg",
+          "minimap": "art/minimap.svg",
+          "sectors": "art/minimap-sectors.svg",
+          "speed": "art/minimap-speed.svg",
+          "background": "art/minimap-background.svg"
+        },
+        "art": {
+          "thumbnail": "art/thumbnail.png",
+          "header": "art/header.png",
+          "loading": "art/loading.png",
+          "flag": "art/flag.svg"
+        },
+        "db": { "PitLaneTimeLoss": 22, "SafetyCarChance": 0.71 }
+      }
+    }
+  ]
+}
+```
+
+`slot`, `base` and `name` are required. Every other field left out takes the base track's value, or the slot's own.
+
+- **`slot`**: the slot the track takes. `sochi` and `paul_ricard` are free. Any other track id replaces that track. See [Slots](#slots).
+- **`base`**: the stock track whose level the track is built from: scenery, cameras, crowds and lighting. Its race data, database row, weather and art are the defaults. No game file ships in the addon.
+- **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon with a `RaceSimTrackComponent` export's bytes.
+- **`name`**: the track's name, wherever the game shows one (`TRACK_NAME_<id>`).
+- **`race_name`**: the Grand Prix name (`RACE_NAME_<id>`), `<name> Grand Prix` unless given.
+- **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the slot's own show.
+- **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
+- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week.
+- **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
+- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own. `loading` isn't applied yet: the slot shows the game's own loading screen, and the build warns.
+- **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
+- Paths are from the addon's folder.
+
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f; past races f33924298). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). Prove a track built from an addon in game. -->
+
+## At Play
+
+The build log names each track it builds:
+
+```text
+track: swofty.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
+```
+
+A track that can't be built is left out with a warning, and the slot keeps the game's own:
+
+```text
+yourname.tracks: registry/track.json: track imola-classic is left out: calendar.replaces "sochi" is not a race in the stock calendar
+```
+
+A track with `art.loading` builds, with a warning:
+
+```text
+yourname.tracks: registry/track.json: track imola-night: the loading art isn't applied yet; the imola slot shows the game's own
+```
+
+## Slots
+
+| Slot | TrackID | Slot | TrackID |
+|---|---|---|---|
+| `albert_park` | 1 | `marina_bay` | 15 |
+| `bahrain` | 2 | `sochi` | 16, free |
+| `shanghai` | 3 | `suzuka` | 17 |
+| `baku` | 4 | `hermanos_rodriguez` | 18 |
+| `barcelona` | 5 | `circuit_of_the_americas` | 19 |
+| `monaco` | 6 | `interlagos` | 20 |
+| `montreal` | 7 | `yas_marina` | 21 |
+| `paul_ricard` | 8, free | `miami` | 22 |
+| `red_bull_ring` | 9 | `zandvoort` | 23 |
+| `silverstone` | 10 | `imola` | 24 |
+| `jeddah` | 11 | `vegas` | 25 |
+| `hungaroring` | 12 | `qatar` | 26 |
+| `spa_francorchamps` | 13 | | |
+| `monza` | 14 | | |
+
+`sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar, and Swofty Std adds it to the track picker of **Create a Season**. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
+
+One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order.
+
+## Changing a track
+
+Another addon changes a track with a [layer](/f1-manager-2024/std/layers):
+
+```json
+{ "registry": "track", "layer": "swofty.f1m-bahrain-reverse/bahrain-reverse", "data": { "laps": 50 } }
+```

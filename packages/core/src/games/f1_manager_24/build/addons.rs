@@ -58,8 +58,10 @@ pub struct OnAddon {
     pub kinds: Vec<Kind>,
     /// The addon's entry module, as a path under `/Game/UIGameface/`.
     pub entry: Option<String>,
-    /// Every option's value: the player's where set, the manifest's default otherwise.
-    pub options: Map<String, Value>,
+    /// The manifest's `options`, each `{ "id": ..., "default": ..., ... }`; they become `option` records.
+    pub option_list: Vec<Value>,
+    /// The option values the player set.
+    pub saved: Map<String, Value>,
     pub dir: PathBuf,
 }
 
@@ -78,6 +80,11 @@ impl OnAddon {
 pub trait Source {
     /// The addons on, installed and whole, in load order; and a line for each one left out.
     fn on(&self) -> (Vec<OnAddon>, Vec<String>);
+
+    /// The player's picks where addons conflict, by [`crate::games::Conflict::key`].
+    fn picks(&self) -> super::records::Picks {
+        super::records::Picks::default()
+    }
 }
 
 /// The fields of a `swofty.json` a build reads.
@@ -94,19 +101,12 @@ struct Manifest {
     #[serde(default)]
     entry: Option<String>,
     #[serde(default)]
-    options: Vec<OptionDefault>,
+    options: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 struct Compat {
     game: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct OptionDefault {
-    id: String,
-    #[serde(default)]
-    default: Value,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -151,7 +151,7 @@ pub fn entry_of(dir: &Path, id: &str, named: Option<&str>) -> Option<String> {
 }
 
 /// The addon folder of a data folder: `<data>/games/f1_manager_24/addons/<id>/`, the ones on and their order in
-/// `enabled.json`, option values in `addon-data/<id>/options.json`.
+/// `enabled.json`, option values in `addon-data/<id>/options.json`, the player's picks in the store's `picks.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub dir: PathBuf,
@@ -184,15 +184,11 @@ impl Folder {
             )));
         }
         let (kinds, _) = kinds(m.kind.as_ref());
-        let mut options: Map<String, Value> = m
-            .options
-            .iter()
-            .map(|o| (o.id.clone(), o.default.clone()))
-            .collect();
         let set = self.dir.join(ADDON_DATA_DIR).join(id).join(OPTIONS_FILE);
-        if let Ok(Value::Object(values)) = crate::read_json::<Value>(&set) {
-            options.extend(values);
-        }
+        let saved = match crate::read_json::<Value>(&set) {
+            Ok(Value::Object(values)) => values,
+            _ => Map::new(),
+        };
         Ok(OnAddon {
             entry: entry_of(&dir, id, m.entry.as_deref()),
             id: m.id,
@@ -200,7 +196,8 @@ impl Folder {
             version: m.version,
             author: m.author,
             kinds,
-            options,
+            option_list: m.options,
+            saved,
             dir,
         })
     }
@@ -220,5 +217,9 @@ impl Source for Folder {
             }
         }
         (on, left)
+    }
+
+    fn picks(&self) -> super::records::Picks {
+        crate::games::f1_manager_24::addons::Store::at(self.dir.clone()).picks()
     }
 }

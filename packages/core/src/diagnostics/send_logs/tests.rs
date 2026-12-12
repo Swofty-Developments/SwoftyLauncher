@@ -3564,10 +3564,27 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
         "LogInit: Display: Engine 5.1\n[2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n",
     );
     put(
+        &saved.join("Crashes/UECC-Windows-0/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>an older crash</ErrorMessage></FGenericCrashContext>",
+    );
+    let older = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(saved.join("Crashes/UECC-Windows-0"))
+        .and_then(|f| f.set_modified(older))
+        .ok();
+    let context: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            "<FGenericCrashContext><RuntimeProperties><ErrorMessage>Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n\n</ErrorMessage></RuntimeProperties></FGenericCrashContext>"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    put(
         &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
-        "<crash/>",
+        context,
     );
     put(&saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"), "MDMP");
+    put(&saved.join("Crashes/UECC-Windows-1/CrashReportClient.ini"), "[x]");
     let mut found = report(&game);
     found.f1_manager_24 = Some(crate::games::Found {
         game: crate::game::GameId::F1Manager24,
@@ -3592,6 +3609,7 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
     if cfg!(not(windows)) {
         want.insert("f1_manager_24/logs/F1Manager24.log".into());
         want.insert("f1_manager_24/crash/UECC-Windows-1/CrashContext.runtime-xml".into());
+        want.insert("f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".into());
     }
     assert_eq!(listing, want);
     let addons: Value = serde_json::from_slice(
@@ -3619,7 +3637,12 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
     ];
     if cfg!(not(windows)) {
         wants.push("\n    [2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n".to_owned());
-        wants.push("\n  Newest crash     UECC-Windows-1 (f1_manager_24/crash/)\n".to_owned());
+        wants.push("\n  Newest crash     UECC-Windows-1 at ".to_owned());
+        wants.push(", 2 report(s) in Saved/Crashes (f1_manager_24/crash/)\n".to_owned());
+        wants.push(
+            "\n  Crash message    Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n"
+                .to_owned(),
+        );
     }
     for want in &wants {
         assert!(summary.contains(want.as_str()), "{want} missing from:\n{summary}");

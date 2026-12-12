@@ -119,7 +119,7 @@ pub(super) struct Collector {
 }
 
 impl Collector {
-    fn budget(&self) -> u64 {
+    pub(super) fn budget(&self) -> u64 {
         self.limits.total.saturating_sub(self.used)
     }
 

@@ -281,3 +281,24 @@ fn reads_the_broadcast_v3_paks() {
     }
     assert!(compared > 50, "{compared} files compared");
 }
+
+#[test]
+fn renames_a_stock_level_like_the_track_lane_reference() {
+    let Some((dir, key)) = paks() else { return };
+    let Some(reference) = std::env::var_os("F1M_RENAME_REFERENCE") else {
+        eprintln!("F1M_RENAME_REFERENCE is not set; skipping");
+        return;
+    };
+    let path = "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap";
+    let stock = container_with(&dir, &key, path).read(path).unwrap();
+    let p = Package::parse(&stock).unwrap();
+    let renamed = p.rename("/Game/Circuits/Sochi/Lvl_Sochi").unwrap();
+    assert!(
+        renamed == std::fs::read(reference).unwrap(),
+        "the rename differs from the reference"
+    );
+    let q = Package::parse(&renamed).unwrap();
+    assert_eq!(q.name, "/Game/Circuits/Sochi/Lvl_Sochi");
+    assert_eq!(q.exports().len(), p.exports().len());
+    assert_eq!(q.rename("/Game/Circuits/Bahrain/Lvl_Bahrain").unwrap(), stock);
+}

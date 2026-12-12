@@ -1,0 +1,47 @@
+//! Appliers: what turns the build-time registries' records into files. Each one takes the records of its registry
+//! that won and adds to [`Out`]: database changes, packages for the generated container, UI files and runtime
+//! records (such as the `string` and `image` records of a custom track). The `db` registry's applier runs last, on
+//! every applier's database changes and then the `db` records.
+
+use std::path::Path;
+
+use super::addons::OnAddon;
+use super::container::Package;
+use super::records::{Record, Resolved};
+use super::stock::Stock;
+use crate::games::f1_manager_24::volta::Named;
+
+/// What an applier reads.
+pub struct Ctx<'a> {
+    pub stock: &'a dyn Stock,
+    pub on: &'a [OnAddon],
+    pub resolved: &'a Resolved,
+    /// A folder of the build's own for files while they are made; kept between builds, cleared by nobody.
+    pub work: &'a Path,
+}
+
+/// What appliers add to a build.
+#[derive(Debug, Default)]
+pub struct Out {
+    /// Changes to the game database, run before the `db` records.
+    pub db: Vec<Named>,
+    pub packages: Vec<Package>,
+    /// Files for the generated pak, by path under `/Game/UIGameface/`.
+    pub ui: Vec<(String, Vec<u8>)>,
+    /// Runtime records for `swofty/registry.json`, after the addons' own.
+    pub records: Vec<Record>,
+    pub lines: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub trait Applier {
+    /// The registry whose records it takes.
+    fn registry(&self) -> &'static str;
+    /// Adds what `records` make to `out`. A record it can't use is a warning, never an error.
+    fn apply(&self, records: &[Record], cx: &Ctx, out: &mut Out);
+}
+
+/// The appliers of the build-time registries other than `db`, in the order they run.
+pub fn appliers() -> Vec<Box<dyn Applier>> {
+    vec![Box::new(crate::games::f1_manager_24::tracks::Tracks)]
+}

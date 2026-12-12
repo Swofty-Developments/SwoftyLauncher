@@ -3,16 +3,21 @@ define(["require", "exports"], function (require, exports) {
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const CORNERS = ["top-right", "top-left", "bottom-left", "bottom-right"];
+    const SESSIONS = {
+        "practice": "Practice",
+        "qualifying": "Qualifying",
+        "sprint-qualifying": "Sprint Qualifying",
+        "sprint": "Sprint",
+        "race": "Race",
+    };
+    const stats = { laps: 0, lastFlag: "none" };
 
-    function sessionLabel(session) {
-        switch (session.kind) {
-            case "practice": return "Practice";
-            case "qualifying": return "Qualifying";
-            case "sprint-qualifying": return "Sprint Qualifying";
-            case "sprint": return "Sprint";
-            case "race": return "Race";
-            default: return session.stageName || "Race weekend";
-        }
+    function lapTime(seconds) {
+        if (typeof seconds !== "number")
+            return "-";
+        const m = Math.floor(seconds / 60);
+        const s = seconds - m * 60;
+        return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3);
     }
 
     function lapLabel(session) {
@@ -21,42 +26,58 @@ define(["require", "exports"], function (require, exports) {
         return session.totalLaps ? session.lap + " / " + session.totalLaps : String(session.lap);
     }
 
-    exports.load = function (api) {
-        const h = api.h;
-        const corner = CORNERS.indexOf(api.option("corner")) >= 0 ? api.option("corner") : "top-right";
-        const showFlag = api.option("show_flag", true) !== false;
-        let laps = 0;
-        let lastFlag = "None";
+    function WeekendBox(props) {
+        const std = props.std;
+        const h = std.h;
+        const s = std.race.session;
+        return h("div", { className: "hello-weekend" },
+            h("div", { className: "hello-weekend-title" }, "HELLO WEEKEND"),
+            h("div", { className: "hello-weekend-row" },
+                h("span", null, SESSIONS[s.kind] || s.stageName || "Race weekend"),
+                h("span", { className: "hello-weekend-value" }, "Lap " + lapLabel(s))),
+            props.showFlag ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flag.name }, s.flag.name) : null);
+    }
 
-        api.css("main.css");
+    function FastestLapBanner(props) {
+        const std = props.std;
+        const h = std.h;
+        const fastest = std.race.session.fastestLap;
+        if (!fastest)
+            return null;
+        const driver = std.race.driver(fastest.driverId);
+        const team = driver ? std.race.team(driver.teamId) : null;
+        return h("div", { className: "hello-fastest", style: { borderLeftColor: team ? team.colour : undefined } },
+            h("div", { className: "hello-fastest-title" }, "FASTEST LAP"),
+            h("div", { className: "hello-fastest-row" },
+                h("span", { className: "hello-fastest-driver" }, driver ? (driver.lastName || driver.code || "") : ""),
+                h("span", { className: "hello-fastest-time" }, lapTime(fastest.time))));
+    }
 
-        const box = () => {
-            const s = api.session;
-            return h("div", { className: "hello-weekend" },
-                h("div", { className: "hello-weekend-title" }, "HELLO WEEKEND"),
-                h("div", { className: "hello-weekend-row" },
-                    h("span", { className: "hello-weekend-label" }, sessionLabel(s)),
-                    h("span", { className: "hello-weekend-value" }, "Lap " + lapLabel(s))),
-                showFlag ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flagName }, s.flagName) : null);
-        };
-        api.slots.mount("weekend." + corner, () => api.ui.ticker(250, box));
+    function HelloPage(props) {
+        const std = props.std;
+        const h = std.h;
+        const leader = std.race.leader();
+        return h("div", { className: "hello-weekend-page" },
+            h("div", { className: "hello-weekend-page-title" }, "Hello from " + std.addon.name + " " + std.addon.version),
+            h("div", null, "Box corner: " + std.option("corner", "top-right") + ", flag " + (std.option("show_flag", true) ? "shown" : "hidden") + "."),
+            h("div", null, stats.laps + " laps completed by all cars since the view loaded; last flag " + stats.lastFlag + "."),
+            leader && leader.driver ? h("div", null, "Leading: " + leader.driver.fullName) : null);
+    }
 
-        api.on("lap", () => { laps++; });
-        api.on("flag", (e) => {
-            lastFlag = e.name;
-            api.log.info("flag " + e.previousName + " -> " + e.name);
+    exports.WeekendBox = WeekendBox;
+    exports.FastestLapBanner = FastestLapBanner;
+    exports.HelloPage = HelloPage;
+
+    exports.load = function (std) {
+        const corner = CORNERS.indexOf(std.option("corner")) >= 0 ? std.option("corner") : "top-right";
+        std.css("main.css");
+        std.ui.mount("weekend." + corner, WeekendBox, { showFlag: std.option("show_flag", true) !== false });
+        std.events.on("lap", () => { stats.laps++; });
+        std.events.on("flag", (e) => {
+            stats.lastFlag = e.name;
+            std.log.info("flag " + e.previous + " -> " + e.name);
         });
-        api.on("session:start", (e) => api.log.info("session " + e.name + " (" + e.kind + ") started"));
-
-        api.menu.addPage({
-            id: "hello",
-            title: "Hello",
-            render: () => h("div", { className: "hello-weekend-page" },
-                h("div", { className: "hello-weekend-page-title" }, "Hello from " + api.addon.name + " " + api.addon.version),
-                h("div", null, "Box corner: " + corner + ", flag " + (showFlag ? "shown" : "hidden") + "."),
-                h("div", null, laps + " laps completed by all cars since the view loaded; last flag " + lastFlag + ".")),
-        });
-
-        api.log.info("loaded in " + api.screen.view + ", box in weekend." + corner);
+        std.events.on("session:start", (e) => std.log.info("session " + e.name + " (" + e.kind + ") started"));
+        std.log.info("loaded in " + std.screen.view + ", box in weekend." + corner);
     };
 });

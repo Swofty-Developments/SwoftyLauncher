@@ -25,7 +25,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         if (typeof page.render !== "function" && typeof page.component !== "function")
             throw new TypeError("menu.addPage(" + page.id + "): the page needs render() or component");
         const id = (owner && owner !== "core" ? owner + ":" : "") + page.id;
-        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, owner: owner || "core", order: page.order || 0 };
+        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, owner: owner || "core", order: Number(page.order) || 0 };
         const existing = pages.findIndex((p) => p.id === id);
         if (existing >= 0)
             pages[existing] = entry;
@@ -59,7 +59,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
 
     function ordered() {
         const core = pages.filter((p) => p.owner === "core").sort((a, b) => a.order - b.order);
-        const added = pages.filter((p) => p.owner !== "core");
+        const added = pages.filter((p) => p.owner !== "core").map((p, i) => ({ p, i })).sort((a, b) => a.p.order - b.p.order || a.i - b.i).map((x) => x.p);
         const tail = core.filter((p) => p.order >= 100);
         return core.filter((p) => p.order < 100).concat(added, tail);
     }
@@ -190,17 +190,63 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
             props.right ? h("div", { className: "swofty-row-right" }, props.right) : null);
     }
 
+    function optionValueLabel(o) {
+        if (o.type === "toggle")
+            return o.value ? "On" : "Off";
+        if (o.type === "choice") {
+            const v = o.values.find((x) => x.value === o.value);
+            return v ? v.label : String(o.value);
+        }
+        return o.value === undefined || o.value === null ? "-" : String(o.value);
+    }
+
+    function nextValue(o, dir) {
+        if (o.type === "toggle")
+            return !o.value;
+        if (o.type === "choice" && o.values.length) {
+            const i = o.values.findIndex((x) => x.value === o.value);
+            return o.values[((i < 0 ? 0 : i) + dir + o.values.length) % o.values.length].value;
+        }
+        if (o.type === "slider") {
+            const step = Number(o.step) || 1;
+            const n = (Number(o.value) || 0) + dir * step;
+            const lo = typeof o.min === "number" ? o.min : -Infinity;
+            const hi = typeof o.max === "number" ? o.max : Infinity;
+            return Math.round(Math.min(hi, Math.max(lo, n)) / step) * step;
+        }
+        return o.value;
+    }
+
+    function OptionRow(props) {
+        const o = props.option;
+        const set = (dir) => info.setOption(props.addon, o.key, nextValue(o, dir));
+        const fixed = o.type === "fixed";
+        return h("div", { className: "swofty-option" + (fixed ? " swofty-option-fixed" : "") },
+            h("div", { className: "swofty-row-main" },
+                h("div", { className: "swofty-option-label" }, o.label),
+                o.description ? h("div", { className: "swofty-row-subtitle" }, o.description) : null),
+            fixed ? h("div", { className: "swofty-option-value" }, optionValueLabel(o)) :
+                h("div", { className: "swofty-option-control" },
+                    o.type === "toggle" ? null : h("div", { className: "swofty-option-step swofty-interactive", onClick: () => set(-1) }, "<"),
+                    h("div", { className: "swofty-option-value swofty-interactive" + (o.type === "toggle" && o.value ? " swofty-option-on" : ""), onClick: () => set(1) }, optionValueLabel(o)),
+                    o.type === "toggle" ? null : h("div", { className: "swofty-option-step swofty-interactive", onClick: () => set(1) }, ">")));
+    }
+
     function AddonsPage() {
         const list = info.addons();
         if (!list.length)
             return h("div", { className: "swofty-empty" }, "No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.");
-        return h("div", { className: "swofty-list" }, list.map((a) => h(Row, {
-            key: a.id,
-            className: a.status === "failed" ? "swofty-failed" : "",
-            title: a.name,
-            subtitle: [a.author ? "by " + a.author : null, a.id, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
-            right: "v" + a.version,
-        })));
+        return h("div", { className: "swofty-list" }, list.map((a) => {
+            const options = a.status === "failed" || !info.options ? [] : info.options(a.id);
+            return h("div", { key: a.id, className: "swofty-addon" },
+                h(Row, {
+                    className: a.status === "failed" ? "swofty-failed" : "",
+                    title: a.name,
+                    subtitle: [a.author ? "by " + a.author : null, a.id, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
+                    right: "v" + a.version,
+                }),
+                options.length ? h("div", { className: "swofty-options" }, options.map((o) => h(OptionRow, { key: o.key, addon: a.id, option: o }))) : null);
+        }));
     }
 
     function TracksPage() {
@@ -219,7 +265,8 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         return h("div", { className: "swofty-about" },
             h("div", { className: "swofty-about-mark" }, "SWOFTY"),
             h("div", { className: "swofty-about-line" }, "Made with Swofty Launcher"),
-            h(Row, { title: "Swofty Core", subtitle: "the in-game core for F1 Manager 2024", right: "v" + info.version }),
+            h(Row, { title: "Swofty Std", subtitle: "the standard library for F1 Manager 2024 addons", right: "v" + info.std }),
+            h(Row, { title: "Swofty Core", subtitle: "its in-game loader", right: "v" + info.version }),
             info.launcher() ? h(Row, { title: "Swofty Launcher", subtitle: "built this game session", right: "v" + info.launcher() }) : null,
             h(Row, { title: "View", subtitle: info.view(), right: info.screen() }),
             h("div", { className: "swofty-about-url" }, "launcher.swofty.net"));
@@ -255,10 +302,11 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                     panel = null;
             }
             renderPage(page) {
+                const props = { close, tick: this.state.tick };
                 try {
                     if (page.component)
-                        return h(guard.guardType(preact, page.component, page.owner), { close });
-                    return page.render({ close });
+                        return h(guard.guardType(preact, page.component, page.owner), props);
+                    return page.render(props);
                 }
                 catch (e) {
                     log.scoped(page.owner).error("menu page " + page.id + " failed to render", e);
@@ -280,10 +328,10 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                                 className: "swofty-tab" + (page && p.id === page.id ? " swofty-active" : ""),
                                 onClick: () => { current = p.id; update(); },
                             }, p.title))),
-                            h("div", { className: "swofty-close", onClick: close }, "✕")),
+                            h("div", { className: "swofty-close", onClick: close }, h("div", { className: "swofty-close-bar swofty-close-a" }), h("div", { className: "swofty-close-bar swofty-close-b" }))),
                         h("div", { className: "swofty-body", ref: (el) => { this.body = el; } }, page ? this.renderPage(page) : null),
                         h("div", { className: "swofty-footer" },
-                            h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  core v" + info.version),
+                            h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  std v" + info.std),
                             h("div", { className: "swofty-hints" },
                                 h("span", { className: "swofty-hint" }, "LB / RB  Pages"),
                                 h("span", { className: "swofty-hint", onClick: close }, "B / Esc  Back")))));
@@ -309,5 +357,6 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
     exports.command = command;
     exports.isOpen = () => isOpen;
     exports.on = (name, callback, owner) => bus.on(name, callback, owner);
+    exports.refresh = () => update();
     exports.pages = () => ordered().map((p) => ({ id: p.id, title: p.title, owner: p.owner }));
 });

@@ -1,0 +1,459 @@
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use swofty_formats::unreal::zen::Package as Zen;
+
+use super::*;
+use crate::games::f1_manager_24::build::addons::Kind;
+use crate::games::f1_manager_24::build::records::Resolved;
+use crate::games::f1_manager_24::build::stock::{Paks, Stock};
+use crate::games::f1_manager_24::volta;
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-tracks-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn file(&self, rel: &str, bytes: &[u8]) {
+        let path = self.0.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn addon(dir: &Path) -> OnAddon {
+    OnAddon {
+        id: "swofty.f1m-bahrain-reverse".into(),
+        name: "Bahrain Reverse".into(),
+        version: "0.1.0".into(),
+        author: "Swofty".into(),
+        kinds: vec![Kind::Track],
+        entry: None,
+        option_list: Vec::new(),
+        saved: Default::default(),
+        dir: dir.to_path_buf(),
+    }
+}
+
+fn record(on: &OnAddon, data: Value) -> Record {
+    Record::new(
+        on,
+        (0, 0),
+        "track",
+        "bahrain-reverse",
+        data,
+        "registry/track.json",
+    )
+}
+
+fn planned<'a>(r: &'a Record, on: &'a OnAddon) -> Planned<'a> {
+    let track: Track = serde_json::from_value(r.data.clone()).unwrap();
+    Planned {
+        record: r,
+        slot: Slot::by_key(&track.slot).unwrap(),
+        base: Slot::by_key(&track.base).unwrap(),
+        track,
+        addon: on,
+        index: 0,
+    }
+}
+
+fn schema() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../../games/f1_manager_24/std/schemas/track.json"
+    ))
+    .unwrap()
+}
+
+fn keys(v: &Value) -> Vec<String> {
+    v["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_slots_are_the_schemas_in_id_order() {
+    let schema = schema();
+    let p = &schema["properties"];
+    let all: Vec<String> = SLOTS.iter().map(|s| s.key.to_owned()).collect();
+    let raced: Vec<String> = SLOTS
+        .iter()
+        .filter(|s| s.raced)
+        .map(|s| s.key.to_owned())
+        .collect();
+    assert_eq!(keys(&p["slot"]), all);
+    assert_eq!(keys(&p["base"]), raced);
+    assert_eq!(keys(&p["calendar"]["properties"]["replaces"]), raced);
+    for (i, s) in SLOTS.iter().enumerate() {
+        assert_eq!(s.id as usize, i + 1, "{}", s.key);
+    }
+    assert_eq!(SLOTS.iter().filter(|s| !s.raced).count(), 2);
+}
+
+#[test]
+fn a_slot_names_its_level() {
+    let s = Slot::by_key("montreal").unwrap();
+    assert_eq!(
+        s.package(),
+        "/Game/Circuits/GillesVilleneuve/Lvl_GillesVilleneuve"
+    );
+    assert_eq!(
+        s.level(),
+        "F1Manager24/Content/Circuits/GillesVilleneuve/Lvl_GillesVilleneuve.umap"
+    );
+    assert_eq!(Slot::by_key("nowhere"), None);
+}
+
+#[test]
+fn a_track_reads_its_layout() {
+    let read = |v: Value| serde_json::from_value::<Track>(v).unwrap().layout();
+    let base = json!({ "slot": "sochi", "base": "bahrain", "name": "X" });
+    assert_eq!(read(base.clone()), Layout::Base);
+    let mut v = base.clone();
+    v["layout"] = json!("reverse");
+    assert_eq!(read(v.clone()), Layout::Reverse);
+    v["layout"] = json!("lines/x.bin");
+    assert_eq!(read(v), Layout::File("lines/x.bin".into()));
+}
+
+fn stock_db(dir: &Dir) -> Vec<u8> {
+    let path = dir.0.join("stock.db");
+    std::fs::remove_file(&path).ok();
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, Name TEXT, CountryID INTEGER, Laps INTEGER,
+            TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
+            SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
+            StartFinishLineOffset REAL, SprintLaps INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
+         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
+         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
+         CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
+            TemperatureMax REAL, WeekOfYear INTEGER, TemperatureSkew REAL, WeekendType INTEGER,
+            StartingWeekDay INTEGER, Disabled INTEGER NOT NULL DEFAULT 0);
+         INSERT INTO Races_Templates VALUES (2, 0, 0, 18.9, 26.2, 8, 0, 0, 3, 0);
+         CREATE TABLE Parts_RecommendedTrackStats (TrackID INTEGER, CarStat INTEGER, IsCrucial INTEGER,
+            FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
+         INSERT INTO Parts_RecommendedTrackStats VALUES (2, 1, 1), (2, 4, 0), (16, 9, 1);
+         CREATE TABLE Races_Strategies (StrategyID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, DriverID INTEGER,
+            StintID INTEGER, TrackID INTEGER, EndingLap INTEGER, FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
+         INSERT INTO Races_Strategies VALUES (1, 7, 1, 2, 20), (2, 7, 2, 2, 57), (3, 7, 1, 16, 53);
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, TrackID INTEGER,
+            FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
+         INSERT INTO Races VALUES (27, 2021, 2), (18, 2021, 16), (40, 2019, 16);
+         CREATE TABLE Races_Results (RaceID INTEGER, FinishingPos INTEGER, DriverID INTEGER,
+            FOREIGN KEY (RaceID) REFERENCES Races (RaceID));
+         INSERT INTO Races_Results VALUES (27, 1, 7), (40, 1, 7);
+         CREATE TABLE Player_Record (FirstWinTrackID INTEGER, FOREIGN KEY (FirstWinTrackID) REFERENCES Races_Tracks (TrackID));
+         INSERT INTO Player_Record VALUES (2);",
+    )
+    .unwrap();
+    drop(c);
+    std::fs::read(path).unwrap()
+}
+
+fn track_tables(dir: &Dir) -> Vec<tables::Table> {
+    let path = dir.0.join("tables.db");
+    std::fs::write(&path, stock_db(dir)).unwrap();
+    tables::track_tables(&Connection::open(path).unwrap()).unwrap()
+}
+
+fn applied(dir: &Dir, changes: &[Named]) -> Connection {
+    let out = volta::apply(&stock_db(dir), changes, &dir.0.join("work")).unwrap();
+    assert!(out.failed.is_empty(), "{:?}", out.failed);
+    let path = dir.0.join("out.db");
+    std::fs::write(&path, &out.db).unwrap();
+    Connection::open(path).unwrap()
+}
+
+#[test]
+fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
+    let dir = Dir::new("free");
+    let on = addon(&dir.0);
+    let r = record(
+        &on,
+        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse", "laps": 50,
+        "db": { "SafetyCarChance": 0.5 } }),
+    );
+    let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
+    let row: (String, i64, i64, f64, f64, i64) = c
+        .query_row(
+            "SELECT Name, CountryID, Laps, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks WHERE TrackID = 16",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("Sochi".into(), 12, 50, 5.412, 0.5, 0));
+    let templates: Vec<(i64, i64, i64)> = c
+        .prepare("SELECT TrackID, WeekOfYear, Disabled FROM Races_Templates ORDER BY TrackID")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(templates, vec![(2, 8, 0), (16, 8, 1)]);
+    let stats: Vec<(i64, i64)> = c
+        .prepare(
+            "SELECT CarStat, IsCrucial FROM Parts_RecommendedTrackStats WHERE TrackID = 16 ORDER BY CarStat",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(stats, vec![(1, 1), (4, 0)]);
+    let strategies: Vec<(i64, i64, i64, i64)> = c
+        .prepare("SELECT StrategyID, StintID, TrackID, EndingLap FROM Races_Strategies ORDER BY StrategyID")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(
+        strategies,
+        vec![(1, 1, 2, 20), (2, 2, 2, 57), (4, 1, 16, 20), (5, 2, 16, 57)]
+    );
+    let races: Vec<i64> = c
+        .prepare("SELECT RaceID FROM Races ORDER BY RaceID")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(races, vec![27, 40]);
+}
+
+#[test]
+fn the_track_tables_are_the_ones_keyed_by_track_id() {
+    let dir = Dir::new("tables");
+    let got = track_tables(&dir);
+    let want = [
+        ("Parts_RecommendedTrackStats", vec!["CarStat", "IsCrucial"]),
+        ("Races_Strategies", vec!["DriverID", "StintID", "EndingLap"]),
+    ];
+    let want: Vec<tables::Table> = want
+        .into_iter()
+        .map(|(name, columns)| tables::Table {
+            name: name.into(),
+            columns: columns.into_iter().map(String::from).collect(),
+        })
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_track_that_replaces_a_race_takes_its_week_and_benches_it() {
+    let dir = Dir::new("replaces");
+    let on = addon(&dir.0);
+    let r = record(
+        &on,
+        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "calendar": { "replaces": "bahrain", "sprint": true } }),
+    );
+    let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
+    let templates: Vec<(i64, i64, i64, i64, f64)> = c
+        .prepare("SELECT TrackID, WeekOfYear, WeekendType, Disabled, TemperatureMax FROM Races_Templates ORDER BY TrackID")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(templates, vec![(2, 8, 0, 1, 26.2), (16, 8, 1, 0, 26.2)]);
+}
+
+#[test]
+fn names_and_pictures_become_runtime_records() {
+    let dir = Dir::new("pictures");
+    dir.file("art/medium.svg", b"<svg/>");
+    dir.file("art/flag.svg", b"<svg id='flag'/>");
+    let on = addon(&dir.0);
+    let r = record(
+        &on,
+        json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
+        "country": "Bahrain", "minimap": { "medium": "art/medium.svg" },
+        "art": { "flag": "art/flag.svg", "header": "../outside.png" } }),
+    );
+    let p = planned(&r, &on);
+    let mut out = Out::default();
+    names(&p, &mut out);
+    pictures(&p, &mut out);
+    let got: Vec<(String, String, Value)> = out
+        .records
+        .iter()
+        .map(|r| (r.registry.clone(), r.key.clone(), r.data.clone()))
+        .collect();
+    assert!(got.contains(&(
+        "string".into(),
+        "TRACK_NAME_16".into(),
+        json!({ "en": "Bahrain Reverse" })
+    )));
+    assert!(got.contains(&(
+        "string".into(),
+        "RACE_NAME_16".into(),
+        json!({ "en": "Bahrain Reverse Grand Prix" })
+    )));
+    assert!(got.contains(&(
+        "string".into(),
+        "TRACK_COUNTRY_16".into(),
+        json!({ "en": "Bahrain" })
+    )));
+    assert!(!got.iter().any(|g| g.1 == "TRACK_CITY_16"));
+    assert!(got.contains(&(
+        "image".into(),
+        "track.16.minimap.medium".into(),
+        json!({ "file": "swofty/tracks/sochi/minimap-medium.svg" })
+    )));
+    assert!(got.contains(&(
+        "image".into(),
+        "track.16.minimap.minimap".into(),
+        json!({ "file": "coui://UIGameFace/img/minimap/minimapBahrainMinimap.svg" })
+    )));
+    assert!(got.contains(&(
+        "image".into(),
+        "track.16.flag".into(),
+        json!({ "file": "swofty/tracks/sochi/flag.svg" })
+    )));
+    assert!(!got.iter().any(|g| g.1 == "track.16.background"));
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.ui.contains(&(
+        "swofty/tracks/sochi/minimap-medium.svg".into(),
+        b"<svg/>".to_vec()
+    )));
+    assert!(
+        out.records
+            .iter()
+            .all(|r| r.addon == on.id && r.order.1 >= 1_000_000)
+    );
+}
+
+/// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder
+/// holding the track lane's Python prototype output (`Lvl_Sochi.umap`, `RaceTrackDataAsset.uasset`,
+/// `AutogeneratedRaceTrackDataAsset.uasset`), the race-sim assets must match it byte for byte, and the level its names
+/// and race line (the prototype left the public export hashes the rename now rewrites).
+#[test]
+fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("real");
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse",
+        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" } }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let paths: Vec<&str> = out.packages.iter().map(|p| p.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "F1Manager24/Content/Circuits/Sochi/Lvl_Sochi.umap",
+            assets::TRACK_DATA,
+            assets::AUTOGENERATED
+        ]
+    );
+    let level = Zen::parse(&out.packages[0].data).unwrap();
+    assert_eq!(level.name, "/Game/Circuits/Sochi/Lvl_Sochi");
+    let bahrain = paks
+        .store_entry("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    assert_eq!(out.packages[0].store.as_ref(), Some(&bahrain));
+    let at = level
+        .exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .unwrap();
+    let line = component::Component::parse(level.export_data(at).unwrap()).unwrap();
+    assert_eq!((line.track_nodes, line.pit_nodes), (108, 17));
+    assert_eq!(
+        (line.start, line.finish, line.pit_entrance, line.pit_exit),
+        (1, 0, 100, 4)
+    );
+    assert_eq!(line.edges.len(), 338);
+    for p in &out.packages[1..] {
+        let zen = Zen::parse(&p.data).unwrap();
+        assert!(zen.names.iter().any(|n| n == "ERaceTrack::Sochi"), "{}", p.path);
+    }
+    let db = volta::apply(
+        &volta::stock_db(&game_dir).unwrap(),
+        &out.db,
+        &dir.0.join("volta"),
+    )
+    .unwrap();
+    assert!(db.failed.is_empty(), "{:?}", db.failed);
+    let path = dir.0.join("built.db");
+    std::fs::write(&path, &db.db).unwrap();
+    let c = Connection::open(path).unwrap();
+    let keyed: Vec<String> = c
+        .prepare(
+            "SELECT m.name FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' \
+             AND f.\"table\" = 'Races_Tracks' AND f.\"from\" = 'TrackID' ORDER BY m.name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert!(
+        keyed.iter().any(|t| t == "Parts_RecommendedTrackStats"),
+        "{keyed:?}"
+    );
+    for table in keyed
+        .iter()
+        .filter(|t| !["Races", "Seasons_PreSeasonTesting"].contains(&t.as_str()))
+    {
+        let rows = |id: u32| -> i64 {
+            c.query_row(
+                &format!("SELECT count(*) FROM \"{table}\" WHERE TrackID = {id}"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(rows(16), rows(2), "{table}");
+    }
+    let empty: i64 = c
+        .query_row(
+            "SELECT count(*) FROM Races WHERE TrackID = 16 AND RaceID NOT IN (SELECT RaceID FROM Races_Results)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(empty, 0);
+    if let Some(reference) = std::env::var_os("F1M_TRACK_REFERENCE").map(PathBuf::from) {
+        let want = std::fs::read(reference.join("Lvl_Sochi.umap")).unwrap();
+        let want = Zen::parse(&want).unwrap();
+        assert_eq!(level.names, want.names);
+        assert_eq!(level.exports().len(), want.exports().len());
+        assert!(level.export_data(at).unwrap() == want.export_data(at).unwrap());
+        for p in &out.packages[1..] {
+            let name = p.path.rsplit('/').next().unwrap();
+            let want = std::fs::read(reference.join(name)).unwrap();
+            assert!(p.data == want, "{name} differs from the prototype's");
+        }
+    }
+}

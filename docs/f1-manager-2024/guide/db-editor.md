@@ -5,43 +5,75 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 # DB Editor
 
-The **DB Editor** tab, right of **Library**, edits an F1 Manager 2024 career save: its drivers, staff, teams, facilities, car, parts, calendar and regulations, and every other table of the career's database. Changes stay in the editor until **Save** writes the save, after a backup.
+The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): the launcher page is not in code yet (career lane: core in packages/core/src/games/f1_manager_24/career/). Check every label on this page against it when it lands, and add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. The saves card is drawn from page.rs (describe, the card). proof/career/launcher-01-open.png shows swofty's private saves (his and a friend's names): don't publish it; add a screenshot taken with sample saves. -->
 
 ## Pick a save
 
-The DB Editor lists the career saves in the game's save folder, newest first, with the manager's name, the team and the date:
+**CAREER SAVES** lists the career saves in the game's saves folder, newest first. **Open** opens one.
+
+```text
+A  Alex Smith                                              [Open]
+   McLaren
+2025-03-21 · Race 3 of 24
+━━━━━─────────────────────────────────────────────────────────────
+save2.sav · just now · 6.0 MB
+```
+
+Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
 
 ```text
 Windows   %LOCALAPPDATA%\F1Manager24\Saved\SaveGames\
 Linux     <Steam library>/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/SaveGames/
 ```
 
-`save0.sav`, `save1.sav` and on are the game's save slots, and `autosave.sav` its autosave. `customisation.sav` holds liveries and isn't listed.
-
-Close the game before you save.
-
-<!-- TODO(docs): check whether the page refuses to save while F1 Manager 2024 runs. -->
+- `save0.sav`, `save1.sav` and on are the game's save slots, and `autosave.sav` its autosave. `customisation.sav` holds liveries and isn't listed.
+- **Open saves folder** shows the folder, **Backups** the backups, and **Refresh** reads the folder again.
+- With no folder, the page says **F1 Manager 2024's saves weren't found**: play the game once, save a career, and press **Refresh**. With a folder but no career save yet, it says **No career saves yet**.
 
 ## Sections
 
-Each section is a table of rows.
+The sidebar groups the sections:
 
-- **Career**: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
-- **Drivers**: name, driver code, nationality, date of birth, team, seat, salary, contract end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
-- **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, retirement, morale and every rating.
-- **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
-- **Facilities**: each building of each team: level, condition and state.
-- **Car performance**: each part on each team's car: the rating and value of every stat. Changing a rating moves its value with it.
-- **Parts in stock**: each built part: its condition.
-- **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. A race that has run is locked.
-- **Regulations**: the current value of each regulation, between its lowest and highest.
-- **All tables**: every table of the database, as it is.
+- **CAREER**
+  - **Career**: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
+- **PEOPLE**
+  - **Drivers**: name, driver code, nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
+  - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating.
+- **TEAMS**
+  - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
+  - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
+  - **Pit crew**: each team's pit crew: every rating.
+  - **Car performance**: each part on each team's car: the rating and value of every stat the game uses. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
+  - **Parts in stock**: each built part: its condition.
+- **SEASON**
+  - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
+  - **Race results**: this season's Formula 1 drivers in championship order: position, team, points, wins, and their finish in every race run, or `DNF`.
+  - **Constructors**: this season's teams in championship order: position, points, wins, podiums, poles and retirements.
+  - **Career records**: each driver's championships, starts, wins, podiums, poles, points, fastest laps and sprint wins.
+  - **Race results**, **Constructors** and **Career records** are read only.
+  - **Regulations**: the current value of each rule, between its lowest and highest.
+- **DATABASE**
+  - **All tables**: every table of the career's database as the game keeps it.
+
+**Search this section** keeps the rows that have every word of the search.
+
+## People
+
+The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by team, then **Without a team** and **Retired**, with **Your team** on yours. Click a card for the person's **PROFILE**, **CONTRACT**, **STATUS** and **RATINGS**.
+
+The cards show each person's face and flag, and each team's logo, from your copy of the game. A person the game has no face for shows their initials on their team's colour. **Teams**, **Pit crew** and **Constructors** show each team's logo beside its row, and **Race results** and **Career records** each driver's face.
+
+<!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5, a0ad66217); future contracts from 923437442. Add the screenshot once proof exists. -->
+
+**Compare** on up to four people of a section puts their ratings **Side by side**, with their **Average**. **Clear** empties it.
+
+With two drivers in **Compare**, **Swap seats** swaps their race seats: each takes the other's team, seat, car number and race engineer. Both must have a race seat, in the same series.
 
 ## Change a value
 
-Click a cell and type. A choice, such as a team or a nationality, takes a name from its list. A date takes `YYYY-MM-DD`. A percentage takes `55` or `55%`. A name is saved as the game saves the names of drivers you create, and can't hold `|`, `[` or `]`.
+Click a value and type, then press Enter or click away. A choice, such as a team or a nationality, takes a name from its list. A date takes `YYYY-MM-DD`. A percentage takes `55` or `55%`. A name is saved as the game saves the names of drivers you create, and can't hold `|`, `[` or `]`.
 
 The editor checks each change against the game's rules before it takes it:
 
@@ -58,24 +90,25 @@ Staff_Contracts row 412 would point at a row Teams doesn't have
 
 A key column, which other rows point at, and binary data don't change.
 
-Every change is listed with its old value. Several changes made together apply together, or not at all.
-
 ## Save and discard
 
-- **Save** copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save. The game's load screen shows the new date, team, manager name and next race.
+- **Save 3 changes** copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
 - **Discard** throws away every change since the save was opened or last saved.
+- **All saves** goes back to the list.
+
+Close the game before you save. While it runs, **Save** stops with `Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.`
 
 The game's saves are in Steam Cloud. Steam uploads a saved change at its next sync, and the backups stay on this computer.
 
 ## Export and import
 
-**Export** writes the career's database as a plain SQLite file, for another tool. **Import** takes a SQLite file back as the whole database. It must be an F1 Manager 2024 career database:
+**Export database** writes the career's database as a plain SQLite file, for another tool. **Import database** takes a SQLite file back as the whole database: `/home/you/save1.db is loaded in place of the career's database. Save to write it into the save.` It must be an F1 Manager 2024 career database:
 
 ```text
 career.db is not an F1 Manager 2024 career database (it has no Staff_BasicData table)
 ```
 
-An import replaces every change made before it. **Save** writes it.
+An import replaces every change made before it.
 
 ## Command line
 
@@ -86,13 +119,26 @@ swofty --game f1_manager_24 career show save1 --section drivers --search Norris
 swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 200 --json
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
+swofty --game f1_manager_24 career swap save1 12 38                       # two drivers' race seats, by the row ids show prints
+swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
+swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
+swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-race`, `remove-race` and `import` back the save up and write it at once.
 
-The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `car`, `parts`, `calendar` and `regulations`.
+`add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
 
-<!-- TODO(docs): the career CLI is in the career lane's working tree, not committed yet; check the commands and examples against it. -->
+```text
+the 2025 season has started: races are added and taken off before its first race
+the 2025 calendar has 24 races, the most the game runs: take one off first
+the game has no race weekend for Paul Ricard
+```
+
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430). Not in the DB Editor tab yet: add the tab's controls when career commits them. -->
+
+The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
+
