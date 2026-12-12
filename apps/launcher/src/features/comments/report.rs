@@ -72,14 +72,14 @@ impl Shell {
                     let (reason, text) = (reason.get(), note.read(cx).value().trim().to_owned());
                     let (id, token) = (id.clone(), token.clone());
                     shell
-                        .update(cx, |s, cx| s.send_report(id, token, reason, text, cx))
+                        .update(cx, |s, cx| s.send_comment_report(id, token, reason, text, cx))
                         .ok();
                     true
                 })
         });
     }
 
-    fn send_report(
+    fn send_comment_report(
         &mut self,
         id: String,
         token: Option<String>,
