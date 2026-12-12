@@ -1,18 +1,21 @@
-//! The build a Play places: ONE generated container set `zzzz_swofty_P.{pak,utoc,ucas}` in
-//! `<data>/games/f1_manager_24/build/` holding the in-game core with the loader that replaces the game's
-//! `RequireConfig.js`, every `ui` addon's files, `swofty/registry.json` and the merged game database; and each `pak` addon's own containers
-//! under names that keep the load order. Nothing here touches the game folder: Play places [`Built::files`] in
-//! `Content/Paks/~mods/`.
+//! The build a Play places: ONE generated set `zzzz_swofty_P.{pak,utoc,ucas}` in `<data>/games/f1_manager_24/build/`
+//! holding the std lib with the loader that replaces the game's `RequireConfig.js`, every addon's `ui/` files,
+//! `swofty/registry.json` with the records that won, and the packages the build changes, such as the merged game
+//! database; and each `pak` addon's own containers under names that keep the load order. Records go through
+//! [`records::resolve`] (schemas, layers, conflicts), then the appliers of the build-time registries, the `db` one
+//! last. Nothing here touches the game folder: Play places [`Built::files`] in `Content/Paks/~mods/`.
 
 pub mod addons;
+pub mod apply;
 pub mod cache;
 pub mod container;
 pub mod core_dir;
 pub mod database;
 pub mod hook;
-pub mod pak;
 pub mod paks;
+pub mod records;
 pub mod registry;
+pub mod schema;
 pub mod stock;
 pub mod ui;
 
@@ -22,12 +25,15 @@ mod tests;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use swofty_formats::unreal::pak::PakWriter;
 
-use self::addons::{Folder, Kind, OnAddon, Source};
+use self::addons::{Folder, Source};
+use self::container::Package;
 use self::core_dir::CoreDir;
-use self::pak::PakWriter;
+use self::records::Schemas;
 use self::stock::{Paks, Stock};
-use self::ui::{Clash, Tree, UI_ROOT};
+use self::ui::{Tree, UI_ROOT};
+use crate::games::Conflict;
 use crate::{Result, io_err};
 
 pub const BUILD_DIR: &str = "build";
@@ -54,7 +60,10 @@ pub struct Built {
     pub lines: Vec<String>,
     /// What was left out, and why.
     pub warnings: Vec<String>,
-    pub clashes: Vec<Clash>,
+    /// Targets more than one addon claims, with the one that has it: records of single-target registries and
+    /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
+    #[serde(default)]
+    pub conflicts: Vec<Conflict>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -80,20 +89,52 @@ impl Game {
     }
 }
 
-/// The build for the copy in `game_dir` with the addons on in the data folder `root`.
-pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    let core = core_dir::find().filter(|c| CoreDir::holds_core(&c.0));
-    run_with(root, game_dir, &Folder::new(root), core.as_ref())
+/// What the launcher brings to a build: the std lib's folder, the registries' schemas and the appliers of the
+/// build-time registries.
+#[derive(Default)]
+pub struct Std {
+    pub core: Option<CoreDir>,
+    pub schemas: Schemas,
+    pub appliers: Vec<Box<dyn apply::Applier>>,
+    /// What went wrong reading the schemas.
+    pub warnings: Vec<String>,
 }
 
-/// [`run`] with where the addons and the core come from.
-pub fn run_with(root: &Path, game_dir: &Path, source: &dyn Source, core: Option<&CoreDir>) -> Result<Built> {
+impl Std {
+    /// The std lib in `core` (when there is one) with its schemas, the checkout's `std/schemas` for want of its own.
+    pub fn at(core: Option<CoreDir>) -> Self {
+        let exe = std::env::current_exe().ok();
+        let (schemas, warnings) = match core_dir::schemas_for(core.as_ref(), exe.as_deref()) {
+            Some(dir) => Schemas::built_in().with_dir(&dir),
+            None => (Schemas::built_in(), Vec::new()),
+        };
+        Self {
+            core,
+            schemas,
+            appliers: apply::appliers(),
+            warnings,
+        }
+    }
+
+    /// The std lib this launcher came with.
+    pub fn find() -> Self {
+        Self::at(core_dir::find().filter(|c| CoreDir::holds_core(&c.0)))
+    }
+}
+
+/// The build for the copy in `game_dir` with the addons on in the data folder `root`.
+pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
+    run_with(root, game_dir, &Folder::new(root), &Std::find())
+}
+
+/// [`run`] with where the addons and the std lib come from.
+pub fn run_with(root: &Path, game_dir: &Path, source: &dyn Source, std_lib: &Std) -> Result<Built> {
     build(
         &build_dir(root),
         source,
         &Paks::new(game_dir),
         &Game::of(game_dir),
-        core,
+        std_lib,
     )
 }
 
@@ -103,11 +144,18 @@ pub fn build(
     source: &dyn Source,
     stock: &dyn Stock,
     game: &Game,
-    core: Option<&CoreDir>,
+    std_lib: &Std,
 ) -> Result<Built> {
     let (on, left) = source.on();
+    let picks = source.picks();
+    let core = std_lib.core.as_ref();
     let stamp = format!("{} build {}", game.stamp, game.build.as_deref().unwrap_or("-"));
-    let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &on);
+    let extra = format!(
+        "{}\n{}",
+        std_lib.schemas.fingerprint(),
+        serde_json::to_string(&picks).unwrap_or_default()
+    );
+    let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.reused = true;
         return Ok(saved);
@@ -118,33 +166,28 @@ pub fn build(
         warnings: left,
         ..Built::default()
     };
+    built.warnings.extend(std_lib.warnings.iter().cloned());
 
     let mut tree = Tree::default();
+    let versions = core.map(CoreDir::versions).unwrap_or_default();
     match core {
         Some(c) => {
             tree.core(&c.0);
             built.lines.push(format!(
-                "core {}",
-                c.versions().core.unwrap_or_else(|| "(no version)".into())
+                "std {} (core {})",
+                versions.std.as_deref().unwrap_or("(no version)"),
+                versions.core.as_deref().unwrap_or("(no version)")
             ));
         }
         None => built.warnings.push(
-            "the Swofty Core for F1 Manager 2024 is not installed with this launcher; addons' scripts won't start".into(),
+            "Swofty Std for F1 Manager 2024 is not installed with this launcher; addons' scripts won't start"
+                .into(),
         ),
     }
-    tree.addons(&on);
+    tree.addons(&on, &picks);
     built.warnings.append(&mut tree.warnings);
-    built.warnings.extend(tree.clashes.iter().map(Clash::text));
-    built.clashes = std::mem::take(&mut tree.clashes);
-
-    let registry = registry::Registry::new(
-        env!("CARGO_PKG_VERSION"),
-        core.and_then(|c| c.versions().core),
-        game.build.clone(),
-        &on,
-        tracks(&on),
-    );
-    tree.put(registry::PATH, registry.to_bytes());
+    built.warnings.extend(tree.conflicts.iter().map(records::text));
+    built.conflicts = std::mem::take(&mut tree.conflicts);
     if core.is_some() {
         built.warnings.extend(hook::check(stock));
     }
@@ -156,39 +199,102 @@ pub fn build(
             .collect::<Vec<_>>()
             .join(", ")
     ));
+
+    let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
+    built.warnings.append(&mut resolved.warnings);
+    built.conflicts.extend(resolved.conflicts.iter().cloned());
+    let counts: Vec<String> = resolved
+        .records
+        .iter()
+        .map(|(name, list)| format!("{} {name}", list.len()))
+        .collect();
+    if !counts.is_empty() {
+        built.lines.push(format!("records: {}", counts.join(", ")));
+    }
+
+    let work = dir.join("work");
+    let mut out = apply::Out::default();
+    let cx = apply::Ctx {
+        stock,
+        on: &on,
+        resolved: &resolved,
+        work: &work,
+    };
+    for applier in &std_lib.appliers {
+        let records = resolved.of(applier.registry());
+        if !records.is_empty() {
+            applier.apply(records, &cx, &mut out);
+        }
+    }
+    let (db_changes, warnings) = database::changes(resolved.of("db"), &on);
+    built.warnings.extend(warnings);
+    let mut changes = std::mem::take(&mut out.db);
+    changes.extend(db_changes);
+    let merged = database::merge(stock, changes, &work);
+    built.lines.extend(out.lines.drain(..).chain(merged.lines));
+    built
+        .warnings
+        .extend(out.warnings.drain(..).chain(merged.warnings));
+    let mut packages: Vec<Package> = merged.package.into_iter().collect();
+    packages.append(&mut out.packages);
+    for (rel, bytes) in out.ui.drain(..) {
+        tree.put(&rel, bytes);
+    }
+
+    let registry = registry::Registry::new(
+        registry::Versions {
+            launcher: env!("CARGO_PKG_VERSION").to_owned(),
+            std: versions.std,
+            core: versions.core,
+            game_build: game.build.clone(),
+        },
+        &on,
+        &resolved,
+        &out.records,
+    );
+    tree.put(registry::PATH, registry.to_bytes());
     built.lines.push(format!(
         "ui: {} files, {} over the game's own",
         tree.files.len(),
         tree.overrides()
     ));
 
-    let merged = database::merge(stock, &on, &dir.join("work"));
-    built.lines.extend(merged.lines);
-    built.warnings.extend(merged.warnings);
-
-    clear(dir)?;
     let mut writer = PakWriter::new(MOUNT);
     for (rel, file) in &tree.files {
-        writer.add(&format!("{UI_ROOT}/{rel}"), file.src.read()?);
+        writer.add(format!("{UI_ROOT}/{rel}"), file.src.read()?);
     }
-    let pak = dir.join(format!("{GENERATED}.pak"));
-    writer.write(&pak)?;
-    built.files.push(Placed {
-        name: format!("{GENERATED}.pak"),
-        src: pak,
-    });
-    if let Some(volta) = merged.package {
-        let packages = vec![(crate::games::f1_manager_24::volta::PACKAGE.to_owned(), volta)];
-        match container::write(&dir.join(GENERATED), &packages) {
-            Ok(written) => built.files.extend(written.into_iter().map(|src| Placed {
-                name: src.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                src,
-            })),
-            Err(e) => built
-                .warnings
-                .push(format!("the merged database is left out: {e}")),
+    clear(dir)?;
+    let mut written = Vec::new();
+    if !packages.is_empty() {
+        match container::write(dir, &packages, &writer) {
+            Ok(files) => {
+                written = files;
+                built.lines.push(format!(
+                    "packages: {}",
+                    packages
+                        .iter()
+                        .map(|p| p.path.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            Err(e) => {
+                clear(dir)?;
+                built
+                    .warnings
+                    .push(format!("the changed packages are left out: {e}"));
+            }
         }
     }
+    if written.is_empty() {
+        let pak = dir.join(format!("{GENERATED}.pak"));
+        std::fs::write(&pak, writer.to_bytes()?).map_err(io_err(&pak))?;
+        written.push(pak);
+    }
+    built.files.extend(written.into_iter().map(|src| Placed {
+        name: src.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        src,
+    }));
 
     let (placed, lines) = paks::placed(&on);
     built.files.extend(placed);
@@ -216,28 +322,4 @@ fn clear(dir: &Path) -> Result<()> {
         std::fs::remove_file(&saved).map_err(io_err(&saved))?;
     }
     Ok(())
-}
-
-/// The custom tracks for the SWOFTY menu, from each track addon's `track.json`.
-fn tracks(on: &[OnAddon]) -> Vec<registry::Track> {
-    #[derive(Deserialize)]
-    struct TrackJson {
-        slot: String,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        country: Option<String>,
-    }
-    on.iter()
-        .filter(|a| a.has(Kind::Track))
-        .filter_map(|a| {
-            let t: TrackJson = crate::read_json(&a.dir.join("track.json")).ok()?;
-            Some(registry::Track {
-                addon: a.id.clone(),
-                name: t.name.unwrap_or_else(|| a.name.clone()),
-                country: t.country,
-                slot: t.slot,
-            })
-        })
-        .collect()
 }

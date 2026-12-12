@@ -1,5 +1,6 @@
-//! Where the Swofty Core for F1 Manager 2024 is: `games/f1_manager_24/core/` in a source checkout, copied to
-//! `cores/f1_manager_24/` in the release bundle. Its files go in the game under `/Game/UIGameface/swofty/`.
+//! Where Swofty Std for F1 Manager 2024 is: `games/f1_manager_24/std/` (or the older `core/`) in a source checkout,
+//! copied to `cores/f1_manager_24/` in the release bundle. Its files go in the game under `/Game/UIGameface/swofty/`;
+//! its `schemas/` folder holds the registries' schemas the build checks records against.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,11 @@ pub const ENV: &str = "SWOFTY_F1M_CORE_DIR";
 /// Beside the launcher's `bin/` folder in the release bundle.
 pub const BUNDLED: &str = "cores/f1_manager_24";
 /// In a source checkout, found walking up from the running exe.
-pub const CHECKOUT: &str = "games/f1_manager_24/core";
+pub const CHECKOUT: &str = "games/f1_manager_24/std";
+/// The checkout folder before the std lib.
+pub const OLD_CHECKOUT: &str = "games/f1_manager_24/core";
+/// The registries' schemas, in the std lib's folder.
+pub const SCHEMAS: &str = "schemas";
 /// The module the stock pages require, `swofty/core`.
 pub const ENTRY: &str = "core.js";
 
@@ -21,6 +26,8 @@ pub const ENTRY: &str = "core.js";
 pub struct Versions {
     #[serde(default)]
     pub core: Option<String>,
+    #[serde(default)]
+    pub std: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,9 +45,23 @@ impl CoreDir {
 }
 
 /// The core for the launcher whose exe is `exe`, first match wins: [`ENV`], [`BUNDLED`] beside the exe's `bin/`
-/// folder, then [`CHECKOUT`] in a folder above the exe.
+/// folder, then [`CHECKOUT`] or [`OLD_CHECKOUT`] in a folder above the exe.
 pub fn find_for(env: Option<PathBuf>, exe: Option<&Path>) -> Option<CoreDir> {
-    crate::games::core_dir::find_for(BUNDLED, CHECKOUT, env, exe, CoreDir::holds_core).map(CoreDir)
+    let find =
+        |checkout| crate::games::core_dir::find_for(BUNDLED, checkout, env.clone(), exe, CoreDir::holds_core);
+    find(CHECKOUT).or_else(|| find(OLD_CHECKOUT)).map(CoreDir)
+}
+
+/// The registries' schemas for the launcher whose exe is `exe`: the core's `schemas/` folder, else the checkout's
+/// [`CHECKOUT`]`/schemas` above the exe.
+pub fn schemas_for(core: Option<&CoreDir>, exe: Option<&Path>) -> Option<PathBuf> {
+    core.map(|c| c.0.join(SCHEMAS))
+        .filter(|d| d.is_dir())
+        .or_else(|| {
+            let bundled = format!("{BUNDLED}/{SCHEMAS}");
+            let checkout = format!("{CHECKOUT}/{SCHEMAS}");
+            crate::games::core_dir::find_for(&bundled, &checkout, None, exe, Path::is_dir)
+        })
 }
 
 /// The core for this launcher.
