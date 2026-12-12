@@ -15,7 +15,7 @@ use swofty_core::games::f1_manager_24::career::{Cell, Kind, names};
 use swofty_i18n::{tr, trf, trn};
 
 use super::page::section_title;
-use super::{EditAt, Layout, Place, TABLE_PAGE, column_width};
+use super::{BULK_PROVEN, EditAt, Layout, Place, TABLE_PAGE, column_width};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette, scrollbar_x};
@@ -92,6 +92,74 @@ impl Shell {
                 .disabled(!self.save_editor.editable())
                 .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(id, None, cx)))
         });
+        let fields: Vec<(String, String)> = open
+            .view
+            .as_ref()
+            .map(|v| {
+                v.fields
+                    .iter()
+                    .filter(|f| f.editable && f.proven)
+                    .map(|f| (f.key.clone(), f.label.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let set = (BULK_PROVEN && !fields.is_empty() && shown > 1).then(|| {
+            let shell = cx.entity().downgrade();
+            Button::new("career-bulk")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::ListChecks)
+                .label(trn(
+                    shown,
+                    "Set a field on {count} row",
+                    "Set a field on {count} rows",
+                ))
+                .dropdown_caret(true)
+                .disabled(!self.save_editor.editable())
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                    for (key, label) in &fields {
+                        let (shell, key) = (shell.clone(), key.clone());
+                        menu = menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                            shell
+                                .update(cx, |this, cx| this.career_bulk_start(key.clone(), window, cx))
+                                .ok();
+                        }));
+                    }
+                    menu
+                })
+        });
+        let bulk = self.save_editor.bulk.as_ref().map(|b| {
+            let label = open
+                .view
+                .as_ref()
+                .and_then(|v| v.field(&b.field).map(|i| v.fields[i].label.clone()))
+                .unwrap_or_default();
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .child(trf!("{field} for every row shown:", field = label)),
+                )
+                .child(div().w(px(220.)).child(Input::new(&b.input).tap_sm()))
+                .child(
+                    Button::new("career-bulk-set")
+                        .primary()
+                        .tap_sm()
+                        .label(trn(shown, "Set {count} row", "Set {count} rows"))
+                        .disabled(!self.save_editor.editable())
+                        .on_click(cx.listener(|this, _, _, cx| this.career_bulk_set(cx))),
+                )
+                .child(
+                    Button::new("career-bulk-cancel")
+                        .ghost()
+                        .tap_sm()
+                        .label(tr("Cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.career_bulk_cancel(cx))),
+                )
+        });
         let toggle = open.people().then(|| {
             let shell = cx.entity().downgrade();
             let cards = shell.clone();
@@ -129,9 +197,11 @@ impl Shell {
                             .text_color(p.text_placeholder)
                             .child(count),
                     )
+                    .children(set)
                     .children(add)
                     .children(toggle),
             )
+            .children(bulk)
             .children(section_note(id).map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
     }
 

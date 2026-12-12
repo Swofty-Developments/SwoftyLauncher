@@ -269,6 +269,16 @@ pub(crate) struct CellEdit {
     pub(crate) _sub: Subscription,
 }
 
+/// One field being set on every row the section shows: the field's key and the typed value.
+pub(crate) struct BulkEdit {
+    pub(crate) field: String,
+    pub(crate) input: Entity<InputState>,
+    pub(crate) _sub: Subscription,
+}
+
+/// Whether a box run has shown the game takes a field set on many rows at once; the section bar offers it only then.
+pub(crate) const BULK_PROVEN: bool = false;
+
 pub(crate) struct SaveEditor {
     pub(crate) folder: Option<PathBuf>,
     pub(crate) listed: Vec<Listed>,
@@ -279,6 +289,7 @@ pub(crate) struct SaveEditor {
     pub(crate) saving: bool,
     pub(crate) search: Entity<InputState>,
     pub(crate) cell: Option<CellEdit>,
+    pub(crate) bulk: Option<BulkEdit>,
     pub(crate) scroll: ScrollHandle,
     pub(crate) rows_scroll: UniformListScrollHandle,
     pub(crate) grid_scroll: ScrollHandle,
@@ -306,6 +317,7 @@ impl SaveEditor {
             saving: false,
             search,
             cell: None,
+            bulk: None,
             scroll: ScrollHandle::new(),
             rows_scroll: UniformListScrollHandle::new(),
             grid_scroll: ScrollHandle::new(),

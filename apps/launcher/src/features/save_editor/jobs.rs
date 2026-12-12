@@ -10,11 +10,11 @@ use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::art::Art;
 use swofty_core::games::f1_manager_24::career::grid::Grid;
-use swofty_core::games::f1_manager_24::career::loc;
+use swofty_core::games::f1_manager_24::career::{loc, names};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
-use super::{CellEdit, EditAt, Layout, Opened, Pictures, Place};
+use super::{BulkEdit, CellEdit, EditAt, Layout, Opened, Pictures, Place};
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 
@@ -198,6 +198,7 @@ impl Shell {
         open.person = None;
         open.page = None;
         self.save_editor.cell = None;
+        self.save_editor.bulk = None;
         self.save_editor.scroll.set_offset(Point::default());
         self.save_editor.grid_scroll.set_offset(Point::default());
         self.save_editor
@@ -490,6 +491,60 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Starts setting the field `field` on every row the section shows.
+    pub(crate) fn career_bulk_start(&mut self, field: String, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        input.update(cx, |s, cx| s.focus(window, cx));
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.career_bulk_set(cx);
+            }
+        });
+        self.save_editor.bulk = Some(BulkEdit {
+            field,
+            input,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn career_bulk_cancel(&mut self, cx: &mut Context<Self>) {
+        self.save_editor.bulk = None;
+        cx.notify();
+    }
+
+    /// Sets the typed value on every row the section shows, as one change; a refusal changes none of them.
+    pub(crate) fn career_bulk_set(&mut self, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let words = names::terms(&self.career_search_text(cx));
+        let Some(bulk) = self.save_editor.bulk.as_ref() else {
+            return;
+        };
+        let (field, text) = (bulk.field.clone(), bulk.input.read(cx).value().trim().to_owned());
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let (Some(section), Some(view)) = (open.section(), open.view.as_ref()) else {
+            return;
+        };
+        let rows: Vec<i64> = view
+            .rows
+            .iter()
+            .filter(|r| r.matches(&words))
+            .map(|r| r.id)
+            .collect();
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        match career.set_rows(section, &rows, &field, &text) {
+            Ok(_) => self.save_editor.bulk = None,
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
     }
 
     /// Makes the preset `id` across the career, as one change.
