@@ -23,8 +23,11 @@ pub const APP_ID: u32 = 2_591_280;
 pub const EXE: &str = "F1Manager24.exe";
 /// The game's own exe in the copy, which the root exe starts.
 pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
-/// How long Play waits for the game to start: Steam runs the game's install script on its first start.
-pub const FIND_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long Play waits for the game to start: on its first start Steam runs the game's install script, Proton makes
+/// its prefix and the game activates before its own exe runs.
+pub const FIND_TIMEOUT: Duration = Duration::from_secs(300);
+/// How many times [`FIND_TIMEOUT`] Play waits in all while Steam still names the game as the app it is starting.
+pub const LAUNCHING_TIMES: u32 = 3;
 pub const SESSION_FILE: &str = "session.json";
 /// When set in a debug build, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the
 /// games running on the computer it runs on. A release build never reads it: nothing turns its running check off.
@@ -96,6 +99,40 @@ pub fn started_game(running: &[Running], since: SystemTime) -> Option<u32> {
         .map(|r| r.pid)
 }
 
+/// The game a Play pressed at `since` gave up waiting for that started after all, with the session that Play wrote, to
+/// follow as if Play had found it.
+pub fn follow(root: &Path, game_dir: &Path, since: SystemTime) -> Option<Started> {
+    follow_with(root, game_dir, since, &running())
+}
+
+/// [`follow`] among the processes `running`.
+pub fn follow_with(root: &Path, game_dir: &Path, since: SystemTime, running: &[Running]) -> Option<Started> {
+    let pid = started_game(running, since)?;
+    let secs = i64::try_from(since.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs()).ok()?;
+    let session = session_since(&Store::new(root), game_dir, secs)?;
+    Some(Started {
+        process: Process::Found(Followed::new(pid, EXE)),
+        session,
+        exe: game_dir.join(INNER_EXE),
+        placed: Vec::new(),
+        record: None,
+    })
+}
+
+/// The newest session folder for the copy in `game_dir` written at `secs` or after.
+fn session_since(store: &Store, game_dir: &Path, secs: i64) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(store.sessions_dir())
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    dirs.into_iter().rev().find(|d| {
+        crate::read_json::<Session>(&d.join(SESSION_FILE))
+            .is_ok_and(|s| s.started >= secs && s.game_dir == game_dir)
+    })
+}
+
 /// What a start asks of the computer.
 pub trait Host {
     fn running(&mut self) -> Vec<Running>;
@@ -105,6 +142,10 @@ pub trait Host {
     fn applaunch(&mut self, install: &GameInstall, args: &[String]) -> Result<()>;
     /// Starts the copy's root exe itself.
     fn spawn(&mut self, game_dir: &Path) -> Result<()>;
+    /// Whether Steam names the game as the app it runs, as it does while it is still starting it.
+    fn launching(&mut self) -> bool {
+        false
+    }
     fn wait(&self) -> client::Wait {
         client::Wait {
             timeout: FIND_TIMEOUT,
@@ -147,6 +188,10 @@ impl Host for Here {
         let mut child = crate::platform::process::detach(&mut c).map_err(io_err(&exe))?;
         std::thread::spawn(move || child.wait().ok());
         Ok(())
+    }
+
+    fn launching(&mut self) -> bool {
+        client::running_app() == Some(APP_ID)
     }
 }
 
@@ -346,17 +391,30 @@ pub fn start_with(
         }
     }
     let wait = host.wait();
+    let longest = wait.timeout * LAUNCHING_TIMES;
     let asked = Instant::now();
+    let mut told = false;
     let pid = loop {
         if let Some(pid) = started_game(&host.running(), since) {
             break pid;
         }
-        if asked.elapsed() >= wait.timeout {
-            return Err(Error::Other(format!(
-                "F1 Manager 2024 didn't start within {} s; check Steam for an update or a message waiting, then press \
-                 Play again",
-                wait.timeout.as_secs()
-            )));
+        let waited = asked.elapsed();
+        if waited >= wait.timeout {
+            if waited >= longest || !host.launching() {
+                return Err(Error::Other(format!(
+                    "F1 Manager 2024 didn't start within {} s; if it starts later the launcher follows it, otherwise \
+                     check Steam for an update or a message waiting, then press Play again",
+                    waited.as_secs()
+                )));
+            }
+            if !told {
+                told = true;
+                note(ClientNote::Log(format!(
+                    "Steam is still starting F1 Manager 2024 after {} s; waiting for it up to {} s",
+                    waited.as_secs(),
+                    longest.as_secs()
+                )));
+            }
         }
         std::thread::sleep(wait.poll);
     };

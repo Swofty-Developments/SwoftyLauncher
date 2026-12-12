@@ -161,6 +161,10 @@ impl Launch for Play {
         play::waits(root)
     }
 
+    fn follow(&self, root: &Path, game_dir: &Path, since: std::time::SystemTime) -> Option<Started> {
+        play::follow(root, game_dir, since)
+    }
+
     fn restore(&self, root: &Path) -> Result<Vec<String>> {
         play::restore(root)
     }
