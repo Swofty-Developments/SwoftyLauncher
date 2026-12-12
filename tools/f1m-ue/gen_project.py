@@ -121,13 +121,6 @@ def engine_ini(game_config):
     sections = [(s, game[s]) for s in ENGINE_SECTIONS if s in game]
     sections += [
         ('/Script/EngineSettings.GameMapsSettings', ['GameDefaultMap=', 'EditorStartupMap=']),
-        ('/Script/Engine.AssetManagerSettings', [
-            '+PrimaryAssetTypesToScan=(PrimaryAssetType="PrimaryAssetLabel",AssetBaseClass="/Script/Engine.Primary'
-            'AssetLabel",bHasBlueprintClasses=False,bIsEditorOnly=True,Directories=((Path="/Game/SwoftyTracks")),'
-            'SpecificAssets=,Rules=(Priority=-1,ChunkId=-1,bApplyRecursively=True,CookRule=Unknown))',
-            'bOnlyCookProductionAssets=False',
-            'bShouldManagerDetermineTypeAndName=False',
-        ]),
         ('/Script/UnrealEd.CookerSettings', ['bEnableBuildDDCInBackground=False']),
         ('/Script/PythonScriptPlugin.PythonScriptPluginSettings', ['bDeveloperMode=False',
                                                                     'bRemoteExecution=False']),
@@ -148,6 +141,14 @@ def game_ini():
             'bCookMapsOnly=False', 'IncludePrerequisites=False', 'IncludeCrashReporter=False',
             'IncludeDebugFiles=False', 'ForDistribution=False', 'InternationalizationPreset=English',
             '-CulturesToStage=en', '+CulturesToStage=en',
+        ]),
+        ('/Script/Engine.AssetManagerSettings', [
+            '!PrimaryAssetTypesToScan=ClearArray',
+            '+PrimaryAssetTypesToScan=(PrimaryAssetType="PrimaryAssetLabel",AssetBaseClass="/Script/Engine.Primary'
+            'AssetLabel",bHasBlueprintClasses=False,bIsEditorOnly=True,Directories=((Path="/Game/SwoftyTracks")),'
+            'SpecificAssets=,Rules=(Priority=-1,ChunkId=-1,bApplyRecursively=True,CookRule=Unknown))',
+            'bOnlyCookProductionAssets=False',
+            'bShouldManagerDetermineTypeAndName=False',
         ]),
     ]
 

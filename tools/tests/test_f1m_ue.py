@@ -170,6 +170,8 @@ class Project(unittest.TestCase):
             self.assertNotIn('UseAudioMixer', engine)
             self.assertIn('bShareMaterialShaderCode=False', game)
             self.assertIn('ProjectName=F1Manager24', game)
+            self.assertNotIn('AssetManagerSettings', engine)
+            self.assertIn('!PrimaryAssetTypesToScan=ClearArray', game)
             self.assertTrue(os.path.exists(os.path.join(d, 'p', 'F1Manager24.uproject')))
             self.assertTrue(os.path.exists(os.path.join(d, 'p', 'Config', 'Windows', 'WindowsEngine.ini')))
 
