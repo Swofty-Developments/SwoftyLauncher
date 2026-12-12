@@ -39,6 +39,16 @@ impl Comments {
     }
 
     /// Leaves the thread's marked comment behind, as opening another addon's page does.
+    /// Shows why sending the text in the box `input` failed: under the box when the screening refused it, which
+    /// keeps the text there, else above the thread.
+    fn refuse(&mut self, input: EntityId, e: &ApiError) {
+        if comments::blocked(e) {
+            self.refused = Some((input, e.message.clone()));
+        } else {
+            self.error = Some(failure(e));
+        }
+    }
+
     pub(crate) fn leave(&mut self) {
         self.highlight = None;
         self.scroll_to = false;
@@ -102,9 +112,8 @@ impl Shell {
     pub(crate) fn load_comments(&mut self, addon: &str, cx: &mut Context<Self>) {
         let ticket = self.browser.comments.begin(addon);
         if mocked() {
-            let me = self.comment_me();
             let c = &mut self.browser.comments;
-            c.thread = mock::thread(addon, me.as_deref(), c.sort);
+            c.thread = mock::thread(addon, c.sort);
             c.load = Load::Ready;
             return;
         }
@@ -152,6 +161,10 @@ impl Shell {
             return;
         };
         if c.more_loading {
+            return;
+        }
+        if mocked() {
+            c.thread.append(mock::older(&addon));
             return;
         }
         c.more_loading = true;
@@ -230,6 +243,7 @@ impl Shell {
             return;
         };
         let window = self.browser.window;
+        let box_id = input.entity_id();
         let posted = move |s: &mut Shell, comment: Comment, cx: &mut Context<Shell>| {
             let c = &mut s.browser.comments;
             c.sending = false;
@@ -239,8 +253,13 @@ impl Shell {
             clear(&input, window, cx);
         };
         if mocked() {
-            let comment = mock::posted(&addon, self.comment_me().as_deref(), &body, parent);
-            posted(self, comment, cx);
+            match mock::screened(&body) {
+                Ok(()) => {
+                    let comment = mock::posted(&addon, self.comment_me().as_deref(), &body, parent);
+                    posted(self, comment, cx);
+                }
+                Err(e) => self.browser.comments.refuse(box_id, &e),
+            }
             return;
         }
         let Some(token) = self.comment_token() else {
@@ -255,7 +274,7 @@ impl Shell {
                 Ok(_) => s.browser.comments.sending = false,
                 Err(e) => {
                     s.browser.comments.sending = false;
-                    s.browser.comments.error = Some(failure(&e));
+                    s.browser.comments.refuse(box_id, &e);
                 }
             },
             cx,
@@ -269,6 +288,7 @@ impl Shell {
             return;
         };
         c.editing = Some(id.to_owned());
+        c.refused = None;
         c.edit.update(cx, |s, cx| {
             s.set_value(body, window, cx);
             s.focus(window, cx);
@@ -287,8 +307,13 @@ impl Shell {
         else {
             return;
         };
+        let box_id = c.edit.entity_id();
         if mocked() {
             let c = &mut self.browser.comments;
+            if let Err(e) = mock::screened(&body) {
+                c.refuse(box_id, &e);
+                return;
+            }
             let edited = Comment {
                 id,
                 body,
@@ -313,7 +338,7 @@ impl Shell {
                         c.thread.edited(&comment);
                         c.editing = None;
                     }
-                    Err(e) => c.error = Some(failure(&e)),
+                    Err(e) => c.refuse(box_id, &e),
                 }
             },
             cx,

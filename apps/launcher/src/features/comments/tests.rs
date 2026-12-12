@@ -233,18 +233,34 @@ fn links_are_found_without_trailing_punctuation() {
 
 #[test]
 fn the_mock_thread_has_a_pin_replies_and_the_players_comments() {
-    let t = mock::thread("a", Some("me"), Sort::Top);
+    let t = mock::thread("a", Sort::Top);
     let top = t.top();
     assert_eq!(top.len(), 10);
     assert!(top[0].pinned);
-    assert!(top.iter().any(|c| c.author.id == "me"));
-    assert!(top.iter().any(|c| c.deleted && c.replies > 0));
     assert!(
-        top.iter()
-            .flat_map(|c| &c.first_replies)
-            .any(|r| r.author.role.as_deref() == Some("publisher"))
+        top.iter().any(|c| c.author.id == mock::ME),
+        "the player wrote one"
     );
-    let newest = mock::thread("a", None, Sort::New);
-    let rest: Vec<i64> = newest.items.iter().map(|c| c.at).collect();
-    assert!(rest.windows(2).all(|w| w[0] >= w[1]));
+    assert!(top.iter().any(|c| c.deleted && c.replies > 0));
+    let likes: Vec<u32> = t.items.iter().map(|c| c.likes).collect();
+    assert!(likes.windows(2).all(|w| w[0] >= w[1]));
+    let newest = mock::thread("a", Sort::New);
+    let at: Vec<i64> = newest.items.iter().map(|c| c.at).collect();
+    assert!(at.windows(2).all(|w| w[0] >= w[1]));
+    let busy = top
+        .iter()
+        .find(|c| t.hidden_replies(c) > 0)
+        .expect("a thread with hidden replies");
+    assert_eq!(
+        mock::replies(&busy.id).comments.len() as u32,
+        t.hidden_replies(busy)
+    );
+}
+
+#[test]
+fn the_mock_screening_refuses_only_the_marked_text() {
+    assert!(mock::screened("Great update!").is_ok());
+    let e = mock::screened("you BLOCKME").unwrap_err();
+    assert!(swofty_core::social::comments::blocked(&e));
+    assert!(e.message.contains("community rules"));
 }
