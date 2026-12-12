@@ -1099,8 +1099,10 @@ mod tests {
         ] {
             assert!(!has_page(GameId::F1Manager24, page));
         }
-        let mut config = Config::default();
-        config.game = Some("f1_manager_24".into());
+        let config = Config {
+            game: Some("f1_manager_24".into()),
+            ..Config::default()
+        };
         let root = std::env::temp_dir().join(format!("swofty-games-f1m-{}", std::process::id()));
         assert_eq!(Games::new(&root, &config).active, GameId::F1Manager24);
         std::fs::remove_dir_all(&root).ok();
