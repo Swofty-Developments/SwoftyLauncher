@@ -421,7 +421,7 @@
 
 [log session/replay_grid_guard.cpp]
 [replay] holder classes of the Steam build do not match; %zu classes found by scanning this build
-[replay] sizes after %llu frames, %u cars now: %zu recordables of 1 KB or more
+[replay] sizes, %u cars now: %zu recordables of 1 KB or more
 [replay] sizes (bytes/cars): %s
 [replay] sizes: %s state %llu bytes with %u cars (holder %llu, the recorder stores at most %llu)
 %s

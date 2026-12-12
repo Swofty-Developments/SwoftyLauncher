@@ -1,6 +1,7 @@
 #include "core/guards/session/replay_grid_logic.hpp"
 
 #include <cstdio>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -130,31 +131,51 @@ int main()
         w.join();
     CHECK(logged == 1, "threads log one line between them");
 
-    size_t index = 99;
-    CHECK(rg::Sizes::index_of(3 * rg::ENTRY_STRIDE, index) && index == 3, "a registry offset gives its entry's index");
-    CHECK(!rg::Sizes::index_of(3 * rg::ENTRY_STRIDE + 8, index), "an offset inside an entry is not an index");
-    CHECK(!rg::Sizes::index_of(uint64_t(rg::Sizes::ROWS) * rg::ENTRY_STRIDE, index), "an index past the rows is refused");
+    static rg::Sizes sizes;
+    bool fresh = false;
+    const size_t a = sizes.slot_of(0x5000, fresh);
+    CHECK(a < rg::Sizes::ROWS && fresh, "a recordable gets a row on first sight");
+    CHECK(sizes.slot_of(0x5000, fresh) == a && !fresh, "the same recordable keeps its row");
+    const size_t b = sizes.slot_of(0x5000 + rg::Sizes::ROWS * 16, fresh);
+    CHECK(b != a && b < rg::Sizes::ROWS && fresh, "two recordables that hash alike get rows of their own");
+    CHECK(sizes.slot_of(0, fresh) == rg::Sizes::ROWS, "no recordable gets no row");
 
-    rg::Sizes sizes;
-    CHECK(!sizes.new_frame(0) && !sizes.new_frame(1) && !sizes.new_frame(5), "the first walk is not a new frame");
-    CHECK(sizes.new_frame(0) && sizes.frames() == 1, "the walk starting again is a new frame");
-    CHECK(!sizes.new_frame(2) && sizes.new_frame(2) && sizes.frames() == 2, "an entry seen twice in a row starts a frame");
-    CHECK(!sizes.summary_due(), "no summary before its frame count");
-    rg::Sizes due;
-    due.new_frame(0);
-    for (uint64_t f = 0; f < rg::Sizes::SUMMARY_FRAMES; f++)
-        due.new_frame(0);
-    CHECK(due.summary_due(), "a summary is due every SUMMARY_FRAMES frames");
-
-    CHECK(!sizes.note(7, 0x300, 22) && sizes.row(7).max == 0x300 && sizes.row(7).vehicles == 22,
+    CHECK(!sizes.note(a, 0x300, 22, "Tyres") && sizes.row(a).max == 0x300 && sizes.row(a).vehicles == 22,
           "a state under 1 KB is kept and not logged");
-    CHECK(sizes.note(7, 0x1000, 22), "a state past 1 KB is logged");
-    CHECK(!sizes.note(7, 0x1000, 22) && !sizes.grows(7, 0x1000), "the same state is not a growth");
-    CHECK(!sizes.note(7, 0x13ff, 22) && sizes.row(7).max == 0x13ff, "a growth under a quarter is kept and not logged");
-    CHECK(sizes.note(7, 0x1400, 23) && sizes.row(7).vehicles == 23, "a growth of a quarter is logged with its cars");
-    CHECK(sizes.note(7, 0xf000, 22) && !sizes.note(7, 0xffff, 22), "states up to the limit follow the quarter rule");
-    CHECK(sizes.note(7, 0x10000, 64), "a state past the recorder's 16 bits is always logged");
-    CHECK(!sizes.note(rg::Sizes::ROWS, 0x4000, 22) && !sizes.grows(rg::Sizes::ROWS, 0x4000), "an index past the rows is ignored");
-    CHECK(sizes.note(8, 0x200000000ull, 64) && sizes.row(8).max == 0xffffffffu, "a huge state is held at 32 bits");
+    CHECK(std::string(sizes.row(a).name) == "Tyres", "the row keeps the recordable's name");
+    CHECK(sizes.note(a, 0x1000, 22, "Other"), "a state past 1 KB is logged");
+    CHECK(std::string(sizes.row(a).name) == "Tyres", "the first name stays");
+    CHECK(!sizes.note(a, 0x1000, 22, nullptr) && !sizes.grows(a, 0x1000), "the same state is not a growth");
+    CHECK(!sizes.note(a, 0x13ff, 22, nullptr) && sizes.row(a).max == 0x13ff, "a growth under a quarter is kept and not logged");
+    CHECK(sizes.note(a, 0x1400, 23, nullptr) && sizes.row(a).vehicles == 23, "a growth of a quarter is logged with its cars");
+    CHECK(sizes.note(a, 0xf000, 22, nullptr) && !sizes.note(a, 0xffff, 22, nullptr),
+          "states up to the limit follow the quarter rule");
+    CHECK(sizes.note(a, 0x10000, 64, nullptr), "a state past the recorder's 16 bits is always logged");
+    CHECK(!sizes.note(rg::Sizes::ROWS, 0x4000, 22, nullptr) && !sizes.grows(rg::Sizes::ROWS, 0x4000),
+          "a row past the table is ignored");
+    CHECK(sizes.note(b, 0x200000000ull, 64, "Huge") && sizes.row(b).max == 0xffffffffu, "a huge state is held at 32 bits");
+    size_t big = 0;
+    sizes.each_big([&](const rg::SizeRow &) { big++; });
+    CHECK(big == 2, "the summary walks every row of 1 KB or more");
+
+    rg::Sizes timed;
+    CHECK(!timed.summary_due(1000), "the first look starts the summary clock");
+    CHECK(!timed.summary_due(1000 + rg::Sizes::SUMMARY_MS - 1), "no summary before a minute");
+    CHECK(timed.summary_due(1000 + rg::Sizes::SUMMARY_MS), "a summary is due after a minute");
+    CHECK(!timed.summary_due(1000 + rg::Sizes::SUMMARY_MS + 5), "and not again right after");
+
+    rg::Sizes shared_rows;
+    std::atomic<int> claimed{0};
+    std::vector<std::thread> claimers;
+    for (int i = 0; i < 8; i++)
+        claimers.emplace_back([&] {
+            bool f = false;
+            for (uintptr_t k = 1; k <= 200; k++)
+                if (shared_rows.slot_of(k * 16, f) < rg::Sizes::ROWS && f)
+                    claimed++;
+        });
+    for (auto &w : claimers)
+        w.join();
+    CHECK(claimed == 200, "threads claim every recordable's row once between them");
     return failures ? 1 : 0;
 }

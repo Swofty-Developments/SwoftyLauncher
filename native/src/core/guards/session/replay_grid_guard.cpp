@@ -64,8 +64,9 @@
 // SWOFTY_REPLAY_GRID_GUARD_SIZES=1 (diagnostics) measures every recordable's state at the same site: its largest
 // state so far and the cars in the engine's vehicle table when it was reached, logged as `[replay] sizes:` once the
 // state passes 1 KB and again each time it grows by a quarter or passes 0xffff, the most the recorder stores (its size
-// field is 16 bits, its scratch buffer 0x10080 bytes). Every 3600 recorded frames a summary lists every recordable of
-// 1 KB or more, largest first. A field of 20 cars and one of 22 give each recordable's bytes per car.
+// field is 16 bits, its scratch buffer 0x10080 bytes). Recordables are told apart by their registry object, since the
+// recorder walks several registries on their own threads. Every minute a summary lists every recordable of 1 KB or
+// more, largest first. A field of 20 cars and one of 22 give each recordable's bytes per car.
 
 namespace {
 
@@ -80,7 +81,6 @@ std::once_flag classes_once;
 bool classes_ok = false;
 safetyhook::MidHook h_full, h_delta;
 runtime::replay_grid::Sizes sizes;
-std::string size_names[runtime::replay_grid::Sizes::ROWS];
 std::atomic<bool> sizes_on{false};
 
 uint64_t &slot(SwoftyContext *c, uint32_t off) { return *reinterpret_cast<uint64_t *>(c->rsp + off); }
@@ -249,19 +249,20 @@ uint32_t live_vehicles()
 void log_size_summary()
 {
     namespace rg = runtime::replay_grid;
-    std::vector<size_t> big;
-    for (size_t i = 0; i < rg::Sizes::ROWS; i++)
-        if (sizes.row(i).max >= rg::Sizes::FLOOR)
-            big.push_back(i);
-    std::sort(big.begin(), big.end(), [](size_t a, size_t b) { return sizes.row(a).max > sizes.row(b).max; });
-    swofty::log("[replay] sizes after %llu frames, %u cars now: %zu recordables of 1 KB or more",
-                static_cast<unsigned long long>(sizes.frames()), live_vehicles(), big.size());
+    struct Big {
+        std::string name;
+        uint32_t max, vehicles;
+    };
+    std::vector<Big> big;
+    sizes.each_big([&](const rg::SizeRow &r) {
+        big.push_back({r.name[0] ? r.name : "?", r.max.load(std::memory_order_relaxed), r.vehicles});
+    });
+    std::sort(big.begin(), big.end(), [](const Big &a, const Big &b) { return a.max > b.max; });
+    swofty::log("[replay] sizes, %u cars now: %zu recordables of 1 KB or more", live_vehicles(), big.size());
     std::string line;
     for (size_t k = 0; k < big.size(); k++) {
-        const rg::SizeRow &r = sizes.row(big[k]);
         char item[96];
-        snprintf(item, sizeof item, "%s%s %u/%u", line.empty() ? "" : ", ",
-                 size_names[big[k]].empty() ? "?" : size_names[big[k]].c_str(), r.max, r.vehicles);
+        snprintf(item, sizeof item, "%s%s %u/%u", line.empty() ? "" : ", ", big[k].name.c_str(), big[k].max, big[k].vehicles);
         line += item;
         if (k % 4 == 3 || k + 1 == big.size()) {
             swofty::log("[replay] sizes (bytes/cars): %s", line.c_str());
@@ -273,21 +274,21 @@ void log_size_summary()
 void note_size(SwoftyContext *c)
 {
     namespace rg = runtime::replay_grid;
-    size_t index = 0;
-    if (!rg::Sizes::index_of(slot(c, rg::ENTRY_INDEX), index))
-        return;
-    if (sizes.new_frame(index) && sizes.summary_due())
+    if (sizes.summary_due(GetTickCount64()))
         log_size_summary();
     const uint64_t pos = slot(c, rg::STREAM_POS), base = slot(c, rg::STREAM_BASE);
-    if (pos <= base || !sizes.grows(index, pos - base))
+    if (pos <= base)
         return;
-    if (size_names[index].empty())
-        size_names[index] = name_of(c->r13);
+    bool fresh = false;
+    const size_t at = sizes.slot_of(recordable_of_entry(c), fresh);
+    if (!sizes.grows(at, pos - base))
+        return;
+    const std::string name = name_of(c->r13);
     const uint32_t cars = live_vehicles();
-    if (sizes.note(index, pos - base, cars))
+    if (sizes.note(at, pos - base, cars, name.c_str()))
         swofty::log("[replay] sizes: %s state %llu bytes with %u cars (holder %llu, the recorder stores at most %llu)",
-                    size_names[index].empty() ? "?" : size_names[index].c_str(), static_cast<unsigned long long>(pos - base),
-                    cars, static_cast<unsigned long long>(rg::capacity_of(slot(c, rg::HOLDER_CAPACITY))),
+                    sizes.row(at).name[0] ? sizes.row(at).name : "?", static_cast<unsigned long long>(pos - base), cars,
+                    static_cast<unsigned long long>(rg::capacity_of(slot(c, rg::HOLDER_CAPACITY))),
                     static_cast<unsigned long long>(rg::STATE_LIMIT));
 }
 
