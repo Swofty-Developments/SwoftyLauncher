@@ -627,12 +627,12 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
     let data = t.0.join("data");
     let game = game(&t);
     let store = addons::Store::new(&data);
-    assert!(play::tidy_with(&data, &[], Some(&game)).is_empty());
+    assert!(play::tidy_with(&data, &[], Some(&game), Place::Mods).is_empty());
     assert!(applied::Applied::read(&store).is_none());
     store
         .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
         .unwrap();
-    play::tidy_with(&data, &[], Some(&game));
+    play::tidy_with(&data, &[], Some(&game), Place::Mods);
     let first = applied::Applied::read(&store).unwrap();
     assert_eq!(first.game_dir, game);
     assert!(!first.inputs.is_empty());
@@ -642,13 +642,13 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
         started: None,
     }];
     store.set_enabled("a.ui", false).unwrap();
-    play::tidy_with(&data, &busy, Some(&game));
+    play::tidy_with(&data, &busy, Some(&game), Place::Mods);
     assert_eq!(applied::Applied::read(&store).unwrap(), first);
-    play::tidy_with(&data, &[], Some(&game));
+    play::tidy_with(&data, &[], Some(&game), Place::Mods);
     let after = applied::Applied::read(&store).unwrap();
     assert!(after.files.is_empty());
     assert_ne!(after.inputs, first.inputs);
-    assert!(play::tidy_with(&data, &[], Some(&game)).is_empty());
+    assert!(play::tidy_with(&data, &[], Some(&game), Place::Mods).is_empty());
 }
 
 #[test]
@@ -709,13 +709,16 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
     assert!(track.lost_by("a.track") && !track.lost_by("b.track") && !track.lost_by("c.other"));
     assert_eq!(track.key(), "track/sochi");
 
-    let before = addons::inputs(&store, &game, "1.0.0");
+    let before = addons::inputs(&store, &game, &applied::mods_dir(&game), "1.0.0");
     SHELF.pick(&data, &track.key(), Some("a.track")).unwrap();
     assert_eq!(
         store.picks().get("track/sochi").map(String::as_str),
         Some("a.track")
     );
-    assert_ne!(addons::inputs(&store, &game, "1.0.0"), before);
+    assert_ne!(
+        addons::inputs(&store, &game, &applied::mods_dir(&game), "1.0.0"),
+        before
+    );
     let e = SHELF
         .pick(&data, "track/sochi", Some("c.gone"))
         .unwrap_err()
@@ -839,4 +842,47 @@ fn the_kept_files_say_whether_they_are_outside_the_game_folder() {
             outside: true
         })
     );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_tidy() {
+    use crate::games::{Launch, Setup};
+    let t = Tree::new("move-to-saved");
+    let data = t.0.join("data");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ root");
+    t.file(
+        "lib/steamapps/common/F1 Manager 2024/F1Manager24/Content/Paks/pakchunk0-Windows.pak",
+        b"stock pak",
+    );
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    play::tidy_with(&data, &[], Some(&game), Place::Mods);
+    let mods = applied::mods_dir(&game);
+    let kept: Vec<String> = applied::Applied::read(&store)
+        .unwrap()
+        .files
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert!(!kept.is_empty() && kept.iter().all(|n| mods.join(n).is_file()));
+    assert!(matches!(
+        Play.made_setup(&data, &game),
+        Some(Setup::KeptFiles { outside: false, .. })
+    ));
+
+    let lines = play::tidy_with(&data, &[], Some(&game), Place::SavedPaks);
+    let saved = Place::SavedPaks.dir(&game).unwrap();
+    assert!(lines.iter().any(|l| l.contains("removed the empty")), "{lines:?}");
+    assert!(kept.iter().all(|n| saved.join(n).is_file()), "{lines:?}");
+    assert_eq!(snapshot(&game), stock);
+    assert!(matches!(
+        Play.made_setup(&data, &game),
+        Some(Setup::KeptFiles { outside: true, .. })
+    ));
+    assert!(play::tidy_with(&data, &[], Some(&game), Place::SavedPaks).is_empty());
 }
