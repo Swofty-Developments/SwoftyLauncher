@@ -102,6 +102,9 @@ impl Shell {
         if page == Page::Levels {
             self.enter_levels(cx);
         }
+        if page == Page::SaveEditor && was != Page::SaveEditor {
+            self.enter_save_editor(cx);
+        }
         if matches!(page, Page::Addons | Page::Browser) {
             self.read_local_levels();
         }
