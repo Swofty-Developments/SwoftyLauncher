@@ -102,6 +102,17 @@ inline std::string wizard_reason(const Facts &f)
     return {};
 }
 
+// A blank stock screen has no card the player can select after the popup closes.
+inline bool leave_empty_screen(const Facts &f)
+{
+    if (!stock_group(f.want_group) || f.pending || f.busy)
+        return false;
+    for (const Card &card : f.stock)
+        if (!card.read || (card.has_save && card.id != 0))
+            return false;
+    return true;
+}
+
 inline std::string opened_refusal(const Facts &f)
 {
     std::string r = busy_reason(f);

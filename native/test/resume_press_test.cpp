@@ -54,6 +54,30 @@ static void groups()
     expect(rl::stock_group("f1_career_2025") && !rl::stock_group("f1_career_1990"), "stock groups are the 2025 and 2026 ones");
 }
 
+static void empty_screen()
+{
+    auto f = good();
+    for (auto &card : f.stock)
+        card = {true, false, 0};
+    f.card0 = f.stock[0];
+    expect(!rl::leave_empty_screen(f), "custom career cards keep their existing route");
+    for (auto group : {rl::STOCK_GROUP_25, rl::STOCK_GROUP_26}) {
+        f.want_group = group;
+        expect(rl::leave_empty_screen(f) && !rl::opened_refusal(f).empty(), "Back leaves an empty stock screen");
+        f.busy = 1;
+        expect(!rl::leave_empty_screen(f), "no Back during a busy transition");
+        f.busy = 0;
+        f.pending = 2;
+        expect(!rl::leave_empty_screen(f), "no Back during a pending load");
+        f.pending = 0;
+        f.stock[2] = {};
+        expect(!rl::leave_empty_screen(f), "an unread card does not prove the screen is empty");
+        f.stock[2] = {true, true, 3};
+        expect(!rl::leave_empty_screen(f), "keep a screen with a selectable later card");
+        f.stock[2] = {true, false, 0};
+    }
+}
+
 static void cards()
 {
     rl::Facts f = good();
@@ -189,6 +213,7 @@ int main()
 {
     groups();
     cards();
+    empty_screen();
     opened();
     press();
     new_career();
