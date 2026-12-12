@@ -238,6 +238,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
 
     function Row(props) {
         return h("div", { className: "swofty-row" + (props.className ? " " + props.className : "") },
+            props.icon ? h("img", { className: "swofty-row-icon", src: props.icon }) : null,
             h("div", { className: "swofty-row-main" },
                 h("div", { className: "swofty-row-title" }, props.title),
                 props.subtitle ? h("div", { className: "swofty-row-subtitle" }, props.subtitle) : null),
@@ -323,8 +324,9 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
             return h("div", { className: "swofty-empty" }, "No custom tracks are on.");
         return h("div", { className: "swofty-list" }, list.map((t) => h(Row, {
             key: t.addon + ":" + t.slot,
+            icon: t.icon,
             title: t.name,
-            subtitle: [t.country, "replaces " + t.slot, t.addon].filter(Boolean).join("  ·  "),
+            subtitle: [t.country, t.place, t.laps ? t.laps + " laps" : null, t.lengthKm ? t.lengthKm.toFixed(3) + " km" : null, t.addonName].filter(Boolean).join("  ·  "),
             right: t.version ? "v" + t.version : null,
         })));
     }

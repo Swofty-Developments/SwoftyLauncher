@@ -643,15 +643,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         });
     }
 
+    function slotLabel(slot) {
+        return String(slot || "").split("_").filter(Boolean).map((w, i) => (i > 0 && (w === "of" || w === "the")) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+
     function tracksForMenu() {
         return registry.records.track.map((r) => {
             const owner = registry.addons.find((a) => a.id === r.addon);
-            const d = r.data;
+            const d = r.data || {};
+            const id = trackIdOf(d);
+            const free = id === TRACK_IDS.sochi || id === TRACK_IDS.paul_ricard;
+            const icon = id === null ? null : (images.find("track." + id + ".minimap.small-light") || images.find("track." + id + ".minimap.medium"));
             return {
                 addon: r.addon,
+                addonName: owner ? owner.name : r.addon,
                 name: d.name || r.key,
                 slot: d.slot || "?",
+                place: free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot),
                 country: d.country || "",
+                laps: typeof d.laps === "number" ? d.laps : null,
+                lengthKm: typeof d.length_km === "number" ? d.length_km : null,
+                icon,
                 version: owner ? owner.version : "",
             };
         });
