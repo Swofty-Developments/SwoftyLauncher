@@ -382,21 +382,13 @@ pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
             (k, d, 0.0)
         }),
     };
-    let order = |at: &Position| {
-        (line.arc(idx(at.node), at.distance as f64, false) - line.lap_at[draft.finish]).rem_euclid(line.lap)
-    };
-    let by_lap = |marks: &[Mark]| {
-        let mut out: Vec<Position> = marks.iter().map(on_lap).collect();
-        out.sort_by(|a, b| order(a).total_cmp(&order(b)));
-        out
-    };
-    let mut zones: Vec<(Option<Position>, Position, Position)> = draft
+    let by_lap = |marks: &[Mark]| marks.iter().map(on_lap).collect::<Vec<Position>>();
+    let zones: Vec<(Option<Position>, Position, Position)> = draft
         .marks
         .drs
         .iter()
         .map(|(d, s, e)| (d.as_ref().map(on_lap), on_lap(s), on_lap(e)))
         .collect();
-    zones.sort_by(|a, b| order(&a.1).total_cmp(&order(&b.1)));
     let marks = &draft.marks;
     let mut incidents: Vec<(i32, [u8; 11])> = draft
         .lap

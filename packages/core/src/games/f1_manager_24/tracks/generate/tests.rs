@@ -296,11 +296,9 @@ fn an_ai_line_becomes_a_race_line_like_its_hosts() {
     assert!(made.corners >= 2, "{}", made.corners);
 }
 
-fn real_bahrain() -> Option<Component> {
+fn real_line(level: &str) -> Option<Component> {
     let game_dir = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from)?;
-    let bytes = Paks::new(&game_dir)
-        .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
-        .unwrap();
+    let bytes = Paks::new(&game_dir).package(level).unwrap();
     let level = Zen::parse(&bytes).unwrap();
     let at = level
         .exports()
@@ -308,6 +306,99 @@ fn real_bahrain() -> Option<Component> {
         .position(|e| e.name == "RaceTrackSpline")
         .unwrap();
     Some(Component::parse(level.export_data(at).unwrap()).unwrap())
+}
+
+fn real_bahrain() -> Option<Component> {
+    real_line("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+}
+
+fn first_difference(a: &str, b: &str) -> String {
+    let at = a
+        .bytes()
+        .zip(b.bytes())
+        .position(|(x, y)| x != y)
+        .unwrap_or(a.len().min(b.len()));
+    let from = at.saturating_sub(150);
+    format!(
+        "made …{}… stock …{}…",
+        &a[from..(at + 150).min(a.len())],
+        &b[from..(at + 150).min(b.len())]
+    )
+}
+
+/// The stock lines don't link `previous_edge` by one rule (some nodes take their own edge, some the one before), so
+/// the round trip leaves it out.
+#[test]
+fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let made = generate(&splice(&line, &Splice::default()).unwrap(), &line).unwrap();
+        let mut incidents = line.incidents.clone();
+        incidents.sort_by_key(|(k, _)| *k);
+        assert!(made.nodes.iter().all(|n| idx(n.previous_edge) < made.edges.len()));
+        let differ: Vec<usize> = (0..line.nodes.len())
+            .filter(|&k| {
+                let (a, b) = (made.nodes[k], line.nodes[k]);
+                Node {
+                    previous_edge: 0,
+                    ..a
+                } != Node {
+                    previous_edge: 0,
+                    ..b
+                }
+            })
+            .collect();
+        if !differ.is_empty() {
+            report.push(format!("{}: nodes {differ:?}", slot.key));
+        }
+        let mut fields = Vec::new();
+        macro_rules! same {
+            ($($f:ident),*) => {$(
+                if made.$f != line.$f {
+                    let (a, b) = (format!("{:?}", made.$f), format!("{:?}", line.$f));
+                    fields.push(format!("{} {}", stringify!($f), first_difference(&a, &b)));
+                }
+            )*};
+        }
+        same!(
+            edges,
+            last_race_edge,
+            pit_stops,
+            pit_lane_red_flags,
+            garages,
+            grid,
+            drs_detection,
+            drs_start,
+            drs_end,
+            sectors,
+            marshal_sectors,
+            safety_car,
+            pit_lane_starts,
+            track_nodes,
+            pit_nodes,
+            corners,
+            pit_entrance,
+            pit_exit,
+            finish,
+            pit_loop,
+            start,
+            pit_lane_start_trigger,
+            pit_lane_mapping,
+            tail,
+            tail_properties
+        );
+        if made.incidents != incidents {
+            fields.push("incidents".into());
+        }
+        if !fields.is_empty() {
+            report.push(format!("{}: {}", slot.key, fields.join("; ")));
+        }
+        valid(&super::super::reverse::reverse(&line));
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
 }
 
 #[test]
