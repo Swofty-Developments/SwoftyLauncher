@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trn};
 
 use super::fit::{self, Account};
 use super::overflow::Link;
@@ -481,12 +481,16 @@ impl Shell {
     ) -> AnyElement {
         let friends = (tab == Tab::Friends && self.signed_in())
             .then(|| (self.social.unread_total(), self.social.friends_online()));
-        let badge = friends
-            .filter(|(unread, _)| *unread > 0)
-            .map(|(unread, _)| badge_text(unread));
+        let badge = friends.and_then(|(unread, online)| {
+            if unread > 0 {
+                Some((badge_text(unread), p.accent, p.on_accent))
+            } else {
+                (online > 0).then(|| (badge_text(online), p.success, p.chrome))
+            }
+        });
         let online = friends
             .filter(|(unread, online)| *unread == 0 && *online > 0)
-            .map(|(_, online)| trf!("{count} online", count = online));
+            .map(|(_, online)| online);
         v_flex()
             .id(SharedString::from(format!("tab-{}", tab.label())))
             .h(fixed(BAR_HEIGHT - 8.))
@@ -521,7 +525,7 @@ impl Shell {
                             .into_any_element(),
                         None => Icon::new(tab.icon()).size(fixed(26.)).into_any_element(),
                     })
-                    .children(badge.map(|n| {
+                    .children(badge.map(|(n, bg, text)| {
                         div()
                             .absolute()
                             .top(fixed(-5.))
@@ -535,26 +539,20 @@ impl Shell {
                             .rounded_full()
                             .border_2()
                             .border_color(p.chrome)
-                            .bg(p.accent)
-                            .text_color(p.on_accent)
+                            .bg(bg)
+                            .text_color(text)
                             .text_size(fixed(10.))
                             .font_weight(FontWeight::BOLD)
                             .child(n)
                     })),
             )
             .child(tab.label())
-            .children(online.map(|line| {
-                h_flex()
-                    .absolute()
-                    .bottom(fixed(-1.))
-                    .gap(fixed(4.))
-                    .items_center()
-                    .text_size(fixed(10.))
-                    .line_height(fixed(12.))
-                    .text_color(p.success)
-                    .child(div().size(fixed(6.)).rounded_full().bg(p.success))
-                    .child(line)
-            }))
+            .when_some(online, |d, count| {
+                d.tooltip(move |window, cx| {
+                    Tooltip::new(trn(count, "{count} friend online", "{count} friends online"))
+                        .build(window, cx)
+                })
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.navigation.cursor = None;
                 this.navigation.popover = None;
