@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use super::detect::ByStores;
 use super::store::Shelf;
-use super::{Build, GameDef, How, Launch, Loader, Note, Started};
+use super::{Build, GameDef, How, Launch, Loader, Note, Setup, Started};
 use crate::Result;
 
 pub static DEF: GameDef = GameDef {
@@ -94,5 +94,18 @@ impl Launch for Play {
 
     fn restore(&self, root: &Path) -> Result<Vec<String>> {
         play::restore(root)
+    }
+
+    fn made_setup(&self, root: &Path, game_dir: &Path) -> Option<Setup> {
+        applied::Applied::read(&addons::Store::new(root))
+            .filter(|a| a.game_dir == game_dir && !a.files.is_empty())
+            .map(|a| Setup::KeptFiles { files: a.files.len() })
+    }
+
+    fn undo_setup(&self, root: &Path, _game_dir: &Path, note: Note<'_>) -> Result<()> {
+        for line in play::restore(root)? {
+            note(crate::platform::ClientNote::Log(line));
+        }
+        Ok(())
     }
 }

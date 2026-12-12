@@ -74,6 +74,9 @@ pub enum Setup {
     /// works. Steam keeps its settings in memory, so it closes while the option is set and, when `restarts`, opens
     /// again after.
     SteamLaunchOption { restarts: bool },
+    /// The addon files Play keeps in the game folder between sessions (`files` of them), so a start from the game's
+    /// store has the addons too. Taking them back is a restore; the next Play or addon change puts them back.
+    KeptFiles { files: usize },
 }
 
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.

@@ -45,6 +45,7 @@ pub(super) fn eula(p: Palette) -> Div {
                     .child(launcher_terms(p))
                     .child(game_terms(GameId::F1_25, f1_25_terms(p), p))
                     .child(game_terms(GameId::Overcooked2, overcooked_2_terms(p), p))
+                    .child(game_terms(GameId::F1Manager24, f1_manager_24_terms(p), p))
                     .child(usage_note(p)),
             ),
         )
@@ -76,6 +77,17 @@ fn overcooked_2_terms(p: Palette) -> Div {
         tr(
             "Modded Overcooked 2 plays online only with other Swofty Launcher players. Online play with mods is at \
             your own risk.",
+        ),
+        p,
+    )
+}
+
+fn f1_manager_24_terms(p: Palette) -> Div {
+    paragraph(
+        tr(
+            "Swofty Launcher is not affiliated with, endorsed by or sponsored by Frontier Developments. It puts your \
+            F1 Manager 2024 addons in the game's mod folder, where they stay between sessions, and leaves the game's \
+            own files alone; Restore game files in Settings takes them back out.",
         ),
         p,
     )
