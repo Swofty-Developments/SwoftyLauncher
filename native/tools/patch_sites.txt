@@ -95,6 +95,7 @@ core/audio/speech.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<
 core/boxes/picker/time_trial.cpp: auto r = runtime::loader::install(entrant_cap.fill_participants, FILL_PARTICIPANTS, entrant_cap_mid); => mid sig SIG_FILL_PARTICIPANTS
 core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE UNSUBSCRIBE
 core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::loader::install(h, where, what, detour); => inline binding WRITE READ
+core/capacity/plans_ai_masks.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), on_widths, safetyhook::MidHook::StartDisabled); => mid sig WIDTHS
 core/capacity/plans_ai_track_space.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), RESET, on_reset); => mid binding RESET
 core/capacity/cache_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), r.callback, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_vehicle_helper.cpp core/capacity/plans_vehicle_caches.cpp core/capacity/plans_ai_lateral_gaps.cpp core/capacity/plans_ai_overtake_sides.cpp
 core/capacity/relocate.cpp: bool write_code(uint64_t at, uint64_t bytes, size_t n) => none

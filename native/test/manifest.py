@@ -486,6 +486,8 @@ SCRIPTS = [
            cwd='test', programs=[hook_test('session_flags')]),
     Script('hooked_accessor', 'Hooked capacity accessor re-encoding and span checks host test', ['{out}/hooked_accessor_test'],
            cwd='test', programs=[hook_test('hooked_accessor')]),
+    Script('wide_accessor', 'Wide capacity accessor widening and stubs host test', ['{out}/wide_accessor_test'],
+           cwd='test', programs=[hook_test('wide_accessor')]),
     Script('extension_stub', 'Capacity extension table stubs host test', ['{out}/extension_stub_test'],
            cwd='test', programs=[hook_test('extension_stub')]),
     Script('port', 'Ported copies of protected bodies host test', ['{out}/port_test'], cwd='test',
