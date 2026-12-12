@@ -324,6 +324,13 @@ int main()
     expect(!p.ok && std::strstr(p.error, "in no move"), "a disp8 outside every move needs a value");
     p = cap::patch(HEAP, l, {"site_pit", cap::Field::disp8, 0x68, 0x2b0}, small, w);
     expect(p.ok && p.hooked && p.size == 0 && p.from == 0x68 && p.to == 0x2b0, "a disp8 with a given value is hooked");
+    cap::Accessor framed{"site_framed", cap::Field::disp, 0x140};
+    framed.frame = 0x40;
+    p = cap::patch(HEAP, l, framed, disp32(0x140), w);
+    expect(p.ok && p.bytes == 0x2b0 - 0x40, "a displacement from an embedded object follows its owner offset's move");
+    framed.old_value = 0x260;
+    p = cap::patch(HEAP, l, framed, disp32(0x260), w);
+    expect(!p.ok && std::strstr(p.error, "in no move"), "a framed displacement is read from the embedded object");
     cap::Layout tl = cap::layout(TRACK);
     cap::Decoded store50 = disp32(0x50);
     store50.disp_size = 1;

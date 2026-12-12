@@ -80,6 +80,10 @@ struct Accessor {
     int64_t value = DERIVE;
     // A function-scoped accessor (fn_site_logic.hpp): set, it places the instruction and site is only its log label.
     FnSite fn = {};
+    // A disp or disp8 row whose base register holds owner + frame, the `this` of an object embedded at that offset of a
+    // heap owner: old_value and a given value are displacements from it, and a derived value follows owner offset
+    // old_value + frame to its move.
+    int32_t frame = 0;
 };
 
 // The rip-relative instructions a build is expected to hold toward one owner offset (lanes/COMMON.md item 5): the scan
@@ -405,14 +409,16 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
                           (unsigned long long)a.old_value);
             return fail(out, text);
         }
+        if (a.frame && image)
+            return fail(out, "a frame needs a heap owner");
         int64_t next = a.value;
         if (next == DERIVE) {
-            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp;
+            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp + a.frame;
             if (move_of(p, offset) < 0) {
                 std::snprintf(text, sizeof text, "displacement 0x%llx is in no move", (unsigned long long)d.disp);
                 return fail(out, text);
             }
-            next = moved(p, l, offset);
+            next = moved(p, l, offset) - a.frame;
             if (image)
                 next = int64_t(w.block) + next - int64_t(w.image_base);
         }
