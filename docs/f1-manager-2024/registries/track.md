@@ -5,7 +5,7 @@ description: A track record puts a custom track in one of F1 Manager 2024's slot
 
 # track
 
-A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, and the strings and images for its names and art. The slot's past races with no results, such as the stock Sochi 2021 race, are taken out of `Races`.
+A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, its names in the game's own text and as `string` records, and the images for its art. The slot's past races with no results, such as the stock Sochi 2021 race, are taken out of `Races`.
 
 ```json [registry/track.json]
 {
@@ -21,6 +21,9 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
         "race_name": "Bahrain Reverse Grand Prix",
         "country": "Bahrain",
         "city": "Sakhir",
+        "translations": {
+          "de": { "name": "Bahrain Rückwärts", "race_name": "Großer Preis von Bahrain Rückwärts" }
+        },
         "laps": 57,
         "length_km": 5.412,
         "calendar": { "replaces": "bahrain" },
@@ -55,7 +58,8 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon with a `RaceSimTrackComponent` export's bytes.
 - **`name`**: the track's name, wherever the game shows one (`TRACK_NAME_<id>`).
 - **`race_name`**: the Grand Prix name (`RACE_NAME_<id>`), `<name> Grand Prix` unless given.
-- **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the slot's own show.
+- **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the base track's show.
+- **`translations`**: the names in other languages, by the game's culture code: `de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans` or `zh-Hant`. Each takes `name`, `race_name`, `country` and `city`. A language or a name left out shows the English one.
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
 - **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week.
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
@@ -64,14 +68,22 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f; past races f33924298). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). Leftovers in that run: the calendar panel and mail use the stock Sochi strings (the track lane's uncommitted Volta.locres work, with `translations`), the bottom bar's flag and countdown were cached before Swofty Std hooked them (uicore b44bfb4c5 now holds each view's app until the records apply; prove it), First Grand Prix comes from the base. Flag order from uicore core/std/images.js (06aec5a48). -->
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the Steam language only). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
 
 ## At Play
 
-The build log names each track it builds:
+The build log names each track it builds, and the game's text it changes:
 
 ```text
+track names in en; a language switch takes effect at the next Play
 track: swofty.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
+files: F1Manager24/Content/Localization/Volta/en/Volta.locres
+```
+
+The names go into the game's own text in English and in the game's language in Steam. The inbox, the calendar and the screens drawn before Swofty Std starts read that text. After a language change in Steam, press **Play** again. When the game's text can't be changed, the build warns, and those places show the slot's stock names:
+
+```text
+track names: the game's own text keeps its names, so its mails and some screens show the slots' stock names: <error>
 ```
 
 A track that can't be built is left out with a warning, and the slot keeps the game's own:
