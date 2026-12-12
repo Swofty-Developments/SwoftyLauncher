@@ -241,6 +241,7 @@ impl Multiplayer {
         if let Some(rooms) = preview::rooms(debug, std::env::var_os(preview::ROOMS_ENV).as_deref()) {
             lobby.rooms = listed_rooms(rooms);
             lobby.rooms_loaded = true;
+            lobby.rooms_previewed = true;
             demo = true;
         }
         let mut careers = Careers::default();
@@ -604,6 +605,8 @@ pub(crate) struct Lobby {
     pub(super) rooms_error: Option<String>,
     pub(super) rooms_at: Option<Instant>,
     pub(super) rooms_polling: bool,
+    /// The room list is a debug build's previewed one, which the room server's list never replaces.
+    pub(super) rooms_previewed: bool,
     pub(super) print: Option<OwnPrint>,
     pub(super) print_busy: bool,
 }
@@ -621,7 +624,7 @@ impl Lobby {
     }
 
     pub(super) fn rooms_due(&self, now: Instant) -> bool {
-        !self.rooms_polling && due(self.rooms_at, ROOMS_EVERY, now)
+        !self.rooms_polling && !self.rooms_previewed && due(self.rooms_at, ROOMS_EVERY, now)
     }
 
     pub(super) fn print_due(&self) -> bool {

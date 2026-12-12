@@ -389,6 +389,17 @@ fn a_poll_already_running_is_not_due_again() {
 }
 
 #[test]
+fn a_previewed_room_list_is_never_polled_over() {
+    let now = Instant::now();
+    let mut lobby = Lobby {
+        rooms_previewed: true,
+        ..Lobby::default()
+    };
+    lobby.refresh();
+    assert!(!lobby.rooms_due(now));
+}
+
+#[test]
 fn a_game_read_reports_a_change_only_when_the_status_moved() {
     let now = Instant::now();
     let mut lobby = Lobby {
