@@ -654,7 +654,7 @@ fn play_refuses_a_build_that_left_records_out_and_the_swofty_card_says_why_befor
     store.install_folder(&src, None).unwrap();
 
     let problems = SHELF.core_problems(&data);
-    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems.len(), 3, "{problems:?}");
     assert_eq!(
         problems[0],
         "a.ui: registry/broken.json: nope x is left out: this launcher doesn't know the nope registry"
@@ -662,6 +662,10 @@ fn play_refuses_a_build_that_left_records_out_and_the_swofty_card_says_why_befor
     assert!(
         problems[1].starts_with("a.ui: registry/broken.json: option big is left out"),
         "{problems:?}"
+    );
+    assert_eq!(
+        problems[2],
+        "Turn off Addon a.ui in the Library to play without it."
     );
 
     let mut host = FakeHost::default();
@@ -673,6 +677,7 @@ fn play_refuses_a_build_that_left_records_out_and_the_swofty_card_says_why_befor
         "{e}"
     );
     assert!(e.contains(&problems[0]) && e.contains(&problems[1]), "{e}");
+    assert!(e.ends_with(&format!(". {}", problems[2])), "{e}");
     assert!(
         host.asked.is_empty() && host.launched.is_none(),
         "{:?}",
