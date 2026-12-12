@@ -1,5 +1,7 @@
 //! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
-//! section or a table, change a cell, and export or import the whole database. Every write backs the save up first.
+//! section or a table, change a cell, add and remove a section's rows, put races on and off the calendar, and export
+//! or import the whole database. Every write backs the save up first. The CLI makes edits the launcher doesn't offer
+//! yet (no box run has shown the game takes them), for those box runs.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -7,7 +9,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
-use swofty_core::games::f1_manager_24::career::{Career, Change, SECTIONS, View, names};
+use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::saves;
 
 use crate::commands::{Execute, Invocation};
@@ -65,12 +67,54 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
-        about = "Swap two drivers' race seats (by the row ids `show --section drivers` prints): teams, seats, car numbers and race engineers"
+        about = "Add a row to a section, or to a list under a row (section/list/row id): a copy of row --from, or a fresh one; then write the save back after a backup"
+    )]
+    AddRow {
+        save: String,
+        section: String,
+        #[arg(long, help = "The row id to copy")]
+        from: Option<i64>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Remove a row from a section, or from a list under a row (section/list/row id), and write the save back after a backup"
+    )]
+    RemoveRow {
+        save: String,
+        section: String,
+        row: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Swap the seats of two people of one kind (by the row ids `show` prints): teams, seats, car numbers and race engineers; a free agent takes the other's seat"
     )]
     Swap {
         save: String,
         a: i64,
         b: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Put a track on the current season's calendar before its first race (on --date, or the free weekend nearest its usual one) and write the save back after a backup"
+    )]
+    AddRace {
+        save: String,
+        #[arg(help = "The track: its name (Monaco, Albert Park) or its id")]
+        track: String,
+        #[arg(long, help = "The race day as YYYY-MM-DD")]
+        date: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Take a race off the current season's calendar before its first race (by the row id `show --section calendar` prints) and write the save back after a backup"
+    )]
+    RemoveRace {
+        save: String,
+        race: i64,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -164,7 +208,7 @@ impl Execute for CareerCommand {
                         }
                         println!(
                             "sections: {}",
-                            SECTIONS.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")
+                            sections::list().map(|s| s.id).collect::<Vec<_>>().join(", ")
                         );
                         for t in career.db().tables()? {
                             println!("{:48} {:>7} rows", t.name, t.rows);
@@ -188,7 +232,7 @@ impl Execute for CareerCommand {
             Self::Swap { save, a, b, dir } => {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
-                let made = career.swap_drivers(a, b)?;
+                let made = career.swap_seats(a, b)?;
                 write(root, &mut career, &made)?;
             }
             Self::Edit {
@@ -201,7 +245,58 @@ impl Execute for CareerCommand {
             } => {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
+                let view = career.view(&section)?;
+                if let Some(f) = view.field(&field).map(|i| &view.fields[i]).filter(|f| !f.proven) {
+                    eprintln!(
+                        "note: no box run has shown F1 Manager 2024 takes a change of {} yet",
+                        f.label
+                    );
+                }
                 let made = career.set_field(&section, row, &field, &value)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::AddRow {
+                save,
+                section,
+                from,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let (row, made) = career.add_row(&section, from)?;
+                println!("row {row} added to {section}");
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRow {
+                save,
+                section,
+                row,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_row(&section, row)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::AddRace {
+                save,
+                track,
+                date,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let track = track_id(&career, &track)?;
+                let day = date
+                    .map(|d| names::day(&d).with_context(|| format!("{d} is not a YYYY-MM-DD date")))
+                    .transpose()?;
+                let made = career.add_race(track, day)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRace { save, race, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_race(race)?;
                 write(root, &mut career, &made)?;
             }
             Self::Export { save, db, dir } => {
@@ -247,6 +342,31 @@ fn locate(save: &str, dir: Option<PathBuf>) -> Result<PathBuf> {
         })
 }
 
+/// A track named by its id, or by the name of one that can go on the current season's calendar.
+fn track_id(career: &Career, track: &str) -> Result<i64> {
+    if let Ok(id) = track.trim().parse() {
+        return Ok(id);
+    }
+    let squash = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let tracks = career.addable_tracks()?;
+    tracks
+        .iter()
+        .find(|(_, name)| squash(name) == squash(track))
+        .map(|(id, _)| *id)
+        .with_context(|| {
+            let names: Vec<&str> = tracks.iter().map(|(_, n)| n.as_str()).collect();
+            format!(
+                "{track} can't go on the calendar; these can: {}",
+                names.join(", ")
+            )
+        })
+}
+
 fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
     if saves::game_running() {
         bail!(
@@ -254,7 +374,11 @@ fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
         );
     }
     for c in made {
-        println!("{}: {} -> {}", c.label, c.before.text(), c.edit.value.text());
+        match c.did {
+            Did::Set => println!("{}: {} -> {}", c.label, c.before.text(), c.edit.value.text()),
+            Did::Insert => println!("{}: added {} row {}", c.label, c.edit.table, c.edit.rowid),
+            Did::Delete => println!("{}: took away {} row {}", c.label, c.edit.table, c.edit.rowid),
+        }
     }
     match career.save(root)? {
         Some(backup) => println!("saved {} (backup {})", career.path.display(), backup.display()),
@@ -268,7 +392,7 @@ fn describe(m: &saves::Meta) -> String {
         "{} {} · {} · {} · race {} of {}",
         m.first_name,
         m.last_name,
-        names::pretty(&m.team),
+        names::spaced(&names::pretty(&m.team)),
         names::date(m.day),
         m.current_race,
         m.races_in_season
@@ -286,9 +410,10 @@ fn view_text(view: &View) -> String {
     let keys: Vec<String> = view
         .fields
         .iter()
-        .map(|f| match f.editable {
-            true => format!("{}*", f.key),
-            false => f.key.clone(),
+        .map(|f| match (f.editable, f.proven) {
+            (true, true) => format!("{}*", f.key),
+            (true, false) => format!("{}?", f.key),
+            (false, _) => f.key.clone(),
         })
         .collect();
     out.push_str(&format!("{:>6} | {:28} | {}\n", "id", "row", keys.join(" | ")));
@@ -297,6 +422,28 @@ fn view_text(view: &View) -> String {
         out.push_str(&format!("{:>6} | {:28} | {}\n", r.id, r.label, cells.join(" | ")));
     }
     out.push_str("* can be changed with career edit <save> <section> <id> <field> <value>\n");
+    if view.fields.iter().any(|f| f.editable && !f.proven) {
+        out.push_str("? can be changed the same way, but no box run has shown the game takes it yet\n");
+    }
+    let ops = view.row_ops;
+    if ops.add || ops.remove {
+        let what = match (ops.add, ops.remove) {
+            (true, true) => "added (career add-row) and removed (career remove-row)",
+            (true, false) => "added (career add-row)",
+            _ => "removed (career remove-row)",
+        };
+        let proven = match ops.proven {
+            true => "",
+            false => ", not shown in a box run yet",
+        };
+        out.push_str(&format!("rows can be {what}{proven}\n"));
+    }
+    for c in &view.children {
+        out.push_str(&format!(
+            "list {} under each row: --section {}/{}/<id>\n",
+            c.title, view.id, c.key
+        ));
+    }
     out
 }
 
