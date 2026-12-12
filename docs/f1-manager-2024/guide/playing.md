@@ -124,17 +124,23 @@ Turning every addon off does the same at the next apply. Restoring while the gam
 
 ## The SWOFTY menu
 
-With Swofty Std in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
+With Swofty Std in the build, the game's main menu has a **SWOFTY** button in its row of small buttons, next to **Options** and **Credits**.
+
+![The F1 Manager 2024 main menu with the SWOFTY button at the end of its bottom row](/screenshots/f1-manager-2024/main-menu-swofty.png)
+
+It opens the **SWOFTY** menu:
 
 - **Addons**: every addon that is on, with its version and author. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
-- **About**: Swofty Std's version and the launcher that built the session.
+- **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
 - A page for each addon that adds one.
 
+![The SWOFTY menu's About page: Swofty Std v1.0.0, Swofty Core v0.2.0, Swofty Launcher v1.11.4](/screenshots/f1-manager-2024/swofty-menu-about.png)
+
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.
 
-<!-- TODO(docs): add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/ once it exists. -->
+<!-- TODO(docs): screenshots from proof/uicore/std-02 and std-05 (2026-12-12). The close button shows as a box there; retake once uicore's close-button fix (uncommitted lib/menu.js) is proven. -->
 
 ## Send Logs
 
