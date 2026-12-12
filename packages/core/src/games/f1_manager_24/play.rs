@@ -26,9 +26,13 @@ pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
 /// How long Play waits for the game to start: Steam runs the game's install script on its first start.
 pub const FIND_TIMEOUT: Duration = Duration::from_secs(180);
 pub const SESSION_FILE: &str = "session.json";
-/// When set, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the games running
-/// on the computer it runs on.
+/// When set in a debug build, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the
+/// games running on the computer it runs on. A release build never reads it: nothing turns its running check off.
 pub const IGNORE_PROCESSES_ENV: &str = "SWOFTY_F1M_IGNORE_PROCESSES";
+
+/// What [`tidy`] says when the game started while it built: the files stay as they were until the game closes.
+pub const WAITS: &str =
+    "F1 Manager 2024 started while the addons were being built; they apply when it closes";
 
 /// One apply at a time in this process: the launcher's tidy, Play and a restore all change the journal and `~mods/`.
 static APPLYING: Mutex<()> = Mutex::new(());
@@ -61,7 +65,7 @@ pub struct Running {
 
 /// Every F1 Manager 2024 process running on this computer.
 pub fn running() -> Vec<Running> {
-    if std::env::var_os(IGNORE_PROCESSES_ENV).is_some_and(|v| !v.is_empty()) {
+    if cfg!(debug_assertions) && std::env::var_os(IGNORE_PROCESSES_ENV).is_some_and(|v| !v.is_empty()) {
         return Vec::new();
     }
     crate::platform::process::running_named(EXE)
@@ -189,15 +193,29 @@ pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
 
 /// [`apply_now`] into the folder `dir`; files kept in another folder come out of it.
 pub fn apply_into(root: &Path, game_dir: &Path, dir: &Path) -> Result<Vec<String>> {
+    Ok(apply_unless(root, game_dir, dir, &|| false)?.unwrap_or_default())
+}
+
+/// [`apply_into`], unless `busy` says no right before the first file would change, after the build; `None` then.
+fn apply_unless(
+    root: &Path,
+    game_dir: &Path,
+    dir: &Path,
+    busy: &dyn Fn() -> bool,
+) -> Result<Option<Vec<String>>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
     if store.on().is_empty() {
         return match Applied::read(&store) {
-            Some(_) => applied::restore(&store, &inputs),
-            None => Ok(Vec::new()),
+            Some(_) if busy() => Ok(None),
+            Some(_) => applied::restore(&store, &inputs).map(Some),
+            None => Ok(Some(Vec::new())),
         };
     }
     let built = build::run(root, game_dir)?;
+    if busy() {
+        return Ok(None);
+    }
     let mut lines = built.lines;
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     let wanted: Vec<Wanted> = built
@@ -209,7 +227,7 @@ pub fn apply_into(root: &Path, game_dir: &Path, dir: &Path) -> Result<Vec<String
         })
         .collect();
     lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
-    Ok(lines)
+    Ok(Some(lines))
 }
 
 fn already_running(r: &Running) -> Error {
@@ -329,20 +347,27 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 /// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs and no other apply of this
 /// launcher is going on: settles an apply that was cut short, then applies again when the addons, their options,
 /// the player's picks or the copy changed since the last apply (and takes everything out when no addon is on). Gives
-/// a line for each thing done.
+/// a line for each thing done. While the game runs it changes nothing, and asks again right before it writes, after
+/// the build; the launcher calls it again later, so a change waits for the game to close.
 pub fn tidy(root: &Path) -> Vec<String> {
     tidy_with(
         root,
-        &running(),
+        &running,
         play_copy(root).as_deref(),
         super::Place::current(),
     )
 }
 
-/// [`tidy`] with the processes `running`, the copy Play uses, `copy`, and the place it keeps the files in.
-pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: super::Place) -> Vec<String> {
+/// [`tidy`] with `running` listing the F1 Manager 2024 processes when asked, the copy Play uses, `copy`, and the place
+/// it keeps the files in.
+pub fn tidy_with(
+    root: &Path,
+    running: &dyn Fn() -> Vec<Running>,
+    copy: Option<&Path>,
+    place: super::Place,
+) -> Vec<String> {
     let store = Store::new(root);
-    if !running.is_empty() {
+    if !running().is_empty() {
         return Vec::new();
     }
     let _held = match APPLYING.try_lock() {
@@ -369,8 +394,9 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: s
     if before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy) {
         return lines;
     }
-    match apply_into(root, copy, &dir) {
-        Ok(done) => lines.extend(done),
+    match apply_unless(root, copy, &dir, &|| !running().is_empty()) {
+        Ok(Some(done)) => lines.extend(done),
+        Ok(None) => lines.push(WAITS.to_owned()),
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
     }
     lines
