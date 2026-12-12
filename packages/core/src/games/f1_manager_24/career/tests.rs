@@ -665,6 +665,22 @@ fn real_saves_open_in_every_section_and_save_back() {
             listed.name
         );
         assert_ne!(after.checksum, meta.checksum);
+        let (written, original) = (saves::read(&path).unwrap(), saves::read(&listed.path).unwrap());
+        assert_eq!(
+            after.checksum,
+            crate::game_folder::baseline::hex(&md5_of(&written.db)),
+            "{}: the description's checksum is not the MD5 of the database written",
+            listed.name
+        );
+        assert_eq!(written.older, original.older);
+        for index in [0, 1] {
+            assert_eq!(
+                written.gvas.get("m_metadataBackup", index),
+                original.gvas.get("m_metadataBackup", index),
+                "{}: backup description {index} moved",
+                listed.name
+            );
+        }
     }
     std::fs::remove_dir_all(&t).ok();
 }
