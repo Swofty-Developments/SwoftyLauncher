@@ -230,18 +230,7 @@ impl Career {
 
     /// Sets the cell `at` from text a player typed, read the way a field of `kind` reads; `label` names the change.
     pub fn set_cell(&mut self, at: &CellRef, kind: Kind, text: &str, label: &str) -> Result<Vec<Change>> {
-        let columns = self.db.columns(&at.table)?;
-        let column = columns
-            .iter()
-            .find(|c| c.name == at.column)
-            .ok_or_else(|| Error::Other(format!("{} has no column {}", at.table, at.column)))?;
-        let value = edit::parse(column, edit::rule(&at.table, &at.column), kind.hint(), text)?;
-        let e = Edit {
-            table: at.table.clone(),
-            rowid: at.rowid,
-            column: at.column.clone(),
-            value,
-        };
+        let e = self.parse_cell(at, kind, text)?;
         self.write(|w| {
             w.label(label);
             w.set(&e)
@@ -249,49 +238,79 @@ impl Career {
         .map(|(_, made)| made)
     }
 
+    fn parse_cell(&self, at: &CellRef, kind: Kind, text: &str) -> Result<Edit> {
+        let columns = self.db.columns(&at.table)?;
+        let column = columns
+            .iter()
+            .find(|c| c.name == at.column)
+            .ok_or_else(|| Error::Other(format!("{} has no column {}", at.table, at.column)))?;
+        Ok(Edit {
+            table: at.table.clone(),
+            rowid: at.rowid,
+            column: at.column.clone(),
+            value: edit::parse(column, edit::rule(&at.table, &at.column), kind.hint(), text)?,
+        })
+    }
+
     /// Sets a field of a section's row from typed text: `field` is the field's key, `row` the row's id.
     pub fn set_field(&mut self, section: &str, row: i64, field: &str, text: &str) -> Result<Vec<Change>> {
+        self.set_rows(section, &[row], field, text)
+    }
+
+    /// Sets one field of several rows of a section to the same typed text, as one change: every row takes it or
+    /// none does.
+    pub fn set_rows(&mut self, section: &str, rows: &[i64], field: &str, text: &str) -> Result<Vec<Change>> {
         let view = self.view(section)?;
         let i = view
             .field(field)
             .ok_or_else(|| Error::Other(format!("{} has no field {field}", view.title)))?;
-        let at_row = view
-            .rows
-            .iter()
-            .position(|r| r.id == row)
-            .ok_or_else(|| Error::Other(format!("{} has no row {row}", view.title)))?;
-        let r = &view.rows[at_row];
         let f = &view.fields[i];
-        let cell = &r.cells[i];
-        let at = cell
-            .target
-            .clone()
-            .ok_or_else(|| Error::Other(format!("{}: {} can't be changed here", r.label, f.label)))?;
-        if let Some(set) = sections::setter(&self.db, section, field)? {
-            let label = format!("{}: {}", r.label, f.label);
-            return self
-                .write(|w| {
-                    w.label(label);
-                    set(w, row, text)
-                })
-                .map(|(_, made)| made);
-        }
-        let text = match (view.choices(at_row, i), f.kind) {
-            (Some(choices), Kind::Choice) => choices
+        let set = sections::setter(&self.db, section, field)?;
+        let mut edits = Vec::with_capacity(rows.len());
+        for &row in rows {
+            let at_row = view
+                .rows
                 .iter()
-                .find(|(_, l)| l.eq_ignore_ascii_case(text.trim()))
-                .map(|(id, _)| id.to_string())
-                .or_else(|| {
-                    let n: i64 = text.trim().parse().ok()?;
-                    choices.iter().any(|(id, _)| *id == n).then(|| n.to_string())
-                })
-                .ok_or_else(|| {
-                    let some: Vec<&str> = choices.iter().take(8).map(|(_, l)| l.as_str()).collect();
-                    Error::Other(format!("{}: {text:?} is not one of {}", f.label, some.join(", ")))
-                })?,
-            _ => text.to_owned(),
-        };
-        self.set_cell(&at, f.kind, &text, &format!("{}: {}", r.label, f.label))
+                .position(|r| r.id == row)
+                .ok_or_else(|| Error::Other(format!("{} has no row {row}", view.title)))?;
+            let r = &view.rows[at_row];
+            let at = r.cells[i]
+                .target
+                .clone()
+                .ok_or_else(|| Error::Other(format!("{}: {} can't be changed here", r.label, f.label)))?;
+            let label = format!("{}: {}", r.label, f.label);
+            if set.is_some() {
+                edits.push((label, row, None));
+                continue;
+            }
+            let text = match (view.choices(at_row, i), f.kind) {
+                (Some(choices), Kind::Choice) => choices
+                    .iter()
+                    .find(|(_, l)| l.eq_ignore_ascii_case(text.trim()))
+                    .map(|(id, _)| id.to_string())
+                    .or_else(|| {
+                        let n: i64 = text.trim().parse().ok()?;
+                        choices.iter().any(|(id, _)| *id == n).then(|| n.to_string())
+                    })
+                    .ok_or_else(|| {
+                        let some: Vec<&str> = choices.iter().take(8).map(|(_, l)| l.as_str()).collect();
+                        Error::Other(format!("{}: {text:?} is not one of {}", f.label, some.join(", ")))
+                    })?,
+                _ => text.to_owned(),
+            };
+            edits.push((label, row, Some(self.parse_cell(&at, f.kind, &text)?)));
+        }
+        self.write(|w| {
+            for (label, row, e) in &edits {
+                w.label(label.as_str());
+                match e {
+                    Some(e) => w.set(e)?,
+                    None => set.map_or(Ok(()), |set| set(w, *row, text))?,
+                }
+            }
+            Ok(())
+        })
+        .map(|(_, made)| made)
     }
 
     /// Sets a cell of any table from typed text.

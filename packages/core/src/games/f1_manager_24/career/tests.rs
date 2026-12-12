@@ -682,6 +682,56 @@ fn equal_cars_gives_every_f1_car_the_grids_average() {
 }
 
 #[test]
+fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
+    let (_, path) = fixture("bulk");
+    let mut career = Career::open(&path).unwrap();
+    let titles = |career: &Career, team: i64| {
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                team,
+                "TotalConstructorChampionshipWins",
+            )
+            .unwrap()
+    };
+    let made = career.set_rows("history", &[1, 2], "constructors", "10").unwrap();
+    assert_eq!(made.len(), 2);
+    assert_eq!(career.edits(), 1);
+    assert_eq!(
+        (titles(&career, 1), titles(&career, 2)),
+        (Cell::Int(10), Cell::Int(10))
+    );
+
+    let err = career
+        .set_rows("history", &[1, 9], "constructors", "3")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no row 9"), "{err}");
+    assert_eq!(titles(&career, 1), Cell::Int(10));
+
+    let number = |career: &Career, driver: i64| {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Number FROM Staff_DriverNumbers WHERE CurrentHolder = ?1",
+                [driver],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()
+    };
+    let before = (number(&career, 1), number(&career, 3));
+    let err = career
+        .set_rows("drivers", &[1, 3], "number", "7")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("number 7 is"), "{err}");
+    assert_eq!((number(&career, 1), number(&career, 3)), before);
+    assert_eq!(career.edits(), 1);
+}
+
+#[test]
 fn a_search_finds_rows_in_every_section_and_tables_by_name() {
     let (_, path) = fixture("search");
     let career = Career::open(&path).unwrap();

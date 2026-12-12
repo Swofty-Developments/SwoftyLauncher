@@ -55,12 +55,12 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
-        about = "Set a field of a section's row (by the row id `show --section` prints) and write the save back after a backup"
+        about = "Set a field of a section's row (by the row id `show --section` prints; several as 1,4,7, or all) and write the save back after a backup"
     )]
     Edit {
         save: String,
         section: String,
-        row: i64,
+        row: String,
         field: String,
         value: String,
         #[arg(long)]
@@ -271,7 +271,18 @@ impl Execute for CareerCommand {
                         f.label
                     );
                 }
-                let made = career.set_field(&section, row, &field, &value)?;
+                let rows = match row.trim() {
+                    "all" => view.rows.iter().map(|r| r.id).collect(),
+                    list => list
+                        .split(',')
+                        .map(|id| {
+                            id.trim()
+                                .parse::<i64>()
+                                .with_context(|| format!("{id:?} is not a row id"))
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                };
+                let made = career.set_rows(&section, &rows, &field, &value)?;
                 write(root, &mut career, &made)?;
             }
             Self::AddRow {
