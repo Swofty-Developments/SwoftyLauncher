@@ -102,7 +102,11 @@ Saved/Paks/                                   the launcher's files
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
 
-The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away.
+The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away. A change made while the game runs waits for it to close. When the game starts during a build, its files stay as they were:
+
+```text
+F1 Manager 2024 started while the addons were being built; they apply when it closes
+```
 
 - It never writes, moves or deletes a file of the game's own, or a file it didn't place.
 - It writes each file under a temporary name ending in `.swofty-part`, then renames it.
