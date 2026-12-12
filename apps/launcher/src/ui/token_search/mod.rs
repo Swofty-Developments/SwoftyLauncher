@@ -24,8 +24,8 @@ use crate::ui::label;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
-const FIELD_H: f32 = 40.;
-const RADIUS: f32 = 10.;
+const FIELD_H: f32 = 48.;
+const RADIUS: f32 = 12.;
 const ROW_H: f32 = 34.;
 const MENU_GAP: f32 = 6.;
 const MENU_MAX_H: f32 = 420.;
@@ -34,6 +34,7 @@ const RECENT_KEPT: usize = 5;
 /// A token search's text field, what its dropdown is doing and the searches made in it.
 pub(crate) struct TokenSearch {
     pub(crate) input: Entity<InputState>,
+    placeholder: &'static str,
     focused: bool,
     closed: bool,
     highlight: Option<usize>,
@@ -43,14 +44,14 @@ pub(crate) struct TokenSearch {
 }
 
 impl TokenSearch {
-    /// A token search showing `placeholder` while empty, kept at `get` in its view.
+    /// A token search showing `placeholder` while it has no chips and no text, kept at `get` in its view.
     pub(crate) fn new<T: 'static>(
         placeholder: &'static str,
         get: fn(&mut T) -> &mut TokenSearch,
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input = cx.new(|cx| InputState::new(window, cx));
         let events = cx.subscribe(&input, move |this: &mut T, _, e: &InputEvent, cx| {
             let s = get(this);
             match e {
@@ -69,6 +70,7 @@ impl TokenSearch {
         });
         Self {
             input,
+            placeholder,
             focused: false,
             closed: false,
             highlight: None,
@@ -307,9 +309,9 @@ impl<T: 'static> TokenField<T> {
             .id(SharedString::from(format!("{}-field", self.id)))
             .h(px(FIELD_H))
             .w_full()
-            .pl(px(12.))
-            .pr(px(8.))
-            .gap(px(8.))
+            .pl(px(16.))
+            .pr(px(10.))
+            .gap(px(10.))
             .rounded(px(RADIUS))
             .border_1()
             .bg(p.surface)
@@ -333,7 +335,7 @@ impl<T: 'static> TokenField<T> {
                 let input = input.clone();
                 move |_, window, cx| input.update(cx, |s, cx| s.focus(window, cx))
             })
-            .child(Icon::new(IconName::Search).size(px(16.)).text_color(if focused {
+            .child(Icon::new(IconName::Search).size(px(18.)).text_color(if focused {
                 p.accent
             } else {
                 p.text_placeholder
@@ -343,7 +345,21 @@ impl<T: 'static> TokenField<T> {
                 div()
                     .flex_1()
                     .min_w(px(80.))
-                    .child(Input::new(&input).appearance(false).px(px(0.)).text_size(px(14.))),
+                    .relative()
+                    .child(Input::new(&input).appearance(false).px(px(0.)).text_size(px(15.)))
+                    .when(empty, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .text_size(px(15.))
+                                .text_color(p.text_placeholder)
+                                .truncate()
+                                .child(search.placeholder),
+                        )
+                    }),
             )
             .children(trailing);
         let id = self.id;
@@ -374,17 +390,17 @@ impl<T: 'static> TokenField<T> {
         let tint = c.tint;
         h_flex()
             .id(SharedString::from(format!("{}-chip-{i}", self.id)))
-            .h(px(26.))
-            .pl(px(7.))
-            .pr(px(3.))
-            .gap(px(5.))
+            .h(px(30.))
+            .pl(px(8.))
+            .pr(px(4.))
+            .gap(px(6.))
             .flex_shrink_0()
             .items_center()
-            .rounded(px(6.))
+            .rounded(px(7.))
             .border_1()
             .border_color(tint.opacity(0.45))
             .bg(tint.opacity(0.14))
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .cursor_default()
             .children(c.icon)
             .child(div().text_color(tint).child(format!("{}:", c.key)))
