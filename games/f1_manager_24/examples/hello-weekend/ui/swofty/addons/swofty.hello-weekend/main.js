@@ -20,7 +20,9 @@ define(["require", "exports"], function (require, exports) {
         "sprint": "Sprint",
         "race": "Race",
     };
+    const BANNER_MS = 6000;
     const stats = { laps: 0, lastFlag: "none" };
+    let banner = null;
 
     function lapTime(seconds) {
         if (typeof seconds !== "number")
@@ -52,16 +54,19 @@ define(["require", "exports"], function (require, exports) {
     function FastestLapBanner(props) {
         const std = props.std;
         const h = std.h;
-        const fastest = std.race.session.fastestLap;
-        if (!fastest)
+        if (!banner || Date.now() > banner.until)
             return null;
-        const driver = std.race.driver(fastest.driverId);
+        const driver = std.race.driver(banner.driverId);
         const team = driver ? std.race.team(driver.teamId) : null;
         return h("div", { className: "hello-fastest", style: { borderLeftColor: team ? team.colour : undefined } },
             h("div", { className: "hello-fastest-title" }, "FASTEST LAP"),
             h("div", { className: "hello-fastest-row" },
-                h("span", { className: "hello-fastest-driver" }, driver ? (driver.lastName || driver.code || "") : ""),
-                h("span", { className: "hello-fastest-time" }, lapTime(fastest.time))));
+                h("span", { className: "hello-fastest-driver" }, driverName(driver)),
+                h("span", { className: "hello-fastest-time" }, lapTime(banner.time))));
+    }
+
+    function driverName(driver) {
+        return driver ? (driver.lastName || driver.code || "") : "";
     }
 
     function HelloPage(props) {
@@ -100,7 +105,14 @@ define(["require", "exports"], function (require, exports) {
                 stats.lastFlag = FLAG_TEXT[e.name].toLowerCase();
             std.log.info("flag " + e.previous + " -> " + e.name);
         });
-        std.events.on("session:start", (e) => std.log.info("session " + e.name + " (" + e.kind + ") started"));
+        std.events.on("fastest-lap", (e) => {
+            banner = { driverId: e.driverId, time: e.time, until: Date.now() + BANNER_MS };
+            std.log.info("fastest lap " + driverName(std.race.driver(e.driverId)) + " " + lapTime(e.time));
+        });
+        std.events.on("session:start", (e) => {
+            banner = null;
+            std.log.info("session " + e.name + " (" + e.kind + ") started");
+        });
         std.log.info("loaded in " + std.screen.view + ", box in weekend." + corner);
     };
 });

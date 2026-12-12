@@ -24,7 +24,7 @@
       "registry": "ui.element",
       "key": "race.fastest_lap",
       "data": {
-        "mode": "replace",
+        "mode": "overlay",
         "component": "FastestLapBanner"
       }
     }
