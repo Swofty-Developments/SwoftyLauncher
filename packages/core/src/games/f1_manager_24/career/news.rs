@@ -15,6 +15,10 @@ use super::edit::{Change, Writer};
 use super::{Career, loc, names, strings};
 use crate::{Error, Result};
 
+/// Whether a box run has shown the game takes News desk stories and inbox changes; the launcher shows the Inbox and
+/// News desk only then, while the CLI makes them for box runs either way.
+pub const PROVEN: bool = false;
+
 /// A mail, or a news article: filed under News, from a journalist's desk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

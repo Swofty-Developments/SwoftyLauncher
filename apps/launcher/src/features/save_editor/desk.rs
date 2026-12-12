@@ -105,6 +105,9 @@ fn mail_matches(m: &Mail, words: &[String]) -> bool {
 
 impl Shell {
     pub(super) fn career_nav_inbox(&self, place: &Place, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        if !news::PROVEN {
+            return div().into_any_element();
+        }
         v_flex()
             .gap(px(2.))
             .child(label(tr("STORIES"), p).px(px(10.)).pb(px(4.)))
