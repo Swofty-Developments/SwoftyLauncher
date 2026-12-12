@@ -56,7 +56,7 @@ impl Shell {
             return div().into_any_element();
         };
         let actions = self.detail_actions(m, p, cx);
-        let tabs = self.detail_tabs(m, p, cx);
+        let tabs = self.addon_panel_tabs(m, p, cx);
         let key = SharedString::from(format!("detail-{id}-{tab:?}"));
         if inline {
             return v_flex()

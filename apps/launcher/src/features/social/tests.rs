@@ -1,0 +1,333 @@
+use std::time::Duration;
+
+use swofty_core::session::SocialPopups;
+use swofty_core::social::{
+    Activity, ActivityKind, DmPage, Event, Message, Notification, NotificationKind, Presence, Status,
+    UserCard, mock,
+};
+
+use super::format::{self, Line, Part};
+use super::popups::{Act, popup_for};
+use super::presence::{self, AutoStatus, RoomNow};
+use super::state::{Arrived, Conversation, Data, Pending};
+
+const NOW: i64 = 1_765_500_000;
+
+fn message(id: &str, from: &str, at_ms: i64) -> Message {
+    Message {
+        id: id.into(),
+        from: from.into(),
+        body: "hi".into(),
+        at: at_ms,
+        nonce: None,
+    }
+}
+
+fn mock_data() -> Data {
+    let mut d = Data::default();
+    d.took_me(mock::me(NOW));
+    d.took_friends(mock::friends(NOW));
+    d
+}
+
+#[test]
+fn messages_group_by_sender_within_five_minutes_and_split_by_day() {
+    let day = 86_400_000;
+    let start = NOW * 1000 - day;
+    let messages = [
+        message("m1", "a", start),
+        message("m2", "a", start + 60_000),
+        message("m3", "b", start + 120_000),
+        message("m4", "b", start + 120_000 + format::GROUP_GAP_MS + 1),
+        message("m5", "b", start + day),
+    ];
+    let lines = format::lines(&messages, NOW * 1000 + 1000, 0);
+    let shape: Vec<String> = lines
+        .iter()
+        .map(|l| match l {
+            Line::Day(d) => format!("[{d}]"),
+            Line::Message { message, first } => format!("{}{}", message.id, if *first { "*" } else { "" }),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        ["[Yesterday]", "m1*", "m2", "m3*", "m4*", "[Today]", "m5*"]
+    );
+}
+
+#[test]
+fn day_labels_name_today_yesterday_then_the_date() {
+    use swofty_core::social::clock::at_offset;
+    let today = at_offset(NOW, 0);
+    assert_eq!(format::day_label(today, today), "Today");
+    assert_eq!(format::day_label(at_offset(NOW - 86_400, 0), today), "Yesterday");
+    assert_eq!(
+        format::day_label(at_offset(NOW - 3 * 86_400, 0), today),
+        "Tuesday 9 December"
+    );
+    assert_eq!(
+        format::day_label(at_offset(NOW - 400 * 86_400, 0), today),
+        "Thursday 7 November 2024"
+    );
+}
+
+#[test]
+fn status_lines_show_activity_status_or_last_seen() {
+    let mut user = UserCard::default();
+    assert_eq!(format::status_line(&user, NOW), "Offline");
+    user.presence = Some(Presence {
+        status: Status::Offline,
+        activity: None,
+        since: NOW - 2 * 3600 - 5,
+    });
+    assert_eq!(format::status_line(&user, NOW), "Last seen 2 h ago");
+    user.presence = Some(Presence {
+        status: Status::Online,
+        activity: Some(Activity {
+            kind: ActivityKind::Playing,
+            text: "In F1 25".into(),
+            room: None,
+        }),
+        since: NOW,
+    });
+    assert_eq!(format::status_line(&user, NOW), "In F1 25");
+    user.presence.as_mut().unwrap().status = Status::Dnd;
+    assert_eq!(format::status_line(&user, NOW), "Do not disturb");
+}
+
+#[test]
+fn links_are_split_out_without_trailing_punctuation() {
+    assert_eq!(
+        format::parts("see https://swofty.net/x, ok"),
+        [
+            Part::Text("see "),
+            Part::Link("https://swofty.net/x"),
+            Part::Text(", ok")
+        ]
+    );
+    assert_eq!(format::parts("plain"), [Part::Text("plain")]);
+}
+
+#[test]
+fn a_confirmed_message_replaces_its_pending_copy_once_in_id_order() {
+    let mut c = Conversation::default();
+    c.pending.push(Pending {
+        nonce: "n1".into(),
+        body: "yo".into(),
+        at: 5,
+        failed: None,
+    });
+    c.add(message("m2", "me", 2));
+    let mut sent = message("m3", "me", 3);
+    sent.nonce = Some("n1".into());
+    c.add(sent.clone());
+    c.add(sent);
+    c.add(message("m1", "them", 1));
+    let ids: Vec<&str> = c.messages.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2", "m3"]);
+    assert!(c.pending.is_empty());
+    c.read_up_to = Some("m2".into());
+    assert_eq!(c.seen("me"), None, "their read mark is before my last message");
+    c.read_up_to = Some("m3".into());
+    assert_eq!(c.seen("me"), Some("m3"));
+}
+
+#[test]
+fn a_failed_send_can_be_retried_and_an_older_page_goes_in_front() {
+    let mut c = Conversation::default();
+    c.took(
+        DmPage {
+            messages: vec![message("m5", "a", 5)],
+            more: true,
+            read_up_to: None,
+        },
+        false,
+    );
+    c.pending.push(Pending {
+        nonce: "n".into(),
+        body: "again".into(),
+        at: 6,
+        failed: None,
+    });
+    c.failed("n", "slow down".into());
+    assert_eq!(c.pending[0].failed.as_deref(), Some("slow down"));
+    assert_eq!(c.retry("n").as_deref(), Some("again"));
+    assert!(c.pending[0].failed.is_none());
+    c.took(
+        DmPage {
+            messages: vec![message("m1", "a", 1)],
+            more: false,
+            read_up_to: None,
+        },
+        true,
+    );
+    assert_eq!(c.oldest(), Some("m1"));
+    assert!(!c.more);
+}
+
+#[test]
+fn events_update_presence_unread_counts_and_notifications() {
+    let mut d = mock_data();
+    let jordi = d.friend(mock::JORDI).unwrap().user.clone();
+    let before = d.friend(mock::JORDI).unwrap().unread;
+    let arrived = d.apply(
+        Event::Dm {
+            message: message("m_new", mock::JORDI, NOW * 1000),
+            user: jordi.clone(),
+        },
+        None,
+    );
+    assert!(matches!(arrived, Some(Arrived::Dm { .. })));
+    assert_eq!(d.friend(mock::JORDI).unwrap().unread, before + 1);
+    d.apply(
+        Event::Dm {
+            message: message("m_new2", mock::JORDI, NOW * 1000 + 1),
+            user: jordi,
+        },
+        Some(mock::JORDI),
+    );
+    assert_eq!(
+        d.friend(mock::JORDI).unwrap().unread,
+        before + 1,
+        "the open conversation stays read"
+    );
+    assert_eq!(d.read(mock::JORDI).as_deref(), Some("m_new2"));
+    assert_eq!(d.unread_messages(), 1, "only Lena's message is left");
+
+    let mut offline = d.offline()[0].user.clone();
+    offline.presence = Some(Presence {
+        status: Status::Online,
+        activity: None,
+        since: NOW,
+    });
+    let online_before = d.online().len();
+    let came = d.apply(Event::Presence { user: offline }, None);
+    assert!(matches!(came, Some(Arrived::FriendOnline(_))));
+    assert_eq!(d.online().len(), online_before + 1);
+
+    let n = Notification {
+        id: "n_x".into(),
+        kind: NotificationKind::FriendAccepted,
+        ..Default::default()
+    };
+    d.apply(
+        Event::Notification {
+            notification: n,
+            unread: 9,
+        },
+        None,
+    );
+    assert_eq!(
+        (d.notifications[0].id.as_str(), d.notifications_unread),
+        ("n_x", 9)
+    );
+    d.mark_all_read();
+    assert!(d.notifications.iter().all(|n| n.read) && d.notifications_unread == 0);
+}
+
+#[test]
+fn accepting_moves_the_request_into_friends_and_declining_drops_it() {
+    let mut d = mock_data();
+    d.notifications = mock::notifications(NOW).items;
+    d.notifications_unread = 5;
+    let friends = d.friends.len();
+    d.accepted("r_mock_1", None, NOW);
+    assert_eq!((d.friends.len(), d.incoming.len()), (friends + 1, 1));
+    assert!(d.notifications.iter().find(|n| n.id == "n_mock_2").unwrap().read);
+    assert_eq!(d.notifications_unread, 4);
+    d.declined("r_mock_2");
+    d.declined("r_mock_3");
+    assert!(d.incoming.is_empty() && d.outgoing.is_empty());
+}
+
+#[test]
+fn presence_reports_rooms_careers_the_game_and_the_launcher() {
+    let room = RoomNow {
+        code: "F1-ABC123".into(),
+        coop: false,
+        members: 6,
+        seats: 10,
+    };
+    let r = presence::activity(true, false, Some(&room));
+    assert_eq!(
+        (r.kind, r.text.as_str(), r.room_code.as_deref()),
+        (ActivityKind::Room, "In a race room · 6/10", Some("F1-ABC123"))
+    );
+    let career = RoomNow { coop: true, ..room };
+    assert_eq!(
+        presence::activity(true, false, Some(&career)).text,
+        "In a Co-op career"
+    );
+    assert_eq!(presence::activity(true, true, None).kind, ActivityKind::TimeTrial);
+    assert_eq!(presence::activity(true, false, None).text, "In F1 25");
+    assert_eq!(presence::activity(false, false, None).text, "In the launcher");
+}
+
+#[test]
+fn away_comes_after_ten_idle_minutes_and_never_over_a_chosen_status() {
+    let idle = presence::AWAY_AFTER + Duration::from_secs(1);
+    let busy = Duration::from_secs(3);
+    assert_eq!(
+        presence::auto_status(Status::Online, false, idle, false),
+        Some(AutoStatus::Away)
+    );
+    assert_eq!(
+        presence::auto_status(Status::Online, false, idle, true),
+        None,
+        "the game is running"
+    );
+    assert_eq!(presence::auto_status(Status::Online, false, busy, false), None);
+    assert_eq!(
+        presence::auto_status(Status::Away, true, busy, false),
+        Some(AutoStatus::Back)
+    );
+    assert_eq!(
+        presence::auto_status(Status::Away, false, busy, false),
+        None,
+        "picked by hand"
+    );
+    assert_eq!(presence::auto_status(Status::Dnd, false, idle, false), None);
+}
+
+#[test]
+fn popups_follow_the_switches_and_stay_quiet_when_busy() {
+    let prefs = SocialPopups::default();
+    let jordi = mock::card(mock::JORDI).unwrap();
+    let dm = Arrived::Dm {
+        from: jordi.clone(),
+        message: message("m", mock::JORDI, 0),
+    };
+    let popup = popup_for(&dm, &prefs, false, None).unwrap();
+    assert_eq!(
+        (popup.title.as_str(), popup.act),
+        ("Jordi", Act::Reply(mock::JORDI.into()))
+    );
+    assert!(popup_for(&dm, &prefs, true, None).is_none(), "do not disturb");
+    assert!(
+        popup_for(&dm, &prefs, false, Some(mock::JORDI)).is_none(),
+        "already open"
+    );
+    let hidden = SocialPopups {
+        previews: false,
+        ..SocialPopups::default()
+    };
+    assert_eq!(
+        popup_for(&dm, &hidden, false, None).unwrap().body,
+        "Sent you a message"
+    );
+    let online = Arrived::FriendOnline(jordi);
+    assert!(
+        popup_for(&online, &prefs, false, None).is_none(),
+        "off by default"
+    );
+    for n in mock::notifications(NOW).items {
+        let p = popup_for(&Arrived::Notification(n.clone()), &prefs, false, None);
+        assert_eq!(p.is_some(), n.kind != NotificationKind::System, "{:?}", n.kind);
+    }
+    let no_invites = SocialPopups {
+        invites: false,
+        ..SocialPopups::default()
+    };
+    let invite = mock::notifications(NOW).items.remove(0);
+    assert!(popup_for(&Arrived::Notification(invite), &no_invites, false, None).is_none());
+}

@@ -273,10 +273,6 @@ impl Shell {
             ),
         };
         let (matched, total) = self.addons.shown;
-        let note = match vanilla {
-            true => trf!("Switch away from {vanilla} to use addons", vanilla = VANILLA),
-            false => tr("Lower in the list wins").to_owned(),
-        };
         h_flex()
             .h(px(34.))
             .px(px(12.))
@@ -291,24 +287,24 @@ impl Shell {
                         .child(trf!("{matched} of {total}", matched = matched, total = total)),
                 )
             })
-            .child(
-                h_flex()
-                    .id("load-order-note")
-                    .flex_shrink_0()
-                    .gap(px(5.))
-                    .text_size(px(12.))
-                    .text_color(p.text_muted)
-                    .child(Icon::new(IconName::Info).size(px(13.)))
-                    .child(note)
-                    .when(!vanilla, |d| {
-                        d.tooltip(|window, cx| {
+            .when(!vanilla, |d| {
+                d.child(
+                    h_flex()
+                        .id("load-order-note")
+                        .flex_shrink_0()
+                        .gap(px(5.))
+                        .text_size(px(12.))
+                        .text_color(p.text_muted)
+                        .child(Icon::new(IconName::Info).size(px(13.)))
+                        .child(tr("Lower in the list wins"))
+                        .tooltip(|window, cx| {
                             Tooltip::new(tr(
                                 "When two addons change the same thing, the one lower in the list wins.",
                             ))
                             .build(window, cx)
-                        })
-                    }),
-            )
+                        }),
+                )
+            })
             .into_any_element()
     }
 }
@@ -500,11 +496,7 @@ impl Shell {
     fn addons_subtitle(&self) -> String {
         let installed = trf!("{count} installed", count = self.library.listed().count());
         if self.vanilla() {
-            trf!(
-                "{installed} · {vanilla} plays the game without them",
-                installed = installed,
-                vanilla = VANILLA
-            )
+            installed
         } else {
             let on = self.library.listed().filter(|m| self.addon_on(m)).count();
             let line = match self.prefs.use_profiles {

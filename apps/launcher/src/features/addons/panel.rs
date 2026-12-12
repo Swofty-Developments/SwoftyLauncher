@@ -206,7 +206,7 @@ impl Shell {
     }
 
     /// Overview · Settings · Changelog · Conflicts, the open one underlined.
-    pub(super) fn detail_tabs(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn addon_panel_tabs(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
         let conflicts = self.pairs_of(&m.manifest.id).count();
         let has_settings = !m.manifest.options.is_empty();
         h_flex()

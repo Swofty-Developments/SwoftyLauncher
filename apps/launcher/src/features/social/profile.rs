@@ -402,6 +402,7 @@ impl Shell {
 
     /// Opens the player's own profile, with its editor when `edit`.
     pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
+        self.navigation.popover = None;
         self.social.profile.edit_when_loaded = edit;
         self.open_profile(None, cx);
     }

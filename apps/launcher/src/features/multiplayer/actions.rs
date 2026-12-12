@@ -327,7 +327,7 @@ impl Shell {
         }
     }
 
-    /// Joins the room with `code` the way typing its code does.
+    /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks.
     pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         self.room_play(Start::Join(code), window, cx);
     }

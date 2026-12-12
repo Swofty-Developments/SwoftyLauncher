@@ -389,6 +389,11 @@ impl Multiplayer {
         self.away = false;
     }
 
+    /// The room this launcher is in, once the room server has said what it is.
+    pub(crate) fn room_state(&self) -> Option<&SessionState> {
+        self.session.as_ref().and(self.state.as_ref())
+    }
+
     pub(crate) fn focus(&self) -> RoomFocus {
         room_focus(self.in_room(), self.away)
     }

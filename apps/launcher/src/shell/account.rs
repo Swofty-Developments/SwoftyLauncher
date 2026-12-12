@@ -380,6 +380,7 @@ impl Host<Account> for Shell {
 
     fn changed(&mut self, change: AccountChange, cx: &mut Context<Self>) {
         self.overlays.login_sheet = false;
+        self.navigation.frost = false;
         crate::features::store::StorePage::sync(self, cx);
         if matches!(change, AccountChange::Left) {
             self.room_leave(cx);
@@ -399,6 +400,7 @@ impl Host<Account> for Shell {
             crate::features::browser::Browser::fetch_catalog(self, cx);
         }
         self.follow_online_access(cx);
+        self.social_follow_account(cx);
     }
 }
 
@@ -452,23 +454,23 @@ mod account_tests {
 
         let out = Account::default();
         assert!(!out.coop(), "signed out");
-        assert!(pages(&out) == vec![Page::Online]);
+        assert!(pages(&out).is_empty());
 
         let unsaid = signed_in(serde_json::json!({"allowed": true}));
         assert!(
             !unsaid.coop(),
             "a sign-in the server said nothing about co-op for"
         );
-        assert!(pages(&unsaid) == vec![Page::Multiplayer, Page::Online]);
+        assert!(pages(&unsaid) == vec![Page::Multiplayer]);
         let refused = signed_in(serde_json::json!({"allowed": true, "coop": false}));
         assert!(!refused.coop());
 
         let cleared = signed_in(serde_json::json!({"allowed": true, "coop": true}));
         assert!(cleared.coop());
-        assert!(pages(&cleared) == vec![Page::Multiplayer, Page::Online]);
+        assert!(pages(&cleared) == vec![Page::Multiplayer]);
         let alone = signed_in(serde_json::json!({"allowed": false, "coop": true}));
         assert!(alone.coop());
-        assert!(pages(&alone) == vec![Page::Online]);
+        assert!(pages(&alone).is_empty());
     }
 
     #[test]
