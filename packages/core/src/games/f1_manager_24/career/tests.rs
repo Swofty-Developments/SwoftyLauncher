@@ -286,7 +286,7 @@ fn every_section_reads_the_fixture() {
     );
     assert!(cell(&calendar, 3, "weather_r").target.is_some());
     assert_eq!(cell(&calendar, 3, "weather_r").text, "Cloudy");
-    assert_eq!(calendar.rows[2].label, "Round 3 Silverstone");
+    assert_eq!(calendar.rows[2].label, "Silverstone");
     let teams = career.view("teams").unwrap();
     assert_eq!(teams.rows.len(), 2);
     assert_eq!(cell(&teams, 2, "balance").text, "$2,898,454");
@@ -301,7 +301,7 @@ fn every_section_reads_the_fixture() {
     assert_eq!(crew.rows.len(), 2);
     assert_eq!(
         crew.fields[crew.field("stat32").unwrap()].label,
-        "Front And Rear Jacks"
+        "Front and Rear Jacks"
     );
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
     let results = career.view("results").unwrap();
@@ -491,6 +491,69 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         assert_eq!(rows_of(&career, table, 7), 0, "{table}");
     }
     assert!(career.view("drivers").unwrap().rows.iter().all(|r| r.id != 7));
+}
+
+#[test]
+fn a_driver_takes_a_free_race_number_and_the_champion_keeps_the_1() {
+    let (_, path) = fixture("race-numbers");
+    let mut career = Career::open(&path).unwrap();
+    let number = |c: &Career, id: i64| cell(&c.view("drivers").unwrap(), id, "number").value.clone();
+    let holders = |c: &Career| -> Vec<(i64, i64)> {
+        c.db()
+            .conn
+            .prepare("SELECT Number, CurrentHolder FROM Staff_DriverNumbers WHERE CurrentHolder IS NOT NULL ORDER BY Number")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let drivers = career.view("drivers").unwrap();
+    let f = drivers.field("number").unwrap();
+    assert!(drivers.fields[f].editable && !drivers.fields[f].proven);
+
+    career.set_field("drivers", 1, "number", "#7").unwrap();
+    assert_eq!(number(&career, 1), Cell::Int(7));
+    assert_eq!(holders(&career), vec![(4, 3), (7, 1), (16, 2), (81, 4)]);
+    let err = career
+        .set_field("drivers", 1, "number", "16")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("number 16 is Charles Leclerc's"), "{err}");
+    for bad in ["0", "100", "seven"] {
+        let err = career
+            .set_field("drivers", 1, "number", bad)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("1 to 99"), "{err}");
+    }
+    let err = career
+        .set_field("drivers", 1, "number", "50")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no race number 50"), "{err}");
+    let err = career
+        .set_field("drivers", 5, "number", "9")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no F1 seat"), "{err}");
+
+    career.set_field("drivers", 1, "number", "1").unwrap();
+    assert_eq!(number(&career, 1), Cell::Int(1));
+    career.set_field("drivers", 1, "number", "9").unwrap();
+    assert_eq!(number(&career, 1), Cell::Int(9));
+    assert_eq!(holders(&career), vec![(1, 1), (4, 3), (9, 1), (16, 2), (81, 4)]);
+    let made = career.changes().len();
+    career.set_field("drivers", 1, "number", "9").unwrap();
+    assert_eq!(career.changes().len(), made);
+    assert!(
+        career
+            .changes()
+            .last()
+            .unwrap()
+            .label
+            .starts_with("Lewis Hamilton: Number")
+    );
 }
 
 #[test]

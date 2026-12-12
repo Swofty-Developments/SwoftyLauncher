@@ -168,13 +168,19 @@ struct Target {
     column: &'static str,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Code that writes a field whose value is spread over rows a single cell edit can't reach: it takes the row's id
+/// and the text typed.
+type Set = fn(&mut Writer, i64, &str) -> Result<()>;
+
+#[derive(Clone)]
 struct Field {
     key: String,
     label: String,
     kind: Kind,
     expr: String,
     target: Option<Target>,
+    /// For a field written by code, the table it lives in and the code.
+    set: Option<(&'static str, Set)>,
     choices: Option<Choices>,
     /// An expression over the row that makes this field read-only when true.
     lock: Option<&'static str>,
@@ -370,6 +376,14 @@ impl Builder {
         self
     }
 
+    /// The field before waits for a box run, though the fields around it are proven.
+    fn unproven(mut self) -> Self {
+        if let Some(f) = self.fields.last_mut() {
+            f.proven = false;
+        }
+        self
+    }
+
     fn show(mut self, key: &str, label: &str, kind: Kind, expr: &str) -> Self {
         self.fields.push(Field {
             key: key.into(),
@@ -377,10 +391,28 @@ impl Builder {
             kind,
             expr: expr.into(),
             target: None,
+            set: None,
             choices: None,
             lock: None,
             proven: self.proven,
         });
+        self
+    }
+
+    /// A field that `set` writes, shown by `expr`; `table` is where its value lives.
+    fn edit_with(
+        mut self,
+        key: &str,
+        label: &str,
+        kind: Kind,
+        expr: &str,
+        table: &'static str,
+        set: Set,
+    ) -> Self {
+        self = self.show(key, label, kind, expr);
+        if let Some(f) = self.fields.last_mut() {
+            f.set = Some((table, set));
+        }
         self
     }
 
@@ -403,6 +435,7 @@ impl Builder {
                 table,
                 column,
             }),
+            set: None,
             choices: None,
             lock: None,
             proven: self.proven,
@@ -455,6 +488,15 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             "{id} is not a section: a list under a row is section/list/row"
         ))),
     }
+}
+
+/// The code that writes the field `key` of the section `id`, for a field written by code.
+pub(super) fn setter(db: &Db, id: &str, key: &str) -> Result<Option<Set>> {
+    Ok(spec(db, id)?
+        .fields
+        .iter()
+        .find(|f| f.key == key)
+        .and_then(|f| f.set.map(|(_, set)| set)))
 }
 
 /// The parameters of a section's query: the parent row's id as `?1` when the query takes it.
@@ -624,15 +666,20 @@ fn show(kind: Kind, value: &Cell, today: i64, choices: Option<&[(i64, String)]>)
             .real()
             .map(|r| format!("{:.1}%", r * 100.0))
             .unwrap_or_else(|| v.text()),
-        (Kind::Real, Cell::Real(r)) => {
-            let s = format!("{r:.2}");
-            s.trim_end_matches('0').trim_end_matches('.').to_owned()
-        }
+        (Kind::Real, v) => v.real().map(decimal).unwrap_or_else(|| v.text()),
         (Kind::Choice, v) => v
             .int()
             .and_then(|i| choices?.iter().find(|(id, _)| *id == i).map(|(_, l)| l.clone()))
             .unwrap_or_else(|| v.text()),
         (_, v) => v.text(),
+    }
+}
+
+/// A measure with one decimal, or two below 10, where the second still tells values apart: `19.3`, `24.0`, `3.85`.
+fn decimal(r: f64) -> String {
+    match r.abs() < 10.0 {
+        true => format!("{r:.2}"),
+        false => format!("{r:.1}"),
     }
 }
 
@@ -739,8 +786,8 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                 }
                 _ => None,
             };
-            let target = match (&f.target, locked || field_locked[i]) {
-                (Some(t), false) => {
+            let target = match (&f.target, f.set, locked || field_locked[i]) {
+                (Some(t), _, false) => {
                     let at = aliases
                         .iter()
                         .position(|a| *a == t.alias)
@@ -751,6 +798,11 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                         column: t.column.into(),
                     })
                 }
+                (None, Some((table, _)), false) => Some(CellRef {
+                    table: table.into(),
+                    rowid: row_id,
+                    column: f.key.clone(),
+                }),
                 _ => None,
             };
             out.push(CellView {
@@ -777,7 +829,7 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                 key: f.key.clone(),
                 label: f.label.clone(),
                 kind: f.kind,
-                editable: f.target.is_some(),
+                editable: f.target.is_some() || f.set.is_some(),
                 proven: f.proven,
                 choices,
             })

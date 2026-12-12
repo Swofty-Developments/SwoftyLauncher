@@ -47,7 +47,7 @@ fn car(_: &Db, _: &str) -> Result<Spec> {
             .choose(PART_STATS)
             .edit(
                 "rating",
-                "Rating",
+                "Figure",
                 Kind::Real,
                 "v",
                 "Parts_Designs_StatValues",
@@ -55,7 +55,7 @@ fn car(_: &Db, _: &str) -> Result<Spec> {
             )
             .edit(
                 "value",
-                "Value",
+                "Score",
                 Kind::Real,
                 "v",
                 "Parts_Designs_StatValues",

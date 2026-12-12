@@ -209,6 +209,15 @@ impl Career {
             .target
             .clone()
             .ok_or_else(|| Error::Other(format!("{}: {} can't be changed here", r.label, f.label)))?;
+        if let Some(set) = sections::setter(&self.db, section, field)? {
+            let label = format!("{}: {}", r.label, f.label);
+            return self
+                .write(|w| {
+                    w.label(label);
+                    set(w, row, text)
+                })
+                .map(|(_, made)| made);
+        }
         let text = match (view.choices(at_row, i), f.kind) {
             (Some(choices), Kind::Choice) => choices
                 .iter()
