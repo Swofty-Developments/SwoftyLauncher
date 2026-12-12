@@ -229,6 +229,22 @@ It opens the **SWOFTY** menu:
 
 <!-- TODO(docs): the main menu shot is proof/uicore/std-02 (2026-12-12); About is the uicore lane's run5 after 5588574d9 (proof/uicore/run5-05, cropped to the menu, which leaves out its debug line). Its Addons shot (02) shows the broadcast overlay, which stays out of the docs until swofty clears the DaniGu port: an Addons shot needs a run without it. -->
 
+## Troubleshooting
+
+Play won't start the game while the build would leave out part of an addon that is on: one of its records, its track or a database change. Nothing is placed in the game, and Play stops with:
+
+```text
+the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: example.weekend-box: registry/records.json: nope corner is left out: this launcher doesn't know the nope registry. Turn off Weekend Box in the Library to play without it.
+```
+
+The Library's **Swofty** card shows the same lines under **Play won't start the game until this is fixed**. Turn the addon off, or install a version made for this launcher. Play names five problems at most, and `build/built.json` lists them all. A movie that is left out doesn't stop Play: the log has a `warning:` line for it.
+
+`Swofty Std's schemas folder … is missing, so the build would leave the addons' records out` means the launcher's own files are incomplete. No addon causes it: reinstall the launcher.
+
+If the **SWOFTY** menu says `Changes here apply in this screen; set them in Swofty Launcher to apply everywhere.`, the game can't reach the launcher, and the log has `no options bridge, so in-game option changes stay in the screen they're made in: …`. Change the option in the Library instead.
+
+<!-- TODO(docs): the refusal is the launch lane's build/mod.rs (refusal, way_out, NAMED_PROBLEMS = 5, problems_with) and play.rs (195c509a7, e1718626f, in launch 955a3c467); the problem texts from build/records.rs and build/database.rs ("<id>: <file>: <registry> <key> is left out: <why>", "<id>/<key>: its database change is left out: …"); records::COSMETIC = ["movie"]; the Swofty card's callout is game_addons.rs side_core_card with core_problems. The example's addon and registry are made up, in the build tests' form (build/tests.rs "problems"). "Reinstall the launcher" is not in the code: the schemas folder ships with the launcher (internals.md, The registry). The no-bridge line is play.rs; the note is menu.js 8033993a1 when bridge.connected() is false. Not seen in a run yet: a refusal in the launcher's UI. -->
+
 ## Send Logs
 
 [Send Logs to Developers](/using/send-logs) adds an `f1_manager_24/` folder to the zip:
