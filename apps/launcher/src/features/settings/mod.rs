@@ -226,6 +226,7 @@ pub(super) fn addon_recheck_description(state: &AddonRecheck, skipped_count: usi
     }
 }
 
+#[derive(Default)]
 pub struct Settings {
     pub category: Category,
     pub usage: Option<Usage>,
@@ -234,39 +235,39 @@ pub struct Settings {
     pub clearing: bool,
     pub cache: GameCopy,
     pub addon_recheck: AddonRecheck,
-    search: Entity<InputState>,
+    search: Option<SearchBox>,
     social: privacy::SocialSettings,
-    _search: Subscription,
+}
+
+/// The rail's search box, which redraws the page as the player types.
+struct SearchBox {
+    input: Entity<InputState>,
+    _changed: Subscription,
 }
 
 impl Settings {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let search = cx.new(|cx| {
+        let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(tr("Search settings"))
                 .clean_on_escape()
         });
-        let changed = cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
+        let changed = cx.subscribe(&input, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
             }
         });
         Self {
-            category: Category::default(),
-            usage: None,
-            prunable: Default::default(),
-            measuring: false,
-            clearing: false,
-            cache: GameCopy::default(),
-            addon_recheck: AddonRecheck::default(),
-            search,
-            social: Default::default(),
-            _search: changed,
+            search: Some(SearchBox {
+                input,
+                _changed: changed,
+            }),
+            ..Self::default()
         }
     }
 
     fn query(&self, cx: &App) -> Option<Query> {
-        Query::parse(&self.search.read(cx).value())
+        Query::parse(&self.search.as_ref()?.input.read(cx).value())
     }
 }
 
@@ -343,7 +344,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shell = cx.entity().downgrade();
-        let search = self.settings.search.clone();
+        let search = self.settings.search.as_ref().map(|s| s.input.clone());
         let nothing = counts.as_ref().is_some_and(Vec::is_empty);
         let shown: Vec<(Category, Option<usize>)> = match counts {
             Some(counts) => counts.into_iter().map(|(c, n)| (c, Some(n))).collect(),
@@ -353,15 +354,15 @@ impl Shell {
             .w(px(NAV_WIDTH))
             .flex_shrink_0()
             .gap(px(2.))
-            .child(
+            .children(search.as_ref().map(|input| {
                 div().pb(px(10.)).child(
-                    Input::new(&self.settings.search).cleanable(true).prefix(
+                    Input::new(input).cleanable(true).prefix(
                         Icon::new(IconName::Search)
                             .size(px(14.))
                             .text_color(p.text_placeholder),
                     ),
-                ),
-            )
+                )
+            }))
             .child(
                 v_flex()
                     .gap(px(2.))
@@ -374,7 +375,9 @@ impl Shell {
                             category.label(),
                             count.is_none() && category == current,
                             move |window, cx| {
-                                search.update(cx, |s, cx| s.set_value("", window, cx));
+                                if let Some(search) = &search {
+                                    search.update(cx, |s, cx| s.set_value("", window, cx));
+                                }
                                 shell
                                     .update(cx, |s, cx| {
                                         s.settings.category = category;
