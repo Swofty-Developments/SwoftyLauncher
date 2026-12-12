@@ -1,6 +1,6 @@
 //! What a build depends on, hashed, so a Play whose inputs haven't changed places the last build again: the
-//! launcher version, the game's base containers, the core's files and each addon on with its version, options and
-//! files.
+//! launcher version, the game's base containers, the core's files, the registries' schemas, the player's picks and
+//! each addon on with its version, options and files.
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use super::addons::OnAddon;
 
 /// Raised when the build's output changes for the same inputs.
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 
 fn files(hash: &mut Sha256, dir: &Path) {
     for (rel, path) in super::ui::files_under(dir) {
@@ -23,8 +23,8 @@ fn files(hash: &mut Sha256, dir: &Path) {
     }
 }
 
-/// The hash of a build's inputs.
-pub fn inputs(stock: &str, core: Option<&Path>, on: &[OnAddon]) -> String {
+/// The hash of a build's inputs; `extra` is what else the std lib brings, such as its schemas and the player's picks.
+pub fn inputs(stock: &str, core: Option<&Path>, extra: &str, on: &[OnAddon]) -> String {
     let mut hash = Sha256::new();
     hash.update(format!(
         "schema {SCHEMA}\nlauncher {}\n",
@@ -38,14 +38,16 @@ pub fn inputs(stock: &str, core: Option<&Path>, on: &[OnAddon]) -> String {
         }
         None => hash.update("no core\n"),
     }
+    hash.update(format!("std {extra}\n"));
     for a in on {
         hash.update(format!(
-            "addon {}\0{}\0{:?}\0{:?}\0{}\n",
+            "addon {}\0{}\0{:?}\0{:?}\0{}\0{}\n",
             a.id,
             a.version,
             a.kinds,
             a.entry,
-            serde_json::Value::Object(a.options.clone())
+            serde_json::Value::Array(a.option_list.clone()),
+            serde_json::Value::Object(a.saved.clone())
         ));
         files(&mut hash, &a.dir);
     }
