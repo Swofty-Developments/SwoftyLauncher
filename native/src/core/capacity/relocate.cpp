@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -998,6 +999,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/session_bounds_attach.inc"
 #include "core/capacity/steering_wheel_clamp_attach.inc"
 #include "core/capacity/ghost_list_clamp_attach.inc"
+#include "core/capacity/failure_weights_attach.inc"
 
 void apply_all()
 {
@@ -1037,6 +1039,7 @@ void apply_all()
     session_bounds_attach::install();
     steering_wheel_clamp_attach::install();
     ghost_list_clamp_attach::install();
+    failure_weights_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
