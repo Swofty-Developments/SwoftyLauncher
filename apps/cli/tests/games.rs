@@ -661,3 +661,37 @@ fn levels_list_and_download_read_the_levels_server() {
     assert!(dir.join("level.json").is_file() && dir.join("thumbnail.png").is_file());
     assert!(run(&["levels", "mine"]).contains("downloaded"));
 }
+
+#[test]
+fn f1_manager_24_addons_build_restore_and_a_dry_run_play() {
+    let root = Root::new("f1m");
+    fn with<'a>(rest: &[&'a str]) -> Vec<&'a str> {
+        [&["--game", "f1_manager_24"][..], rest].concat()
+    }
+    root.write(
+        "src/overlay/swofty.json",
+        r#"{"id":"swofty.f1m-overlay","name":"Overlay","version":"1.0.0","compat":{"game":"f1_manager_24"},"kind":"ui"}"#,
+    );
+    root.write(
+        "src/overlay/ui/swofty/addons/swofty.f1m-overlay/main.js",
+        "define([], () => {});",
+    );
+    root.write("game/F1Manager24.exe", "MZ");
+    let src = root.0.join("src/overlay").display().to_string();
+    let game = root.0.join("game").display().to_string();
+    let out = root.ok(&with(&["addons", "install", &src]));
+    assert!(out.contains("installed swofty.f1m-overlay 1.0.0 (on)"), "{out}");
+    assert!(root.ok(&with(&["addons", "list"])).contains("swofty.f1m-overlay"));
+    root.ok(&with(&["build", "--game", &game]));
+    let out = root.ok(&with(&["play", "--dry-run", "--dir", &game]));
+    assert!(out.contains(&format!("copy {game}")), "{out}");
+    let out = root.ok(&with(&["restore"]));
+    assert!(out.starts_with("restored: "), "{out}");
+    let e = root.fails(&with(&["apply"]));
+    assert!(
+        e.contains(
+            "this command is for F1 25; for F1 Manager 2024 use addons, play, build, restore or games"
+        ),
+        "{e}"
+    );
+}
