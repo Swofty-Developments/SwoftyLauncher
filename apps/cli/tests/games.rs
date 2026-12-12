@@ -691,7 +691,7 @@ fn f1_manager_24_addons_build_restore_and_a_dry_run_play() {
     let e = root.fails(&with(&["apply"]));
     assert!(
         e.contains(
-            "this command is for F1 25; for F1 Manager 2024 use addons, play, build, restore or games"
+            "this command is for F1 25; for F1 Manager 2024 use addons, play, build, restore, career or games"
         ),
         "{e}"
     );
