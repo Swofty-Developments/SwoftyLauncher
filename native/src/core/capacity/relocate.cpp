@@ -21,6 +21,7 @@
 #include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/diagnostics/field_census.hpp"
