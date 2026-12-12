@@ -23,6 +23,7 @@ fn message(id: &str, from: &str, at_ms: i64) -> Message {
         body: "hi".into(),
         at: at_ms,
         nonce: None,
+        removed: false,
     }
 }
 

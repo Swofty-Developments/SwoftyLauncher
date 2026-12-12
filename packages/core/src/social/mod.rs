@@ -350,6 +350,9 @@ pub struct Message {
     pub at: i64,
     #[serde(default)]
     pub nonce: Option<String>,
+    /// Staff took it down: the server swapped the body for "Message removed by staff".
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// `GET /v1/social/dm/{user_id}`, oldest first.
