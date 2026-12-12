@@ -177,6 +177,36 @@ The build names the first line that breaks a rule and counts the rest:
 Test Ring would crash F1 25 when a session on it starts: the game can't load its AI data, because corner start 12 starts at gate 0, the first gate of the lap, where no corner can start. Ask the track's author to fix it. Turn Test Ring off in this profile, and set any race weekend that uses it back to another track.
 ```
 
+## Limits the build warns about
+
+Some limits of F1 25 come from reading the game's code rather than from a crash seen in game, or matter only for some players. The build doesn't stop on them. It warns, names the track and says what to change, and builds the track as it is. A track within every limit gets no warning.
+
+- **Waypoints per AI gate.** The game reads at most 9 waypoints per gate of the racing line, one of each type from `left_racing_limit` to `right_run_off`, with ids 0 to 8 in that order. Fewer are fine: the game fills in the missing ones. A gate with more waypoints, an id past 8, ids out of order or another type stops the game loading the AI data there:
+
+  ```text
+  testring: Test Ring's AI racing line has more waypoints than F1 25 reads: gate 3 has 10 waypoints. The game reads at most 9 waypoints per gate, one of each type from left_racing_limit to right_run_off, with ids 0 to 8 in that order, and stops loading the AI data at a gate with others, so a session on Test Ring can crash as it loads. Ask the track's author to fix it.
+  ```
+- **Marshal light zones.** The game copies every `marshal_light_zone` of the track markup into a list of 21 in its UDP telemetry session data, so zones past 21 overwrite the session fields after that list, which telemetry apps then read wrong:
+
+  ```text
+  testring: Test Ring has 22 marshal light zones (marshal_light_zone in its track markup), and F1 25 copies them all into a list of 21 in its UDP telemetry session data, so the zones past 21 overwrite the session fields after that list. Ask the track's author to merge neighbouring zones into 21 or fewer.
+  ```
+
+The build measures the lap along the racing line's `track` route, from gate to gate, and compares it with the `length_metres` of the base track's `tracks.Track` row. Two values a track takes from its base don't scale with the lap:
+
+- **ERS harvest limit.** A rule of thumb, not a game limit: a lap needs about 1.69 MJ of harvest per km, and never less than 7.5 MJ. The build warns when the manifest's `ers.HarvestLimitMGUK` is below that, or when the manifest gives none and the lap is at least 1.5 times the base track's, so the cars keep the base track's limit ([ERS](/reference/installing-tracks#ers)):
+
+  ```text
+  testring: Test Ring's lap is 25.38 km, 5.2 times imola's 4.91 km, and its manifest sets no ers.HarvestLimitMGUK, so the cars keep imola's harvest limit. A rule of thumb, not a game limit: a lap needs about 1.69 MJ of harvest per km, and never less than 7.5 MJ; set it to 42.89 MJ or more.
+  ```
+- **AI difficulty lap times.** The cloned track row keeps the `ai_track_difficulties` lap times of the track it is cloned from (`copy_slot`, else `copy_from_track`). When the lap is at least 1.5 times that track's and no `track_overrides` path sets an `ai_track_difficulties.<vehicle package>.time`, the build warns:
+
+  ```text
+  testring: Test Ring's lap is 25.38 km, 4.7 times bahrain's 5.41 km, but its manifest's track_overrides set no ai_track_difficulties times, so the AI difficulty levels are matched to bahrain's lap times. Set ai_track_difficulties.<vehicle package>.time in track_overrides to this track's lap times.
+  ```
+
+More than 256 AI markers on one channel of a lane, which a very long track can reach, no longer crash the game: the in-game core's AI marker cap guard handles them, so the build doesn't check for them.
+
 ## Check the build
 
 ```sh
