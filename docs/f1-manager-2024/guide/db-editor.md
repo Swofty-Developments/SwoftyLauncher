@@ -53,9 +53,9 @@ The sidebar groups the sections:
 
 The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by team, then **Without a team** and **Retired**, with **Your team** on yours. Click a card for the person's **PROFILE**, **CONTRACT**, **STATUS** and **RATINGS**.
 
-The cards show each person's face and flag, and each team's logo, from your copy of the game. A person the game has no face for shows their initials on their team's colour.
+The cards show each person's face and flag, and each team's logo, from your copy of the game. A person the game has no face for shows their initials on their team's colour. **Teams**, **Pit crew** and **Constructors** show each team's logo beside its row, and **Race results** and **Career records** each driver's face.
 
-<!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5); future contracts from 923437442. Add the screenshot once proof exists. -->
+<!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5, a0ad66217); future contracts from 923437442. Add the screenshot once proof exists. -->
 
 **Compare** on up to four people of a section puts their ratings **Side by side**, with their **Average**. **Clear** empties it.
 
