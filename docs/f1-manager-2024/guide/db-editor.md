@@ -7,7 +7,7 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): retake the saves, take-seat, teams and news-desk shots, and their alt texts, once the box is back. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): the news-desk, inbox and pit-crew shots are retaken on feat adb9919be (proof/preview/adb9919be/a-03, a-04, a-05; the pit crew table without the duplicate column); retake the saves, take-seat and teams shots, and their alt texts, once the box is back. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
 
 ## Pick a save
 
@@ -130,6 +130,8 @@ The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or
 
 **Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. The game's own mail is in the game's English, read from your copy of the game, and dates are as the header writes them, `18 Feb, 2024`. **Search this section** filters it. Click a mail to read it with its cards and links.
 
+![The inbox: 1 mail, 1 unread, First Day from Bernadette Arnaud on 18 Feb, 2024](/screenshots/f1-manager-2024/db-editor-inbox.png)
+
 - **Mark read** and **Mark unread**, and **Delete**, on each mail. Mail the game still waits on, such as a question it waits for an answer to or a mail it waits for you to read, says **Waits for an answer** or **Waits to be read**, and can't be deleted: `The game still needs this mail`.
 - **Deleted (2)** lists the mail you deleted. **Restore** puts one back, also after a save.
 - **Clear read mail:** deletes the read mail of a category in one go, except mail the game waits on or keeps pinned.
@@ -176,7 +178,7 @@ swofty --game f1_manager_24 career news cleanup --yes                     # move
 
 `--from` takes `swofty`, `fia`, `board`, `team:<TeamID>`, `staff:<StaffID>` or `name:<any name>`. `--important` makes the game wait until it is read, and `--dry-run` shows the story and writes nothing.
 
-<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). The News desk shot is preview d087deafb/d-04-composer (sample career, cropped above the mail list and bottom bar); the card checkbox shows only for a driver or a team (desk.rs card_label). The game's English for mail and the header's dates are editor-news 62f62be68 and 669872979 (in feat 2e5a4a206); without a copy of the game a mail shows its key's words ("Mail welcome to f1 subject"). A launcher shot of the Inbox is still wanted once the box is back. Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
+<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). the card checkbox shows only for a driver or a team (desk.rs card_label). The game's English for mail and the header's dates are editor-news 62f62be68 and 669872979 (in feat 2e5a4a206); without a copy of the game a mail shows its key's words ("Mail welcome to f1 subject"). The launcher shots of the Inbox and the News desk are preview adb9919be a-03 and a-04 (sample career, bottom bar cropped). Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
 
 ## Change a value
 
