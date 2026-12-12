@@ -5,6 +5,7 @@ pub(super) enum Step {
     SmallAccount,
     AccountIconOnly,
     LogoOnly,
+    OffCentre,
     Collapsed,
 }
 
@@ -22,7 +23,7 @@ impl Step {
     }
 
     pub(super) fn wordmark(self) -> bool {
-        !matches!(self, Self::LogoOnly | Self::Collapsed)
+        !matches!(self, Self::LogoOnly | Self::OffCentre | Self::Collapsed)
     }
 
     pub(super) fn collapsed(self) -> bool {
@@ -47,16 +48,23 @@ const TAB_ICON_PAD_TIGHT: f32 = 20.;
 const CHAR: f32 = 7.4;
 /// The rule between the two groups of tabs, with its margins.
 pub(super) const RULE: f32 = 1. + 2. * 8. + 2. * 2.;
-/// The lock after each label of the right-hand group while signed out, with its gap.
+/// The lock after the label of each tab that needs a session, while signed out, with its gap.
 const LOCK: f32 = 12. + 4.;
 const NAME_CHAR: f32 = 8.2;
 const STATUS_CHAR: f32 = 6.6;
+/// The space between the account area and the window's right edge.
+pub(super) const ACCOUNT_MARGIN: f32 = INSET;
+/// The signed-in chip around its text: padding, the picture, gaps and the chevron.
+const CHIP: f32 = 8. + 28. + 8. + 8. + 14. + 8.;
+/// The chip with only the picture, the same size as the buttons beside it.
+const CHIP_SQUARE: f32 = 44.;
 
-/// What the tab strip holds: its labels, where the right-hand group starts, and whether that group is locked.
+/// What the tab strip holds: its labels, where the right-hand group starts, and how many tabs at its end are
+/// locked.
 pub(super) struct Strip<'a> {
     pub labels: &'a [&'a str],
     pub split: Option<usize>,
-    pub locked: bool,
+    pub locked: usize,
 }
 
 /// What the account area shows: nothing signed in, or the lengths of the name and of the status line.
@@ -69,10 +77,7 @@ pub(super) fn bar_width(window: f32, window_buttons: usize) -> f32 {
 pub(super) fn tabs_width(strip: &Strip, tight: bool) -> f32 {
     let pad = if tight { TAB_ICON_PAD_TIGHT } else { TAB_ICON_PAD };
     let labels = strip.labels;
-    let locks = match (strip.split, strip.locked && !tight) {
-        (Some(at), true) => labels.len().saturating_sub(at) as f32 * LOCK,
-        _ => 0.,
-    };
+    let locks = if tight { 0. } else { strip.locked as f32 * LOCK };
     labels
         .iter()
         .map(|l| (l.chars().count() as f32 * CHAR).max(26.) + pad)
@@ -82,18 +87,22 @@ pub(super) fn tabs_width(strip: &Strip, tight: bool) -> f32 {
         + locks
 }
 
+/// The widest the chip's text gets with the status line, and with the name alone.
+pub(super) const CHIP_TEXT: f32 = 150.;
+pub(super) const CHIP_TEXT_SMALL: f32 = 110.;
+
 fn account_width(account: Account, who: Who) -> f32 {
-    match (account, who) {
-        (Account::Full | Account::Small, None) => 40. + 18. + 10. + 6. * NAME_CHAR,
-        (Account::IconOnly, None) => 40. + 18.,
-        (Account::Full, Some((name, status))) => {
-            84. + (name as f32 * NAME_CHAR)
-                .max(status as f32 * STATUS_CHAR)
-                .min(170.)
+    ACCOUNT_MARGIN
+        + match (account, who) {
+            (Account::Full | Account::Small, None) => 2. * 16. + 18. + 8. + 6. * NAME_CHAR,
+            (Account::IconOnly, _) => CHIP_SQUARE,
+            (Account::Full, Some((name, status))) => {
+                CHIP + (name as f32 * NAME_CHAR)
+                    .max(status as f32 * STATUS_CHAR)
+                    .min(CHIP_TEXT)
+            }
+            (Account::Small, Some((name, _))) => CHIP + (name as f32 * NAME_CHAR).min(CHIP_TEXT_SMALL),
         }
-        (Account::Small, Some((name, _))) => 84. + (name as f32 * NAME_CHAR).min(110.),
-        (Account::IconOnly, Some(_)) => 46.,
-    }
 }
 
 pub(super) fn choose(width: f32, strip: &Strip, who: Who) -> Step {
@@ -103,11 +112,17 @@ pub(super) fn choose(width: f32, strip: &Strip, who: Who) -> Step {
         Step::SmallAccount,
         Step::AccountIconOnly,
         Step::LogoOnly,
+        Step::OffCentre,
     ] {
         let left = LOGO + if step.wordmark() { WORDMARK } else { 0. };
         let right = ACTIONS + account_width(step.account(), who);
         let tabs = tabs_width(strip, step.tight());
-        if width >= tabs + 2. * left.max(right) + 2. * GAP {
+        let sides = if step == Step::OffCentre {
+            left + right
+        } else {
+            2. * left.max(right)
+        };
+        if width >= tabs + sides + 2. * GAP {
             return step;
         }
     }
@@ -127,14 +142,24 @@ mod tests {
         Tab::ALL.iter().map(|t| t.label()).collect()
     }
 
+    fn locked(who: Who) -> usize {
+        if who.is_none() {
+            Tab::ALL.iter().filter(|t| t.needs_session()).count()
+        } else {
+            0
+        }
+    }
+
     fn strip<'a>(labels: &'a [&'a str], who: Who) -> Strip<'a> {
         Strip {
             labels,
             split: group_split(&Tab::ALL),
-            locked: who.is_none(),
+            locked: locked(who),
         }
     }
 
+    /// The step for a bar `bar` wide, and the room left of the tabs and right of them: the two sides share the
+    /// bar equally until one of them needs more than half.
     fn clearances(bar: f32, who: Who) -> (Step, f32, f32) {
         let labels = labels();
         let strip = strip(&labels, who);
@@ -142,8 +167,9 @@ mod tests {
         let left = LOGO + if step.wordmark() { WORDMARK } else { 0. };
         let right = ACTIONS + account_width(step.account(), who);
         let tabs = tabs_width(&strip, step.tight());
-        let half = bar / 2.;
-        (step, half - tabs / 2. - left, bar - right - (half + tabs / 2.))
+        let free = bar - tabs - 2. * GAP;
+        let left_box = (free / 2.).max(left).min(free - right);
+        (step, left_box + GAP - left, free - left_box + GAP - right)
     }
 
     #[test]
@@ -153,15 +179,16 @@ mod tests {
         let out = Strip {
             labels: &labels,
             split,
-            locked: true,
+            locked: 3,
         };
         let signed_in = Strip {
             labels: &labels,
             split,
-            locked: false,
+            locked: 0,
         };
-        assert_eq!(choose(1440., &out, None), Step::Full);
-        assert_eq!(choose(1440., &signed_in, Some((7, 21))), Step::Full);
+        assert_eq!(choose(1600., &out, None), Step::Full);
+        assert_eq!(choose(1600., &signed_in, Some((7, 21))), Step::Full);
+        assert_eq!(choose(1440., &signed_in, Some((7, 21))), Step::TightTabs);
     }
 
     #[test]
@@ -170,17 +197,17 @@ mod tests {
         let plain = Strip {
             labels: &labels,
             split: None,
-            locked: false,
+            locked: 0,
         };
         let ruled = Strip {
             labels: &labels,
             split: Some(4),
-            locked: false,
+            locked: 0,
         };
         let locked = Strip {
             labels: &labels,
             split: Some(4),
-            locked: true,
+            locked: 3,
         };
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         assert!(near(tabs_width(&ruled, false) - tabs_width(&plain, false), RULE));
@@ -203,6 +230,7 @@ mod tests {
             Step::SmallAccount,
             Step::AccountIconOnly,
             Step::LogoOnly,
+            Step::OffCentre,
             Step::Collapsed,
         ];
         for who in WHO {
@@ -278,5 +306,17 @@ mod tests {
         let strip = strip(&labels, None);
         assert_ne!(choose(1000., &strip, None), Step::Collapsed);
         assert!(choose(560., &strip, None) == Step::Collapsed);
+    }
+
+    #[test]
+    fn the_tabs_leave_the_centre_before_they_fold_into_the_dropdown() {
+        let labels = labels();
+        for who in WHO {
+            let strip = strip(&labels, who);
+            let widths: Vec<u32> = (300..1400)
+                .filter(|w| choose(*w as f32, &strip, who) == Step::OffCentre)
+                .collect();
+            assert!(!widths.is_empty(), "{who:?}");
+        }
     }
 }

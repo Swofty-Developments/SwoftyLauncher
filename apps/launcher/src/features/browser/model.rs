@@ -310,22 +310,10 @@ impl Verb {
     }
 }
 
-/// The tabs of an addon's page, under its facts.
+/// The tabs above the comments on an addon's page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DetailTab {
     #[default]
     Overview,
-    Comments,
     Versions,
-}
-
-impl DetailTab {
-    /// The tab a deep link's `name` asks for: `comments` or `versions`, else Overview.
-    pub(crate) fn named(name: &str) -> Self {
-        match name {
-            "comments" => Self::Comments,
-            "versions" => Self::Versions,
-            _ => Self::Overview,
-        }
-    }
 }

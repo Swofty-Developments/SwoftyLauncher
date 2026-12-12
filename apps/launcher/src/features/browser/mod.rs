@@ -50,7 +50,6 @@ const ICONS_DIR: &str = "icons";
 const AVATARS_DIR: &str = "avatars";
 const CARD_W: f32 = 300.;
 const GAP: f32 = 14.;
-const SIDE_W: f32 = 340.;
 const AUTHORS_SHOWN: usize = 8;
 const HELMET: &[u8] = include_bytes!("../../../assets/helmet.svg");
 const VERIFYING: u8 = 1;

@@ -7,6 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::social::Badge;
 use swofty_i18n::{tr, trf};
 
 use super::group::Group;
@@ -18,7 +19,19 @@ use crate::ui::form::SettingRow;
 use crate::ui::theme::Palette;
 
 const PICTURE_MAX_MB: u64 = 8;
-const FACE: f32 = 56.;
+const FACE: f32 = 72.;
+const BANNER: f32 = 72.;
+const HERO_PAD: f32 = 24.;
+
+/// The name of a badge the launcher knows, shown next to the player's name.
+fn badge_label(badge: Badge) -> Option<&'static str> {
+    match badge {
+        Badge::Staff => Some(tr("Staff")),
+        Badge::Supporter => Some(tr("Supporter")),
+        Badge::Creator => Some(tr("Creator")),
+        Badge::Other => None,
+    }
+}
 
 /// The full-width Discord login button in Discord's colour.
 fn discord_button(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
@@ -88,19 +101,42 @@ impl Shell {
             return vec![self.settings_log_in(busy, p, cx)];
         };
         let handle = self.settings.social.handle();
-        let face = face(who.picture.as_ref(), &who.id, &who.name, FACE, p);
-        let mut lines = v_flex().flex_1().min_w_0().gap(px(3.)).child(
+        let badges = self.settings.social.badges();
+        let ring = div().p(px(4.)).rounded_full().bg(p.surface).child(face(
+            who.picture.as_ref(),
+            &who.id,
+            &who.name,
+            FACE,
+            p,
+        ));
+        let mut name_line = h_flex().gap(px(8.)).items_center().child(
             div()
                 .truncate()
-                .text_size(px(16.))
+                .text_size(px(20.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(who.name.clone()),
         );
+        for label in badges.into_iter().filter_map(badge_label) {
+            name_line = name_line.child(
+                div()
+                    .px(px(8.))
+                    .py(px(1.))
+                    .rounded_full()
+                    .bg(p.accent.opacity(0.16))
+                    .border_1()
+                    .border_color(p.accent.opacity(0.4))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.accent_hover)
+                    .child(label),
+            );
+        }
+        let mut lines = v_flex().min_w_0().gap(px(4.)).child(name_line);
         if let Some(handle) = &handle {
             lines = lines.child(
                 div()
                     .truncate()
-                    .text_size(px(13.))
+                    .text_size(px(14.))
                     .text_color(p.text)
                     .child(format!("@{handle}")),
             );
@@ -112,52 +148,62 @@ impl Shell {
                 .text_color(p.text_muted)
                 .child(who.how.clone()),
         );
+        let actions = h_flex()
+            .gap(px(10.))
+            .items_center()
+            .child(
+                Button::new("settings-edit-profile")
+                    .primary()
+                    .icon(IconName::UserPen)
+                    .label(tr("Edit profile"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(true, cx))),
+            )
+            .child(
+                Button::new("settings-view-profile")
+                    .outline()
+                    .icon(IconName::UserRound)
+                    .label(tr("View profile"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(false, cx))),
+            )
+            .child(div().w(px(1.)).h(px(24.)).mx(px(4.)).bg(p.border_variant))
+            .child(
+                Button::new("settings-logout")
+                    .ghost()
+                    .icon(IconName::LogOut)
+                    .label(tr("Log out"))
+                    .disabled(busy)
+                    .when(self.game_busy(), |b| {
+                        b.tooltip(tr("Close the game to sign in or out"))
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| Account::sign_out(this, cx))),
+            );
         let card = v_flex()
             .w_full()
-            .px(px(20.))
-            .py(px(16.))
-            .gap(px(14.))
+            .relative()
+            .child(div().w_full().h(px(BANNER)).bg(linear_gradient(
+                90.,
+                linear_color_stop(p.accent.opacity(0.7), 0.),
+                linear_color_stop(p.accent.opacity(0.06), 1.),
+            )))
             .child(
                 h_flex()
                     .w_full()
-                    .gap(px(16.))
+                    .pl(px(HERO_PAD + FACE + 8. + 20.))
+                    .pr(px(HERO_PAD))
+                    .pt(px(14.))
+                    .pb(px(22.))
+                    .gap(px(18.))
                     .items_center()
-                    .child(face)
-                    .child(lines),
+                    .flex_wrap()
+                    .child(lines.flex_1())
+                    .child(actions),
             )
             .child(
-                h_flex()
-                    .gap(px(8.))
-                    .flex_wrap()
-                    .child(
-                        Button::new("settings-edit-profile")
-                            .outline()
-                            .tap_sm()
-                            .icon(IconName::UserPen)
-                            .label(tr("Edit profile"))
-                            .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(true, cx))),
-                    )
-                    .child(
-                        Button::new("settings-view-profile")
-                            .outline()
-                            .tap_sm()
-                            .icon(IconName::UserRound)
-                            .label(tr("View profile"))
-                            .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(false, cx))),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("settings-logout")
-                            .ghost()
-                            .tap_sm()
-                            .icon(IconName::LogOut)
-                            .label(tr("Log out"))
-                            .disabled(busy)
-                            .when(self.game_busy(), |b| {
-                                b.tooltip(tr("Close the game to sign in or out"))
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| Account::sign_out(this, cx))),
-                    ),
+                div()
+                    .absolute()
+                    .left(px(HERO_PAD))
+                    .top(px(BANNER - FACE / 2. - 4.))
+                    .child(ring),
             );
         let card_text = format!(
             "{} {} {} {} {} {}",
@@ -211,7 +257,7 @@ impl Shell {
         };
 
         vec![
-            Group::new(tr("Logged in")).item(card_text, card),
+            Group::new(tr("Logged in")).item(card_text, card).full(),
             Group::new(tr("Picture")).row(picture),
         ]
     }
@@ -273,17 +319,6 @@ impl Shell {
             ),
             card,
         )
-    }
-
-    /// Opens the player's own profile, or its editor when `edit`. This is the seam for `Page::Profile` (lane NAV)
-    /// and the profile editor (lane SOCB); until they land it only notes the request in the app log.
-    pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
-        crate::app::app_log::note(if edit {
-            "settings: edit own profile"
-        } else {
-            "settings: view own profile"
-        });
-        cx.notify();
     }
 
     pub(crate) fn pick_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {

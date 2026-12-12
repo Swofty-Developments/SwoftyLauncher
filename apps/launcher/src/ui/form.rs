@@ -13,9 +13,9 @@ use gpui_kit::*;
 
 use crate::ui::theme::{Palette, palette};
 
-const ROW_PAD_X: f32 = 20.;
-const ROW_PAD_Y: f32 = 14.;
-const SECTION_RADIUS: f32 = 8.;
+const ROW_PAD_X: f32 = 22.;
+const ROW_PAD_Y: f32 = 16.;
+const SECTION_RADIUS: f32 = 10.;
 
 #[derive(IntoElement)]
 pub struct SettingsSection {
@@ -57,7 +57,7 @@ impl RenderOnce for SettingsSection {
                     .child(
                         v_flex().flex_1().min_w_0().gap(px(2.)).child(
                             div()
-                                .text_size(px(15.))
+                                .text_size(px(16.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(self.title),
                         ),
@@ -144,7 +144,7 @@ impl RenderOnce for SettingRow {
                             .gap(px(3.))
                             .child(
                                 div()
-                                    .text_size(px(14.))
+                                    .text_size(px(15.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(self.title),
                             )
@@ -152,7 +152,7 @@ impl RenderOnce for SettingRow {
                                 d.child(
                                     div()
                                         .text_size(px(13.))
-                                        .line_height(px(18.))
+                                        .line_height(px(19.))
                                         .text_color(p.text_muted)
                                         .child(text),
                                 )
@@ -373,11 +373,11 @@ pub fn side_nav_item(
     let (click, key) = (on_select.clone(), on_select);
     h_flex()
         .id(id)
-        .h(px(36.))
+        .h(px(40.))
         .px(px(12.))
-        .gap(px(10.))
+        .gap(px(12.))
         .items_center()
-        .rounded(px(6.))
+        .rounded(px(8.))
         .border_1()
         .cursor_pointer()
         .text_size(px(14.))

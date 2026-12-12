@@ -10,8 +10,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::json;
-use swofty_core::social::{RoomChat, RoomMessage, RoomUser};
+use swofty_core::social::{RoomMessage, RoomUser};
 use swofty_i18n::{tr, trf};
 
 use super::report::ReportTarget;
@@ -128,7 +127,7 @@ impl Shell {
             }
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         let after = self
@@ -137,13 +136,12 @@ impl Shell {
             .lines
             .get(&code)
             .and_then(|l| l.last())
-            .map(|m| format!("?after={}", m.id))
-            .unwrap_or_default();
+            .map(|m| m.id.clone());
         cx.spawn(async move |this, cx| {
-            let path = format!("/v1/mp/lobbies/{code}/chat{after}");
+            let room = code.clone();
             let got = cx
                 .background_executor()
-                .spawn(async move { api.get_json::<RoomChat>(&path) })
+                .spawn(async move { client.room_chat(&room, after.as_deref()) })
                 .await;
             this.update(cx, |s, cx| {
                 if let Ok(chat) = got
@@ -197,28 +195,25 @@ impl Shell {
             cx.notify();
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         self.social.room_chat.sending = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let path = format!("/v1/mp/lobbies/{code}/chat");
+            let room = code.clone();
             let sent = cx
                 .background_executor()
-                .spawn(async move { api.post_value(&path, &json!({ "body": body, "nonce": nonce })) })
+                .spawn(async move { client.send_room_chat(&room, &body, &nonce) })
                 .await;
             this.update(cx, |s, cx| {
                 s.social.room_chat.sending = false;
-                match sent.map(|v| {
-                    serde_json::from_value::<RoomMessage>(v.get("message").cloned().unwrap_or_default())
-                }) {
-                    Ok(Ok(line)) => {
+                match sent {
+                    Ok(line) => {
                         merge(s.social.room_chat.lines.entry(code).or_default(), vec![line]);
                         s.social.room_chat.scroll.scroll_to_bottom();
                     }
-                    Ok(Err(_)) => {}
-                    Err(e) => s.social.room_chat.error = Some(e.message),
+                    Err(e) => s.social.room_chat.error = Some(e.to_string()),
                 }
                 cx.notify();
             })

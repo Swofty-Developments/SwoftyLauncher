@@ -7,7 +7,9 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{WindowExt, v_flex};
 use gpui_kit::*;
-use swofty_core::social::comments::{self, Reason};
+use swofty_core::social::NewReport;
+use swofty_core::social::client::Client;
+use swofty_core::social::comments::Reason;
 use swofty_i18n::tr;
 
 use super::mocked;
@@ -93,11 +95,17 @@ impl Shell {
             cx.notify();
             return;
         };
+        let report = NewReport {
+            target: "comment".to_owned(),
+            id,
+            reason: reason.key().to_owned(),
+            note,
+        };
         self.run_comments(
-            move || comments::report(&token, &id, reason, &note),
+            move || Client::new(&token).report(&report),
             move |s, answer, _| match answer {
                 Ok(()) => s.browser.toasts.push(thanks()),
-                Err(e) => s.browser.toasts.push(Notification::error(e.message)),
+                Err(e) => s.browser.toasts.push(Notification::error(e.to_string())),
             },
             cx,
         );

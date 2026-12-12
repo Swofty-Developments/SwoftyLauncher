@@ -7,8 +7,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::json;
-use swofty_core::social::{Report, ReportTarget, Reports, UserCard};
+use swofty_core::social::{Report, ReportTarget, UserCard, mock};
 use swofty_i18n::{tr, trf};
 
 use super::report::reason_word;
@@ -32,10 +31,10 @@ pub(crate) fn action_word(action: &str) -> &'static str {
     }
 }
 
-/// What a report's target is, as a short line above the reported text.
-pub(crate) fn target_word(t: &ReportTarget) -> String {
+/// What a report's target is, as a short line above the reported text; `addon` is the commented addon's name.
+pub(crate) fn target_word(t: &ReportTarget, addon: Option<&str>) -> String {
     match t.kind.as_str() {
-        "comment" => match &t.addon {
+        "comment" => match addon.or(t.addon.as_deref()) {
             Some(addon) => trf!("Comment on {addon}", addon = addon),
             None => tr("Comment").to_owned(),
         },
@@ -65,29 +64,28 @@ impl Shell {
     fn reports_load(&mut self, cx: &mut Context<Self>) {
         let closed = self.social.reports.closed;
         if super::mock() {
-            self.social.reports.list = Some(Ok(mock_reports()
+            self.social.reports.list = Some(Ok(mock::reports(swofty_core::catalog::now_secs())
+                .reports
                 .into_iter()
                 .filter(|r| (r.state == "closed") == closed)
                 .collect()));
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         self.social.reports.loading = true;
         cx.spawn(async move |this, cx| {
             let state = if closed { "closed" } else { "open" };
-            let got =
-                cx.background_executor()
-                    .spawn(async move {
-                        api.get_json::<Reports>(&format!("/v1/social/admin/reports?state={state}"))
-                    })
-                    .await;
+            let got = cx
+                .background_executor()
+                .spawn(async move { client.reports(state) })
+                .await;
             this.update(cx, |s, cx| {
                 let view = &mut s.social.reports;
                 view.loading = false;
                 if view.closed == closed {
-                    view.list = Some(got.map(|r| r.reports).map_err(|e| e.message));
+                    view.list = Some(got.map(|r| r.reports).map_err(|e| e.to_string()));
                 }
                 cx.notify();
             })
@@ -120,16 +118,16 @@ impl Shell {
             cx.notify();
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         self.social.reports.acting = Some(id.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let path = format!("/v1/social/admin/reports/{id}");
+            let report = id.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { api.post_value(&path, &json!({ "action": action })) })
+                .spawn(async move { client.act_on_report(&report, action) })
                 .await;
             this.update(cx, |s, cx| {
                 s.social.reports.acting = None;
@@ -138,7 +136,7 @@ impl Shell {
                     Err(e) => s
                         .account
                         .toasts
-                        .push(crate::shell::notices::Notification::error(e.message)),
+                        .push(crate::shell::notices::Notification::error(e.to_string())),
                 }
                 cx.notify();
             })
@@ -278,6 +276,12 @@ impl Shell {
         let when = crate::ui::format::ago_since(r.at as f64);
         let acting = self.social.reports.acting.as_deref() == Some(r.id.as_str());
         let open_target = target.map(|u| u.id.clone());
+        let addon_name = r
+            .target
+            .addon
+            .as_deref()
+            .and_then(|id| self.browser.find(id))
+            .map(|a| a.name.as_str());
         let head = h_flex()
             .gap(px(10.))
             .items_center()
@@ -319,7 +323,7 @@ impl Shell {
                 div()
                     .text_size(px(11.))
                     .text_color(p.text_placeholder)
-                    .child(target_word(&r.target)),
+                    .child(target_word(&r.target, addon_name)),
             );
         let quote = (!r.target.text.trim().is_empty()).then(|| {
             div()
@@ -406,88 +410,6 @@ impl Shell {
     }
 }
 
-fn person(id: &str, handle: &str, name: &str, accent: &str) -> Option<UserCard> {
-    Some(UserCard {
-        id: id.into(),
-        handle: handle.into(),
-        name: name.into(),
-        accent: Some(accent.into()),
-        ..UserCard::default()
-    })
-}
-
-/// The reports a debug build shows with `SWOFTY_SOCIAL_MOCK`.
-pub(crate) fn mock_reports() -> Vec<Report> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
-    let report =
-        |id: &str, ago: i64, kind: &str, who: Option<UserCard>, text: &str, reason: &str, note: &str| {
-            Report {
-                id: id.into(),
-                at: now - ago,
-                reporter: person("u_jordi", "jordi", "Jordi", "#4fd1b4"),
-                target: ReportTarget {
-                    kind: kind.into(),
-                    id: format!("{id}_t"),
-                    user: who,
-                    text: text.into(),
-                    addon: (kind == "comment").then(|| "Career Editor".to_owned()),
-                },
-                reason: reason.into(),
-                note: note.into(),
-                state: "open".into(),
-                action: None,
-                closed_by: None,
-            }
-        };
-    let spammer = person("u_spam", "freecoins", "FREE COINS", "#f27b6b");
-    let rude = person("u_rude", "raged", "Raged", "#ff8a3d");
-    vec![
-        report(
-            "rep_1",
-            420,
-            "comment",
-            spammer.clone(),
-            "Get free F1 coins at totally-real-site dot com!!!",
-            "spam",
-            "",
-        ),
-        report(
-            "rep_2",
-            3_600 * 3,
-            "room_message",
-            rude.clone(),
-            "you're the worst driver I've ever seen, quit",
-            "harassment",
-            "Kept going after the race ended.",
-        ),
-        report(
-            "rep_3",
-            3_600 * 26,
-            "user",
-            rude,
-            "",
-            "inappropriate",
-            "Their profile bio.",
-        ),
-        Report {
-            state: "closed".into(),
-            action: Some("remove".into()),
-            closed_by: person("873815509097918504", "swofty", "Swofty", "#8b7fd6"),
-            ..report(
-                "rep_4",
-                3_600 * 50,
-                "comment",
-                spammer,
-                "Buy followers cheap",
-                "spam",
-                "",
-            )
-        },
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,17 +427,10 @@ mod tests {
             addon: Some("F1 1990".into()),
             ..ReportTarget::default()
         };
-        assert_eq!(target_word(&t), "Comment on F1 1990");
+        assert_eq!(target_word(&t, Some("F1 1990")), "Comment on F1 1990");
         t.kind = "room_message".into();
-        assert_eq!(target_word(&t), "Room chat message");
+        assert_eq!(target_word(&t, None), "Room chat message");
         t.kind = "user".into();
-        assert_eq!(target_word(&t), "Profile");
-    }
-
-    #[test]
-    fn mock_reports_have_three_open_and_one_closed() {
-        let all = mock_reports();
-        assert_eq!(all.iter().filter(|r| r.state == "open").count(), 3);
-        assert_eq!(all.iter().filter(|r| r.state == "closed").count(), 1);
+        assert_eq!(target_word(&t, None), "Profile");
     }
 }

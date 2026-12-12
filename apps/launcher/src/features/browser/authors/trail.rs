@@ -144,6 +144,7 @@ impl Shell {
     pub(crate) fn discover_addon(&mut self, id: &str, cx: &mut Context<Self>) {
         self.browser.detail_tab = DetailTab::Overview;
         self.browser.comments.leave();
+        self.browser.about_open = false;
         let scrolled = self.browser.scroll.offset();
         let landing = self
             .browser

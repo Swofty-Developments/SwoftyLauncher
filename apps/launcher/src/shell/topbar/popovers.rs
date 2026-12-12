@@ -26,7 +26,16 @@ impl Shell {
             Popover::Notices => self.notices_panel(p, window, cx),
             Popover::Account => self.account_panel(p, cx),
         };
-        let panel = div().absolute().top(fixed(BAR_HEIGHT)).right(px(8.)).child(panel);
+        let panel = match which {
+            Popover::Notices => div().absolute().top(fixed(BAR_HEIGHT)).right(px(8.)),
+            Popover::Account => div()
+                .absolute()
+                .top(fixed(BAR_HEIGHT / 2. + 22. + 6.))
+                .right(fixed(
+                    super::fit::ACCOUNT_MARGIN + super::bar::window_controls_width(window),
+                )),
+        }
+        .child(panel);
         let panel = if cx.reduce_motion() {
             panel.into_any_element()
         } else {
@@ -68,36 +77,28 @@ impl Shell {
     pub(super) fn account_panel(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let name = self.account.display_name().unwrap_or_default();
         let status = self.social.my_status();
-        let face = div()
-            .absolute()
-            .left(px(14.))
-            .top(px(26.))
-            .p(px(3.))
-            .rounded_full()
-            .bg(p.elevated)
+        let header = h_flex()
+            .h(px(52.))
+            .px(px(8.))
+            .gap(px(10.))
+            .items_center()
             .child(
-                self.my_face(&name, 52., p).child(
-                    presence_dot(status, 12., p.elevated, p)
+                self.my_face(&name, 36., p).child(
+                    presence_dot(status, 11., p.elevated, p)
                         .absolute()
-                        .right(px(-3.))
-                        .bottom(px(-3.)),
+                        .right(px(-2.))
+                        .bottom(px(-2.)),
                 ),
-            );
-        let header = v_flex()
-            .relative()
-            .child(div().h(px(56.)).bg(p.accent.opacity(0.85)))
-            .child(face)
+            )
             .child(
                 v_flex()
-                    .pl(px(84.))
-                    .pr(px(14.))
-                    .pt(px(6.))
-                    .pb(px(12.))
-                    .min_h(px(52.))
+                    .flex_1()
+                    .min_w_0()
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(15.))
+                            .text_size(px(14.))
+                            .line_height(px(18.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(name.clone()),
                     )
@@ -105,59 +106,45 @@ impl Shell {
                         div()
                             .truncate()
                             .text_size(px(12.))
+                            .line_height(px(16.))
                             .text_color(p.text_muted)
                             .child(format!("@{h}"))
                     })),
             );
-        let row = |id: &'static str, icon: IconName, label: &'static str| {
+        let row = |id: SharedString| {
             h_flex()
                 .id(id)
                 .h(px(36.))
-                .mx(px(6.))
-                .px(px(10.))
+                .px(px(8.))
                 .gap(px(10.))
                 .items_center()
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_size(px(13.))
                 .hover(move |s| s.bg(p.hover))
+        };
+        let action = |id: &'static str, icon: IconName, label: &'static str| {
+            row(id.into())
                 .child(Icon::new(icon).size(px(16.)).text_color(p.text_muted))
                 .child(label)
         };
-        let rule = || div().h(px(1.)).my(px(6.)).bg(p.border_variant);
+        let rule = || div().h(px(1.)).mx(px(-8.)).my(px(8.)).bg(p.border_variant);
         let statuses = [
-            (Status::Online, tr("Online"), None),
-            (Status::Away, tr("Away"), None),
-            (Status::Dnd, tr("Do not disturb"), Some(tr("Mutes popups"))),
-            (Status::Invisible, tr("Invisible"), Some(tr("You appear offline"))),
+            (Status::Online, tr("Online")),
+            (Status::Away, tr("Away")),
+            (Status::Dnd, tr("Do not disturb")),
+            (Status::Invisible, tr("Invisible")),
         ];
-        let status_rows = statuses.into_iter().map(|(choice, label, hint)| {
+        let status_rows = statuses.into_iter().map(|(choice, label)| {
             let chosen = choice == status;
-            h_flex()
-                .id(SharedString::from(format!("status-{label}")))
-                .min_h(px(36.))
-                .mx(px(6.))
-                .px(px(10.))
-                .py(px(5.))
-                .gap(px(10.))
-                .items_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .when(chosen, |d| d.bg(p.selected))
-                .hover(move |s| s.bg(if chosen { p.selected } else { p.hover }))
+            row(SharedString::from(format!("status-{label}")))
                 .child(div().w(px(16.)).flex().justify_center().child(presence_dot(
                     choice,
                     8.,
                     transparent_black(),
                     p,
                 )))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_size(px(13.)).child(label))
-                        .children(hint.map(|h| div().text_size(px(11.)).text_color(p.text_muted).child(h))),
-                )
+                .child(div().flex_1().child(label))
                 .when(chosen, |d| {
                     d.child(
                         Icon::new(IconName::Check)
@@ -171,52 +158,41 @@ impl Shell {
         });
         let game_busy = self.game_busy();
         self.panel(p)
-            .w(px(300.))
+            .w(px(260.))
+            .p(px(8.))
             .child(header)
+            .child(rule())
+            .children(status_rows)
+            .child(rule())
             .child(
-                v_flex()
-                    .pb(px(6.))
-                    .child(
-                        row("account-view-profile", IconName::UserRound, tr("View profile")).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.navigation.popover = None;
-                                this.open_page(Page::Profile, cx);
-                            }),
-                        ),
-                    )
-                    .child(
-                        row("account-edit-profile", IconName::UserPen, tr("Edit profile")).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.navigation.popover = None;
-                                this.open_page(Page::Profile, cx);
-                            }),
-                        ),
-                    )
-                    .child(rule())
-                    .children(status_rows)
-                    .child(rule())
-                    .child(
-                        row("account-settings", IconName::Settings, tr("Account settings")).on_click(
-                            cx.listener(|this, _, _window, cx| {
-                                this.navigation.popover = None;
-                                this.settings.category = crate::features::settings::Category::Account;
-                                this.open_page(Page::Settings, cx);
-                            }),
-                        ),
-                    )
-                    .child(
-                        row("mp-logout", IconName::LogOut, tr("Log out"))
-                            .when(game_busy || self.account.busy, |d| d.opacity(0.5))
-                            .when(game_busy, |d| {
-                                d.tooltip(|window, cx| {
-                                    Tooltip::new(tr("Close the game to sign in or out")).build(window, cx)
-                                })
-                            })
-                            .on_click(cx.listener(|this, _, _window, cx| {
-                                this.navigation.popover = None;
-                                crate::shell::account::Account::sign_out(this, cx);
-                            })),
-                    ),
+                action("account-view-profile", IconName::UserRound, tr("View profile"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(false, cx))),
+            )
+            .child(
+                action("account-edit-profile", IconName::UserPen, tr("Edit profile"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(true, cx))),
+            )
+            .child(
+                action("account-settings", IconName::Settings, tr("Settings")).on_click(cx.listener(
+                    |this, _, _window, cx| {
+                        this.navigation.popover = None;
+                        this.settings.category = crate::features::settings::Category::Account;
+                        this.open_page(Page::Settings, cx);
+                    },
+                )),
+            )
+            .child(
+                action("mp-logout", IconName::LogOut, tr("Log out"))
+                    .when(game_busy || self.account.busy, |d| d.opacity(0.5))
+                    .when(game_busy, |d| {
+                        d.tooltip(|window, cx| {
+                            Tooltip::new(tr("Close the game to sign in or out")).build(window, cx)
+                        })
+                    })
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.navigation.popover = None;
+                        crate::shell::account::Account::sign_out(this, cx);
+                    })),
             )
             .into_any_element()
     }

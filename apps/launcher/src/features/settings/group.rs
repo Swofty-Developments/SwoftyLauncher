@@ -9,6 +9,14 @@ pub(super) struct Group {
     title: SharedString,
     action: Option<AnyElement>,
     entries: Vec<Entry>,
+    full: bool,
+}
+
+/// A section card ready to lay out: how many rows tall it is, and whether it spans both columns.
+pub(super) struct Card {
+    pub(super) section: SettingsSection,
+    pub(super) weight: usize,
+    pub(super) full: bool,
 }
 
 struct Entry {
@@ -22,7 +30,14 @@ impl Group {
             title: title.into(),
             action: None,
             entries: Vec::new(),
+            full: false,
         }
+    }
+
+    /// Spans both columns on wide windows.
+    pub(super) fn full(mut self) -> Self {
+        self.full = true;
+        self
     }
 
     pub(super) fn action(mut self, action: impl IntoElement) -> Self {
@@ -54,7 +69,15 @@ impl Group {
         self
     }
 
-    pub(super) fn section(self) -> SettingsSection {
+    pub(super) fn card(self) -> Card {
+        Card {
+            weight: self.entries.len() + 1,
+            full: self.full,
+            section: self.section(),
+        }
+    }
+
+    fn section(self) -> SettingsSection {
         let section = SettingsSection::new(self.title);
         let section = match self.action {
             Some(action) => section.action(action),
