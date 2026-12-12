@@ -1,0 +1,20 @@
+{
+  "id": "example.weekend-box",
+  "name": "Weekend Box",
+  "version": "0.1.0",
+  "author": "Your Name",
+  "description": "A starting point for an F1 Manager 2024 addon: a box in the race weekend view with the session and the lap.",
+  "license": "MIT",
+  "kind": ["ui"],
+  "compat": { "game": "f1_manager_24", "core": ">=0.1.0" },
+  "entry": "swofty/addons/example.weekend-box/main.js",
+  "options": [
+    {
+      "id": "show_leader",
+      "type": "toggle",
+      "label": "Show the leader",
+      "description": "Show the race leader's name under the lap.",
+      "default": true
+    }
+  ]
+}
