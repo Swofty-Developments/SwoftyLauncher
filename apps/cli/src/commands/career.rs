@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24::career::compare::Differs;
 use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::history::{Finish, Session};
 use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
@@ -108,6 +109,17 @@ pub(crate) enum CareerCommand {
     GridImport {
         save: String,
         file: PathBuf,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Every cell and row two careers hold differently, table by table (the second can be a SQLite file)"
+    )]
+    Compare {
+        save: String,
+        other: String,
+        #[arg(long, default_value_t = 500)]
+        limit: usize,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -446,6 +458,25 @@ impl Execute for CareerCommand {
                     match hit.row {
                         Some(row) => println!("{}\t{row}\t{}", hit.section, hit.label),
                         None => println!("table\t{}", hit.label),
+                    }
+                }
+            }
+            Self::Compare {
+                save,
+                other,
+                limit,
+                dir,
+            } => {
+                let path = locate(&save, dir.clone())?;
+                let theirs = locate(&other, dir)?;
+                let career = Career::open(&path)?;
+                for d in career.compare(&theirs, limit)? {
+                    match d.what {
+                        Differs::Cell { column, a, b } => {
+                            println!("{}\t{}\t{column}\t{}\t{}", d.table, d.rowid, a.text(), b.text())
+                        }
+                        Differs::OnlyA => println!("{}\t{}\tonly in {save}", d.table, d.rowid),
+                        Differs::OnlyB => println!("{}\t{}\tonly in {other}", d.table, d.rowid),
                     }
                 }
             }
