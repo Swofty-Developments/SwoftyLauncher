@@ -1,16 +1,26 @@
 #include "core/capacity/plans_pit.hpp"
 
-// The pit lane's two relocation plans (plans_pit.hpp). Every accessor is function-scoped (lanes/COMMON.md "Shared
-// mechanisms" item 7): the rows come from re/db/relocations/pit_system.tsv and pit_manager.tsv through relocations.py
-// emit, with the instruction's offset and bytes on each known build. The system plan moves the car state pairs and the
-// garage states; the manager plan, which needs the system plan, moves the box records, box handles, spline cache and
-// vehicle record pairs, and raises the vehicle bounds (26 and 27 to VEHICLES - 1 and VEHICLES), the safety car's box
-// (12 to SAFETY_CAR_BOX) and the box count (13 to BOXES). The replay recordable stream pair (Serialize and
+#include "core/runtime/build.hpp"
+
+#include <windows.h>
+
+// The pit lane's capacity plans (plans_pit.hpp).
+//
+// The system plan (not listed yet, plans.cpp) moves the car state pairs and the garage states; its rows come from
+// re/db/relocations/pit_system.tsv through relocations.py emit. The replay recordable stream pair (Serialize and
 // Deserialize) runs on the system's base at +0x20, so its garage state rows read this+0x1f0 for sys+0x210 and take
 // SYS_GARAGE - 0x20; the stream keeps its stock 13 words.
 //
-// SWOFTY_CAP_PIT_SYSTEM=0 and SWOFTY_CAP_PIT_MANAGER=0 turn them off; the manager plan is refused without the system
-// plan.
+// The manager plan keeps the 27 stock {allocator, vehicle record} pairs at +0x930 where they are and puts the pairs of
+// vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
+// from re/db/relocations/pit_manager.tsv: the manager's allocation size and the loops of
+// Game_PitLane_AssignGarageIndices that read a record for every vehicle with no 27 bound, which stock read the
+// manager's own members past the pairs (+0xae8 for vehicle 27) and write through them. The ready hook follows the
+// allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the extension, so a vehicle past the
+// stock pairs reads no record until something allocates one.
+//
+// SWOFTY_CAP_PIT_SYSTEM=0 turns the system plan off. The manager plan applies only with SWOFTY_CAP_PIT_MANAGER=1, on the
+// Steam 1.0.145 build and the KB build its rows were checked on.
 
 namespace swofty_core::capacity::pit {
 
@@ -20,18 +30,26 @@ namespace cap = swofty_core::capacity;
 
 #include "core/capacity/plans_pit_manager.inc"
 
+namespace {
+
+bool prepare_manager()
+{
+    char value[2] = {};
+    if (GetEnvironmentVariableA("SWOFTY_CAP_PIT_MANAGER", value, sizeof value) != 1 || value[0] != '1')
+        return false;
+    runtime::build_proof::Build b = runtime::running_build();
+    return b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb;
+}
+
+}
+
 // The garage states keep one word past the last box, as the stock 0x38 bytes hold 14 words for 13 boxes.
 constexpr cap::Move SYSTEM_MOVES[] = {
     {.from = SYSTEM_PAIRS_OLD, .to = SYSTEM_GARAGE_OLD, .size = VEHICLES * PAIR},
     {.from = SYSTEM_GARAGE_OLD, .to = SYSTEM_GARAGE_END_OLD, .size = (BOXES + 1) * 4},
 };
 
-constexpr cap::Move MANAGER_MOVES[] = {
-    {.from = MANAGER_BOXES_OLD, .to = MANAGER_HANDLES_OLD, .size = BOXES * BOX_RECORD},
-    {.from = MANAGER_HANDLES_OLD, .to = MANAGER_SPLINES_OLD, .size = BOXES * 8},
-    {.from = MANAGER_SPLINES_OLD, .to = MANAGER_SPLINES_END_OLD, .size = SEATS * 8},
-    {.from = MANAGER_PAIRS_OLD, .to = MANAGER_PAIRS_END_OLD, .size = VEHICLES * PAIR},
-};
+constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS};
 
 constexpr cap::Plan system_plan{.name = "pit system",
                                 .env = "SWOFTY_CAP_PIT_SYSTEM",
@@ -42,8 +60,10 @@ constexpr cap::Plan system_plan{.name = "pit system",
 constexpr cap::Plan manager_plan{.name = "pit manager",
                                  .env = "SWOFTY_CAP_PIT_MANAGER",
                                  .owner = cap::Owner::heap("site_Game_PitLane_ManagerAllocSize", MANAGER_SIZE),
-                                 .moves = MANAGER_MOVES,
                                  .accessors = MANAGER_ACCESSORS,
-                                 .after = "pit system"};
+                                 .extensions = MANAGER_EXTENSIONS,
+                                 .ready = "site_Game_PitLane_ManagerAllocSize",
+                                 .prepare = prepare_manager,
+                                 .ready_handoff = {.allocator_call = MANAGER_ALLOCATOR_CALL}};
 
 }

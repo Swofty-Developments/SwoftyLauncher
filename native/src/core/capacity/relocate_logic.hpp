@@ -101,7 +101,8 @@ struct LeafSpan {
 };
 
 // An allocation path verified in the same routine as the size binding. The three byte virtual allocation call
-// and direct constructor call are independently checked on the running build before hooking the return.
+// and direct constructor call are independently checked on the running build before hooking the return. Without a
+// constructor (an owner built inline after its allocation) only the allocation call is checked.
 struct ReadyHandoff {
     uint32_t allocator_call = 0;
     uint32_t constructor_call = 0;

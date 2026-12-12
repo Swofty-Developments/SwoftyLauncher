@@ -1,5 +1,6 @@
 #include "core/capacity/pit_lane_logic.hpp"
 #include "core/capacity/plans_pit.hpp"
+#include "core/capacity/relocate.hpp"
 #include "core/diagnostics/field_census.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/runtime.hpp"
@@ -219,6 +220,19 @@ void log_manager_aliases(unsigned sample, const char *phase, uintptr_t mgr, cons
         const bool safety = lists.safety.valid && (lists.safety.mask & (uint64_t{1} << id)) != 0;
         if (!link && !safety)
             continue;
+        if (swofty_core::capacity::applied(pit::manager_plan)) {
+            const auto pair = reinterpret_cast<uintptr_t>(swofty_core::capacity::ext::slot(pit::manager_plan, 0, mgr, id));
+            uintptr_t record = 0;
+            uint32_t garage = 0;
+            const bool record_ok = pair && read_field(pair, 8, record);
+            const bool garage_ok = record_ok && record && read_field(record, RECORD_GARAGE, garage);
+            swofty::log("[pit] manager assign #%u %s: high ID %u link %d safety %d reads extension pair +0x%llx: record %p "
+                        "(readable %d), +0xe0 0x%x (readable %d)",
+                        sample, phase, id, link, safety, (unsigned long long)(pair ? pair - mgr : 0),
+                        reinterpret_cast<void *>(record), record_ok, garage, garage_ok);
+            ++shown;
+            continue;
+        }
         const auto offset = pit::stock_manager_header_alias(id);
         if (!offset)
             break;
