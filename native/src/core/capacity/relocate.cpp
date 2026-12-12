@@ -996,6 +996,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/overtake_stats_attach.inc"
 #include "core/capacity/ers_use_clamp_attach.inc"
 #include "core/capacity/session_bounds_attach.inc"
+#include "core/capacity/steering_wheel_clamp_attach.inc"
 
 void apply_all()
 {
@@ -1033,6 +1034,7 @@ void apply_all()
     overtake_stats_attach::install();
     ers_use_clamp_attach::install();
     session_bounds_attach::install();
+    steering_wheel_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
