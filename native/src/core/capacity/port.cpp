@@ -38,14 +38,26 @@ struct Placed {
 bool apply_ports(const Plan &p, std::span<const PortSet> sets)
 {
     struct Gap {
+        bool known = false;
         int64_t gap = 0;
         uint64_t *stray = nullptr;
     };
-    std::vector<Gap> gaps(sets.size());
+    std::vector<Gap> gaps(p.extensions.size());
+    auto table_of = [&](size_t x, SiteTable &t) {
+        if (x >= gaps.size())
+            return false;
+        Gap &g = gaps[x];
+        if (!g.known && !finishing_extension(p, x, g.gap, g.stray))
+            return false;
+        g.known = true;
+        t = {&p.extensions[x], g.gap, g.stray};
+        return true;
+    };
     size_t count = 0;
     for (size_t k = 0; k < sets.size(); k++) {
-        if (!finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
-            return refuse(p, nullptr, "ports are placed from the plan's finish only");
+        SiteTable t;
+        if (!table_of(sets[k].extension, t))
+            return refuse(p, nullptr, "ports are placed from the plan's finish only, for extensions of the plan");
         count += sets[k].ports.size();
     }
     if (!count)
@@ -99,10 +111,16 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
     size_t sites = 0;
     for (const Placed &pl : placed) {
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
-        const Gap &g = gaps[pl.set];
+        std::vector<SiteTable> tables(pl.port->sites.size());
+        for (size_t k = 0; k < tables.size(); k++) {
+            const size_t x = pl.port->site_extensions.empty() ? sets[pl.set].extension : pl.port->site_extensions[k];
+            if (!table_of(x, tables[k])) {
+                release();
+                return refuse(p, pl.port->site, "a site names no extension of the plan");
+            }
+        }
         Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
-                        to, pl.port->sites, p.extensions[sets[pl.set].extension], g.gap, reinterpret_cast<uint8_t *>(stubs),
-                        stubs, g.stray);
+                        to, pl.port->sites, tables, reinterpret_cast<uint8_t *>(stubs), stubs, pl.port->imms);
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);
@@ -142,9 +160,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return false;
     }
     for (const Placed &pl : placed)
-        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites)", p.name, pl.port->site,
-                    (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at), (unsigned long long)pl.body,
-                    pl.port->sites.size());
+        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites, %zu immediates)", p.name,
+                    pl.port->site, (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at),
+                    (unsigned long long)pl.body, pl.port->sites.size(), pl.port->imms.size());
     swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites", p.name, placed.size(),
                 (unsigned long long)block, sites);
     return true;

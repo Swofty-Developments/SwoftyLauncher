@@ -28,6 +28,14 @@ static_assert(STUB >= extstub::MAX_STUB);
 // The absolute jump (`jmp [rip+0]` and its address) that ends the instructions a short site carries into its slot.
 inline constexpr size_t CARRY_JUMP = 14;
 
+// An immediate the copy runs changed (a safety car box, a count): its instruction's offset in the body, the value the
+// body holds there and the copy's.
+struct PortImm {
+    uint16_t at = 0;
+    uint32_t old = 0;
+    uint32_t value = 0;
+};
+
 struct Port {
     const char *site = nullptr;
     // The body's .pdata length and FNV-1a 64 over its bytes, on the build of fn's row.
@@ -35,6 +43,11 @@ struct Port {
     uint64_t hash = 0;
     // The offsets of the extension table instructions inside the body.
     std::span<const uint16_t> sites;
+    // For a body whose sites index more than one extension of the plan: each site's extension (its index in
+    // Plan::extensions), in the order of sites. Empty: every site indexes its set's.
+    std::span<const uint8_t> site_extensions = {};
+    // Immediates the copy runs changed, in rising order of offset.
+    std::span<const PortImm> imms = {};
     // A leaf the image's .pdata does not cover (no frame, no saved registers, so no unwind info): `length` is then the
     // audited body up to and including its ret, and its copy gets no unwind entry either.
     bool leaf = false;
@@ -62,6 +75,11 @@ constexpr bool ports_ok(std::span<const Port> ports)
         }
         for (size_t k = 0; k < p.sites.size(); k++)
             if (p.sites[k] >= p.length || (k && p.sites[k] <= p.sites[k - 1]))
+                return false;
+        if (!p.site_extensions.empty() && p.site_extensions.size() != p.sites.size())
+            return false;
+        for (size_t k = 0; k < p.imms.size(); k++)
+            if (p.imms[k].at >= p.length || (k && p.imms[k].at <= p.imms[k - 1].at))
                 return false;
     }
     return true;
@@ -124,6 +142,55 @@ inline bool put_rel32(uint8_t *out, size_t at, uint64_t target, uint64_t next)
     return true;
 }
 
+// The extension table site k of a copy indexes, with the plan's gap for it and its stray counter.
+struct SiteTable {
+    const Extension *x = nullptr;
+    int64_t gap = 0;
+    uint64_t *stray = nullptr;
+};
+
+// Writes imm.value over the immediate of the instruction at imm.at in `out` (a copy of `body`), after checking that it
+// starts an instruction (start[at]), holds imm.old in an immediate that is not relative and that the value fits it the
+// way the instruction extends it. Null, or why not.
+inline const char *change_imm(const uint8_t *body, size_t length, const std::vector<uint8_t> &start, uint8_t *out,
+                              const PortImm &imm)
+{
+    if (imm.at >= length || !start[imm.at])
+        return "is not an instruction of the body";
+    ZydisDecodedInstruction i;
+    ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+    if (!hooked::decode(body + imm.at, length - imm.at, i, ops))
+        return "does not decode";
+    int k = -1;
+    for (int n = 0; n < i.operand_count_visible; n++)
+        if (ops[n].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            if (k >= 0 || ops[n].imm.is_relative)
+                return "has no single immediate that is not relative";
+            k = n;
+        }
+    if (k < 0 || !i.raw.imm[0].size)
+        return "has no immediate";
+    const unsigned bits = i.raw.imm[0].size;
+    const bool sign = i.raw.imm[0].is_signed;
+    auto fits = [&](uint32_t v) {
+        if (bits >= 32)
+            return true;
+        const int64_t lo = sign ? -(int64_t(1) << (bits - 1)) : 0;
+        const int64_t hi = sign ? (int64_t(1) << (bits - 1)) - 1 : (int64_t(1) << bits) - 1;
+        return int64_t(v) >= lo && int64_t(v) <= hi;
+    };
+    uint64_t held = 0;
+    std::memcpy(&held, body + imm.at + i.raw.imm[0].offset, bits / 8);
+    const uint64_t mask = bits >= 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1;
+    if (!fits(imm.old) || held != (uint64_t(imm.old) & mask))
+        return "does not hold the immediate the port names";
+    if (!fits(imm.value))
+        return "cannot hold the new immediate";
+    const uint64_t value = uint64_t(imm.value) & mask;
+    std::memcpy(out + imm.at + i.raw.imm[0].offset, &value, bits / 8);
+    return nullptr;
+}
+
 // Copies `length` bytes of the body at `from` into `out`, which runs at `to`, and its sites' stubs into `stubs` (slot k
 // of STUB bytes for sites[k]), which run at `stubs_at`. Refused when the body does not decode to its end, when a branch
 // of the body lands inside an instruction, when a branch out of it is short (rel8), when it jumps through a register (a
@@ -131,10 +198,13 @@ inline bool put_rel32(uint8_t *out, size_t at, uint64_t target, uint64_t next)
 // instruction of the body that ext_scaled takes. A site shorter than a jump carries the instructions after it into its
 // slot until the jump fits, as an inline hook would: the stub returns to them and they jump back past the last one.
 // Each carried instruction must be neither a branch nor relative, nor another site, nor a branch target of the body.
+// Site k indexes tables[k]. Each of `imms` changes an immediate of the copy (change_imm), which a site may not be.
 inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
-                   std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
-                   uint64_t *stray = nullptr)
+                   std::span<const uint16_t> sites, std::span<const SiteTable> tables, uint8_t *stubs,
+                   uint64_t stubs_at, std::span<const PortImm> imms = {})
 {
+    if (tables.size() != sites.size())
+        return refuse(0, "names a table count other than its site count");
     if (!length)
         return refuse(0, "is empty");
     std::memcpy(out, body, length);
@@ -182,8 +252,18 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
     for (size_t t : targets)
         if (!start[t])
             return refuse(t, "is a branch target inside an instruction");
+    for (const PortImm &m : imms) {
+        for (uint16_t s : sites)
+            if (s == m.at)
+                return refuse(m.at, "is both a site and an immediate");
+        if (const char *why = change_imm(body, length, start, out, m))
+            return refuse(m.at, why);
+    }
     for (size_t k = 0; k < sites.size(); k++) {
         size_t s = sites[k];
+        const Extension &x = *tables[k].x;
+        const int64_t gap = tables[k].gap;
+        uint64_t *stray = tables[k].stray;
         for (size_t j = 0; j < k; j++)
             if (sites[j] == s)
                 return refuse(s, "is listed twice");
@@ -207,6 +287,9 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
             for (size_t j = 0; j < sites.size(); j++)
                 if (sites[j] == next)
                     return refuse(s, "is shorter than a jump and the instruction after it is another site");
+            for (const PortImm &m : imms)
+                if (m.at == next)
+                    return refuse(s, "is shorter than a jump and the instruction after it changes an immediate");
             covered += n.length;
         }
         const size_t carried = covered - st.original;
@@ -234,6 +317,15 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
     }
     b.ok = true;
     return b;
+}
+
+// A copy whose sites all index one extension.
+inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
+                   std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
+                   uint64_t *stray = nullptr)
+{
+    std::vector<SiteTable> tables(sites.size(), SiteTable{&x, gap, stray});
+    return clone(body, length, from, out, to, sites, tables, stubs, stubs_at);
 }
 
 }

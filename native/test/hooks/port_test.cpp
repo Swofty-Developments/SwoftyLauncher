@@ -10,6 +10,10 @@
 // A second body in the shape of the stuck monitor builders (`lea rdx, [rdi+rsi]`, a site shorter than a jump, then
 // `add rdx, 0x30` and the store through rdx) checks that a short site carries the instructions after it into its slot,
 // and the refusals of a carry that a branch lands in, that branches, that reaches the body's end or another site.
+//
+// A third body in the shape of the pit lane's box pose (a safety car box compare and load, a box record store at
+// [owner + box*0x90 + 0x40] and a box handle store at [owner + box*8 + 0x790]) checks a copy whose sites index two
+// extensions and whose safety car box immediates it runs changed from 12 to 32.
 
 #include "core/capacity/port_logic.hpp"
 
@@ -212,6 +216,112 @@ static void carries()
     expect(refused(sited, both, "is another site"), "a carry of another site is refused");
 }
 
+constexpr cap::Extension BOX_RECORDS{.name = "box records", .base = 0x40, .stride = 0x90, .cap = 13};
+constexpr cap::Extension BOX_HANDLES{.name = "box handles", .base = 0x790, .stride = 8, .cap = 13};
+constexpr int64_t BOX_GAP = 0x2000 - 0x790, HANDLE_GAP = 0x4000 - 0x7f8;
+constexpr uint16_t BOX_SITES[] = {0x18, 0x1d};
+constexpr port::PortImm BOX_IMMS[] = {{0x03, 0xc, 0x20}, {0x08, 0xc, 0x20}};
+
+static const std::vector<uint8_t> BOX_BODY = {
+    0x45, 0x31, 0xc0,                               // 00 xor r8d, r8d
+    0x83, 0xfe, 0x0c,                               // 03 cmp esi, 0xc
+    0x75, 0x06,                                     // 06 jne 0x0e
+    0x41, 0xb8, 0x0c, 0x00, 0x00, 0x00,             // 08 mov r8d, 0xc
+    0x89, 0xf0,                                     // 0e mov eax, esi
+    0x48, 0x8d, 0x04, 0xc0,                         // 10 lea rax, [rax+rax*8]
+    0x48, 0xc1, 0xe0, 0x04,                         // 14 shl rax, 4
+    0x48, 0x89, 0x54, 0x07, 0x40,                   // 18 mov [rdi+rax+0x40], rdx
+    0x48, 0x89, 0x94, 0xf7, 0x90, 0x07, 0x00, 0x00, // 1d mov [rdi+rsi*8+0x790], rdx
+    0x4c, 0x89, 0xc0,                               // 25 mov rax, r8
+    0xc3,                                           // 28 ret
+};
+
+static void imms()
+{
+    static constexpr cap::FnAt THUNK[] = {{cap::Build::steam_1_0_145, 0x34c9120, "e9 9b 39 d9 0c"}};
+    static constexpr uint8_t TWO[] = {0, 1};
+    static constexpr uint8_t ONE[] = {0};
+    static constexpr port::PortImm BACKWARDS[] = {{0x08, 0xc, 0x20}, {0x03, 0xc, 0x20}};
+    static constexpr port::Port GOOD[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
+                                           .site_extensions = TWO, .imms = BOX_IMMS, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port SHORT[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
+                                            .site_extensions = ONE, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ORDER[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
+                                            .imms = BACKWARDS, .fn = {"<image>", THUNK}}};
+    static_assert(port::ports_ok(GOOD));
+    static_assert(!port::ports_ok(SHORT) && !port::ports_ok(ORDER));
+
+    const uint64_t base = 0x140000000;
+    const port::SiteTable tables[] = {{&BOX_RECORDS, BOX_GAP, nullptr}, {&BOX_HANDLES, HANDLE_GAP, nullptr}};
+    std::vector<uint8_t> out(BOX_BODY.size()), stubs(2 * port::STUB, 0xcc);
+    port::Built r = port::clone(BOX_BODY.data(), BOX_BODY.size(), base + BODY, out.data(), base + COPY, BOX_SITES, tables,
+                                stubs.data(), base + STUBS, BOX_IMMS);
+    expect(r.ok, "a body whose sites index two extensions copies with its immediates changed");
+    expect(out[0x05] == 0x20 && out[0x0a] == 0x20 && out[0x0b] == 0 && BOX_BODY[0x05] == 0x0c,
+           "the copy compares and loads the safety car box 32, the body still 12");
+
+    auto refused = [&](std::span<const port::PortImm> m, std::span<const port::SiteTable> t, const char *why) {
+        std::vector<uint8_t> o(BOX_BODY.size()), st(2 * port::STUB);
+        port::Built b = port::clone(BOX_BODY.data(), BOX_BODY.size(), base + BODY, o.data(), base + COPY, BOX_SITES, t,
+                                    st.data(), base + STUBS, m);
+        return !b.ok && std::strstr(b.error, why) != nullptr;
+    };
+    const port::PortImm wrong[] = {{0x03, 0xd, 0x20}};
+    expect(refused(wrong, tables, "does not hold the immediate"), "an immediate the body does not hold is refused");
+    const port::PortImm wide[] = {{0x03, 0xc, 0x80}};
+    expect(refused(wide, tables, "cannot hold the new immediate"), "a value past a sign-extended imm8 is refused");
+    const port::PortImm inside[] = {{0x04, 0xc, 0x20}};
+    expect(refused(inside, tables, "not an instruction of the body"), "an immediate inside an instruction is refused");
+    const port::PortImm sited[] = {{0x18, 0x40, 0x20}};
+    expect(refused(sited, tables, "both a site and an immediate"), "a site that changes an immediate is refused");
+    const port::PortImm none[] = {{0x0e, 0xc, 0x20}};
+    expect(refused(none, tables, "has no immediate"), "an instruction without an immediate is refused");
+    expect(refused({}, std::span<const port::SiteTable>(tables, 1), "table count"),
+           "a table list shorter than the sites is refused");
+}
+
+#if defined(__x86_64__) && defined(__linux__)
+static void imm_runs()
+{
+    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (mem == MAP_FAILED) {
+        expect(false, "an executable page for the box copy");
+        return;
+    }
+    std::memset(mem, 0xcc, SIZE);
+    const uint64_t base = reinterpret_cast<uint64_t>(mem);
+    std::memcpy(mem + BODY, BOX_BODY.data(), BOX_BODY.size());
+    const port::SiteTable tables[] = {{&BOX_RECORDS, BOX_GAP, nullptr}, {&BOX_HANDLES, HANDLE_GAP, nullptr}};
+    port::Built r = port::clone(mem + BODY, BOX_BODY.size(), base + BODY, mem + COPY, base + COPY, BOX_SITES, tables,
+                                mem + STUBS, base + STUBS, BOX_IMMS);
+    expect(r.ok, "the box body copies in place");
+    __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
+    using Fn = uint64_t (*)(uint8_t *, uint64_t, uint64_t);
+    auto original = reinterpret_cast<Fn>(mem + BODY), copy = reinterpret_cast<Fn>(mem + COPY);
+    std::vector<uint8_t> stock(0x4400), ported(0x4400);
+    bool same = true;
+    for (uint64_t box = 0; box < 12; box++)
+        same = same && original(stock.data(), box, 0x100 + box) == 0 && copy(ported.data(), box, 0x100 + box) == 0;
+    expect(same && stock == ported, "boxes 0 to 11 store where the original stores, neither the safety car");
+    expect(original(stock.data(), 12, 0x10c) == 0xc && copy(ported.data(), 12, 0x10c) == 0 && stock == ported,
+           "box 12 is the safety car's for the original and a team's for the copy, in the same stock slots");
+    bool ext = true, untouched = true;
+    for (uint64_t box = 13; box < cap::VEHICLES; box++) {
+        const uint64_t sc = copy(ported.data(), box, 0x100 + box);
+        ext = ext && sc == (box == 32 ? 0x20 : 0);
+        uint64_t rec = 0, handle = 0;
+        std::memcpy(&rec, &ported[0x40 + box * 0x90 + BOX_GAP], sizeof rec);
+        std::memcpy(&handle, &ported[0x790 + box * 8 + HANDLE_GAP], sizeof handle);
+        ext = ext && rec == 0x100 + box && handle == 0x100 + box;
+    }
+    for (size_t k = 0x790; k < 0x2000; k++)
+        untouched = untouched && (ported[k] == stock[k]);
+    expect(ext, "boxes 13 to 63 store in both extensions, box 32 as the safety car");
+    expect(untouched, "and leave the stock bytes past both tables alone");
+    munmap(mem, SIZE);
+}
+#endif
+
 #if defined(__x86_64__) && defined(__linux__)
 static void carry_runs()
 {
@@ -304,9 +414,11 @@ int main()
     copies();
     refusals();
     carries();
+    imms();
 #if defined(__x86_64__) && defined(__linux__)
     runs();
     carry_runs();
+    imm_runs();
 #endif
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
