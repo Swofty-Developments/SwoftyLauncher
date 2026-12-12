@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use swofty_core::social::client::Client;
+use swofty_core::social::client::{Client, Muted};
 use swofty_core::social::events::Poll;
 use swofty_core::social::{ActivityKind, ActivityReport, Notification, RecentPlayer, Status, UserCard};
 use swofty_i18n::tr;
@@ -65,6 +65,8 @@ pub(crate) struct Ui {
     pub(crate) link: Option<String>,
     /// The message screening blocked, shown under the composer until its text changes.
     pub(crate) blocked: Option<Blocked>,
+    /// The speaking ban the last send met, which keeps the composer shut until it ends.
+    pub(crate) muted: Option<Muted>,
     pub(crate) copied: Option<Instant>,
 }
 
@@ -199,6 +201,7 @@ impl Social {
                 menu: false,
                 link: None,
                 blocked: None,
+                muted: None,
                 copied: None,
             },
             window: window.window_handle(),
@@ -212,7 +215,7 @@ impl Social {
     /// The status the player shows with: what they chose, away when the launcher set it, offline when signed out
     /// or when the server has no friends to offer.
     pub(crate) fn my_status(&self) -> Status {
-        if matches!(self.load, Load::Off | Load::Unavailable) {
+        if matches!(self.load, Load::Off | Load::Unavailable | Load::Banned(_)) {
             return Status::Offline;
         }
         self.data

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use swofty_core::online::server::sign_in::{Ban, Ends};
 use swofty_core::session::SocialPopups;
 use swofty_core::social::{
     Activity, ActivityKind, DmPage, Event, Friendship, Message, Notification, NotificationKind, PlayedKind,
@@ -8,6 +9,7 @@ use swofty_core::social::{
 
 use super::add_friend::Offer;
 use super::format::{self, Line, Part};
+use super::friends::banned_line;
 use super::popups::{Act, popup_for};
 use super::presence::{self, AutoStatus, RoomNow};
 use super::recent;
@@ -23,6 +25,7 @@ fn message(id: &str, from: &str, at_ms: i64) -> Message {
         body: "hi".into(),
         at: at_ms,
         nonce: None,
+        removed: false,
     }
 }
 
@@ -433,4 +436,82 @@ fn played_lines_say_where_and_how_long_ago() {
     assert_eq!(recent::played_line(&p, now, noon), "Co-op together · just now");
     assert_eq!(recent::ago(now - 25 * min, now, noon), "25 min ago");
     assert_eq!(recent::ago(now - 4 * 24 * 60 * min, now, noon), "4 d ago");
+}
+
+#[test]
+fn a_staff_removal_swaps_the_held_message_without_counting_as_new() {
+    let mut d = mock_data();
+    let jordi = d.friend(mock::JORDI).unwrap().user.clone();
+    d.conversation(mock::JORDI)
+        .add(message("m_a", mock::JORDI, NOW * 1000));
+    let before = d.friend(mock::JORDI).unwrap().unread;
+    let removed = Message {
+        body: mock::REMOVED.into(),
+        removed: true,
+        ..message("m_a", mock::JORDI, NOW * 1000)
+    };
+    let arrived = d.apply(
+        Event::Dm {
+            message: removed.clone(),
+            user: jordi.clone(),
+        },
+        None,
+    );
+    assert!(arrived.is_none());
+    assert_eq!(d.friend(mock::JORDI).unwrap().unread, before);
+    assert_eq!(d.conversation(mock::JORDI).messages, vec![removed.clone()]);
+    let lena = d.friend("100000000000000006").unwrap().user.clone();
+    d.apply(
+        Event::Dm {
+            message: removed,
+            user: lena,
+        },
+        None,
+    );
+    assert!(!d.conversations.contains_key("100000000000000006"));
+}
+
+#[test]
+fn bans_and_mutes_say_when_they_end_on_this_clock() {
+    let offset = 12 * 3600;
+    assert_eq!(format::when(NOW + 3600, NOW, offset), "today at 13:40");
+    assert_eq!(format::when(NOW + 86_400, NOW, offset), "tomorrow at 12:40");
+    assert_eq!(
+        format::when(NOW + 7 * 86_400, NOW, offset),
+        "Friday 19 December at 12:40"
+    );
+    assert_eq!(
+        format::ends(Ends::At(NOW + 86_400), NOW, offset).as_deref(),
+        Some("until tomorrow at 12:40")
+    );
+    assert_eq!(
+        format::ends(Ends::Never, NOW, offset).as_deref(),
+        Some("permanently")
+    );
+    assert_eq!(format::ends(Ends::Unsaid, NOW, offset), None);
+    let ban = Ban {
+        reason: "Slurs in room chat".into(),
+        by: None,
+        at: None,
+        until: Ends::At(NOW + 86_400),
+    };
+    assert_eq!(
+        banned_line(&ban, NOW, offset),
+        "Banned until tomorrow at 12:40. Reason: Slurs in room chat"
+    );
+    let forever = Ban {
+        until: Ends::Never,
+        reason: String::new(),
+        ..ban.clone()
+    };
+    assert_eq!(banned_line(&forever, NOW, offset), "Banned permanently.");
+    let unsaid = Ban {
+        until: Ends::Unsaid,
+        reason: String::new(),
+        ..ban
+    };
+    assert_eq!(
+        banned_line(&unsaid, NOW, offset),
+        "Friends, messages and invites are off while it lasts."
+    );
 }

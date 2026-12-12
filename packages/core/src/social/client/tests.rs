@@ -290,3 +290,58 @@ fn a_screened_message_is_blocked_with_the_servers_sentence() {
     assert_eq!(err.status(), 422);
     t.join().unwrap();
 }
+
+#[test]
+fn a_speaking_ban_and_an_account_ban_come_back_with_their_end() {
+    let (client, t) = serve(vec![
+        (
+            "403 Forbidden",
+            r#"{"error":"muted","message":"You can't post until Saturday 13 December, 14:05 UTC.","until":1765634700}"#,
+        ),
+        (
+            "403 Forbidden",
+            r#"{"error":"muted","message":"You can't post in the launcher any more.","until":null}"#,
+        ),
+        (
+            "403 Forbidden",
+            r#"{"error":"muted","message":"You can't post until Saturday 13 December, 14:05 UTC."}"#,
+        ),
+        (
+            "403 Forbidden",
+            r#"{"error":"banned","reason":"griefing","by":"mod","at":5,"until":1765634700}"#,
+        ),
+        (
+            "403 Forbidden",
+            r#"{"error":"not_friends","message":"You can only message your friends."}"#,
+        ),
+    ]);
+    let muted = |e: SocialError| match e {
+        SocialError::Muted(m) => m.until,
+        other => panic!("expected a mute, got {other:?}"),
+    };
+    assert_eq!(
+        muted(client.send_dm("9", "a", "n1").unwrap_err()),
+        Ends::At(1_765_634_700)
+    );
+    assert_eq!(muted(client.send_dm("9", "b", "n2").unwrap_err()), Ends::Never);
+    let unsaid = client.send_dm("9", "c", "n3").unwrap_err();
+    assert_eq!(
+        unsaid.to_string(),
+        "You can't post until Saturday 13 December, 14:05 UTC."
+    );
+    assert_eq!((unsaid.status(), muted(unsaid)), (403, Ends::Unsaid));
+    let SocialError::Banned(ban) = client.me().unwrap_err() else {
+        panic!("expected a ban");
+    };
+    assert_eq!(
+        (ban.reason.as_str(), ban.until),
+        ("griefing", Ends::At(1_765_634_700))
+    );
+    let other = client.send_dm("9", "d", "n4").unwrap_err();
+    assert_eq!(
+        (other.status(), other.to_string().as_str()),
+        (403, "You can only message your friends.")
+    );
+    let seen = t.join().unwrap();
+    assert!(seen[3].starts_with("GET /v1/social/me HTTP/1.1"));
+}

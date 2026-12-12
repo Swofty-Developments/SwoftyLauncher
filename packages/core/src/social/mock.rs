@@ -4,7 +4,8 @@
 
 use serde_json::json;
 
-use super::client::SocialError;
+use super::client::{Muted, SocialError};
+use crate::online::server::sign_in::{Ban, Ends};
 
 use super::{
     Activity, ActivityKind, Badge, Comment, Comments, CoopCareer, DmPage, Event, Friend, FriendRequest,
@@ -440,7 +441,11 @@ pub fn conversation(user_id: &str, now: i64) -> DmPage {
             (true, 1310, "show off"),
             (false, 1311, "ghost is on the board if you want it"),
         ],
-        "100000000000000006" => vec![(true, 1200, "ready for round 3?"), (false, 1270, "after lunch!")],
+        "100000000000000006" => vec![
+            (true, 1200, "ready for round 3?"),
+            (false, 1270, "after lunch!"),
+            (false, 1271, REMOVED),
+        ],
         _ => Vec::new(),
     };
     let messages: Vec<Message> = lines
@@ -452,6 +457,7 @@ pub fn conversation(user_id: &str, now: i64) -> DmPage {
             body: (*body).into(),
             at: ms(start + minute * MIN) + i as i64,
             nonce: None,
+            removed: *body == REMOVED,
         })
         .collect();
     let read_up_to = messages.iter().rev().find(|m| m.from == ME).map(|m| m.id.clone());
@@ -533,11 +539,20 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
 /// The sentence the server answers a screened message with.
 pub const BLOCKED: &str = "This breaks the community rules (slurs or threats), so it wasn't sent.";
 
+/// The body the server puts in place of a message staff removed.
+pub const REMOVED: &str = "Message removed by staff";
+
 /// Sends a message in mock mode: one with `BLOCKME` in it is screened out the way the server blocks a slur or a
-/// threat; any other comes back as stored.
+/// threat, one with `MUTEME` meets a day-long speaking ban; any other comes back as stored.
 pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Message, SocialError> {
     if body.contains("BLOCKME") {
         return Err(SocialError::Blocked(BLOCKED.into()));
+    }
+    if body.contains("MUTEME") {
+        return Err(SocialError::Muted(Muted {
+            message: "You can't post until tomorrow.".into(),
+            until: Ends::At(now_ms / 1000 + DAY),
+        }));
     }
     Ok(Message {
         id: format!("m_{user_id}_s{now_ms}"),
@@ -545,28 +560,54 @@ pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Me
         body: body.into(),
         at: now_ms,
         nonce: Some(nonce.into()),
+        removed: false,
     })
 }
 
-/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton.
+/// The ban a mock session run with `SWOFTY_SOCIAL_MOCK=banned` meets: a week long, given an hour ago.
+pub fn ban(now: i64) -> Ban {
+    Ban {
+        reason: "Slurs in room chat".into(),
+        by: Some("Swofty".into()),
+        at: u64::try_from(now - HOUR).ok(),
+        until: Ends::At(now + 7 * DAY),
+    }
+}
+
+/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton, and
+/// staff removing Jordi's last message.
 pub fn arriving(now: i64) -> Vec<Event> {
     let ashton = "100000000000000003";
-    let user = friends(now)
-        .friends
-        .into_iter()
-        .find(|f| f.user.id == ashton)
-        .map(|f| f.user)
-        .unwrap_or_default();
-    vec![Event::Dm {
+    let friend = |id: &str| {
+        friends(now)
+            .friends
+            .into_iter()
+            .find(|f| f.user.id == id)
+            .map(|f| f.user)
+            .unwrap_or_default()
+    };
+    let mut events = vec![Event::Dm {
         message: Message {
             id: format!("m_{ashton}_live"),
             from: ashton.into(),
             body: "you around for a Monza TT battle later?".into(),
             at: now * 1000,
             nonce: None,
+            removed: false,
         },
-        user,
-    }]
+        user: friend(ashton),
+    }];
+    if let Some(last) = conversation(JORDI, now).messages.pop() {
+        events.push(Event::Dm {
+            message: Message {
+                body: REMOVED.into(),
+                removed: true,
+                ..last
+            },
+            user: friend(JORDI),
+        });
+    }
+    events
 }
 
 /// One notification of every kind, newest first.
@@ -872,6 +913,25 @@ mod tests {
             send_dm(JORDI, "you BLOCKME", "n2", 5_000),
             Err(SocialError::Blocked(BLOCKED.into()))
         );
+        let Err(SocialError::Muted(muted)) = send_dm(JORDI, "MUTEME", "n3", 5_000) else {
+            panic!("expected a mute");
+        };
+        assert_eq!(muted.until, Ends::At(5 + DAY));
+    }
+
+    #[test]
+    fn staff_removals_keep_the_message_and_swap_its_text() {
+        let lena = conversation(LENA, NOW);
+        let removed: Vec<&Message> = lena.messages.iter().filter(|m| m.removed).collect();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].body, REMOVED);
+        let last = conversation(JORDI, NOW).messages.pop().unwrap();
+        let swapped = arriving(NOW).into_iter().find_map(|e| match e {
+            Event::Dm { message, .. } if message.removed => Some(message),
+            _ => None,
+        });
+        assert!(swapped.is_some_and(|m| m.id == last.id && m.at == last.at && m.body == REMOVED));
+        assert!(!ban(NOW).until.passed(NOW));
     }
 
     #[test]

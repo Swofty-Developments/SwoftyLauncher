@@ -7,7 +7,8 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Badge, Friend, FriendRequest, UserCard};
+use swofty_core::online::server::sign_in::Ban;
+use swofty_core::social::{Badge, Friend, FriendRequest, UserCard, clock};
 use swofty_i18n::{tr, trf};
 
 use super::format;
@@ -45,6 +46,17 @@ pub(super) fn display_name(user: &UserCard) -> String {
     }
 }
 
+/// What the Friends page says under a ban: how long it lasts and why, as far as the server said.
+pub(super) fn banned_line(ban: &Ban, now: i64, offset: i64) -> String {
+    let ends = format::ends(ban.until, now, offset).map(|ends| trf!("Banned {ends}.", ends = ends));
+    let reason = (!ban.reason.is_empty()).then(|| trf!("Reason: {reason}", reason = ban.reason));
+    let line = [ends, reason].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    match line.is_empty() {
+        true => tr("Friends, messages and invites are off while it lasts.").to_owned(),
+        false => line,
+    }
+}
+
 fn matches(user: &UserCard, query: &str) -> bool {
     query.is_empty() || user.name.to_lowercase().contains(query) || user.handle.to_lowercase().contains(query)
 }
@@ -67,7 +79,12 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.social_retry_load(cx))),
                 )
                 .into_any_element(),
-            Load::Off => EmptyState::new(IconName::Users, tr("Log in to see your friends"))
+            Load::Banned(ban) if !ban.until.passed(now_secs()) => {
+                EmptyState::new(IconName::CircleX, tr("Your account is banned"))
+                    .body(banned_line(&ban, now_secs(), clock::offset(now_secs())))
+                    .into_any_element()
+            }
+            Load::Off | Load::Banned(_) => EmptyState::new(IconName::Users, tr("Log in to see your friends"))
                 .body(tr("Add friends, chat and invite them to rooms."))
                 .action(
                     Button::new("friends-log-in")
