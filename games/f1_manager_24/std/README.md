@@ -84,7 +84,8 @@ An option has one value per player, read with `std.option(key)` and `std.options
 * **In the launcher**, the player sets it on the addon's page. That change applies at the next start of the game,
   because Play builds the values into the pak.
 * **In the game**, each addon's row on the SWOFTY menu's Addons page lists its options (not the `hidden` ones): a
-  toggle switches on a click, a choice or a slider steps with `<` and `>`. That change applies **live**:
+  toggle switches on a click, a choice or a slider steps with `<` and `>`; with a controller, up/down select an
+  option and left/right or A change it. That change applies **live**:
   `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
   at once. The change holds in that view while the game runs. Gameface writes nothing to disk, so the next start
   uses the launcher's value again: to keep a value, set it in the launcher.
@@ -318,8 +319,10 @@ logged and never stops the others.
 | `std.menu.open(page)`, `std.menu.close()`, `std.menu.isOpen` | Opens the SWOFTY menu on one of the addon's pages (its key), another addon's (`<addon id>/<key>`) or the first page |
 | `std.every(ms, callback)`, `std.after(ms, callback)` | Timers removed with the addon |
 
-The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits. B or Esc closes it,
-LB/RB or left/right switch pages, up/down scroll; the mouse works too. It lists the addons (failed ones with their
+The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits, or from an addon's
+`std.menu.open()` in any view. B or Esc closes it and LB/RB (Q/E) switch pages. On the Addons page up/down select an
+option and left/right or A (Enter) change it; elsewhere left/right switch pages and up/down scroll. The mouse works
+too. It lists the addons (failed ones with their
 error) with their options, the custom tracks, the addons' pages, the std version and the log.
 
 ### The escape hatch: `std.game`
