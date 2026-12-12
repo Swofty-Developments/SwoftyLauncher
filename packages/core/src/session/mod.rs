@@ -172,6 +172,9 @@ pub struct Config {
     /// Which social popups show (Settings › Notifications).
     #[serde(default, skip_serializing_if = "SocialPopups::is_default")]
     pub social_popups: SocialPopups,
+    /// The status the player picked in the status menu; online, with the launcher's own away, when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social_status: Option<crate::social::Status>,
 }
 
 /// The social popups the player wants. Everything shows except friends coming online.

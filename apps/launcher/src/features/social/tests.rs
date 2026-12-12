@@ -313,6 +313,38 @@ fn away_comes_after_ten_idle_minutes_and_never_over_a_chosen_status() {
 }
 
 #[test]
+fn an_away_the_launcher_set_does_not_survive_a_restart_but_a_pick_does() {
+    let idle = presence::AWAY_AFTER + Duration::from_secs(1);
+    let busy = Duration::from_secs(3);
+    assert_eq!(presence::pick(Status::Online), None);
+    assert_eq!(presence::pick(Status::Away), Some(Status::Away));
+    assert_eq!(presence::pick(Status::Dnd), Some(Status::Dnd));
+    assert_eq!(presence::pick(Status::Invisible), Some(Status::Invisible));
+
+    let away_by_itself = presence::auto_status(Status::Online, false, idle, false);
+    assert_eq!(away_by_itself, Some(AutoStatus::Away));
+    let saved = None;
+    let server_after_restart = Status::Away;
+    let start = presence::start_status(saved);
+    assert_eq!(start, Status::Online);
+    assert_ne!(start, server_after_restart, "the restart puts online back");
+    assert_eq!(presence::auto_status(start, false, busy, false), None);
+    assert_eq!(
+        presence::auto_status(start, false, idle, false),
+        Some(AutoStatus::Away),
+        "idle again later marks away again"
+    );
+
+    for picked in [Status::Away, Status::Dnd, Status::Invisible] {
+        let start = presence::start_status(presence::pick(picked));
+        assert_eq!(start, picked);
+        assert_eq!(presence::auto_status(start, false, busy, false), None);
+        assert_eq!(presence::auto_status(start, false, idle, false), None);
+    }
+    assert_eq!(presence::start_status(Some(Status::Offline)), Status::Online);
+}
+
+#[test]
 fn popups_follow_the_switches_and_stay_quiet_when_busy() {
     let prefs = SocialPopups::default();
     let jordi = mock::card(mock::JORDI).unwrap();
