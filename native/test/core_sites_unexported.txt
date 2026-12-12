@@ -23,3 +23,5 @@ site_Game_SafetyCarTether_AllocSize	Author-verified prototype site. Dev bindings
 site_Game_SafetyCarTether_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TETHER_CACHE=1 are required.
 site_Car_SteeringWheelShaderSystem_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_STEERING_WHEEL=1 are required.
 site_Car_SteeringWheelShaderSystem_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_STEERING_WHEEL=1 are required.
+site_Sess_MarshalZone_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_MARSHAL_ZONE=1 are required.
+site_Sess_MarshalZone_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_MARSHAL_ZONE=1 are required.

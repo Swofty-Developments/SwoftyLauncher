@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Sess_MarshalZone_Allocated",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1407f1e3b",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "session",
+  "evidence": "decomp:own disasm Steam 0x1407f1e78-0x1407f1fc5 (KB 0x1407f1e2d-0x1407f1f7a);xref:0x1407f1e38,0x1407f1e4e",
+  "notes": "Game_GameConfig_AddAllSystems, the instruction after the marshal zone manager's allocator call: RAX is the new 0x11d0-byte manager (null skips the inline constructor)."
+ },
+ "signature": {
+  "id": "session.marshal_zone_allocated",
+  "section": ".xtls",
+  "pattern": "BA D0 11 00 00 41 B8 10 00 00 00 FF 50 18 48 89 C7 48 85 C0",
+  "match": "0x1407f1e2d",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407f1e3b",
+  "kind": "mid",
+  "expect": "48 89 C7 48 85 C0",
+  "names": [
+   "site_Sess_MarshalZone_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_marshal_zone.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f1e2d",
+    "target": "0x1407f1e3b"
+   },
+   "sigcheck": "passed",
+   "digest": "ee4939f194c940db0eaee588032a34fad42bd8dd6148573eb989778a87c1f92b"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f1e78",
+    "target": "0x1407f1e86"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "2af948544ebd4499866528a80500c746673377cb2eba359fba41b1bbdd176626"
+  }
+ ]
+}
