@@ -1,0 +1,83 @@
+{
+ "schema": 1,
+ "name": "site_Car_RacingVehicles_AllocSize",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1477d904b",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "car",
+  "evidence": "decomp:own disasm Steam 0x14772d780-0x14772d7b1 (KB 0x1477d9040-0x1477d9071), re/decomp/14463a1c0.c;xref:0x1477d9064",
+  "notes": "The RacingVehicles factory loads the 0x3fb0 allocation size (align 0x10) into EDX before the allocator call [rax+0x18], then calls the constructor (KB 0x14463a1c0, Steam 0x14463ca30): 32 physics slots of 0x1f0 bytes from +0x170 to +0x3f70, then a 0x40-byte tail (+0x3f70 token pool, +0x3f78 0x50-byte object, +0x3f90 job counter, +0x3fa0/+0x3fa8 the car reset delegate)."
+ },
+ "signature": {
+  "id": "car.racing_vehicles_alloc_size",
+  "section": ".data1",
+  "pattern": "48 8B 02 BA B0 3F 00 00 41 B8 10 00 00 00",
+  "match": "0x1477d9048",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1477d904b",
+  "kind": "mid",
+  "expect": "BA B0 3F 00 00",
+  "names": [
+   "site_Car_RacingVehicles_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_car_physics_slots.cpp"
+  ],
+  "data1_reason": "the RacingVehicles allocation size and the new object exist only in this .data1 factory (KB 0x1477d9040, Steam 0x14772d780), the one caller of the .xtls constructor 0x14463a1c0; no .xtls code sees the size, and the constructor gets the block after it is allocated"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1477d9048",
+    "target": "0x1477d904b"
+   },
+   "sigcheck": "passed",
+   "digest": "4797c32fbaa88bd9beab5abe6c990df22bad1d8e655e2040ed9ef24cec7a4cf7"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14772d788",
+    "target": "0x14772d78b"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "124936b3a8037353c60a692f42e2b39d1ebe3ae2b00731278d5363b81ff6099c"
+  }
+ ]
+}
