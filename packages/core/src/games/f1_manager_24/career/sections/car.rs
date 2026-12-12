@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::{Builder, Choices, Domain, Kind, Label, Section, Spec};
+use super::{Builder, Choices, Domain, Kind, Label, Section, Spec, TEAM_NAME};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Cell, Db, sql};
 use crate::games::f1_manager_24::career::names;
@@ -27,7 +27,9 @@ const PART_STATS: Choices = Choices::of(
 fn car(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "v.rowid",
-        row_label: "t.TeamName || char(31) || char(30) || pt.Name || char(31) || char(30) || ps.Name".into(),
+        row_label: format!(
+            "{TEAM_NAME} || char(31) || char(30) || pt.Name || char(31) || char(30) || ps.Name"
+        ),
         locked: "0",
         from: "FROM (SELECT DISTINCT TeamID, DesignID FROM Parts_CarLoadout WHERE DesignID IS NOT NULL) l \
                JOIN Teams t ON t.TeamID = l.TeamID JOIN Parts_Designs d ON d.DesignID = l.DesignID \
@@ -39,7 +41,7 @@ fn car(_: &Db, _: &str) -> Result<Spec> {
             .into(),
         fields: Builder::new()
             .proven()
-            .show("team", "Team", Kind::Text, "t.TeamName")
+            .show("team", "Team", Kind::Name, TEAM_NAME)
             .show("part", "Part", Kind::Choice, "d.PartType")
             .choose(PART_TYPES)
             .show("design", "Design", Kind::Int, "d.DesignNumber")
@@ -69,7 +71,7 @@ fn car(_: &Db, _: &str) -> Result<Spec> {
 fn parts(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "i.ItemID",
-        row_label: "t.TeamName || char(31) || char(30) || pt.Name || ' #' || i.ManufactureNumber".into(),
+        row_label: format!("{TEAM_NAME} || char(31) || char(30) || pt.Name || ' #' || i.ManufactureNumber"),
         locked: "0",
         from: "FROM Parts_Items i JOIN Parts_Designs d ON d.DesignID = i.DesignID \
                JOIN Teams t ON t.TeamID = d.TeamID JOIN Parts_Enum_Type pt ON pt.Value = d.PartType \
@@ -78,7 +80,7 @@ fn parts(_: &Db, _: &str) -> Result<Spec> {
             .into(),
         fields: Builder::new()
             .proven()
-            .show("team", "Team", Kind::Text, "t.TeamName")
+            .show("team", "Team", Kind::Name, TEAM_NAME)
             .show("part", "Part", Kind::Choice, "d.PartType")
             .choose(PART_TYPES)
             .show("design", "Design", Kind::Int, "d.DesignNumber")
