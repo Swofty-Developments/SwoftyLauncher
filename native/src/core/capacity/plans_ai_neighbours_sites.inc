@@ -2,6 +2,8 @@
 // build/scan/aineighbour_sites.tsv, maskops3.py, masktrace.py and widecheck.py; lanes/sixty-scan.md): every ordinary
 // instruction that reads or writes +0x50, +0x58 or +0x90 as a 32-bit mask, the shifts that build the bits they take,
 // and two moves (Evaluate's mov r15d, 1 and mov ecx, r14d) that start the run reaching a load no hook can cover alone.
+// AI_NEIGHBOUR_144, added by hand, is the `bt r8d, ecx` on the HumanAttemptingDivebomb test's mask that the run of
+// AI_NEIGHBOUR_111's shl covers, so the run widens it with the shl (plans_ai_divebomb.cpp widens the load before it).
 
 constexpr FnAt AI_NEIGHBOUR_0[] = {{Build::steam_1_0_145, 0x6169f0, "44 8b 42 50"}};
 constexpr FnAt AI_NEIGHBOUR_1[] = {{Build::steam_1_0_145, 0x6169f4, "44 0b 42 58"}};
@@ -147,6 +149,7 @@ constexpr FnAt AI_NEIGHBOUR_140[] = {{Build::steam_1_0_145, 0x9bea5f, "8b 44 c5 
 constexpr FnAt AI_NEIGHBOUR_141[] = {{Build::steam_1_0_145, 0x9bea70, "8b 45 50"}};
 constexpr FnAt AI_NEIGHBOUR_142[] = {{Build::steam_1_0_145, 0x9bea73, "0b 45 58"}};
 constexpr FnAt AI_NEIGHBOUR_143[] = {{Build::steam_1_0_145, 0x9bea9c, "85 c0"}};
+constexpr FnAt AI_NEIGHBOUR_144[] = {{Build::steam_1_0_145, 0x6651cf, "41 0f a3 c8"}};
 
 constexpr Accessor AI_NEIGHBOUR_SITES[] = {
     {.site = "Ai_Update_VehicleDriver+0x1c40", .field = Field::wide, .old_value = 32, .fn = {"<image>", AI_NEIGHBOUR_0}},
@@ -497,4 +500,5 @@ constexpr Accessor AI_NEIGHBOUR_SITES[] = {
     {.site = "Ai_CannedEvents_Update+0x2360", .field = Field::wide, .old_value = 32, .fn = {"<image>", AI_NEIGHBOUR_141}},
     {.site = "Ai_CannedEvents_Update+0x2363", .field = Field::wide, .old_value = 32, .fn = {"<image>", AI_NEIGHBOUR_142}},
     {.site = "Ai_CannedEvents_Update+0x238c", .field = Field::wide, .old_value = 32, .fn = {"<image>", AI_NEIGHBOUR_143}},
+    {.site = "Ai_Lateral_AddNearbyCarProfiles+0x11f", .field = Field::wide, .old_value = 32, .fn = {"<image>", AI_NEIGHBOUR_144}},
 };
