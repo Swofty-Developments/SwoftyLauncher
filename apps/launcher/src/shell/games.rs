@@ -222,7 +222,13 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
         None => true,
         Some(_) => matches!(
             page,
-            Page::News | Page::Addons | Page::Browser | Page::Downloads | Page::Store | Page::Settings
+            Page::News
+                | Page::Addons
+                | Page::Browser
+                | Page::Downloads
+                | Page::Store
+                | Page::Settings
+                | Page::Profile
         ),
     }
 }
@@ -321,8 +327,25 @@ impl Shell {
         }
     }
 
+    /// The tab lit in the bar: the open page's. Under a profile it is the tab of the page the profile was opened
+    /// from, or Friends when it was opened from outside the pages or from a page with no tab.
     pub(crate) fn current_tab(&self) -> Option<Tab> {
-        self.navigation.page.tab_with_tools(self.has_installed_tools())
+        match self.navigation.page {
+            Page::Profile => self
+                .profile_origin_tab()
+                .or_else(|| self.signed_in().then_some(Tab::Friends)),
+            page => page.tab_with_tools(self.has_installed_tools()),
+        }
+    }
+
+    /// The tab of the page the open profile was opened from, when it was opened from a page with one.
+    pub(crate) fn profile_origin_tab(&self) -> Option<Tab> {
+        if self.navigation.profile_outside {
+            return None;
+        }
+        self.navigation
+            .profile_from
+            .tab_with_tools(self.has_installed_tools())
     }
 
     /// The library the Addon Browser compares the catalog with: the active game's.
@@ -926,6 +949,8 @@ mod tests {
             Page::Coop,
             Page::Online,
             Page::Moderation,
+            Page::Friends,
+            Page::Profile,
             Page::Section(2),
         ] {
             assert!(has_page(GameId::F1_25, page));
@@ -948,6 +973,7 @@ mod tests {
             Page::Levels,
             Page::Store,
             Page::Settings,
+            Page::Profile,
         ] {
             assert!(has_page(GameId::Overcooked2, page));
         }
@@ -961,6 +987,7 @@ mod tests {
             Page::Coop,
             Page::Online,
             Page::Moderation,
+            Page::Friends,
             Page::Section(0),
         ] {
             assert!(!has_page(GameId::Overcooked2, page));
@@ -968,6 +995,7 @@ mod tests {
         assert!(page_for(GameId::Overcooked2, Page::Shaders) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Section(1)) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Multiplayer) == Page::News);
+        assert!(page_for(GameId::Overcooked2, Page::Friends) == Page::News);
         assert!(page_for(GameId::Overcooked2, Page::Browser) == Page::Browser);
         for tab in tabs_of(GameId::Overcooked2) {
             assert!(has_page(GameId::Overcooked2, tab.home()));

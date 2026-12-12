@@ -617,6 +617,24 @@ pub struct RoomSummary {
     pub addons: Option<RoomAddons>,
     #[serde(default)]
     pub created_at: u64,
+    /// Who is in the room, the host first, from a server that lists them; `members` stays the count.
+    #[serde(default)]
+    pub players: Vec<RoomPlayer>,
+}
+
+/// Someone in an open room, as the room list shows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomPlayer {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub host: bool,
+    /// Only the caller's friends carry it.
+    #[serde(default)]
+    pub friend: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

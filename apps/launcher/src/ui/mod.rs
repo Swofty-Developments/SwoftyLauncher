@@ -26,6 +26,7 @@ mod segmented;
 mod side_scroll;
 mod step;
 pub(crate) mod theme;
+pub(crate) mod token_search;
 pub mod tokens;
 
 pub(crate) use atoms::*;
