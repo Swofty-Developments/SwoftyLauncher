@@ -259,7 +259,11 @@ static void wide_tests()
     cap::Decoded wide64 = load;
     wide64.operand_width = 64;
     p = cap::patch(masks, l, MASKS[0], wide64, w);
-    expect(!p.ok && std::strstr(p.error, "32-bit"), "a 64-bit operation is not a wide accessor");
+    expect(p.ok && p.hooked && p.size == 0, "a 64-bit operation is hooked: its run copies it as it is");
+    cap::Decoded wide16 = load;
+    wide16.operand_width = 16;
+    p = cap::patch(masks, l, MASKS[0], wide16, w);
+    expect(!p.ok && std::strstr(p.error, "32-bit"), "a 16-bit operation is not a wide accessor");
     p = cap::patch(masks, l, {"site_load", cap::Field::wide, 64}, load, w);
     expect(!p.ok && std::strstr(p.error, "old value 32"), "a wide accessor names old value 32");
     p = cap::patch(masks, l, MASKS[2], imm(0x20, 4, 32), w);
