@@ -221,9 +221,9 @@ inline const char *place(const uint8_t *body, uint8_t *out, uint64_t to, size_t 
 // run gets the stub of its run (wide::run over the instructions a jump covers, slot sites.size() + k for wide[k]): the
 // covered instructions must not branch or move rsp, no branch of the body may land inside the run or the jump, and none
 // of their bytes may be a site's. A stub carries the game's bytes, so no site's or run's jump may cover a rewrite.
-inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
-                   std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
-                   uint64_t *stray = nullptr, std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
+inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to, std::span<const uint16_t> sites,
+                   const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at, uint64_t *stray = nullptr,
+                   std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
 {
     if (!length)
         return refuse(0, "is empty");

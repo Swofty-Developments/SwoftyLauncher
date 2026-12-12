@@ -1102,6 +1102,8 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/yellow_list_attach.inc"
 #include "core/capacity/yellow_reasons_attach.inc"
 #include "core/capacity/marshal_zone_clamp_attach.inc"
+#include "core/capacity/broadcast_rundown_clamp_attach.inc"
+#include "core/capacity/misconduct_pairs_clamp_attach.inc"
 
 void apply_all()
 {
@@ -1149,6 +1151,8 @@ void apply_all()
     yellow_list_attach::install();
     yellow_reasons_attach::install();
     marshal_zone_clamp_attach::install();
+    broadcast_rundown_clamp_attach::install();
+    misconduct_pairs_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
@@ -1253,8 +1257,8 @@ bool retarget_jumps(const Plan &p, std::span<const Retarget> jumps)
         int64_t d = int64_t(j.to) - int64_t(j.at + 5);
         if (!swofty::mem::readable(uintptr_t(j.at), 5) || *reinterpret_cast<const uint8_t *>(j.at) != 0xe9 || d < INT32_MIN ||
             d > INT32_MAX) {
-            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site,
-                        (unsigned long long)j.at, (unsigned long long)j.to);
+            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site, (unsigned long long)j.at,
+                        (unsigned long long)j.to);
             return false;
         }
         if (!claim_hook(p, j.site, j.at, 5))

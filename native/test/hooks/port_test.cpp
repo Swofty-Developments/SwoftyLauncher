@@ -56,13 +56,13 @@ static std::vector<uint8_t> body(uint64_t base)
 {
     std::vector<uint8_t> b = {
         0x48, 0x83, 0xfe, 0x3f,                         // 00 cmp rsi, 0x3f
-        0x0f, 0x87, 0, 0, 0, 0,                         // 04 ja REJECT
+        0x0f, 0x87, 0,    0,    0,    0,                // 04 ja REJECT
         0x48, 0x8b, 0x84, 0xf7, 0xa0, 0x00, 0x00, 0x00, // 0a mov rax, [rdi+rsi*8+0xa0]
         0x48, 0x85, 0xc0,                               // 12 test rax, rax
         0x75, 0x0d,                                     // 15 jne 0x24
-        0xe8, 0, 0, 0, 0,                               // 17 call FILL
+        0xe8, 0,    0,    0,    0,                      // 17 call FILL
         0x48, 0x89, 0x84, 0xf7, 0xa0, 0x00, 0x00, 0x00, // 1c mov [rdi+rsi*8+0xa0], rax
-        0x48, 0x03, 0x05, 0, 0, 0, 0,                   // 24 add rax, [rip+DATA]
+        0x48, 0x03, 0x05, 0,    0,    0,    0,          // 24 add rax, [rip+DATA]
         0xc3,                                           // 2b ret
     };
     const uint64_t at = base + BODY;
@@ -87,7 +87,8 @@ static void tables()
     static constexpr port::Port GOOD[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .fn = {"<image>", THUNK}}};
     static constexpr port::Port CALL[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .fn = {"<image>", NOT_JUMP}}};
     static constexpr port::Port NAMED[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .fn = {"Game_Func", THUNK}}};
-    static constexpr port::Port ORDER[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = BACKWARDS, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ORDER[] = {
+        {.site = "p", .length = 0x7f, .hash = 1, .sites = BACKWARDS, .fn = {"<image>", THUNK}}};
     static constexpr port::Port SHORT[] = {{.site = "p", .length = 0x1c, .hash = 1, .sites = SITES, .fn = {"<image>", THUNK}}};
     static_assert(port::ports_ok(GOOD));
     static_assert(!port::ports_ok(CALL) && !port::ports_ok(NAMED) && !port::ports_ok(ORDER) && !port::ports_ok(SHORT));
@@ -106,10 +107,10 @@ static void tables()
 constexpr std::span<const uint16_t> NO_SITES{};
 constexpr int32_t OLD_COUNT = 0x1180, NEW_COUNT = 0x2a70;
 const std::vector<uint8_t> MOVED_BODY = {
-    0x48, 0x8b, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 00 mov rax, [rdi+0x1180]
-    0x48, 0xff, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 07 inc qword [rdi+0x1180]
-    0x48, 0x39, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 0e cmp [rdi+0x1180], rax
-    0xc3,                                                             // 15 ret
+    0x48, 0x8b, 0x87, 0x80, 0x11, 0x00, 0x00, // 00 mov rax, [rdi+0x1180]
+    0x48, 0xff, 0x87, 0x80, 0x11, 0x00, 0x00, // 07 inc qword [rdi+0x1180]
+    0x48, 0x39, 0x87, 0x80, 0x11, 0x00, 0x00, // 0e cmp [rdi+0x1180], rax
+    0xc3,                                     // 15 ret
 };
 constexpr port::Rewrite MOVES[] = {{0x00, OLD_COUNT, NEW_COUNT}, {0x07, OLD_COUNT, NEW_COUNT}, {0x0e, OLD_COUNT, NEW_COUNT}};
 
@@ -119,14 +120,14 @@ static void rewrites()
     static constexpr uint16_t ONE_SITE[] = {0x07};
     static constexpr port::Rewrite BACKWARDS[] = {{0x07, OLD_COUNT, NEW_COUNT}, {0x00, OLD_COUNT, NEW_COUNT}};
     static constexpr port::Rewrite SAME[] = {{0x00, OLD_COUNT, OLD_COUNT}};
-    static constexpr port::Port ONLY[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = MOVES,
-                                           .fn = {"<image>", THUNK}}};
-    static constexpr port::Port BOTH[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = ONE_SITE, .rewrites = MOVES,
-                                           .fn = {"<image>", THUNK}}};
-    static constexpr port::Port ORDER[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES,
-                                            .rewrites = BACKWARDS, .fn = {"<image>", THUNK}}};
-    static constexpr port::Port NOOP[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = SAME,
-                                           .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ONLY[] = {
+        {.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = MOVES, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port BOTH[] = {
+        {.site = "p", .length = 0x16, .hash = 1, .sites = ONE_SITE, .rewrites = MOVES, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ORDER[] = {
+        {.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = BACKWARDS, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port NOOP[] = {
+        {.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = SAME, .fn = {"<image>", THUNK}}};
     static constexpr port::Port EMPTY[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .fn = {"<image>", THUNK}}};
     static_assert(port::ports_ok(ONLY));
     static_assert(!port::ports_ok(BOTH) && !port::ports_ok(ORDER) && !port::ports_ok(NOOP) && !port::ports_ok(EMPTY));
@@ -158,8 +159,8 @@ static void rewrites()
     };
     std::vector<uint8_t> stubs(port::STUB, 0xcc);
     for (const auto &b : bad) {
-        port::Built x = port::clone(MOVED_BODY.data(), MOVED_BODY.size(), base + BODY, out.data(), base + COPY, b.sites,
-                                    CACHE, GAP, stubs.data(), base + STUBS, nullptr, b.moves);
+        port::Built x = port::clone(MOVED_BODY.data(), MOVED_BODY.size(), base + BODY, out.data(), base + COPY, b.sites, CACHE,
+                                    GAP, stubs.data(), base + STUBS, nullptr, b.moves);
         expect(!x.ok, b.what);
     }
 }
@@ -177,8 +178,7 @@ static void copies()
     expect(base + COPY + 0x1c + rel_at(&out[0x18]) == base + FILL, "the copy's call still reaches its target");
     expect(base + COPY + 0x2b + rel_at(&out[0x27]) == base + DATA, "the copy's data read still reaches its data");
     expect(out[0x15] == 0x75 && out[0x16] == 0x0d, "a short branch inside the body stays as it is");
-    expect(out[0x0a] == 0xe9 && base + COPY + 0x0f + rel_at(&out[0x0b]) == base + STUBS && out[0x0f] == 0xcc &&
-               out[0x11] == 0xcc,
+    expect(out[0x0a] == 0xe9 && base + COPY + 0x0f + rel_at(&out[0x0b]) == base + STUBS && out[0x0f] == 0xcc && out[0x11] == 0xcc,
            "the lookup jumps to the first stub, the rest of it int3");
     expect(out[0x1c] == 0xe9 && base + COPY + 0x21 + rel_at(&out[0x1d]) == base + STUBS + port::STUB,
            "the fill jumps to the second stub");
@@ -197,8 +197,8 @@ static void refusals()
     std::vector<uint8_t> b = body(base);
     std::vector<uint8_t> out(0x100), stubs(4 * port::STUB);
     auto refused = [&](const std::vector<uint8_t> &code, std::span<const uint16_t> sites, uint64_t to, const char *why) {
-        port::Built r = port::clone(code.data(), code.size(), base + BODY, out.data(), to, sites, CACHE, GAP, stubs.data(),
-                                    to + 0x1000);
+        port::Built r =
+            port::clone(code.data(), code.size(), base + BODY, out.data(), to, sites, CACHE, GAP, stubs.data(), to + 0x1000);
         return !r.ok && std::strstr(r.error, why) != nullptr;
     };
     expect(refused(b, SITES, base + BODY + (uint64_t(1) << 32), "out of the copy's reach"),
@@ -237,16 +237,16 @@ static void carries()
 {
     const uint64_t base = 0x140000000;
     std::vector<uint8_t> out(SHORT_BODY.size()), stubs(port::STUB, 0xcc);
-    port::Built r = port::clone(SHORT_BODY.data(), SHORT_BODY.size(), base + BODY, out.data(), base + COPY, SHORT_SITE,
-                                MONITOR, MONITOR_GAP, stubs.data(), base + STUBS);
+    port::Built r = port::clone(SHORT_BODY.data(), SHORT_BODY.size(), base + BODY, out.data(), base + COPY, SHORT_SITE, MONITOR,
+                                MONITOR_GAP, stubs.data(), base + STUBS);
     expect(r.ok, "a site shorter than a jump copies by carrying the instruction after it");
     expect(out[0x03] == 0xe9 && base + COPY + 0x08 + rel_at(&out[0x04]) == base + STUBS && out[0x08] == 0xcc &&
                out[0x0a] == 0xcc && out[0x0b] == 0x48,
            "the jump covers the site and the carried add, the store after them stays");
     size_t carry = 0;
     for (size_t k = 0; k + 4 <= port::STUB && !carry; k++)
-        if (std::memcmp(&stubs[k], &SHORT_BODY[0x07], 4) == 0 && k + 4 + port::CARRY_JUMP <= port::STUB &&
-            stubs[k + 4] == 0xff && stubs[k + 5] == 0x25)
+        if (std::memcmp(&stubs[k], &SHORT_BODY[0x07], 4) == 0 && k + 4 + port::CARRY_JUMP <= port::STUB && stubs[k + 4] == 0xff &&
+            stubs[k + 5] == 0x25)
             carry = k;
     uint64_t resume = 0, back = 0;
     if (carry)
@@ -261,8 +261,8 @@ static void carries()
 
     std::vector<uint8_t> o(0x40), st(4 * port::STUB);
     auto refused = [&](const std::vector<uint8_t> &code, std::span<const uint16_t> sites, const char *why) {
-        port::Built b = port::clone(code.data(), code.size(), base + BODY, o.data(), base + COPY, sites, MONITOR,
-                                    MONITOR_GAP, st.data(), base + STUBS);
+        port::Built b = port::clone(code.data(), code.size(), base + BODY, o.data(), base + COPY, sites, MONITOR, MONITOR_GAP,
+                                    st.data(), base + STUBS);
         return !b.ok && std::strstr(b.error, why) != nullptr;
     };
     const uint16_t first[] = {0x00};
@@ -281,7 +281,8 @@ static void carries()
 #if defined(__x86_64__) && defined(__linux__)
 static void carry_runs()
 {
-    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    auto *mem =
+        static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (mem == MAP_FAILED) {
         expect(false, "an executable page for the carried copy");
         return;
@@ -317,7 +318,8 @@ static void carry_runs()
 
 static void runs()
 {
-    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    auto *mem =
+        static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (mem == MAP_FAILED) {
         expect(false, "an executable page for the copies");
         return;
@@ -367,7 +369,8 @@ static void runs()
 #if defined(__x86_64__) && defined(__linux__)
 static void rewrite_runs()
 {
-    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    auto *mem =
+        static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (mem == MAP_FAILED) {
         expect(false, "an executable page for the moved-field copy");
         return;
@@ -396,17 +399,19 @@ static void rewrite_runs()
 #endif
 
 // The AiManager callback's mask set (0x14f36f6c0+0xfa): mov edx, 1; mov ecx, esi; shl edx, cl; or [rdi+0x90], edx; ret.
-static const std::vector<uint8_t> MASK_BODY = {0xba, 0x01, 0x00, 0x00, 0x00, 0x89, 0xf1, 0xd3, 0xe2,
-                                               0x09, 0x97, 0x90, 0x00, 0x00, 0x00, 0xc3};
+static const std::vector<uint8_t> MASK_BODY = {0xba, 0x01, 0x00, 0x00, 0x00, 0x89, 0xf1, 0xd3,
+                                               0xe2, 0x09, 0x97, 0x90, 0x00, 0x00, 0x00, 0xc3};
 static constexpr uint16_t MASK_WIDE[] = {0x7, 0x9};
 
 static void wide_offsets()
 {
     static constexpr cap::FnAt THUNK[] = {{cap::Build::steam_1_0_145, 0x2f44450, "e9 6b b2 42 0c"}};
     static constexpr uint16_t ON_SITE[] = {0x1c};
-    static constexpr port::Port WIDE_ONLY[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = {}, .wide = MASK_WIDE, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port WIDE_ONLY[] = {
+        {.site = "p", .length = 0x7f, .hash = 1, .sites = {}, .wide = MASK_WIDE, .fn = {"<image>", THUNK}}};
     static constexpr port::Port NOTHING[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = {}, .fn = {"<image>", THUNK}}};
-    static constexpr port::Port BOTH[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .wide = ON_SITE, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port BOTH[] = {
+        {.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .wide = ON_SITE, .fn = {"<image>", THUNK}}};
     static_assert(port::ports_ok(WIDE_ONLY) && !port::ports_ok(NOTHING) && !port::ports_ok(BOTH));
     static_assert(port::footprint(WIDE_ONLY[0]) == 0x80 + 2 * port::STUB);
 
@@ -425,11 +430,16 @@ static void wide_offsets()
     r = port::clone(ret_after.data(), ret_after.size(), base + BODY, o2.data(), base + COPY, {}, CACHE, GAP, stubs.data(),
                     base + STUBS, nullptr, {}, SHL_ONLY);
     expect(!r.ok && std::strstr(r.error, "branch"), "a wide offset whose jump would cover the ret is refused");
-    static constexpr uint16_t ON_EXT_SITE[] = {0x0a};
-    std::vector<uint8_t> b = body(base), o3(b.size()), s3(3 * port::STUB);
-    r = port::clone(b.data(), b.size(), base + BODY, o3.data(), base + COPY, SITES, CACHE, GAP, s3.data(), base + STUBS,
-                    nullptr, {}, ON_EXT_SITE);
-    expect(!r.ok, "a wide offset on an extension site is refused");
+    const std::vector<uint8_t> shl_site = {0xd3, 0xe2, 0x48, 0x8b, 0x84, 0xf7, 0xa0, 0x00, 0x00, 0x00, 0xc3};
+    static constexpr uint16_t SITE_AFTER[] = {0x2};
+    static constexpr uint16_t SHL_FIRST[] = {0x0};
+    std::vector<uint8_t> o3(shl_site.size()), s3(2 * port::STUB);
+    r = port::clone(shl_site.data(), shl_site.size(), base + BODY, o3.data(), base + COPY, SITE_AFTER, CACHE, GAP, s3.data(),
+                    base + STUBS, nullptr, {}, SHL_FIRST);
+    expect(!r.ok && std::strstr(r.error, "site's bytes"), "a wide offset whose jump would cover an extension site is refused");
+    r = port::clone(shl_site.data(), shl_site.size(), base + BODY, o3.data(), base + COPY, SITE_AFTER, CACHE, GAP, s3.data(),
+                    base + STUBS);
+    expect(r.ok, "the same body takes the extension site alone");
     static constexpr port::Rewrite OR_MOVED[] = {{0x9, 0x90, 0x98}};
     static constexpr uint16_t SHL_WIDE[] = {0x7};
     static constexpr port::Port ON_WIDE[] = {
@@ -449,7 +459,8 @@ static void wide_offsets()
 #if defined(__x86_64__) && defined(__linux__)
 static void wide_runs()
 {
-    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    auto *mem =
+        static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (mem == MAP_FAILED) {
         expect(false, "an executable page for the widened copy");
         return;
@@ -457,8 +468,8 @@ static void wide_runs()
     std::memset(mem, 0xcc, SIZE);
     const uint64_t base = reinterpret_cast<uint64_t>(mem);
     std::memcpy(mem + BODY, MASK_BODY.data(), MASK_BODY.size());
-    port::Built r = port::clone(mem + BODY, MASK_BODY.size(), base + BODY, mem + COPY, base + COPY, {}, CACHE, GAP,
-                                mem + STUBS, base + STUBS, nullptr, {}, MASK_WIDE);
+    port::Built r = port::clone(mem + BODY, MASK_BODY.size(), base + BODY, mem + COPY, base + COPY, {}, CACHE, GAP, mem + STUBS,
+                                base + STUBS, nullptr, {}, MASK_WIDE);
     expect(r.ok, "the mask body copies with its wide run");
     __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
     using Fn = void (*)(uint8_t *, uint64_t);

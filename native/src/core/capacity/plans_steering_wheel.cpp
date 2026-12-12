@@ -78,9 +78,8 @@ static_assert(cap::fn_table_ok(CTOR_COUNT) && cap::fn_table_ok(CTOR_LIMITS) && c
               cap::fn_table_ok(LEDS_LIMIT) && cap::fn_table_ok(LEDS_ON_A) && cap::fn_table_ok(LEDS_ON_B) &&
               cap::fn_table_ok(LEDS_ON_C) && cap::fn_table_ok(BUILD_READ) && cap::fn_table_ok(BUILD_ZERO) &&
               cap::fn_table_ok(BUILD_INC) && cap::fn_table_ok(BUILD_APPEND) && cap::fn_table_ok(DTOR_READ) &&
-              cap::fn_table_ok(DTOR_ZERO) && cap::fn_table_ok(TELEMETRY) && cap::fn_table_ok(LCD_A) &&
-              cap::fn_table_ok(LCD_B) && cap::fn_table_ok(LCD_C) && cap::fn_table_ok(LAP_TIMING) &&
-              cap::fn_table_ok(DIAL_A) && cap::fn_table_ok(DIAL_B));
+              cap::fn_table_ok(DTOR_ZERO) && cap::fn_table_ok(TELEMETRY) && cap::fn_table_ok(LCD_A) && cap::fn_table_ok(LCD_B) &&
+              cap::fn_table_ok(LCD_C) && cap::fn_table_ok(LAP_TIMING) && cap::fn_table_ok(DIAL_A) && cap::fn_table_ok(DIAL_B));
 
 constexpr Accessor ACCESSORS[] = {
     {"site_Car_SteeringWheelShaderSystem_AllocSize", Field::imm, STOCK_SIZE},
@@ -91,12 +90,30 @@ constexpr Accessor ACCESSORS[] = {
     {.site = "Car_SteeringWheelLeds_Update+0x312", .field = Field::disp, .old_value = ON, .fn = {"<image>", LEDS_ON_A}},
     {.site = "Car_SteeringWheelLeds_Update+0x378", .field = Field::disp, .old_value = ON, .fn = {"<image>", LEDS_ON_B}},
     {.site = "Car_SteeringWheelLeds_Update+0x3a5", .field = Field::disp, .old_value = ON, .fn = {"<image>", LEDS_ON_C}},
-    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x1f", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", BUILD_READ}},
-    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0xcd", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", BUILD_ZERO}},
-    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x150", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", BUILD_INC}},
-    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x66b", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", BUILD_APPEND}},
-    {.site = "Car_SteeringWheelShaderSystem_ScalarDeletingDtor+0x24", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", DTOR_READ}},
-    {.site = "Car_SteeringWheelShaderSystem_ScalarDeletingDtor+0xcd", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", DTOR_ZERO}},
+    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x1f",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", BUILD_READ}},
+    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0xcd",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", BUILD_ZERO}},
+    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x150",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", BUILD_INC}},
+    {.site = "Game_DataGathererSystem_BindCarSpeedNodes+0x66b",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", BUILD_APPEND}},
+    {.site = "Car_SteeringWheelShaderSystem_ScalarDeletingDtor+0x24",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", DTOR_READ}},
+    {.site = "Car_SteeringWheelShaderSystem_ScalarDeletingDtor+0xcd",
+     .field = Field::disp,
+     .old_value = COUNT,
+     .fn = {"<image>", DTOR_ZERO}},
     {.site = "Game_TelemetryUdp_UpdateRace+0x7ed", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", TELEMETRY}},
     {.site = "Game_ThrustmasterLcd_UpdateSectors+0x600", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", LCD_A}},
     {.site = "Game_ThrustmasterLcd_UpdateSectors+0x620", .field = Field::disp, .old_value = COUNT, .fn = {"<image>", LCD_B}},

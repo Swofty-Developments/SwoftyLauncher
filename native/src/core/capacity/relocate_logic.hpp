@@ -80,6 +80,10 @@ struct Accessor {
     int64_t value = DERIVE;
     // A function-scoped accessor (fn_site_logic.hpp): set, it places the instruction and site is only its log label.
     FnSite fn = {};
+    // A disp or disp8 row whose base register holds owner + frame, the `this` of an object embedded at that offset of a
+    // heap owner: old_value and a given value are displacements from it, and a derived value follows owner offset
+    // old_value + frame to its move.
+    int32_t frame = 0;
 };
 
 // The rip-relative instructions a build is expected to hold toward one owner offset (lanes/COMMON.md item 5): the scan
@@ -405,14 +409,16 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
                           (unsigned long long)a.old_value);
             return fail(out, text);
         }
+        if (a.frame && image)
+            return fail(out, "a frame needs a heap owner");
         int64_t next = a.value;
         if (next == DERIVE) {
-            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp;
+            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp + a.frame;
             if (move_of(p, offset) < 0) {
                 std::snprintf(text, sizeof text, "displacement 0x%llx is in no move", (unsigned long long)d.disp);
                 return fail(out, text);
             }
-            next = moved(p, l, offset);
+            next = moved(p, l, offset) - a.frame;
             if (image)
                 next = int64_t(w.block) + next - int64_t(w.image_base);
         }
@@ -516,7 +522,7 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
     case Field::wide: {
         if (a.old_value != 32 || a.value != DERIVE)
             return fail(out, "a wide accessor names old value 32 and no new value");
-        if (d.operand_width != 32)
+        if (d.operand_width != 32 && d.operand_width != 64)
             return fail(out, "is not a 32-bit operation");
         if (d.imm_relative)
             return fail(out, "has a relative immediate");
@@ -525,7 +531,7 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         out.from = 32;
         out.to = 64;
         out.ok = true;
-        if (d.widens_in_place) {
+        if (d.widens_in_place && d.operand_width == 32) {
             out.offset = d.rex_offset;
             out.size = 1;
             out.bytes = d.rex_wide;

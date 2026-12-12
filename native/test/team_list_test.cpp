@@ -16,9 +16,8 @@ std::vector<uint32_t> game_list(const std::vector<uint32_t> &entrants)
 {
     std::vector<uint32_t> out;
     for (uint32_t key : entrants)
-        if (std::none_of(out.begin(), out.end(), [&](uint32_t k) {
-                return uint16_t(k >> 16) == uint16_t(key >> 16) && uint8_t(k) == uint8_t(key);
-            }))
+        if (std::none_of(out.begin(), out.end(),
+                         [&](uint32_t k) { return uint16_t(k >> 16) == uint16_t(key >> 16) && uint8_t(k) == uint8_t(key); }))
             out.push_back(key);
     std::sort(out.begin(), out.end(), [](uint32_t a, uint32_t b) {
         return uint8_t(a) != uint8_t(b) ? uint8_t(a) < uint8_t(b) : uint16_t(a >> 16) < uint16_t(b >> 16);

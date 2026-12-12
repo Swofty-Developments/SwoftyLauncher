@@ -83,8 +83,7 @@ bool collect(uintptr_t game, Race &r)
 
 void fill(uintptr_t block, const tl::List &teams)
 {
-    tl::fill_stock(teams, reinterpret_cast<uint32_t *>(block),
-                   *reinterpret_cast<uint64_t *>(block + tl::STOCK_COUNT_OFFSET));
+    tl::fill_stock(teams, reinterpret_cast<uint32_t *>(block), *reinterpret_cast<uint64_t *>(block + tl::STOCK_COUNT_OFFSET));
 }
 
 std::atomic<int64_t> hud_logged{-1}, grid_logged{-1};
@@ -94,8 +93,8 @@ void log_count(std::atomic<int64_t> &last, const char *who, const Race &r, const
 {
     const int64_t key = int64_t(r.teams.count) << 16 | int64_t(r.entrants);
     if (last.exchange(key) != key)
-        swofty::log("[cap] %s: %s: %zu team(s) of %zu entrant(s)%s%s", NAME, who, r.teams.count, r.entrants,
-                    *what ? "; " : "", what);
+        swofty::log("[cap] %s: %s: %zu team(s) of %zu entrant(s)%s%s", NAME, who, r.teams.count, r.entrants, *what ? "; " : "",
+                    what);
 }
 
 struct HudRows {
@@ -169,8 +168,7 @@ void install()
                                              {{APPEND_RVA, APPEND}, append}};
     if (!exact_attach::attach(NAME, checks, hooks))
         return;
-    swofty::log("[cap] %s attached: the HUD's team rows read a list of %zu, the shuffled grid keeps 26 of them", NAME,
-                tl::SLOTS);
+    swofty::log("[cap] %s attached: the HUD's team rows read a list of %zu, the shuffled grid keeps 26 of them", NAME, tl::SLOTS);
 }
 
 } // namespace team_list_attach

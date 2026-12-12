@@ -25,7 +25,10 @@ bool refuse(const Plan &p, const char *site, const char *why)
 }
 
 // The wide offsets a port's copy runs on 64 bits: none while its gate says no.
-std::span<const uint16_t> widened(const Port &pt) { return pt.wide_when && !pt.wide_when() ? std::span<const uint16_t>{} : pt.wide; }
+std::span<const uint16_t> widened(const Port &pt)
+{
+    return pt.wide_when && !pt.wide_when() ? std::span<const uint16_t>{} : pt.wide;
+}
 
 struct Placed {
     const Port *port = nullptr;
@@ -86,8 +89,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
             PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(body), &base, nullptr);
             if (pt.leaf ? f != nullptr
                         : !f || base != image || base + f->BeginAddress != body || f->EndAddress - f->BeginAddress != pt.length)
-                return refuse(p, pt.site, pt.leaf ? "its thunk's target is covered by .pdata, so it is no leaf"
-                                                  : "its thunk's target is not a function of the length the port names");
+                return refuse(p, pt.site,
+                              pt.leaf ? "its thunk's target is covered by .pdata, so it is no leaf"
+                                      : "its thunk's target is not a function of the length the port names");
             if (!swofty::mem::readable(uintptr_t(body), pt.length) ||
                 fnv1a(reinterpret_cast<const uint8_t *>(body), pt.length) != pt.hash)
                 return refuse(p, pt.site, "the body's bytes are not the ones the port was made from");
@@ -119,9 +123,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
         const Gap &g = gaps[pl.set];
         const size_t x = sets[pl.set].extension;
-        Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
-                        to, pl.port->sites, x == NO_EXTENSION ? NONE : p.extensions[x], g.gap,
-                        reinterpret_cast<uint8_t *>(stubs), stubs, g.stray, pl.port->rewrites, widened(*pl.port));
+        Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to), to,
+                        pl.port->sites, x == NO_EXTENSION ? NONE : p.extensions[x], g.gap, reinterpret_cast<uint8_t *>(stubs),
+                        stubs, g.stray, pl.port->rewrites, widened(*pl.port));
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);
