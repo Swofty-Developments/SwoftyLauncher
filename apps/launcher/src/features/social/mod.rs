@@ -7,6 +7,7 @@ mod chat;
 pub(crate) mod format;
 mod friends;
 pub(crate) mod invite;
+pub(crate) mod people;
 mod popups;
 pub(crate) mod presence;
 pub(crate) mod profile;

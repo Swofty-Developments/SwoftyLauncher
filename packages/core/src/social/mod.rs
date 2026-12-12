@@ -412,6 +412,11 @@ pub struct RoomUser {
     pub handle: String,
     #[serde(default)]
     pub avatar: Option<String>,
+    #[serde(default)]
+    pub badges: Vec<Badge>,
+    /// Whether they hosted the room when the line was written.
+    #[serde(default)]
+    pub host: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

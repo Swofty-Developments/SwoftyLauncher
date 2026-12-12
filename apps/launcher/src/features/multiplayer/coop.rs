@@ -9,8 +9,9 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::Career;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Listing, Offer, Pick, career_meta, career_title, outdated_lines, pickable};
+use super::career::{Listing, Offer, Pick, career_meta, career_title, outdated_lines, partner, pickable};
 use super::rooms::{action_card, list_loading, list_note};
+use crate::features::social::people::Person;
 use crate::shell::{Page, Shell};
 use crate::ui::format::capitalised;
 use crate::ui::scale::{Hit, px};
@@ -242,6 +243,34 @@ impl Shell {
             .into_any_element()
     }
 
+    /// Who a saved career is with: the partner's picture and name, which open their profile, or the plain title
+    /// while the list doesn't tell who the partner is. `dim` greys it for a career another room has open.
+    fn coop_title(&self, career: &Career, dim: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let colour = if dim { p.text_placeholder } else { p.text };
+        let Some(partner) = partner(career) else {
+            return div()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colour)
+                .truncate()
+                .child(career_title(career))
+                .into_any_element();
+        };
+        let who = Person::from(partner);
+        let key = format!("coop-{}", career.career_id);
+        h_flex()
+            .min_w_0()
+            .gap(px(6.))
+            .items_center()
+            .text_size(px(15.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colour)
+            .child(div().flex_shrink_0().child(tr("With")))
+            .child(self.person_avatar(&key, &who, 20., p, cx))
+            .child(self.person_name(&key, &who, (15., colour), p, cx))
+            .into_any_element()
+    }
+
     /// A saved career in the list. The room server says which ones the player started, and only those have a
     /// delete button; it refuses anyone else whatever the launcher offers. One that a room has open can't be
     /// continued in a second room, so its row is greyed with the room first in its line.
@@ -335,14 +364,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(open && !own, |d| d.text_color(p.text_placeholder))
-                            .truncate()
-                            .child(career_title(career)),
-                    )
+                    .child(self.coop_title(career, open && !own, p, cx))
                     .child(
                         div()
                             .text_size(px(12.))
