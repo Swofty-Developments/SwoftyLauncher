@@ -177,20 +177,12 @@ impl Shell {
                 v_flex()
                     .pb(px(6.))
                     .child(
-                        row("account-view-profile", IconName::UserRound, tr("View profile")).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.navigation.popover = None;
-                                this.open_page(Page::Profile, cx);
-                            }),
-                        ),
+                        row("account-view-profile", IconName::UserRound, tr("View profile"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(false, cx))),
                     )
                     .child(
-                        row("account-edit-profile", IconName::UserPen, tr("Edit profile")).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.navigation.popover = None;
-                                this.open_page(Page::Profile, cx);
-                            }),
-                        ),
+                        row("account-edit-profile", IconName::UserPen, tr("Edit profile"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_own_profile(true, cx))),
                     )
                     .child(rule())
                     .children(status_rows)
