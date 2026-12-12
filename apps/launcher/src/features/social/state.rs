@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use swofty_core::online::server::sign_in::Ban;
 use swofty_core::social::{
     DmPage, Event, Friend, FriendRequest, Friends, Me, Message, Notification, Profile, RoomMessage, Status,
     Unread, UserCard,
@@ -19,6 +20,8 @@ pub(crate) enum Load {
     Ready,
     /// The server has no social API, or it can't be reached.
     Unavailable,
+    /// The account is banned: the server refused the session, or sign-in ended with the ban.
+    Banned(Ban),
 }
 
 /// A message typed and sent but not confirmed by the server yet, or refused.
@@ -55,6 +58,13 @@ impl Conversation {
         match self.messages.binary_search_by(|m| m.id.cmp(&message.id)) {
             Ok(i) => self.messages[i] = message,
             Err(i) => self.messages.insert(i, message),
+        }
+    }
+
+    /// Staff removed a message: the copy held takes the server's text; one not loaded yet comes with its page.
+    pub(crate) fn took_down(&mut self, message: Message) {
+        if let Ok(i) = self.messages.binary_search_by(|m| m.id.cmp(&message.id)) {
+            self.messages[i] = message;
         }
     }
 
@@ -268,6 +278,12 @@ impl Data {
     pub(crate) fn apply(&mut self, event: Event, open: Option<&str>) -> Option<Arrived> {
         match event {
             Event::Presence { user } => self.presence(user).map(Arrived::FriendOnline),
+            Event::Dm { message, user } if message.removed => {
+                if let Some(c) = self.conversations.get_mut(&user.id) {
+                    c.took_down(message);
+                }
+                None
+            }
             Event::Dm { message, user } => {
                 let mine = self.me_id() == Some(message.from.as_str());
                 let other = user.id.clone();

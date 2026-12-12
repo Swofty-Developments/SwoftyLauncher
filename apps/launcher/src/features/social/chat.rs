@@ -342,7 +342,16 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let body = self.message_body(&format!("msg-{i}"), &m.body, p.text, p, cx);
+        let body = match m.removed {
+            true => div()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .italic()
+                .text_color(p.text_placeholder)
+                .child(tr("Message removed by staff"))
+                .into_any_element(),
+            false => self.message_body(&format!("msg-{i}"), &m.body, p.text, p, cx),
+        };
         let time = format::clock_time(m.at);
         h_flex()
             .id(SharedString::from(format!("msg-row-{i}")))
@@ -540,6 +549,16 @@ impl Shell {
 
     fn composer(&self, user: &UserCard, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let allowed = self.social_can_message(&user.id);
+        let now = super::session::now_secs();
+        let shut = match allowed {
+            false => Some(tr("You can only message friends.").to_owned()),
+            true => self
+                .social
+                .muted_now()
+                .and_then(|m| format::ends(m.until, now, clock::offset(now)))
+                .map(|ends| trf!("You're muted {ends}, so you can't send messages.", ends = ends)),
+        };
+        let open = shut.is_none();
         let text = self.social.ui.composer.read(cx).value();
         let count = text.chars().count();
         let over = count > MAX_BODY;
@@ -548,8 +567,8 @@ impl Shell {
             .px(px(20.))
             .pb(px(16.))
             .gap(px(4.))
-            .child(match allowed {
-                true => h_flex()
+            .child(match shut {
+                None => h_flex()
                     .w_full()
                     .items_end()
                     .gap(px(8.))
@@ -573,7 +592,7 @@ impl Shell {
                             .on_click(cx.listener(|this, _, window, cx| this.social_send(window, cx))),
                     )
                     .into_any_element(),
-                false => div()
+                Some(line) => div()
                     .w_full()
                     .p(px(12.))
                     .rounded(px(8.))
@@ -582,7 +601,7 @@ impl Shell {
                     .border_color(p.border_variant)
                     .text_size(px(13.))
                     .text_color(p.text_muted)
-                    .child(tr("You can only message friends."))
+                    .child(line)
                     .into_any_element(),
             })
             .when_some(
@@ -604,7 +623,7 @@ impl Shell {
                     )
                 },
             )
-            .when(allowed && count > COUNTER_FROM, |d| {
+            .when(open && count > COUNTER_FROM, |d| {
                 d.child(
                     div()
                         .text_size(px(11.))
