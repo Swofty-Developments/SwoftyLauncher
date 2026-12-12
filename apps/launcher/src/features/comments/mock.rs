@@ -16,11 +16,7 @@ pub(super) use swofty_core::social::mock::ME;
 /// Text containing this is refused as the server's screening would refuse a slur or a threat.
 const BLOCKED_WORD: &str = "BLOCKME";
 
-pub(super) fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub(super) use swofty_core::time::now_secs as now;
 
 fn comment(id: &str, addon: &str, who: &str, body: &str, ago: i64, parent: Option<&str>) -> Comment {
     Comment {

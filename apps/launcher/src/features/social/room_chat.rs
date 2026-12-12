@@ -308,11 +308,7 @@ impl Shell {
         }
         if super::mock() {
             if self.social.data.room_chat.get(&code).is_none_or(Vec::is_empty) {
-                let lines = mock_chat(
-                    &code,
-                    &self.room_chat_mock_cast(),
-                    swofty_core::catalog::now_secs(),
-                );
+                let lines = mock_chat(&code, &self.room_chat_mock_cast(), swofty_core::time::now_secs());
                 self.room_chat_arrive(code, lines, cx);
             }
             return;
@@ -385,7 +381,7 @@ impl Shell {
             let at = lines
                 .last()
                 .map_or(0, |l| l.at + 1)
-                .max(swofty_core::catalog::now_secs() * 1000);
+                .max(swofty_core::time::now_secs() * 1000);
             let line = RoomMessage {
                 id: format!("c_local_{at}"),
                 from: Some(me),
@@ -1084,7 +1080,7 @@ impl Shell {
                 cx.background_executor().timer(MOCK_FEED).await;
                 let fed = this.update(cx, |s, cx| {
                     let cast = s.room_chat_mock_cast();
-                    if let Some(message) = mock_later(&code, &cast, n, swofty_core::catalog::now_secs()) {
+                    if let Some(message) = mock_later(&code, &cast, n, swofty_core::time::now_secs()) {
                         s.social.data.apply(
                             Event::RoomChat {
                                 room: code.clone(),

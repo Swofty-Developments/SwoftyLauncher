@@ -22,11 +22,7 @@ use crate::shell::{Page, PlayState, Shell};
 /// How many messages a conversation page asks for.
 const PAGE: u32 = 50;
 
-pub(crate) fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub(crate) use swofty_core::time::now_secs;
 
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
