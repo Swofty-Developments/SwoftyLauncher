@@ -1,5 +1,6 @@
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 
+#include "core/capacity/cache_plan.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
@@ -170,32 +171,15 @@ bool prepare()
     return true;
 }
 
+constexpr cache_plan::Reset HOOKS[] = {{&GAP_STORE, STORE_LENGTH, on_store}, {&WRITEBACK, WRITEBACK_LENGTH, on_writeback}};
+
 bool finish(uint64_t, uint64_t)
 {
-    constexpr const runtime::Sig *sites[] = {&GAP_STORE, &WRITEBACK};
-    constexpr safetyhook::MidHookFn callbacks[] = {on_store, on_writeback};
-    constexpr size_t lengths[] = {STORE_LENGTH, WRITEBACK_LENGTH};
-    const uint64_t base = swofty::api->module_base();
-    std::array<safetyhook::MidHook, std::size(sites)> hooks;
-    for (size_t i = 0; i < hooks.size(); ++i) {
-        const runtime::Sig &site = *sites[i];
-        const uintptr_t at = runtime::find(site, "ai lateral gaps", "cap");
-        if (!at || at != base + site.rva)
-            return false;
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), callbacks[i], safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != lengths[i] || !cap::claim_hook(plan, site.what, at, lengths[i])) {
-            swofty::log("[cap] ai lateral gaps: the hook at %s (0x%llx) did not install over %zu bytes", site.what,
-                        (unsigned long long)at, lengths[i]);
-            return false;
-        }
-        hooks[i] = std::move(*hook);
+    resume = swofty::api->module_base() + GAP_STORE.rva + STORE_LENGTH;
+    if (!cache_plan::finish(plan, "ai lateral gaps", HOOKS, {})) {
+        swofty::log("[cap] ai lateral gaps: its store and writeback hooks did not install");
+        return false;
     }
-    resume = base + GAP_STORE.rva + STORE_LENGTH;
-    for (auto &hook : hooks)
-        if (!hook.enable())
-            return false;
-    static auto *installed = new decltype(hooks)(std::move(hooks));
-    (void)installed;
     swofty::log("[cap] ai lateral gaps: ids %u to %u of every nearby gap table go through the extension and a pass "
                 "buffer of %u floats%s",
                 EXTENSIONS[0].cap, VEHICLES - 1, PASS_SLOTS, checking ? "; check on" : "");
