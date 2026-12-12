@@ -247,6 +247,10 @@ fn every_section_reads_the_fixture() {
     assert_eq!(cell(&drivers, 1, "salary").text, "$50,000,000");
     assert_eq!(cell(&drivers, 1, "stat2").value, Cell::Int(93));
     assert_eq!(drivers.fields[drivers.field("stat2").unwrap()].label, "Cornering");
+    assert_eq!(names::stat(9, "Acceleration"), "Reactions");
+    assert_eq!(names::stat(13, "Friendliness"), "Communication");
+    assert_eq!(names::stat(99, "SomeNewStat"), "Some New Stat");
+    assert_eq!(names::crew_stat(41, "WheelOff"), "Used Tyres Off");
     assert!(
         cell(&drivers, 5, "team").target.is_none(),
         "a free agent has no contract to edit"
@@ -299,10 +303,7 @@ fn every_section_reads_the_fixture() {
     assert_eq!(cell(&teams, 1, "cap_left").text, "$137,700,000");
     let crew = career.view("pitcrew").unwrap();
     assert_eq!(crew.rows.len(), 2);
-    assert_eq!(
-        crew.fields[crew.field("stat32").unwrap()].label,
-        "Front and Rear Jacks"
-    );
+    assert_eq!(crew.fields[crew.field("stat32").unwrap()].label, "Jacks");
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
     assert!(crew.fields[crew.field("stat32").unwrap()].proven);
     let results = career.view("results").unwrap();

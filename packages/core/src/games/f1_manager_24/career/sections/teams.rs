@@ -202,7 +202,7 @@ fn pit_crew(db: &Db, _: &str) -> Result<Spec> {
         let alias = format!("p{stat}");
         b = b.edit(
             &format!("stat{stat}"),
-            &names::spaced(name),
+            &names::crew_stat(*stat, name),
             Kind::Real,
             &alias,
             "Staff_PitCrew_PerformanceStats",
