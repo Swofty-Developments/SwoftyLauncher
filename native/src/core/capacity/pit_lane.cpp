@@ -9,7 +9,6 @@
 #include <windows.h>
 
 #include <safetyhook.hpp>
-#include <swofty/game_mem.hpp>
 #include <swofty/mem.hpp>
 
 #include <array>
@@ -56,6 +55,7 @@ constexpr const char *CTOR = "Game_PitLane_Ctor";
 constexpr const char *CREW_READY = "Game_PitLane_SetPitCrewReady";
 constexpr const char *RELEASE = "Game_PitLaneSystem_Release";
 constexpr const char *UNSUBSCRIBE = "Game_PitLane_UnsubscribeAndFreeCrewData";
+constexpr size_t ALLOC_SLOT = 3;
 constexpr size_t FREE_SLOT = 7;
 
 safetyhook::InlineHook h_ctor;
@@ -95,12 +95,23 @@ void pair_owner_ready(void *owner, uint32_t size)
     swofty::log("[pit] capacity: no car state slot for the system %p; its vehicles 27 and up get no car state", owner);
 }
 
+// The car states come from the stock pairs' allocator through its own vtable, the calls Game_PitLane_Ctor makes for
+// vehicles 0 to 26 (+0x18 with 0x28 bytes, 16-aligned) and Game_PitLaneSystem_Release makes to free them (+0x38).
 void *allocate_pair(void *allocator, size_t size, size_t alignment)
 {
-    return swofty::game_mem::alloc(size, alignment, allocator);
+    using AllocFn = void *(*)(void *, size_t, size_t);
+    AllocFn fn = (*reinterpret_cast<AllocFn **>(allocator))[ALLOC_SLOT];
+    return fn(allocator, size, alignment);
 }
 
-void release_pair(void *allocator, void *state) { swofty::game_mem::free(state, allocator); }
+void free_with(void *alloc, void *p)
+{
+    using FreeFn = void (*)(void *, void *);
+    FreeFn fn = (*reinterpret_cast<FreeFn **>(alloc))[FREE_SLOT];
+    fn(alloc, p);
+}
+
+void release_pair(void *allocator, void *state) { free_with(allocator, state); }
 
 bool pair_writable(void *address, size_t size)
 {
@@ -117,15 +128,20 @@ void pair_owner_constructed(void *owner, void *made)
             return;
         const auto whole = std::span{static_cast<const std::byte *>(owner), size_t(slot.size)};
         void *allocator = pit::stock_pair_allocator(whole);
-        const bool live = allocator && slot.lifetime.constructed(slot.proof, made,
-                                                                {allocator, allocate_pair, release_pair, pair_writable});
-        if (live)
+        if (!allocator) {
+            swofty::log("[pit] capacity: no car states for vehicles 27 and up in the system %p: its stock pairs do not "
+                        "share one allocator",
+                        owner);
+            return;
+        }
+        pit::PairFault fault;
+        if (slot.lifetime.constructed(slot.proof, made, {allocator, allocate_pair, release_pair, pair_writable}, &fault))
             swofty::log("[pit] capacity: made %zu car states for vehicles 27 and up in the system %p", pit::EXTRA_PAIRS,
                         owner);
         else
-            swofty::log("[pit] capacity: no car states for vehicles 27 and up in the system %p (constructor result %p, "
-                        "allocator %p)",
-                        owner, made, allocator);
+            swofty::log("[pit] capacity: no car states for vehicles 27 and up in the system %p: %s (vehicle %u, %p; "
+                        "constructor result %p, allocator %p)",
+                        owner, pit::failure_text(fault.what), fault.id, fault.value, made, allocator);
         return;
     }
     swofty::log("[pit] capacity: the system %p was constructed without its allocation seen; vehicles 27 and up get no "
@@ -168,13 +184,6 @@ void *ctor_entry(void *self, void *alloc)
     if (self && cap::applied(pit::system_plan))
         pair_owner_constructed(self, made);
     return made;
-}
-
-void free_with(void *alloc, void *p)
-{
-    using FreeFn = void (*)(void *, void *);
-    FreeFn fn = (*reinterpret_cast<FreeFn **>(alloc))[FREE_SLOT];
-    fn(alloc, p);
 }
 
 void release_entry(void *sys)
