@@ -71,7 +71,8 @@ pub(crate) struct Ui {
 pub(crate) struct Social {
     pub(crate) data: Data,
     pub(crate) load: Load,
-    /// Debug builds with `SWOFTY_SOCIAL_MOCK=1`: made-up data and actions that only change it locally.
+    /// Debug builds with `SWOFTY_SOCIAL_MOCK=1`: made-up data and actions that only change it locally;
+    /// `SWOFTY_SOCIAL_MOCK=offline` acts as if the server had no social API.
     pub(crate) mock: bool,
     /// The session token the data belongs to.
     pub(crate) token: Option<String>,
@@ -207,9 +208,10 @@ impl Social {
         }
     }
 
-    /// The status the player shows with: what they chose, away when the launcher set it, offline signed out.
+    /// The status the player shows with: what they chose, away when the launcher set it, offline when signed out
+    /// or when the server has no friends to offer.
     pub(crate) fn my_status(&self) -> Status {
-        if self.load == Load::Off {
+        if matches!(self.load, Load::Off | Load::Unavailable) {
             return Status::Offline;
         }
         self.data

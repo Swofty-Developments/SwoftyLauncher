@@ -69,6 +69,13 @@ impl Shell {
                 .into_any_element(),
             Load::Off => EmptyState::new(IconName::Users, tr("Log in to see your friends"))
                 .body(tr("Add friends, chat and invite them to rooms."))
+                .action(
+                    Button::new("friends-log-in")
+                        .primary()
+                        .icon(IconName::LogIn)
+                        .label(tr("Log in"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx))),
+                )
                 .into_any_element(),
         };
         div()

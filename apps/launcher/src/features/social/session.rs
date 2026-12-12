@@ -197,7 +197,9 @@ impl Shell {
     pub(crate) fn social_follow_account(&mut self, cx: &mut Context<Self>) {
         let token = self.account.session.as_ref().map(|s| s.token.clone());
         if self.social.mock {
-            if self.social.load == Load::Off {
+            if std::env::var("SWOFTY_SOCIAL_MOCK").as_deref() == Ok("offline") {
+                self.social.load = Load::Unavailable;
+            } else if self.social.load == Load::Off {
                 self.social_fill_mock();
                 self.social_mock_arrivals(cx);
                 cx.notify();
