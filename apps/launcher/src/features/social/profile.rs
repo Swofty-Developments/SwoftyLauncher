@@ -10,7 +10,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::online::server::api::{Api, ApiError};
 use swofty_core::social::{Badge, Friendship, Presence, Profile, Status, UserCard};
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 use super::profile_edit::{country_name, flag};
 use super::report::ReportTarget;
@@ -754,11 +754,11 @@ impl Shell {
                             .border_color(p.surface)
                             .bg(crate::ui::face_color(&format!("mutual-{i}"), p).opacity(0.7))
                     })))
-                    .child(
-                        div()
-                            .text_size(px(14.))
-                            .child(trf!("{count} mutual friends", count = profile.mutual)),
-                    )
+                    .child(div().text_size(px(14.)).child(trn(
+                        profile.mutual,
+                        "{count} mutual friend",
+                        "{count} mutual friends",
+                    )))
                     .into_any_element()
             };
             block("Mutual friends", value)
@@ -839,8 +839,7 @@ impl Shell {
                 )
                 .child(match profile.stats.comments {
                     0 => tr("No addon comments yet").to_owned(),
-                    1 => tr("1 addon comment").to_owned(),
-                    n => trf!("{count} addon comments", count = n),
+                    n => trn(n, "{count} addon comment", "{count} addon comments"),
                 }),
         )
     }
@@ -895,6 +894,9 @@ impl Shell {
                 div()
                     .text_size(px(12.))
                     .line_height(px(17.))
+                    .h(px(34.))
+                    .flex_shrink_0()
+                    .overflow_hidden()
                     .text_color(p.text_muted)
                     .line_clamp(2)
                     .child(summary),

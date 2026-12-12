@@ -123,7 +123,7 @@ pub(crate) fn check(name: &str, handle: &str, bio: &str, showcase: usize) -> BTr
     if !handle_ok {
         wrong.insert(
             Field::Handle,
-            tr("Use 3 to 20 lowercase letters, numbers or _, not starting or ending with _."),
+            tr("Use 3 to 20 lowercase letters, numbers or _. It can't start or end with _."),
         );
     } else if RESERVED.contains(&handle) {
         wrong.insert(Field::Handle, tr("That handle is reserved."));
@@ -378,11 +378,18 @@ impl Shell {
             e.errors.get(&field).map(|m| {
                 h_flex()
                     .gap(px(6.))
-                    .items_center()
+                    .items_start()
                     .text_size(px(12.))
+                    .line_height(px(16.))
                     .text_color(p.error)
-                    .child(Icon::new(IconName::CircleAlert).size(px(13.)).text_color(p.error))
-                    .child(m.clone())
+                    .child(
+                        Icon::new(IconName::CircleAlert)
+                            .size(px(13.))
+                            .mt(px(1.5))
+                            .flex_shrink_0()
+                            .text_color(p.error),
+                    )
+                    .child(div().flex_1().min_w_0().child(m.clone()))
             })
         };
         let hint = |text: String| {
@@ -876,6 +883,14 @@ impl Shell {
         v_flex()
             .gap(px(8.))
             .when(!picked.is_empty(), |d| d.child(chips))
+            .when(full, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.text_placeholder)
+                        .child(tr("Your showcase is full. Remove one to add another.")),
+                )
+            })
             .child(
                 v_flex()
                     .rounded(px(6.))

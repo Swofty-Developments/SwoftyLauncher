@@ -17,7 +17,7 @@ use crate::shell::notices::Notification;
 use crate::shell::{Page, Shell};
 use crate::ui::label;
 use crate::ui::scale::px;
-use crate::ui::theme::{Palette, ScrollArea};
+use crate::ui::theme::{Palette, SCROLLBAR_GAP, ScrollArea};
 
 /// How long an invited friend's button stays on "Invited".
 const COOLDOWN: Duration = Duration::from_secs(60);
@@ -245,7 +245,8 @@ impl Shell {
             let invited = invites.invited(&id, now);
             let (user, code) = (id.clone(), code.to_owned());
             h_flex()
-                .px(px(12.))
+                .pl(px(12.))
+                .pr(px(SCROLLBAR_GAP + 4.))
                 .py(px(8.))
                 .gap(px(10.))
                 .items_center()
