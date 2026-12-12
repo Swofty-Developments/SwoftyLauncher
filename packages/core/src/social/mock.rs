@@ -287,14 +287,18 @@ fn profile_of(id: &str, now: i64) -> Profile {
         showcase: match user.handle.as_str() {
             "swofty" => vec![
                 "swofty.f1-1990".into(),
-                "swofty.progressive-career".into(),
-                "swofty.my-team-existing-team".into(),
+                "swofty.swofty-seasons-progressive".into(),
+                "swofty.my-team-existing".into(),
+                "swofty.career-editor".into(),
             ],
             "jordi" => vec!["swofty.f1-1990".into()],
             _ => Vec::new(),
         },
         published: match user.handle.as_str() {
-            "swofty" => vec!["swofty.f1-1990".into(), "swofty.progressive-career".into()],
+            "swofty" => vec![
+                "swofty.f1-1990".into(),
+                "swofty.swofty-seasons-progressive".into(),
+            ],
             _ => Vec::new(),
         },
         stats: ProfileStats {
@@ -621,7 +625,7 @@ pub fn notifications(now: i64) -> Notifications {
             false,
             Some("miacodes"),
             json!({
-                "addon": "swofty.progressive-career",
+                "addon": "swofty.swofty-seasons-progressive",
                 "addon_name": "Progressive Career",
                 "comment_id": "k_mock_9",
                 "parent_id": "k_mock_8",
