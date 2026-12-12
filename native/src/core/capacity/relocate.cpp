@@ -17,6 +17,8 @@
 #include "core/capacity/plans_ai_yellow.hpp"
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
+#include "core/capacity/plans_car_physics_slots.hpp"
+#include "core/capacity/plans_engine_modes.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_track_surface.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
@@ -1130,6 +1132,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/param_studio_slot_clamp_attach.inc"
 #include "core/capacity/track_info_cars_clamp_attach.inc"
 #include "core/capacity/track_surface_cars_clamp_attach.inc"
+#include "core/capacity/skidmark_records_clamp_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
@@ -1194,6 +1197,7 @@ void apply_all()
     param_studio_slot_clamp_attach::install();
     track_info_cars_clamp_attach::install();
     track_surface_cars_clamp_attach::install();
+    skidmark_records_clamp_attach::install();
     strategy_replay_bound_attach::install();
     replay_chunks_attach::install();
     result_rows_attach::install();

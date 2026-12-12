@@ -1,0 +1,83 @@
+{
+ "schema": 1,
+ "name": "site_Car_RacingVehicles_Allocated",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1477d9059",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "car",
+  "evidence": "decomp:own disasm Steam 0x14772d780-0x14772d7b1 (KB 0x1477d9040-0x1477d9071), re/decomp/14463a1c0.c;xref:0x1477d9064",
+  "notes": "The RacingVehicles factory, the instruction after the allocator call: RAX is the new 0x3fb0-byte object (null skips the constructor call)."
+ },
+ "signature": {
+  "id": "car.racing_vehicles_allocated",
+  "section": ".data1",
+  "pattern": "BA B0 3F 00 00 41 B8 10 00 00 00 FF 50 18 48 89 C6 48 85 C0",
+  "match": "0x1477d904b",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1477d9059",
+  "kind": "mid",
+  "expect": "48 89 C6 48 85 C0",
+  "names": [
+   "site_Car_RacingVehicles_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_car_physics_slots.cpp"
+  ],
+  "data1_reason": "the RacingVehicles allocation size and the new object exist only in this .data1 factory (KB 0x1477d9040, Steam 0x14772d780), the one caller of the .xtls constructor 0x14463a1c0; no .xtls code sees the size, and the constructor gets the block after it is allocated"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1477d904b",
+    "target": "0x1477d9059"
+   },
+   "sigcheck": "passed",
+   "digest": "d8d4b243f037a1770879e7741a8ebb206c0163265eb2c171df1918615edf1d52"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14772d78b",
+    "target": "0x14772d799"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "587adcdaea422a4e4363d5585047129fccdf6d130132e3dea2e745a200370e2b"
+  }
+ ]
+}
