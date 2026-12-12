@@ -68,9 +68,14 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     let stageNames = null;
     let sender = null;
     let teamImage = null;
+    let textOf = (raw) => ({ value: typeof raw === "string" && raw !== "" ? raw : null, ok: true });
     const session = {
         stage: null,
         stageName: null,
+        label: null,
+        labelKey: null,
+        acronym: null,
+        acronymKey: null,
         kind: null,
         state: null,
         inWeekend: false,
@@ -91,8 +96,11 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         focusedCar: null,
         trackId: null,
         trackName: null,
+        trackNameKey: null,
         raceName: null,
+        raceNameKey: null,
         country: null,
+        countryKey: null,
         trackTemp: null,
         airTemp: null,
         wetness: null,
@@ -111,6 +119,22 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
 
     function setTeamImage(fn) {
         teamImage = typeof fn === "function" ? fn : null;
+    }
+
+    function setText(fn) {
+        if (typeof fn === "function")
+            textOf = fn;
+    }
+
+    function texts() {
+        const state = { ok: true };
+        const t = (raw) => {
+            const r = textOf(raw);
+            if (!r.ok)
+                state.ok = false;
+            return r.value;
+        };
+        return { t, state };
     }
 
     function stageName(stage) {
@@ -158,17 +182,23 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             return null;
         const staffId = num(v.staffID);
         const number = staffId !== null ? num(data.get(["Staff", String(staffId)], "driverNumber", null)) : null;
+        const { t, state } = texts();
         d = Object.freeze({
             id: Number(key),
-            firstName: str(v.driverFirstName),
-            lastName: str(v.driverLastName),
-            fullName: str(v.driverFullName),
-            code: str(v.driverCode),
+            firstName: t(v.driverFirstName),
+            lastName: t(v.driverLastName),
+            fullName: t(v.driverFullName),
+            code: t(v.driverCode),
+            firstNameKey: str(v.driverFirstName),
+            lastNameKey: str(v.driverLastName),
+            fullNameKey: str(v.driverFullName),
+            codeKey: str(v.driverCode),
             number,
             teamId: num(v.teamID),
             staffId,
         });
-        drivers.set(key, d);
+        if (state.ok)
+            drivers.set(key, d);
         return d;
     }
 
@@ -184,9 +214,11 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             return null;
         const tid = Number(key);
         const logos = teamImage ? teamImage(tid) : {};
+        const text = texts();
         t = Object.freeze({
             id: tid,
-            name: str(v.teamName),
+            name: text.t(v.teamName),
+            nameKey: str(v.teamName),
             colour: "var(--team" + tid + ")",
             colourHex: colourHex(tid),
             className: "team" + tid,
@@ -196,7 +228,8 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             logoSmall: logos.small || null,
             logoLarge: logos.large || null,
         });
-        teams.set(key, t);
+        if (text.state.ok)
+            teams.set(key, t);
         return t;
     }
 
@@ -374,9 +407,12 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     function readTrack() {
         const v = data.getMany(["Weekend", "TrackData"], ["trackID", "name", "raceName", "country"]);
         session.trackId = num(v.trackID);
-        session.trackName = str(v.name);
-        session.raceName = str(v.raceName);
-        session.country = str(v.country);
+        session.trackNameKey = str(v.name);
+        session.raceNameKey = str(v.raceName);
+        session.countryKey = str(v.country);
+        session.trackName = textOf(v.name).value;
+        session.raceName = textOf(v.raceName).value;
+        session.country = textOf(v.country).value;
         session.weekendType = WEEKEND_TYPES[data.get(["Weekend"], "weekendType", null)] || null;
     }
 
@@ -400,6 +436,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         const wasWeekend = session.inWeekend;
         session.stage = stage;
         session.stageName = stageName(stage);
+        session.labelKey = stage === null || stage === undefined ? null : "[WEEKEND_STAGE_" + stage + "]";
+        session.acronymKey = stage === null || stage === undefined ? null : "[WEEKEND_STAGE_" + stage + "_ACRONYM]";
+        session.label = textOf(session.labelKey).value;
+        session.acronym = textOf(session.acronymKey).value;
         session.kind = kindOf(session.stageName);
         session.inWeekend = stage !== null;
         session.inSession = !!session.kind;
@@ -544,6 +584,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     exports.flagFrom = flagFrom;
     exports.setStageNames = setStageNames;
     exports.setTeamImage = setTeamImage;
+    exports.setText = setText;
     exports.setSender = (fn) => { sender = typeof fn === "function" ? fn : null; };
     exports.kindOf = kindOf;
 });
