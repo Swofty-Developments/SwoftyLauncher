@@ -1,23 +1,31 @@
 # Swofty Core for F1 Manager 2024
 
 The in-game core: Gameface JavaScript the launcher builds into the generated pak at every Play, mounted at
-`/Game/UIGameface/swofty/` (the game folder's `F1Manager24/Content/UIGameface/swofty/`). One patched line in the
-game's bootstrap requires `swofty/core` in every Gameface view. The core reads `swofty/registry.json`, installs the
-SWOFTY menu and loads each enabled `ui` addon's entry module in load order, giving it a scoped API.
+`/Game/UIGameface/swofty/` (the game folder's `F1Manager24/Content/UIGameface/swofty/`). Every Gameface view
+(`Frontend.html`, `RaceWeekend.html`, `TeamManagement.html`, ...) is its own page that first loads
+`js/config/RequireConfig.js`; the pak replaces that file with `hook/RequireConfig.js`, which maps `swofty` to
+`../swofty` and lists `swofty/core` in RequireJS's `deps`, so the core loads in every view. The core reads
+`swofty/registry.json`, installs the SWOFTY menu and loads each enabled `ui` addon's entry module in load order,
+giving it a scoped API.
 
 Status: **0.1.0, in progress.** The API below is what addons build on; names marked *provisional* may still change
 once they are proven in game.
 
 ## Files
 
-Everything in this folder except `*.md` is packed, at the same relative path, under `UIGameface/swofty/`.
+Everything in this folder except `*.md` and `hook/` is packed, at the same relative path, under
+`UIGameface/swofty/`. `hook/RequireConfig.js` is packed at `UIGameface/js/config/RequireConfig.js`: it is our own
+file, written entirely (the stock one is only `var require = { baseUrl: 'js/', paths: {} };`), so the build never
+needs to read or patch a stock file to load the core.
 
 | Path | What it is |
 |---|---|
+| `hook/RequireConfig.js` | The RequireJS config every view loads first: `baseUrl`, `paths.swofty`, `deps: ['swofty/core']` |
 | `core.js` | The entry module (`swofty/core`): boot, registry, addon loading, the per-addon API |
 | `api.js` | The core's own API object for addon modules that are not the entry module |
 | `lib/log.js` | The log: Gameface console, the menu's Log page and the launcher's sink |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
+| `lib/guard.js` | Render guards for every component an addon renders |
 | `lib/data.js` | DataStore helpers |
 | `lib/session.js` | Race weekend state and the events derived from it |
 | `lib/events.js` | The event bus |
@@ -28,6 +36,7 @@ Everything in this folder except `*.md` is packed, at the same relative path, un
 | `lib/entry.js` | The SWOFTY entry on the game's main menu |
 | `lib/input.js` | Controller input for the menu through the game's input module |
 | `css/core.css` | Styles for the slots and the menu |
+| `img/swofty.svg` | The SWOFTY button's icon |
 
 ## The registry
 
@@ -114,9 +123,18 @@ define(["require", "exports"], function (require, exports) {
 Other modules of the addon are required relatively (`"./tower"`). They reach the core's API through `"../../api"`
 (`api.api`), or better, get the scoped `api` passed in from `load`.
 
-Gameface is not a browser: layout is flexbox (no `display: block`/`grid`), and fonts must be ones the game loads.
-The game's own fonts are `F1Font` and `DisplayFont`, and its colours are CSS variables (`--whiteColor`, `--f1Red`,
-`--accent`, `--team1` ... `--team10`, ...).
+The core loads addons after the game's `Engine.whenReady`, before the view's first render, so an addon can patch a
+stock module in memory before it renders (see how `lib/entry.js` wraps the main menu). Slots appear once the view has
+rendered.
+
+Gameface is not a browser: layout is flexbox (no `display: block`/`grid`). The game's own fonts are `F1Font`,
+`DisplayFont` and `ParagraphFont` (register more with `api.fonts`), and its colours are CSS variables
+(`--whiteColor`, `--f1Red`, `--accent`, `--team1` ... `--team10`, ...).
+
+**Never throw while rendering.** The game's Preact is a fork of Preact 8 with no error boundaries, and a render that
+throws leaves its render queue stuck, which freezes every screen of the view until the game restarts. Components
+created with `api.h` (or `api.preact.h`) are wrapped so an error in their `render` or lifecycle methods is logged
+and renders nothing; a component created with the game's own `preact.h` is not. Use `api.h` everywhere.
 
 ## API
 
@@ -140,8 +158,9 @@ when the addon fails.
 |---|---|
 | `api.preact` | The game's Preact (`common/lib/preact`) |
 | `api.h` | `api.preact.h` |
-| `api.url(path)` | The URL of a file in the addon's folder, for `<img src>` and the like |
+| `api.url(path)` | The absolute URL of a file in the addon's folder, for `<img src>`, inline `backgroundImage` and the like |
 | `api.css(path)` | Adds a stylesheet from the addon's folder (`url()`s in it resolve next to it) |
+| `api.fonts.register(family, path, { weight, style })` | Adds a font from the addon's folder as `@font-face` (the same mechanism the game's `common/core/Font` uses), for `font-family: <family>` in the addon's CSS. `weight` and `style` default to `normal`; register each weight of a family separately. Pick family names no one else uses (prefix them with the addon's name); registering `F1Font`, `DisplayFont` or `ParagraphFont` replaces the game's font in that view |
 | `api.cssText(css)` | Adds a stylesheet from a string |
 | `api.hide(selector, { screen, mode })` | Hides stock elements with an injected rule. `screen`: a screen id or a list (default: every screen). `mode`: `"display"` (default, `display: none`), `"visibility"` or `"opacity"` |
 | `api.ui.Ticker` | A component that re-renders `props.render()` every `props.every` ms while mounted |
@@ -177,7 +196,7 @@ The DataStore is the game's live data: `RaceSim`, `RaceSim.RaceStandings.<carInd
 |---|---|
 | `api.data.get(path, prop, fallback)` | One value, or `fallback` when missing; never throws |
 | `api.data.getMany(path, props)` | `{ prop: value }` for a list of props |
-| `api.data.children(path, { prop, limit })` | The child keys of a context; without a DataStore child list it probes `0..limit-1` for `prop` |
+| `api.data.children(path, { prop, limit })` | The numeric child keys `0..limit-1` (default 32) of a context that have `prop`, for example `api.data.children("RaceSim.RaceStandings", { prop: "carID" })` |
 | `api.data.watch(path, prop, callback, { immediate, poll })` | Calls `callback(value)` when the value changes (and once now unless `immediate: false`). Uses the game's DataStore listeners, or polling every 250 ms |
 | `api.data.available()` | Whether the DataStore loaded |
 | `api.data.raw()` | The game's DataStore module, for anything else |
@@ -220,7 +239,10 @@ Flag names: `None`, `SessionEnd`, `ChequeredFlag`, `SessionStart`, `RedFlag`, `S
 
 ### Menu
 
-The SWOFTY menu is reached from the entry on the game's main menu. It shows the active addons (name, version, author,
+The SWOFTY menu is reached from the **SWOFTY** button the core adds to the main menu's row of small buttons, next to
+Options and Credits (the game's own `MenuButton`, so focus, controller and mouse work as on the stock buttons; if
+that row is not found, a SWOFTY button sits in the main menu's bottom-right corner instead). B (Cancel) or Esc
+closes it, LB/RB or left/right switch pages, up/down scroll. While it is open the game's screens get no input. It shows the active addons (name, version, author,
 failed ones with their error), the custom tracks and the stock slot each replaces, the core version and the core's log.
 
 | Member | What it is |

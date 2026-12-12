@@ -54,18 +54,6 @@ define(["require", "exports", "./log"], function (require, exports, log) {
 
     function children(context, probe) {
         const parent = path(context);
-        if (DS) {
-            for (const name of ["__getChildrenOfContext", "getChildrenOfContext", "getChildren"]) {
-                if (typeof DS[name] !== "function")
-                    continue;
-                try {
-                    const list = DS[name](parent);
-                    if (Array.isArray(list))
-                        return list.map((c) => Array.isArray(c) ? String(c[c.length - 1]) : String(c));
-                }
-                catch (e) { }
-            }
-        }
         const out = [];
         const limit = probe && probe.limit || 32;
         const prop = probe && probe.prop;

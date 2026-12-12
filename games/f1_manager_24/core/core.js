@@ -1,13 +1,15 @@
 // Swofty Core for F1 Manager 2024. One patched line in the game's bootstrap requires this module in every Gameface
 // view; it reads swofty/registry.json, loads the game modules it builds on, installs the SWOFTY menu and loads each
 // enabled addon's entry module in load order, giving each its own scoped API.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/session", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input"], function (require, exports, log, game, data, events, style, screens, session, slots, menu, entry, input) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/session", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard"], function (require, exports, log, game, data, events, style, screens, session, slots, menu, entry, input, guard) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const VERSION = "0.1.0";
     const POLL_MS = 250;
     const ADDON_TIMEOUT_MS = 15000;
+    const ENGINE_TIMEOUT_MS = 60000;
+    const RENDER_TIMEOUT_MS = 120000;
     const GAME_MODULES = {
         preact: "common/lib/preact",
         DataStore: "common/core/DataStore",
@@ -41,14 +43,62 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }
     }
 
+    function absolute(url) {
+        if (typeof url !== "string" || /^[a-z][a-z0-9+.-]*:/i.test(url))
+            return url;
+        let href = "";
+        try {
+            href = String(location.href).split("#")[0].split("?")[0];
+        }
+        catch (e) {
+            return url;
+        }
+        const m = href.match(/^([a-z][a-z0-9+.-]*:\/\/[^/]*)(\/.*)?$/i);
+        if (!m)
+            return url;
+        const dir = url.charAt(0) === "/" ? [] : (m[2] || "/").split("/").slice(1, -1);
+        for (const part of url.split("/")) {
+            if (part === "" || part === ".")
+                continue;
+            if (part === "..")
+                dir.pop();
+            else
+                dir.push(part);
+        }
+        return m[1] + "/" + dir.join("/") + (/\/$/.test(url) ? "/" : "");
+    }
+
+    let base = null;
+
     function baseUrl() {
+        if (base)
+            return base;
+        let rel = "swofty/";
         try {
             const url = require.toUrl("./registry.json");
             if (url)
-                return url.replace(/registry\.json(\?.*)?$/, "");
+                rel = url.replace(/registry\.json(\?.*)?$/, "");
         }
         catch (e) { }
-        return "swofty/";
+        base = absolute(rel);
+        return base;
+    }
+
+    function cssToken(value, fallback) {
+        const text = String(value === undefined || value === null ? fallback : value);
+        return /^[A-Za-z0-9 _-]+$/.test(text) ? text : fallback;
+    }
+
+    function fontFace(family, url, opts, owner) {
+        if (typeof family !== "string" || !/^[A-Za-z0-9 _-]+$/.test(family))
+            throw new TypeError("fonts.register(): the family must be letters, digits, spaces, '-' or '_'");
+        const name = /\s/.test(family) ? "'" + family + "'" : family;
+        const weight = cssToken(opts && opts.weight, "normal");
+        const fontStyle = cssToken(opts && opts.style, "normal");
+        const css = "@font-face { font-family: " + name + "; src: url(\"" + String(url).replace(/"/g, "%22") + "\"); font-weight: " + weight + "; font-style: " + fontStyle + "; }";
+        if (["F1Font", "DisplayFont", "ParagraphFont"].indexOf(family) >= 0)
+            log.scoped(owner).warn("fonts.register() replaces the game's own " + family + " in this view");
+        return style.text(css, owner);
     }
 
     function own(owner, handle) {
@@ -274,6 +324,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         const base = baseUrl() + "addons/" + addon.id + "/";
         const options = Object.freeze(Object.assign({}, addon.options || {}));
         const t = timers(owner);
+        let guardedPreact = null;
+        const preactFor = () => {
+            if (!modules.preact)
+                return null;
+            if (!guardedPreact)
+                guardedPreact = guard.guardedPreact(modules.preact, owner);
+            return guardedPreact;
+        };
         return Object.freeze({
             version: VERSION,
             addon: Object.freeze({ id: addon.id, name: addon.name, version: addon.version, author: addon.author || "", base }),
@@ -282,11 +340,16 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 return Object.prototype.hasOwnProperty.call(options, key) && options[key] !== null && options[key] !== undefined ? options[key] : fallback;
             },
             log: log.scoped(owner),
-            get preact() { return modules.preact || null; },
-            get h() { return modules.preact ? modules.preact.h : null; },
+            get preact() { return preactFor(); },
+            get h() { const p = preactFor(); return p ? p.h : null; },
             url(relative) {
                 return base + String(relative || "").replace(/^\.?\//, "");
             },
+            fonts: Object.freeze({
+                register(family, relative, opts) {
+                    return own(owner, fontFace(family, base + String(relative).replace(/^\.?\//, ""), opts, owner));
+                },
+            }),
             css(relative) {
                 return own(owner, style.link(base + String(relative).replace(/^\.?\//, ""), owner));
             },
@@ -467,6 +530,45 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         };
     }
 
+    function wait(test, timeoutMs, what) {
+        return new Promise((resolve) => {
+            const started = Date.now();
+            const check = () => {
+                let ok = false;
+                try {
+                    ok = !!test();
+                }
+                catch (e) { }
+                if (ok)
+                    return resolve(true);
+                if (Date.now() - started > timeoutMs) {
+                    log.core.warn("gave up waiting for " + what + " after " + timeoutMs + " ms");
+                    return resolve(false);
+                }
+                setTimeout(check, 100);
+            };
+            check();
+        });
+    }
+
+    function withTimeout(promise, timeoutMs, what) {
+        return Promise.race([
+            Promise.resolve(promise).then(() => true),
+            new Promise((resolve) => setTimeout(() => { log.core.warn("gave up waiting for " + what); resolve(false); }, timeoutMs)),
+        ]);
+    }
+
+    function appRendered() {
+        const body = document.body;
+        if (!body)
+            return false;
+        for (let node = body.firstElementChild; node; node = node.nextElementSibling) {
+            if (!node.hasAttribute("data-swofty") && node.tagName !== "SCRIPT")
+                return true;
+        }
+        return false;
+    }
+
     function boot() {
         status.view = viewName();
         log.core.info("Swofty Core " + VERSION + " starting in " + status.view + " (" + baseUrl() + ")");
@@ -478,31 +580,43 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }
         bus.onListen = (name) => { if (name === "frame") requestFrame(); };
         const ids = Object.keys(GAME_MODULES);
-        return Promise.all([loadRegistry(), game.loadAll(ids.map((k) => GAME_MODULES[k]))]).then((results) => {
+        return Promise.all([loadRegistry(), game.load(GAME_MODULES.Engine)]).then((results) => {
             registry = results[0];
-            const loaded = results[1];
+            const Engine = results[1];
+            if (registry.log && registry.log.url)
+                log.setSink(registry.log.url);
+            return Engine && Engine.whenReady ? withTimeout(Engine.whenReady, ENGINE_TIMEOUT_MS, "Engine.whenReady") : true;
+        }).then(() => game.loadAll(ids.map((k) => GAME_MODULES[k]))).then((loaded) => {
             modules = {};
             for (const k of ids)
                 modules[k] = loaded[GAME_MODULES[k]];
-            if (registry.log && registry.log.url)
-                log.setSink(registry.log.url);
             data.attach(modules.DataStore, modules.DataStoreHelper);
             session.setStageNames(modules.GameTypes);
-            if (!modules.preact) {
-                log.core.error("the game's Preact is not available: slots and the SWOFTY menu are off");
-            }
-            else {
+            if (modules.preact) {
                 slots.attach(modules.preact);
                 menu.setup(modules.preact, coreInfo());
                 menu.install();
-                input.install(modules, menu);
-                entry.install(modules, menu, slots, status.view);
+                if (status.view === "Frontend")
+                    return entry.prepare(modules, menu, baseUrl()).catch((e) => log.core.error("cannot prepare the SWOFTY button", e));
             }
+            else {
+                log.core.error("the game's Preact is not available: slots and the SWOFTY menu are off");
+            }
+            return null;
+        }).then(() => {
             pollTimer = setInterval(poll, POLL_MS);
-            poll();
             const list = registry.addons.filter((a) => a && typeof a.id === "string");
             log.core.info(list.length + " addon(s) in the registry, " + registry.tracks.length + " custom track(s)");
-            return list.reduce((chain, addon) => chain.then(() => loadAddon(addon)), Promise.resolve());
+            const loading = list.reduce((chain, addon) => chain.then(() => loadAddon(addon)), Promise.resolve());
+            const rendered = wait(appRendered, RENDER_TIMEOUT_MS, "the view's first render").then(() => {
+                if (!modules.preact)
+                    return;
+                slots.setReady();
+                input.install(modules, menu);
+                poll();
+                return entry.install(modules, menu, slots, status.view, baseUrl());
+            });
+            return Promise.all([loading, rendered]);
         }).then(() => {
             status.booted = true;
             log.core.info("ready: " + status.loaded.length + " loaded, " + status.failed.length + " failed");

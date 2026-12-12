@@ -1,6 +1,6 @@
 // The SWOFTY menu: a panel over the game listing the active addons, the custom tracks and the core, with pages
 // addons add. Mouse, keyboard and controller (through the game's input module) all drive it.
-define(["require", "exports", "./log", "./events"], function (require, exports, log, events) {
+define(["require", "exports", "./log", "./events", "./guard"], function (require, exports, log, events, guard) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -130,10 +130,18 @@ define(["require", "exports", "./log", "./events"], function (require, exports, 
         panel.body.scrollTop = Math.max(0, panel.body.scrollTop + delta * Math.round(window.innerHeight * 0.08));
     }
 
-    function command(name) {
+    let lastCommand = { name: null, source: null, time: 0 };
+
+    function command(name, source) {
         if (!isOpen)
             return false;
+        const now = Date.now();
+        if (lastCommand.name === name && lastCommand.source !== source && now - lastCommand.time < 80)
+            return true;
+        lastCommand = { name, source, time: now };
         switch (name) {
+            case "select":
+                return true;
             case "back":
                 close();
                 return true;
@@ -164,7 +172,7 @@ define(["require", "exports", "./log", "./events"], function (require, exports, 
         };
         const byCode = { 27: "back", 8: "back", 37: "previous", 39: "next", 38: "up", 40: "down" };
         const name = map[e.key] || byCode[e.keyCode];
-        if (name && command(name)) {
+        if (name && command(name, "key")) {
             e.preventDefault();
             e.stopPropagation();
         }
@@ -249,7 +257,7 @@ define(["require", "exports", "./log", "./events"], function (require, exports, 
             renderPage(page) {
                 try {
                     if (page.component)
-                        return h(page.component, { close });
+                        return h(guard.guardType(preact, page.component, page.owner), { close });
                     return page.render({ close });
                 }
                 catch (e) {

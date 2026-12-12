@@ -1,6 +1,6 @@
 // Named slots in a layer above the game's UI. Each mount renders into its own container with its own Preact root,
 // so one addon's render error never breaks another's, and is unmounted while its slot's screen is not showing.
-define(["require", "exports", "./log"], function (require, exports, log) {
+define(["require", "exports", "./log", "./guard"], function (require, exports, log, guard) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -15,6 +15,7 @@ define(["require", "exports", "./log"], function (require, exports, log) {
     let preact = null;
     let Holder = null;
     let root = null;
+    let ready = false;
     let screen = null;
     let serial = 0;
     const slotElements = {};
@@ -36,19 +37,22 @@ define(["require", "exports", "./log"], function (require, exports, log) {
                 if (this.props.entry.holder === this)
                     this.props.entry.holder = null;
             }
-            componentDidCatch(error) {
-                log.scoped(this.props.entry.owner).error("slot " + this.props.entry.slot + " failed to render", error);
-                this.setState({ failed: true });
-            }
             render() {
-                if (this.state.failed)
+                const entry = this.props.entry;
+                try {
+                    return preact.h(guard.guardType(preact, entry.component, entry.owner), this.state.props || {});
+                }
+                catch (e) {
+                    log.scoped(entry.owner).error("slot " + entry.slot + " failed to render", e);
                     return null;
-                return preact.h(this.props.entry.component, this.state.props || {});
+                }
             }
         };
     }
 
     function ensureRoot() {
+        if (!ready || !document.body)
+            return null;
         if (root && root.parentNode)
             return root;
         root = document.createElement("div");
@@ -172,6 +176,12 @@ define(["require", "exports", "./log"], function (require, exports, log) {
         refresh();
     }
 
+    function setReady() {
+        ready = true;
+        ensureRoot();
+        refresh();
+    }
+
     function setScreen(id) {
         if (id === screen)
             return;
@@ -181,6 +191,7 @@ define(["require", "exports", "./log"], function (require, exports, log) {
 
     exports.attach = attach;
     exports.ensureRoot = ensureRoot;
+    exports.setReady = setReady;
     exports.mount = mount;
     exports.removeOwner = removeOwner;
     exports.setScreen = setScreen;

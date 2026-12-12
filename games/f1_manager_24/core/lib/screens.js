@@ -5,8 +5,9 @@ define(["require", "exports"], function (require, exports) {
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const detectors = [
-        { id: "weekend", selectors: [".RaceView"] },
-        { id: "mainmenu", selectors: [".MainMenu", ".FrontendMainMenu", ".MainMenuScreen"] },
+        { id: "weekend", selectors: [".RaceView_root"] },
+        { id: "mainmenu", selectors: [".MainMenu_root"] },
+        { id: "hub", selectors: [".TeamManagement_root", ".TeamManagementModule_root"] },
     ];
 
     function present(selector) {
