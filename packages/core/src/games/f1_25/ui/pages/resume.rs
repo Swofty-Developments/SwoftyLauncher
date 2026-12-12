@@ -309,7 +309,7 @@ fn row_node(src: &Sources, r: &ResumeRow) -> Result<Node> {
 pub fn build_resume_page(src: &Sources, rows: &[ResumeRow]) -> Result<(String, Vec<u8>)> {
     let sname = RESUME_SCREEN;
     let scr = src.screen(sname, PAGE_LAYOUT)?;
-    let fr = src.frame(sname)?;
+    let mut fr = src.frame(sname)?;
     let mut kids = vec![
         src.title(sname, "settings_edit_screen", TITLE)?,
         hidden("hide_filter", &["filter"]),
@@ -357,7 +357,7 @@ pub fn build_resume_page(src: &Sources, rows: &[ResumeRow]) -> Result<(String, V
         kids.push(row_node(src, r)?);
     }
     chain_focus(sname, &mut kids, &rows_at)?;
-    scroll_rows(sname, &mut kids, &rows_at)?;
+    fr.before_focus = scroll_rows(sname, &mut kids, &rows_at)?;
     let mut done = finish(scr, fr, kids, NEW_ROW)?;
     vm_page_bind(&mut done)?;
     settings_state_matrix(src, &mut done)?;
