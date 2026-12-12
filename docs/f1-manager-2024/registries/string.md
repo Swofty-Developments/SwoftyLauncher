@@ -36,4 +36,4 @@ A `string` record replaces a game string by its localisation key, in each langua
 
 The track keys are `TRACK_NAME_<id>`, `RACE_NAME_<id>`, `TRACK_COUNTRY_<id>` and `TRACK_CITY_<id>`, by [TrackID](/f1-manager-2024/registries/track#slots). A [`track`](/f1-manager-2024/registries/track) record sets its own name and country, and needs no `string` record for them.
 
-<!-- TODO(docs): from the uicore lane's schema (std/schemas/string.json, committed) and games/f1_manager_24/core/std/strings.js (uncommitted, the language from System.LanguageCode). Check whether string has a single winner and whether a track record writes the track keys itself. -->
+<!-- TODO(docs): from the uicore lane's schema (std/schemas/string.json, committed) and games/f1_manager_24/core/std/strings.js (51356a712, the language from System.LanguageCode). Check whether a track record writes the track keys itself. -->

@@ -73,7 +73,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's core/core.js std object (uncommitted, read 2026-12-12 ~21:55). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's core/core.js std object (1730cfa83). Prove the example in game. -->
 
 ## The std object
 
@@ -137,4 +137,4 @@ std.game.elements()         // which stock elements are hidden or replaced, and 
 std.game.registry()         // a copy of the session's registry
 ```
 
-<!-- TODO(docs): std.game's members from the uicore lane's core/core.js (uncommitted). Check them when committed. -->
+<!-- TODO(docs): std.game's members from the uicore lane's core/core.js (1730cfa83). -->

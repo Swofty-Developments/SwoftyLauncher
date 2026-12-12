@@ -45,4 +45,4 @@ The menu lists **Addons** and **Tracks**, then the addons' pages, then **About**
 
 A page that throws while drawing shows `This page failed to render. See the log.` in its place.
 
-<!-- TODO(docs): fields from the uicore lane's schema (std/schemas/menu.page.json, committed); the menu's pages and the failed-page text from core/lib/menu.js (uncommitted), which keeps the addons' pages in load order and doesn't sort them by order yet. Check it when committed. -->
+<!-- TODO(docs): fields from the uicore lane's schema (std/schemas/menu.page.json, committed); the menu's pages, their order and the failed-page text from core/lib/menu.js (1730cfa83). -->

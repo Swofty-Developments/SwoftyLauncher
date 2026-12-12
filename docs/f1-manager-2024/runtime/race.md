@@ -35,7 +35,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js, uncommitted (read 2026-12-12 ~21:55). Check every name again when it is committed, and prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712). Prove the example in game. -->
 
 ## The session
 
@@ -75,6 +75,7 @@ std.race.cars                   // every car, in position order
 std.race.car(carId)             // one car, or null
 std.race.carOfDriver(driverId)
 std.race.leader()               // the car in first place
+std.race.drivers                // the drivers of the cars, and std.race.teams their teams
 ```
 
 ```js
@@ -90,6 +91,7 @@ std.race.leader()               // the car in first place
     sectors,                    // [s1, s2, s3] of this lap
     sectorStates,               // "open", "done", "session-best", "personal-best", "pit-out", "pit-in", …
     tyre,                       // "soft", "medium", "hard", "inter" or "wet"
+    tyreAge,                    // laps on this set, counted from the race start or the car's last stop; null when unknown
     tyreWear, stops, penalty,
     inPit, inGarage,
     finished,

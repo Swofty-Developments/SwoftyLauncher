@@ -30,4 +30,4 @@ An `image` record replaces a game image with an image from the addon. Its key is
 
 A [`track`](/f1-manager-2024/registries/track) record brings its own minimaps and art, and needs no `image` record for them.
 
-<!-- TODO(docs): from the uicore lane's schema (std/schemas/image.json, committed) and games/f1_manager_24/core/std/images.js (uncommitted). Check whether a second record on one key conflicts (images.js lets the later one win with a warning), and the sizes per key. -->
+<!-- TODO(docs): from the uicore lane's schema (std/schemas/image.json, committed) and games/f1_manager_24/core/std/images.js (51356a712). Check the sizes per key. -->
