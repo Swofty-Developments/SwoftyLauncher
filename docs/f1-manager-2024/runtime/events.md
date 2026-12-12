@@ -28,13 +28,14 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js (51356a712, 1730cfa83). Prove them in game. -->
+<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js (51356a712, 1730cfa83; option, pit-time, team-radio lines and the screen's weekend and covered 6dd5c3ece). Prove them in game. -->
 
 ## Events
 
 ```text
 ready           { loaded, failed }                                     every addon's load has run
-screen          { id, previous, view }                                 the screen changes: weekend, mainmenu, hub, other
+screen          { id, previous, view, weekend, previousWeekend, covered }   the screen changes
+option          { addon, key, value }                                  an option changed in game
 weekend:start   { stage, name, trackId }                               a race weekend starts
 weekend:end     { stage, name }                                        it ends
 session:start   { stage, name, kind }                                  a practice, qualifying, sprint or race session starts
@@ -44,15 +45,20 @@ lap             { carId, driverId, lap, position, time }               a car com
 flag            { type, name, sector, previous }                       a flag notice, such as yellow or safety-car
 pit:in          { carId, driverId, lap }                               a car comes into the pits
 pit:out         { carId, driverId, lap, tyre, stops }                  it goes back out
+pit-time        { carId, driverId, seconds, fastest }                  the game shows a pit stop time
 fastest-lap     { driverId, carId, time, lap }                         a new fastest lap of the session
 overtake        { carId, driverId, position, passedCarId, passedDriverId }   a car passes another
 retirement      { carId, driverId, lap }                               a car retires
-team-radio      { staffId, type, dilemma, duration, voiced, paused }   a team radio message
+team-radio      { carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }   a team radio message
 frame           { time, dt }                                           every animation frame, while something listens
 poll            { time }                                               every 250 ms
 ```
 
 - `lap` comes for every car. The leader's lap is `std.race.session.lap`.
+- `screen`: `id` is `weekend`, `mainmenu`, `hub` or `other`. In a race weekend, `weekend` is the game's own screen name, such as `Race`, `Practice` or `PitOptions`, and `covered` is `true` while a full-screen page covers the race or practice view. Both are also `std.screen.weekend` and `std.screen.covered`.
+- `option` comes for every addon's options: compare `addon` with `std.addon.id`. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option).
+- `pit-time` comes when the game shows its pit stop time card, only for the fastest stop so far: `fastest` is always `true`.
+- `team-radio` comes once for each car the message is for. `lines` are `{ text, staffId, name, driver, seconds, voiced }`, in order; `driver` is `true` for a line the driver says. `needsAnswer` is `true` when the game pauses for the player's answer. `staffId` and `voiced` are the first line's, `duration` all the lines' seconds.
 - A handler that throws is logged, and the next handler still runs.
 - `frame`'s `dt` is the time since the last frame, in seconds. `frame` and `poll` run often: keep them short.
 - Swofty Std takes an addon's handlers out when it fails.

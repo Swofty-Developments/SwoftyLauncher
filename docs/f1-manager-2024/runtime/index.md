@@ -73,15 +73,16 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's core/core.js std object (1730cfa83). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's core/core.js std object (1730cfa83; setOption, screen.weekend and covered 6dd5c3ece). Prove the example in game. -->
 
 ## The std object
 
 ```js
 std.version                 // Swofty Std's version, "1.0.0"
 std.addon                   // { id, name, version, author, base }: base is the URL of the addon's folder
-std.options                 // the option values: the player's, else each option's default
-std.option(key, fallback)   // one option's value, or fallback when it has none
+std.options                 // a copy of the option values: the player's, else each option's default
+std.option(key, fallback)   // one option's value, or fallback when it has none; follows in-game changes
+std.setOption(key, value)   // changes one of the addon's options at once, as the SWOFTY menu does
 std.log                     // info, warn, error, debug
 std.h                       // the game's Preact h, with render guards
 std.preact                  // the game's Preact
@@ -91,18 +92,19 @@ std.race                    // the live race: see std.race
 std.events                  // what happens in the game: see std.events
 std.ui                      // interface that replaces nothing: see std.ui
 std.menu                    // the SWOFTY menu: see std.menu
-std.screen                  // { current, view, is(id) }: the screen showing and the game's view
+std.screen                  // { current, view, weekend, covered, is(id) }: the screen showing and the game's view
 std.every(ms, callback)     // calls callback every ms
 std.after(ms, callback)     // calls callback once, after ms
 std.game                    // the escape hatch, unsupported: see below
 ```
 
 - [`std.race`](./race): the session, the cars, the drivers and the teams.
-- [`std.events`](./events): flags, laps, pit stops, screens.
-
-`std.css`, `std.every`, `std.after`, `std.events.on` and `std.ui.mount` give a handle with `remove()`. Swofty Std removes them all when the addon fails. `std.screen.current` is `weekend`, `mainmenu`, `hub` or `other`.
+- [`std.events`](./events): flags, laps, pit stops, screens, options.
 - [`std.ui`](./ui): components in named areas.
 - [`std.menu`](./menu): open and close the SWOFTY menu.
+- [Changing an option](/f1-manager-2024/registries/option#changing-an-option): `std.setOption` and the SWOFTY menu.
+
+`std.css`, `std.every`, `std.after`, `std.events.on` and `std.ui.mount` give a handle with `remove()`. Swofty Std removes them all when the addon fails. `std.screen.current` is `weekend`, `mainmenu`, `hub` or `other`. In a race weekend, `std.screen.weekend` is the game's screen name, such as `Race` or `PitOptions`, and `std.screen.covered` is `true` while a full-screen page covers the race or practice view.
 
 ## When an addon fails
 
@@ -133,7 +135,7 @@ std.game.engine             // the engine's events
 std.game.data               // get, getMany, children, watch, watchChildren: the game's data store
 std.game.hide(selector)     // hides stock interface by CSS selector
 std.game.cssText(text)      // adds CSS text
-std.game.elements()         // which stock elements are hidden or replaced, and by whom
+std.game.elements()         // which stock elements are hidden, replaced or overlaid, and by whom
 std.game.registry()         // a copy of the session's registry
 ```
 

@@ -132,7 +132,7 @@ With Swofty Std in the build, the game's main menu has a **SWOFTY** button in it
 
 It opens the **SWOFTY** menu:
 
-- **Addons**: every addon that is on, with its version and author. An addon that failed shows its error.
+- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
 - **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.

@@ -1,11 +1,11 @@
 ---
 title: option
-description: An option record is a setting of the addon the player changes in the launcher, read in game from std.options. The options list in swofty.json stays valid and becomes option records.
+description: An option record is a setting of the addon the player changes in the launcher or in the SWOFTY menu, read in game from std.options. The options list in swofty.json stays valid and becomes option records.
 ---
 
 # option
 
-An `option` record is a setting the player changes in the launcher. In game, the addon reads the value from `std.options`.
+An `option` record is a setting the player changes in the launcher or in the game's **SWOFTY** menu. In game, the addon reads the value from `std.options`.
 
 ```json [registry/options.json]
 {
@@ -43,19 +43,40 @@ An `option` record is a setting the player changes in the launcher. In game, the
 ```js
 std.options.corner                  // "top-right", or the player's pick
 std.option("opacity", 85)           // the value, or 85 when the addon has none
+std.setOption("corner", "top-left")  // changes it at once, as the SWOFTY menu does
 ```
 
 - The key is the option's id.
 - **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
 - **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
-- **`label`**, **`description`**: shown on the addon's page in the launcher.
+- **`label`**, **`description`**: shown on the addon's page in the launcher and on its row in the **SWOFTY** menu.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 - An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
-- **`hidden`**: `true` keeps the option out of the launcher's settings. The addon still reads its value: the default, unless something else sets it.
+- **`hidden`**: `true` keeps the option out of the launcher's settings and the **SWOFTY** menu. The addon still reads its value: the default, unless `std.setOption` changes it.
 
 The `options` list in `swofty.json` stays valid: each entry becomes an `option` record with its `id` as the key.
 
-An option changed in the launcher reaches the game at its next start: the value goes into the build. An option changed in game, on the addon's page in the **SWOFTY** menu, applies at once, and the records that depend on it with [`when`](/f1-manager-2024/std/#conditions) follow it straight away.
+## Changing an option
 
-<!-- TODO(docs): from the uicore lane's schema (std/schemas/option.json, 9cd5fafff); launcher vs in-game from the lead. The in-game options on the addon's SWOFTY menu page are not in core/lib/menu.js yet (core.js has setOption and an option event, uncommitted); describe the page and add std.setOption and the option event to the runtime pages once committed. Check where the launcher shows F1 Manager 2024 options. -->
+An option changed in the launcher reaches the game at its next start: the value goes into the build.
+
+In game, the **SWOFTY** menu's **Addons** page lists each addon's options under its row:
+
+```text
+Hello Weekend                                                v0.2.0
+by Swofty · swofty.hello-weekend
+  Corner                                           <  Top right  >
+  Show the flag                                               On
+  Opacity                                             <  85  >
+```
+
+A click on a toggle switches it. `<` and `>` step a choice through its values and a slider by its `step`, between `min` and `max`. The change applies at once:
+
+- `std.option` and `std.options` return the new value.
+- The [`option` event](/f1-manager-2024/runtime/events) fires.
+- Every record with a [`when`](/f1-manager-2024/std/#conditions) on the option follows it.
+
+The game keeps an in-game change in every view and in later sessions. A change to the same option in the launcher replaces it.
+
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff. The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->

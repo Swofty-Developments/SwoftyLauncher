@@ -35,7 +35,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712; carsFrom, follow and kept cars 6d8fbb878). Prove the example in game. -->
 
 ## The session
 
@@ -54,7 +54,7 @@ std.race.session.paused         // the race is paused
 std.race.session.flag           // { type, name, sector }: the last flag notice
 std.race.session.safetyCar      // the safety car is out
 std.race.session.vsc            // the virtual safety car is on
-std.race.session.fastestLap     // { driverId, carId, time, lap }, or null
+std.race.session.fastestLap     // { driverId, carId, time, lap }, or null; kept after the session like the cars
 std.race.session.focusedCar     // the car the camera follows
 std.race.session.trackId        // the TrackID, 1 to 26
 std.race.session.trackName, raceName, country
@@ -76,7 +76,11 @@ std.race.car(carId)             // one car, or null
 std.race.carOfDriver(driverId)
 std.race.leader()               // the car in first place
 std.race.drivers                // the drivers of the cars, and std.race.teams their teams
+std.race.carsFrom               // { stage, name, kind } of the session the cars are from, or null
+std.race.follow(carId)          // points the race camera at the car; true when sent
 ```
+
+After a session ends, through the chequered flag, the results and the screens after the race, the cars stay as they finished. They clear when the next session starts or the weekend ends. `follow` does what a click on the car in the timing tower does.
 
 ```js
 {
