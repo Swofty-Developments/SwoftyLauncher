@@ -11,7 +11,7 @@ The **Game** picker is in the bottom-left of the launcher. Select it and pick **
 
 With F1 Manager 2024 picked, the launcher has these tabs: **Home** with the news, **Library** with your F1 Manager 2024 addons, **DB Editor** for career saves (see [DB Editor](/f1-manager-2024/guide/db-editor)), **Discover** with the F1 Manager 2024 Addon Browser, and **Donate**.
 
-<!-- TODO(docs): the DB Editor tab is not in the launch lane's tab list yet (Home, Library, Discover, Donate); check its place right of Library once the career lane's page lands. -->
+<!-- TODO(docs): the DB Editor tab (Tab::SaveEditor, Home, Library, DB Editor, Discover, Donate) is in the career lane's working tree, not committed yet. -->
 
 Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STEAM** or **EPIC**, and its folder. With more than one copy, select it and pick **Play this copy** on another.
 
@@ -47,7 +47,7 @@ swofty games                                                     # every game, w
 
 **Play** builds the addons that are on, puts the build in the game folder and starts the game:
 
-1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Core, every UI addon's files and the merged database, plus each pak addon's own files.
+1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files.
 2. The files go in `F1Manager24/Content/Paks/~mods/` in the game folder. Only files that changed are written.
 3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
@@ -82,7 +82,7 @@ F1Manager24/Content/Paks/
 ├── …
 ├── SepangReplaceBahrain_P.pak                a mod you put there: the launcher leaves it alone
 └── ~mods/                                    only the launcher writes here
-    ├── zzzz_swofty_P.pak                     Swofty Core, the UI addons, swofty/registry.json
+    ├── zzzz_swofty_P.pak                     Swofty Std, the addons' interface files, swofty/registry.json
     ├── zzzz_swofty_P.utoc                    the merged database, when an addon changes it
     ├── zzzz_swofty_P.ucas
     └── zzzz_swofty_3_yourname-livery-pack_P.pak   a pak addon's own files
@@ -127,17 +127,35 @@ Turning every addon off does the same at the next apply. Restoring while the gam
 
 ## The SWOFTY menu
 
-With Swofty Core in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
+With Swofty Std in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
 
 - **Addons**: every addon that is on, with its version and author. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
-- **About**: Swofty Core's version and the launcher that built the session.
-- **Log**: Swofty Core's log.
+- **About**: Swofty Std's version and the launcher that built the session.
+- **Log**: Swofty Std's log.
 - A page for each addon that adds one.
 
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.
 
 <!-- TODO(docs): add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/ once it exists. -->
+
+## Send Logs
+
+[Send Logs to Developers](/using/send-logs) adds an `f1_manager_24/` folder to the zip:
+
+```text
+f1_manager_24/
+├── addons.json            the addons installed and on, with their kinds, missing files and option values
+├── applied.json           the files the launcher keeps in the game folder
+├── applying.json          when a Play or restore stopped halfway
+├── sessions/<stamp>/      the launcher's newest sessions
+├── logs/                  the game's two newest Unreal logs
+└── crash/<report>/        the newest crash report, without its minidump
+```
+
+`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files kept in `~mods`, the addons on and the errors in the newest Unreal log.
+
+The game writes its Unreal logs to `%LOCALAPPDATA%\F1Manager24\Saved\Logs` on Windows and to `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Logs` in the Steam library on Linux.
 
 ## Where the files are
 

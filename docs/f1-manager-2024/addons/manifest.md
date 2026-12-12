@@ -1,24 +1,25 @@
 ---
 title: swofty.json
-description: The manifest of an F1 Manager 2024 addon. Its id, name and version, compat.game "f1_manager_24", its kinds (ui, pak, database, track), the entry module Swofty Core starts and its options.
+description: The manifest of an F1 Manager 2024 addon. Its id, name and version, compat.game "f1_manager_24" and the Swofty Std it needs, and the entry module Swofty Std starts. Records go in registry/.
 ---
 
 # swofty.json
 
-An F1 Manager 2024 addon is a folder or a zip with `swofty.json` at its root and a folder for each of its kinds.
+An F1 Manager 2024 addon is a folder or a zip with `swofty.json` at its root, its records in `registry/`, its entry module and assets in `ui/`, and prebuilt paks in `paks/`. Each folder is optional.
 
 ```text
 yourname.race-pack/
 ├── swofty.json
 ├── icon.png
-├── ui/                       kind ui: laid over the game's UIGameface/
+├── registry/                 records: see Records and registries
+│   ├── tracks.json
+│   └── elements.json
+├── ui/                       laid over the game's UIGameface/
 │   └── swofty/addons/yourname.race-pack/
 │       ├── main.js
 │       ├── main.css
 │       └── img/logo.svg
-├── database/                 kind database: SQL and JSON changes to the game's database
-│   └── 01-names.sql
-└── paks/                     kind pak: prebuilt Unreal pak files
+└── paks/                     prebuilt Unreal pak files
     ├── RacePack_P.pak
     ├── RacePack_P.utoc
     └── RacePack_P.ucas
@@ -30,15 +31,10 @@ yourname.race-pack/
   "name": "Race Pack",
   "version": "1.2.0",
   "author": "Your Name",
-  "description": "A lap box in the race weekend view, new team names and a livery pack.",
+  "description": "A broadcast tower, a reversed Bahrain and a livery pack.",
   "license": "MIT",
-  "kind": ["ui", "database", "pak"],
-  "compat": { "game": "f1_manager_24", "core": ">=0.1.0" },
+  "compat": { "game": "f1_manager_24", "std": "^1" },
   "entry": "swofty/addons/yourname.race-pack/main.js",
-  "options": [
-    { "id": "corner", "type": "choice", "label": "Corner", "values": ["top-right", "bottom-left"], "default": "top-right" },
-    { "id": "show_gaps", "type": "toggle", "label": "Show gaps", "default": true }
-  ],
   "icon": "icon.png",
   "requires": [{ "id": "yourname.fonts", "version": ">=1.0.0" }]
 }
@@ -48,32 +44,19 @@ The comments are for this page; `swofty.json` is plain JSON.
 
 ## Fields
 
-- **`id`**: the addon's id. It is its folder name under `$DATA/games/f1_manager_24/addons/`, its folder under `ui/swofty/addons/` and its tag in the log.
+- **`id`**: the addon's id. It is its folder name under `$DATA/games/f1_manager_24/addons/`, its folder under `ui/swofty/addons/`, the first half of its records' ids and its tag in the log.
 - **`name`**, **`version`**, **`author`**, **`description`**: shown in the Library, the Addon Browser and the **SWOFTY** menu. `version` is semver.
 - **`compat.game`**: `"f1_manager_24"`. The launcher refuses an addon without it, and an addon for another game: `compat.game f1_25 is not f1_manager_24`.
-- **`compat.core`**: the semver range of Swofty Core the addon needs.
-- **`kind`**: one kind or a list: `ui`, `pak`, `database`, `track`. Each kind needs its folder. Installing an addon without one stops with `Race Pack lists database but the addon doesn't have it`. Another kind name stops with `skin is not a kind of F1 Manager 2024 addon: use ui, pak, database, track`.
-- **`entry`**: the module Swofty Core starts, as a path under `UIGameface/`, which is the same as its path under `ui/`. It must be under `swofty/`. Without it, Swofty Core starts `swofty/addons/<id>/main.js` when the addon has that file. An addon with no entry has no JavaScript.
-- **`options`**: the settings the player changes in the Library: `toggle`, `choice` and `slider`, as in F1 25. See [Option types](/reference/addons/settings#option-types). Swofty Core gives the values to the addon as `api.options`.
+- **`compat.std`**: the semver range of Swofty Std the addon needs, such as `"^1"`.
+- **`entry`**: the entry module, as a path under `UIGameface/`, which is the same as its path under `ui/`. It must be under `swofty/`. Without it, Swofty Std starts `swofty/addons/<id>/main.js` when the addon has that file. An addon with no entry has no JavaScript. See [load(std)](/f1-manager-2024/runtime/).
+- **`options`**: still read. Each entry becomes an [`option`](/f1-manager-2024/registries/option) record with its `id` as the key.
 - **`icon`**: a png in the addon folder. Optional.
 - **`requires`**: other addons that must be installed, as `[{ "id", "version" }]`, the same as [F1 25's `requires`](/reference/addons/manifest#requires-conflicts-load-after). Optional.
 
-<!-- TODO(docs): compat.core is read by nobody yet (launch Manifest and build Manifest only read compat.game); check once the core range is enforced. -->
-<!-- TODO(docs): check where the Library shows an F1 Manager 2024 addon's options, and whether `text` (in the core README) is a type the launcher offers. -->
+<!-- TODO(docs): STD.md moves the addon to registry/ records and compat.std; the launcher today still reads kind (ui, pak, database, track: "skin is not a kind of F1 Manager 2024 addon: use ui, pak, database, track"), database/ and track.json, and compat.core. Check what the launch and build lanes keep (kind, compat.core) and drop or restore those fields here. Also where the Library shows an addon's options. -->
 
-The player's option values are in `$DATA/games/f1_manager_24/addon-data/<id>/options.json`. The build writes the values, or each option's `default`, into the session's registry.
-
-## Kinds
-
-- **`ui`**: every file under `ui/` goes into the game's `UIGameface/` folder at the same path. The addon's own files are in `ui/swofty/addons/<id>/`. A file anywhere else outside `swofty/` replaces the game's own file. See [How the core loads](/f1-manager-2024/core#files-over-the-game-s-own).
-- **`database`**: `database/*.sql` and `database/*.json` run on the game's database, `Volta`, at every build. See [Database addons](./database).
-- **`pak`**: the pak sets in `paks/` go in the game folder as they are. See [Pak addons](./paks).
-- **`track`**: a custom track in one of the game's track slots, with a `track.json` and any of the other kinds' folders. See [Track addons](./tracks).
+The player's option values are in `$DATA/games/f1_manager_24/addon-data/<id>/options.json`.
 
 ## Load order
 
-The Library's order is the load order. Swofty Core starts the UI addons in it, the database changes run in it, and a file two addons put over the game's own comes from the later one:
-
-```text
-js/project/modules/raceWeekend/RaceView.js is replaced by yourname.race-pack and other.tower; other.tower wins as it loads later
-```
+The Library's order is the load order. [Layers](/f1-manager-2024/std/layers) apply in it, it settles [conflicts](/f1-manager-2024/std/conflicts) between records of equal priority, and Swofty Std starts the entry modules in it.
