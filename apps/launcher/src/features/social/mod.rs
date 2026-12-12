@@ -244,12 +244,9 @@ impl Social {
         cx.notify();
     }
 
+    /// How many friends the Friends page lists under Online: online, away or busy.
     pub(crate) fn friends_online(&self) -> usize {
-        self.data
-            .friends
-            .iter()
-            .filter(|f| state::status_of(&f.user) == Status::Online)
-            .count()
+        self.data.online().len()
     }
 
     /// Unread messages plus incoming friend requests, for the Friends tab's badge.
