@@ -1,7 +1,7 @@
 //! Each F1 team's record from before the career started: titles, wins, poles and podiums, to which the game adds
 //! what the team wins in the career.
 
-use super::{Builder, Domain, Kind, Section, Spec};
+use super::{Builder, Domain, Kind, Section, Spec, TEAM_NAME};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::Db;
 
@@ -51,7 +51,7 @@ fn history(_: &Db, _: &str) -> Result<Spec> {
         );
     Ok(Spec {
         row_id: "t.TeamID",
-        row_label: "t.TeamName".into(),
+        row_label: TEAM_NAME.into(),
         locked: "0",
         from: "FROM Teams t JOIN Teams_RaceRecordBeforeGameStart r ON r.TeamID = t.TeamID \
                LEFT JOIN Teams_RaceRecordSinceGameStart s ON s.TeamID = t.TeamID ORDER BY t.Formula, t.TeamID"
