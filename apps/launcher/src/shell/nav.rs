@@ -22,6 +22,8 @@ pub(crate) struct Navigation {
     /// Counts hovers of the locked group, keying its fade.
     pub(crate) frost_seq: usize,
     pub(crate) notice_tab: super::topbar::NoticeTab,
+    /// Where the profiles notch hangs: the page's list top and the area it is drawn in.
+    pub(crate) notch: super::profile_panel::NotchAnchor,
 }
 
 impl Shell {

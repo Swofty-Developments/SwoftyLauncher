@@ -69,12 +69,7 @@ impl Render for Shell {
             .is_none()
             .then(|| self.profiles_sidebar(p, cx))
             .flatten();
-        let gutter = side.as_ref().map(|_| {
-            div()
-                .w(crate::ui::scale::px(self.profiles_width()))
-                .h_full()
-                .flex_shrink_0()
-        });
+        let gutter = side.as_ref().map(|_| self.profiles_gutter(cx));
         if side.is_some() {
             self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
         }

@@ -223,6 +223,7 @@ impl Shell {
             .children(updates)
             .children(tracks)
             .child(toolbar)
+            .child(self.notch_anchor(cx))
             .child(
                 h_flex()
                     .flex_1()
