@@ -9,6 +9,7 @@ use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::art::Art;
+use swofty_core::games::f1_manager_24::career::loc;
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
@@ -101,8 +102,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Reads the open career's faces, logos and flags from the player's copy of the game, off the UI thread. Without
-    /// a copy, or pictures in it, the page keeps its initials and team colours.
+    /// Reads the open career's faces, logos and flags, and the game's English text for its mail, from the player's copy
+    /// of the game, off the UI thread. Without a copy, or pictures in it, the page keeps its initials and team colours,
+    /// and mail its keys' words.
     fn career_read_pictures(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = self
             .games
@@ -112,6 +114,27 @@ impl Shell {
         else {
             return;
         };
+        let text_dir = dir.clone();
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { loc::load_game_text(&text_dir) })
+                .await;
+            this.update(cx, |this, cx| {
+                match read {
+                    Ok(n) => {
+                        crate::app::app_log::note(&format!("db editor: read {n} texts from the game"));
+                        if let Some(open) = this.save_editor.open.as_mut() {
+                            open.inbox.stale = true;
+                        }
+                    }
+                    Err(e) => crate::app::app_log::note(&format!("db editor: no texts from the game: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         let Some(open) = self.save_editor.open.as_ref() else {
             return;
         };

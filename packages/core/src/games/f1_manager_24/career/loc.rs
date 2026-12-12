@@ -1,8 +1,82 @@
 //! The game's localisation expressions, the form every text of the career database takes: `[KEY]`, or
 //! `[KEY:Param=Value:...]` where a value is another expression, `{number}`, `(number)` or `|literal text|`. The game
-//! resolves them itself; the editor reads them as near-enough plain text and writes text as literals.
+//! resolves them itself; the editor reads them as near-enough plain text and writes text as literals. Once the
+//! launcher has read the player's copy of the game with [`load_game_text`], the inbox reads keys as the game's own
+//! English text with [`plain_in`].
 
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+
+use swofty_formats::unreal::locres::{LocMeta, LocRes};
+
+use super::super::build::stock::{Paks, Stock};
+use super::super::tracks::strings::TARGET;
 use super::names;
+use crate::Result;
+
+static GAME_TEXT: RwLock<Option<Arc<HashMap<String, String>>>> = RwLock::new(None);
+
+/// Reads the English text of the game in `game_dir`, its native `Volta.locres`, where the inbox's keys live, and
+/// keeps it for [`game_text`]. Returns how many texts it read; on an error what was kept before stays.
+pub fn load_game_text(game_dir: &Path) -> Result<usize> {
+    let stock = Paks::new(game_dir);
+    let meta = LocMeta::parse(&stock.file(&format!("{TARGET}/Volta.locmeta"))?)?;
+    let texts = texts_of(&stock.file(&format!("{TARGET}/{}", meta.native_locres))?)?;
+    let read = texts.len();
+    *GAME_TEXT.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(texts));
+    Ok(read)
+}
+
+/// A `.locres`'s texts by key, the first of a key that several namespaces share.
+pub fn texts_of(locres: &[u8]) -> Result<HashMap<String, String>> {
+    let res = LocRes::parse(locres)?;
+    let mut texts = HashMap::with_capacity(res.entries.len());
+    for e in res.entries {
+        texts.entry(e.key).or_insert(e.text);
+    }
+    Ok(texts)
+}
+
+/// The game's English text [`load_game_text`] kept, if it has read any.
+pub fn game_text() -> Option<Arc<HashMap<String, String>>> {
+    GAME_TEXT.read().ok()?.clone()
+}
+
+/// The game's `text` with its `{Param}`s filled from `params`, without rich-text tags; None when it uses a value the
+/// expression lacks, a form the editor can't fill, such as `{Gender}|gender(his,her)`, or comes out empty.
+fn filled(text: &str, params: &[(String, Expr)], game: &HashMap<String, String>) -> Option<String> {
+    if text.contains("}|") {
+        return None;
+    }
+    let mut out = text.to_owned();
+    for (k, v) in params {
+        out = out.replace(&format!("{{{k}}}"), &render(v, Some(game)));
+    }
+    if out.contains('{') {
+        return None;
+    }
+    let mut plain = String::with_capacity(out.len());
+    let mut rest = out.as_str();
+    while let Some(at) = rest.find('<') {
+        plain.push_str(&rest[..at]);
+        match rest[at..].find('>') {
+            Some(end)
+                if rest[at + 1..at + end]
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '/' || c == '_') =>
+            {
+                rest = &rest[at + end + 1..];
+            }
+            _ => {
+                plain.push('<');
+                rest = &rest[at + 1..];
+            }
+        }
+    }
+    plain.push_str(rest);
+    (!plain.trim().is_empty()).then_some(plain)
+}
 
 /// One parsed expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,16 +163,25 @@ fn key(chars: &[char], at: &mut usize) -> Option<Expr> {
 /// `text` as the game shows it, as near as the editor can without the game's string tables: literals as their
 /// text, people's names as names, team names spaced, other keys as their words with their values.
 pub fn plain(text: &str) -> String {
-    render(&parse(text))
+    render(&parse(text), None)
 }
 
-fn render(e: &Expr) -> String {
+/// [`plain`], with the keys `game` has as the game's own text; a key it lacks, or a text whose values it can't
+/// fill, reads as [`plain`] reads it.
+pub fn plain_in(text: &str, game: Option<&HashMap<String, String>>) -> String {
+    render(&parse(text), game)
+}
+
+fn render(e: &Expr, game: Option<&HashMap<String, String>>) -> String {
     match e {
         Expr::Literal(t) | Expr::Number(t) | Expr::Text(t) => t.clone(),
         Expr::Key(name, params) => {
-            let param = |p: &str| params.iter().find(|(k, _)| k == p).map(|(_, v)| render(v));
+            let param = |p: &str| params.iter().find(|(k, _)| k == p).map(|(_, v)| render(v, game));
             if name == "STRING_LITERAL" {
                 return param("Value").unwrap_or_default();
+            }
+            if let Some(text) = game.and_then(|g| filled(g.get(name)?, params, g)) {
+                return text;
             }
             if name.starts_with("StaffName_FullName") {
                 let parts: Vec<String> = ["Forename", "Surname"].iter().filter_map(|p| param(p)).collect();
@@ -117,7 +200,7 @@ fn render(e: &Expr) -> String {
             let values: Vec<String> = params
                 .iter()
                 .filter(|(k, _)| !k.ends_with("Gender"))
-                .map(|(_, v)| render(v))
+                .map(|(_, v)| render(v, game))
                 .filter(|v| !v.trim().is_empty())
                 .collect();
             match values.is_empty() {
@@ -215,6 +298,61 @@ mod tests {
             "Mail driver contract renewal: Swofty Launcher"
         );
         assert_eq!(plain("not a key"), "not a key");
+    }
+
+    #[test]
+    fn keys_read_as_the_games_own_text_where_it_has_them() {
+        let game = HashMap::from([
+            ("SWOFTY_LOC_TEST_SUBJECT".to_owned(), "First Day".to_owned()),
+            (
+                "SWOFTY_LOC_TEST_SIGNED".to_owned(),
+                "<Bold>{Team}</> sign {Driver}".to_owned(),
+            ),
+            ("SWOFTY_LOC_TEST_TEAM".to_owned(), "Oracle Red Bull".to_owned()),
+            (
+                "SWOFTY_LOC_TEST_GENDER".to_owned(),
+                "{Who} renews {Gender}|gender(his,her) deal".to_owned(),
+            ),
+            ("SWOFTY_LOC_TEST_EMPTY".to_owned(), " ".to_owned()),
+        ]);
+        let g = Some(&game);
+        assert_eq!(plain_in("[SWOFTY_LOC_TEST_SUBJECT]", g), "First Day");
+        assert_eq!(
+            plain_in(
+                "[SWOFTY_LOC_TEST_SIGNED:Team=[SWOFTY_LOC_TEST_TEAM]:Driver=|Swofty|]",
+                g
+            ),
+            "Oracle Red Bull sign Swofty"
+        );
+        for raw in [
+            "[SWOFTY_LOC_TEST_SIGNED:Team=|Haas|]",
+            "[SWOFTY_LOC_TEST_GENDER:Who=|Lando|:Gender={0}]",
+            "[SWOFTY_LOC_TEST_EMPTY]",
+            "[MAIL_WELCOME_TO_SEASON:Year=|2024|]",
+            "[TeamName_F1_RedBullRacing]",
+            "[STRING_LITERAL:Value=|Hello there|]",
+            "plain text",
+        ] {
+            assert_eq!(plain_in(raw, g), plain(raw), "{raw}");
+            assert_eq!(plain_in(raw, None), plain(raw), "{raw}");
+        }
+        assert_eq!(
+            plain_in("[SWOFTY_LOC_TEST_SUBJECT]", None),
+            "Swofty loc test subject"
+        );
+        assert_eq!(filled("a <b and c", &[], &game).as_deref(), Some("a <b and c"));
+        assert!(load_game_text(Path::new("/no/such/game")).is_err());
+    }
+
+    #[test]
+    fn the_games_own_locres_names_the_first_mail_as_the_game_does() {
+        let Some(file) = std::env::var_os("SWOFTY_F1M_LOCRES") else {
+            return;
+        };
+        let game = texts_of(&std::fs::read(file).expect("the stock Volta.locres")).expect("a locres");
+        assert!(game.len() > 1000, "{} texts", game.len());
+        assert_eq!(plain_in("[Mail_WelcomeToF1_Subject]", Some(&game)), "First Day");
+        assert_eq!(plain("[Mail_WelcomeToF1_Subject]"), "Mail welcome to f1 subject");
     }
 
     #[test]
