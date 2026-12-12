@@ -1,6 +1,7 @@
 #include "core/capacity/plans_pit.hpp"
 
 #include "core/capacity/cache_plan.hpp"
+#include "core/capacity/plans_vehicle_helper.hpp"
 #include "core/capacity/pit_system_pairs.hpp"
 #include "core/capacity/port.hpp"
 #include "core/capacity/relocate.hpp"
@@ -51,9 +52,21 @@
 // safety car's after UpdateMovement's unrolled calls for boxes 0..12, and zeroes the extension's handles where
 // Game_PitLane_InitForSession zeroes the stock ones. The spline cache keeps its 24 seats (pit box guard).
 //
-// Readers that bound the id at 26 keep skipping vehicles 27 and up until their bounds are raised. Each plan applies only
-// when its switch is 1 (SWOFTY_CAP_PIT_SYSTEM, SWOFTY_CAP_PIT_MANAGER), on the Steam 1.0.145 build and the KB build its
-// rows were checked on, and once its hooks went on.
+// The manager plan also lets the Game_PitLane_* functions run for vehicles 27 and up: their `cmp id, 0x1a` (0x1b)
+// bounds go to VEHICLES - 1 (VEHICLES), UpdateMovement's three walks over the records step into the extension at the
+// stock end and end at the extension's end (ext_step, ext_end), and the remaining record and car state reads of the
+// cluster are rows. Four slots are computed with a register that holds the id << 4 and another that holds the table,
+// which no row can take, so finish hooks move them for ids 27 and up: UpdateMovement's record slot (+0x467) and car
+// state slots (+0x2846, +0x29ad) and Game_PitLane_IsReleaseBlockedBy's record slot of the other car (+0x766). Two more
+// do for the extension's records what the game does for the stock 27: Game_PitLane_AssignGarageIndices stores
+// 0x7fffffff to each record's +0xe0 before it gives the box of each car on the grid, and UpdateMovement calls
+// Game_PitLane_UpdateSpeedLimiterState for ids 0..26 unrolled. The bounds let UpdateMovement read the VehicleHelperSystem
+// cache for every id, so the plan applies only after the helper plan did. One bound, the one before UpdateMovement's
+// 1 << id into the AiManager's masks, belongs to a plan of its own that applies only after the ai masks plan made those
+// 64-bit (pit manager masks, re/db/relocations/pit_manager_masks.tsv).
+//
+// Each plan applies only when its switch is 1 (SWOFTY_CAP_PIT_SYSTEM, SWOFTY_CAP_PIT_MANAGER), on the Steam 1.0.145
+// build and the KB build its rows were checked on, and once its hooks went on.
 
 namespace swofty_core::capacity::pit {
 
@@ -62,6 +75,8 @@ namespace cap = swofty_core::capacity;
 #include "core/capacity/plans_pit_system.inc"
 
 #include "core/capacity/plans_pit_manager.inc"
+
+#include "core/capacity/plans_pit_manager_masks.inc"
 
 constexpr cap::FnAt TICK_COUNT_STEP[] = {{cap::Build::kb, 0x34cd414, "48 83 c2 10"},
                                          {cap::Build::steam_1_0_145, 0x34cf9a4, "48 83 c2 10"}};
@@ -98,6 +113,39 @@ static_assert(cap::fn_table_ok(WRITERS_DONE) && cap::fn_table_ok(HANDLES_ZEROED)
 constexpr FnSite WRITERS_DONE_SITE{"<image>", WRITERS_DONE};
 constexpr FnSite HANDLES_ZEROED_SITE{"<image>", HANDLES_ZEROED};
 
+// The slot hooks and the two that copy the game's work for the stock records (re/db/relocations/pit_manager.tsv hook
+// rows): UpdateMovement +0x467 (mov [rsp + 0x60], rcx after rcx = mgr + 0x930 + (id << 4) + 8, r8 = id << 4),
+// +0x2846 and +0x29ad (add rax, 0x68 after rax = sys + (id << 4), rbx the system), IsReleaseBlockedBy +0x766 (add rax, 8
+// after rax = r10 + r13, r10 = other << 4, r13 = mgr + 0x930), AssignGarageIndices +0x770 (mov rcx, [rsi + 0xb70]
+// after the last +0xe0 store) and UpdateMovement +0x3876 (mov rcx, rsi; mov dl, 0x1a before the last speed limiter
+// call).
+constexpr uint32_t RECORD_SLOT_KB = 0x34b8847, RECORD_SLOT_STEAM = 0x34badc7;
+constexpr uint32_t PAIR_SLOT_KB = 0x34bac26, PAIR_SLOT_STEAM = 0x34bd1a6;
+constexpr uint32_t PAIR_SLOT_2_KB = 0x34bad8d, PAIR_SLOT_2_STEAM = 0x34bd30d;
+constexpr uint32_t OTHER_RECORD_KB = 0x34c4c76, OTHER_RECORD_STEAM = 0x34c71f6;
+constexpr uint32_t RECORDS_RESET_KB = 0x34b5880, RECORDS_RESET_STEAM = 0x34b7e00;
+constexpr uint32_t LIMITERS_KB = 0x34bbc56, LIMITERS_STEAM = 0x34be1d6;
+constexpr FnAt RECORD_SLOT[] = {{Build::kb, RECORD_SLOT_KB, "48 89 4c 24 60"},
+                                {Build::steam_1_0_145, RECORD_SLOT_STEAM, "48 89 4c 24 60"}};
+constexpr FnAt PAIR_SLOT[] = {{Build::kb, PAIR_SLOT_KB, "48 83 c0 68"}, {Build::steam_1_0_145, PAIR_SLOT_STEAM, "48 83 c0 68"}};
+constexpr FnAt PAIR_SLOT_2[] = {{Build::kb, PAIR_SLOT_2_KB, "48 83 c0 68"},
+                                {Build::steam_1_0_145, PAIR_SLOT_2_STEAM, "48 83 c0 68"}};
+constexpr FnAt OTHER_RECORD[] = {{Build::kb, OTHER_RECORD_KB, "48 83 c0 08"},
+                                 {Build::steam_1_0_145, OTHER_RECORD_STEAM, "48 83 c0 08"}};
+constexpr FnAt RECORDS_RESET[] = {{Build::kb, RECORDS_RESET_KB, "48 8b 8e 70 0b 00 00"},
+                                  {Build::steam_1_0_145, RECORDS_RESET_STEAM, "48 8b 8e 70 0b 00 00"}};
+constexpr FnAt LIMITERS[] = {{Build::kb, LIMITERS_KB, "48 89 f1 b2 1a"}, {Build::steam_1_0_145, LIMITERS_STEAM, "48 89 f1 b2 1a"}};
+static_assert(cap::fn_table_ok(RECORD_SLOT) && cap::fn_table_ok(PAIR_SLOT) && cap::fn_table_ok(PAIR_SLOT_2) &&
+              cap::fn_table_ok(OTHER_RECORD) && cap::fn_table_ok(RECORDS_RESET) && cap::fn_table_ok(LIMITERS));
+constexpr FnSite RECORD_SLOT_SITE{"<image>", RECORD_SLOT};
+constexpr FnSite PAIR_SLOT_SITE{"<image>", PAIR_SLOT};
+constexpr FnSite PAIR_SLOT_2_SITE{"<image>", PAIR_SLOT_2};
+constexpr FnSite OTHER_RECORD_SITE{"<image>", OTHER_RECORD};
+constexpr FnSite RECORDS_RESET_SITE{"<image>", RECORDS_RESET};
+constexpr FnSite LIMITERS_SITE{"<image>", LIMITERS};
+constexpr uint32_t LIMITER_CALL = 5;
+constexpr uint8_t CALL_REL32 = 0xe8;
+
 bool switched_on(const char *name)
 {
     char value[2] = {};
@@ -109,9 +157,22 @@ bool switched_on(const char *name)
 
 bool prepare_system() { return switched_on("SWOFTY_CAP_PIT_SYSTEM") && system_hooks_ready(); }
 
-bool prepare_manager() { return switched_on("SWOFTY_CAP_PIT_MANAGER") && manager_hooks_ready(); }
+bool prepare_manager()
+{
+    if (!switched_on("SWOFTY_CAP_PIT_MANAGER") || !manager_hooks_ready())
+        return false;
+    if (!cap::applied(vehicle_helper::plan)) {
+        swofty::log("[cap] pit manager: needs the vehicle helper plan (SWOFTY_CAP_VEHICLE_HELPER=1), whose cache "
+                    "UpdateMovement reads for every id once the bounds are raised");
+        return false;
+    }
+    return true;
+}
+
+bool prepare_manager_masks() { return switched_on("SWOFTY_CAP_PIT_MANAGER") && cap::applied(manager_plan); }
 
 using BoxWriterFn = void(void *mgr, uint32_t box);
+using SpeedLimiterFn = void(void *mgr, uint8_t id);
 
 constexpr uint32_t MANAGER_GARAGES = 0x30, GARAGES_LIST = 0x28, LIST_BEGIN = 0x20, LIST_END = 0x28, LIST_STRIDE = 0x10;
 constexpr uint32_t GARAGE_ENTRY = 8, GARAGE_BOX = 0x60;
@@ -122,6 +183,23 @@ std::atomic<bool> boxes_live{false};
 std::atomic<bool> garages_logged{false};
 std::atomic<uint32_t> garage_looks{0};
 BoxWriterFn *write_box = nullptr;
+SpeedLimiterFn *update_speed_limiter = nullptr;
+
+constexpr uint32_t RECORD_POINTER = 8, RECORD_BOX = 0xe0;
+constexpr int32_t NO_BOX = 0x7fffffff;
+
+// The id an `id << 4` register names when it is one of the extension's, else -1.
+int64_t extension_id(uint64_t shifted)
+{
+    if (shifted % PAIR || shifted < uint64_t(STOCK_VEHICLES) * PAIR || shifted >= uint64_t(VEHICLES) * PAIR)
+        return -1;
+    return int64_t(shifted / PAIR);
+}
+
+uint64_t record_pair(uint64_t mgr, int64_t id)
+{
+    return reinterpret_cast<uint64_t>(cap::ext::slot(manager_plan, MANAGER_RECORDS_X, mgr, uint32_t(id)));
+}
 
 template <class T> bool read_at(uint64_t at, T &value) { return at && swofty::mem::read(at, value); }
 
@@ -166,6 +244,70 @@ void on_handles_zeroed(safetyhook::Context &c)
         cap::ext::clear(manager_plan, MANAGER_BOX_HANDLES_X, c.rdi);
 }
 
+void on_record_slot(safetyhook::Context &c)
+{
+    const int64_t id = extension_id(c.r8);
+    if (id < 0 || c.rcx != c.rsi + MANAGER_PAIRS_OLD + c.r8 + RECORD_POINTER || !manager_grown(reinterpret_cast<void *>(c.rsi)))
+        return;
+    if (const uint64_t pair = record_pair(c.rsi, id))
+        c.rcx = pair + RECORD_POINTER;
+}
+
+void on_pair_slot(safetyhook::Context &c)
+{
+    const int64_t id = extension_id(c.rax - c.rbx);
+    uint64_t system = 0;
+    if (id < 0 || !manager_grown(reinterpret_cast<void *>(c.rsi)) || !read_at(c.rsi + MANAGER_SYSTEM, system) ||
+        system != c.rbx)
+        return;
+    if (void *pair = cap::ext::slot(system_plan, 0, system, uint32_t(id)))
+        c.rax = reinterpret_cast<uint64_t>(pair) - SYSTEM_PAIRS_OLD;
+}
+
+void on_other_record(safetyhook::Context &c)
+{
+    const int64_t id = extension_id(c.r10);
+    const uint64_t mgr = c.r13 - MANAGER_PAIRS_OLD;
+    if (id < 0 || c.rax != c.r13 + c.r10 || !manager_grown(reinterpret_cast<void *>(mgr)))
+        return;
+    if (const uint64_t pair = record_pair(mgr, id))
+        c.rax = pair;
+}
+
+void on_records_reset(safetyhook::Context &c)
+{
+    if (!manager_grown(reinterpret_cast<void *>(c.rsi)))
+        return;
+    for (uint32_t id = STOCK_VEHICLES; id < VEHICLES; id++) {
+        uint64_t record = 0;
+        const uint64_t pair = record_pair(c.rsi, id);
+        if (pair && read_at(pair + RECORD_POINTER, record) && record)
+            *reinterpret_cast<int32_t *>(record + RECORD_BOX) = NO_BOX;
+    }
+}
+
+void on_limiters(safetyhook::Context &c)
+{
+    if (!update_speed_limiter || !manager_grown(reinterpret_cast<void *>(c.rsi)))
+        return;
+    for (uint32_t id = STOCK_VEHICLES; id < VEHICLES; id++)
+        update_speed_limiter(reinterpret_cast<void *>(c.rsi), uint8_t(id));
+}
+
+// UpdateMovement's last unrolled call, LIMITER_CALL bytes past the speed limiter hook, must be a call of
+// Game_PitLane_UpdateSpeedLimiterState: the hook calls the same function for the extension's ids.
+SpeedLimiterFn *speed_limiter_at(uint64_t hook)
+{
+    uint8_t op = 0;
+    int32_t rel = 0;
+    const uint64_t call = hook + LIMITER_CALL;
+    const uint64_t named = swofty::api->resolve("Game_PitLane_UpdateSpeedLimiterState");
+    if (!read_at(call, op) || op != CALL_REL32 || !read_at(call + 1, rel) || !named ||
+        call + 5 + uint64_t(int64_t(rel)) != named)
+        return nullptr;
+    return reinterpret_cast<SpeedLimiterFn *>(named);
+}
+
 bool finish_manager(uint64_t, uint64_t)
 {
     const Build running = runtime::running_build();
@@ -176,15 +318,30 @@ bool finish_manager(uint64_t, uint64_t)
     const FnAt *writer = cap::fn_at(ports[0].fn, running);
     if (!writer)
         return false;
-    const FnSite *sites[] = {&WRITERS_DONE_SITE, &HANDLES_ZEROED_SITE};
+    const FnSite *sites[] = {&WRITERS_DONE_SITE,  &HANDLES_ZEROED_SITE, &RECORD_SLOT_SITE,  &PAIR_SLOT_SITE,
+                             &PAIR_SLOT_2_SITE,   &OTHER_RECORD_SITE,   &RECORDS_RESET_SITE, &LIMITERS_SITE};
     constexpr const char *names[] = {"Game_PitLane_UpdateMovement (box writers done)",
-                                     "Game_PitLane_InitForSession (box handles zeroed)"};
-    constexpr safetyhook::MidHookFn callbacks[] = {on_writers_done, on_handles_zeroed};
+                                     "Game_PitLane_InitForSession (box handles zeroed)",
+                                     "Game_PitLane_UpdateMovement (record slot)",
+                                     "Game_PitLane_UpdateMovement (car state slot)",
+                                     "Game_PitLane_UpdateMovement (car state slot, second)",
+                                     "Game_PitLane_IsReleaseBlockedBy (other car's record slot)",
+                                     "Game_PitLane_AssignGarageIndices (records reset)",
+                                     "Game_PitLane_UpdateMovement (speed limiters)"};
+    constexpr safetyhook::MidHookFn callbacks[] = {on_writers_done, on_handles_zeroed, on_record_slot,   on_pair_slot,
+                                                   on_pair_slot,    on_other_record,   on_records_reset, on_limiters};
+    static_assert(std::size(sites) == std::size(names) && std::size(sites) == std::size(callbacks));
+    constexpr size_t LIMITERS_AT = 7;
     std::array<safetyhook::MidHook, std::size(sites)> hooks;
     for (size_t i = 0; i < hooks.size(); i++) {
         const cap::FnResolved r = cap::running_fn_site(*sites[i]);
         if (r.error) {
             swofty::log("[cap] pit manager: the hook at %s: %s", names[i], r.error);
+            return false;
+        }
+        if (i == LIMITERS_AT && !(update_speed_limiter = speed_limiter_at(r.at))) {
+            swofty::log("[cap] pit manager: the hook at %s: no call of Game_PitLane_UpdateSpeedLimiterState after it",
+                        names[i]);
             return false;
         }
         auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(r.at), callbacks[i], safetyhook::MidHook::StartDisabled);
@@ -209,8 +366,10 @@ bool finish_manager(uint64_t, uint64_t)
     (void)installed;
     boxes_live.store(true, std::memory_order_release);
     swofty::log("[cap] pit manager: boxes %u to %u in the extensions, the safety car's box %u; the box writer and pose "
-                "bodies ported, boxes %u to %u written after the stock ones each movement tick",
-                STOCK_BOXES, VEHICLES - 1, SAFETY_CAR_BOX, STOCK_BOXES, SAFETY_CAR_BOX);
+                "bodies ported, boxes %u to %u written after the stock ones each movement tick; %zu finish hooks, records "
+                "%u to %u walked, reset and speed limited like the stock ones",
+                STOCK_BOXES, VEHICLES - 1, SAFETY_CAR_BOX, STOCK_BOXES, SAFETY_CAR_BOX, hooks.size(), STOCK_VEHICLES,
+                VEHICLES - 1);
     return true;
 }
 
@@ -236,10 +395,18 @@ constexpr cap::Plan manager_plan{.name = "pit manager",
                                  .owner = cap::Owner::heap("site_Game_PitLane_ManagerAllocSize", MANAGER_SIZE),
                                  .accessors = MANAGER_ACCESSORS,
                                  .finish = finish_manager,
+                                 .after = "pit system",
                                  .extensions = MANAGER_EXTENSIONS,
                                  .ready = "site_Game_PitLane_ManagerAllocSize",
                                  .prepare = prepare_manager,
                                  .ready_handoff = {.allocator_call = MANAGER_ALLOCATOR_CALL},
                                  .owner_ready = manager_owner_ready};
+
+constexpr cap::Plan manager_masks_plan{.name = "pit manager masks",
+                                       .env = "SWOFTY_CAP_PIT_MANAGER",
+                                       .owner = cap::Owner::heap("site_Game_PitLane_ManagerAllocSize", MANAGER_SIZE),
+                                       .accessors = MANAGER_MASK_ACCESSORS,
+                                       .after = "ai masks",
+                                       .prepare = prepare_manager_masks};
 
 }

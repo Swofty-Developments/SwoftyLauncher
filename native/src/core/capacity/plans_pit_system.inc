@@ -105,6 +105,32 @@ constexpr cap::FnAt AT_1434D1E16[] = {{cap::Build::kb, 0x256, "488b4c0f68"}, {ca
 static_assert(cap::fn_table_ok(AT_1434D1E16));
 constexpr cap::FnAt AT_1434CC784[] = {{cap::Build::kb, 0xd4, "4883c210"}, {cap::Build::steam_1_0_145, 0xd4, "4883c210"}, {cap::Build::ea, 0xd4, "4883c210"}, {cap::Build::ea_1_0_145, 0xd4, "4883c210"}};
 static_assert(cap::fn_table_ok(AT_1434CC784));
+constexpr cap::FnAt AT_1434BC5D3[] = {{cap::Build::kb, 0x93, "4e8d2c26"}, {cap::Build::steam_1_0_145, 0x93, "4e8d2c26"}, {cap::Build::ea, 0x93, "4e8d2c26"}, {cap::Build::ea_1_0_145, 0x93, "4e8d2c26"}};
+static_assert(cap::fn_table_ok(AT_1434BC5D3));
+constexpr cap::FnAt AT_1434BFB37[] = {{cap::Build::kb, 0x1b7, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x1b7, "4a8d0436"}, {cap::Build::ea, 0x1b7, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x1b7, "4a8d0436"}};
+static_assert(cap::fn_table_ok(AT_1434BFB37));
+constexpr cap::FnAt AT_1434CBE28[] = {{cap::Build::kb, 0x168, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x168, "4a8d0436"}, {cap::Build::ea, 0x168, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x168, "4a8d0436"}};
+static_assert(cap::fn_table_ok(AT_1434CBE28));
+constexpr cap::FnAt AT_1434CC082[] = {{cap::Build::kb, 0x152, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x152, "4a8d0436"}, {cap::Build::ea, 0x152, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x152, "4a8d0436"}};
+static_assert(cap::fn_table_ok(AT_1434CC082));
+constexpr cap::FnAt AT_1434CFD19[] = {{cap::Build::kb, 0xe9, "4e8d3c37"}, {cap::Build::steam_1_0_145, 0xe9, "4e8d3c37"}, {cap::Build::ea, 0xe9, "4e8d3c37"}, {cap::Build::ea_1_0_145, 0xe9, "4e8d3c37"}};
+static_assert(cap::fn_table_ok(AT_1434CFD19));
+constexpr cap::FnAt AT_1434D0298[] = {{cap::Build::kb, 0x88, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x88, "4a8d0436"}, {cap::Build::ea, 0x88, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x88, "4a8d0436"}};
+static_assert(cap::fn_table_ok(AT_1434D0298));
+constexpr cap::FnAt AT_1434D0403[] = {{cap::Build::kb, 0xc3, "4e8d3427"}, {cap::Build::steam_1_0_145, 0xc3, "4e8d3427"}, {cap::Build::ea, 0xc3, "4e8d3427"}, {cap::Build::ea_1_0_145, 0xc3, "4e8d3427"}};
+static_assert(cap::fn_table_ok(AT_1434D0403));
+constexpr cap::FnAt AT_1434D0A1A[] = {{cap::Build::kb, 0x26a, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x26a, "4a8d0436"}, {cap::Build::ea, 0x26a, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x26a, "4a8d0436"}};
+static_assert(cap::fn_table_ok(AT_1434D0A1A));
+constexpr cap::FnAt AT_1434B9FFF[] = {{cap::Build::kb, 0x1c1f, "4a8b540208"}, {cap::Build::steam_1_0_145, 0x1c1f, "4a8b540208"}, {cap::Build::ea, 0x1c1f, "4a8b540208"}, {cap::Build::ea_1_0_145, 0x1c1f, "4a8b540208"}};
+static_assert(cap::fn_table_ok(AT_1434B9FFF));
+constexpr cap::FnAt AT_1434BFDC2[] = {{cap::Build::kb, 0x1c2, "4b8b543d08"}, {cap::Build::steam_1_0_145, 0x1c2, "4b8b543d08"}, {cap::Build::ea, 0x1c2, "4b8b543d08"}, {cap::Build::ea_1_0_145, 0x1c2, "4b8b543d08"}};
+static_assert(cap::fn_table_ok(AT_1434BFDC2));
+constexpr cap::FnAt AT_1434BDEDF[] = {{cap::Build::kb, 0x17f, "488b543208"}, {cap::Build::steam_1_0_145, 0x17f, "488b543208"}, {cap::Build::ea, 0x17f, "488b543208"}, {cap::Build::ea_1_0_145, 0x17f, "488b543208"}};
+static_assert(cap::fn_table_ok(AT_1434BDEDF));
+constexpr cap::FnAt AT_1434C4581[] = {{cap::Build::kb, 0x34c4581, "4a8b543968"}, {cap::Build::steam_1_0_145, 0x34c6b01, "4a8b543968"}, {cap::Build::ea, 0x34b48b1, "4a8b543968"}, {cap::Build::ea_1_0_145, 0x34b6e31, "4a8b543968"}};
+static_assert(cap::fn_table_ok(AT_1434C4581));
+constexpr cap::FnAt AT_1434C46C8[] = {{cap::Build::kb, 0x34c46c8, "4a8b4c2108"}, {cap::Build::steam_1_0_145, 0x34c6c48, "4a8b4c2108"}, {cap::Build::ea, 0x34b49f8, "4a8b4c2108"}, {cap::Build::ea_1_0_145, 0x34b6f78, "4a8b4c2108"}};
+static_assert(cap::fn_table_ok(AT_1434C46C8));
 
 constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {"site_Game_PitLane_SystemAllocSize", cap::Field::imm, 0x320},
@@ -160,4 +186,17 @@ constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {.site = "Game_Pitlane_Multiplayer_vehicleEnteringPitLane+0xc4", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_Pitlane_Multiplayer_vehicleEnteringPitLane", AT_1434D1B74}},
     {.site = "Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage+0x256", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage", AT_1434D1E16}},
     {.site = "Game_PitLane_UpdateLimitZones+0xd4", .field = cap::Field::ext_step, .old_value = 0x10, .fn = {"Game_PitLane_UpdateLimitZones", AT_1434CC784}},
+    {.site = "Game_Pitlane_SetVehicleStatus+0x93", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_Pitlane_SetVehicleStatus", AT_1434BC5D3}},
+    {.site = "Game_PitLane_VehicleExiting+0x1b7", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_VehicleExiting", AT_1434BFB37}},
+    {.site = "Game_PitLane_ExitControlRelease+0x168", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_ExitControlRelease", AT_1434CBE28}},
+    {.site = "Game_PitLane_EnterControlRelease+0x152", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_EnterControlRelease", AT_1434CC082}},
+    {.site = "Game_PitLane_VehicleEnteringInternal+0xe9", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_VehicleEnteringInternal", AT_1434CFD19}},
+    {.site = "Game_PitLane_EnterVehicleAndRefreshEntry+0x88", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_EnterVehicleAndRefreshEntry", AT_1434D0298}},
+    {.site = "Game_PitLane_EnterLimitZone+0xc3", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_EnterLimitZone", AT_1434D0403}},
+    {.site = "Game_PitLane_ExitLimitZone+0x26a", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_ExitLimitZone", AT_1434D0A1A}},
+    {.site = "Game_PitLane_UpdateMovement+0x1c1f", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"Game_PitLane_UpdateMovement", AT_1434B9FFF}},
+    {.site = "Game_PitLane_IsVehicleEntryBlocked+0x1c2", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"Game_PitLane_IsVehicleEntryBlocked", AT_1434BFDC2}},
+    {.site = "Game_PitLane_ApplyPitstopTyres+0x17f", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"Game_PitLane_ApplyPitstopTyres", AT_1434BDEDF}},
+    {.site = "Game_PitLane_IsReleaseBlockedBy+0x71", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"<image>", AT_1434C4581}},
+    {.site = "Game_PitLane_IsReleaseBlockedBy+0x1b8", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"<image>", AT_1434C46C8}},
 };

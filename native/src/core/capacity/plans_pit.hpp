@@ -76,6 +76,9 @@ static_assert(SAFETY_CAR_BOX >= STOCK_BOXES && SAFETY_CAR_BOX < VEHICLES);
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
+// The bound before Game_PitLane_UpdateMovement's 1 << id into the AiManager's masks, raised only after the ai masks
+// plan made them 64-bit and the manager plan applied.
+extern const Plan manager_masks_plan;
 // pit_lane.cpp: whether each plan's hooks went on, and the plans' owner_ready, which remember the grown owner for them.
 bool system_hooks_ready();
 void system_owner_ready(void *owner, uint32_t size);
