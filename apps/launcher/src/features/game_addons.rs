@@ -120,9 +120,6 @@ impl Shell {
                 .into_any_element();
         }
         let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(card) = core {
-            rows.push(div().pb(px(12.)).child(card).into_any_element());
-        }
         for (i, a) in listing.addons.iter().enumerate() {
             rows.push(self.side_addon_row(i == 0, a, p, cx));
         }
@@ -155,7 +152,7 @@ impl Shell {
             .size_full()
             .child(header)
             .children(waits)
-            .child(self.list("side-addons", rows, p))
+            .child(self.list_under("side-addons", core, rows, p))
             .child(
                 div()
                     .px(px(GUTTER))
