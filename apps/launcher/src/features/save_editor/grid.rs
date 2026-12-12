@@ -11,11 +11,11 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::{Cell, Kind};
+use swofty_core::games::f1_manager_24::career::{Cell, Kind, names};
 use swofty_i18n::{tr, trf, trn};
 
 use super::page::section_title;
-use super::{EditAt, Layout, Place, TABLE_PAGE, column_width, row_matches, terms};
+use super::{EditAt, Layout, Place, TABLE_PAGE, column_width};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette, scrollbar_x};
@@ -137,7 +137,7 @@ impl Shell {
 
     /// A section as a table, filtered by the search.
     pub(super) fn career_section(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(view) = self.save_editor.open.as_ref().and_then(|o| o.view.as_ref()) else {
             return div().into_any_element();
         };
@@ -145,7 +145,7 @@ impl Shell {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| row_matches(r, &words))
+            .filter(|(_, r)| r.matches(&words))
             .map(|(i, _)| i)
             .collect();
         let total = view.rows.len();
@@ -505,7 +505,7 @@ impl Shell {
 
     /// Every table of the database with its row count, filtered by the search.
     pub(super) fn career_tables(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };

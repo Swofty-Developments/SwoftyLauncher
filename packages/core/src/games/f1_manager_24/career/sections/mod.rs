@@ -304,6 +304,22 @@ pub struct RowView {
     pub cells: Vec<CellView>,
 }
 
+impl RowView {
+    /// Whether the row has every word of a search ([`names::terms`]) in its label or its cells; any row matches no
+    /// words.
+    pub fn matches(&self, terms: &[String]) -> bool {
+        if terms.is_empty() {
+            return true;
+        }
+        let mut hay = names::folded(&self.label);
+        for c in &self.cells {
+            hay.push('\n');
+            hay.push_str(&names::folded(&c.text));
+        }
+        terms.iter().all(|t| hay.contains(t.as_str()))
+    }
+}
+
 /// What a section can do to its rows beyond their cells: add one, remove one, and whether a box run has shown the
 /// game takes both (the launcher offers them only then).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]

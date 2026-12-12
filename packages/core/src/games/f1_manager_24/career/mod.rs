@@ -124,21 +124,22 @@ impl Career {
         Ok((out, made))
     }
 
-    /// Every row of every section whose label holds all the words of `text`, and every table whose name does, in
-    /// the editor's order; accents and case don't count. Stops at `limit` hits.
+    /// Every row of every section with all the words of `text` in its label or cells (as a section's own search
+    /// finds them), and every table with them in its name, in the editor's order; accents and case don't count.
+    /// Stops at `limit` hits.
     pub fn search(&self, text: &str, limit: usize) -> Result<Vec<Hit>> {
-        let terms: Vec<String> = names::folded(text)
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
-        let found = |label: &str| {
-            let label = names::folded(label);
-            !terms.is_empty() && terms.iter().all(|t| label.contains(t.as_str()))
+        let terms = names::terms(text);
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = |name: &str| {
+            let name = names::folded(name);
+            terms.iter().all(|t| name.contains(t.as_str()))
         };
         let mut hits = Vec::new();
         for s in sections::list() {
             let view = self.view(s.id)?;
-            for r in view.rows.iter().filter(|r| found(&r.label)) {
+            for r in view.rows.iter().filter(|r| r.matches(&terms)) {
                 hits.push(Hit {
                     section: s.id.into(),
                     title: view.title.clone(),

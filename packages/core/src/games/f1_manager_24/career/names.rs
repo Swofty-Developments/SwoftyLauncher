@@ -59,6 +59,11 @@ pub fn literal_ok(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains(['|', '[', ']'])
 }
 
+/// The words of a search, each [`folded`].
+pub fn terms(search: &str) -> Vec<String> {
+    folded(search).split_whitespace().map(str::to_owned).collect()
+}
+
 /// Text in lower case with its accents taken off, so that `perez` finds Pérez.
 pub fn folded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

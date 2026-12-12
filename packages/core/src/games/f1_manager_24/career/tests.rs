@@ -829,6 +829,32 @@ fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
 }
 
 #[test]
+fn a_row_matches_a_search_with_every_word_in_its_label_or_cells() {
+    let row = |label: &str, cells: &[&str]| RowView {
+        id: 1,
+        label: label.into(),
+        cells: cells
+            .iter()
+            .map(|t| CellView {
+                value: Cell::Text((*t).into()),
+                text: (*t).into(),
+                target: None,
+                choices: None,
+            })
+            .collect(),
+    };
+    let lewis = row("Lewis Hamilton", &["HAM", "Ferrari", "United Kingdom"]);
+    assert!(lewis.matches(&names::terms("")));
+    assert!(lewis.matches(&names::terms("ham ferrari")));
+    assert!(lewis.matches(&names::terms("United")));
+    assert!(!lewis.matches(&names::terms("ham mclaren")));
+    let checo = row("Sergio Pérez", &["PER", "Red Bull Racing"]);
+    assert!(checo.matches(&names::terms("perez")));
+    assert!(checo.matches(&names::terms("PÉREZ red")));
+    assert!(row("Timo Groß", &[]).matches(&names::terms("gross")));
+}
+
+#[test]
 fn a_search_finds_rows_in_every_section_and_tables_by_name() {
     let (_, path) = fixture("search");
     let career = Career::open(&path).unwrap();
@@ -841,7 +867,11 @@ fn a_search_finds_rows_in_every_section_and_tables_by_name() {
     let ferrari = career.search("ferrari", 100).unwrap();
     assert!(ferrari.iter().any(|h| h.section == "teams" && h.row == Some(1)));
     assert!(ferrari.iter().any(|h| h.section == "history" && h.row == Some(1)));
-    assert!(ferrari.iter().all(|h| h.label.to_lowercase().contains("ferrari")));
+    assert!(
+        ferrari
+            .iter()
+            .any(|h| h.section == "drivers" && h.label == "Lewis Hamilton")
+    );
     let tables = career.search("priority list", 50).unwrap();
     assert!(
         tables
