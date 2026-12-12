@@ -7,19 +7,13 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. The saves card is drawn from page.rs (describe, the card). proof/career/launcher-01-open.png shows swofty's private saves (his and a friend's names): don't publish it; add a screenshot taken with sample saves. -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
 
 ## Pick a save
 
 **CAREER SAVES** lists the career saves in the game's saves folder, newest first. **Open** opens one.
 
-```text
-A  Alex Smith                                              [Open]
-   McLaren
-21 Mar, 2025 · Race 3 of 24
-━━━━━─────────────────────────────────────────────────────────────
-save2.sav · just now · 6.0 MB
-```
+![CAREER SAVES with one card: Team Principal, Red Bull Racing, 18 Feb, 2024, Race 1 of 24, autosave.sav](/screenshots/f1-manager-2024/db-editor-saves.png)
 
 Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
 
@@ -39,16 +33,17 @@ The sidebar groups the sections:
 - **CAREER**
   - **Career**, one sheet of fields: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
 - **PEOPLE**
-  - **Drivers**: name, driver code, race number (shown; changing it waits for a box run), nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
+  - **Drivers**: name, driver code, race number, nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
   - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating.
 - **TEAMS**
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
-  - **Pit crew**: each team's pit crew: every rating.
+  - **Pit crew**: each team's pit crew: every rating. The month's starting value moves with it: the game's crew screens count training from there.
   - **Car performance**: each part on each team's car: the figure and score of every stat the game uses. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it. The bars compare every team's score out of 100.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
   - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
+  - **Weather director**: the sky and temperature of each weekend. See [Weather director](#weather-director).
   - **Race results**: this season's Formula 1 drivers in championship order: position, team, points, wins, and their finish in every race run, or `DNF`.
   - **Constructors**: this season's teams in championship order: position, points, wins, podiums, poles and retirements.
   - **Career records**: each driver's championships, starts, wins, podiums, poles, points, fastest laps and sprint wins.
@@ -57,19 +52,77 @@ The sidebar groups the sections:
 - **DATABASE**
   - **All tables**: every table of the career's database as the game keeps it. It warns: `Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.`
 
+![The Career section as one sheet of fields](/screenshots/f1-manager-2024/db-editor-career.png)
+
+![Teams: each team's balance, drivers and salaries](/screenshots/f1-manager-2024/db-editor-teams.png)
+
+![Facilities: each building's level, condition and state](/screenshots/f1-manager-2024/db-editor-facilities.png)
+
+![Pit crew: every rating of each team's crew](/screenshots/f1-manager-2024/db-editor-pit-crew.png)
+
+![Car performance: each part's figure and score, with bars across the teams](/screenshots/f1-manager-2024/db-editor-car.png)
+
+![Parts in stock: each built part's condition](/screenshots/f1-manager-2024/db-editor-parts.png)
+
+![Calendar: the season's races with their weather](/screenshots/f1-manager-2024/db-editor-calendar.png)
+
+![Regulations: each rule's current value](/screenshots/f1-manager-2024/db-editor-regulations.png)
+
+![All tables, with its warning](/screenshots/f1-manager-2024/db-editor-tables.png)
+
 **Search this section** keeps the rows that have every word of the search, with or without accents: `perez` finds Pérez. Names show as the game spells them.
 
 ## People
 
 The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by team, then **Without a team** and **Retired**, with **Your team** on yours. Click a card for the person's **PROFILE**, **CONTRACT**, **STATUS** and **RATINGS**.
 
+![Drivers as cards, grouped by team](/screenshots/f1-manager-2024/db-editor-drivers.png)
+
+![Technical chiefs as cards](/screenshots/f1-manager-2024/db-editor-chiefs.png)
+
 The cards show each person's face and flag, and each team's logo, from your copy of the game. A person the game has no face for shows their initials on their team's colour. A driver's card shows their race number, such as `#44`. **Teams**, **Pit crew** and **Constructors** show each team's logo beside its row, and **Race results** and **Career records** each driver's face.
 
-<!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5, a0ad66217); future contracts from 923437442. Add the screenshot once proof exists. -->
+<!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5, a0ad66217); future contracts from 923437442. -->
 
 **Compare** on up to four people of a section puts their ratings **Side by side**, with their **Average**. **Clear** empties it.
 
 With two drivers in **Compare**, **Swap seats** swaps their race seats: each takes the other's team, seat, car number and race engineer. Both must have a race seat, in the same series.
+
+### Create a driver
+
+**+ New person**, above the cards, adds `New Driver` without a team, with each rating, such as **Cornering**, at the game's default of 50. In the other **PEOPLE** sections it adds `New Chief`, `New Engineer`, `New Aerodynamicist` or `New Director`. Give them a name, a code, a nationality and ratings in the panel.
+
+![New Driver without a team, open in the panel](/screenshots/f1-manager-2024/db-editor-new-person.png)
+
+In a person's panel, the copy button adds a copy of them, without a team. The bin takes a person away: only someone with no contract and no record in the game, such as one you made and haven't seated.
+
+With a person without a team and one with a seat in **Compare**, **Take the seat** gives the first the second's seat: the contract, the car, a race number for an F1 driver who has none, the super licence F1 asks for and the race engineer. The other is then without a team. A driver who takes a race seat gets a line in the season's standings.
+
+![Side by side: New Driver and Sergio Pérez, with Take the seat](/screenshots/f1-manager-2024/db-editor-compare.png)
+
+![New Driver in Red Bull Racing's seat 2 with number 9, Sergio Pérez without a team](/screenshots/f1-manager-2024/db-editor-take-seat.png)
+
+A driver's **Number** takes 1 to 99. The number they had goes free. Number 1 is the champion's and stays theirs beside their own:
+
+```text
+"100" is not a race number: they go from 1 to 99
+number 44 is Lewis Hamilton's
+New Driver has no F1 seat, so no race number
+```
+
+## Weather director
+
+**Weather director**, under **SEASON**, lists each weekend of this season, such as `Round 1 · Bahrain`, with its race day, weekend and chance of rain, and the sky and temperature of its three days:
+
+```text
+Practice        Practice °C        Friday
+Qualifying      Qualifying °C      Saturday
+Race            Race °C            Sunday
+```
+
+The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or **Heavy rain**. The game reads the weekend's weather when the weekend starts, for its forecast and the sessions. A weekend under way or run keeps its weather and can't be changed.
+
+<!-- TODO(docs): the Weather director is the editor-race lane's sections/race.rs (c685ef6e7, 73fcaa2a6), proven in run 20261212-142832-editor-race (Bahrain: Friday heavy rain, Saturday moderate rain, race 16.0 °C in the Strategy Prep mail). The docs-f shots were taken before it was offered and don't show it in the sidebar: add a shot of it. -->
 
 ## Change a value
 
@@ -125,12 +178,16 @@ swofty --game f1_manager_24 career remove-row save1 drivers 412          # someo
 swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
+swofty --game f1_manager_24 career weather save1                          # the Weather director: each weekend's sky and temperature
+swofty --game f1_manager_24 career weather save1 --race 3 --day race --sky "heavy rain" --temp 16
+swofty --game f1_manager_24 career weather save1 --preset wet             # dry, wet, wet-qualifying, reroll or chaos, for every race to come
+swofty --game f1_manager_24 career results save1 3 race                   # a session's classification: race, sprint, feature, q1-q3, sq1-sq3
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `weather` and `import` back the save up and write it at once. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
 
 `swap` takes two people of one kind. A free agent takes the other's seat.
 
@@ -140,7 +197,7 @@ The command line also makes edits no test run has shown the game takes yet, whic
 note: no box run has shown F1 Manager 2024 takes a change of Colour yet
 ```
 
-Adding and removing rows, races included, is in that group.
+Adding and removing races is in that group.
 
 `add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
 
@@ -150,7 +207,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter is 8ee15e6f7, held back (unproven) until a box run; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1. Race adds and removes stay CLI-only (calendar rows_proven unset). Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
 
-The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
+The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `weather`, `results`, `constructors`, `records` and `regulations`.
 
