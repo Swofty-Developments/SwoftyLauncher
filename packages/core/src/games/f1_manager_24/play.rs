@@ -181,8 +181,8 @@ fn launcher() -> String {
 }
 
 /// Builds the addons on in `root` and applies the build to the copy in `game_dir`, in the folder Play keeps the
-/// files in; with no addon on, takes every file the launcher placed back out. Gives a line for what it built and
-/// each change.
+/// files in; with nothing on, no addon and none of the core's own things such as its startup intro, takes every
+/// file the launcher placed back out. Gives a line for what it built and each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
     apply_into(root, game_dir, &super::files_dir(game_dir)?)
 }
@@ -191,7 +191,7 @@ pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
 pub fn apply_into(root: &Path, game_dir: &Path, dir: &Path) -> Result<Vec<String>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
-    if store.on().is_empty() {
+    if !addons::anything_on(&store) {
         return match Applied::read(&store) {
             Some(_) => applied::restore(&store, &inputs),
             None => Ok(Vec::new()),
@@ -328,8 +328,8 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 
 /// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs and no other apply of this
 /// launcher is going on: settles an apply that was cut short, then applies again when the addons, their options,
-/// the player's picks or the copy changed since the last apply (and takes everything out when no addon is on). Gives
-/// a line for each thing done.
+/// the player's picks, the core's options or the copy changed since the last apply (and takes everything out when
+/// nothing is on, see [`apply_now`]). Gives a line for each thing done.
 pub fn tidy(root: &Path) -> Vec<String> {
     tidy_with(
         root,
@@ -355,7 +355,7 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: s
         return lines;
     };
     let before = Applied::read(&store);
-    if before.is_none() && store.on().is_empty() {
+    if before.is_none() && !addons::anything_on(&store) {
         return lines;
     }
     let dir = match place.dir(copy) {
@@ -406,7 +406,7 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
-    let on = !store.on().is_empty();
+    let on = addons::anything_on(&store);
     for p in built.files.iter().filter(|_| on) {
         let path = mods.join(&p.name);
         let kept = before.as_ref().is_some_and(|b| {

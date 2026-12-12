@@ -117,6 +117,12 @@ pub fn set_core_option(store: &Store, key: &str, value: Value) -> Result<()> {
     crate::write_json(&path, &Value::Object(set))
 }
 
+/// Whether Play has anything to place: an addon is on, or something of the core's own is, such as its startup
+/// intro.
+pub fn anything_on(store: &Store) -> bool {
+    !store.on().is_empty() || movies::intro_on(&core_options(store))
+}
+
 /// What the files Play places are made from, as one line: the copy and the folder `dir` they go in, the player's
 /// picks and core options, the addons on in load order with their versions, the time their manifests and option
 /// values last changed, and the launcher. Apply compares it with the one it last applied to see whether the addons
