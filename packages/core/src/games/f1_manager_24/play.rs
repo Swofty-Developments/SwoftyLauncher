@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
-use super::build;
+use super::{bridge, build};
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
-use crate::games::{Followed, How, Note, Process, Started};
+use crate::games::{Followed, How, Note, Process, Serving, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, client};
 use crate::{Error, Result, io_err};
@@ -29,6 +29,8 @@ pub const FIND_TIMEOUT: Duration = Duration::from_secs(300);
 /// How many times [`FIND_TIMEOUT`] Play waits in all while Steam still names the game as the app it is starting.
 pub const LAUNCHING_TIMES: u32 = 3;
 pub const SESSION_FILE: &str = "session.json";
+/// What the options bridge answered during a session, in its folder.
+pub const BRIDGE_LOG: &str = "bridge.log";
 /// When set in a debug build, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the
 /// games running on the computer it runs on. A release build never reads it: nothing turns its running check off.
 pub const IGNORE_PROCESSES_ENV: &str = "SWOFTY_F1M_IGNORE_PROCESSES";
@@ -110,12 +112,17 @@ pub fn follow_with(root: &Path, game_dir: &Path, since: SystemTime, running: &[R
     let pid = started_game(running, since)?;
     let secs = i64::try_from(since.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs()).ok()?;
     let session = session_since(&Store::new(root), game_dir, secs)?;
+    let serving = bridge::serve(root).and_then(|b| b.ok()).map(|b| {
+        b.log_to(session.join(BRIDGE_LOG));
+        Serving::new(b)
+    });
     Some(Started {
         process: Process::Found(Followed::new(pid, EXE)),
         session,
         exe: game_dir.join(INNER_EXE),
         placed: Vec::new(),
         record: None,
+        serving,
     })
 }
 
@@ -333,6 +340,24 @@ pub fn start_with(
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
     }
+    let bridge = match bridge::serve(root) {
+        Some(Ok(b)) => {
+            note(ClientNote::Log(format!("options bridge on 127.0.0.1:{}", b.port)));
+            Some(b)
+        }
+        Some(Err(e)) => {
+            note(ClientNote::Log(format!(
+                "no options bridge, so in-game option changes stay in the screen they're made in: {e}"
+            )));
+            None
+        }
+        None => {
+            if let Some(url) = bridge::url_from_env() {
+                note(ClientNote::Log(format!("options bridge: the stand-in at {url}")));
+            }
+            None
+        }
+    };
     let held = applying();
     for line in apply_now(root, game_dir)? {
         note(ClientNote::Log(line));
@@ -422,12 +447,16 @@ pub fn start_with(
         "F1 Manager 2024 started (pid {pid}) after {:.1} s",
         asked.elapsed().as_secs_f64()
     )));
+    if let Some(b) = &bridge {
+        b.log_to(dir.join(BRIDGE_LOG));
+    }
     Ok(Started {
         process: Process::Found(Followed::new(pid, EXE)),
         session: dir,
         exe: game_dir.join(INNER_EXE),
         placed: Vec::new(),
         record: None,
+        serving: bridge.map(Serving::new),
     })
 }
 

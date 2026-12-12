@@ -205,9 +205,14 @@ fn option_records(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// One option write at a time in this process: the Library, the core card and the in-game options bridge all write
+/// the same files.
+static SETTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Writes `key`'s value into the option values the player set for `addon` (the core's under its id), keeping the
-/// others; the value is not checked.
+/// others; the value is not checked. The file is replaced whole, so a reader never sees half of it.
 pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result<()> {
+    let _held = SETTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let path = store.addon_data_dir(addon).join(OPTIONS_FILE);
     let mut set = match crate::read_json::<Value>(&path) {
         Ok(Value::Object(values)) => values,
@@ -217,7 +222,7 @@ pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
     }
-    crate::write_json(&path, &Value::Object(set))
+    crate::write_json_shared(&path, &Value::Object(set))
 }
 
 /// Whether Play has anything to place: an addon is on, or something of the core's own is, such as its startup

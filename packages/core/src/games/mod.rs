@@ -320,6 +320,27 @@ pub struct Started {
     pub placed: Vec<PathBuf>,
     /// The record of [`Started::placed`] kept until they are out, so a later start can finish the job.
     pub record: Option<PathBuf>,
+    /// What the start keeps up while the game runs, such as F1 Manager 2024's options bridge; it stops with the start.
+    pub serving: Option<Serving>,
+}
+
+/// Something a start keeps up while its game runs, stopped when dropped.
+pub struct Serving {
+    _kept: Box<dyn std::any::Any + Send>,
+}
+
+impl Serving {
+    pub fn new(kept: impl std::any::Any + Send) -> Self {
+        Self {
+            _kept: Box::new(kept),
+        }
+    }
+}
+
+impl std::fmt::Debug for Serving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Serving")
+    }
 }
 
 impl Started {
