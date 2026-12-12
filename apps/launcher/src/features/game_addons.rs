@@ -67,7 +67,7 @@ impl Shell {
             )
         });
         let subtitle = match listing.addons.len() {
-            0 => trf!("Addons for {game} you install show here", game = name),
+            0 => trf!("The addons you install for {game} show here", game = name),
             n => trf!(
                 "{addons} for {game} · {on} on · loaded in this order at Play",
                 addons = trn(n, "{count} addon", "{count} addons"),
@@ -96,8 +96,8 @@ impl Shell {
         if listing.addons.is_empty() && listing.unreadable.is_empty() {
             let browse = Button::new("side-empty-browse")
                 .primary()
-                .icon(IconName::PackageSearch)
-                .label(tr("Open the Addon Browser"))
+                .icon(IconName::Compass)
+                .label(tr("Open Discover"))
                 .on_click(cx.listener(|this, _, _, cx| this.open_page(crate::shell::Page::Browser, cx)));
             return v_flex()
                 .size_full()
@@ -107,7 +107,7 @@ impl Shell {
                 .child(
                     EmptyState::new(IconName::Puzzle, trf!("No {game} addons yet", game = name))
                         .body(trf!(
-                            "Drop an addon's zip or folder on the launcher, choose one with Install addon, or find one in the Addon Browser. Addons you install for {game} come on and load with the Swofty Core when you press Play.",
+                            "Find addons for {game} in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.",
                             game = name
                         ))
                         .action(
