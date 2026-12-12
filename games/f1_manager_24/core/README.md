@@ -207,13 +207,14 @@ The DataStore is the game's live data: `RaceSim`, `RaceSim.RaceStandings.<carInd
 
 | Member | What it is |
 |---|---|
-| `stage`, `stageName` | `Weekend.currentStage` and its `EWeekendStage` name |
+| `stage`, `stageName` | `Weekend.currentStage` and its `EWeekendStage` name (`WeekendIntro`, `P1`, `P2`, `SaturdayIntro`, `P3`, `Q1`-`Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SQ1`-`SQ3`, ...) |
 | `kind` | `"practice"`, `"qualifying"`, `"sprint-qualifying"`, `"sprint"`, `"race"` or `null` |
 | `inWeekend`, `inSession` | In a race weekend at all; in a practice, qualifying, sprint or race session |
 | `isRace`, `isQualifying`, `isPractice` | Shortcuts on `kind` |
-| `flag`, `flagName`, `flagSector` | `RaceSim.FlagState`: `type` (number), its name, `sector` |
+| `flag`, `flagName`, `flagSector` | `RaceSim.FlagState`: `type` (number), its name, `sector`; updated on the game's `UpdateFlag` event and by polling. Flags are notifications: `YellowFlag` is followed by `YellowFlagEnded`, `SafetyCarStart` by `SafetyCarEnded` |
 | `lap`, `totalLaps` | `RaceSim.currentLap`, `RaceSim.overallLaps` |
 | `timeRemaining`, `paused` | `RaceSim.timeRemaining`, `RaceSim.isSimPaused` |
+| `safetyCar`, `virtualSafetyCar` | `RaceSim.safetyCarActive`, `RaceSim.virtualSafetyCarActive` |
 | `cars` | One entry per car: `{ id, carId, driverId, position, lap, inPits, inGarage, lastLapTime, bestLapTime, finished }` |
 
 Flag names: `None`, `SessionEnd`, `ChequeredFlag`, `SessionStart`, `RedFlag`, `SafetyCarStart`,
@@ -268,8 +269,3 @@ Page ids are prefixed with the addon id (`<id>:<page id>`).
 Every line goes to the Gameface console as `[swofty] LEVEL tag: message`, to the SWOFTY menu's **Log** page (the last
 500 lines), and, when the registry has `log.url`, to that URL as POSTed plain text. `window.swofty` holds
 `{ version, status, api, open, close, log }` for debugging.
-
-## Preview
-
-`games/f1_manager_24/preview/index.html` runs the core and the example addons in a desktop browser with a fake
-DataStore and a minimal AMD loader: open the file, no build. It is for layout only; Gameface renders differently.

@@ -36,6 +36,8 @@ define(["require", "exports", "./data"], function (require, exports, data) {
         totalLaps: null,
         timeRemaining: null,
         paused: false,
+        safetyCar: false,
+        virtualSafetyCar: false,
         cars: [],
     };
     const cars = new Map();
@@ -53,21 +55,16 @@ define(["require", "exports", "./data"], function (require, exports, data) {
         return String(stage);
     }
 
+    const KINDS = {
+        P1: "practice", P2: "practice", P3: "practice",
+        Q1: "qualifying", Q2: "qualifying", Q3: "qualifying",
+        SQ1: "sprint-qualifying", SQ2: "sprint-qualifying", SQ3: "sprint-qualifying",
+        Sprint: "sprint",
+        Race: "race",
+    };
+
     function kindOf(name) {
-        const n = String(name || "").toLowerCase();
-        if (!n)
-            return null;
-        if (n.indexOf("sprintquali") >= 0 || n.indexOf("sprint_quali") >= 0 || n.indexOf("shootout") >= 0)
-            return "sprint-qualifying";
-        if (n.indexOf("quali") >= 0)
-            return "qualifying";
-        if (n.indexOf("sprint") >= 0)
-            return "sprint";
-        if (n.indexOf("practice") >= 0 || /^fp\d/.test(n))
-            return "practice";
-        if (n.indexOf("race") >= 0)
-            return "race";
-        return null;
+        return name && Object.prototype.hasOwnProperty.call(KINDS, name) ? KINDS[name] : null;
     }
 
     function truthy(v) {
@@ -97,6 +94,18 @@ define(["require", "exports", "./data"], function (require, exports, data) {
         return out;
     }
 
+    function flagFrom(context, emit) {
+        const raw = data.get(context, "type", 0);
+        const flag = Number(raw) || 0;
+        if (flag === state.flag)
+            return;
+        const previous = state.flag;
+        state.flag = flag;
+        state.flagName = FLAG_NAMES[flag] || String(flag);
+        state.flagSector = data.get(context, "sector", null);
+        emit("flag", { type: flag, name: state.flagName, sector: state.flagSector, previous, previousName: FLAG_NAMES[previous] || String(previous) });
+    }
+
     function poll(emit) {
         const stage = data.get(["Weekend"], "currentStage", null);
         if (stage !== state.stage) {
@@ -121,19 +130,14 @@ define(["require", "exports", "./data"], function (require, exports, data) {
         }
         if (!state.inWeekend)
             return;
-        const sim = data.getMany(["RaceSim"], ["currentLap", "overallLaps", "timeRemaining", "isSimPaused"]);
+        const sim = data.getMany(["RaceSim"], ["currentLap", "overallLaps", "timeRemaining", "isSimPaused", "safetyCarActive", "virtualSafetyCarActive"]);
+        state.safetyCar = truthy(sim.safetyCarActive);
+        state.virtualSafetyCar = truthy(sim.virtualSafetyCarActive);
         state.lap = sim.currentLap === undefined ? null : sim.currentLap;
         state.totalLaps = sim.overallLaps === undefined ? null : sim.overallLaps;
         state.timeRemaining = sim.timeRemaining === undefined ? null : sim.timeRemaining;
         state.paused = truthy(sim.isSimPaused);
-        const flag = data.get(["RaceSim", "FlagState"], "type", 0);
-        if (flag !== state.flag) {
-            const previous = state.flag;
-            state.flag = flag;
-            state.flagName = FLAG_NAMES[flag] || String(flag);
-            state.flagSector = data.get(["RaceSim", "FlagState"], "sector", null);
-            emit("flag", { type: flag, name: state.flagName, sector: state.flagSector, previous, previousName: FLAG_NAMES[previous] || String(previous) });
-        }
+        flagFrom(["RaceSim", "FlagState"], emit);
         if (!state.inSession)
             return;
         const list = readCars();
@@ -155,6 +159,7 @@ define(["require", "exports", "./data"], function (require, exports, data) {
     exports.FLAG_NAMES = FLAG_NAMES;
     exports.state = state;
     exports.poll = poll;
+    exports.flagFrom = flagFrom;
     exports.setStageNames = setStageNames;
     exports.kindOf = kindOf;
 });

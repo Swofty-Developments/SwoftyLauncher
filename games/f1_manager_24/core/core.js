@@ -210,6 +210,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             get totalLaps() { return s.totalLaps; },
             get timeRemaining() { return s.timeRemaining; },
             get paused() { return s.paused; },
+            get safetyCar() { return s.safetyCar; },
+            get virtualSafetyCar() { return s.virtualSafetyCar; },
             get cars() { return s.cars.slice(); },
         };
     }
@@ -592,6 +594,20 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 modules[k] = loaded[GAME_MODULES[k]];
             data.attach(modules.DataStore, modules.DataStoreHelper);
             session.setStageNames(modules.GameTypes);
+            try {
+                if (modules.Engine && modules.Engine.addListener)
+                    modules.Engine.addListener("UpdateFlag", (context) => {
+                        try {
+                            session.flagFrom(Array.isArray(context) ? context : ["RaceSim", "FlagState"], (name, payload) => bus.emit(name, payload));
+                        }
+                        catch (e) {
+                            log.core.error("flag update failed", e);
+                        }
+                    });
+            }
+            catch (e) {
+                log.core.warn("cannot listen to flag updates", e);
+            }
             if (modules.preact) {
                 slots.attach(modules.preact);
                 menu.setup(modules.preact, coreInfo());
