@@ -70,6 +70,7 @@ helper core/capacity/marshal_zone_clamp_attach.inc \battach\(NAME,
 helper core/capacity/broadcast_rundown_clamp_attach.inc \battach\(NAME,
 helper core/capacity/misconduct_pairs_clamp_attach.inc \battach\(NAME,
 helper core/capacity/pit_entering_clamp_attach.inc \battach\(NAME,
+helper core/capacity/pit_follow_clamp_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
 helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
@@ -162,6 +163,8 @@ core/capacity/misconduct_pairs_clamp_attach.inc: void install() => none
 core/capacity/misconduct_pairs_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam misconduct pair matrix")) => mid image steam_1_0_145 COLUMN_RVA BATCH_STORE_RVA PAIR_READ_RVA
 core/capacity/pit_entering_clamp_attach.inc: void install() => none
 core/capacity/pit_entering_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane entering message")) => mid image steam_1_0_145 VEHICLE_READ_RVA
+core/capacity/pit_follow_clamp_attach.inc: void install() => none
+core/capacity/pit_follow_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane follow limit walk")) => mid image steam_1_0_145 PAIR_READ_RVA
 core/capacity/result_rows_attach.inc: void install() => none
 core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
 core/capacity/minimap_markers_attach.inc: void install() => none
