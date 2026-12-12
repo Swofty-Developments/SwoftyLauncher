@@ -10,10 +10,13 @@
 // Game_PitLane_Ctor, kept at system +0x48) keeps 13 box records of 0x90 bytes at +0x40, 13 box handles at +0x790, a
 // spline cache of 24 seats at +0x7f8 and 27 {allocator, vehicle record} pairs at +0x930. Both plans keep the 27 stock
 // pairs where they are and append the pairs of vehicles 27 and up past the owner's stock bytes (an extension), so
-// every reader of the stock pairs keeps its layout. The garage states and the box arrays keep their stock size.
+// every reader of the stock pairs keeps its layout. The manager plan does the same with the box records and handles:
+// boxes 0..12 stay in place, 13 and up go to extensions, and the safety car's box moves from 12 to SAFETY_CAR_BOX, so
+// box 12 is the 13th team's. The garage states and the spline cache keep their stock size.
 namespace swofty_core::capacity::pit {
 
 inline constexpr uint32_t STOCK_VEHICLES = 27;
+inline constexpr uint32_t STOCK_BOXES = 13;
 inline constexpr uint32_t BOXES = VEHICLES / 2 + 1;
 inline constexpr uint32_t SAFETY_CAR_BOX = VEHICLES / 2;
 inline constexpr uint32_t SEATS = 2 * BOXES;
@@ -32,6 +35,9 @@ inline constexpr uint32_t MANAGER_PAIRS_OLD = 0x930;
 inline constexpr uint32_t MANAGER_PAIRS_END_OLD = 0xae0;
 inline constexpr uint32_t MANAGER_SYSTEM = 0xae8;
 inline constexpr uint32_t BOX_RECORD = 0x90;
+inline constexpr uint32_t BOX_HANDLE = 8;
+// Game_PitLane_UpdateMovement's box loop walks a pointer this far into each box record (lea r13, [mgr + 0xb0]).
+inline constexpr uint32_t BOX_WALK_AT = 0x70;
 inline constexpr uint32_t PAIR = 0x10;
 // Game_PitLane_Ctor allocates the manager through [rax+0x18] this far past its size site (mov edx, 0xca0).
 inline constexpr uint32_t MANAGER_ALLOCATOR_CALL = 0x0e;
@@ -54,6 +60,19 @@ static_assert(stock_manager_header_alias(27) == MANAGER_SYSTEM);
 // The manager plan's extension: the record pairs of vehicles 27 to VEHICLES - 1, past the manager's stock bytes.
 inline constexpr Extension MANAGER_RECORDS{
     .name = "vehicle records", .base = MANAGER_PAIRS_OLD, .stride = PAIR, .cap = STOCK_VEHICLES};
+// The box records (two matrices and a distance) and the box spline handles of boxes 13 and up, sized like every
+// extension for VEHICLES ids though only boxes up to SAFETY_CAR_BOX are used.
+inline constexpr Extension MANAGER_BOX_RECORDS{.name = "box records",
+                                               .base = MANAGER_BOXES_OLD,
+                                               .stride = BOX_RECORD,
+                                               .cap = STOCK_BOXES,
+                                               .step_at = BOX_WALK_AT};
+inline constexpr Extension MANAGER_BOX_HANDLES{
+    .name = "box handles", .base = MANAGER_HANDLES_OLD, .stride = BOX_HANDLE, .cap = STOCK_BOXES};
+inline constexpr size_t MANAGER_RECORDS_X = 0, MANAGER_BOX_RECORDS_X = 1, MANAGER_BOX_HANDLES_X = 2;
+static_assert(MANAGER_BOXES_OLD + STOCK_BOXES * BOX_RECORD == MANAGER_HANDLES_OLD &&
+              MANAGER_HANDLES_OLD + STOCK_BOXES * BOX_HANDLE == MANAGER_SPLINES_OLD);
+static_assert(SAFETY_CAR_BOX >= STOCK_BOXES && SAFETY_CAR_BOX < VEHICLES);
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
@@ -62,5 +81,7 @@ bool system_hooks_ready();
 void system_owner_ready(void *owner, uint32_t size);
 bool manager_hooks_ready();
 void manager_owner_ready(void *owner, uint32_t size);
+// Whether the manager plan's ready hook saw `mgr` allocated at the grown size and its release has not come yet.
+bool manager_grown(const void *mgr);
 
 }

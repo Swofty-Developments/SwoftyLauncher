@@ -336,6 +336,16 @@ void manager_owner_ready(void *owner, uint32_t)
     grown_managers[grown_next.fetch_add(1) % grown_managers.size()].store(owner);
 }
 
+bool manager_grown(const void *mgr)
+{
+    if (!mgr)
+        return false;
+    for (auto &slot : grown_managers)
+        if (slot.load(std::memory_order_acquire) == mgr)
+            return true;
+    return false;
+}
+
 }
 
 namespace runtime {

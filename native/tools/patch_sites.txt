@@ -94,6 +94,7 @@ core/boxes/picker/time_trial.cpp: auto r = runtime::loader::install(entrant_cap.
 core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE UNSUBSCRIBE
 core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::loader::install(h, where, what, detour); => inline binding WRITE READ
 core/capacity/plans_ai_lateral_gaps.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), callbacks[i], safetyhook::MidHook::StartDisabled); => mid sig GAP_STORE WRITEBACK
+core/capacity/plans_pit.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(r.at), callbacks[i], safetyhook::MidHook::StartDisabled); => mid image kb WRITERS_DONE_KB HANDLES_ZEROED_KB image steam_1_0_145 WRITERS_DONE_STEAM HANDLES_ZEROED_STEAM
 core/capacity/plans_ai_track_space.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), RESET, on_reset); => mid binding RESET
 core/capacity/cache_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), r.callback, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_vehicle_helper.cpp core/capacity/plans_vehicle_caches.cpp
 core/capacity/relocate.cpp: bool write_code(uint64_t at, uint64_t bytes, size_t n) => none

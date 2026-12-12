@@ -46,8 +46,9 @@
 // Box 13 redirect (the 13th team of a 26-car grid, a PitBox13 object): Game_PitLane_UpdateMovement and
 // Game_PitLane_MoveDownSpline resolve box 12 from the safety car's placement slot (type 7, slot 0), so the 13th
 // team's cars stop on the safety car's spot while its crew stands at PitBox13 (type 8, slot 12). A wrap on both
-// functions puts PitBox13's placement into the safety car's slot for the call and restores it after.
-// SWOFTY_PIT_BOX_13=0 turns it off.
+// functions puts PitBox13's placement into the safety car's slot for the call and restores it after. Once the pit
+// manager plan has applied, box 12 resolves from PitBox13's own placement and the safety car has its own box
+// (capacity/plans_pit.hpp), so the redirect stands down. SWOFTY_PIT_BOX_13=0 turns it off.
 //
 // Census sources (lanes/COMMON.md "Shared mechanisms" item 8 in the GT3 repo): while SWOFTY_FIELD_CENSUS is set, the
 // same wrap on Game_PitLane_UpdateMovement publishes the pit lane manager (its first argument) as pit.mgr and the pit
@@ -294,7 +295,7 @@ void init_for_session_entry(void *sys)
 
 bool box13_engage(void *mgr, pb::Redirect &r)
 {
-    if (!box13_on || !mgr || box13_depth > 0)
+    if (!box13_on || !mgr || box13_depth > 0 || swofty_core::capacity::applied(pit::manager_plan))
         return false;
     auto *m = static_cast<uint8_t *>(mgr);
     if (!swofty::mem::readable(m + pb::PLACEMENT_OFFSET, sizeof(void *)))

@@ -1103,6 +1103,8 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
 
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
 
+FnResolved running_fn_site(const FnSite &f) { return fn_site(f, runtime::running_build()); }
+
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
 {
     Finishing &f = finishing();

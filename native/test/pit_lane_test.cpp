@@ -349,6 +349,36 @@ int main()
         expect(cap::scaled_base(pit::MANAGER_RECORDS, l, table, 63 << 4, 1) + (63 << 4) + 8 == mgr + l.end - 8,
                "record 63 is the extension's last word");
     }
+    {
+        uint64_t cursor = pit::MANAGER_SIZE;
+        cap::ExtLayout records, boxes, handles;
+        char error[160] = {};
+        const bool placed = cap::extension_place(pit::MANAGER_RECORDS, pit::MANAGER_SIZE, cursor, records, error, sizeof error) &&
+                            cap::extension_place(pit::MANAGER_BOX_RECORDS, pit::MANAGER_SIZE, cursor, boxes, error, sizeof error) &&
+                            cap::extension_place(pit::MANAGER_BOX_HANDLES, pit::MANAGER_SIZE, cursor, handles, error, sizeof error);
+        expect(placed, "the box record and box handle extensions fit the manager after its record pairs");
+        expect(boxes.start == records.end && boxes.end == boxes.start + (cap::VEHICLES - 13) * 0x90 &&
+                   handles.start == boxes.end + 8 && handles.end == handles.start + (cap::VEHICLES - 13) * 8,
+               "boxes 13..63 follow the record pairs, their handles after them at the stock handles' alignment");
+        expect(cap::slot_offset(pit::MANAGER_BOX_RECORDS, boxes, 12) == 0x40 + 12 * 0x90,
+               "box 12's record stays in place for the 13th team");
+        expect(cap::slot_offset(pit::MANAGER_BOX_RECORDS, boxes, pit::SAFETY_CAR_BOX) ==
+                   int64_t(boxes.start) + (pit::SAFETY_CAR_BOX - 13) * 0x90,
+               "the safety car's box record is in the extension");
+        expect(cap::slot_offset(pit::MANAGER_BOX_HANDLES, handles, 12) == 0x790 + 12 * 8 &&
+                   cap::slot_offset(pit::MANAGER_BOX_HANDLES, handles, 13) == handles.start,
+               "box 12's handle stays below the spline cache, box 13's starts the handle extension");
+        uint64_t mgr = 0x20000;
+        expect(cap::scaled_limit(pit::MANAGER_BOX_RECORDS, 1) == 13 * 0x90,
+               "an index scaled by 1 is the box times 0x90 (lea rax, [rax + rax*8]; shl rax, 4)");
+        expect(cap::scaled_base(pit::MANAGER_BOX_RECORDS, boxes, mgr, 12 * 0x90, 1) + 12 * 0x90 + 0x40 == mgr + 0x40 + 12 * 0x90,
+               "[mgr + rax + 0x40] reads box 12's record in place");
+        expect(cap::scaled_base(pit::MANAGER_BOX_RECORDS, boxes, mgr, 13 * 0x90, 1) + 13 * 0x90 + 0x40 == mgr + boxes.start,
+               "and box 13's in the extension, not box handle 0 at +0x790");
+        expect(cap::scaled_base(pit::MANAGER_BOX_HANDLES, handles, mgr, 13, 8) + 13 * 8 + 0x790 == mgr + handles.start,
+               "[mgr + box*8 + 0x790] for box 13 reads the handle extension, not spline seat 0 at +0x7f8");
+        expect(pit::MANAGER_BOX_RECORDS.step_at == 0xb0 - 0x40, "the box loop's walk sits at +0x70 of each record");
+    }
     test_system_pair_lifetime();
     test_stock_state_alias();
     test_system_pair_owner_proof();
