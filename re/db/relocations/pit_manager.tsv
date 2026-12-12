@@ -116,3 +116,843 @@ va	field	old	new	site	section	evidence	notes
 0x1434d187a	fsite	0x8a	4a8b842f38090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d3d80	
 0x1434d187a	fsite	0x8a	4a8b842f38090000	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1b20	
 0x1434d187a	fsite	0x8a	4a8b842f38090000	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c40b0	
+0x1406b3f95	imm	0xc	VEHICLES / 2	Game_CinematicPitStop_HandleEvent+0x625	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r9d, 0xc
+0x1406b3f95	fsite	0x625	4183f90c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b3f95	fsite	0x625	4183f90c	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b3f95	fsite	0x625	4183f90c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x1406b3fba	imm	0xc	VEHICLES / 2	Game_CinematicPitStop_HandleEvent+0x64a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r9d, 0xc
+0x1406b3fba	fsite	0x64a	41b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b3fba	fsite	0x64a	41b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b3fba	fsite	0x64a	41b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x1406b3fe6	ext_scaled	0x70		Game_CinematicPitStop_HandleEvent+0x676	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm7, xmmword ptr [rbx + rax + 0x70], 7
+0x1406b3fe6	fsite	0x676	c4e3410c44037007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b3fe6	fsite	0x676	c4e3410c44037007	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b3fe6	fsite	0x676	c4e3410c44037007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x1406b4401	imm	0xc	VEHICLES / 2	Game_CinematicPitStop_HandleEvent+0xa91	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r10d, 0xc
+0x1406b4401	fsite	0xa91	4183fa0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b4401	fsite	0xa91	4183fa0c	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b4401	fsite	0xa91	4183fa0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x1406b4426	imm	0xc	VEHICLES / 2	Game_CinematicPitStop_HandleEvent+0xab6	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r10d, 0xc
+0x1406b4426	fsite	0xab6	41ba0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b4426	fsite	0xab6	41ba0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b4426	fsite	0xab6	41ba0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x1406b445c	ext_scaled	0x70		Game_CinematicPitStop_HandleEvent+0xaec	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm7, xmmword ptr [rcx + rax + 0x70], 7
+0x1406b445c	fsite	0xaec	c4e3410c44017007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1406b39b0	
+0x1406b445c	fsite	0xaec	c4e3410c44017007	ea	.xtls	scan:relocations.py fsites, start 0x1406b4380	
+0x1406b445c	fsite	0xaec	c4e3410c44017007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1406b43c0	
+0x14103325f	imm	0xc	VEHICLES / 2	Unnamed_141032b50+0x70f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r8d, 0xc
+0x14103325f	fsite	0x70f	4183f80c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x141033810	
+0x14103325f	fsite	0x70f	4183f80c	ea	.xtls	scan:relocations.py fsites, start 0x14102cda0	
+0x14103325f	fsite	0x70f	4183f80c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x14102da60	
+0x14103327b	imm	0xc	VEHICLES / 2	Unnamed_141032b50+0x72b	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov eax, 0xc
+0x14103327b	fsite	0x72b	b80c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x141033810	
+0x14103327b	fsite	0x72b	b80c000000	ea	.xtls	scan:relocations.py fsites, start 0x14102cda0	
+0x14103327b	fsite	0x72b	b80c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x14102da60	
+0x14103328a	ext_scaled	0xc0		Unnamed_141032b50+0x73a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovss xmm9, dword ptr [r13 + rax + 0xc0]
+0x14103328a	fsite	0x73a	c4417a108c05c0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x141033810	
+0x14103328a	fsite	0x73a	c4417a108c05c0000000	ea	.xtls	scan:relocations.py fsites, start 0x14102cda0	
+0x14103328a	fsite	0x73a	c4417a108c05c0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x14102da60	
+0x141039e63	ext_scaled	0x40		Unnamed_141039da0+0xc3	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm4, xmmword ptr [r15 + rax + 0x40]
+0x141039e63	fsite	0xc3	c4c17828640740	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x141039e63	fsite	0xc3	c4c17828640740	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x141039e63	fsite	0xc3	c4c17828640740	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x141039e6a	ext_scaled	0x50		Unnamed_141039da0+0xca	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm3, xmmword ptr [r15 + rax + 0x50]
+0x141039e6a	fsite	0xca	c4c178285c0750	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x141039e6a	fsite	0xca	c4c178285c0750	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x141039e6a	fsite	0xca	c4c178285c0750	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x141039e71	ext_scaled	0x60		Unnamed_141039da0+0xd1	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm2, xmmword ptr [r15 + rax + 0x60]
+0x141039e71	fsite	0xd1	c4c17828540760	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x141039e71	fsite	0xd1	c4c17828540760	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x141039e71	fsite	0xd1	c4c17828540760	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x141039e78	ext_scaled	0x70		Unnamed_141039da0+0xd8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [r15 + rax + 0x70]
+0x141039e78	fsite	0xd8	c4c178284c0770	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x141039e78	fsite	0xd8	c4c178284c0770	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x141039e78	fsite	0xd8	c4c178284c0770	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a20a	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x46a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r12d, 0xc
+0x14103a20a	fsite	0x46a	4183fc0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a20a	fsite	0x46a	4183fc0c	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a20a	fsite	0x46a	4183fc0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a235	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x495	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r12d, 0xc
+0x14103a235	fsite	0x495	41bc0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a235	fsite	0x495	41bc0c000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a235	fsite	0x495	41bc0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a246	ext_scaled	0x80		Unnamed_141039da0+0x4a6	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm4, xmmword ptr [r15 + rax + 0x80]
+0x14103a246	fsite	0x4a6	c4c17828a40780000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a246	fsite	0x4a6	c4c17828a40780000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a246	fsite	0x4a6	c4c17828a40780000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a250	ext_scaled	0x90		Unnamed_141039da0+0x4b0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm3, xmmword ptr [r15 + rax + 0x90]
+0x14103a250	fsite	0x4b0	c4c178289c0790000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a250	fsite	0x4b0	c4c178289c0790000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a250	fsite	0x4b0	c4c178289c0790000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a25a	ext_scaled	0xa0		Unnamed_141039da0+0x4ba	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm2, xmmword ptr [r15 + rax + 0xa0]
+0x14103a25a	fsite	0x4ba	c4c178289407a0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a25a	fsite	0x4ba	c4c178289407a0000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a25a	fsite	0x4ba	c4c178289407a0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a264	ext_scaled	0xb0		Unnamed_141039da0+0x4c4	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [r15 + rax + 0xb0]
+0x14103a264	fsite	0x4c4	c4c178288c07b0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a264	fsite	0x4c4	c4c178288c07b0000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a264	fsite	0x4c4	c4c178288c07b0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a5da	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x83a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r12d, 0xc
+0x14103a5da	fsite	0x83a	4183fc0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a5da	fsite	0x83a	4183fc0c	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a5da	fsite	0x83a	4183fc0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a605	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x865	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r12d, 0xc
+0x14103a605	fsite	0x865	41bc0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a605	fsite	0x865	41bc0c000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a605	fsite	0x865	41bc0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a748	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x9a8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r13d, 0xc
+0x14103a748	fsite	0x9a8	4183fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a748	fsite	0x9a8	4183fd0c	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a748	fsite	0x9a8	4183fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a763	imm	0xc	VEHICLES / 2	Unnamed_141039da0+0x9c3	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r13d, 0xc
+0x14103a763	fsite	0x9c3	41bd0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a763	fsite	0x9c3	41bd0c000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a763	fsite	0x9c3	41bd0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a774	ext_scaled	0x80		Unnamed_141039da0+0x9d4	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [r12 + rax + 0x80]
+0x14103a774	fsite	0x9d4	c4c17828840480000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a774	fsite	0x9d4	c4c17828840480000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a774	fsite	0x9d4	c4c17828840480000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a77e	ext_scaled	0x90		Unnamed_141039da0+0x9de	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [r12 + rax + 0x90]
+0x14103a77e	fsite	0x9de	c4c178288c0490000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a77e	fsite	0x9de	c4c178288c0490000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a77e	fsite	0x9de	c4c178288c0490000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a788	ext_scaled	0xa0		Unnamed_141039da0+0x9e8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm2, xmmword ptr [r12 + rax + 0xa0]
+0x14103a788	fsite	0x9e8	c4c178289404a0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a788	fsite	0x9e8	c4c178289404a0000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a788	fsite	0x9e8	c4c178289404a0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x14103a792	ext_scaled	0xb0		Unnamed_141039da0+0x9f2	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm3, xmmword ptr [r12 + rax + 0xb0]
+0x14103a792	fsite	0x9f2	c4c178289c04b0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x14103aa60	
+0x14103a792	fsite	0x9f2	c4c178289c04b0000000	ea	.xtls	scan:relocations.py fsites, start 0x141033ff0	
+0x14103a792	fsite	0x9f2	c4c178289c04b0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x141034cb0	
+0x1429cc5eb	imm	0xc	VEHICLES / 2	Game_PitLaneMarker_GetWorldMatrix+0x22b	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp ebx, 0xc
+0x1429cc5eb	fsite	0x22b	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc5eb	fsite	0x22b	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc5eb	fsite	0x22b	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1429cc601	imm	0xc	VEHICLES / 2	Game_PitLaneMarker_GetWorldMatrix+0x241	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov ebx, 0xc
+0x1429cc601	fsite	0x241	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc601	fsite	0x241	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc601	fsite	0x241	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1429cc62b	ext_scaled	0x40		Game_PitLaneMarker_GetWorldMatrix+0x26b	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rdi + rax + 0x40]
+0x1429cc62b	fsite	0x26b	c5f828440740	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc62b	fsite	0x26b	c5f828440740	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc62b	fsite	0x26b	c5f828440740	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1429cc631	ext_scaled	0x50		Game_PitLaneMarker_GetWorldMatrix+0x271	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [rdi + rax + 0x50]
+0x1429cc631	fsite	0x271	c5f8284c0750	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc631	fsite	0x271	c5f8284c0750	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc631	fsite	0x271	c5f8284c0750	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1429cc637	ext_scaled	0x60		Game_PitLaneMarker_GetWorldMatrix+0x277	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm2, xmmword ptr [rdi + rax + 0x60]
+0x1429cc637	fsite	0x277	c5f828540760	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc637	fsite	0x277	c5f828540760	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc637	fsite	0x277	c5f828540760	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1429cc63d	ext_scaled	0x70		Game_PitLaneMarker_GetWorldMatrix+0x27d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm3, xmmword ptr [rdi + rax + 0x70]
+0x1429cc63d	fsite	0x27d	c5f8285c0770	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1429ce780	
+0x1429cc63d	fsite	0x27d	c5f8285c0770	ea	.xtls	scan:relocations.py fsites, start 0x1429c5740	
+0x1429cc63d	fsite	0x27d	c5f8285c0770	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1429c7b00	
+0x1434b4daa	imm	0xc	VEHICLES / 2	Game_PitLane_GetDistanceToBox+0x7a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebp, 0xc
+0x1434b4daa	fsite	0x7a	83fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4daa	fsite	0x7a	83fd0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4daa	fsite	0x7a	83fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b4dc8	imm	0xc	VEHICLES / 2	Game_PitLane_GetDistanceToBox+0x98	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebp, 0xc
+0x1434b4dc8	fsite	0x98	bd0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4dc8	fsite	0x98	bd0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4dc8	fsite	0x98	bd0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b4dd7	ext_scaled	0xc0		Game_PitLane_GetDistanceToBox+0xa7	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovss xmm0, dword ptr [rsi + rax + 0xc0]
+0x1434b4dd7	fsite	0xa7	c5fa108406c0000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4dd7	fsite	0xa7	c5fa108406c0000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4dd7	fsite	0xa7	c5fa108406c0000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b4edf	imm	0xc	VEHICLES / 2	Game_PitLane_GetDistanceToBox+0x1af	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp edi, 0xc
+0x1434b4edf	fsite	0x1af	83ff0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4edf	fsite	0x1af	83ff0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4edf	fsite	0x1af	83ff0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b4ef5	imm	0xc	VEHICLES / 2	Game_PitLane_GetDistanceToBox+0x1c5	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov edi, 0xc
+0x1434b4ef5	fsite	0x1c5	bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4ef5	fsite	0x1c5	bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4ef5	fsite	0x1c5	bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b4f0a	ext_scaled	0x70		Game_PitLane_GetDistanceToBox+0x1da	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm2, xmm0, xmmword ptr [rsi + rax + 0x70], 7
+0x1434b4f0a	fsite	0x1da	c4e3790c54067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4f0a	fsite	0x1da	c4e3790c54067007	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4f0a	fsite	0x1da	c4e3790c54067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b7604	imm	0xc	VEHICLES / 2	Game_PitLane_HandleEnterPitBox+0xe4	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r13d, 0xc
+0x1434b7604	fsite	0xe4	41bd0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b9aa0	
+0x1434b7604	fsite	0xe4	41bd0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a7850	
+0x1434b7604	fsite	0xe4	41bd0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a9dd0	
+0x1434b8d6f	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x98f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r8d, 0xc
+0x1434b8d6f	fsite	0x98f	41b80c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8d6f	fsite	0x98f	41b80c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8d6f	fsite	0x98f	41b80c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b9c0c	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x182c	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ecx, 0xc
+0x1434b9c0c	fsite	0x182c	b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9c0c	fsite	0x182c	b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9c0c	fsite	0x182c	b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b9cf5	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x1915	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebx, 0xc
+0x1434b9cf5	fsite	0x1915	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9cf5	fsite	0x1915	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9cf5	fsite	0x1915	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b9eef	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x1b0f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebx, 0xc
+0x1434b9eef	fsite	0x1b0f	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9eef	fsite	0x1b0f	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9eef	fsite	0x1b0f	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba056	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x1c76	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r8d, 0xc
+0x1434ba056	fsite	0x1c76	41b80c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba056	fsite	0x1c76	41b80c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba056	fsite	0x1c76	41b80c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba2d2	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x1ef2	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434ba2d2	fsite	0x1ef2	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba2d2	fsite	0x1ef2	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba2d2	fsite	0x1ef2	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba2fc	ext_scaled	0x40	0x0	Game_PitLane_UpdateMovement+0x1f1c	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba2f4: vmovaps xmm0, xmmword ptr [rcx + rax]
+0x1434ba2fc	fsite	0x1f1c	c5f8280401	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba2fc	fsite	0x1f1c	c5f8280401	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba2fc	fsite	0x1f1c	c5f8280401	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba301	ext_scaled	0x50	0x10	Game_PitLane_UpdateMovement+0x1f21	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba2f4: vmovaps xmm1, xmmword ptr [rcx + rax + 0x10]
+0x1434ba301	fsite	0x1f21	c5f8284c0110	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba301	fsite	0x1f21	c5f8284c0110	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba301	fsite	0x1f21	c5f8284c0110	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba307	ext_scaled	0x60	0x20	Game_PitLane_UpdateMovement+0x1f27	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba2f4: vmovaps xmm2, xmmword ptr [rcx + rax + 0x20]
+0x1434ba307	fsite	0x1f27	c5f828540120	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba307	fsite	0x1f27	c5f828540120	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba307	fsite	0x1f27	c5f828540120	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba30d	ext_scaled	0x70	0x30	Game_PitLane_UpdateMovement+0x1f2d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba2f4: vmovaps xmm3, xmmword ptr [rcx + rax + 0x30]
+0x1434ba30d	fsite	0x1f2d	c5f8285c0130	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba30d	fsite	0x1f2d	c5f8285c0130	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba30d	fsite	0x1f2d	c5f8285c0130	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba74a	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x236a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434ba74a	fsite	0x236a	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba74a	fsite	0x236a	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba74a	fsite	0x236a	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba77d	ext_scaled	0x40	0x0	Game_PitLane_UpdateMovement+0x239d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba775: vmovaps xmm3, xmmword ptr [rcx + rax]
+0x1434ba77d	fsite	0x239d	c5f8281c01	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba77d	fsite	0x239d	c5f8281c01	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba77d	fsite	0x239d	c5f8281c01	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba782	ext_scaled	0x60	0x20	Game_PitLane_UpdateMovement+0x23a2	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba775: vmovaps xmm0, xmmword ptr [rcx + rax + 0x20]
+0x1434ba782	fsite	0x23a2	c5f828440120	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba782	fsite	0x23a2	c5f828440120	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba782	fsite	0x23a2	c5f828440120	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba788	ext_scaled	0x70	0x30	Game_PitLane_UpdateMovement+0x23a8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba775: vblendps xmm2, xmm10, xmmword ptr [rcx + rax + 0x30], 7
+0x1434ba788	fsite	0x23a8	c4e3290c54013007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba788	fsite	0x23a8	c4e3290c54013007	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba788	fsite	0x23a8	c4e3290c54013007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba79d	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x23bd	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebx, 0xc
+0x1434ba79d	fsite	0x23bd	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba79d	fsite	0x23bd	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba79d	fsite	0x23bd	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba7b7	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x23d7	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434ba7b7	fsite	0x23d7	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba7b7	fsite	0x23d7	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba7b7	fsite	0x23d7	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba7d2	ext_scaled	0xb0	0x70	Game_PitLane_UpdateMovement+0x23f2	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba7c6: vblendps xmm14, xmm0, xmmword ptr [rcx + rax + 0x70], 7
+0x1434ba7d2	fsite	0x23f2	c463790c74017007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba7d2	fsite	0x23f2	c463790c74017007	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba7d2	fsite	0x23f2	c463790c74017007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba7f5	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x2415	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebx, 0xc
+0x1434ba7f5	fsite	0x2415	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba7f5	fsite	0x2415	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba7f5	fsite	0x2415	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba820	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x2440	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434ba820	fsite	0x2440	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba820	fsite	0x2440	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba820	fsite	0x2440	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434ba847	ext_scaled	0x70	0x30	Game_PitLane_UpdateMovement+0x2467	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0xa0], set by lea rax, [rsi + 0x40] at 0x1434b8762; index = box * 0x90), table via 0x1434ba83b: vblendps xmm0, xmm0, xmmword ptr [rcx + rax + 0x30], 7
+0x1434ba847	fsite	0x2467	c4e3790c44013007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434ba847	fsite	0x2467	c4e3790c44013007	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434ba847	fsite	0x2467	c4e3790c44013007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc0e9	ext_scaled	0xc0	0x80	Game_PitLane_UpdateMovement+0x3d09	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager + 0x40 from [rsp+0x58], set by lea rax, [rsi + 0x40] at 0x1434bc073; index = box * 0x90), table via 0x1434bc0e4: vmovd dword ptr [rcx + rax + 0x80], xmm0
+0x1434bc0e9	fsite	0x3d09	c5f97e840180000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc0e9	fsite	0x3d09	c5f97e840180000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc0e9	fsite	0x3d09	c5f97e840180000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc0f5	ext_step	0x90		Game_PitLane_UpdateMovement+0x3d15	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record walk of the box pose loop (r13 = record + 0x70, walk start 0x1434bc07c): add r13, 0x90
+0x1434bc0f5	fsite	0x3d15	4981c590000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc0f5	fsite	0x3d15	4981c590000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc0f5	fsite	0x3d15	4981c590000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc0fc	imm	0xd	VEHICLES / 2 + 1	Game_PitLane_UpdateMovement+0x3d1c	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box count 13 -> 33: end of the box pose loop: cmp r14, 0xd
+0x1434bc0fc	fsite	0x3d1c	4983fe0d	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc0fc	fsite	0x3d1c	4983fe0d	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc0fc	fsite	0x3d1c	4983fe0d	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc111	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x3d31	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp r14, 0xc
+0x1434bc111	fsite	0x3d31	4983fe0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc111	fsite	0x3d31	4983fe0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc111	fsite	0x3d31	4983fe0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc11e	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x3d3e	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebp, 0xc
+0x1434bc11e	fsite	0x3d3e	bd0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc11e	fsite	0x3d3e	bd0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc11e	fsite	0x3d3e	bd0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc40d	imm	0xc	VEHICLES / 2	Game_PitLane_UpdateMovement+0x402d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebp, 0xc
+0x1434bc40d	fsite	0x402d	83fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bc40d	fsite	0x402d	83fd0c	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bc40d	fsite	0x402d	83fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bd8c2	imm	0xc	VEHICLES / 2	Game_PitLane_HoldInPitBox+0x72	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebp, 0xc
+0x1434bd8c2	fsite	0x72	bd0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd8c2	fsite	0x72	bd0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd8c2	fsite	0x72	bd0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bd8ce	imm	0xc	VEHICLES / 2	Game_PitLane_HoldInPitBox+0x7e	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebp, 0xc
+0x1434bd8ce	fsite	0x7e	83fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd8ce	fsite	0x7e	83fd0c	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd8ce	fsite	0x7e	83fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bd8da	imm	0xc	VEHICLES / 2	Game_PitLane_HoldInPitBox+0x8a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r15d, 0xc
+0x1434bd8da	fsite	0x8a	41bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd8da	fsite	0x8a	41bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd8da	fsite	0x8a	41bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bd931	ext_scaled	0x40		Game_PitLane_HoldInPitBox+0xe1	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [rsi + rax + 0x40]
+0x1434bd931	fsite	0xe1	c5f8284c0640	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd931	fsite	0xe1	c5f8284c0640	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd931	fsite	0xe1	c5f8284c0640	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bd937	ext_scaled	0x60		Game_PitLane_HoldInPitBox+0xe7	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rsi + rax + 0x60]
+0x1434bd937	fsite	0xe7	c5f828440660	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd937	fsite	0xe7	c5f828440660	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd937	fsite	0xe7	c5f828440660	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bd941	ext_scaled	0x70		Game_PitLane_HoldInPitBox+0xf1	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm2, xmm2, xmmword ptr [rsi + rax + 0x70], 7
+0x1434bd941	fsite	0xf1	c4e3690c54067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434bd941	fsite	0xf1	c4e3690c54067007	ea	.xtls	scan:relocations.py fsites, start 0x1434adb80	
+0x1434bd941	fsite	0xf1	c4e3690c54067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0100	
+0x1434bed0a	imm	0xc	VEHICLES / 2	Game_PitLane_MoveDownSpline+0x3ca	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp r15d, 0xc
+0x1434bed0a	fsite	0x3ca	4183ff0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c0ec0	
+0x1434bed0a	fsite	0x3ca	4183ff0c	ea	.xtls	scan:relocations.py fsites, start 0x1434aec70	
+0x1434bed0a	fsite	0x3ca	4183ff0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b11f0	
+0x1434bed3b	imm	0xc	VEHICLES / 2	Game_PitLane_MoveDownSpline+0x3fb	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r15d, 0xc
+0x1434bed3b	fsite	0x3fb	41bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c0ec0	
+0x1434bed3b	fsite	0x3fb	41bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434aec70	
+0x1434bed3b	fsite	0x3fb	41bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b11f0	
+0x1434bed53	ext_scaled	0x40		Game_PitLane_MoveDownSpline+0x413	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [rsi + rax + 0x40]
+0x1434bed53	fsite	0x413	c5f8284c0640	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c0ec0	
+0x1434bed53	fsite	0x413	c5f8284c0640	ea	.xtls	scan:relocations.py fsites, start 0x1434aec70	
+0x1434bed53	fsite	0x413	c5f8284c0640	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b11f0	
+0x1434bed59	ext_scaled	0x60		Game_PitLane_MoveDownSpline+0x419	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rsi + rax + 0x60]
+0x1434bed59	fsite	0x419	c5f828440660	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c0ec0	
+0x1434bed59	fsite	0x419	c5f828440660	ea	.xtls	scan:relocations.py fsites, start 0x1434aec70	
+0x1434bed59	fsite	0x419	c5f828440660	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b11f0	
+0x1434bf00a	imm	0xc	VEHICLES / 2	Game_PitLane_MoveDownSpline+0x6ca	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov eax, 0xc
+0x1434bf00a	fsite	0x6ca	b80c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c0ec0	
+0x1434bf00a	fsite	0x6ca	b80c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434aec70	
+0x1434bf00a	fsite	0x6ca	b80c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b11f0	
+0x1434bf4f2	imm	0xc	VEHICLES / 2	Game_PitLane_BuildBoxExitSpline+0x222	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r9d, 0xc
+0x1434bf4f2	fsite	0x222	41b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1850	
+0x1434bf4f2	fsite	0x222	41b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434af600	
+0x1434bf4f2	fsite	0x222	41b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b1b80	
+0x1434c03f1	imm	0xc	VEHICLES / 2	Game_Pitlane_ApplyVehicleResetState+0x31	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r9d, 0xc
+0x1434c03f1	fsite	0x31	41b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2940	
+0x1434c03f1	fsite	0x31	41b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b06f0	
+0x1434c03f1	fsite	0x31	41b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2c70	
+0x1434c0678	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState0+0x78	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r9d, 0xc
+0x1434c0678	fsite	0x78	4183f90c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c0678	fsite	0x78	4183f90c	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c0678	fsite	0x78	4183f90c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c0685	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState0+0x85	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r15d, 0xc
+0x1434c0685	fsite	0x85	41bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c0685	fsite	0x85	41bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c0685	fsite	0x85	41bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c06c4	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState0+0xc4	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rdi + rax + 0x70]
+0x1434c06c4	fsite	0xc4	c5f828440770	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c06c4	fsite	0xc4	c5f828440770	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c06c4	fsite	0xc4	c5f828440770	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c071d	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState0+0x11d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp ebp, 0xc
+0x1434c071d	fsite	0x11d	83fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c071d	fsite	0x11d	83fd0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c071d	fsite	0x11d	83fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c0729	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState0+0x129	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r14d, 0xc
+0x1434c0729	fsite	0x129	41be0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c0729	fsite	0x129	41be0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c0729	fsite	0x129	41be0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c0768	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState0+0x168	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rdi + rax + 0x70]
+0x1434c0768	fsite	0x168	c5f828440770	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2b80	
+0x1434c0768	fsite	0x168	c5f828440770	ea	.xtls	scan:relocations.py fsites, start 0x1434b0930	
+0x1434c0768	fsite	0x168	c5f828440770	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2eb0	
+0x1434c1023	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState1+0x73	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r9d, 0xc
+0x1434c1023	fsite	0x73	4183f90c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3530	
+0x1434c1023	fsite	0x73	4183f90c	ea	.xtls	scan:relocations.py fsites, start 0x1434b12e0	
+0x1434c1023	fsite	0x73	4183f90c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b3860	
+0x1434c1030	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState1+0x80	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r14d, 0xc
+0x1434c1030	fsite	0x80	41be0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3530	
+0x1434c1030	fsite	0x80	41be0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b12e0	
+0x1434c1030	fsite	0x80	41be0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b3860	
+0x1434c108a	ext_scaled	0x40		Game_Pitlane_ResolveVehicleState1+0xda	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm1, xmmword ptr [rdi + rax + 0x40]
+0x1434c108a	fsite	0xda	c5f8284c0740	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3530	
+0x1434c108a	fsite	0xda	c5f8284c0740	ea	.xtls	scan:relocations.py fsites, start 0x1434b12e0	
+0x1434c108a	fsite	0xda	c5f8284c0740	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b3860	
+0x1434c1090	ext_scaled	0x60		Game_Pitlane_ResolveVehicleState1+0xe0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rdi + rax + 0x60]
+0x1434c1090	fsite	0xe0	c5f828440760	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3530	
+0x1434c1090	fsite	0xe0	c5f828440760	ea	.xtls	scan:relocations.py fsites, start 0x1434b12e0	
+0x1434c1090	fsite	0xe0	c5f828440760	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b3860	
+0x1434c109a	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState1+0xea	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm9, xmm2, xmmword ptr [rdi + rax + 0x70], 7
+0x1434c109a	fsite	0xea	c463690c4c077007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3530	
+0x1434c109a	fsite	0xea	c463690c4c077007	ea	.xtls	scan:relocations.py fsites, start 0x1434b12e0	
+0x1434c109a	fsite	0xea	c463690c4c077007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b3860	
+0x1434c17a4	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState5+0x24	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r9d, 0xc
+0x1434c17a4	fsite	0x24	4183f90c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3d00	
+0x1434c17a4	fsite	0x24	4183f90c	ea	.xtls	scan:relocations.py fsites, start 0x1434b1ab0	
+0x1434c17a4	fsite	0x24	4183f90c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b4030	
+0x1434c17b1	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState5+0x31	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r14d, 0xc
+0x1434c17b1	fsite	0x31	41be0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3d00	
+0x1434c17b1	fsite	0x31	41be0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b1ab0	
+0x1434c17b1	fsite	0x31	41be0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b4030	
+0x1434c17ed	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState5+0x6d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm6, xmm0, xmmword ptr [rbx + rax + 0x70], 7
+0x1434c17ed	fsite	0x6d	c4e3790c74037007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c3d00	
+0x1434c17ed	fsite	0x6d	c4e3790c74037007	ea	.xtls	scan:relocations.py fsites, start 0x1434b1ab0	
+0x1434c17ed	fsite	0x6d	c4e3790c74037007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b4030	
+0x1434c1ca4	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState2+0xa4	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp r9d, 0xc
+0x1434c1ca4	fsite	0xa4	4183f90c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1ca4	fsite	0xa4	4183f90c	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1ca4	fsite	0xa4	4183f90c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1cb1	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState2+0xb1	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r15d, 0xc
+0x1434c1cb1	fsite	0xb1	41bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1cb1	fsite	0xb1	41bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1cb1	fsite	0xb1	41bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1d13	ext_scaled	0x40		Game_Pitlane_ResolveVehicleState2+0x113	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm4, xmmword ptr [rbx + rax + 0x40]
+0x1434c1d13	fsite	0x113	c5f828640340	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1d13	fsite	0x113	c5f828640340	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1d13	fsite	0x113	c5f828640340	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1d19	ext_scaled	0x60		Game_Pitlane_ResolveVehicleState2+0x119	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rbx + rax + 0x60]
+0x1434c1d19	fsite	0x119	c5f828440360	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1d19	fsite	0x119	c5f828440360	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1d19	fsite	0x119	c5f828440360	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1d23	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState2+0x123	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm2, xmm1, xmmword ptr [rbx + rax + 0x70], 7
+0x1434c1d23	fsite	0x123	c4e3710c54037007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1d23	fsite	0x123	c4e3710c54037007	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1d23	fsite	0x123	c4e3710c54037007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1dae	ext_scaled	0x790		Game_Pitlane_ResolveVehicleState2+0x1ae	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box spline handle (base = the manager, index = the box): mov r8, qword ptr [rbx + r14*8 + 0x790]
+0x1434c1dae	fsite	0x1ae	4e8b84f390070000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1dae	fsite	0x1ae	4e8b84f390070000	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1dae	fsite	0x1ae	4e8b84f390070000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1dc3	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState2+0x1c3	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp edi, 0xc
+0x1434c1dc3	fsite	0x1c3	83ff0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1dc3	fsite	0x1c3	83ff0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1dc3	fsite	0x1c3	83ff0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1e1c	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState2+0x21c	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm0, xmmword ptr [rbx + rax + 0x70], 7
+0x1434c1e1c	fsite	0x21c	c4e3790c44037007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1e1c	fsite	0x21c	c4e3790c44037007	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1e1c	fsite	0x21c	c4e3790c44037007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c1e42	ext_scaled	0x790		Game_Pitlane_ResolveVehicleState2+0x242	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box spline handle (base = the manager, index = the box): mov qword ptr [rbx + r14*8 + 0x790], rax
+0x1434c1e42	fsite	0x242	4a8984f390070000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4180	
+0x1434c1e42	fsite	0x242	4a8984f390070000	ea	.xtls	scan:relocations.py fsites, start 0x1434b1f30	
+0x1434c1e42	fsite	0x242	4a8984f390070000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b44b0	
+0x1434c2951	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState3+0xe1	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp ebx, 0xc
+0x1434c2951	fsite	0xe1	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c2951	fsite	0xe1	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c2951	fsite	0xe1	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c295d	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState3+0xed	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r15d, 0xc
+0x1434c295d	fsite	0xed	41bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c295d	fsite	0xed	41bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c295d	fsite	0xed	41bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c29bf	ext_scaled	0x40		Game_Pitlane_ResolveVehicleState3+0x14f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm4, xmmword ptr [rdi + rax + 0x40]
+0x1434c29bf	fsite	0x14f	c5f828640740	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c29bf	fsite	0x14f	c5f828640740	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c29bf	fsite	0x14f	c5f828640740	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c29c5	ext_scaled	0x60		Game_Pitlane_ResolveVehicleState3+0x155	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vmovaps xmm0, xmmword ptr [rdi + rax + 0x60]
+0x1434c29c5	fsite	0x155	c5f828440760	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c29c5	fsite	0x155	c5f828440760	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c29c5	fsite	0x155	c5f828440760	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c29cf	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState3+0x15f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm2, xmm1, xmmword ptr [rdi + rax + 0x70], 7
+0x1434c29cf	fsite	0x15f	c4e3710c54077007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c29cf	fsite	0x15f	c4e3710c54077007	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c29cf	fsite	0x15f	c4e3710c54077007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c2a5a	ext_scaled	0x790		Game_Pitlane_ResolveVehicleState3+0x1ea	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box spline handle (base = the manager, index = the box): mov r8, qword ptr [rdi + r14*8 + 0x790]
+0x1434c2a5a	fsite	0x1ea	4e8b84f790070000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c2a5a	fsite	0x1ea	4e8b84f790070000	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c2a5a	fsite	0x1ea	4e8b84f790070000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c2a6f	imm	0xc	VEHICLES / 2	Game_Pitlane_ResolveVehicleState3+0x1ff	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp ebx, 0xc
+0x1434c2a6f	fsite	0x1ff	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c2a6f	fsite	0x1ff	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c2a6f	fsite	0x1ff	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c2ac8	ext_scaled	0x70		Game_Pitlane_ResolveVehicleState3+0x258	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm0, xmmword ptr [rdi + rax + 0x70], 7
+0x1434c2ac8	fsite	0x258	c4e3790c44077007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c2ac8	fsite	0x258	c4e3790c44077007	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c2ac8	fsite	0x258	c4e3790c44077007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c2aee	ext_scaled	0x790		Game_Pitlane_ResolveVehicleState3+0x27e	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box spline handle (base = the manager, index = the box): mov qword ptr [rdi + r14*8 + 0x790], rax
+0x1434c2aee	fsite	0x27e	4a8984f790070000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c4df0	
+0x1434c2aee	fsite	0x27e	4a8984f790070000	ea	.xtls	scan:relocations.py fsites, start 0x1434b2ba0	
+0x1434c2aee	fsite	0x27e	4a8984f790070000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b5120	
+0x1434c4700	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x1f0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov edx, 0xc
+0x1434c4700	fsite	0x1f0	ba0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4700	fsite	0x1f0	ba0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4700	fsite	0x1f0	ba0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c47b8	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x2a8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r9d, 0xc
+0x1434c47b8	fsite	0x2a8	41b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c47b8	fsite	0x2a8	41b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c47b8	fsite	0x2a8	41b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c484d	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x33d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov r9d, 0xc
+0x1434c484d	fsite	0x33d	41b90c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c484d	fsite	0x33d	41b90c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c484d	fsite	0x33d	41b90c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c492b	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x41b	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov edx, 0xc
+0x1434c492b	fsite	0x41b	ba0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c492b	fsite	0x41b	ba0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c492b	fsite	0x41b	ba0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4b99	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x689	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp eax, 0xc
+0x1434c4b99	fsite	0x689	83f80c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4b99	fsite	0x689	83f80c	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4b99	fsite	0x689	83f80c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4ba5	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x695	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov eax, 0xc
+0x1434c4ba5	fsite	0x695	b80c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4ba5	fsite	0x695	b80c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4ba5	fsite	0x695	b80c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4bee	ext_scaled	0x70		Game_PitLane_IsReleaseBlockedBy+0x6de	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm6, xmm0, xmmword ptr [rsi + rax + 0x70], 7
+0x1434c4bee	fsite	0x6de	c4e3790c74067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4bee	fsite	0x6de	c4e3790c74067007	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4bee	fsite	0x6de	c4e3790c74067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4c00	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x6f0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: cmp ebp, 0xc
+0x1434c4c00	fsite	0x6f0	83fd0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4c00	fsite	0x6f0	83fd0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4c00	fsite	0x6f0	83fd0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4c0c	imm	0xc	VEHICLES / 2	Game_PitLane_IsReleaseBlockedBy+0x6fc	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: safety car box 12 -> 32: mov edi, 0xc
+0x1434c4c0c	fsite	0x6fc	bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4c0c	fsite	0x6fc	bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4c0c	fsite	0x6fc	bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4c4b	ext_scaled	0x70		Game_PitLane_IsReleaseBlockedBy+0x73b	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	image: box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm0, xmmword ptr [rsi + rax + 0x70], 7
+0x1434c4c4b	fsite	0x73b	c4e3790c44067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4c4b	fsite	0x73b	c4e3790c44067007	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4c4b	fsite	0x73b	c4e3790c44067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c567a	imm	0xc	VEHICLES / 2	Game_PitLane_IsOtherCarPastBoxPoint+0x7a	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov edx, 0xc
+0x1434c567a	fsite	0x7a	ba0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c567a	fsite	0x7a	ba0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c567a	fsite	0x7a	ba0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c56c6	imm	0xc	VEHICLES / 2	Game_PitLane_IsOtherCarPastBoxPoint+0xc6	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp edx, 0xc
+0x1434c56c6	fsite	0xc6	83fa0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c56c6	fsite	0xc6	83fa0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c56c6	fsite	0xc6	83fa0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c56d2	imm	0xc	VEHICLES / 2	Game_PitLane_IsOtherCarPastBoxPoint+0xd2	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434c56d2	fsite	0xd2	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c56d2	fsite	0xd2	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c56d2	fsite	0xd2	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c570d	ext_scaled	0x70		Game_PitLane_IsOtherCarPastBoxPoint+0x10d	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm8, xmm0, xmmword ptr [rsi + rax + 0x70], 7
+0x1434c570d	fsite	0x10d	c463790c44067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c570d	fsite	0x10d	c463790c44067007	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c570d	fsite	0x10d	c463790c44067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c5719	imm	0xc	VEHICLES / 2	Game_PitLane_IsOtherCarPastBoxPoint+0x119	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp edi, 0xc
+0x1434c5719	fsite	0x119	83ff0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c5719	fsite	0x119	83ff0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c5719	fsite	0x119	83ff0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c5725	imm	0xc	VEHICLES / 2	Game_PitLane_IsOtherCarPastBoxPoint+0x125	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov edi, 0xc
+0x1434c5725	fsite	0x125	bf0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c5725	fsite	0x125	bf0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c5725	fsite	0x125	bf0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c575e	ext_scaled	0x70		Game_PitLane_IsOtherCarPastBoxPoint+0x15e	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm0, xmmword ptr [rsi + rax + 0x70], 7
+0x1434c575e	fsite	0x15e	c4e3790c44067007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c575e	fsite	0x15e	c4e3790c44067007	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c575e	fsite	0x15e	c4e3790c44067007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c6e67	imm	0xc	VEHICLES / 2	Game_PitLane_LerpSlotPlacementTransform+0x67	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp r8d, 0xc
+0x1434c6e67	fsite	0x67	4183f80c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6e67	fsite	0x67	4183f80c	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6e67	fsite	0x67	4183f80c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6e74	imm	0xc	VEHICLES / 2	Game_PitLane_LerpSlotPlacementTransform+0x74	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov r14d, 0xc
+0x1434c6e74	fsite	0x74	41be0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6e74	fsite	0x74	41be0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6e74	fsite	0x74	41be0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6ee0	ext_scaled	0x70		Game_PitLane_LerpSlotPlacementTransform+0xe0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm1, xmm0, xmmword ptr [rdi + rax + 0x70], 7
+0x1434c6ee0	fsite	0xe0	c4e3790c4c077007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6ee0	fsite	0xe0	c4e3790c4c077007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6ee0	fsite	0xe0	c4e3790c4c077007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6ee8	ext_scaled	0x60		Game_PitLane_LerpSlotPlacementTransform+0xe8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm7, xmm0, xmmword ptr [rdi + rax + 0x60], 7
+0x1434c6ee8	fsite	0xe8	c4e3790c7c076007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6ee8	fsite	0xe8	c4e3790c7c076007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6ee8	fsite	0xe8	c4e3790c7c076007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6ef0	ext_scaled	0x50		Game_PitLane_LerpSlotPlacementTransform+0xf0	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm8, xmm0, xmmword ptr [rdi + rax + 0x50], 7
+0x1434c6ef0	fsite	0xf0	c463790c44075007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6ef0	fsite	0xf0	c463790c44075007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6ef0	fsite	0xf0	c463790c44075007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6ef8	ext_scaled	0x40		Game_PitLane_LerpSlotPlacementTransform+0xf8	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm9, xmm0, xmmword ptr [rdi + rax + 0x40], 7
+0x1434c6ef8	fsite	0xf8	c463790c4c074007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6ef8	fsite	0xf8	c463790c4c074007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6ef8	fsite	0xf8	c463790c4c074007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f04	imm	0xc	VEHICLES / 2	Game_PitLane_LerpSlotPlacementTransform+0x104	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: cmp ebx, 0xc
+0x1434c6f04	fsite	0x104	83fb0c	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f04	fsite	0x104	83fb0c	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f04	fsite	0x104	83fb0c	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f16	imm	0xc	VEHICLES / 2	Game_PitLane_LerpSlotPlacementTransform+0x116	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	safety car box 12 -> 32: mov ebx, 0xc
+0x1434c6f16	fsite	0x116	bb0c000000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f16	fsite	0x116	bb0c000000	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f16	fsite	0x116	bb0c000000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f7f	ext_scaled	0x70		Game_PitLane_LerpSlotPlacementTransform+0x17f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm0, xmm1, xmmword ptr [rdi + rax + 0x70], 7
+0x1434c6f7f	fsite	0x17f	c4e3710c44077007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f7f	fsite	0x17f	c4e3710c44077007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f7f	fsite	0x17f	c4e3710c44077007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f87	ext_scaled	0x60		Game_PitLane_LerpSlotPlacementTransform+0x187	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm2, xmm1, xmmword ptr [rdi + rax + 0x60], 7
+0x1434c6f87	fsite	0x187	c4e3710c54076007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f87	fsite	0x187	c4e3710c54076007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f87	fsite	0x187	c4e3710c54076007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f8f	ext_scaled	0x50		Game_PitLane_LerpSlotPlacementTransform+0x18f	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm3, xmm1, xmmword ptr [rdi + rax + 0x50], 7
+0x1434c6f8f	fsite	0x18f	c4e3710c5c075007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f8f	fsite	0x18f	c4e3710c5c075007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f8f	fsite	0x18f	c4e3710c5c075007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434c6f97	ext_scaled	0x40		Game_PitLane_LerpSlotPlacementTransform+0x197	.xtls	scan:build/sixty-pit boxtaint.py, scscan.py	box record (base = the manager, index = box * 0x90 from the record's +0xe0 >> 1, 32 for the safety car): vblendps xmm4, xmm1, xmmword ptr [rdi + rax + 0x40], 7
+0x1434c6f97	fsite	0x197	c4e3710c64074007	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c9380	
+0x1434c6f97	fsite	0x197	c4e3710c64074007	ea	.xtls	scan:relocations.py fsites, start 0x1434b7130	
+0x1434c6f97	fsite	0x197	c4e3710c64074007	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b96b0	
+0x1434bca05	ext_scaled	0x938		Game_Pitlane_SetVehicleStatus+0x4c5	.xtls	decomp:own disasm of Game_Pitlane_SetVehicleStatus 0x1434bc540	vehicle record read [mgr + (id << 4) + 0x938]: mov rax, qword ptr [rax + r12 + 0x938] (rax = [sys + 0x48], r12 from shl r12, 4 at 0x1434bc582)
+0x1434bca05	fsite	0x4c5	4a8b842038090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
+0x1434bca05	fsite	0x4c5	4a8b842038090000	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
+0x1434bca05	fsite	0x4c5	4a8b842038090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aedf0	
+0x1434bcaf4	ext_scaled	0x938		Game_Pitlane_SetVehicleStatus+0x5b4	.xtls	decomp:own disasm of Game_Pitlane_SetVehicleStatus 0x1434bc540	vehicle record read [mgr + (id << 4) + 0x938]: mov rax, qword ptr [rax + r12 + 0x938] (rax = [sys + 0x48], r12 from shl r12, 4 at 0x1434bc582)
+0x1434bcaf4	fsite	0x5b4	4a8b842038090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
+0x1434bcaf4	fsite	0x5b4	4a8b842038090000	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
+0x1434bcaf4	fsite	0x5b4	4a8b842038090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aedf0	
+0x1434cfe20	ext_scaled	0x938		Game_PitLane_VehicleEnteringInternal+0x1f0	.xtls	decomp:own disasm of Game_PitLane_VehicleEnteringInternal 0x1434cfc30	vehicle record read [mgr + (id << 4) + 0x938]: mov r9, qword ptr [r9 + r14 + 0x938] (r14 from shl r14, 4 at 0x1434cfcab)
+0x1434cfe20	fsite	0x1f0	4f8b8c3138090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfe20	fsite	0x1f0	4f8b8c3138090000	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfe20	fsite	0x1f0	4f8b8c3138090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
+0x1434d04cb	ext_scaled	0x938		Game_PitLane_EnterLimitZone+0x18b	.xtls	decomp:own disasm of Game_PitLane_EnterLimitZone 0x1434d0340	vehicle record read [mgr + (id << 4) + 0x938]: mov rcx, qword ptr [rax + r12 + 0x938] (r12 from shl r12, 4 at 0x1434d03f0)
+0x1434d04cb	fsite	0x18b	4a8b8c2038090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d04cb	fsite	0x18b	4a8b8c2038090000	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d04cb	fsite	0x18b	4a8b8c2038090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
+0x1434b4e1a	ext_scaled	0x938	0x0	Game_PitLane_GetDistanceToBox+0xea	.xtls	decomp:own disasm of Game_PitLane_GetDistanceToBox 0x1434b4d30	vehicle record slot lea rax, [rsi + rdi] (rdi = id << 4); table via 0x1434b4e1e (add rax, 0x938 right after), then mov rax, [rax]
+0x1434b4e1a	fsite	0xea	488d043e	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4e1a	fsite	0xea	488d043e	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4e1a	fsite	0xea	488d043e	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b82db	ext_scaled	0x938	0x0	Game_PitLane_SetCrewReady+0x6b	.xtls	decomp:own disasm of Game_PitLane_SetCrewReady 0x1434b8270	vehicle record slot lea r14, [rsi + rax] (rax = id << 4); table via 0x1434b82df (add r14, 0x938 right after), read at 0x1434b833c
+0x1434b82db	fsite	0x6b	4c8d3406	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba7f0	
+0x1434b82db	fsite	0x6b	4c8d3406	ea	.xtls	scan:relocations.py fsites, start 0x1434a85a0	
+0x1434b82db	fsite	0x6b	4c8d3406	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aab20	
+0x1434b58ed	ext_scaled	0x938	0x8	Game_PitLane_AssignGarageIndices+0x7dd	.xtls	decomp:own disasm of Game_PitLane_AssignGarageIndices 0x1434b5110	vehicle record read mov r8, qword ptr [r11 + r8 + 8] (r8 = id << 4 behind cmp r8, 0x1a); table via 0x1434b5147 (lea rax, [rcx + 0x930], kept in r11)
+0x1434b58ed	fsite	0x7dd	4f8b440308	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b58ed	fsite	0x7dd	4f8b440308	ea	.xtls	scan:relocations.py fsites, start 0x1434a5440	
+0x1434b58ed	fsite	0x7dd	4f8b440308	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a79c0	
+0x1434c546b	ext_scaled	0x938	0x8	Game_PitLane_IsArrivalWindowConflictAtSpline+0x3cb	.xtls	decomp:own disasm of Game_PitLane_IsArrivalWindowConflictAtSpline 0x1434c50a0	vehicle record read mov rcx, qword ptr [r8 + rcx + 8] (rcx = carA << 4, r8 = [rsp + 0x38]); table via 0x1434c533f (lea rcx, [rsi + 0x930] stored to [rsp + 0x38])
+0x1434c546b	fsite	0x3cb	498b4c0808	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7620	
+0x1434c546b	fsite	0x3cb	498b4c0808	ea	.xtls	scan:relocations.py fsites, start 0x1434b53d0	
+0x1434c546b	fsite	0x3cb	498b4c0808	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7950	
+0x1434c5650	ext_scaled	0x938	0x8	Game_PitLane_IsOtherCarPastBoxPoint+0x50	.xtls	decomp:own disasm of Game_PitLane_IsOtherCarPastBoxPoint 0x1434c5600	vehicle record read mov rcx, qword ptr [rcx + rdx + 8] (rdx = id << 4); table via 0x1434c5641 (add rcx, 0x930)
+0x1434c5650	fsite	0x50	488b4c1108	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7b80	
+0x1434c5650	fsite	0x50	488b4c1108	ea	.xtls	scan:relocations.py fsites, start 0x1434b5930	
+0x1434c5650	fsite	0x50	488b4c1108	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b7eb0	
+0x1434c589e	ext_scaled	0x938	0x8	Game_PitLane_IsArrivalWindowConflictBetweenSplines+0x7e	.xtls	decomp:own disasm of Game_PitLane_IsArrivalWindowConflictBetweenSplines 0x1434c5820	vehicle record read mov r14, qword ptr [r15 + r12 + 8] (r12 = id << 4); table via 0x1434c5890 (lea r15, [rsi + 0x930])
+0x1434c589e	fsite	0x7e	4f8b742708	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7da0	
+0x1434c589e	fsite	0x7e	4f8b742708	ea	.xtls	scan:relocations.py fsites, start 0x1434b5b50	
+0x1434c589e	fsite	0x7e	4f8b742708	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b80d0	
+0x1434cae7c	ext_scaled	0x938	0x8	Game_PitLane_InitForSession+0x92c	.xtls	decomp:own disasm of Game_PitLane_InitForSession 0x1434ca550	vehicle record read mov rcx, qword ptr [r14 + rcx + 8] (rcx = id << 4 behind cmp al, 0x1a); table via 0x1434caded (lea r14, [rdi + 0x930])
+0x1434cae7c	fsite	0x92c	498b4c0e08	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ccad0	
+0x1434cae7c	fsite	0x92c	498b4c0e08	ea	.xtls	scan:relocations.py fsites, start 0x1434ba880	
+0x1434cae7c	fsite	0x92c	498b4c0e08	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bce00	
+0x1434cae98	ext_scaled	0x938	0x8	Game_PitLane_InitForSession+0x948	.xtls	decomp:own disasm of Game_PitLane_InitForSession 0x1434ca550	vehicle record read mov rax, qword ptr [r14 + rax + 8] (rax = id << 4 behind cmp al, 0x1a); table via 0x1434caded (lea r14, [rdi + 0x930])
+0x1434cae98	fsite	0x948	498b440608	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ccad0	
+0x1434cae98	fsite	0x948	498b440608	ea	.xtls	scan:relocations.py fsites, start 0x1434ba880	
+0x1434cae98	fsite	0x948	498b440608	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bce00	
+0x1434ccb0e	ext_scaled	0x938	0x8	Game_PitLane_UpdateLimitZones+0x45e	.xtls	decomp:own disasm of Game_PitLane_UpdateLimitZones 0x1434cc6b0	vehicle record read mov r12, qword ptr [rax + r15 + 8] (r15 = id << 4); table via 0x1434cc7cd (lea of mgr + 0x930)
+0x1434ccb0e	fsite	0x45e	4e8b643808	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
+0x1434ccb0e	fsite	0x45e	4e8b643808	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
+0x1434ccb0e	fsite	0x45e	4e8b643808	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
+0x1434ce804	ext_scaled	0x938	0x8	Game_PitLane_Deserialize_StateFromStream+0x394	.xtls	decomp:own disasm of Game_PitLane_Deserialize_StateFromStream 0x1434ce470	vehicle record read mov rax, qword ptr [rbx + rax + 8] (rax = id << 4 behind cmp r8, 0x1a); table via 0x1434ce648 (lea rbx, [rdi + 0x930])
+0x1434ce804	fsite	0x394	488b440308	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d0a00	
+0x1434ce804	fsite	0x394	488b440308	ea	.xtls	scan:relocations.py fsites, start 0x1434be7a0	
+0x1434ce804	fsite	0x394	488b440308	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c0d30	
+0x1434c454e	ext_scaled	0x938		Game_PitLane_IsReleaseBlockedBy+0x3e	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read [mgr + (car << 4) + 0x938] before the car bound: mov rax, qword ptr [rcx + r15 + 0x938]
+0x1434c454e	fsite	0x3e	4a8b843938090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c454e	fsite	0x3e	4a8b843938090000	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c454e	fsite	0x3e	4a8b843938090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c46dc	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x1cc	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rcx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c46dc	fsite	0x1cc	4b8b4c2508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c46dc	fsite	0x1cc	4b8b4c2508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c46dc	fsite	0x1cc	4b8b4c2508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c47a1	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x291	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov r8, qword ptr [r13 + r10 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c47a1	fsite	0x291	4f8b441508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c47a1	fsite	0x291	4f8b441508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c47a1	fsite	0x291	4f8b441508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c482f	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x31f	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rcx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c482f	fsite	0x31f	4b8b4c2508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c482f	fsite	0x31f	4b8b4c2508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c482f	fsite	0x31f	4b8b4c2508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4910	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x400	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rcx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c4910	fsite	0x400	4b8b4c2508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4910	fsite	0x400	4b8b4c2508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4910	fsite	0x400	4b8b4c2508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c49be	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x4ae	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rcx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c49be	fsite	0x4ae	4b8b4c2508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c49be	fsite	0x4ae	4b8b4c2508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c49be	fsite	0x4ae	4b8b4c2508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c49f0	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x4e0	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rdx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c49f0	fsite	0x4e0	4b8b542508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c49f0	fsite	0x4e0	4b8b542508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c49f0	fsite	0x4e0	4b8b542508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c4a98	ext_scaled	0x938	0x8	Game_PitLane_IsReleaseBlockedBy+0x588	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read of the other car (index other << 4): mov rcx, qword ptr [r13 + r12 + 8]; table via 0x1434c458f (lea r13, [rsi + 0x930], rsi the manager)
+0x1434c4a98	fsite	0x588	4b8b4c2508	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4a98	fsite	0x588	4b8b4c2508	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4a98	fsite	0x588	4b8b4c2508	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c03ce	ext_scaled	0x938		Game_Pitlane_ApplyVehicleResetState+0xe	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: vehicle record read [mgr + (id << 4) + 0x938]: mov rax, qword ptr [rcx + rax + 0x938]
+0x1434c03ce	fsite	0xe	488b840138090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2940	
+0x1434c03ce	fsite	0xe	488b840138090000	ea	.xtls	scan:relocations.py fsites, start 0x1434b06f0	
+0x1434c03ce	fsite	0xe	488b840138090000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2c70	
+0x1434c5a3d	ext_scaled	0x930	0x0	Game_PitLane_IsArrivalWindowConflictBetweenSplines+0x21d	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	vehicle record slot lea rax, [r15 + r12] (r12 = id << 4), then add rax, 8 and mov rax, [rax]; table via 0x1434c5890 (lea r15, [rsi + 0x930])
+0x1434c5a3d	fsite	0x21d	4b8d0427	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c7da0	
+0x1434c5a3d	fsite	0x21d	4b8d0427	ea	.xtls	scan:relocations.py fsites, start 0x1434b5b50	
+0x1434c5a3d	fsite	0x21d	4b8d0427	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b80d0	
+0x1434b8468	ext_end	0x930	0xae0	Game_PitLane_UpdateMovement+0x88	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	walk end of the three record walks: lea r13, [rsi + 0xae0] (the 27 stock records, rsi the manager); walks 1 and 2 compare against r13, walk 3 against its spill at [rsp + 0x218] (0x1434b87c1)
+0x1434b8468	fsite	0x88	4c8daee00a0000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8468	fsite	0x88	4c8daee00a0000	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8468	fsite	0x88	4c8daee00a0000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b8490	ext_step	0x10		Game_PitLane_UpdateMovement+0xb0	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	record walk 1 step: add r14, 0x10 (record [r14 + 8] at 0x1434b84a9, box from its +0xe0, id from +0x10a); walk start 0x1434b8461 (lea r14, [rsi + 0x930], spilled to [rsp + 0xb8] at 0x1434b847b)
+0x1434b8490	fsite	0xb0	4983c610	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8490	fsite	0xb0	4983c610	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8490	fsite	0xb0	4983c610	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b8680	ext_step	0x10		Game_PitLane_UpdateMovement+0x2a0	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	record walk 2 step: add r12, 0x10 (record [r12 + 8] at 0x1434b868d); walk start 0x1434b866c (mov r12, [rsp + 0xb8], the start of walk 1)
+0x1434b8680	fsite	0x2a0	4983c410	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8680	fsite	0x2a0	4983c410	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8680	fsite	0x2a0	4983c410	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b87d0	ext_step	0x10		Game_PitLane_UpdateMovement+0x3f0	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	record walk 3 step: add r15, 0x10 (record [r15 + 8] at 0x1434b87e5, end reloaded from [rsp + 0x218] right after); walk start 0x1434b87af (mov r15, [rsp + 0xb8], the start of walk 1)
+0x1434b87d0	fsite	0x3f0	4983c710	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b87d0	fsite	0x3f0	4983c710	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b87d0	fsite	0x3f0	4983c710	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b4d4e	imm	0x1a	VEHICLES - 1	Game_PitLane_GetDistanceToBox+0x1e	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp dl, 0x1a; ja 0x1434b509d; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b4d4e	fsite	0x1e	80fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b72b0	
+0x1434b4d4e	fsite	0x1e	80fa1a	ea	.xtls	scan:relocations.py fsites, start 0x1434a5060	
+0x1434b4d4e	fsite	0x1e	80fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a75e0	
+0x1434b58e3	imm	0x1a	VEHICLES - 1	Game_PitLane_AssignGarageIndices+0x7d3	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r8, 0x1a; ja 0x1434b58d0; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b58e3	fsite	0x7d3	4983f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b58e3	fsite	0x7d3	4983f81a	ea	.xtls	scan:relocations.py fsites, start 0x1434a5440	
+0x1434b58e3	fsite	0x7d3	4983f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434a79c0	
+0x1434b82ad	imm	0x1a	VEHICLES - 1	Game_PitLane_SetCrewReady+0x3d	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r8b, 0x1a; ja 0x1434b8285; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b82ad	fsite	0x3d	4180f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba7f0	
+0x1434b82ad	fsite	0x3d	4180f81a	ea	.xtls	scan:relocations.py fsites, start 0x1434a85a0	
+0x1434b82ad	fsite	0x3d	4180f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aab20	
+0x1434b850e	imm	0x1a	VEHICLES - 1	Game_PitLane_UpdateMovement+0x12e	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp rdx, 0x1a; ja 0x1434b8527; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b850e	fsite	0x12e	4883fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b850e	fsite	0x12e	4883fa1a	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b850e	fsite	0x12e	4883fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434b86db	imm	0x1a	VEHICLES - 1	Game_PitLane_UpdateMovement+0x2fb	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp rcx, 0x1a; ja 0x1434b8680; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b86db	fsite	0x2fb	4883f91a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b86db	fsite	0x2fb	4883f91a	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b86db	fsite	0x2fb	4883f91a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bc56e	imm	0x1a	VEHICLES - 1	Game_Pitlane_SetVehicleStatus+0x2e	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp dl, 0x1a; ja 0x1434bce74; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bc56e	fsite	0x2e	80fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
+0x1434bc56e	fsite	0x2e	80fa1a	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
+0x1434bc56e	fsite	0x2e	80fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aedf0	
+0x1434bd0fd	imm	0x1a	VEHICLES - 1	Game_PitLane_UpdateSpeedLimiterState+0x4d	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bpl, 0x1a; ja 0x1434bd11d; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bd0fd	fsite	0x4d	4080fd1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bf630	
+0x1434bd0fd	fsite	0x4d	4080fd1a	ea	.xtls	scan:relocations.py fsites, start 0x1434ad3e0	
+0x1434bd0fd	fsite	0x4d	4080fd1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434af960	
+0x1434bd635	imm	0x1a	VEHICLES - 1	Game_PitLane_UpdateVehicleFollowLimit+0x185	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r14, 0x1a; ja 0x1434bd620; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bd635	fsite	0x185	4983fe1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfa30	
+0x1434bd635	fsite	0x185	4983fe1a	ea	.xtls	scan:relocations.py fsites, start 0x1434ad7e0	
+0x1434bd635	fsite	0x185	4983fe1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434afd60	
+0x1434bf9fa	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleExiting+0x7a	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434bfab4; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bf9fa	fsite	0x7a	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bf9fa	fsite	0x7a	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bf9fa	fsite	0x7a	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
+0x1434bfa27	imm	0x1b	VEHICLES	Game_PitLane_VehicleExiting+0xa7	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1b; jae 0x1434bfba1; raised to VEHICLES: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bfa27	fsite	0xa7	80fb1b	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfa27	fsite	0xa7	80fb1b	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfa27	fsite	0xa7	80fb1b	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
+0x1434bfab4	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleExiting+0x134	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; jbe 0x1434bfa33; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bfab4	fsite	0x134	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfab4	fsite	0x134	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfab4	fsite	0x134	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
+0x1434bfc1b	imm	0x1a	VEHICLES - 1	Game_PitLane_IsVehicleEntryBlocked+0x1b	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp dl, 0x1a; ja 0x1434bfc47; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434bfc1b	fsite	0x1b	80fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2180	
+0x1434bfc1b	fsite	0x1b	80fa1a	ea	.xtls	scan:relocations.py fsites, start 0x1434aff30	
+0x1434bfc1b	fsite	0x1b	80fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b24b0	
+0x1434c4575	imm	0x1a	VEHICLES - 1	Game_PitLane_IsReleaseBlockedBy+0x65	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	image: vehicle bound: cmp bl, 0x1a; ja 0x1434c45b1; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434c4575	fsite	0x65	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4575	fsite	0x65	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4575	fsite	0x65	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434cae71	imm	0x1a	VEHICLES - 1	Game_PitLane_InitForSession+0x921	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp al, 0x1a; ja 0x1434cae89; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cae71	fsite	0x921	3c1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ccad0	
+0x1434cae71	fsite	0x921	3c1a	ea	.xtls	scan:relocations.py fsites, start 0x1434ba880	
+0x1434cae71	fsite	0x921	3c1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bce00	
+0x1434cae8c	imm	0x1a	VEHICLES - 1	Game_PitLane_InitForSession+0x93c	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp al, 0x1a; ja 0x1434cae07; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cae8c	fsite	0x93c	3c1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ccad0	
+0x1434cae8c	fsite	0x93c	3c1a	ea	.xtls	scan:relocations.py fsites, start 0x1434ba880	
+0x1434cae8c	fsite	0x93c	3c1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bce00	
+0x1434cb4c7	imm	0x1a	VEHICLES - 1	Game_PitLane_SetInitialStatuses+0x1c7	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp dil, 0x1a; ja 0x1434cb4b0; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cb4c7	fsite	0x1c7	4080ff1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cd880	
+0x1434cb4c7	fsite	0x1c7	4080ff1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bb630	
+0x1434cb4c7	fsite	0x1c7	4080ff1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bdbb0	
+0x1434cb79f	imm	0x1a	VEHICLES - 1	Game_PitLane_OnPlrPitTrgrUpdate+0x3f	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp rdi, 0x1a; ja 0x1434cb7ce; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cb79f	fsite	0x3f	4883ff1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cdce0	
+0x1434cb79f	fsite	0x3f	4883ff1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bba90	
+0x1434cb79f	fsite	0x3f	4883ff1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be010	
+0x1434cb90f	imm	0x1a	VEHICLES - 1	Game_PitLane_OnPitLimOnUpdate+0x3f	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp rdi, 0x1a; ja 0x1434cb92f; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cb90f	fsite	0x3f	4883ff1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cde60	
+0x1434cb90f	fsite	0x3f	4883ff1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bbc00	
+0x1434cb90f	fsite	0x3f	4883ff1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be190	
+0x1434cbde7	imm	0x1a	VEHICLES - 1	Game_PitLane_ExitControlRelease+0x127	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cbdf6; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cbde7	fsite	0x127	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce250	
+0x1434cbde7	fsite	0x127	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bbff0	
+0x1434cbde7	fsite	0x127	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be580	
+0x1434cbe14	imm	0x1a	VEHICLES - 1	Game_PitLane_ExitControlRelease+0x154	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cbe90; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cbe14	fsite	0x154	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce250	
+0x1434cbe14	fsite	0x154	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bbff0	
+0x1434cbe14	fsite	0x154	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be580	
+0x1434cc06e	imm	0x1a	VEHICLES - 1	Game_PitLane_EnterControlRelease+0x13e	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cc0ea; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cc06e	fsite	0x13e	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce4c0	
+0x1434cc06e	fsite	0x13e	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bc260	
+0x1434cc06e	fsite	0x13e	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be7f0	
+0x1434cc833	imm	0x1b	VEHICLES	Game_PitLane_UpdateLimitZones+0x183	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r13, 0x1b; je 0x1434cd331; raised to VEHICLES: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cc833	fsite	0x183	4983fd1b	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
+0x1434cc833	fsite	0x183	4983fd1b	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
+0x1434cc833	fsite	0x183	4983fd1b	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
+0x1434ce7f3	imm	0x1a	VEHICLES - 1	Game_PitLane_Deserialize_StateFromStream+0x383	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r8, 0x1a; ja 0x1434ce660; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434ce7f3	fsite	0x383	4983f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d0a00	
+0x1434ce7f3	fsite	0x383	4983f81a	ea	.xtls	scan:relocations.py fsites, start 0x1434be7a0	
+0x1434ce7f3	fsite	0x383	4983f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c0d30	
+0x1434cebfb	imm	0x1a	VEHICLES - 1	Game_PitLane_OnGarageCrewMessage+0x1b	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r9, 0x1a; ja 0x1434cec10; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cebfb	fsite	0x1b	4983f91a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
+0x1434cebfb	fsite	0x1b	4983f91a	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	
+0x1434cebfb	fsite	0x1b	4983f91a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c14a0	
+0x1434cee71	imm	0x1a	VEHICLES - 1	Game_PitLane_OnGarageCrewMessage+0x291	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp rax, 0x1a; ja 0x1434cecd3; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cee71	fsite	0x291	4883f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
+0x1434cee71	fsite	0x291	4883f81a	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	
+0x1434cee71	fsite	0x291	4883f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c14a0	
+0x1434cf173	imm	0x1a	VEHICLES - 1	Game_PitLane_OnGarageCrewMessage+0x593	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp sil, 0x1a; ja 0x1434cecd3; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cf173	fsite	0x593	4080fe1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
+0x1434cf173	fsite	0x593	4080fe1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	
+0x1434cf173	fsite	0x593	4080fe1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c14a0	
+0x1434cf2b3	imm	0x1a	VEHICLES - 1	Game_PitLane_OnGarageCrewMessage+0x6d3	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp sil, 0x1a; ja 0x1434cecd3; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cf2b3	fsite	0x6d3	4080fe1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
+0x1434cf2b3	fsite	0x6d3	4080fe1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	
+0x1434cf2b3	fsite	0x6d3	4080fe1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c14a0	
+0x1434cf82f	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEntering+0x6f	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cfa7a; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cf82f	fsite	0x6f	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1d50	
+0x1434cf82f	fsite	0x6f	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bfaf0	
+0x1434cf82f	fsite	0x6f	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2080	
+0x1434cf91c	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEntering+0x15c	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cf9b4; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cf91c	fsite	0x15c	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1d50	
+0x1434cf91c	fsite	0x15c	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bfaf0	
+0x1434cf91c	fsite	0x15c	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2080	
+0x1434cf9f4	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEntering+0x234	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; jbe 0x1434cf838; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cf9f4	fsite	0x234	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1d50	
+0x1434cf9f4	fsite	0x234	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bfaf0	
+0x1434cf9f4	fsite	0x234	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2080	
+0x1434cfb75	imm	0x1a	VEHICLES - 1	Game_PitLane_ResetCarToTrack+0xd5	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cfb9d; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cfb75	fsite	0xd5	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2030	
+0x1434cfb75	fsite	0xd5	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434cfb75	fsite	0xd5	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2360	
+0x1434cfc9f	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEnteringInternal+0x6f	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434d0202; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cfc9f	fsite	0x6f	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfc9f	fsite	0x6f	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfc9f	fsite	0x6f	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
+0x1434cfe3b	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEnteringInternal+0x20b	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434cfe6a; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cfe3b	fsite	0x20b	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfe3b	fsite	0x20b	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfe3b	fsite	0x20b	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
+0x1434cffc5	imm	0x1a	VEHICLES - 1	Game_PitLane_VehicleEnteringInternal+0x395	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; jbe 0x1434cfca8; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434cffc5	fsite	0x395	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cffc5	fsite	0x395	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cffc5	fsite	0x395	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
+0x1434d0284	imm	0x1a	VEHICLES - 1	Game_PitLane_EnterVehicleAndRefreshEntry+0x74	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434d0300; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d0284	fsite	0x74	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d27a0	
+0x1434d0284	fsite	0x74	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434c0540	
+0x1434d0284	fsite	0x74	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2ad0	
+0x1434d04ba	imm	0x1b	VEHICLES	Game_PitLane_EnterLimitZone+0x17a	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1b; setb bpl; raised to VEHICLES: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d04ba	fsite	0x17a	80fb1b	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d04ba	fsite	0x17a	80fb1b	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d04ba	fsite	0x17a	80fb1b	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
+0x1434d058d	imm	0x1a	VEHICLES - 1	Game_PitLane_EnterLimitZone+0x24d	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434d0605; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d058d	fsite	0x24d	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d058d	fsite	0x24d	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d058d	fsite	0x24d	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
+0x1434d0928	imm	0x1a	VEHICLES - 1	Game_PitLane_ExitLimitZone+0x178	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434d0a58; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d0928	fsite	0x178	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d0928	fsite	0x178	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d0928	fsite	0x178	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
+0x1434d1277	imm	0x1a	VEHICLES - 1	Game_PitLane_PutVehicleInPitBox+0x17	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp dl, 0x1a; ja 0x1434d12b0; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d1277	fsite	0x17	80fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d37f0	
+0x1434d1277	fsite	0x17	80fa1a	ea	.xtls	scan:relocations.py fsites, start 0x1434c1590	
+0x1434d1277	fsite	0x17	80fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3b20	
+0x1434d12e0	imm	0x1a	VEHICLES - 1	Game_PitLane_PutVehicleInPitBox+0x80	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp bl, 0x1a; ja 0x1434d133b; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434d12e0	fsite	0x80	80fb1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d37f0	
+0x1434d12e0	fsite	0x80	80fb1a	ea	.xtls	scan:relocations.py fsites, start 0x1434c1590	
+0x1434d12e0	fsite	0x80	80fb1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3b20	
+0x1434bbe3b	hook			Game_PitLane_UpdateMovement+0x3a5b	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (box writers done): after the unrolled box writer calls for boxes 0..12, writes boxes 13 to the safety car's on a grown manager
+0x1434ca68b	hook			Game_PitLane_InitForSession+0x13b	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (box handles zeroed): where the stock box handles are zeroed, zeroes the box handle extension
+0x1434b8847	hook			Game_PitLane_UpdateMovement+0x467	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (record slot): rcx = [rsp + 0xb8] + (id << 4) + 8 (add rcx, r8 at 0x1434b8840, r8 = id << 4), moved to the extension slot for ids 27 and up
+0x1434bac26	hook			Game_PitLane_UpdateMovement+0x2846	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (car state slot): rax = (id << 4) + rbx (add rax, rbx at 0x1434bac23, rbx the PitLaneSystem), moved to the extension pair for ids 27 and up before add rax, 0x68
+0x1434bad8d	hook			Game_PitLane_UpdateMovement+0x29ad	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (car state slot): the same as 0x1434bac26 on the other branch (add rax, rbx at 0x1434bad8a)
+0x1434c4c76	hook			Game_PitLane_IsReleaseBlockedBy+0x766	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	image: finish hook (record slot): rax = r10 + r13 (lea rax, [r10 + r13] at 0x1434c4c72, r10 = other << 4, r13 = manager + 0x930), moved to the extension slot for ids 27 and up before add rax, 8
+0x1434b5880	hook			Game_PitLane_AssignGarageIndices+0x770	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (records reset): after the 27 unrolled stores of 0x7fffffff to record +0xe0 (0x1434b56b5..0x1434b5876), stores it to records 27 and up
+0x1434bbc56	hook			Game_PitLane_UpdateMovement+0x3876	.xtls	decomp:own disasm (build/sixty-pit fstart.py on KB and Steam 26566308)	finish hook (speed limiters): before the last of the unrolled Game_PitLane_UpdateSpeedLimiterState calls for ids 0..26 (mov rcx, rsi; mov dl, 0x1a; call), calls it for ids 27 and up

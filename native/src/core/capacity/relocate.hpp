@@ -22,6 +22,10 @@ bool placement_requested();
 const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
                             bool formation_disabled);
 
+// A function-scoped site on the running build (fn_site_logic.hpp): its function's address plus the build's offset, once
+// the bytes there are the instruction the site names; else the error.
+FnResolved running_fn_site(const FnSite &f);
+
 // For a plan's finish, once it put a hook at `at` whose jump covers `length` bytes: records them with the bytes every
 // applied plan patched or hooked. False, logged, when any of them is another plan's, one of this plan's accessors or
 // another hook of its finish; the finish then takes its hook out and returns false, which undoes the plan.

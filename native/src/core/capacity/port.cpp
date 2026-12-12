@@ -44,21 +44,36 @@ struct Placed {
 bool apply_ports(const Plan &p, std::span<const PortSet> sets)
 {
     struct Gap {
+        bool known = false;
         int64_t gap = 0;
         uint64_t *stray = nullptr;
     };
-    std::vector<Gap> gaps(sets.size());
+    std::vector<Gap> gaps(p.extensions.size());
+    auto table_of = [&](size_t x, SiteTable &t) {
+        if (x >= gaps.size())
+            return false;
+        Gap &g = gaps[x];
+        if (!g.known && !finishing_extension(p, x, g.gap, g.stray))
+            return false;
+        g.known = true;
+        t = {&p.extensions[x], g.gap, g.stray};
+        return true;
+    };
     Layout layout;
     if (!finishing_layout(p, layout))
         return refuse(p, nullptr, "ports are placed from the plan's finish only");
     size_t count = 0;
     for (size_t k = 0; k < sets.size(); k++) {
         const bool no_extension = sets[k].extension == NO_EXTENSION;
-        if (!no_extension && !finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
+        SiteTable t;
+        if (!no_extension && !table_of(sets[k].extension, t))
             return refuse(p, nullptr, "a port set names an extension the plan does not have");
         for (const Port &pt : sets[k].ports) {
-            if (no_extension && !pt.sites.empty())
+            if (no_extension && !pt.sites.empty() && pt.site_extensions.empty())
                 return refuse(p, pt.site, "a port with extension sites is in a set with no extension");
+            for (uint8_t x : pt.site_extensions)
+                if (!table_of(x, t))
+                    return refuse(p, pt.site, "a site names an extension the plan does not have");
             for (const Rewrite &r : pt.rewrites)
                 if (move_of(p, r.from) < 0 || moved(p, layout, r.from) != r.to)
                     return refuse(p, pt.site, "a rewrite does not name a field the plan moves, or not to where it moves it");
@@ -117,21 +132,22 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return refuse(p, nullptr, "no memory within rip-relative reach of the image for the ports");
     auto release = [&] { VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE); };
     std::memset(reinterpret_cast<void *>(block), 0xcc, total);
-    size_t sites = 0, rewrites = 0, runs = 0;
-    static constexpr Extension NONE{};
+    size_t sites = 0, rewrites = 0, runs = 0, imms = 0;
     for (const Placed &pl : placed) {
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
-        const Gap &g = gaps[pl.set];
-        const size_t x = sets[pl.set].extension;
+        std::vector<SiteTable> tables(pl.port->sites.size());
+        for (size_t k = 0; k < tables.size(); k++)
+            (void)table_of(pl.port->site_extensions.empty() ? sets[pl.set].extension : pl.port->site_extensions[k], tables[k]);
         Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to), to,
-                        pl.port->sites, x == NO_EXTENSION ? NONE : p.extensions[x], g.gap, reinterpret_cast<uint8_t *>(stubs),
-                        stubs, g.stray, pl.port->rewrites, widened(*pl.port));
+                        pl.port->sites, tables, reinterpret_cast<uint8_t *>(stubs), stubs, pl.port->rewrites, widened(*pl.port),
+                        pl.port->imms);
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);
         }
         sites += pl.port->sites.size();
         rewrites += pl.port->rewrites.size();
+        imms += pl.port->imms.size();
         runs += b.widened;
     }
     DWORD old = 0;
@@ -168,13 +184,13 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
     }
     for (const Placed &pl : placed)
         swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites, %zu moved fields, %zu wide "
-                    "offsets%s)",
+                    "offsets%s, %zu immediates)",
                     p.name, pl.port->site, (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at),
                     (unsigned long long)pl.body, pl.port->sites.size(), pl.port->rewrites.size(), widened(*pl.port).size(),
-                    pl.port->wide.size() && widened(*pl.port).empty() ? ", widening off" : "");
+                    pl.port->wide.size() && widened(*pl.port).empty() ? ", widening off" : "", pl.port->imms.size());
     swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites, %zu moved fields, %zu wide "
-                "runs",
-                p.name, placed.size(), (unsigned long long)block, sites, rewrites, runs);
+                "runs, %zu immediates",
+                p.name, placed.size(), (unsigned long long)block, sites, rewrites, runs, imms);
     return true;
 }
 

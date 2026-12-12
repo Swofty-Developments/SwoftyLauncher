@@ -284,6 +284,11 @@ bool decode_insn(uint64_t at, cap::Decoded &d)
     d.widens_in_place = f.ok;
     d.rex_offset = f.offset;
     d.rex_wide = f.rex;
+    const bool modrm = (i.attributes & ZYDIS_ATTRIB_HAS_MODRM) != 0;
+    const bool sib = (i.attributes & ZYDIS_ATTRIB_HAS_SIB) != 0;
+    const bool indexed = sib && (i.raw.sib.index != 4 || i.raw.rex.X);
+    d.base_lea =
+        i.mnemonic == ZYDIS_MNEMONIC_LEA && i.operand_width == 64 && modrm && i.raw.modrm.mod != 3 && !d.rip_relative && !indexed;
     return true;
 }
 
@@ -533,8 +538,7 @@ uint64_t handoff_return(const cap::ReadyHandoff &witness, uint64_t anchor)
         return 0;
     const uint64_t alloc_at = anchor + witness.allocator_call;
     const uint64_t function = function_of(anchor);
-    if (!function || function_of(alloc_at) != function ||
-        !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
+    if (!function || function_of(alloc_at) != function || !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
         std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)))
         return 0;
     if (inline_owner)
@@ -1169,10 +1173,7 @@ void apply_all()
 
 namespace swofty_core::capacity {
 
-void placement_close_registration()
-{
-    placement_attach::registration_open.store(0, std::memory_order_release);
-}
+void placement_close_registration() { placement_attach::registration_open.store(0, std::memory_order_release); }
 
 bool placement_requested() { return placement_attach::permitted(); }
 
@@ -1185,8 +1186,8 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
     gp::FixtureScope scope{mode, entrants, true, formation_disabled, true};
     if (!gp::fixture_scope(scope))
         return "a grid past 32 cars requires a single-player Grand Prix of 33 to 64 entrants with Formation Lap off";
-    constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype", "pit crew", "pit system",
-                                        "pit manager"};
+    constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype",
+                                        "pit crew",      "pit system",     "pit manager"};
     for (const char *need : required) {
         auto live = std::span(states, state_count);
         if (std::none_of(live.begin(), live.end(), [&](const State &s) { return !std::strcmp(s.plan->name, need); })) {
@@ -1205,12 +1206,14 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
         return "an earlier placement world still holds high-slot requests";
     admitted = gp::FixtureSession::admit(scope, placement, ++generation);
     registration_open.store(1, std::memory_order_release);
-    swofty::log("[cap] GT3 placement admitted: %zu racers of %.*s at %.*s in world generation %llu", entrants,
-                int(list.size()), list.data(), int(track.size()), track.data(), (unsigned long long)generation);
+    swofty::log("[cap] GT3 placement admitted: %zu racers of %.*s at %.*s in world generation %llu", entrants, int(list.size()),
+                list.data(), int(track.size()), track.data(), (unsigned long long)generation);
     return nullptr;
 }
 
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
+
+FnResolved running_fn_site(const FnSite &f) { return fn_site(f, runtime::running_build()); }
 
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
 {
