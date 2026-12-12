@@ -1,13 +1,13 @@
 ---
 title: The template
-description: templates/f1-manager-24-addon, a working F1 Manager 2024 UI addon to start from. A box in the race weekend view with the session, the lap and the race leader, and one option. Copy it, rename it, install it.
+description: templates/f1-manager-24-addon, a working F1 Manager 2024 addon on Swofty Std to start from. Its own lap counter in place of the game's, with the race leader, and one option. Copy it, rename it, install it.
 ---
 
 # The template
 
-<!-- TODO(docs): written on Swofty Std from STD.md. The repository's template is still on the swofty/core api (load(api), options in swofty.json); when the uicore lane moves it to std (records first), switch the blocks below back to <<< includes and check the tree and every name. -->
+<!-- TODO(docs): copied from the uicore lane's std template (templates/f1-manager-24-addon), uncommitted on 2026-12-12 ~23:00. When it is committed and merged, switch the blocks below back to <<< includes and check the tree and the prose. -->
 
-`templates/f1-manager-24-addon` in the repository is a working F1 Manager 2024 UI addon. Copy it, rename it, then install it:
+`templates/f1-manager-24-addon` in the repository is a working F1 Manager 2024 addon. It replaces the race view's lap counter with its own, with the race leader under the lap. Copy it, rename it, then install it:
 
 ```sh
 cp -r templates/f1-manager-24-addon ~/race-clock && cd ~/race-clock
@@ -22,7 +22,7 @@ The id, the folder under `ui/swofty/addons/` and `entry` all carry the addon's i
 ```text
 templates/f1-manager-24-addon/
 ├── swofty.json                                   id, name, version, compat.game f1_manager_24 and compat.std, the entry
-├── registry/options.json                         one option record
+├── registry/records.json                         a ui.element record and an option record
 ├── ui/swofty/addons/example.weekend-box/
 │   ├── main.js                                   the entry module
 │   └── main.css                                  its styles
@@ -38,9 +38,15 @@ templates/f1-manager-24-addon/
   "name": "Weekend Box",
   "version": "0.1.0",
   "author": "Your Name",
-  "description": "A starting point for an F1 Manager 2024 addon: a box in the race view with the session and the lap.",
+  "description": "A starting point for an F1 Manager 2024 addon on Swofty Std: its own lap counter, with the race leader, in place of the game's.",
   "license": "MIT",
-  "compat": { "game": "f1_manager_24", "std": "^1" },
+  "kind": [
+    "ui"
+  ],
+  "compat": {
+    "game": "f1_manager_24",
+    "std": "^1"
+  },
   "entry": "swofty/addons/example.weekend-box/main.js"
 }
 ```
@@ -49,60 +55,105 @@ Change `id`, `name`, `author`, `description` and `entry`. See [swofty.json](./ma
 
 ## The records
 
-```json [registry/options.json]
+```json [registry/records.json]
 {
   "records": [
     {
+      "registry": "ui.element",
+      "key": "race.lap_counter",
+      "data": {
+        "mode": "replace",
+        "component": "LapCounter"
+      }
+    },
+    {
       "registry": "option",
       "key": "show_leader",
-      "data": { "type": "toggle", "label": "Show the leader", "description": "Show the race leader's name under the lap.", "default": true }
+      "data": {
+        "type": "toggle",
+        "label": "Show the leader",
+        "description": "Show the race leader's name under the lap.",
+        "default": true
+      }
     }
   ]
 }
 ```
 
-Add records here, or in more files under `registry/`. See [Records and registries](/f1-manager-2024/std/).
+The [`ui.element`](/f1-manager-2024/registries/ui-element) record replaces `race.lap_counter` with the module's `LapCounter`. The [`option`](/f1-manager-2024/registries/option) record is the template's one option. Add records here, or in more files under `registry/`. See [Records and registries](/f1-manager-2024/std/).
 
 ## The entry module
 
 ```js [ui/swofty/addons/example.weekend-box/main.js]
-define([], function () {
-    var std;
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
-    function leaderName() {
-        var leader = std.race.cars.find(function (car) { return car.position === 1; });
-        return leader ? leader.driver.name : null;
+    function clock(seconds) {
+        if (typeof seconds !== "number")
+            return "-";
+        const m = Math.floor(seconds / 60);
+        const s = Math.floor(seconds - m * 60);
+        return m + ":" + (s < 10 ? "0" : "") + s;
     }
 
-    function Box() {
-        var h = std.h;
-        var s = std.race.session;
-        var lap = s.lap === null ? "-" : s.totalLaps ? s.lap + " / " + s.totalLaps : String(s.lap);
-        var leader = std.options.show_leader ? leaderName() : null;
+    function LapCounter(props) {
+        const std = props.std;
+        const h = std.h;
+        const s = std.race.session;
+        const racing = s.kind === "race" || s.kind === "sprint";
+        const main = racing
+            ? "LAP " + (s.lap === null ? "-" : s.lap) + (s.totalLaps ? " / " + s.totalLaps : "")
+            : clock(s.timeRemaining);
+        const leader = std.option("show_leader", true) ? std.race.leader() : null;
         return h("div", { className: "weekend-box" },
-            h("div", { className: "weekend-box-session" }, s.stage || "Race weekend"),
-            h("div", { className: "weekend-box-lap" }, "Lap " + lap),
-            leader ? h("div", { className: "weekend-box-leader" }, "Leader " + leader) : null);
+            h("div", { className: "weekend-box-session" }, s.stageName || "Race weekend"),
+            h("div", { className: "weekend-box-lap" }, main),
+            leader && leader.driver ? h("div", { className: "weekend-box-leader", style: { borderLeftColor: leader.team ? leader.team.colour : undefined } }, "P1 " + leader.driver.lastName) : null);
     }
 
-    return {
-        load: function (s) {
-            std = s;
-            std.css("main.css");
-            var box = std.ui.mount("race.top-right", Box);
-            std.events.on("poll", function () { box.update({}); });
-            std.events.on("session:start", function (e) { std.log.info(e.kind + " started"); });
-        },
+    exports.LapCounter = LapCounter;
+
+    exports.load = function (std) {
+        std.css("main.css");
+        std.events.on("session:start", (e) => std.log.info(e.name + " started"));
     };
 });
 ```
 
-- **`load`** runs once in every view of the game. See [load(std)](/f1-manager-2024/runtime/).
-- **`std.race.cars`** has every car's position, driver and team. See [std.race](/f1-manager-2024/runtime/race).
-- **`std.ui.mount`** puts the box in the top-right corner of the race view, and the `poll` handler draws it again. See [std.ui](/f1-manager-2024/runtime/ui).
-- **`std.events.on("session:start")`** logs each session as it starts. See [std.events](/f1-manager-2024/runtime/events).
+- **`LapCounter`** draws in the stock lap counter's place, four times a second. It gets `props.std`. See [ui.element](/f1-manager-2024/registries/ui-element).
+- **`std.race.session`** is the live session: its kind, lap and time left. **`std.race.leader()`** is the car in first place, with its driver and team. See [std.race](/f1-manager-2024/runtime/race).
+- **`std.option("show_leader", true)`** reads the option: the player's value, or the default.
+- **`load`** runs once in every view of the game: it adds the styles and logs each session as it starts. See [load(std)](/f1-manager-2024/runtime/) and [std.events](/f1-manager-2024/runtime/events).
 
-<<< @/../templates/f1-manager-24-addon/ui/swofty/addons/example.weekend-box/main.css{css} [ui/swofty/addons/example.weekend-box/main.css]
+```css [ui/swofty/addons/example.weekend-box/main.css]
+.weekend-box {
+    display: flex;
+    flex-direction: column;
+    padding: 1.2vh 1.6vh;
+    background-color: rgba(14, 16, 24, 0.86);
+    border-left: 0.4vh solid var(--f1Red, #e10600);
+    font-family: F1Font, sans-serif;
+    color: var(--whiteColor, #ffffff);
+}
+
+.weekend-box-session {
+    font-size: 1.4vh;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.weekend-box-lap {
+    font-size: 2.2vh;
+}
+
+.weekend-box-leader {
+    font-size: 1.6vh;
+    padding-left: 0.8vh;
+    border-left: 0.4vh solid transparent;
+    color: rgba(255, 255, 255, 0.8);
+}
+```
 
 Gameface lays out with flexbox only. Sizes in `vh` follow the game's resolution. `F1Font`, `DisplayFont` and `ParagraphFont` are the game's fonts, and `--whiteColor` and `--f1Red` its colours. Add your own fonts with [`font`](/f1-manager-2024/registries/font) records.
 
