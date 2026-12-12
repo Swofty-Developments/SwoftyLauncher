@@ -16,11 +16,13 @@
 //
 // The manager plan keeps the 27 stock {allocator, vehicle record} pairs at +0x930 where they are and puts the pairs of
 // vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
-// from re/db/relocations/pit_manager.tsv: the manager's allocation size and the loops of
+// from re/db/relocations/pit_manager.tsv: the manager's allocation size, the loops of
 // Game_PitLane_AssignGarageIndices that read a record for every vehicle with no 27 bound, which stock read the
-// manager's own members past the pairs (+0xae8 for vehicle 27) and write through them, and its record loop, which now
-// makes a record for every vehicle id (pit_lane.cpp frees the extension's records at release). The ready hook follows
-// the allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the extension.
+// manager's own members past the pairs (+0xae8 for vehicle 27) and write through them, its record loop, which now
+// makes a record for every vehicle id (pit_lane.cpp frees the extension's records at release), and the record reads
+// [mgr + (id << 4) + 0x938] of the Game_PitLane_* functions, so one called for vehicle 27 or up reads its own record.
+// The ready hook follows the allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the
+// extension.
 //
 // Readers that bound the id at 26 keep skipping vehicles 27 and up until their bounds are raised. Each plan applies only
 // when its switch is 1 (SWOFTY_CAP_PIT_SYSTEM, SWOFTY_CAP_PIT_MANAGER), on the Steam 1.0.145 build and the KB build its
