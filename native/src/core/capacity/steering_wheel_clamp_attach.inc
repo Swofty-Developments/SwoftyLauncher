@@ -7,6 +7,8 @@
 // exit test and keeps the walk at 26 vehicles, so the cars past 25 get no steering wheel shader record; those belong
 // to a later growth of that owner.
 //
+// The hook also publishes the owner for the field census as `swss` (SWOFTY_FIELD_CENSUS=name:@swss:lo:hi).
+//
 // SWOFTY_CAP_STEERING_WHEEL_CLAMP=1 turns it on (off by default).
 namespace steering_wheel_clamp_attach {
 
@@ -19,6 +21,7 @@ std::atomic<bool> reported{};
 
 void clamp_walk(safetyhook::Context &c)
 {
+    runtime::field_census::publish("swss", reinterpret_cast<const void *>(c.rsi));
     const uint32_t count = uint32_t(c.rcx) & 0xff;
     if (count <= RECORDS)
         return;

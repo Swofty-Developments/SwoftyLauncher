@@ -22,11 +22,15 @@ inline constexpr size_t STATE_ALIGNMENT = 0x10;
 inline constexpr size_t STATE_MIN_ALIGNMENT = alignof(uint64_t);
 inline constexpr size_t EXTRA_PAIRS = VEHICLES - STOCK_VEHICLES;
 inline constexpr size_t SYSTEM_PAIRS_END = SYSTEM_SIZE + EXTRA_PAIRS * PAIR;
+// The pit lane state count walks (Game_PitLane_UpdateLimitZones and Game_PitLaneSystem_VSlot31) step a pointer to the
+// pair's car state, 8 bytes into each pair.
+inline constexpr uint32_t SYSTEM_PAIR_WALK = 8;
 inline constexpr Extension SYSTEM_PAIR_EXTENSION{
     .name = "pit system per-car pairs",
     .base = SYSTEM_PAIRS_OLD,
     .stride = PAIR,
     .cap = STOCK_VEHICLES,
+    .step_at = SYSTEM_PAIR_WALK,
 };
 
 struct SystemPair {
@@ -86,7 +90,7 @@ struct PairAllocator {
 inline bool system_owner_extent(std::span<const std::byte> owner)
 {
     const auto start = reinterpret_cast<uintptr_t>(owner.data());
-    return start && start % alignof(SystemPair) == 0 && owner.size() == SYSTEM_PAIRS_END &&
+    return start && start % alignof(SystemPair) == 0 && owner.size() >= SYSTEM_PAIRS_END &&
            start <= UINTPTR_MAX - owner.size();
 }
 
