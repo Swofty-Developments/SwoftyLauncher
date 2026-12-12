@@ -55,14 +55,30 @@ While the game runs, the play bar shows **Running · 2 addons on · pid 41234**.
 
 ```text [launcher log]
 std 1.0.0 (core 0.2.0)
-2 addons on: example.weekend-box 0.1.0, swofty.f1m-bahrain-reverse 0.1.0
-ui: 24 files, 1 over the game's own
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (3f2a91c0d4be)
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.utoc (a81c3e09f27d)
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.ucas (5d07b1e2c6aa)
-the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak
-asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212-214500
-F1 Manager 2024 started (pid 41234) after 9.8 s
+1 addons on: swofty.launch-proof 1.0.0
+ui: 23 files, 1 over the game's own
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (7ca6d9a51c53)
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (8932d1fa1083)
+detected: ready (pid 88347, loginusers.vdf written since it started)
+asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212-123832
+Waiting for Steam to start F1 Manager 2024…
+F1 Manager 2024 started (pid 998724) after 7.1 s
+```
+
+The addons' database changes and interface files go in `zzzz_swofty_P`; with a database change, it has a `.utoc` and a `.ucas` too. At the next Play, files already in place are kept and not written again. A mod of your own in the game's pak folders gets a line: `the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak`.
+
+`play --dry-run` shows the plan without changing anything:
+
+```text
+copy …/steamapps/common/F1 Manager 2024
+std 1.0.0 (core 0.2.0)
+1 addons on: swofty.launch-proof 1.0.0
+ui: 23 files, 1 over the game's own
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+keep …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (placed before)
+keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed before)
+start steam -applaunch 2591280 (…/.steam/steam)
 ```
 
 On Linux, F1 Manager 2024 only starts through Steam: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`.
@@ -113,17 +129,16 @@ swofty --game f1_manager_24 restore
 ```
 
 ```text
-restored: took …/Saved/Paks/zzzz_swofty_P.pak out
-restored: took …/Saved/Paks/zzzz_swofty_P.utoc out
-restored: took …/Saved/Paks/zzzz_swofty_P.ucas out
+restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak out
+restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak out
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
-Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
+With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The launcher log above is assembled from the code's line formats; replace it with a real Play log from the box. -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
 
 ## The SWOFTY menu
 
