@@ -700,6 +700,7 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         resolved: &resolved,
         work: &dir.0,
         culture: Some("zh-Hans"),
+        core: &serde_json::Map::new(),
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);

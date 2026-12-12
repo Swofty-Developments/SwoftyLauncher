@@ -35,13 +35,15 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712; carsFrom, follow and kept cars 6d8fbb878; raceTime, redFlag, cutoff, sprint, outLap, points and colourHex 6da78721c; translated names, label, acronym and the Key fields 3c7079140). Prove the example in game. -->
 
 ## The session
 
 ```js
 std.race.session.stage          // the weekend's stage, a number
 std.race.session.stageName      // "P1", "Q2", "Race", "SprintDayIntro", …
+std.race.session.label          // the stage's name as the game shows it, from [WEEKEND_STAGE_<stage>]
+std.race.session.acronym        // its short name, from [WEEKEND_STAGE_<stage>_ACRONYM]
 std.race.session.kind           // "practice", "qualifying", "sprint-qualifying", "sprint", "race" or null
 std.race.session.state          // "inactive", "active", "waiting-for-lights", "chequered", "finishing", "finished"
 std.race.session.inWeekend      // in a race weekend at all
@@ -50,11 +52,15 @@ std.race.session.weekendType    // "normal", "sprint" or "rqf"
 std.race.session.lap            // the session's lap
 std.race.session.totalLaps      // the race distance, in laps
 std.race.session.timeRemaining  // time left in a timed session
+std.race.session.raceTime       // the session clock, in seconds
 std.race.session.paused         // the race is paused
+std.race.session.redFlag        // the session is stopped under a red flag
+std.race.session.cutoff         // in qualifying and sprint qualifying, the last position that goes through; else null
+std.race.session.sprint         // the session is sprint qualifying or the sprint
 std.race.session.flag           // { type, name, sector }: the last flag notice
 std.race.session.safetyCar      // the safety car is out
 std.race.session.vsc            // the virtual safety car is on
-std.race.session.fastestLap     // { driverId, carId, time, lap }, or null
+std.race.session.fastestLap     // { driverId, carId, time, lap }, or null; kept after the session like the cars
 std.race.session.focusedCar     // the car the camera follows
 std.race.session.trackId        // the TrackID, 1 to 26
 std.race.session.trackName, raceName, country
@@ -63,6 +69,8 @@ std.race.session.playerTeamId
 ```
 
 `std.race.session` is a copy, read every 250 ms. A field the game doesn't have yet is `null`.
+
+Names and text come as the game shows them, in the player's language, [`string`](/f1-manager-2024/registries/string) records included. The game's own value, a localisation expression such as `[TRACK_NAME_2]` or `[STRING_LITERAL:Value=|LEC|]`, is on the field of the same name ending in `Key`: `labelKey`, `acronymKey`, `trackNameKey`, `raceNameKey`, `countryKey`.
 
 Stage names: `WeekendIntro`, `P1`, `P2`, `SaturdayIntro`, `P3`, `Q1`, `Q2`, `Q3`, `SundayIntro`, `Race`, `PostRace`, `Exit`, `Sprint`, `SprintDayIntro`, `SQ1`, `SQ2`, `SQ3`, `SprintShootoutsIntro`.
 
@@ -76,7 +84,11 @@ std.race.car(carId)             // one car, or null
 std.race.carOfDriver(driverId)
 std.race.leader()               // the car in first place
 std.race.drivers                // the drivers of the cars, and std.race.teams their teams
+std.race.carsFrom               // { stage, name, kind } of the session the cars are from, or null
+std.race.follow(carId)          // points the race camera at the car; true when sent
 ```
+
+After a session ends, through the chequered flag, the results and the screens after the race, the cars stay as they finished. They clear when the next session starts or the weekend ends. `follow` does what a click on the car in the timing tower does.
 
 ```js
 {
@@ -94,7 +106,10 @@ std.race.drivers                // the drivers of the cars, and std.race.teams t
     tyreAge,                    // laps on this set, counted from the race start or the car's last stop; null when unknown
     tyreWear, stops, penalty,
     inPit, inGarage,
+    outLap,                     // on an out lap from the pits
     finished,
+    points,                     // in the race and the sprint, the points this result gives; else null
+    raceTime,                   // in the race and the sprint, the total race time once the car has finished; else null
     status,                     // "running", "finished", "lapped" or "dnf"
     isPlayer,
 }
@@ -103,11 +118,13 @@ std.race.drivers                // the drivers of the cars, and std.race.teams t
 ## Drivers and teams
 
 ```js
-std.race.driver(driverId)       // { id, firstName, lastName, fullName, code, number, teamId, staffId }
-std.race.team(teamId)           // { id, name, colour, className, formula, driverIds, logo, logoSmall, logoLarge }
+std.race.driver(driverId)       // { id, firstName, lastName, fullName, code, number, teamId, staffId,
+                                //   firstNameKey, lastNameKey, fullNameKey, codeKey }
+std.race.team(teamId)           // { id, name, nameKey, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }
 ```
 
-- `colour` is the team's colour as a CSS value, such as `var(--team3)`, and `className` the game's class for it, `team3`.
+- The names are translated, as in the session. The `Key` fields hold the game's own values.
+- `colour` is the team's colour as a CSS value, such as `var(--team3)`, `colourHex` the same colour as `#RRGGBB`, and `className` the game's class for it, `team3`.
 - `logo`, `logoSmall` and `logoLarge` are the team's [image keys](/f1-manager-2024/catalogues/images) `team.<id>.logo`, `logo-small` and `logo-large`, as replaced by any [`image`](/f1-manager-2024/registries/image) record, or `null` for the game's own.
 
 ## The player's cars

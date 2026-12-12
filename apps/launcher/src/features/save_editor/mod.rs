@@ -3,6 +3,7 @@
 //! back over the save after a backup.
 
 mod car;
+mod desk;
 mod grid;
 mod jobs;
 mod page;
@@ -10,12 +11,14 @@ mod people;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::{
     CarStat, Career, Kind, Page as TablePage, RowView, Table, TeamInfo, View,
 };
+use swofty_core::games::f1_manager_24::career::{art, names};
 use swofty_core::games::f1_manager_24::saves::Listed;
 use swofty_i18n::tr;
 
@@ -31,6 +34,7 @@ pub(crate) const PEOPLE: [&str; 5] = ["drivers", "chiefs", "engineers", "aero", 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     Section(&'static str),
+    Inbox,
     Tables,
     Table(String),
 }
@@ -40,6 +44,30 @@ pub(crate) enum Place {
 pub(crate) enum Layout {
     Cards,
     Table,
+}
+
+/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID and
+/// flags by CountryID. Empty until they are read, and for anything the game's files don't have.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    pub(crate) faces: HashMap<i64, Arc<Image>>,
+    pub(crate) logos: HashMap<i64, Arc<Image>>,
+    pub(crate) flags: HashMap<i64, Arc<Image>>,
+}
+
+impl Pictures {
+    pub(crate) fn of(read: art::Pictures) -> Self {
+        let images = |pngs: HashMap<i64, Vec<u8>>| {
+            pngs.into_iter()
+                .map(|(id, png)| (id, Arc::new(Image::from_bytes(ImageFormat::Png, png))))
+                .collect()
+        };
+        Self {
+            faces: images(read.faces),
+            logos: images(read.logos),
+            flags: images(read.flags),
+        }
+    }
 }
 
 /// A save open in the editor and what the page shows of it.
@@ -65,6 +93,8 @@ pub(crate) struct Opened {
     pub(crate) car: Vec<CarStat>,
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
+    pub(crate) pictures: Pictures,
+    pub(crate) inbox: desk::Inbox,
 }
 
 impl Opened {
@@ -88,6 +118,8 @@ impl Opened {
             changes: 0,
             car: Vec::new(),
             car_part: None,
+            pictures: Pictures::default(),
+            inbox: desk::Inbox::default(),
         };
         open.reload("");
         open
@@ -98,7 +130,7 @@ impl Opened {
         let Some(career) = self.career.as_ref() else {
             return;
         };
-        self.changes = career.changes().len();
+        self.changes = career.edits();
         self.trouble = None;
         self.teams = career.teams().unwrap_or_default();
         let search = Some(search).filter(|s| !s.is_empty());
@@ -114,6 +146,10 @@ impl Opened {
                 }
                 Err(e) => Err(e),
             },
+            Place::Inbox => {
+                self.inbox.stale = true;
+                Ok(())
+            }
             Place::Tables => match career.db().tables() {
                 Ok(t) => {
                     self.tables = t;
@@ -193,6 +229,7 @@ pub(crate) struct SaveEditor {
     pub(crate) grid_scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
+    pub(crate) desk: desk::Desk,
     _search: Subscription,
 }
 
@@ -219,6 +256,7 @@ impl SaveEditor {
             grid_scroll: ScrollHandle::new(),
             smooth: Default::default(),
             rows_motion: Default::default(),
+            desk: desk::Desk::new(window, cx),
             _search: changed,
         }
     }
@@ -229,9 +267,12 @@ impl SaveEditor {
     }
 }
 
-/// The words of a search, lowercase.
+/// The words of a search, lowercase and without accents.
 pub(crate) fn terms(search: &str) -> Vec<String> {
-    search.split_whitespace().map(str::to_lowercase).collect()
+    names::folded(search)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether a section's row has every word of a search in its label or its cells.
@@ -239,10 +280,10 @@ pub(crate) fn row_matches(row: &RowView, terms: &[String]) -> bool {
     if terms.is_empty() {
         return true;
     }
-    let mut hay = row.label.to_lowercase();
+    let mut hay = names::folded(&row.label);
     for c in &row.cells {
         hay.push('\n');
-        hay.push_str(&c.text.to_lowercase());
+        hay.push_str(&names::folded(&c.text));
     }
     terms.iter().all(|t| hay.contains(t.as_str()))
 }
@@ -302,6 +343,10 @@ mod tests {
         assert!(row_matches(&lewis, &terms("ham ferrari")));
         assert!(row_matches(&lewis, &terms("United")));
         assert!(!row_matches(&lewis, &terms("ham mclaren")));
+        let checo = row("Sergio Pérez", &["PER", "Red Bull Racing"]);
+        assert!(row_matches(&checo, &terms("perez")));
+        assert!(row_matches(&checo, &terms("PÉREZ red")));
+        assert!(row_matches(&row("Timo Groß", &[]), &terms("gross")));
     }
 
     #[test]

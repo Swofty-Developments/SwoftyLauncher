@@ -82,6 +82,7 @@ A record file is any `registry/*.json` in the addon, with a `records` list. The 
 |---|---|---|
 | [`track`](/f1-manager-2024/registries/track) | A custom track in a slot | at Play and in game |
 | [`db`](/f1-manager-2024/registries/db) | A change to the game's database, for new careers | at Play |
+| [`movie`](/f1-manager-2024/registries/movie) | Replaces one of the game's videos | at Play |
 | [`string`](/f1-manager-2024/registries/string) | Replaces a game string, per language | in game |
 | [`image`](/f1-manager-2024/registries/image) | Replaces a game image | in game |
 | [`font`](/f1-manager-2024/registries/font) | Adds a font for the addon's CSS | in game |
@@ -130,11 +131,12 @@ A runtime record applies only while one of the addon's own options matches, with
 - **`option`**: an option key of the same addon.
 - **`is`**: the record applies while the option equals this value. **`not`**: while it differs from it. A `when` has one of the two.
 - `when` can also sit beside `data`, like `priority`. The build moves it into `data`.
-- An option changed in game, on the addon's page in the **SWOFTY** menu, switches its records at once. One changed in the launcher does at the game's next start. See [option](/f1-manager-2024/registries/option).
-- A `ui.element` record that switches off brings the stock element back.
+- An option changed in game, on the addon's row in the **SWOFTY** menu or with `std.setOption`, switches its records at once. One changed in the launcher does at the game's next start. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option).
+- A `ui.element` record that switches off brings the stock element back on the game's next draw. A `string`, `image` or `font` record brings back the game's own text, picture or font.
 - `string`, `image`, `font`, `ui.element`, `menu.page` and `menu.entry` records take `when`.
+- A [`movie`](/f1-manager-2024/registries/movie) record takes `when` too. The launcher reads it at **Play**, and an option changed in game doesn't switch it.
 
-<!-- TODO(docs): from the uicore lane's schemas (d892fc7f3, STD.md line 44) and the lead (launcher at the next start, in game live). The runtime (core.js holds/bind/setOption) is uncommitted; check it when committed and prove it in game. -->
+<!-- TODO(docs): from the uicore lane's schemas (d892fc7f3, STD.md line 44) and core/core.js (holds, bind, setOption; 6dd5c3ece). Prove it in game. -->
 
 ## Code
 

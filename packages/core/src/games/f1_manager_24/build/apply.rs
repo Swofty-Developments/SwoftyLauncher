@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use serde_json::{Map, Value};
+
 use super::addons::OnAddon;
 use super::container::Package;
 use super::records::{Record, Resolved};
@@ -20,6 +22,8 @@ pub struct Ctx<'a> {
     pub work: &'a Path,
     /// The culture the game's text shows in, when it isn't English.
     pub culture: Option<&'a str>,
+    /// The core's option values the player set, such as `startup_intro`.
+    pub core: &'a Map<String, Value>,
 }
 
 /// What appliers add to a build.
@@ -31,7 +35,7 @@ pub struct Out {
     /// Files for the generated pak, by path under `/Game/UIGameface/`.
     pub ui: Vec<(String, Vec<u8>)>,
     /// Other files for the generated pak, by path below its mount root (`F1Manager24/Content/...`), each over the
-    /// game's own file at that path.
+    /// game's own file at that path, such as movies.
     pub files: Vec<(String, Vec<u8>)>,
     /// Runtime records for `swofty/registry.json`, after the addons' own.
     pub records: Vec<Record>,
@@ -42,11 +46,14 @@ pub struct Out {
 pub trait Applier {
     /// The registry whose records it takes.
     fn registry(&self) -> &'static str;
-    /// Adds what `records` make to `out`. A record it can't use is a warning, never an error.
+    /// Adds what `records` make to `out`; it runs with none too. A record it can't use is a warning, never an error.
     fn apply(&self, records: &[Record], cx: &Ctx, out: &mut Out);
 }
 
 /// The appliers of the build-time registries other than `db`, in the order they run.
 pub fn appliers() -> Vec<Box<dyn Applier>> {
-    vec![Box::new(crate::games::f1_manager_24::tracks::Tracks)]
+    vec![
+        Box::new(crate::games::f1_manager_24::tracks::Tracks),
+        Box::new(crate::games::f1_manager_24::movies::Movies),
+    ]
 }

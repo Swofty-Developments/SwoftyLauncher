@@ -6,7 +6,9 @@ pub mod addons;
 pub mod applied;
 pub mod build;
 pub mod career;
+pub mod elements;
 pub mod manifest;
+pub mod movies;
 pub mod play;
 pub mod saves;
 pub mod tracks;
@@ -154,6 +156,14 @@ impl Launch for Play {
 
     fn tidy(&self, root: &Path) -> Vec<String> {
         play::tidy(root)
+    }
+
+    fn waits_for_exit(&self, root: &Path) -> bool {
+        play::waits(root)
+    }
+
+    fn follow(&self, root: &Path, game_dir: &Path, since: std::time::SystemTime) -> Option<Started> {
+        play::follow(root, game_dir, since)
     }
 
     fn restore(&self, root: &Path) -> Result<Vec<String>> {

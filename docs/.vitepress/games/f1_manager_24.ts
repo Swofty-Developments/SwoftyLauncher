@@ -64,6 +64,7 @@ export default {
           items: [
             { text: "track", link: "/f1-manager-2024/registries/track", icon: "file" },
             { text: "db", link: "/f1-manager-2024/registries/db", icon: "file" },
+            { text: "movie", link: "/f1-manager-2024/registries/movie", icon: "file" },
             { text: "string", link: "/f1-manager-2024/registries/string", icon: "file" },
             { text: "image", link: "/f1-manager-2024/registries/image", icon: "file" },
             { text: "font", link: "/f1-manager-2024/registries/font", icon: "file" },

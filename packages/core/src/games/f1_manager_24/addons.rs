@@ -1,5 +1,6 @@
 //! The F1 Manager 2024 addon store: `<data>/games/f1_manager_24/addons/<id>/`, the ones on in `enabled.json`, each
-//! addon's option values in `addon-data/<id>/options.json`, through the games' shared [`crate::games::store`].
+//! addon's option values in `addon-data/<id>/options.json` and the core's in `addon-data/swofty.core/options.json`,
+//! through the games' shared [`crate::games::store`].
 
 use std::path::Path;
 
@@ -8,9 +9,10 @@ use swofty_addon::game::{F1_MANAGER_24, GameInfo};
 
 use super::build;
 use super::manifest::Manifest;
+use super::movies;
 use crate::Result;
-use crate::games::Conflict;
 use crate::games::store::{self, Shelved};
+use crate::games::{Conflict, CoreOption};
 use crate::manifest::AddonManifest;
 
 pub use super::build::addons::{GAME_DIR, OPTIONS_FILE};
@@ -54,6 +56,49 @@ impl Shelved for Manifest {
     fn conflicts(dir: &Path) -> Vec<Conflict> {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }
+
+    fn core_options(root: &Path) -> Vec<CoreOption> {
+        let values = core_options(&Store::new(root));
+        movies::core_options()
+            .iter()
+            .filter_map(|o| {
+                let id = o.get("id").and_then(Value::as_str);
+                CoreOption::from_manifest(o, id.and_then(|id| values.get(id)))
+            })
+            .collect()
+    }
+
+    fn set_core_option(root: &Path, id: &str, value: Value) -> Result<()> {
+        let Some(option) = <Self as Shelved>::core_options(root)
+            .into_iter()
+            .find(|o| o.id == id)
+        else {
+            return Err(crate::Error::Other(format!(
+                "F1 Manager 2024's core has no option {id}"
+            )));
+        };
+        option.check(&value)?;
+        set_core_option(&Store::new(root), id, value)
+    }
+
+    fn addon_options(root: &Path, id: &str) -> Vec<CoreOption> {
+        let store = Store::new(root);
+        let (all, _) = store.read();
+        all.iter()
+            .find(|a| a.manifest.id == id)
+            .map_or_else(Vec::new, |a| addon_options(&store, a))
+    }
+
+    fn set_addon_option(root: &Path, id: &str, key: &str, value: Value) -> Result<()> {
+        let Some(option) = <Self as Shelved>::addon_options(root, id)
+            .into_iter()
+            .find(|o| o.id == key)
+        else {
+            return Err(crate::Error::Other(format!("{id} has no option {key}")));
+        };
+        option.check(&value)?;
+        set_option(&Store::new(root), id, key, value)
+    }
 }
 
 /// The conflicts the build summary at `built` reports: between records, and between `ui` addons with a file at the
@@ -84,10 +129,107 @@ pub fn options(store: &Store, a: &Stored) -> Map<String, Value> {
     values
 }
 
+/// Where the core's option values the player set are kept.
+pub fn core_options_path(store: &Store) -> std::path::PathBuf {
+    store.addon_data_dir(movies::CORE_ID).join(OPTIONS_FILE)
+}
+
+/// Every core option's value: the player's where set, the option's default otherwise.
+pub fn core_options(store: &Store) -> Map<String, Value> {
+    let mut values: Map<String, Value> = movies::core_options()
+        .iter()
+        .filter_map(|o| Some((o.get("id")?.as_str()?.to_owned(), o.get("default")?.clone())))
+        .collect();
+    if let Ok(Value::Object(player)) = crate::read_json::<Value>(&core_options_path(store)) {
+        values.extend(player);
+    }
+    values
+}
+
+/// Sets one of the core's options from the next build on.
+pub fn set_core_option(store: &Store, key: &str, value: Value) -> Result<()> {
+    set_option(store, movies::CORE_ID, key, value)
+}
+
+/// The options of the addon `a` as the launcher lists them: its manifest's `options`, then the `option` records of
+/// its own `registry` files, the build's two sources, each with the player's value where it fits.
+pub fn addon_options(store: &Store, a: &Stored) -> Vec<CoreOption> {
+    let saved = match crate::read_json::<Value>(&store.addon_data_dir(&a.manifest.id).join(OPTIONS_FILE)) {
+        Ok(Value::Object(values)) => values,
+        _ => Map::new(),
+    };
+    let manifest = a
+        .manifest
+        .options
+        .iter()
+        .filter_map(|o| serde_json::to_value(o).ok());
+    let mut seen = std::collections::HashSet::new();
+    manifest
+        .chain(option_records(&a.dir))
+        .filter_map(|o| {
+            let id = o.get("id")?.as_str()?.to_owned();
+            let option = CoreOption::from_manifest(&o, saved.get(&id))?;
+            seen.insert(id).then_some(option)
+        })
+        .collect()
+}
+
+/// The `option` records in the addon folder `dir`'s own `registry/*.json` files, each as an option object with its
+/// key as `id`; layers over other addons' records are left out.
+fn option_records(dir: &Path) -> Vec<Value> {
+    let Ok(entries) = std::fs::read_dir(dir.join(build::records::DIR)) else {
+        return Vec::new();
+    };
+    let mut files: Vec<std::path::PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .filter_map(|p| crate::read_json::<Value>(p).ok())
+        .flat_map(|doc| {
+            doc.get("records")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter(|r| r.get("registry").and_then(Value::as_str) == Some("option") && r.get("layer").is_none())
+        .filter_map(|r| {
+            let key = r.get("key")?.as_str()?.to_owned();
+            let mut o = r.get("data")?.as_object()?.clone();
+            o.insert("id".into(), Value::String(key));
+            Some(Value::Object(o))
+        })
+        .collect()
+}
+
+/// Writes `key`'s value into the option values the player set for `addon` (the core's under its id), keeping the
+/// others; the value is not checked.
+pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result<()> {
+    let path = store.addon_data_dir(addon).join(OPTIONS_FILE);
+    let mut set = match crate::read_json::<Value>(&path) {
+        Ok(Value::Object(values)) => values,
+        _ => Map::new(),
+    };
+    set.insert(key.to_owned(), value);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
+    }
+    crate::write_json(&path, &Value::Object(set))
+}
+
+/// Whether Play has anything to place: an addon is on, or something of the core's own is, such as its startup
+/// intro.
+pub fn anything_on(store: &Store) -> bool {
+    !store.on().is_empty() || movies::intro_on(&core_options(store))
+}
+
 /// What the files Play places are made from, as one line: the copy and the folder `dir` they go in, the player's
-/// picks, the addons on in load order with their versions, the time their manifests and option values last changed,
-/// and the launcher. Apply compares it with the
-/// one it last applied to see whether the addons changed.
+/// picks and core options, the addons on in load order with their versions, the time their manifests and option
+/// values last changed, and the launcher. Apply compares it with the one it last applied to see whether the addons
+/// changed.
 pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> String {
     let changed = |p: &Path| {
         std::fs::metadata(p)
@@ -100,6 +242,7 @@ pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> Str
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
         format!("picks {}", changed(&store.picks_path())),
+        format!("core {}", changed(&core_options_path(store))),
         format!("into {}", dir.display()),
     ];
     for a in store.on() {

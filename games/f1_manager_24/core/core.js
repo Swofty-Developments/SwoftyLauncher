@@ -1,13 +1,14 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, race, strings, images, fonts, elements) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./lib/bridge", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge, race, strings, images, fonts, elements) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const VERSION = "0.2.0";
     const STD_VERSION = "1.0.0";
     const POLL_MS = 250;
+    const OPTIONS_SYNC_MS = 1000;
     const ADDON_TIMEOUT_MS = 15000;
     const ENGINE_TIMEOUT_MS = 60000;
     const RENDER_TIMEOUT_MS = 120000;
@@ -346,10 +347,22 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     const optionValues = new Map();
+    let bridgeOptions = null;
+    let storeText = null;
+    let storeCheckedAt = 0;
 
-    function readStore() {
+    function readStoreText() {
         try {
-            const v = JSON.parse(window.localStorage.getItem(OPTIONS_STORE) || "{}");
+            return window.localStorage.getItem(OPTIONS_STORE) || "";
+        }
+        catch (e) {
+            return storeText || "";
+        }
+    }
+
+    function parseStore(text) {
+        try {
+            const v = JSON.parse(text || "{}");
             return v && typeof v === "object" ? v : {};
         }
         catch (e) {
@@ -357,11 +370,61 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }
     }
 
+    function readStore() {
+        storeText = readStoreText();
+        return parseStore(storeText);
+    }
+
     function writeStore(store) {
+        storeText = JSON.stringify(store);
         try {
-            window.localStorage.setItem(OPTIONS_STORE, JSON.stringify(store));
+            window.localStorage.setItem(OPTIONS_STORE, storeText);
         }
         catch (e) { }
+    }
+
+    function storedValues(id, store) {
+        const base = launcherOptions(id);
+        const values = Object.assign({}, base);
+        const changed = store[id] || {};
+        for (const key of Object.keys(changed)) {
+            const c = changed[key];
+            if (c && Object.prototype.hasOwnProperty.call(base, key) && JSON.stringify(base[key]) === JSON.stringify(c.base))
+                values[key] = c.value;
+        }
+        return values;
+    }
+
+    function syncOptions(force) {
+        if (bridge.connected())
+            return 0;
+        const now = Date.now();
+        if (!force && now - storeCheckedAt < OPTIONS_SYNC_MS)
+            return 0;
+        storeCheckedAt = now;
+        const text = readStoreText();
+        if (text === storeText)
+            return 0;
+        storeText = text;
+        const store = parseStore(text);
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const fresh = storedValues(id, store);
+            for (const key of new Set(Object.keys(values).concat(Object.keys(fresh)))) {
+                if (JSON.stringify(values[key]) === JSON.stringify(fresh[key]))
+                    continue;
+                if (Object.prototype.hasOwnProperty.call(fresh, key))
+                    values[key] = fresh[key];
+                else
+                    delete values[key];
+                changes.push({ addon: id, key, value: values[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+        return changes.length;
     }
 
     function launcherOptions(id) {
@@ -371,20 +434,17 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
 
     function optionsOf(id) {
         if (!optionValues.has(id)) {
-            const base = launcherOptions(id);
-            const values = Object.assign({}, base);
-            const changed = readStore()[id] || {};
-            for (const key of Object.keys(changed)) {
-                const c = changed[key];
-                if (c && Object.prototype.hasOwnProperty.call(base, key) && JSON.stringify(base[key]) === JSON.stringify(c.base))
-                    values[key] = c.value;
-            }
+            syncOptions(true);
+            const values = storedValues(id, parseStore(storeText));
+            if (bridgeOptions && bridgeOptions[id] && typeof bridgeOptions[id] === "object")
+                Object.assign(values, bridgeOptions[id]);
             optionValues.set(id, values);
         }
         return optionValues.get(id);
     }
 
     function setOption(id, key, value) {
+        syncOptions(true);
         const values = optionsOf(id);
         if (values[key] === value)
             return;
@@ -398,8 +458,57 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             mine[key] = { value, base: base === undefined ? null : base };
         store[id] = mine;
         writeStore(store);
+        bridge.set(id, key, value);
         bus.emit("option", { addon: id, key, value });
         menu.refresh();
+    }
+
+    function applyBridge(options) {
+        bridgeOptions = options;
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const remote = options[id];
+            if (!remote || typeof remote !== "object")
+                return;
+            for (const key of Object.keys(remote)) {
+                if (JSON.stringify(values[key]) === JSON.stringify(remote[key]))
+                    continue;
+                values[key] = remote[key];
+                changes.push({ addon: id, key, value: remote[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+    }
+
+    function startBridge() {
+        const address = registry.bridge && registry.bridge.options;
+        if (!address)
+            return;
+        const started = bridge.start(address, {
+            state: (options) => {
+                try {
+                    applyBridge(options);
+                }
+                catch (e) {
+                    log.core.error("applying the launcher's option values failed", e);
+                }
+            },
+            refused: (addon, key, err) => {
+                log.scoped(addon).warn("the launcher refused " + key + " (" + err.message + "): it stays as it is in the launcher");
+            },
+            status: (up, err) => {
+                if (up)
+                    log.core.info("options bridge connected: menu changes reach every screen and the launcher");
+                else
+                    log.core.warn("options bridge unreachable (" + (err && err.message) + "): menu changes apply in this screen only");
+                menu.refresh();
+            },
+        });
+        if (!started)
+            log.core.warn("ignoring the registry's options bridge address: it must be http://127.0.0.1:<port>/...");
     }
 
     function optionsForMenu(id) {
@@ -650,15 +759,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         });
     }
 
+    function slotLabel(slot) {
+        return String(slot || "").split("_").filter(Boolean).map((w, i) => (i > 0 && (w === "of" || w === "the")) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+
     function tracksForMenu() {
         return registry.records.track.map((r) => {
             const owner = registry.addons.find((a) => a.id === r.addon);
-            const d = r.data;
+            const d = r.data || {};
+            const id = trackIdOf(d);
+            const free = id === TRACK_IDS.sochi || id === TRACK_IDS.paul_ricard;
+            const icon = id === null ? null : (images.find("track." + id + ".minimap.small-light") || images.find("track." + id + ".minimap.medium"));
             return {
                 addon: r.addon,
+                addonName: owner ? owner.name : r.addon,
                 name: d.name || r.key,
                 slot: d.slot || "?",
+                place: free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot),
                 country: d.country || "",
+                laps: typeof d.laps === "number" ? d.laps : null,
+                lengthKm: typeof d.length_km === "number" ? d.length_km : null,
+                icon,
                 version: owner ? owner.version : "",
             };
         });
@@ -1013,9 +1134,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         bus.emit("screen", { id: next, previous, view: status.view, weekend: nextWeekend, previousWeekend, covered: covered() });
     }
 
+    function watchOptionStore() {
+        const now = () => {
+            try {
+                syncOptions(true);
+            }
+            catch (e) {
+                log.core.error("re-reading the options failed", e);
+            }
+        };
+        try {
+            window.addEventListener("storage", (e) => { if (!e || !e.key || e.key === OPTIONS_STORE) now(); });
+            window.addEventListener("focus", now);
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) now(); });
+        }
+        catch (e) { }
+    }
+
     function poll() {
         try {
             detectScreen();
+            syncOptions(false);
             data.poll();
             race.poll((name, payload) => bus.emit(name, payload));
             bus.emit("poll", { time: Date.now() });
@@ -1058,6 +1197,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             screen: () => screen || "other",
             options: optionsForMenu,
             setOption,
+            bridged: () => bridge.connected(),
         };
     }
 
@@ -1132,6 +1272,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             registry = results[0];
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
+            startBridge();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             try {
@@ -1171,6 +1312,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             return tracks;
         }).then(() => {
             pollTimer = setInterval(poll, POLL_MS);
+            watchOptionStore();
             log.core.info(registry.addons.length + " addon(s) in the registry, " + registry.records.track.length + " custom track(s)");
             const loading = callLoads();
             const rendered = wait(appRendered, RENDER_TIMEOUT_MS, "the view's first render").then(() => {

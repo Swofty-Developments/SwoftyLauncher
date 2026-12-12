@@ -2,6 +2,7 @@
 //! seat and contract; a card opens every field of the person to edit, and up to four people compare side by side.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -23,8 +24,17 @@ const PANEL_W: f32 = 400.;
 const FIELD_W: f32 = 190.;
 
 /// The fields of a person's panel, by group; ratings follow.
-const PROFILE: [&str; 6] = ["first", "last", "code", "country", "born", "age"];
-const CONTRACT: [&str; 5] = ["team", "series", "seat", "salary", "until"];
+const PROFILE: [&str; 7] = ["first", "last", "code", "number", "country", "born", "age"];
+const CONTRACT: [&str; 8] = [
+    "team",
+    "series",
+    "seat",
+    "salary",
+    "until",
+    "next_team",
+    "next_salary",
+    "next_until",
+];
 const STATUS: [&str; 7] = [
     "retired",
     "retires_at",
@@ -163,6 +173,10 @@ impl Shell {
                 _ => None,
             };
             let colour = team_colour(team, p.text_placeholder);
+            let logo = match &group {
+                Group::Team(t) => open.pictures.logos.get(t),
+                _ => None,
+            };
             let title = match (&group, team) {
                 (Group::Team(_), Some(t)) => t.name.clone(),
                 (Group::Team(t), None) => trf!("Team {id}", id = t),
@@ -203,6 +217,7 @@ impl Shell {
                             .gap(px(10.))
                             .items_center()
                             .child(div().w(px(4.)).h(px(18.)).rounded(px(2.)).bg(colour))
+                            .children(logo.map(|l| img(l.clone()).size(px(22.)).flex_shrink_0()))
                             .child(
                                 div()
                                     .text_size(px(14.))
@@ -263,19 +278,25 @@ impl Shell {
     ) -> AnyElement {
         let colour = team_colour(team, p.accent);
         let id = row.id;
+        let pictures = self.save_editor.open.as_ref().map(|o| &o.pictures);
+        let face = pictures.and_then(|pi| pi.faces.get(&id));
+        let flag = view
+            .field("country")
+            .and_then(|f| row.cells[f].value.int())
+            .and_then(|c| pictures.and_then(|pi| pi.flags.get(&c)));
         let code = text_of(view, row, "code");
         let country = text_of(view, row, "country");
         let age = text_of(view, row, "age");
-        let seat = text_of(view, row, "seat");
         let until = text_of(view, row, "until");
         let salary = text_of(view, row, "salary");
         let avg = average(view, row);
+        let number = text_of(view, row, "number");
         let mut facts: Vec<String> = Vec::new();
+        if !number.is_empty() {
+            facts.push(format!("#{number}"));
+        }
         if !age.is_empty() {
             facts.push(trf!("Age {age}", age = age));
-        }
-        if !seat.is_empty() && team.is_some() {
-            facts.push(trf!("Seat {seat}", seat = seat));
         }
         if !until.is_empty() && team.is_some() {
             facts.push(trf!("Until {season}", season = until));
@@ -299,7 +320,7 @@ impl Shell {
             .child(
                 h_flex()
                     .gap(px(10.))
-                    .child(person_face(&row.label, colour, 42., p))
+                    .child(person_face(&row.label, face, colour, 42., p))
                     .child(
                         v_flex()
                             .flex_1()
@@ -328,6 +349,7 @@ impl Shell {
                                                 .child(code.to_owned()),
                                         )
                                     })
+                                    .children(flag.map(|f| img(f.clone()).size(px(16.)).flex_shrink_0()))
                                     .child(div().truncate().child(country.to_owned())),
                             ),
                     )
@@ -350,32 +372,40 @@ impl Shell {
                     })),
             )
             .child(
-                h_flex()
-                    .gap(px(8.))
+                div()
                     .text_size(px(12.))
                     .text_color(p.text_muted)
-                    .child(div().flex_1().min_w_0().truncate().child(facts.join(" · ")))
-                    .when(!salary.is_empty() && team.is_some(), |d| {
-                        d.child(salary.to_owned())
-                    }),
+                    .truncate()
+                    .child(facts.join(" · ")),
             )
             .child(
-                h_flex().justify_end().child(
-                    Button::new(SharedString::from(format!("career-compare-{id}")))
-                        .ghost()
-                        .tap_sm()
-                        .compact()
-                        .icon(if comparing {
-                            IconName::SquareCheck
-                        } else {
-                            IconName::Square
-                        })
-                        .label(tr("Compare"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.career_compare(id, cx)
-                        })),
-                ),
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(p.text_muted)
+                            .when(team.is_some(), |d| d.child(salary.to_owned())),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("career-compare-{id}")))
+                            .ghost()
+                            .tap_sm()
+                            .compact()
+                            .icon(if comparing {
+                                IconName::SquareCheck
+                            } else {
+                                IconName::Square
+                            })
+                            .label(tr("Compare"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.career_compare(id, cx)
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -413,9 +443,38 @@ impl Shell {
             .map(|(f, name, value)| self.career_rating_row(view, r, f, name, value, p, cx))
             .collect();
         let id = row.id;
+        let section = open.section().unwrap_or_default();
+        let ops = view.row_ops;
+        let editable = self.save_editor.editable();
+        let copy = (ops.add && ops.proven).then(|| {
+            Button::new("career-panel-copy")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Copy)
+                .tooltip(tr("Add a copy of this person, without a team"))
+                .disabled(!editable)
+                .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(section, Some(id), cx)))
+        });
+        let remove = (ops.remove && ops.proven).then(|| {
+            Button::new("career-panel-remove")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Trash)
+                .tooltip(tr(
+                    "Take this person away: only someone with no contract and no record in the game",
+                ))
+                .disabled(!editable)
+                .on_click(cx.listener(move |this, _, _, cx| this.career_remove_row(section, id, cx)))
+        });
         let head = h_flex()
             .gap(px(12.))
-            .child(person_face(&row.label, colour, 56., p))
+            .child(person_face(
+                &row.label,
+                open.pictures.faces.get(&row.id),
+                colour,
+                56.,
+                p,
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -435,6 +494,8 @@ impl Shell {
                             .child(team.map_or_else(|| tr("Without a team").to_owned(), |t| t.name.clone())),
                     ),
             )
+            .children(copy)
+            .children(remove)
             .child(
                 Button::new("career-panel-close")
                     .ghost()
@@ -476,7 +537,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn career_panel_field(
+    pub(super) fn career_panel_field(
         &self,
         view: &View,
         r: usize,
@@ -493,11 +554,15 @@ impl Shell {
             .as_ref()
             .and_then(|o| o.section())
             .unwrap_or_default();
-        let at = cell.target.as_ref().map(|_| EditAt::Field {
-            section,
-            row: row.id,
-            field: field.key.clone(),
-        });
+        let at = cell
+            .target
+            .as_ref()
+            .filter(|_| field.proven)
+            .map(|_| EditAt::Field {
+                section,
+                row: row.id,
+                field: field.key.clone(),
+            });
         let choices = view.choices(r, f).is_some().then_some((r, f));
         let id = SharedString::from(format!("career-panel-{}-{}", row.id, field.key));
         h_flex()
@@ -538,11 +603,15 @@ impl Shell {
             .as_ref()
             .and_then(|o| o.section())
             .unwrap_or_default();
-        let at = cell.target.as_ref().map(|_| EditAt::Field {
-            section,
-            row: row.id,
-            field: field.key.clone(),
-        });
+        let at = cell
+            .target
+            .as_ref()
+            .filter(|_| field.proven)
+            .map(|_| EditAt::Field {
+                section,
+                row: row.id,
+                field: field.key.clone(),
+            });
         let v = value.unwrap_or(0).clamp(0, 100);
         let colour = rating_colour(v, p);
         let id = SharedString::from(format!("career-rating-{}-{}", row.id, field.key));
@@ -595,7 +664,19 @@ impl Shell {
         let first = &view.rows[picked[0]];
         let stats = ratings(view, first);
         let swap = match (open.section(), picked) {
-            (Some("drivers"), &[a, b]) => Some((view.rows[a].id, view.rows[b].id)),
+            (Some(section), &[a, b]) => {
+                let seated = (team_of(a).is_some(), team_of(b).is_some());
+                let offered = match seated {
+                    (true, true) => section == "drivers" || view.row_ops.proven,
+                    (true, false) | (false, true) => view.row_ops.proven,
+                    (false, false) => false,
+                };
+                let label = match seated {
+                    (true, true) => tr("Swap seats"),
+                    _ => tr("Take the seat"),
+                };
+                offered.then(|| (view.rows[a].id, view.rows[b].id, label))
+            }
             _ => None,
         };
         let col_w = 150.;
@@ -606,7 +687,13 @@ impl Shell {
                 .w(px(col_w))
                 .flex_shrink_0()
                 .gap(px(8.))
-                .child(person_face(&row.label, colour, 26., p))
+                .child(person_face(
+                    &row.label,
+                    open.pictures.faces.get(&row.id),
+                    colour,
+                    26.,
+                    p,
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -715,12 +802,12 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr("Side by side")),
                     )
-                    .children(swap.map(|(a, b)| {
+                    .children(swap.map(|(a, b, label)| {
                         Button::new("career-compare-swap")
                             .ghost()
                             .tap_sm()
                             .icon(IconName::ArrowLeftRight)
-                            .label(tr("Swap seats"))
+                            .label(label)
                             .disabled(!self.save_editor.editable())
                             .on_click(cx.listener(move |this, _, _, cx| this.career_swap(a, b, cx)))
                     }))
@@ -739,29 +826,40 @@ impl Shell {
     }
 }
 
-/// A person's round face: their initials on their team's colour.
-pub(crate) fn person_face(name: &str, colour: Hsla, size: f32, p: Palette) -> Div {
-    div()
+/// A person's round face: their picture from the game's files on their team's colour, else their initials on it.
+pub(crate) fn person_face(
+    name: &str,
+    image: Option<&Arc<Image>>,
+    colour: Hsla,
+    size: f32,
+    p: Palette,
+) -> Div {
+    let face = div()
         .size(px(size))
         .flex_shrink_0()
         .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(colour.opacity(0.85))
+        .overflow_hidden()
         .border_1()
-        .border_color(colour)
-        .text_color(p.on_accent)
-        .text_size(px(size * 0.38))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(initials(name))
+        .border_color(colour);
+    match image {
+        Some(image) => face.bg(colour.opacity(0.3)).child(img(image.clone()).size_full()),
+        None => face
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colour.opacity(0.85))
+            .text_color(p.on_accent)
+            .text_size(px(size * 0.38))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(initials(name)),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::prelude::v1::test;
-    use swofty_core::games::f1_manager_24::career::{CellView, FieldView, Kind};
+    use swofty_core::games::f1_manager_24::career::{CellView, FieldView, Kind, RowOps};
 
     fn field(key: &str, kind: Kind) -> FieldView {
         FieldView {
@@ -769,6 +867,7 @@ mod tests {
             label: key.into(),
             kind,
             editable: true,
+            proven: true,
             choices: None,
         }
     }
@@ -822,6 +921,8 @@ mod tests {
                 person(4, Some(1), true, [40, 40]),
                 person(5, Some(9), false, [60, 60]),
             ],
+            row_ops: RowOps::default(),
+            children: Vec::new(),
         }
     }
 

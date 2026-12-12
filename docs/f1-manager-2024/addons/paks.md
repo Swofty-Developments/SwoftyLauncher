@@ -1,11 +1,11 @@
 ---
 title: Pak files
-description: An addon can ship prebuilt Unreal pak files for F1 Manager 2024 in paks/. The launcher places each pak set in the game's mods folder as it is, under a name that keeps the Library's load order.
+description: An addon can ship prebuilt Unreal pak files for F1 Manager 2024 in paks/. The launcher places each pak set in the game's Saved/Paks folder as it is, under a name that keeps the Library's load order.
 ---
 
 # Pak files
 
-An addon can ship prebuilt Unreal pak files in `paks/`, such as a livery pack cooked in the Unreal editor. The launcher places each set in the [mods folder](/f1-manager-2024/guide/playing#the-files-stay) as it is, renamed to keep the Library's load order.
+An addon can ship prebuilt Unreal pak files in `paks/`, such as a livery pack cooked in the Unreal editor. The launcher places each set in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay) as it is, renamed to keep the Library's load order.
 
 ```text
 yourname.livery-pack/
@@ -31,7 +31,7 @@ yourname.livery-pack/
 With the addon third in the Library, **Play** places:
 
 ```text
-mods folder/
+Saved/Paks/
 ├── zzzz_swofty_P.pak                            the generated set
 ├── zzzz_swofty_3_yourname.livery-pack_1_P.pak   paks/LiveryPack_P.*
 ├── zzzz_swofty_3_yourname.livery-pack_1_P.utoc

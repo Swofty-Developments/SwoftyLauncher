@@ -87,8 +87,10 @@ An option has one value per player, read with `std.option(key)` and `std.options
   toggle switches on a click, a choice or a slider steps with `<` and `>`; with a controller, up/down select an
   option and left/right or A change it. That change applies **live**:
   `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
-  at once. The change holds in that view while the game runs. Gameface writes nothing to disk, so the next start
-  uses the launcher's value again: to keep a value, set it in the launcher.
+  at once. When the game was started from Swofty Launcher's Play, the change also goes to the launcher, which saves
+  it as the addon's option, and the main menu, team management and the race weekend each pick it up within a second
+  with the same `option` event. Without the launcher's bridge, a change applies only in the screen where it was made
+  and lasts until the game closes; the Addons page then says so under the options.
 
 `std.setOption(key, value)` makes the same live change from the addon's own code, such as its menu page.
 
@@ -366,6 +368,10 @@ props, would stay as it first drew. The std lib makes `std.h` function component
 prop that changes at every redraw. A component made without `std.h`, such as one from `std.game.require` or a
 class with no `shouldComponentUpdate`, still follows the game's rule. Give it a changing prop or call its
 `forceUpdate()`. [`../core/README.md`](../core/README.md) has the loader's side.
+
+**No `var()` fallbacks in CSS.** Gameface drops a declaration whose `var()` has a fallback value, such as
+`border-top: 0.4vh solid var(--f1Red, #e10600)`, so the border is simply not drawn. Write `var(--f1Red)` (the game
+defines its colours in `css/project/Shared.css`) or the colour itself.
 
 **Each view's app waits for the records.** Some stock components work out a value once and keep it in their state,
 such as the hub's status bar with the next race's flag and city, which is set when `Races.nextRaceID` changes. So
