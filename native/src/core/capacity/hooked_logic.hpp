@@ -220,6 +220,29 @@ inline bool overlap(std::span<const Extent> mine, std::span<const Extent> theirs
     return false;
 }
 
+// True when a direct branch of the function [begin, end) whose bytes are `func` lands in [from, to): a run that goes on
+// past its hook's span keeps the game's bytes there, so a branch into them would skip the widened copy.
+inline bool lands(const uint8_t *func, uint64_t begin, uint64_t end, uint64_t from, uint64_t to)
+{
+    ZydisDecoder z = decoder();
+    for (uint64_t at = begin; at < end;) {
+        ZydisDecodedInstruction i;
+        ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&z, func + (at - begin), end - at, &i, ops)))
+            return at < to;
+        if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE) {
+            for (int k = 0; k < i.operand_count_visible; k++) {
+                ZyanU64 t = 0;
+                if (ops[k].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && ops[k].imm.is_relative &&
+                    ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&i, &ops[k], at, &t)) && t >= from && t < to)
+                    return true;
+            }
+        }
+        at += i.length;
+    }
+    return false;
+}
+
 // The instructions a `jump`-byte jump at `site` covers (5, or more for a hook that writes an absolute jump because no
 // trampoline is in reach), checked against the whole function [begin, end) whose bytes are `func`: the site starts an
 // instruction of a linear decode from `begin`, the covered instructions neither branch, call, return nor move rsp, no

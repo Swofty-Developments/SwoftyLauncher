@@ -17,7 +17,7 @@
 // result decodes as the same operation on 64 bits (same length, mnemonic, registers and address). Any other one runs
 // from a core stub that an inline hook at the site jumps to: the stub holds the instructions the hook's jump covers up to
 // the last of the plan's wide ones, those re-encoded on 64 bits and the rest copied as they are, then jumps to the hook's
-// trampoline past its copy of them. A widened immediate is sign-extended from 32 bits, so one with bit 31 set is taken
+// trampoline past its copy of them (or to the game's bytes past a run that goes on beyond the span). A widened immediate is sign-extended from 32 bits, so one with bit 31 set is taken
 // only by `and` (a cleared bit stays cleared and the upper half is kept) and by a `mov` of all ones (every vehicle).
 // Shift counts and bit indexes stay as they are. No Windows calls, so the host unit test builds and runs the stubs.
 namespace swofty_core::capacity::wide {
@@ -199,20 +199,29 @@ inline bool listed(std::span<const uint64_t> wide, uint64_t at)
     return false;
 }
 
-// The stub of the hook at `at`, whose jump covers `span` bytes (code holds them and at least MAX_INSN more): the covered
-// instructions up to the last one `wide` lists, each listed one widened and the rest copied, then the jump back (its
-// address goes at `back`; `original` is the bytes the stub replaces). The instruction at `at` must be listed; a listed
-// address inside the span must start an instruction; a copied one may not be rip-relative.
+// Listed instructions a run takes past its hook's span, at most.
+inline constexpr size_t MAX_BEYOND = 4;
+
+// The bytes of code a run needs from its site: the span and the instructions it may take past it.
+constexpr size_t run_bytes(size_t span) { return span + (MAX_BEYOND + 1) * hooked::MAX_INSN; }
+
+// The stub of the hook at `at`, whose jump covers `span` bytes (code holds `avail` bytes from `at`, run_bytes(span) when
+// the function has them): the covered instructions up to the last one `wide` lists, each listed one widened and the rest
+// copied, then the jump back (its address goes at `back`; `original` is the bytes the stub replaces). When the
+// instruction right after the span is listed too, the stub takes the whole span and up to MAX_BEYOND listed instructions
+// that follow it with no gap (a `bt` before its `jae`, which no hook can cover), and `original` passes the span: the
+// jump back then goes to the game's own bytes there, which the hook leaves as they are. The instruction at `at` must be
+// listed; a listed address inside the run must start an instruction; a copied one may not be rip-relative.
 inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t span, std::span<const uint64_t> wide)
 {
     extstub::Stub out;
     if (!listed(wide, at))
         return hooked::failed(out, "its site is not one of the plan's wide accessors");
-    size_t consumed = 0;
-    for (size_t off = 0; off < span;) {
+    size_t consumed = 0, off = 0;
+    for (size_t beyond = 0; off < span || (listed(wide, at + off) && beyond++ < MAX_BEYOND);) {
         ZydisDecodedInstruction i;
         ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
-        if (!hooked::decode(code + off, avail - off, i, ops))
+        if (off >= avail || !hooked::decode(code + off, avail - off, i, ops))
             return hooked::failed(out, "a covered instruction does not decode");
         for (uint64_t w : wide)
             if (w > at + off && w < at + off + i.length)
@@ -222,23 +231,23 @@ inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t 
         off += i.length;
     }
     extstub::Emit e(out);
-    for (size_t off = 0; off < consumed;) {
+    for (size_t k = 0; k < consumed;) {
         ZydisDecodedInstruction i;
         ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
-        hooked::decode(code + off, avail - off, i, ops);
-        if (listed(wide, at + off)) {
-            hooked::Encoded w = widen(code + off, avail - off);
+        hooked::decode(code + k, avail - k, i, ops);
+        if (listed(wide, at + k)) {
+            hooked::Encoded w = widen(code + k, avail - k);
             if (!w.ok) {
-                std::snprintf(out.error, sizeof out.error, "+0x%zx %s", off, w.error);
+                std::snprintf(out.error, sizeof out.error, "+0x%zx %s", k, w.error);
                 return out;
             }
             e.raw(w.bytes, w.length);
         } else {
             if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE)
                 return hooked::failed(out, "a covered instruction before the last wide one is rip-relative");
-            e.raw(code + off, i.length);
+            e.raw(code + k, i.length);
         }
-        off += i.length;
+        k += i.length;
     }
     e.back();
     if (!e.ok())

@@ -162,6 +162,26 @@ static void run_tests()
     const uint64_t shl_or[] = {0x1000, 0x1002};
     s = wd::run(mov_first.b, sizeof mov_first.b, 0x1000, 5, shl_or);
     expect(stub_starts(s, {0x48, 0xd3, 0xe2, 0x48, 0x09, 0x53, 0x10}) && s.original == 5, "shl and or widen together");
+
+    // Sess_ControllerSystem_ApplyRecord 0x14389cce5: mov eax, [rax+0x98], then bt eax, ebx right before its jae.
+    Code load_bt{0x8b, 0x80, 0x98, 0x00, 0x00, 0x00, 0x0f, 0xa3, 0xd8, 0x0f, 0x83, 0x67, 0x01, 0x00, 0x00};
+    const uint64_t load_and_bt[] = {0x14389cce5, 0x14389cceb};
+    s = wd::run(load_bt.b, sizeof load_bt.b, 0x14389cce5, 6, load_and_bt);
+    expect(stub_starts(s, {0x48, 0x8b, 0x80, 0x98, 0x00, 0x00, 0x00, 0x48, 0x0f, 0xa3, 0xd8}) && s.original == 9,
+           "a listed bt right after the span joins the run, which returns past it");
+    const uint64_t load_only[] = {0x14389cce5};
+    s = wd::run(load_bt.b, sizeof load_bt.b, 0x14389cce5, 6, load_only);
+    expect(stub_starts(s, {0x48, 0x8b, 0x80, 0x98, 0x00, 0x00, 0x00}) && s.original == 6,
+           "an unlisted instruction after the span stays in the game's bytes");
+    const uint64_t skip_middle[] = {0x14060556e, 0x140605574};
+    Code middle{0xd3, 0xe2, 0x41, 0x0f, 0xa3, 0xc8, 0x0f, 0xa3, 0xd8, 0x0f, 0x83, 0xb6, 0x00, 0x00, 0x00};
+    s = wd::run(middle.b, sizeof middle.b, 0x14060556e, 6, skip_middle);
+    expect(stub_starts(s, {0x48, 0xd3, 0xe2, 0x41, 0x0f, 0xa3, 0xc8, 0x48, 0x0f, 0xa3, 0xd8}) && s.original == 9,
+           "a run past the span takes the whole span, copying what is not listed");
+    Code chain{0xd3, 0xe2, 0xf7, 0xd2, 0xf7, 0xd2, 0xf7, 0xd2, 0xf7, 0xd2, 0xf7, 0xd2, 0xf7, 0xd2, 0xf7, 0xd2};
+    const uint64_t every[] = {0x3000, 0x3002, 0x3004, 0x3006, 0x3008, 0x300a, 0x300c, 0x300e};
+    s = wd::run(chain.b, sizeof chain.b, 0x3000, 6, every);
+    expect(s.ok && s.original == 6 + 2 * wd::MAX_BEYOND, "a run takes at most MAX_BEYOND instructions past the span");
 }
 
 #if defined(__x86_64__) && defined(__linux__)
@@ -216,6 +236,13 @@ static void execute_tests()
     cap::extstub::Stub c = wd::run(clear.b, sizeof clear.b, 0x2000, 5, pair);
     execute(c, {.rbx = reinterpret_cast<uint64_t>(mask), .rdx = 1ull << 40});
     expect(mask[2] == ((1ull << 3) | (1ull << 31) | (1ull << 32) | (1ull << 63)), "not and and clear id 40's bit only");
+    Code past{0x8b, 0x53, 0x10, 0x89, 0xc0, 0xd3, 0xea};
+    const uint64_t load_shift[] = {0x3000, 0x3005};
+    cap::extstub::Stub r = wd::run(past.b, sizeof past.b, 0x3000, 5, load_shift);
+    uint64_t state[4] = {};
+    state[2] = 1ull << 40;
+    Regs out = execute(r, {.rbx = reinterpret_cast<uint64_t>(state), .rcx = 40});
+    expect(r.original == 7 && out.rdx == 1, "a run past the span runs the listed shift on the 64-bit mask");
 }
 
 #endif

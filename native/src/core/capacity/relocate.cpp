@@ -455,7 +455,7 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
         return false;
     }
     if (x.accessor.field == cap::Field::wide) {
-        size_t avail = size_t(x.span.length) + cap::hooked::MAX_INSN;
+        size_t avail = std::min<size_t>(cap::wide::run_bytes(x.span.length), size_t(end - x.at));
         if (!swofty::mem::readable(uintptr_t(x.at), avail)) {
             std::snprintf(x.patch.error, sizeof x.patch.error, "its span is not readable");
             return false;
@@ -466,8 +466,26 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
             return false;
         }
         x.encoded.original = x.stub.original;
+        if (x.stub.original > x.span.length) {
+            const uint64_t past = x.at + x.span.length, run_end = x.at + x.stub.original;
+            if (cap::hooked::lands(reinterpret_cast<const uint8_t *>(begin), begin, end, past, run_end)) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "a branch of its function lands in its run past the span");
+                return false;
+            }
+            std::string held = runtime::loader::bindings().resolved_inside(uintptr_t(past), uintptr_t(run_end));
+            if (!held.empty()) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "its run past the span holds the binding %s", held.c_str());
+                return false;
+            }
+        }
     }
     return true;
+}
+
+// The bytes a hooked accessor takes from the game: its span, or its wide run when that goes on past the span.
+uint32_t hooked_extent(const Pending &x)
+{
+    return std::max<uint32_t>(x.span.length, x.accessor.field == cap::Field::wide ? x.encoded.original : 0u);
 }
 
 // True when the instruction ending at `at` is a call.
@@ -550,9 +568,11 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
         return "the inline hook could not be created";
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
-    if (!tramp || orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)
+    const bool past = x.accessor.field == cap::Field::wide && x.encoded.original > orig.size();
+    const size_t copied = past ? orig.size() : x.encoded.original;
+    if (!tramp || orig.size() < copied || std::memcmp(tramp, orig.data(), copied) != 0)
         return "the trampoline does not start with the site's instruction";
-    uint64_t back = reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
+    uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
     if (built_stub(x.accessor.field)) {
         std::memcpy(stub, x.stub.bytes, x.stub.length);
         std::memcpy(stub + x.stub.back, &back, sizeof back);
@@ -608,7 +628,7 @@ const char *measure(std::vector<Pending> &pending, const std::vector<safetyhook:
             return buffer;
         }
         x.span = longer;
-        extents[i].span = longer.length;
+        extents[i].span = hooked_extent(x);
         grew = true;
     }
     if (!grew)
@@ -771,7 +791,7 @@ bool apply(const cap::Plan &p)
     std::vector<cap::hooked::Extent> extents(pending.size());
     for (size_t i = 0; i < pending.size(); i++) {
         hooked += pending[i].patch.hooked ? 1 : 0;
-        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? pending[i].span.length : 0u};
+        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? hooked_extent(pending[i]) : 0u};
     }
     size_t clash_hooked = 0, clash_other = 0;
     if (cap::hooked::clash(extents, clash_hooked, clash_other)) {
