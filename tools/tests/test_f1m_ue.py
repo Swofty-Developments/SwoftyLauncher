@@ -11,6 +11,7 @@ import catalog
 import gen_project
 import glb
 import iostore
+import substitutes
 from cityhash import name_id
 from usmap import Usmap
 
@@ -280,6 +281,37 @@ class Catalog(unittest.TestCase):
             '/Game/Environment/Props/FencingWalls/Barrier_Safer_S01/Models/SM_Barrier_Safer_C001': {
                 'class': 'StaticMesh', 'size': [400, 20, 102], 'triangles': 52},
         })
+
+
+
+class Substitutes(unittest.TestCase):
+    CATALOG = {
+        '/Game/Environment/Props/FencingWalls/B/SM_Barrier_4m': {'class': 'StaticMesh', 'size': [400, 20, 100]},
+        '/Game/Environment/Props/FencingWalls/B/SM_Barrier_2m': {'class': 'StaticMesh', 'size': [200, 20, 100]},
+        '/Game/SharedAssets/Foliage/Trees/P/SM_Pine': {'class': 'StaticMesh', 'size': [600, 600, 1200]},
+        '/Game/SharedAssets/Foliage/Trees/P/T_Pine': {'class': 'Texture2D', 'dimensions': [1024, 1024]},
+    }
+
+    def test_the_closest_size_in_the_kinds_folders_wins(self):
+        placements = [{'stock': 'f1_25/barrier_a', 'kind': 'barrier', 'size': [0.2, 1.0, 4.0]},
+                      {'stock': 'f1_25/barrier_b', 'kind': 'barrier', 'size': [2.1, 1.0, 0.2]},
+                      {'stock': 'f1_25/barrier_a', 'kind': 'barrier', 'size': [0.2, 1.0, 4.0]},
+                      {'stock': 'f1_25/tree', 'kind': 'tree', 'size': [60.0, 120.0, 60.0]},
+                      {'stock': 'f1_25/grass_tex', 'kind': 'texture'},
+                      {'stock': 'f1_25/sign', 'kind': 'sign', 'size': [3.0, 1.0, 0.1]}]
+        table, unplaced = substitutes.pick(placements, self.CATALOG,
+                                           overrides={'f1_25/sign': {'asset': '/Game/X/SM_Board', 'yaw': 0.0}})
+        a = table['f1_25/barrier_a']
+        self.assertEqual((a['asset'].rsplit('/', 1)[1], a['yaw'], a['scale']), ('SM_Barrier_4m', 0.0, 1.0))
+        b = table['f1_25/barrier_b']
+        self.assertEqual((b['asset'].rsplit('/', 1)[1], b['yaw']), ('SM_Barrier_2m', 90.0))
+        self.assertAlmostEqual(b['scale'], 1.0164, places=3)
+        self.assertEqual(table['f1_25/sign'], {'asset': '/Game/X/SM_Board', 'yaw': 0.0})
+        self.assertIn('needs scale 10.00', unplaced['f1_25/tree'])
+        self.assertNotIn('f1_25/grass_tex', table)
+
+    def test_placements_map_to_ue_axes(self):
+        self.assertEqual(substitutes.ue_size([1.0, 2.0, 3.0]), [300.0, 100.0, 200.0])
 
 
 if __name__ == '__main__':
