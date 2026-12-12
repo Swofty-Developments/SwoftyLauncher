@@ -2,6 +2,7 @@
 //! seat and contract; a card opens every field of the person to edit, and up to four people compare side by side.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -24,7 +25,16 @@ const FIELD_W: f32 = 190.;
 
 /// The fields of a person's panel, by group; ratings follow.
 const PROFILE: [&str; 6] = ["first", "last", "code", "country", "born", "age"];
-const CONTRACT: [&str; 5] = ["team", "series", "seat", "salary", "until"];
+const CONTRACT: [&str; 8] = [
+    "team",
+    "series",
+    "seat",
+    "salary",
+    "until",
+    "next_team",
+    "next_salary",
+    "next_until",
+];
 const STATUS: [&str; 7] = [
     "retired",
     "retires_at",
@@ -163,6 +173,10 @@ impl Shell {
                 _ => None,
             };
             let colour = team_colour(team, p.text_placeholder);
+            let logo = match &group {
+                Group::Team(t) => open.pictures.logos.get(t),
+                _ => None,
+            };
             let title = match (&group, team) {
                 (Group::Team(_), Some(t)) => t.name.clone(),
                 (Group::Team(t), None) => trf!("Team {id}", id = t),
@@ -203,6 +217,7 @@ impl Shell {
                             .gap(px(10.))
                             .items_center()
                             .child(div().w(px(4.)).h(px(18.)).rounded(px(2.)).bg(colour))
+                            .children(logo.map(|l| img(l.clone()).size(px(22.)).flex_shrink_0()))
                             .child(
                                 div()
                                     .text_size(px(14.))
@@ -263,6 +278,12 @@ impl Shell {
     ) -> AnyElement {
         let colour = team_colour(team, p.accent);
         let id = row.id;
+        let pictures = self.save_editor.open.as_ref().map(|o| &o.pictures);
+        let face = pictures.and_then(|pi| pi.faces.get(&id));
+        let flag = view
+            .field("country")
+            .and_then(|f| row.cells[f].value.int())
+            .and_then(|c| pictures.and_then(|pi| pi.flags.get(&c)));
         let code = text_of(view, row, "code");
         let country = text_of(view, row, "country");
         let age = text_of(view, row, "age");
@@ -299,7 +320,7 @@ impl Shell {
             .child(
                 h_flex()
                     .gap(px(10.))
-                    .child(person_face(&row.label, colour, 42., p))
+                    .child(person_face(&row.label, face, colour, 42., p))
                     .child(
                         v_flex()
                             .flex_1()
@@ -328,6 +349,7 @@ impl Shell {
                                                 .child(code.to_owned()),
                                         )
                                     })
+                                    .children(flag.map(|f| img(f.clone()).size(px(16.)).flex_shrink_0()))
                                     .child(div().truncate().child(country.to_owned())),
                             ),
                     )
@@ -415,7 +437,13 @@ impl Shell {
         let id = row.id;
         let head = h_flex()
             .gap(px(12.))
-            .child(person_face(&row.label, colour, 56., p))
+            .child(person_face(
+                &row.label,
+                open.pictures.faces.get(&row.id),
+                colour,
+                56.,
+                p,
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -606,7 +634,13 @@ impl Shell {
                 .w(px(col_w))
                 .flex_shrink_0()
                 .gap(px(8.))
-                .child(person_face(&row.label, colour, 26., p))
+                .child(person_face(
+                    &row.label,
+                    open.pictures.faces.get(&row.id),
+                    colour,
+                    26.,
+                    p,
+                ))
                 .child(
                     div()
                         .min_w_0()
@@ -739,22 +773,33 @@ impl Shell {
     }
 }
 
-/// A person's round face: their initials on their team's colour.
-pub(crate) fn person_face(name: &str, colour: Hsla, size: f32, p: Palette) -> Div {
-    div()
+/// A person's round face: their picture from the game's files on their team's colour, else their initials on it.
+pub(crate) fn person_face(
+    name: &str,
+    image: Option<&Arc<Image>>,
+    colour: Hsla,
+    size: f32,
+    p: Palette,
+) -> Div {
+    let face = div()
         .size(px(size))
         .flex_shrink_0()
         .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(colour.opacity(0.85))
+        .overflow_hidden()
         .border_1()
-        .border_color(colour)
-        .text_color(p.on_accent)
-        .text_size(px(size * 0.38))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(initials(name))
+        .border_color(colour);
+    match image {
+        Some(image) => face.bg(colour.opacity(0.3)).child(img(image.clone()).size_full()),
+        None => face
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(colour.opacity(0.85))
+            .text_color(p.on_accent)
+            .text_size(px(size * 0.38))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(initials(name)),
+    }
 }
 
 #[cfg(test)]
