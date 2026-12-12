@@ -880,6 +880,10 @@ va	field	old	new	site	section	evidence	notes
 0x1434ce7f3	fsite	0x383	4983f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d0a00	
 0x1434ce7f3	fsite	0x383	4983f81a	ea	.xtls	scan:relocations.py fsites, start 0x1434be7a0	
 0x1434ce7f3	fsite	0x383	4983f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c0d30	
+0x1434ce823	imm	0x17	VEHICLES - 1	Game_PitLane_Deserialize_StateFromStream+0x3b3	.xtls	decomp:own disasm of Game_PitLane_Deserialize_StateFromStream 0x1434ce470	seat bound before the restored record's reset: cmp dword ptr [rax + 0xe0], 0x17; jg 0x1434ce660 skips Game_Pitlane_ApplyVehicleResetState for seats 24 and up after a flashback; raised to VEHICLES - 1 like that function's own seat bound (+0x45) with the box splines extension; signed, so the safety car (0x63) stays skipped as stock
+0x1434ce823	fsite	0x3b3	83b8e000000017	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d0a00	
+0x1434ce823	fsite	0x3b3	83b8e000000017	ea	.xtls	scan:relocations.py fsites, start 0x1434be7a0	
+0x1434ce823	fsite	0x3b3	83b8e000000017	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c0d30	
 0x1434cebfb	imm	0x1a	VEHICLES - 1	Game_PitLane_OnGarageCrewMessage+0x1b	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r9, 0x1a; ja 0x1434cec10; raised to VEHICLES - 1: the reads it guards are extension rows of the pit plans or tables sized by the participants
 0x1434cebfb	fsite	0x1b	4983f91a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
 0x1434cebfb	fsite	0x1b	4983f91a	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	

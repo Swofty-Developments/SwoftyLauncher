@@ -379,6 +379,36 @@ int main()
     test_stock_state_alias();
     test_system_pair_owner_proof();
     test_stock_allocator_witness();
+    {
+        std::array<uint8_t, 0x140> record{}, back{};
+        for (size_t i = 0; i < record.size(); i++)
+            record[i] = uint8_t(i * 7 + 1);
+        std::array<uint8_t, pl::STREAM_RECORD> packed{};
+        pl::pack(record.data(), pl::RECORD_FIELDS, packed.data());
+        expect(packed[0] == record[0x10] && packed[0x40] == record[0x50] && packed[0x80] == record[0xd4] &&
+                   packed[0x94] == record[0xf0] && packed[0x98] == record[0x138] && packed[0x9e] == record[0x109],
+               "a record packs in the order the stock writer stores it");
+        expect(packed[pl::field_place(pl::RECORD_FIELDS, 0x105)] == record[0x105] &&
+                   packed[pl::field_place(pl::RECORD_FIELDS, 0x109)] == record[0x109],
+               "the interpolated bytes sit where the stock interpolate slot reads them");
+        pl::unpack(back.data(), pl::RECORD_FIELDS, packed.data());
+        bool same = true;
+        for (const pl::StreamField &f : pl::RECORD_FIELDS)
+            same = same && std::memcmp(back.data() + f.at, record.data() + f.at, f.size) == 0;
+        expect(same && back[0xe4] == 0 && back[0x10a] == 0, "a record unpacks its fields and nothing else");
+    }
+    {
+        constexpr uint8_t first = uint8_t(pit::STOCK_VEHICLES), count = uint8_t(cap::VEHICLES - pit::STOCK_VEHICLES);
+        std::vector<uint8_t> tail(pl::tail_size(count));
+        pl::write_tail_header(tail.data(), first, count);
+        expect(pl::tail_size(count) == 6 + 37 * 176, "the tail for vehicles 27 to 63 is 6518 bytes");
+        expect(pl::STREAM_STOCK_SIZE + pl::tail_size(count) < 0xff00, "the stock state and its tail stay under 0xff00");
+        expect(pl::tail_header_ok(tail.data(), tail.size(), first, count), "a written header reads back");
+        expect(!pl::tail_header_ok(tail.data(), tail.size() - 1, first, count), "a state too short for the tail has none");
+        expect(!pl::tail_header_ok(tail.data(), tail.size(), first, uint8_t(count - 1)), "a tail for other vehicles is refused");
+        tail[0] ^= 1;
+        expect(!pl::tail_header_ok(tail.data(), tail.size(), first, count), "bytes without the magic are not a tail");
+    }
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }
