@@ -7,7 +7,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::*;
-use serde_json::json;
+use swofty_core::social::NewReport;
 use swofty_i18n::{tr, trf};
 
 use crate::shell::Shell;
@@ -124,8 +124,13 @@ impl Shell {
             cx.notify();
             return;
         }
-        let body = json!({ "target": r.target.kind, "id": r.target.id, "reason": reason, "note": note });
-        let Some(api) = super::api(self) else {
+        let report = NewReport {
+            target: r.target.kind.to_owned(),
+            id: r.target.id.clone(),
+            reason: reason.to_owned(),
+            note,
+        };
+        let Some(client) = super::client(self) else {
             return;
         };
         if let Some(r) = self.social.report.as_mut() {
@@ -136,14 +141,14 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move { api.post_value("/v1/social/reports", &body) })
+                .spawn(async move { client.report(&report) })
                 .await;
             this.update(cx, |s, cx| {
                 if let Some(r) = s.social.report.as_mut() {
                     r.sending = false;
                     match done {
                         Ok(_) => r.sent = true,
-                        Err(e) => r.error = Some(e.message),
+                        Err(e) => r.error = Some(e.to_string()),
                     }
                 }
                 cx.notify();

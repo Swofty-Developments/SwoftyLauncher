@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use swofty_core::online::server::api::Api;
+use swofty_core::social::client::Client;
 use swofty_core::social::events::Poll;
 use swofty_core::social::{ActivityKind, ActivityReport, Notification, Status, UserCard};
 use swofty_i18n::tr;
@@ -327,8 +327,8 @@ pub(crate) fn mock() -> bool {
 }
 
 /// The signed-in player's client for the social API.
-pub(crate) fn api(shell: &Shell) -> Option<Api> {
-    shell.account.session.as_ref().map(|s| Api::new(&s.token))
+pub(crate) fn client(shell: &Shell) -> Option<Client> {
+    shell.account.session.as_ref().map(|s| Client::new(&s.token))
 }
 
 /// The dialogs the Friends page opens over the whole window.

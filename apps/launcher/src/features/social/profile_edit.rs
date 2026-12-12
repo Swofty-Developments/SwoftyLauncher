@@ -320,7 +320,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         let Some(editor) = self.social.editor.as_mut() else {
@@ -328,36 +328,26 @@ impl Shell {
         };
         editor.saving = true;
         cx.notify();
-        let body = serde_json::to_value(&edit).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let saved = cx
                 .background_executor()
-                .spawn(
-                    async move { api.call_json::<serde_json::Value>("PATCH", "/v1/social/me", Some(&body)) },
-                )
+                .spawn(async move { client.patch_me(&edit) })
                 .await;
             this.update(cx, |s, cx| {
                 match saved {
-                    Ok(answer) => {
-                        let profile = answer
-                            .get("profile")
-                            .cloned()
-                            .and_then(|v| serde_json::from_value::<Profile>(v).ok());
-                        if let Some(profile) = profile {
-                            s.social.profile.shown = Some(profile);
-                        } else if let Some(shown) = s.social.profile.shown.as_mut() {
-                            apply(shown, &draft);
-                        }
+                    Ok(profile) => {
+                        s.social.profile.shown = Some(profile);
                         s.social.editor = None;
                     }
                     Err(e) => {
                         if let Some(editor) = s.social.editor.as_mut() {
                             editor.saving = false;
-                            match field_of(&e.message) {
+                            let message = e.to_string();
+                            match field_of(&message) {
                                 Some(field) => {
-                                    editor.errors.insert(field, e.message);
+                                    editor.errors.insert(field, message);
                                 }
-                                None => editor.general = Some(e.message),
+                                None => editor.general = Some(message),
                             }
                         }
                     }
@@ -954,7 +944,7 @@ mod tests {
 
     #[test]
     fn only_changed_fields_are_sent() {
-        let was = super::super::profile::mock_profile("swofty").unwrap();
+        let was = swofty_core::social::mock::me(1_765_500_000).profile;
         let mut draft = Draft {
             name: was.user.name.clone(),
             handle: was.user.handle.clone(),
