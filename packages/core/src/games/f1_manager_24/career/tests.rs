@@ -304,6 +304,7 @@ fn every_section_reads_the_fixture() {
         "Front and Rear Jacks"
     );
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
+    assert!(!crew.fields[crew.field("stat32").unwrap()].proven);
     let results = career.view("results").unwrap();
     assert_eq!(results.rows[0].label, "Lando Norris");
     assert_eq!(results.fields[results.field("race1").unwrap()].label, "1 Bahrain");
@@ -451,6 +452,16 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
             .unwrap()
     };
     assert_eq!((engineer_of(8), engineer_of(3)), (1, 0));
+    let standing = |driver: i64| -> (i64, i64, i64) {
+        db.conn
+            .query_row(
+                "SELECT Points, Position, RaceFormula FROM Races_DriverStandings WHERE SeasonID = 2025 AND DriverID = ?1",
+                [driver],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!((standing(8), standing(3)), ((0, 5, 1), (26, 1, 1)));
     assert!(
         career
             .changes()
@@ -494,6 +505,23 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
 }
 
 #[test]
+fn a_pit_crew_stat_moves_its_month_start_with_it() {
+    let (_, path) = fixture("pit-crew");
+    let mut career = Career::open(&path).unwrap();
+    career.set_field("pitcrew", 1, "stat32", "90").unwrap();
+    let stat: (f64, f64) = career
+        .db()
+        .conn
+        .query_row(
+            "SELECT Val, MonthStartVal FROM Staff_PitCrew_PerformanceStats WHERE TeamID = 1 AND StatID = 32",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(stat, (90.0, 90.0));
+}
+
+#[test]
 fn a_driver_takes_a_free_race_number_and_the_champion_keeps_the_1() {
     let (_, path) = fixture("race-numbers");
     let mut career = Career::open(&path).unwrap();
@@ -510,7 +538,7 @@ fn a_driver_takes_a_free_race_number_and_the_champion_keeps_the_1() {
     };
     let drivers = career.view("drivers").unwrap();
     let f = drivers.field("number").unwrap();
-    assert!(drivers.fields[f].editable && !drivers.fields[f].proven);
+    assert!(drivers.fields[f].editable && drivers.fields[f].proven);
 
     career.set_field("drivers", 1, "number", "#7").unwrap();
     assert_eq!(number(&career, 1), Cell::Int(7));

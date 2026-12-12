@@ -3,9 +3,10 @@
 
 use serde::Serialize;
 
-use super::{Adds, Builder, Child, Choices, Domain, Kind, Label, Removes, Section, Spec};
+use super::{Adds, After, Builder, Child, Choices, Domain, Kind, Label, Removes, Section, Spec};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Cell, Db, sql};
+use crate::games::f1_manager_24::career::edit::{Edit, Writer};
 use crate::games::f1_manager_24::career::names;
 
 pub(super) const DOMAIN: Domain = Domain {
@@ -14,8 +15,35 @@ pub(super) const DOMAIN: Domain = Domain {
         Section::of("facilities", "Facilities", "TEAMS", facilities),
         Section::of("pitcrew", "Pit crew", "TEAMS", pit_crew),
     ],
-    after: &[],
+    after: &[After {
+        tables: &[CREW_STATS],
+        run: month_start,
+    }],
 };
+
+const CREW_STATS: &str = "Staff_PitCrew_PerformanceStats";
+
+/// Moves a pit crew stat's value at the start of the month along with its value: the game's pit crew screens count
+/// from the month's start, so a new value alone still shows the old one there.
+fn month_start(w: &mut Writer) -> Result<()> {
+    let moved: Vec<(i64, Cell)> = w
+        .changes()
+        .iter()
+        .filter(|c| {
+            c.edit.table.eq_ignore_ascii_case(CREW_STATS) && c.edit.column.eq_ignore_ascii_case("Val")
+        })
+        .map(|c| (c.edit.rowid, c.edit.value.clone()))
+        .collect();
+    for (rowid, value) in moved {
+        w.set(&Edit {
+            table: CREW_STATS.into(),
+            rowid,
+            column: "MonthStartVal".into(),
+            value,
+        })?;
+    }
+    Ok(())
+}
 
 const ENGINES: Choices = Choices::of(
     "SELECT Value, Name FROM Parts_Enum_EngineManufacturers ORDER BY Value",
@@ -166,9 +194,7 @@ fn pit_crew(db: &Db, _: &str) -> Result<Spec> {
                 .collect()
         })
         .map_err(sql)?;
-    let mut b = Builder::new()
-        .proven()
-        .show("team", "Team", Kind::Text, "t.TeamName");
+    let mut b = Builder::new().show("team", "Team", Kind::Text, "t.TeamName");
     let mut joins = String::new();
     for (stat, name) in &stats {
         let alias = format!("p{stat}");

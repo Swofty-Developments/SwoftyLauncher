@@ -1,8 +1,8 @@
 //! Drivers and the four kinds of staff: who they are, their contracts now and next, and their ratings.
 
-use super::{Adds, Builder, COUNTRIES, Domain, Kind, New, Removes, SERIES, Section, Spec, TEAMS};
+use super::{Adds, After, Builder, COUNTRIES, Domain, Kind, New, Removes, SERIES, Section, Spec, TEAMS};
 use crate::Result;
-use crate::games::f1_manager_24::career::db::{Db, sql};
+use crate::games::f1_manager_24::career::db::{Cell, Db, sql};
 use crate::games::f1_manager_24::career::edit::Writer;
 use crate::games::f1_manager_24::career::{names, person, transfer};
 
@@ -14,8 +14,55 @@ pub(super) const DOMAIN: Domain = Domain {
         Section::of("aero", "Heads of aerodynamics", "PEOPLE", staff),
         Section::of("directors", "Sporting directors", "PEOPLE", staff),
     ],
-    after: &[],
+    after: &[After {
+        tables: &["Staff_Contracts"],
+        run: standings,
+    }],
 };
+
+/// Gives every driver in a race seat a line in the current season's standings of the seat's series, as the game
+/// does for a driver it signs: no points, placed after the others. Without it the game shows the seat as vacant on
+/// Home and leaves the driver out of the standings.
+fn standings(w: &mut Writer) -> Result<()> {
+    let missing: Vec<(i64, i64)> = w
+        .db()
+        .conn
+        .prepare(
+            "SELECT DISTINCT c.StaffID, t.Formula FROM Staff_Contracts c \
+             JOIN Teams t ON t.TeamID = c.TeamID \
+             JOIN Staff_DriverData d ON d.StaffID = c.StaffID \
+             WHERE c.ContractType = 0 AND c.PosInTeam IN (1, 2) AND NOT EXISTS ( \
+               SELECT 1 FROM Races_DriverStandings s WHERE s.DriverID = c.StaffID AND s.RaceFormula = t.Formula \
+               AND s.SeasonID = (SELECT CurrentSeason FROM Player_State)) \
+             ORDER BY c.StaffID",
+        )
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    for (driver, formula) in missing {
+        let (season, position): (i64, i64) = w
+            .db()
+            .conn
+            .query_row(
+                "SELECT ps.CurrentSeason, COALESCE((SELECT CASE WHEN max(s.Position) > 0 THEN max(s.Position) + 1 \
+                 ELSE 0 END FROM Races_DriverStandings s WHERE s.SeasonID = ps.CurrentSeason AND s.RaceFormula = ?1), 0) \
+                 FROM Player_State ps",
+                [formula],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(sql)?;
+        w.insert(
+            "Races_DriverStandings",
+            &[
+                ("SeasonID", Cell::Int(season)),
+                ("DriverID", Cell::Int(driver)),
+                ("Points", Cell::Int(0)),
+                ("Position", Cell::Int(position)),
+                ("RaceFormula", Cell::Int(formula)),
+            ],
+        )?;
+    }
+    Ok(())
+}
 
 /// The staff types the editor has a section for: (section id, StaffType).
 const STAFF: &[(&str, i64)] = &[
@@ -91,8 +138,7 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
                  (SELECT min(n.Number) FROM Staff_DriverNumbers n WHERE n.CurrentHolder = b.StaffID))",
                 "Staff_DriverNumbers",
                 set_number,
-            )
-            .unproven();
+            );
     }
     b = b
         .edit(
