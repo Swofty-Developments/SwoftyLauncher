@@ -1,0 +1,44 @@
+#pragma once
+
+#include "core/capacity/relocate_logic.hpp"
+#include "core/runtime/build.hpp"
+
+#include <safetyhook.hpp>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+// What the plans that widen 32-bit vehicle masks to 64 bits share (plans_ai_masks.cpp, plans_ai_yellow.cpp,
+// plans_ai_neighbours.cpp): the shape of their rows, their switch, the mid hooks that zero a new owner's upper halves,
+// and the line that logs it once.
+
+namespace swofty_core::capacity::wide_plan {
+
+// Every row widens one instruction of a 32-bit mask (old value 32), found by its image RVA on each build it names.
+template <size_t N> constexpr bool rows_ok(const Accessor (&rows)[N])
+{
+    for (const Accessor &a : rows)
+        if (a.field != Field::wide || a.old_value != 32 || a.value != DERIVE || !is_image(a.fn) || !fn_table_ok(a.fn.at))
+            return false;
+    return true;
+}
+
+// The plan's switch (p.env) is exactly "1" and the game is Steam 1.0.145. A plan switched on for another build logs
+// that it is refused.
+bool steam_only(const Plan &p);
+
+// A disabled mid hook at the signature, which must resolve to its RVA on this build, overwrite exactly `length` bytes
+// and claim them for the plan (claim_hook). Empty after a log line when any of that fails.
+std::optional<safetyhook::MidHook> mid(const Plan &p, const runtime::Sig &sig, size_t length, safetyhook::MidHookFn fn);
+
+// Enables the hooks and keeps them for the life of the process; false when one does not enable.
+bool keep(std::span<safetyhook::MidHook> hooks);
+
+// Zeroes the dword at each offset of `owner` (the upper halves its constructor or reset leaves at 32 or stale) and,
+// the first time, logs that it did for the plan's `what`.
+void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std::atomic<bool> &seen, const char *what);
+
+}

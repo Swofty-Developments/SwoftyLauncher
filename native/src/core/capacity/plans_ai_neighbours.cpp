@@ -2,13 +2,12 @@
 
 #include "core/capacity/port.hpp"
 #include "core/capacity/relocate.hpp"
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/build.hpp"
 
 #include <swofty/mixin.hpp>
 
 #include <safetyhook.hpp>
-
-#include <windows.h>
 
 #include <atomic>
 #include <cstdint>
@@ -54,10 +53,7 @@ namespace swofty_core::capacity::ai_neighbours {
 
 namespace {
 
-namespace cap = swofty_core::capacity;
-
 constexpr const char *ENV = "SWOFTY_CAP_AI_NEIGHBOURS";
-constexpr cap::Build STEAM = cap::Build::steam_1_0_145;
 constexpr uint32_t TEST_SIZE = 0x98;
 constexpr uint32_t UPPER_HALVES[] = {0x54, 0x5c, 0x94};
 constexpr uint32_t SIDE_A = 0x50, SIDE_B = 0x58;
@@ -66,14 +62,7 @@ constexpr uintptr_t ZF = 0x40;
 
 #include "core/capacity/plans_ai_neighbours_sites.inc"
 
-template <size_t N> constexpr bool wide_rows_ok(const Accessor (&rows)[N])
-{
-    for (const Accessor &a : rows)
-        if (a.field != Field::wide || a.old_value != 32 || a.value != DERIVE || !is_image(a.fn) || !fn_table_ok(a.fn.at))
-            return false;
-    return true;
-}
-static_assert(wide_rows_ok(AI_NEIGHBOUR_SITES));
+static_assert(wide_plan::rows_ok(AI_NEIGHBOUR_SITES));
 
 constexpr runtime::Sig CTOR_JOIN{"Alongside test constructor join",
                                  "C7 80 94 00 00 00 20 00 00 00 49 8B 4D 30 48 89 41 50",
@@ -101,18 +90,7 @@ static_assert(port::ports_ok(PORTS));
 
 std::atomic<bool> zeroed_seen{false};
 
-void on_ctor_join(safetyhook::Context &c)
-{
-    if (!c.rax)
-        return;
-    auto *test = reinterpret_cast<uint8_t *>(c.rax);
-    for (uint32_t at : UPPER_HALVES)
-        std::memset(test + at, 0, sizeof(uint32_t));
-    if (!zeroed_seen.exchange(true))
-        swofty::log("[cap] ai neighbours: Alongside test 0x%llx made: upper halves +0x54, +0x5c and +0x94 zeroed (logged "
-                    "once)",
-                    (unsigned long long)c.rax);
-}
+void on_ctor_join(safetyhook::Context &c) { wide_plan::zero_upper(plan, c.rax, UPPER_HALVES, zeroed_seen, "new Alongside test"); }
 
 void on_block_flags(safetyhook::Context &c)
 {
@@ -128,53 +106,20 @@ void on_block_flags(safetyhook::Context &c)
     c.rflags = seen ? c.rflags & ~ZF : c.rflags | ZF;
 }
 
-bool requested()
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(ENV, value, sizeof value) == 1 && value[0] == '1';
-}
-
-bool prepare()
-{
-    if (!requested())
-        return false;
-    if (runtime::running_build() != STEAM) {
-        swofty::log("[cap] ai neighbours: Steam 1.0.145 only, so the plan is refused");
-        return false;
-    }
-    return true;
-}
-
-std::optional<safetyhook::MidHook> mid(const runtime::Sig &sig, size_t length, safetyhook::MidHookFn fn)
-{
-    const uint64_t base = swofty::api->module_base();
-    const uintptr_t at = runtime::find(sig, "ai neighbours", "cap");
-    if (!at || at != base + sig.rva)
-        return std::nullopt;
-    auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn, safetyhook::MidHook::StartDisabled);
-    if (!hook || hook->original_bytes().size() != length || !cap::claim_hook(plan, sig.what, at, length)) {
-        swofty::log("[cap] ai neighbours: the hook at %s (0x%llx) did not install over %zu bytes", sig.what,
-                    (unsigned long long)at, length);
-        return std::nullopt;
-    }
-    return std::move(*hook);
-}
+bool prepare() { return wide_plan::steam_only(plan); }
 
 bool finish(uint64_t, uint64_t)
 {
-    auto ctor = mid(CTOR_JOIN, CTOR_JOIN_LENGTH, on_ctor_join);
+    auto ctor = wide_plan::mid(plan, CTOR_JOIN, CTOR_JOIN_LENGTH, on_ctor_join);
     if (!ctor)
         return false;
-    auto block = mid(BLOCK_FLAGS, BLOCK_FLAGS_LENGTH, on_block_flags);
+    auto block = wide_plan::mid(plan, BLOCK_FLAGS, BLOCK_FLAGS_LENGTH, on_block_flags);
     if (!block)
         return false;
+    safetyhook::MidHook hooks[] = {std::move(*block), std::move(*ctor)};
     const port::PortSet set{port::NO_EXTENSION, PORTS};
-    if (!port::apply_ports(plan, std::span<const port::PortSet>(&set, 1)) || !block->enable() || !ctor->enable())
+    if (!port::apply_ports(plan, std::span<const port::PortSet>(&set, 1)) || !wide_plan::keep(hooks))
         return false;
-    static auto *installed_ctor = new safetyhook::MidHook(std::move(*ctor));
-    static auto *installed_block = new safetyhook::MidHook(std::move(*block));
-    (void)installed_ctor;
-    (void)installed_block;
     swofty::log("[cap] ai neighbours: the side and kept masks take ids 0 to 63; a new Alongside test's upper halves start "
                 "at 0");
     return true;
