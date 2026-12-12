@@ -16,8 +16,8 @@ use swofty_core::games::f1_manager_24::career::news::{
 use swofty_core::games::f1_manager_24::career::{Career, Change, loc, names, strings};
 use swofty_i18n::{tr, trf, trn};
 
+use super::Place;
 use super::page::nav_row;
-use super::{Place, terms};
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::scale::{Hit, px};
@@ -260,7 +260,7 @@ impl Shell {
         if self.save_editor.open.as_ref().is_some_and(|o| o.inbox.stale) {
             self.inbox_read();
         }
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };

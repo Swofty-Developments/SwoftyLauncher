@@ -39,6 +39,10 @@ fn standings(w: &mut Writer) -> Result<()> {
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(sql)?;
     for (driver, formula) in missing {
+        w.label(format!(
+            "{}: a line in the standings",
+            transfer::name(w.db(), driver)
+        ));
         let (season, position): (i64, i64) = w
             .db()
             .conn

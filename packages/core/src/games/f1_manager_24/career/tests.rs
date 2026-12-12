@@ -51,7 +51,7 @@ CREATE TABLE Building_Enum_States (State INTEGER PRIMARY KEY NOT NULL, Name TEXT
 CREATE TABLE Buildings (BuildingID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Type INTEGER NOT NULL,
   Name TEXT NOT NULL, UpgradeLevel INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (Type) REFERENCES Building_Enum_Types (Type));
 CREATE TABLE Buildings_HQ (BuildingID INTEGER NOT NULL, BuildingType INTEGER NOT NULL, TeamID INTEGER NOT NULL,
-  DegradationValue decimal (4, 3) NOT NULL DEFAULT (1), BuildingState INTEGER NOT NULL,
+  DegradationValue decimal (4, 3) NOT NULL DEFAULT (1), BuildingState INTEGER NOT NULL, WorkDone INTEGER DEFAULT NULL,
   PRIMARY KEY (BuildingType, TeamID), FOREIGN KEY (BuildingID) REFERENCES Buildings (BuildingID),
   FOREIGN KEY (BuildingState) REFERENCES Building_Enum_States (State), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
 CREATE TABLE Parts_Enum_Type (Value INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
@@ -156,7 +156,8 @@ INSERT INTO Building_Enum_Types VALUES (1, 'Weather Centre'), (2, 'Design Centre
 INSERT INTO Building_Enum_States VALUES (1, 'Constructing'), (2, 'Open');
 INSERT INTO Buildings VALUES (10, 1, '[Building_Weather0]', 0), (11, 1, '[Building_Weather1]', 1),
   (12, 1, '[Building_Weather2]', 2), (20, 2, '[Building_Design1]', 1), (21, 2, '[Building_Design2]', 2);
-INSERT INTO Buildings_HQ VALUES (11, 1, 1, 0.5, 2), (20, 2, 1, 0.9, 2), (12, 1, 2, 0.99, 2), (21, 2, 2, 1.0, 2);
+INSERT INTO Buildings_HQ VALUES (11, 1, 1, 0.5, 2, NULL), (20, 2, 1, 0.9, 2, NULL), (12, 1, 2, 0.99, 2, NULL),
+  (21, 2, 2, 1.0, 2, NULL);
 INSERT INTO Parts_Enum_Type VALUES (0, 'Engine'), (1, 'ERS'), (2, 'Gearbox'), (4, 'FrontWing');
 INSERT INTO Parts_Enum_Stats VALUES (7, 'LowSpeedDownforce'), (10, 'Power'), (11, 'DEPRECATED_PerformanceThreshold'),
   (15, 'Durability');
@@ -196,6 +197,31 @@ INSERT INTO Races_TeamStandings VALUES (2025, 1, 33, 1, 1), (2025, 2, 26, 2, 1);
 INSERT INTO Staff_Driver_RaceRecordBeforeGameStart VALUES (1, 1, 2007, 311, 103, 197, 103, 4406, 61, 0, 1, 7);
 INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 1, 2024, 36, 0, 6, 1, 259, 1, 0, 7, 0),
   (3, 1, 2019, 100, 5, 20, 3, 1000, 6, 1, 2, 0);
+CREATE TABLE Teams_RaceRecordBeforeGameStart (TeamID INTEGER PRIMARY KEY NOT NULL, FirstRace INTEGER, FirstWin INTEGER,
+  LastWin INTEGER, TotalDriverPoles INTEGER, TotalDriverWins INTEGER, TotalDriverPodiums INTEGER,
+  TotalDriverPoints INTEGER, TotalDriverFastestLaps INTEGER, TotalDriverStarts INTEGER,
+  TotalDriverChampionshipWins INTEGER, TotalConstructorChampionshipWins INTEGER);
+CREATE TABLE Teams_RaceRecordSinceGameStart (TeamID INTEGER PRIMARY KEY NOT NULL, TotalDriverWins INTEGER,
+  TotalConstructorChampionshipWins INTEGER);
+INSERT INTO Teams_RaceRecordBeforeGameStart VALUES (1, 1950, 1951, 2019, 230, 238, 773, 9305, 254, 1032, 15, 16),
+  (2, 1966, 1968, 2021, 156, 183, 495, 6000, 160, 900, 12, 8);
+INSERT INTO Teams_RaceRecordSinceGameStart VALUES (1, 2, 1);
+CREATE TABLE Parts_Enum_DevSpeeds (Value INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
+INSERT INTO Parts_Enum_DevSpeeds VALUES (0, 'Normal'), (1, 'Rushed');
+CREATE TABLE Teams_PriorityList_Setting_DevelopCarPartData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  AverageValue INTEGER NOT NULL, Speed INTEGER NOT NULL);
+CREATE TABLE Teams_PriorityList_Setting_DevelopBuildingData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  BuildingType INTEGER NOT NULL, Level INTEGER NOT NULL, DegrationThreshold decimal(3,2) DEFAULT NULL);
+CREATE TABLE Teams_PriorityList_Setting_DevelopStaffData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  StaffType INTEGER NOT NULL, MinAverage INTEGER NOT NULL);
+CREATE TABLE Teams_PriorityList (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, FeatureTypes INTEGER NOT NULL,
+  NodeExecutionBehaviour INTEGER NOT NULL, DevelopCarPartSettingsID INTEGER DEFAULT NULL,
+  DevelopBuildingSettingsID INTEGER DEFAULT NULL, DevelopStaffSettingsID INTEGER DEFAULT NULL);
+INSERT INTO Teams_PriorityList_Setting_DevelopCarPartData VALUES (1, 500, 0);
+INSERT INTO Teams_PriorityList_Setting_DevelopBuildingData VALUES (1, 2, 5, 0.2);
+INSERT INTO Teams_PriorityList_Setting_DevelopStaffData VALUES (1, 0, 50);
+INSERT INTO Teams_PriorityList VALUES (1, 4, 1, NULL, NULL, 1), (2, 3, 1, NULL, 1, NULL), (3, 5, 2, NULL, NULL, NULL),
+  (4, 1, 1, 1, NULL, NULL);
 ";
 
 fn fixture_db() -> Vec<u8> {
@@ -463,13 +489,13 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
             .unwrap()
     };
     assert_eq!((standing(8), standing(3)), ((0, 5, 1), (26, 1, 1)));
-    assert!(
-        career
-            .changes()
-            .last()
-            .unwrap()
-            .label
+    assert!(career.changes().iter().any(|c| {
+        c.label
             .starts_with("Lewis Hamilton takes the seat of Lando Norris")
+    }));
+    assert_eq!(
+        career.changes().last().unwrap().label,
+        "Lewis Hamilton: a line in the standings"
     );
 
     career.swap_seats(5, 1).unwrap();
@@ -503,6 +529,520 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         assert_eq!(rows_of(&career, table, 7), 0, "{table}");
     }
     assert!(career.view("drivers").unwrap().rows.iter().all(|r| r.id != 7));
+}
+
+#[test]
+fn a_team_history_counts_what_came_before_the_career() {
+    let (_, path) = fixture("history");
+    let mut career = Career::open(&path).unwrap();
+    let history = career.view("history").unwrap();
+    assert_eq!(history.rows.len(), 2);
+    assert_eq!(cell(&history, 1, "constructors").text, "16");
+    assert_eq!(cell(&history, 1, "career_titles").text, "1");
+    assert_eq!(cell(&history, 2, "career_wins").text, "0");
+    assert!(history.fields.iter().all(|f| f.proven));
+    career.set_field("history", 2, "constructors", "10").unwrap();
+    assert_eq!(
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                2,
+                "TotalConstructorChampionshipWins"
+            )
+            .unwrap(),
+        Cell::Int(10)
+    );
+}
+
+#[test]
+fn the_ai_works_down_one_list_of_steps() {
+    let (_, path) = fixture("ai");
+    let mut career = Career::open(&path).unwrap();
+    let ai = career.view("ai").unwrap();
+    assert!(ai.fields.iter().all(|f| f.proven));
+    let texts = |id: i64| -> Vec<String> {
+        [
+            "task",
+            "then",
+            "role",
+            "staff_goal",
+            "building",
+            "level",
+            "refurbish",
+            "part_goal",
+            "speed",
+        ]
+        .iter()
+        .map(|k| cell(&ai, id, k).text.clone())
+        .collect()
+    };
+    assert_eq!(
+        texts(1),
+        ["Hire staff", "Moves on", "Driver", "50", "", "", "", "", ""]
+    );
+    assert_eq!(
+        texts(2),
+        [
+            "Refurbish a building",
+            "Moves on",
+            "",
+            "",
+            "Design Centre",
+            "5",
+            "20.0%",
+            "",
+            ""
+        ]
+    );
+    assert_eq!(texts(3)[..2], ["Wait for the steps above", "Waits until done"]);
+    assert_eq!(texts(4)[7..], ["500", "Normal"]);
+    assert!(cell(&ai, 1, "part_goal").target.is_none());
+    career.set_field("ai", 4, "part_goal", "900").unwrap();
+    career.set_field("ai", 1, "staff_goal", "70").unwrap();
+    let db = career.db();
+    assert_eq!(
+        db.cell("Teams_PriorityList_Setting_DevelopCarPartData", 1, "AverageValue")
+            .unwrap(),
+        Cell::Int(900)
+    );
+    assert_eq!(
+        db.cell("Teams_PriorityList_Setting_DevelopStaffData", 1, "MinAverage")
+            .unwrap(),
+        Cell::Int(70)
+    );
+}
+
+#[test]
+fn max_facilities_puts_every_building_of_the_players_team_at_its_top_level() {
+    let (_, path) = fixture("max-facilities");
+    let mut career = Career::open(&path).unwrap();
+    career
+        .db
+        .conn
+        .execute_batch(
+            "UPDATE Buildings_HQ SET BuildingID = 10, DegradationValue = 0.3, BuildingState = 1, WorkDone = 40 \
+             WHERE TeamID = 2 AND BuildingType = 1",
+        )
+        .unwrap();
+    career.preset("max-facilities").unwrap();
+    let hq = |team: i64| -> Vec<(i64, f64, i64, Option<i64>)> {
+        career
+            .db()
+            .conn
+            .prepare(
+                "SELECT BuildingID, DegradationValue, BuildingState, WorkDone FROM Buildings_HQ WHERE TeamID = ?1 \
+                 ORDER BY BuildingType",
+            )
+            .unwrap()
+            .query_map([team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    assert_eq!(hq(2), [(12, 1.0, 2, None), (21, 1.0, 2, None)]);
+    assert_eq!(hq(1), [(11, 0.5, 2, None), (20, 0.9, 2, None)]);
+    assert!(
+        career
+            .changes()
+            .iter()
+            .any(|c| c.label == "Preset: Max facilities")
+    );
+    assert!(
+        career
+            .preset("chaos")
+            .unwrap_err()
+            .to_string()
+            .contains("no preset chaos")
+    );
+    assert!(presets::PRESETS.iter().all(|p| p.proven));
+}
+
+#[test]
+fn equal_cars_gives_every_f1_car_the_grids_average() {
+    let (_, path) = fixture("equal-cars");
+    let mut career = Career::open(&path).unwrap();
+    career.preset("equal-cars").unwrap();
+    let stat = |design: i64, stat: i64| -> (f64, f64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Value, UnitValue FROM Parts_Designs_StatValues WHERE DesignID = ?1 AND PartStat = ?2",
+                [design, stat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!((stat(1, 10), stat(3, 10)), ((625.0, 92.5), (625.0, 92.5)));
+    assert_eq!((stat(6, 15), stat(8, 15)), ((350.0, 55.0), (350.0, 55.0)));
+    let (wing, unit) = stat(4, 7);
+    assert!((wing - 523.1).abs() < 1e-9 && (unit - 4.05).abs() < 1e-9);
+    assert_eq!(stat(5, 7), (597.8, 4.2));
+    assert_eq!(stat(10, 10), (1000.0, 100.0));
+}
+
+#[test]
+fn underdog_gives_the_slowest_chassis_the_grids_best_parts() {
+    let (_, path) = fixture("underdog");
+    let mut career = Career::open(&path).unwrap();
+    career.preset("underdog").unwrap();
+    let stat = |design: i64, stat: i64| -> (f64, f64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Value, UnitValue FROM Parts_Designs_StatValues WHERE DesignID = ?1 AND PartStat = ?2",
+                [design, stat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    let (wing, unit) = stat(2, 7);
+    assert!(
+        (wing - 548.0).abs() < 1e-6 && (unit - 4.1).abs() < 1e-9,
+        "{wing} {unit}"
+    );
+    assert_eq!(stat(4, 7), (548.0, 4.1));
+    assert_eq!(stat(1, 10), (500.0, 90.0));
+    assert!(
+        career
+            .changes()
+            .iter()
+            .all(|c| c.label == "Preset: Underdog" || c.label.starts_with("Preset: Underdog ("))
+    );
+}
+
+#[test]
+fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
+    let (_, path) = fixture("grid");
+    let mut career = Career::open(&path).unwrap();
+    career
+        .db
+        .conn
+        .execute_batch(
+            "INSERT INTO Staff_Contracts VALUES (5, 0, 3, 1, 2026, 100000), (5, 0, 1, 3, 2026, 100000)",
+        )
+        .unwrap();
+    let grid = career.grid().unwrap();
+    assert_eq!(grid.seats.iter().filter(|s| s.staff == 5).count(), 2);
+    let json = grid.to_json().unwrap();
+    assert_eq!(grid::Grid::from_json(&json).unwrap(), grid);
+    let lewis = grid.seats.iter().find(|s| s.staff == 1).unwrap();
+    assert_eq!((lewis.team, lewis.pos, lewis.job), (1, 2, 0));
+    assert_eq!(
+        (lewis.name.as_str(), lewis.team_name.as_str()),
+        ("Lewis Hamilton", "Ferrari")
+    );
+    assert_eq!(lewis.number, Some(44));
+    assert_eq!(lewis.terms["Salary"], 50_000_000.0);
+    assert!(grid.seats.iter().all(|s| s.staff != 2 || s.team == 1));
+
+    career.swap_seats(1, 3).unwrap();
+    career.set_field("drivers", 1, "number", "7").unwrap();
+    let seat = |career: &Career, staff: i64| -> (i64, i64, i64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT TeamID, PosInTeam, Salary FROM Staff_Contracts WHERE StaffID = ?1 AND ContractType = 0",
+                [staff],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(seat(&career, 1).0, 2);
+
+    let mut moved = grid.clone();
+    moved.seats.push(grid::Seat {
+        staff: 99,
+        name: "Nobody Here".into(),
+        pos: 9,
+        ..lewis.clone()
+    });
+    moved.seats.push(grid::Seat {
+        staff: 98,
+        name: "Someone Else".into(),
+        team: 7,
+        team_key: "[TeamName_F1_Brawn]".into(),
+        team_name: "Brawn".into(),
+        ..lewis.clone()
+    });
+    let (notes, made) = career.import_grid(&moved).unwrap();
+    assert!(!made.is_empty());
+    assert_eq!(
+        notes,
+        [
+            "Nobody Here isn't in this career, so is left out",
+            "this career has no Brawn, so Someone Else is left out"
+        ]
+    );
+    assert_eq!(seat(&career, 1), (1, 2, 50_000_000));
+    assert_eq!(seat(&career, 3), (2, 1, 20_000_000));
+    let numbers: Vec<(i64, i64)> = career
+        .db()
+        .conn
+        .prepare("SELECT Number, CurrentHolder FROM Staff_DriverNumbers WHERE CurrentHolder IS NOT NULL ORDER BY Number")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(numbers, [(4, 3), (16, 2), (44, 1), (81, 4)]);
+    assert_eq!(career.grid().unwrap(), grid);
+
+    let edits = career.edits();
+    let (notes, made) = career.import_grid(&grid).unwrap();
+    assert!(notes.is_empty() && made.is_empty());
+    assert_eq!(career.edits(), edits);
+
+    let mut reserve = grid.clone();
+    for s in reserve.seats.iter_mut().filter(|s| s.team == 1) {
+        match (s.staff, s.pos) {
+            (2, _) => s.pos = 3,
+            (5, _) => s.pos = 1,
+            _ => {}
+        }
+    }
+    let (notes, made) = career.import_grid(&reserve).unwrap();
+    assert!(made.is_empty());
+    assert_eq!(
+        notes,
+        [
+            "Free Agent has seats in two series, so Charles Leclerc doesn't move to Ferrari seat 3",
+            "Free Agent has seats in two series, so Free Agent doesn't move to Ferrari seat 1"
+        ]
+    );
+
+    let mut twice = grid.clone();
+    twice.seats.push(grid.seats[0].clone());
+    assert!(
+        career
+            .import_grid(&twice)
+            .unwrap_err()
+            .to_string()
+            .contains("in the grid twice")
+    );
+    let other = grid::Grid {
+        game: "f1_25".into(),
+        seats: Vec::new(),
+    };
+    assert!(
+        career
+            .import_grid(&other)
+            .unwrap_err()
+            .to_string()
+            .contains("not F1 Manager 2024")
+    );
+}
+
+#[test]
+fn compare_names_every_cell_and_row_two_careers_hold_differently() {
+    let (data, path) = fixture("compare");
+    let (_, other) = fixture("compare-other");
+    let mut career = Career::open(&path).unwrap();
+    assert_eq!(career.compare(&other, 100).unwrap(), vec![]);
+    let before = career
+        .db()
+        .cell(
+            "Teams_RaceRecordBeforeGameStart",
+            1,
+            "TotalConstructorChampionshipWins",
+        )
+        .unwrap();
+    career.set_rows("history", &[1], "constructors", "10").unwrap();
+    let (added, _) = career.add_row("drivers", None).unwrap();
+    let diffs = career.compare(&other, 1000).unwrap();
+    assert!(
+        diffs.contains(&compare::Diff {
+            table: "Teams_RaceRecordBeforeGameStart".into(),
+            rowid: 1,
+            what: compare::Differs::Cell {
+                column: "TotalConstructorChampionshipWins".into(),
+                a: Cell::Int(10),
+                b: before,
+            },
+        }),
+        "{diffs:?}"
+    );
+    let only = |diffs: &[compare::Diff], what: compare::Differs| {
+        diffs
+            .iter()
+            .any(|d| d.table == "Staff_BasicData" && d.rowid == added && d.what == what)
+    };
+    assert!(only(&diffs, compare::Differs::OnlyA));
+    assert_eq!(career.compare(&other, 1).unwrap().len(), 1);
+
+    std::fs::create_dir_all(&data).unwrap();
+    let db = data.join("edited.db");
+    career.export(&db).unwrap();
+    let back = Career::open(&other).unwrap().compare(&db, 1000).unwrap();
+    assert_eq!(back.len(), diffs.len());
+    assert!(only(&back, compare::Differs::OnlyB));
+}
+
+#[test]
+fn undo_takes_back_the_last_write_and_only_that() {
+    let (_, path) = fixture("undo");
+    let mut career = Career::open(&path).unwrap();
+    assert_eq!(career.undoable(), None);
+    assert_eq!(career.undo().unwrap(), None);
+    let titles = |career: &Career| {
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                1,
+                "TotalConstructorChampionshipWins",
+            )
+            .unwrap()
+    };
+    let people = |career: &Career| {
+        career
+            .db()
+            .conn
+            .query_row("SELECT count(*) FROM Staff_BasicData", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let (start, staff) = (titles(&career), people(&career));
+    career.set_rows("history", &[1], "constructors", "10").unwrap();
+    let after_one = career.changes().to_vec();
+    let (_, added) = career.add_row("drivers", None).unwrap();
+    assert_eq!((people(&career), career.edits()), (staff + 1, 2));
+    let revision = career.revision();
+
+    let undone = career.undo().unwrap().unwrap();
+    assert_eq!(undone, added[0].label);
+    assert_eq!(people(&career), staff);
+    assert_eq!(titles(&career), Cell::Int(10));
+    assert_eq!((career.changes(), career.edits()), (after_one.as_slice(), 1));
+    assert!(career.revision() > revision);
+    assert!(career.dirty());
+
+    assert_eq!(career.undoable(), Some(after_one[0].label.as_str()));
+    career.undo().unwrap();
+    assert_eq!(
+        (titles(&career), career.edits(), career.dirty()),
+        (start.clone(), 0, false)
+    );
+    assert_eq!(career.undo().unwrap(), None);
+
+    career.set_rows("history", &[1], "constructors", "11").unwrap();
+    career.discard().unwrap();
+    assert_eq!((career.undoable(), titles(&career)), (None, start));
+}
+
+#[test]
+fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
+    let (_, path) = fixture("bulk");
+    let mut career = Career::open(&path).unwrap();
+    let titles = |career: &Career, team: i64| {
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                team,
+                "TotalConstructorChampionshipWins",
+            )
+            .unwrap()
+    };
+    let made = career.set_rows("history", &[1, 2], "constructors", "10").unwrap();
+    assert_eq!(made.len(), 2);
+    assert_eq!(career.edits(), 1);
+    assert_eq!(
+        (titles(&career, 1), titles(&career, 2)),
+        (Cell::Int(10), Cell::Int(10))
+    );
+
+    let again = career
+        .set_rows("history", &[1, 2], "constructors", " 10 ")
+        .unwrap();
+    assert!(again.is_empty());
+    assert_eq!(career.edits(), 1);
+
+    let err = career
+        .set_rows("history", &[1, 9], "constructors", "3")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no row 9"), "{err}");
+    assert_eq!(titles(&career, 1), Cell::Int(10));
+
+    let number = |career: &Career, driver: i64| {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Number FROM Staff_DriverNumbers WHERE CurrentHolder = ?1",
+                [driver],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()
+    };
+    let before = (number(&career, 1), number(&career, 3));
+    let err = career
+        .set_rows("drivers", &[1, 3], "number", "7")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("number 7 is"), "{err}");
+    assert_eq!((number(&career, 1), number(&career, 3)), before);
+    assert_eq!(career.edits(), 1);
+    assert_eq!(career.revision(), 1);
+    career.discard().unwrap();
+    assert_eq!(career.revision(), 2);
+}
+
+#[test]
+fn a_row_matches_a_search_with_every_word_in_its_label_or_cells() {
+    let row = |label: &str, cells: &[&str]| RowView {
+        id: 1,
+        label: label.into(),
+        cells: cells
+            .iter()
+            .map(|t| CellView {
+                value: Cell::Text((*t).into()),
+                text: (*t).into(),
+                target: None,
+                choices: None,
+            })
+            .collect(),
+    };
+    let lewis = row("Lewis Hamilton", &["HAM", "Ferrari", "United Kingdom"]);
+    assert!(lewis.matches(&names::terms("")));
+    assert!(lewis.matches(&names::terms("ham ferrari")));
+    assert!(lewis.matches(&names::terms("United")));
+    assert!(!lewis.matches(&names::terms("ham mclaren")));
+    let checo = row("Sergio Pérez", &["PER", "Red Bull Racing"]);
+    assert!(checo.matches(&names::terms("perez")));
+    assert!(checo.matches(&names::terms("PÉREZ red")));
+    assert!(row("Timo Groß", &[]).matches(&names::terms("gross")));
+}
+
+#[test]
+fn a_search_finds_rows_in_every_section_and_tables_by_name() {
+    let (_, path) = fixture("search");
+    let career = Career::open(&path).unwrap();
+    let hits = career.search("  LECLERC ", 50).unwrap();
+    assert_eq!(hits[0].section, "drivers");
+    assert_eq!(
+        (hits[0].row, hits[0].label.as_str()),
+        (Some(2), "Charles Leclerc")
+    );
+    let ferrari = career.search("ferrari", 100).unwrap();
+    assert!(ferrari.iter().any(|h| h.section == "teams" && h.row == Some(1)));
+    assert!(ferrari.iter().any(|h| h.section == "history" && h.row == Some(1)));
+    assert!(
+        ferrari
+            .iter()
+            .any(|h| h.section == "drivers" && h.label == "Lewis Hamilton")
+    );
+    let tables = career.search("priority list", 50).unwrap();
+    assert!(
+        tables
+            .iter()
+            .any(|h| h.row.is_none() && h.section == "Teams_PriorityList")
+    );
+    assert_eq!(career.search("ferrari", 2).unwrap().len(), 2);
+    assert!(career.search("   ", 50).unwrap().is_empty());
 }
 
 #[test]
@@ -698,7 +1238,9 @@ fn rows_go_on_and_off_a_list_under_a_row() {
             title: "Colours".into()
         }]
     );
-    assert!(teams.fields.iter().all(|f| f.proven));
+    assert!(teams.fields.iter().all(|f| f.proven || f.key == "name"));
+    let name = &teams.fields[teams.field("name").unwrap()];
+    assert!(name.editable && !name.proven);
     assert_eq!(teams.row_ops, RowOps::default());
     let colours = career.view("teams/colours/2").unwrap();
     assert_eq!(
@@ -706,7 +1248,7 @@ fn rows_go_on_and_off_a_list_under_a_row() {
         ("teams/colours/2", "Colours")
     );
     let labels: Vec<&str> = colours.rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels, ["Colour 1", "Colour 2"]);
+    assert_eq!(labels, ["McLaren colour 1", "McLaren colour 2"]);
     assert_eq!(
         colours.row_ops,
         RowOps {
@@ -727,7 +1269,7 @@ fn rows_go_on_and_off_a_list_under_a_row() {
             .contains(&("Colour".to_owned(), Cell::Int(4_278_190_080)))
     );
     let (copy, made) = career.add_row("teams/colours/2", Some(1)).unwrap();
-    assert_eq!(made[0].label, "Colours: copy of Colour 1");
+    assert_eq!(made[0].label, "Colours: copy of McLaren colour 1");
     assert!(![1, 2, 3, fresh].contains(&copy));
     assert_eq!(
         career.db().cell("Teams_Colours", copy, "Colour").unwrap(),
@@ -735,13 +1277,20 @@ fn rows_go_on_and_off_a_list_under_a_row() {
     );
     assert_eq!(career.view("teams/colours/2").unwrap().rows.len(), 4);
     career
-        .set_field("teams/colours/2", copy, "colour", "4278190335")
+        .set_field("teams/colours/2", copy, "colour", "#0000ff")
         .unwrap();
+    assert_eq!(
+        career.db().cell("Teams_Colours", copy, "Colour").unwrap(),
+        Cell::Int(4_278_190_335)
+    );
+    let colours = career.view("teams/colours/2").unwrap();
+    assert_eq!(cell(&colours, copy, "colour").text, "#0000FF");
+    assert!(refused(career.set_field("teams/colours/2", copy, "colour", "blue")).contains("#RRGGBB"));
 
     let made = career.remove_row("teams/colours/2", 1).unwrap();
     assert_eq!(
         (made[0].did, made[0].label.as_str()),
-        (Did::Delete, "Colours: Colour 1 removed")
+        (Did::Delete, "Colours: McLaren colour 1 removed")
     );
     assert!(
         made[0]

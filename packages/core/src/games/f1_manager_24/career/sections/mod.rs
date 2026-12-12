@@ -8,9 +8,11 @@
 //! in the launcher only once a box run has shown the game takes it: fields are unproven until a [`Builder`] marks
 //! them [`Builder::proven`], and added and removed rows until the spec sets `rows_proven`.
 
+mod ai;
 mod calendar;
 mod car;
 mod career;
+mod history;
 mod people;
 mod race;
 mod regulations;
@@ -36,6 +38,8 @@ const DOMAINS: &[Domain] = &[
     career::DOMAIN,
     people::DOMAIN,
     teams::DOMAIN,
+    history::DOMAIN,
+    ai::DOMAIN,
     car::DOMAIN,
     calendar::DOMAIN,
     results::DOMAIN,
@@ -47,7 +51,7 @@ const DOMAINS: &[Domain] = &[
 const TODAY: &str = "(SELECT Day FROM Player_State LIMIT 1)";
 /// A team's name as the game shows it, for a query with the team as `t`: a custom team's own name, or the key of
 /// the name the game shows for its other teams, which a label reads as that name.
-const TEAM_NAME: &str =
+pub(super) const TEAM_NAME: &str =
     "(CASE WHEN t.IsCustomTeam = 1 AND t.TeamName <> 'CustomTeam' THEN t.TeamName ELSE t.TeamNameLocKey END)";
 const TEAMS: Choices = Choices::of(
     "SELECT TeamID, CASE WHEN IsCustomTeam = 1 AND TeamName <> 'CustomTeam' THEN TeamName ELSE TeamNameLocKey END \
@@ -300,6 +304,24 @@ pub struct RowView {
     pub id: i64,
     pub label: String,
     pub cells: Vec<CellView>,
+}
+
+impl RowView {
+    /// Whether the row has every word of a search ([`names::terms`]) in its label or its cells; any row matches no
+    /// words.
+    pub fn matches(&self, terms: &[String]) -> bool {
+        terms.is_empty() || names::found(&self.hay(), terms)
+    }
+
+    /// The row's label and cells as one folded text, the text a search looks through.
+    pub fn hay(&self) -> String {
+        let mut hay = names::folded(&self.label);
+        for c in &self.cells {
+            hay.push('\n');
+            hay.push_str(&names::folded(&c.text));
+        }
+        hay
+    }
 }
 
 /// What a section can do to its rows beyond their cells: add one, remove one, and whether a box run has shown the

@@ -9,6 +9,8 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24::career::compare::Differs;
+use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::history::{Finish, Session};
 use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
@@ -59,12 +61,12 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
-        about = "Set a field of a section's row (by the row id `show --section` prints) and write the save back after a backup"
+        about = "Set a field of a section's row (by the row id `show --section` prints; several as 1,4,7, or all) and write the save back after a backup"
     )]
     Edit {
         save: String,
         section: String,
-        row: i64,
+        row: String,
         field: String,
         value: String,
         #[arg(long)]
@@ -88,6 +90,55 @@ pub(crate) enum CareerCommand {
         save: String,
         section: String,
         row: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Write who holds every seat of every team, with contract terms and race numbers, as JSON (to stdout or --out)"
+    )]
+    GridExport {
+        save: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Put a grid from grid-export (this career's or another's) into the save and write it back after a backup"
+    )]
+    GridImport {
+        save: String,
+        file: PathBuf,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Every cell and row two careers hold differently, table by table (the second can be a SQLite file)"
+    )]
+    Compare {
+        save: String,
+        other: String,
+        #[arg(long, default_value_t = 500)]
+        limit: usize,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "Find rows in every section by their label, and tables by name")]
+    Search {
+        save: String,
+        #[arg(required = true, num_args = 1..)]
+        text: Vec<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Make a preset across the whole save (max-facilities, equal-cars, underdog) and write the save back after a backup"
+    )]
+    Preset {
+        save: String,
+        id: String,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -335,7 +386,18 @@ impl Execute for CareerCommand {
                         f.label
                     );
                 }
-                let made = career.set_field(&section, row, &field, &value)?;
+                let rows = match row.trim() {
+                    "all" => view.rows.iter().map(|r| r.id).collect(),
+                    list => list
+                        .split(',')
+                        .map(|id| {
+                            id.trim()
+                                .parse::<i64>()
+                                .with_context(|| format!("{id:?} is not a row id"))
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                };
+                let made = career.set_rows(&section, &rows, &field, &value)?;
                 write(root, &mut career, &made)?;
             }
             Self::AddRow {
@@ -359,6 +421,69 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let made = career.remove_row(&section, row)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::GridExport { save, out, dir } => {
+                let path = locate(&save, dir)?;
+                let json = Career::open(&path)?.grid()?.to_json()?;
+                match out {
+                    Some(out) => {
+                        std::fs::write(&out, json).with_context(|| format!("writing {}", out.display()))?;
+                        println!("wrote {}", out.display());
+                    }
+                    None => println!("{json}"),
+                }
+            }
+            Self::GridImport { save, file, dir } => {
+                let text =
+                    std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+                let grid = Grid::from_json(&text)?;
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let (notes, made) = career.import_grid(&grid)?;
+                for note in notes {
+                    eprintln!("note: {note}");
+                }
+                write(root, &mut career, &made)?;
+            }
+            Self::Search {
+                save,
+                text,
+                limit,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let career = Career::open(&path)?;
+                for hit in career.search(&text.join(" "), limit)? {
+                    match hit.row {
+                        Some(row) => println!("{}\t{row}\t{}", hit.section, hit.label),
+                        None => println!("table\t{}", hit.label),
+                    }
+                }
+            }
+            Self::Compare {
+                save,
+                other,
+                limit,
+                dir,
+            } => {
+                let path = locate(&save, dir.clone())?;
+                let theirs = locate(&other, dir)?;
+                let career = Career::open(&path)?;
+                for d in career.compare(&theirs, limit)? {
+                    match d.what {
+                        Differs::Cell { column, a, b } => {
+                            println!("{}\t{}\t{column}\t{}\t{}", d.table, d.rowid, a.text(), b.text())
+                        }
+                        Differs::OnlyA => println!("{}\t{}\tonly in {save}", d.table, d.rowid),
+                        Differs::OnlyB => println!("{}\t{}\tonly in {other}", d.table, d.rowid),
+                    }
+                }
+            }
+            Self::Preset { save, id, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.preset(&id)?;
                 write(root, &mut career, &made)?;
             }
             Self::AddRace {

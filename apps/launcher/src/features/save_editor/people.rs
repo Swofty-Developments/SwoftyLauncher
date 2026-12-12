@@ -9,10 +9,10 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::{Cell, RowView, TeamInfo, View};
+use swofty_core::games::f1_manager_24::career::{Cell, RowView, TeamInfo, View, names};
 use swofty_i18n::{tr, trf, trn};
 
-use super::{EditAt, initials, row_matches, team_colour, terms};
+use super::{EditAt, initials, team_colour};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
@@ -121,7 +121,7 @@ fn text_of<'a>(view: &View, row: &'a RowView, key: &str) -> &'a str {
 
 impl Shell {
     pub(super) fn career_people(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
@@ -132,7 +132,7 @@ impl Shell {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| row_matches(r, &words))
+            .filter(|(_, r)| r.matches(&words))
             .map(|(i, _)| i)
             .collect();
         let bar = self.career_section_bar(shown.len(), view.rows.len(), p, cx);
