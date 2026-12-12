@@ -413,6 +413,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn every_action_has_a_word() {
