@@ -1007,6 +1007,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/ruleset_entries_attach.inc"
 #include "core/capacity/session_bounds_attach.inc"
 #include "core/capacity/steering_wheel_clamp_attach.inc"
+#include "core/capacity/ghost_lists_attach.inc"
 #include "core/capacity/ghost_list_clamp_attach.inc"
 #include "core/capacity/failure_weights_attach.inc"
 #include "core/capacity/grid_order_attach.inc"
@@ -1050,6 +1051,7 @@ void apply_all()
     ruleset_entries_attach::install();
     session_bounds_attach::install();
     steering_wheel_clamp_attach::install();
+    ghost_lists_attach::install();
     ghost_list_clamp_attach::install();
     failure_weights_attach::install();
     grid_order_attach::install();
