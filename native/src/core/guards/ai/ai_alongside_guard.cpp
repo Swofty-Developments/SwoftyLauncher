@@ -1,3 +1,4 @@
+#include "core/capacity/plans_ai_neighbours.hpp"
 #include "core/guards/ai/ai_alongside_logic.hpp"
 #include "core/guards/guard.hpp"
 #include "core/guards/memory.hpp"
@@ -21,7 +22,8 @@
 // The guard wraps Evaluate. Up to 27 cars the game's function runs unchanged. Above that the core resets the test
 // through its vtable as the game does, evaluates the chains on 64x64 matrices, stores the two depths at +0x50 and
 // +0x54 that the other behaviours read, and writes the matrices' bits for cars below 27 into the test, so nothing
-// lands outside it.
+// lands outside it. It reads each neighbour mask as a dword, or as a qword with every car below 64 once the alongside
+// neighbours plan widened the masks (SWOFTY_CAP_AI_NEIGHBOURS).
 //
 // SWOFTY_CAP_AI_ALONGSIDE=1 turns it on (off by default). SWOFTY_CAP_AI_ALONGSIDE_CHECK=1 (diagnostics) also runs the
 // core's evaluation after the game's up to 27 cars, writes nothing, and compares the two: `[ai] alongside check` lines
@@ -54,6 +56,8 @@ std::atomic<uint64_t> differing{0};
 
 bool read(uint64_t at, void *out, size_t n) { return guards::read_if_readable(at, out, n, nullptr); }
 
+bool wide_masks() { return swofty_core::capacity::ai_neighbours::live(); }
+
 bool reached(uint64_t n) { return n == 1 || ((n & (n - 1)) == 0 && (__builtin_ctzll(n) % 2) == 0); }
 
 const char *mark(bool differs) { return differs ? "differs" : "same"; }
@@ -62,7 +66,7 @@ void check(void *test, void *sys)
 {
     auto rd = read;
     const uint64_t t = reinterpret_cast<uint64_t>(test);
-    aa::Result r = aa::evaluate(rd, t, reinterpret_cast<uint64_t>(sys));
+    aa::Result r = aa::evaluate(rd, t, reinterpret_cast<uint64_t>(sys), wide_masks());
     aa::Written game;
     if (!r.valid || !aa::read_written(rd, t, game))
         return;
@@ -88,7 +92,7 @@ void port(void *test, void *unused, void *sys, uint32_t cars)
     reinterpret_cast<Reset *>(vtable[RESET_SLOT])(test, unused, sys);
     auto rd = read;
     const uint64_t t = reinterpret_cast<uint64_t>(test);
-    aa::Result r = aa::evaluate(rd, t, reinterpret_cast<uint64_t>(sys));
+    aa::Result r = aa::evaluate(rd, t, reinterpret_cast<uint64_t>(sys), wide_masks());
     if (!r.valid) {
         if (auto line = unreadable.note())
             swofty::log("[ai] alongside: a test of a %u-car session reads no car record; its chains stay 0%s", cars, line.tail);

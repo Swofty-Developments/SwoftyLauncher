@@ -1,9 +1,11 @@
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 #include "core/capacity/plans_ai_masks.hpp"
+#include "core/capacity/plans_ai_neighbours.hpp"
 #include "core/capacity/plans_ai_yellow.hpp"
 #include "core/capacity/plans_ai_overtake_sides.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
 #include "core/capacity/plans_vehicle_helper.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
@@ -25,12 +27,14 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &vehicle_system::plan,
                                  &ai_masks::plan,
                                  &ai_yellow::plan,
+                                 &ai_neighbours::plan,
                                  &vehicle_helper::channel_plan,
                                  &vehicle_helper::plan,
                                  &pit::system_plan,
                                  &pit::manager_plan,
                                  &ai_track_space::plan,
                                  &ers_use_data::plan,
+                                 &marshal_zone::plan,
                                  &vehicle_caches::tether_plan,
                                  &vehicle_caches::formation_plan,
                                  &ai_lateral_gaps::plan,
