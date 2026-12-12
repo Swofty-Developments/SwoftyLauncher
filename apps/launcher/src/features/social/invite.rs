@@ -27,7 +27,7 @@ const COOLDOWN: Duration = Duration::from_secs(60);
 const WIDTH: f32 = 320.;
 
 /// What an invite asks a friend to: the room this launcher is in, or a game outside a room.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InviteTo {
     Room(String),
     Game(GameId),
