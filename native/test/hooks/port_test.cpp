@@ -430,11 +430,16 @@ static void wide_offsets()
     r = port::clone(ret_after.data(), ret_after.size(), base + BODY, o2.data(), base + COPY, {}, CACHE, GAP, stubs.data(),
                     base + STUBS, nullptr, {}, SHL_ONLY);
     expect(!r.ok && std::strstr(r.error, "branch"), "a wide offset whose jump would cover the ret is refused");
-    static constexpr uint16_t ON_EXT_SITE[] = {0x0a};
-    std::vector<uint8_t> b = body(base), o3(b.size()), s3(3 * port::STUB);
-    r = port::clone(b.data(), b.size(), base + BODY, o3.data(), base + COPY, SITES, CACHE, GAP, s3.data(), base + STUBS, nullptr,
-                    {}, ON_EXT_SITE);
-    expect(!r.ok, "a wide offset on an extension site is refused");
+    const std::vector<uint8_t> shl_site = {0xd3, 0xe2, 0x48, 0x8b, 0x84, 0xf7, 0xa0, 0x00, 0x00, 0x00, 0xc3};
+    static constexpr uint16_t SITE_AFTER[] = {0x2};
+    static constexpr uint16_t SHL_FIRST[] = {0x0};
+    std::vector<uint8_t> o3(shl_site.size()), s3(2 * port::STUB);
+    r = port::clone(shl_site.data(), shl_site.size(), base + BODY, o3.data(), base + COPY, SITE_AFTER, CACHE, GAP, s3.data(),
+                    base + STUBS, nullptr, {}, SHL_FIRST);
+    expect(!r.ok && std::strstr(r.error, "site's bytes"), "a wide offset whose jump would cover an extension site is refused");
+    r = port::clone(shl_site.data(), shl_site.size(), base + BODY, o3.data(), base + COPY, SITE_AFTER, CACHE, GAP, s3.data(),
+                    base + STUBS);
+    expect(r.ok, "the same body takes the extension site alone");
     static constexpr port::Rewrite OR_MOVED[] = {{0x9, 0x90, 0x98}};
     static constexpr uint16_t SHL_WIDE[] = {0x7};
     static constexpr port::Port ON_WIDE[] = {
