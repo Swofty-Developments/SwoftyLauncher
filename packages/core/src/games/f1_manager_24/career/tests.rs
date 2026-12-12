@@ -188,8 +188,12 @@ INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 1, 2024, 36, 0, 6, 
   (3, 1, 2019, 100, 5, 20, 3, 1000, 6, 1, 2, 0);
 ";
 
-fn fixture_db() -> Vec<u8> {
-    let t = temp("fixture-db");
+pub(crate) fn fixture_db() -> Vec<u8> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = temp(&format!(
+        "fixture-db-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let path = t.join("career.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(SCHEMA).unwrap();
