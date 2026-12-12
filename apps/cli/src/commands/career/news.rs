@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::inbox::{Letter, Mail, Wait};
 use swofty_core::games::f1_manager_24::career::news::{
     Block, Card, Category, Link, Sender, Story, StoryKind, Target, Words, pictures, preview,
 };
+use swofty_core::games::f1_manager_24::career::{Career, strings};
 
 use super::{locate, write};
 
@@ -127,6 +127,18 @@ pub(crate) enum NewsCommand {
         save: String,
         category: String,
         #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "List the careers whose saves are all gone but whose texts or deleted mail the editor still keeps; with --yes, move those files to career-strings/removed/<date>/"
+    )]
+    Cleanup {
+        #[arg(long, help = "Move the files aside")]
+        yes: bool,
+        #[arg(
+            long,
+            help = "Saves folder (default: the game's, found through Steam or %LOCALAPPDATA%)"
+        )]
         dir: Option<PathBuf>,
     },
 }
@@ -415,6 +427,27 @@ pub(super) fn run(cmd: NewsCommand, root: &Path) -> Result<()> {
             let mut career = Career::open(&path)?;
             let made = career.restore(id, root)?;
             write(root, &mut career, &made)?;
+        }
+        NewsCommand::Cleanup { yes, dir } => {
+            let saves = super::folder(dir)?;
+            let gone = strings::orphans(root, &saves);
+            if gone.is_empty() {
+                println!(
+                    "every career the editor keeps texts for has a save in {}",
+                    saves.display()
+                );
+                return Ok(());
+            }
+            for o in &gone {
+                println!("{}  {} texts, {} deleted mails", o.career, o.texts, o.binned);
+            }
+            match yes {
+                true => println!("moved to {}", strings::cleanup(root, &gone)?.display()),
+                false => println!(
+                    "no save left for these careers in {}; --yes moves their files aside",
+                    saves.display()
+                ),
+            }
         }
         NewsCommand::Clear {
             save,

@@ -1,8 +1,9 @@
 //! Text the News desk writes that a save can't hold: a literal ends at the first `|`, `[` or `]`, and a save holds
 //! one language. Such text goes into the save as a key, `[SWOFTY_NEWS_<career>_<mail>_...]`, and the text itself
 //! into the data folder, one file per career. Play adds every career's texts to the build as records of the std
-//! lib's `string` registry; a key names its career and mail, so no other mail shows it. A career whose saves are all
-//! gone loses its file at the next Play.
+//! lib's `string` registry; a key names its career and mail, so no other mail shows it. A build never deletes them:
+//! the careers whose saves are all gone are listed by [`orphans`], and [`cleanup`] moves their files aside when the
+//! player asks.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -153,25 +154,83 @@ pub fn careers_in(saves: &Path) -> Option<Vec<String>> {
     })
 }
 
-/// Removes the texts and the deleted mail of every career with no save left in the saves folder `saves`; nothing
-/// when the folder isn't there.
-pub fn prune(root: &Path, saves: Option<&Path>) {
-    let Some(live) = saves.and_then(careers_in) else {
-        return;
+/// The folder [`cleanup`] moves files into, in the texts' folder.
+pub const REMOVED: &str = "removed";
+
+/// A career with texts or deleted mail in the data folder and no save left in the saves folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Orphan {
+    pub career: String,
+    /// How many texts it has.
+    pub texts: usize,
+    /// How many deleted mails its bin holds.
+    pub binned: usize,
+    pub files: Vec<PathBuf>,
+}
+
+/// The careers with texts or deleted mail in the data folder `root` and no save in the saves folder `saves`.
+/// Nothing when that folder isn't there, so a missing folder never makes every career look gone.
+pub fn orphans(root: &Path, saves: &Path) -> Vec<Orphan> {
+    let Some(live) = careers_in(saves) else {
+        return Vec::new();
     };
-    for dir in [dir(root), super::inbox::bin_dir(root)] {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    let mut out: BTreeMap<String, Orphan> = BTreeMap::new();
+    for (folder, bin) in [(dir(root), false), (super::inbox::bin_dir(root), true)] {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
             continue;
         };
         for p in entries.flatten().map(|e| e.path()) {
-            let career = crate::read_json::<Value>(&p)
-                .ok()
-                .and_then(|v| v.get("career").and_then(Value::as_str).map(tag));
-            if career.is_some_and(|c| !live.contains(&c)) {
-                std::fs::remove_file(&p).ok();
+            if p.extension().is_none_or(|x| x != "json") {
+                continue;
             }
+            let Ok(v) = crate::read_json::<Value>(&p) else {
+                continue;
+            };
+            let Some(career) = v.get("career").and_then(Value::as_str).map(str::to_owned) else {
+                continue;
+            };
+            if live.contains(&tag(&career)) {
+                continue;
+            }
+            let count = |field: &str| match v.get(field) {
+                Some(Value::Object(m)) => m.len(),
+                Some(Value::Array(a)) => a.len(),
+                _ => 0,
+            };
+            let o = out.entry(tag(&career)).or_insert_with(|| Orphan {
+                career: career.clone(),
+                texts: 0,
+                binned: 0,
+                files: Vec::new(),
+            });
+            match bin {
+                true => o.binned += count("mails"),
+                false => o.texts += count("texts"),
+            }
+            o.files.push(p);
         }
     }
+    out.into_values().collect()
+}
+
+/// Moves the files of the careers `careers` (from [`orphans`]) into `removed/<date>/` in the texts' folder, where
+/// nothing reads them; gives where they went.
+pub fn cleanup(root: &Path, orphans: &[Orphan]) -> Result<PathBuf> {
+    let stamp = crate::games::f1_25::saves::backup::stamp(crate::time::now_secs());
+    let to = dir(root).join(REMOVED).join(stamp);
+    std::fs::create_dir_all(&to).map_err(io_err(&to))?;
+    for o in orphans {
+        for f in &o.files {
+            let bin = f.parent().is_some_and(|p| p.ends_with(super::inbox::BIN));
+            let name = f.file_name().unwrap_or_default().to_string_lossy();
+            let target = match bin {
+                true => to.join(format!("bin-{name}")),
+                false => to.join(&*name),
+            };
+            std::fs::rename(f, &target).map_err(io_err(f))?;
+        }
+    }
+    Ok(to)
 }
 
 #[cfg(test)]
@@ -191,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn every_careers_texts_become_records_and_a_career_without_saves_loses_them() {
+    fn every_careers_texts_become_records_and_a_career_without_saves_is_moved_aside_on_request() {
         let root = std::env::temp_dir().join(format!("swofty-f1m-strings-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let game = root.join(GAME_DIR);
@@ -227,12 +286,18 @@ mod tests {
         assert_eq!(records(&game).len(), 2);
 
         let saves = root.join("saves");
-        prune(&root, Some(&saves));
-        assert_eq!(records(&game).len(), 2, "no saves folder, nothing goes");
+        assert!(orphans(&root, &saves).is_empty(), "no saves folder, no orphans");
         std::fs::create_dir_all(&saves).unwrap();
-        prune(&root, Some(&saves));
-        assert!(records(&game).is_empty());
+        let gone = orphans(&root, &saves);
+        assert_eq!(gone.len(), 2);
+        assert_eq!((gone[0].career.as_str(), gone[0].texts), ("AAAA1111", 1));
+        assert_eq!(gone[1].texts, 2);
+        let moved = cleanup(&root, &gone[..1]).unwrap();
+        assert!(moved.starts_with(dir(&root).join(REMOVED)));
+        assert!(moved.join("AAAA1111.json").is_file());
         assert!(!path(&root, "AAAA1111").exists());
+        assert_eq!(records(&game).len(), 1, "moved files aren't read");
+        assert_eq!(orphans(&root, &saves).len(), 1);
 
         put(&root, "CCCC", &[("SWOFTY_NEWS_CCCC_1_0_0".into(), texts("five"))]).unwrap();
         remove(&root, "CCCC", &["SWOFTY_NEWS_CCCC_1_0_0".into()]).unwrap();

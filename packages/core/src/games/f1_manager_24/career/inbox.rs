@@ -744,7 +744,7 @@ impl Career {
     }
 }
 
-/// The bins' folder, for [`strings::prune`].
+/// The bins' folder, for [`strings::orphans`].
 pub(super) fn bin_dir(root: &Path) -> PathBuf {
     game_dir(root).join(BIN)
 }

@@ -125,7 +125,6 @@ impl Std {
 
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`.
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    super::career::strings::prune(root, super::saves::folder().as_deref());
     run_with(root, game_dir, &Folder::new(root), &Std::find())
 }
 
