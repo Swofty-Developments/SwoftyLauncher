@@ -1040,15 +1040,17 @@ void placement_close_registration()
     placement_attach::registration_open.store(0, std::memory_order_release);
 }
 
+bool placement_requested() { return placement_attach::permitted(); }
+
 const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
                             bool formation_disabled)
 {
     using namespace placement_attach;
     if (!attached.load(std::memory_order_acquire))
         return "the exact Steam placement transaction is unavailable";
-    gp::FixtureScope scope{mode, list, track, entrants, true, formation_disabled, true};
+    gp::FixtureScope scope{mode, entrants, true, formation_disabled, true};
     if (!gp::fixture_scope(scope))
-        return "the 60-car fixture requires a single-player GT3 Bahrain Grand Prix with Formation Lap off";
+        return "a grid past 32 cars requires a single-player Grand Prix of 33 to 64 entrants with Formation Lap off";
     constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype", "pit crew", "pit system",
                                         "pit manager"};
     for (const char *need : required) {
@@ -1069,8 +1071,8 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
         return "an earlier placement world still holds high-slot requests";
     admitted = gp::FixtureSession::admit(scope, placement, ++generation);
     registration_open.store(1, std::memory_order_release);
-    swofty::log("[cap] GT3 Bahrain placement admitted: %zu racers in world generation %llu", entrants,
-                (unsigned long long)generation);
+    swofty::log("[cap] GT3 placement admitted: %zu racers of %.*s at %.*s in world generation %llu", entrants,
+                int(list.size()), list.data(), int(track.size()), track.data(), (unsigned long long)generation);
     return nullptr;
 }
 
