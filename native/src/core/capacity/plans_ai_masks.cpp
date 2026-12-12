@@ -1,5 +1,6 @@
 #include "core/capacity/plans_ai_masks.hpp"
 
+#include "core/capacity/port.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
@@ -9,8 +10,10 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <utility>
 
 // The AiManager's vehicle masks (lanes/COMMON.md "Shared mechanisms", Field::wide). The AiManager (0xf8 bytes, vtable
@@ -35,13 +38,13 @@
 // float local of the code that runs before the car loop and is never read after it (checked on the function's flow
 // graph through its state switch), so the loop's store over it is safe.
 //
-// Left to the protected bodies, which the plan does not reach yet (each needs a port with wide sites):
-//   0x14f36f6c0 (thunk 0x142f44450): `or [AiManager+0x90], 1 << id` after a vtable call, so a car past 31 resets the
-//   car 32 below it.
-//   0x14fef5b70 (thunk 0x1434d1be0, ported by the vehicle helper plan): the pit lane's reset to track, the same `or`
-//   through the pit lane system's +0x2b8.
-//   0x147e94930 (thunk 0x140604aa0, vtable slot 14): zeroes +0x98's low dword only, so its upper half keeps its bits
-//   until the next Sess_Build_AiSystem.
+// Three protected bodies (.trace) touch the masks too, and run from ported copies with wide offsets (port_logic.hpp):
+//   0x14f36f6c0 (thunk 0x142f44450): `or [AiManager+0x90], 1 << id` after a vtable call; this plan ports it.
+//   0x147e94930 (thunk 0x140604aa0, vtable slot 14): zeroes +0x98, which as a dword left its upper half's bits until the
+//   next Sess_Build_AiSystem; this plan ports it.
+//   0x14fef5b70 (thunk 0x1434d1be0): the pit lane's reset to track, the same `or` through the pit lane system's +0x2b8.
+//   The vehicle helper plan ports it for its cache and widens the `shl` and `or` of its copy once this plan applied
+//   (live()), so this plan is listed before it.
 // Game_Pitlane_Multiplayer_resetToTrack's two `or`s are in the list although multiplayer rooms stay under 32 cars.
 //
 // SWOFTY_CAP_AI_MASKS=1 turns it on (off by default while it is a prototype), on Steam 1.0.145 only.
@@ -78,11 +81,20 @@ constexpr runtime::Sig WIDTHS{"AiManager mask width stores",
                               ".tls$"};
 constexpr size_t WIDTHS_LENGTH = 9;
 
+#include "core/capacity/ports_ai_masks.inc"
+
+static_assert(port::ports_ok(PORTS));
+
+std::atomic<bool> zeroed_seen{false};
+
 void on_widths(safetyhook::Context &c)
 {
     auto *manager = reinterpret_cast<uint8_t *>(c.rdi);
     for (uint32_t at : UPPER_HALVES)
         std::memset(manager + at, 0, sizeof(uint32_t));
+    if (!zeroed_seen.exchange(true))
+        swofty::log("[cap] ai masks: AiManager 0x%llx made: upper halves +0x8c, +0x94 and +0x9c zeroed (logged once)",
+                    (unsigned long long)c.rdi);
 }
 
 bool requested()
@@ -114,7 +126,8 @@ bool finish(uint64_t, uint64_t)
                     (unsigned long long)at, WIDTHS_LENGTH);
         return false;
     }
-    if (!hook->enable())
+    const port::PortSet set{port::NO_EXTENSION, PORTS};
+    if (!port::apply_ports(plan, std::span<const port::PortSet>(&set, 1)) || !hook->enable())
         return false;
     static auto *installed = new safetyhook::MidHook(std::move(*hook));
     (void)installed;
@@ -124,6 +137,8 @@ bool finish(uint64_t, uint64_t)
 }
 
 }
+
+bool live() { return applied(plan); }
 
 const Plan plan{
     .name = "ai masks",

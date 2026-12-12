@@ -1,6 +1,7 @@
 #include "core/capacity/plans_vehicle_helper.hpp"
 
 #include "core/capacity/cache_plan.hpp"
+#include "core/capacity/plans_ai_masks.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 

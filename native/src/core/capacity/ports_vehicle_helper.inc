@@ -31,6 +31,7 @@ constexpr FnAt THUNK_13[] = {{Build::steam_1_0_145, 0x337e120, "e9 cb 62 9c 0c"}
 constexpr uint16_t PORT_SITES_13[] = {0x11, 0x72};
 constexpr FnAt THUNK_14[] = {{Build::steam_1_0_145, 0x34d1be0, "e9 8b 3f a2 0c"}};
 constexpr uint16_t PORT_SITES_14[] = {0x96, 0x176};
+constexpr uint16_t PORT_WIDE_14[] = {0x166, 0x168};
 constexpr FnAt THUNK_15[] = {{Build::steam_1_0_145, 0x34d3120, "e9 4b 68 a2 0c"}};
 constexpr uint16_t PORT_SITES_15[] = {0xa5, 0x132};
 constexpr FnAt THUNK_16[] = {{Build::steam_1_0_145, 0x34d3240, "e9 3b 96 a2 0c"}};
@@ -81,7 +82,7 @@ constexpr port::Port CACHE_PORTS[] = {
     {.site = "helper port 0x14f2d6570", .length = 0x17f, .hash = 0x00bf60a6bb21e708, .sites = PORT_SITES_11, .fn = {"<image>", THUNK_11}},
     {.site = "helper port 0x14f534eb0", .length = 0xac, .hash = 0xc7d675b117687748, .sites = PORT_SITES_12, .fn = {"<image>", THUNK_12}},
     {.site = "helper port 0x14fd443f0", .length = 0x7c, .hash = 0x551c89edab57c85d, .sites = PORT_SITES_13, .fn = {"<image>", THUNK_13}},
-    {.site = "helper port 0x14fef5b70", .length = 0x183, .hash = 0x2964e9c2e17f1b1a, .sites = PORT_SITES_14, .fn = {"<image>", THUNK_14}},
+    {.site = "helper port 0x14fef5b70", .length = 0x183, .hash = 0x2964e9c2e17f1b1a, .sites = PORT_SITES_14, .wide = PORT_WIDE_14, .wide_when = ai_masks::live, .fn = {"<image>", THUNK_14}},
     {.site = "helper port 0x14fef9970", .length = 0x13f, .hash = 0xb3a331eaa2a86d3b, .sites = PORT_SITES_15, .fn = {"<image>", THUNK_15}},
     {.site = "Game_PitLane_GetPitStopTimeRatio_Body port", .length = 0x27c, .hash = 0x12ecaa67ff61edc7, .sites = PORT_SITES_16, .fn = {"<image>", THUNK_16}},
     {.site = "Game_PitLane_FindCrewMistakeRecord_Body port", .length = 0x212, .hash = 0xa383c2955d2c4900, .sites = PORT_SITES_17, .fn = {"<image>", THUNK_17}},

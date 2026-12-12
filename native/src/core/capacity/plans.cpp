@@ -19,6 +19,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &terminal_damage::plan,
                                  &pit::crew_plan,
                                  &vehicle_system::plan,
+                                 &ai_masks::plan,
                                  &vehicle_helper::channel_plan,
                                  &vehicle_helper::plan,
                                  &pit::system_plan,
@@ -27,8 +28,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ers_use_data::plan,
                                  &vehicle_caches::tether_plan,
                                  &vehicle_caches::formation_plan,
-                                 &ai_lateral_gaps::plan,
-                                 &ai_masks::plan};
+                                 &ai_lateral_gaps::plan};
 
 }
 
