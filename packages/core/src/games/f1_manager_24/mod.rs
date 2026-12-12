@@ -37,9 +37,16 @@ pub static DEF: GameDef = GameDef {
 /// The game's own folder under the player's local app data, which holds its Unreal logs, crash reports and saves.
 pub const SAVED_DIR: &str = "F1Manager24/Saved";
 
+/// When set, the game's own `Saved` folder is this folder, so a test of the CLI keeps what Play places in its own
+/// folder.
+pub const SAVED_DIR_ENV: &str = "SWOFTY_F1M_SAVED_DIR";
+
 /// The game's own `Saved` folder for the copy in `game_dir`: under `%LOCALAPPDATA%` on Windows, and in the Proton
-/// prefix of the copy's Steam library elsewhere.
+/// prefix of the copy's Steam library elsewhere, or [`SAVED_DIR_ENV`].
 pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(SAVED_DIR_ENV).filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     if cfg!(windows) {
         return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(SAVED_DIR));
     }
@@ -67,15 +74,20 @@ pub enum Place {
     SavedPaks,
 }
 
-/// Where Play keeps the addon files.
-pub const PLACE: Place = Place::Mods;
+/// Where Play keeps the addon files: outside the game folder, which the game loads paks and IoStore containers from
+/// as well (proven on the box). Files an earlier Play kept in `~mods/` move here at the next apply.
+pub const PLACE: Place = Place::SavedPaks;
 
 /// `mods` or `saved` puts the addon files in that [`Place`] in place of [`PLACE`], to try the other one.
 pub const PLACE_ENV: &str = "SWOFTY_F1M_PLACE";
 
 impl Place {
-    /// [`PLACE`], or the place [`PLACE_ENV`] names.
+    /// [`PLACE`], or the place [`PLACE_ENV`] names. The crate's own tests use `~mods/`, inside the copy in their
+    /// own folder: the `Saved` folder is outside it.
     pub fn current() -> Place {
+        if cfg!(test) {
+            return Place::Mods;
+        }
         match std::env::var(PLACE_ENV).as_deref() {
             Ok("mods") => Place::Mods,
             Ok("saved") => Place::SavedPaks,
