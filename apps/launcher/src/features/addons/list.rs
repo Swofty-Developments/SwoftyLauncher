@@ -8,11 +8,10 @@ use crate::ui::theme::{Palette, palette};
 use crate::ui::{badge, label};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
-use swofty_core::profile::VANILLA;
 use swofty_core::profile::folders::{Entry, Key};
 use swofty_i18n::{tr, trf};
 
@@ -39,7 +38,7 @@ impl Shell {
                 offset_in_item: px(0.),
             });
         }
-        let header = self.list_header(matched, total, p, cx);
+        self.addons.shown = (matched, total);
         let bulk = self.bulk_bar(p, cx);
         let body = if matched == 0 {
             no_matches(p, cx)
@@ -50,8 +49,7 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .h_full()
-            .gap(px(6.))
-            .child(header)
+            .gap(px(8.))
             .children(bulk)
             .child(body)
             .into_any_element()
@@ -263,39 +261,6 @@ impl Shell {
         }
     }
 
-    fn list_header(&self, matched: usize, total: usize, p: Palette, cx: &mut Context<Self>) -> Div {
-        let vanilla = self.vanilla();
-        h_flex()
-            .h(px(28.))
-            .gap(px(8.))
-            .flex_shrink_0()
-            .text_size(px(12.))
-            .text_color(p.text_muted)
-            .child(Icon::new(IconName::Layers).size(px(13.)))
-            .child(div().flex_1().min_w_0().truncate().child(if vanilla {
-                trf!("Switch away from {vanilla} to use addons", vanilla = VANILLA)
-            } else {
-                tr("Lower in the list wins when two addons change the same thing").to_owned()
-            }))
-            .when(matched != total, |d| {
-                d.child(div().flex_shrink_0().text_color(p.text_placeholder).child(trf!(
-                    "{matched} of {total}",
-                    matched = matched,
-                    total = total
-                )))
-            })
-            .when(!vanilla, |d| {
-                d.child(
-                    Button::new("new-folder")
-                        .ghost()
-                        .tap_xs()
-                        .icon(IconName::FolderPlus)
-                        .label(tr("New folder"))
-                        .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
-                )
-            })
-    }
-
     fn list_body(
         &mut self,
         highlight: Option<(String, f32)>,
@@ -480,9 +445,16 @@ fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
                 .child(tr("No addons match")),
         )
         .child(
+            div()
+                .text_size(px(13.))
+                .text_color(p.text_muted)
+                .child(tr("Try another search, or clear the filters to see every addon.")),
+        )
+        .child(
             Button::new("empty-clear")
-                .ghost()
+                .outline()
                 .tap_sm()
+                .mt(px(4.))
                 .label(tr("Clear filters"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.addons.facets.clear();

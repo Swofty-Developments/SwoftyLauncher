@@ -1,4 +1,4 @@
-use super::model::{back_offset, row_of};
+use super::model::{Tab, back_offset, row_of};
 use super::needs::{Need, NeedKind};
 use super::row::{experimental_labels, fallback_icon};
 use super::{DETAIL_W, SPLIT_AT};
@@ -45,7 +45,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_settings = self.addons.settings_addon.as_deref() == Some(id);
+        let show_settings = self.addons.tab == Tab::Settings;
         let changes = self.changes_of(id);
         let changelog = self
             .library
@@ -123,7 +123,6 @@ impl Shell {
             .child(conflicts)
             .child(advanced);
         let tabs = has_settings.then(|| {
-            let id = id.to_owned();
             h_flex()
                 .gap(px(6.))
                 .child(
@@ -133,7 +132,7 @@ impl Shell {
                         .selected(!show_settings)
                         .label(tr("Overview"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.addons.settings_addon = None;
+                            this.addons.tab = Tab::Overview;
                             cx.notify();
                         })),
                 )
@@ -144,7 +143,7 @@ impl Shell {
                         .selected(show_settings)
                         .label(tr("Settings"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.addons.settings_addon = Some(id.clone());
+                            this.addons.tab = Tab::Settings;
                             cx.notify();
                         })),
                 )
@@ -214,7 +213,7 @@ impl Shell {
         let Some(id) = self.navigation.open_addon.take() else {
             return;
         };
-        self.addons.settings_addon = None;
+        self.addons.tab = Tab::Overview;
         let opened_from = self.addons.opened_from.take();
         let a = &self.addons;
         if self.layout.content_width < SPLIT_AT
