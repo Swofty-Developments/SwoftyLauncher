@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::component::{Component, Edge, Node, PitMapping, Position};
-use super::generate::{mapping_end, pit_point};
+use super::generate::{mapping_end, pit_point, previous_edges};
 
 const FLAT_OUT: f64 = 400.0;
 const NEAR: f64 = 1e-4;
@@ -176,36 +176,7 @@ impl Reverser<'_> {
         let finish = self.new_index(idx(o.start));
         let steps = (o.pit_lane_start_trigger - o.start).rem_euclid(t as i32) as usize;
         let (edges, last_race) = self.edges(finish);
-        let first_pit = last_race + 1;
-        for n in nodes.iter_mut() {
-            n.previous_edge = first_pit as i32;
-        }
-        for (k, node) in nodes.iter_mut().enumerate().take(t) {
-            let own = (0..=last_race).find(|&i| idx(edges[i].node) == k && edges[i].distance == 0.0);
-            let best = own.unwrap_or_else(|| {
-                let prev = (k + t - 1) % t;
-                (0..=last_race)
-                    .rev()
-                    .find(|&i| idx(edges[i].node) == prev)
-                    .unwrap_or(first_pit)
-            });
-            node.previous_edge = best as i32;
-        }
-        for (k, node) in nodes
-            .iter_mut()
-            .enumerate()
-            .take((t + p).saturating_sub(2))
-            .skip(t + 1)
-        {
-            let own = (first_pit..edges.len()).find(|&i| idx(edges[i].node) == k);
-            node.previous_edge = match own {
-                Some(i) if edges[i].distance == 0.0 => i,
-                _ => (first_pit..edges.len())
-                    .rev()
-                    .find(|&i| idx(edges[i].node) == k - 1)
-                    .unwrap_or(first_pit),
-            } as i32;
-        }
+        previous_edges(&mut nodes, &edges, t, last_race);
 
         let remapped = |ps: &[Position]| ps.iter().map(|q| self.remap_position(q)).collect::<Vec<_>>();
         let pit_mirrored = |ps: &[Position]| ps.iter().map(|q| self.pit_mirror_pos(q)).collect::<Vec<_>>();
