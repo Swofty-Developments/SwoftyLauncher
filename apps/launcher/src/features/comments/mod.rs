@@ -5,7 +5,6 @@
 
 mod actions;
 mod mock;
-mod report;
 #[cfg(test)]
 mod tests;
 mod thread;

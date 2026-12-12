@@ -47,28 +47,6 @@ struct Posted {
     comment: Comment,
 }
 
-/// Why a comment is reported, as [`super::NewReport::reason`] names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    Spam,
-    Harassment,
-    Inappropriate,
-    Other,
-}
-
-impl Reason {
-    pub const ALL: [Reason; 4] = [Self::Spam, Self::Harassment, Self::Inappropriate, Self::Other];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Spam => "spam",
-            Self::Harassment => "harassment",
-            Self::Inappropriate => "inappropriate",
-            Self::Other => "other",
-        }
-    }
-}
-
 /// Whether `e` means the server has no comments to give: it is unreachable, or too old to have them.
 pub fn unavailable(e: &ApiError) -> bool {
     e.status == 0 || e.status == 404
@@ -252,11 +230,5 @@ mod tests {
         assert_eq!(page.count, 5);
         assert_eq!(page.comments[0].author.role.as_deref(), Some("publisher"));
         assert_eq!(page.comments[0].first_replies[0].parent.as_deref(), Some("k_2"));
-    }
-
-    #[test]
-    fn reasons_have_the_servers_names() {
-        let keys: Vec<_> = Reason::ALL.iter().map(|r| r.key()).collect();
-        assert_eq!(keys, ["spam", "harassment", "inappropriate", "other"]);
     }
 }

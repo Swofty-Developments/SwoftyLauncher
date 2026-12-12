@@ -15,6 +15,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::Load;
 use super::thread::{Act, acts, counter, links, moderates, postable};
+use crate::features::social::report::ReportTarget;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
@@ -652,13 +653,14 @@ impl Shell {
         let more = (!menu.is_empty()).then(|| {
             let shell = cx.entity().downgrade();
             let id = c.id.clone();
+            let author = c.author.name.clone();
             Button::new(SharedString::from(format!("comment-menu-{}", c.id)))
                 .ghost()
                 .tap_xs()
                 .icon(IconName::Ellipsis)
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut list, _, _| {
                     for act in &menu {
-                        let (shell, id, act) = (shell.clone(), id.clone(), *act);
+                        let (shell, id, author, act) = (shell.clone(), id.clone(), author.clone(), *act);
                         let label = match act {
                             Act::Edit => tr("Edit"),
                             Act::Pin => tr("Pin"),
@@ -673,7 +675,14 @@ impl Shell {
                                     Act::Pin => s.pin_comment(&id, true, cx),
                                     Act::Unpin => s.pin_comment(&id, false, cx),
                                     Act::Delete => s.confirm_delete(&id, window, cx),
-                                    Act::Report => s.report_comment(&id, window, cx),
+                                    Act::Report => {
+                                        let target = ReportTarget {
+                                            kind: "comment",
+                                            id: id.clone(),
+                                            name: author.clone(),
+                                        };
+                                        s.open_report(target, window, cx)
+                                    }
                                 })
                                 .ok();
                         }));
