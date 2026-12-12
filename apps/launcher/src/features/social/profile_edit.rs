@@ -9,6 +9,7 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::social::{Badge, Profile, ProfileEdit, UserCard};
 use swofty_i18n::{tr, trf};
 
@@ -545,7 +546,10 @@ impl Shell {
                     .collect(),
             ))
             .child(field(
-                tr("Favourite team").to_owned(),
+                match self.games.active {
+                    GameId::F1_25 => tr("Favourite team").to_owned(),
+                    GameId::Overcooked2 => tr("Favourite F1 team").to_owned(),
+                },
                 self.team_select(draft.team.as_deref(), saving, p, cx),
                 error(Field::Team)
                     .map(IntoElement::into_any_element)
@@ -801,6 +805,7 @@ impl Shell {
             let name = self
                 .browser
                 .find(id)
+                .or_else(|| self.games.parked.as_ref().and_then(|b| b.find(id)))
                 .map_or_else(|| id.clone(), |a| a.name.clone());
             let drop = id.clone();
             h_flex()
