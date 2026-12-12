@@ -351,11 +351,12 @@ fn a_new_winner_moves_the_points_the_championships_and_the_records() {
     };
     assert_eq!(
         (last(1, "LastPointsChange"), last(1, "LastPositionChange")),
-        (34, 1)
+        (34, 0),
+        "the game gives no change of place after a season's first race"
     );
     assert_eq!(
         (last(3, "LastPointsChange"), last(3, "LastPositionChange")),
-        (25, -1)
+        (25, 0)
     );
 
     let season = "Staff_Driver_RaceRecordPerSeason";
@@ -459,6 +460,42 @@ fn a_new_winner_moves_the_points_the_championships_and_the_records() {
     assert!(
         career.changes().len() > made.iter().filter(|c| c.edit.table == "Races_Results").count(),
         "the standings and records changes are in the change list"
+    );
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_new_order_after_the_first_race_moves_the_change_of_place_the_games_way() {
+    let (mut career, t) = open("race-change");
+    career
+        .db()
+        .conn
+        .execute(
+            "INSERT INTO Races VALUES (9, 2025, 45711, 1, 2, 0, 25, 1, 0, 25, 1, 0, 25, 1, 0)",
+            [],
+        )
+        .unwrap();
+    career
+        .rewrite(
+            10,
+            Session::Race,
+            1,
+            &finish(&[(1, false), (3, false), (2, false), (4, true)]),
+            None,
+        )
+        .unwrap();
+    let change = |driver: i64| {
+        int(
+            &career,
+            &format!(
+                "SELECT LastPositionChange FROM Races_DriverStandings WHERE SeasonID = 2025 AND DriverID = {driver}"
+            ),
+        )
+    };
+    assert_eq!(
+        (change(1), change(3), change(2)),
+        (-1, 1, 0),
+        "the game counts a place gained as -1 and a place lost as +1"
     );
     std::fs::remove_dir_all(&t).ok();
 }
