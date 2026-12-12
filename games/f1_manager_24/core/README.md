@@ -47,6 +47,7 @@ The launcher's build writes `swofty/registry.json` into the generated pak. The c
 {
   "schema": 1,
   "launcher": "1.11.4",
+  "core": "0.1.0",
   "game_build": "17356935",
   "addons": [
     {
@@ -55,10 +56,11 @@ The launcher's build writes `swofty/registry.json` into the generated pak. The c
       "version": "0.1.0",
       "author": "Your Name",
       "kind": ["ui"],
+      "order": 0,
       "entry": "swofty/addons/example.hello-weekend/main.js",
       "options": { "corner": "top-right", "show_lap": true }
     },
-    { "id": "swofty.sepang", "name": "Sepang", "version": "1.0.0", "author": "Swofty", "kind": ["track"], "entry": null, "options": {} }
+    { "id": "swofty.sepang", "name": "Sepang", "version": "1.0.0", "author": "Swofty", "kind": ["track"], "order": 1, "entry": null, "options": {} }
   ],
   "tracks": [
     { "addon": "swofty.sepang", "name": "Sepang International Circuit", "country": "Malaysia", "slot": "Bahrain" }
@@ -70,6 +72,8 @@ The launcher's build writes `swofty/registry.json` into the generated pak. The c
 * `addons` is every enabled addon in load order, `ui` or not, so the SWOFTY menu can list them all. `entry` is the
   addon's entry module as a path under `UIGameface/`, which is the same as its path under the addon's `ui/` folder.
   It must be under `swofty/`. `null` (or missing) means the addon has no JavaScript.
+* `core` is the version of the core the launcher packed, `order` the addon's place in the load order (the array is
+  already in that order).
 * `options` are the addon's option values: the player's choices, else each option's `default`.
 * `tracks` lists each custom track and the stock slot it replaces (`Bahrain`, `Monaco`, ... as the game names the
   circuit folder).
@@ -161,7 +165,7 @@ when the addon fails.
 | `api.url(path)` | The absolute URL of a file in the addon's folder, for `<img src>`, inline `backgroundImage` and the like |
 | `api.css(path)` | Adds a stylesheet from the addon's folder (`url()`s in it resolve next to it) |
 | `api.fonts.register(family, path, { weight, style })` | Adds a font from the addon's folder as `@font-face` (the same mechanism the game's `common/core/Font` uses), for `font-family: <family>` in the addon's CSS. `weight` and `style` default to `normal`; register each weight of a family separately. Pick family names no one else uses (prefix them with the addon's name); registering `F1Font`, `DisplayFont` or `ParagraphFont` replaces the game's font in that view |
-| `api.cssText(css)` | Adds a stylesheet from a string |
+| `api.cssText(css)` | Adds a stylesheet from a string; its `url()`s resolve against the view's page, so build them with `api.url()` |
 | `api.hide(selector, { screen, mode })` | Hides stock elements with an injected rule. `screen`: a screen id or a list (default: every screen). `mode`: `"display"` (default, `display: none`), `"visibility"` or `"opacity"` |
 | `api.ui.Ticker` | A component that re-renders `props.render()` every `props.every` ms while mounted |
 | `api.ui.ticker(every, render)` | `h(api.ui.Ticker, { every, render })` |

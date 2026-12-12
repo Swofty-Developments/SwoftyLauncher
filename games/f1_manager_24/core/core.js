@@ -325,6 +325,10 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         const owner = addon.id;
         const base = baseUrl() + "addons/" + addon.id + "/";
         const options = Object.freeze(Object.assign({}, addon.options || {}));
+        const resolve = (relative) => {
+            const text = String(relative || "");
+            return /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : base + text.replace(/^\.?\//, "");
+        };
         const t = timers(owner);
         let guardedPreact = null;
         const preactFor = () => {
@@ -344,16 +348,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             log: log.scoped(owner),
             get preact() { return preactFor(); },
             get h() { const p = preactFor(); return p ? p.h : null; },
-            url(relative) {
-                return base + String(relative || "").replace(/^\.?\//, "");
-            },
+            url: resolve,
             fonts: Object.freeze({
                 register(family, relative, opts) {
-                    return own(owner, fontFace(family, base + String(relative).replace(/^\.?\//, ""), opts, owner));
+                    return own(owner, fontFace(family, resolve(relative), opts, owner));
                 },
             }),
             css(relative) {
-                return own(owner, style.link(base + String(relative).replace(/^\.?\//, ""), owner));
+                return own(owner, style.link(resolve(relative), owner));
             },
             cssText(text) {
                 return own(owner, style.text(String(text), owner));
@@ -587,6 +589,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             const Engine = results[1];
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
+            if (registry.core && registry.core !== VERSION)
+                log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             return Engine && Engine.whenReady ? withTimeout(Engine.whenReady, ENGINE_TIMEOUT_MS, "Engine.whenReady") : true;
         }).then(() => game.loadAll(ids.map((k) => GAME_MODULES[k]))).then((loaded) => {
             modules = {};
