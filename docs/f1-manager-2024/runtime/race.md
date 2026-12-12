@@ -35,13 +35,15 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712; carsFrom, follow and kept cars 6d8fbb878; raceTime, redFlag, cutoff, sprint, outLap, points and colourHex 6da78721c). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js (51356a712; carsFrom, follow and kept cars 6d8fbb878; raceTime, redFlag, cutoff, sprint, outLap, points and colourHex 6da78721c; translated names, label, acronym and the Key fields 3c7079140). Prove the example in game. -->
 
 ## The session
 
 ```js
 std.race.session.stage          // the weekend's stage, a number
 std.race.session.stageName      // "P1", "Q2", "Race", "SprintDayIntro", …
+std.race.session.label          // the stage's name as the game shows it, from [WEEKEND_STAGE_<stage>]
+std.race.session.acronym        // its short name, from [WEEKEND_STAGE_<stage>_ACRONYM]
 std.race.session.kind           // "practice", "qualifying", "sprint-qualifying", "sprint", "race" or null
 std.race.session.state          // "inactive", "active", "waiting-for-lights", "chequered", "finishing", "finished"
 std.race.session.inWeekend      // in a race weekend at all
@@ -67,6 +69,8 @@ std.race.session.playerTeamId
 ```
 
 `std.race.session` is a copy, read every 250 ms. A field the game doesn't have yet is `null`.
+
+Names and text come as the game shows them, in the player's language, [`string`](/f1-manager-2024/registries/string) records included. The game's own value, a localisation expression such as `[TRACK_NAME_2]` or `[STRING_LITERAL:Value=|LEC|]`, is on the field of the same name ending in `Key`: `labelKey`, `acronymKey`, `trackNameKey`, `raceNameKey`, `countryKey`.
 
 Stage names: `WeekendIntro`, `P1`, `P2`, `SaturdayIntro`, `P3`, `Q1`, `Q2`, `Q3`, `SundayIntro`, `Race`, `PostRace`, `Exit`, `Sprint`, `SprintDayIntro`, `SQ1`, `SQ2`, `SQ3`, `SprintShootoutsIntro`.
 
@@ -114,10 +118,12 @@ After a session ends, through the chequered flag, the results and the screens af
 ## Drivers and teams
 
 ```js
-std.race.driver(driverId)       // { id, firstName, lastName, fullName, code, number, teamId, staffId }
-std.race.team(teamId)           // { id, name, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }
+std.race.driver(driverId)       // { id, firstName, lastName, fullName, code, number, teamId, staffId,
+                                //   firstNameKey, lastNameKey, fullNameKey, codeKey }
+std.race.team(teamId)           // { id, name, nameKey, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }
 ```
 
+- The names are translated, as in the session. The `Key` fields hold the game's own values.
 - `colour` is the team's colour as a CSS value, such as `var(--team3)`, `colourHex` the same colour as `#RRGGBB`, and `className` the game's class for it, `team3`.
 - `logo`, `logoSmall` and `logoLarge` are the team's [image keys](/f1-manager-2024/catalogues/images) `team.<id>.logo`, `logo-small` and `logo-large`, as replaced by any [`image`](/f1-manager-2024/registries/image) record, or `null` for the game's own.
 

@@ -28,7 +28,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js (51356a712, 1730cfa83; option, pit-time, team-radio lines and the screen's weekend and covered 6dd5c3ece). Prove them in game. -->
+<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js (51356a712, 1730cfa83; option, pit-time, team-radio lines and the screen's weekend and covered 6dd5c3ece; translated radio text 3c7079140). Prove them in game. -->
 
 ## Events
 
@@ -58,7 +58,7 @@ poll            { time }                                               every 250
 - `screen`: `id` is `weekend`, `mainmenu`, `hub` or `other`. In a race weekend, `weekend` is the game's own screen name, such as `Race`, `Practice` or `PitOptions`, and `covered` is `true` while a full-screen page covers the race or practice view. Both are also `std.screen.weekend` and `std.screen.covered`.
 - `option` comes for every addon's options: compare `addon` with `std.addon.id`. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option).
 - `pit-time` comes when the game shows its pit stop time card, only for the fastest stop so far: `fastest` is always `true`.
-- `team-radio` comes once for each car the message is for. `lines` are `{ text, staffId, name, driver, seconds, voiced }`, in order; `driver` is `true` for a line the driver says. `needsAnswer` is `true` when the game pauses for the player's answer. `staffId` and `voiced` are the first line's, `duration` all the lines' seconds.
+- `team-radio` comes once for each car the message is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }`, in order, with `text` and `name` as the game shows them and the `Key` fields the game's own values; `driver` is `true` for a line the driver says. `needsAnswer` is `true` when the game pauses for the player's answer. `staffId` and `voiced` are the first line's, `duration` all the lines' seconds.
 - A handler that throws is logged, and the next handler still runs.
 - `frame`'s `dt` is the time since the last frame, in seconds. `frame` and `poll` run often: keep them short.
 - Swofty Std takes an addon's handlers out when it fails.
