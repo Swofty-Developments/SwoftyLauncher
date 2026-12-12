@@ -34,6 +34,8 @@ CREATE TABLE Staff_RaceEngineerDriverAssignments (RaceEngineerID INTEGER NOT NUL
   DaysTogether INTEGER NOT NULL DEFAULT 0, RelationshipLevel decimal (8, 3) NOT NULL DEFAULT 0.0,
   IsCurrentAssignment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (DriverID, RaceEngineerID),
   FOREIGN KEY (DriverID) REFERENCES Staff_DriverData (StaffID), FOREIGN KEY (RaceEngineerID) REFERENCES Staff_GameData (StaffID));
+CREATE TABLE Staff_DriverNumbers (Number INTEGER PRIMARY KEY NOT NULL, CurrentHolder INTEGER DEFAULT NULL,
+  FOREIGN KEY (CurrentHolder) REFERENCES Staff_DriverData (StaffID) ON DELETE SET NULL);
 CREATE TABLE Staff_State (StaffID INTEGER PRIMARY KEY NOT NULL REFERENCES Staff_GameData (StaffID),
   Mentality INTEGER NOT NULL DEFAULT 50);
 CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0,
@@ -142,6 +144,7 @@ INSERT INTO Staff_GameData VALUES (1, 0, 42, 0), (2, 0, 35, 0), (3, 0, 36, 0), (
 INSERT INTO Staff_DriverData VALUES (1, 5, 55, '[DriverCode_Ham]', 97, 1, 2), (2, 45, 32, '[DriverCode_Lec]', 93, 1, 1),
   (3, 40, 50, '[DriverCode_Nor]', 90, 1, 1), (4, 60, 40, '[DriverCode_Pia]', 85, 1, 2),
   (5, 50, 50, '[DriverCode_Age]', 10, 0, NULL);
+INSERT INTO Staff_DriverNumbers VALUES (0, NULL), (1, NULL), (4, 3), (7, NULL), (9, NULL), (16, 2), (44, 1), (81, 4);
 INSERT INTO Staff_RaceEngineerDriverAssignments VALUES (6, 3, 300, 80, 1), (6, 1, 20, 10, 0);
 INSERT INTO Staff_State VALUES (1, 40), (2, 62), (3, 50), (4, 50), (5, 50), (6, 50);
 INSERT INTO Staff_Contracts VALUES (1, 0, 1, 2, 2026, 50000000), (2, 0, 1, 1, 2026, 19500000),
@@ -399,6 +402,8 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
     assert_eq!(cell(&drivers, 8, "last").text, "Hamilton");
     assert_eq!(cell(&drivers, 8, "stat3").value, Cell::Int(95));
     assert_eq!(cell(&drivers, 8, "mentality").value, Cell::Int(40));
+    assert_eq!(cell(&drivers, 1, "number").value, Cell::Int(44));
+    assert_eq!(cell(&drivers, 8, "number").value, Cell::Null);
     assert_eq!(
         career
             .db()
@@ -424,6 +429,8 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
     assert_eq!(cell(&drivers, 8, "team").text, "McLaren");
     assert_eq!(cell(&drivers, 8, "seat").value, Cell::Int(1));
     assert_eq!(cell(&drivers, 3, "team").value, Cell::Null);
+    assert_eq!(cell(&drivers, 8, "number").value, Cell::Int(7));
+    assert_eq!(cell(&drivers, 3, "number").value, Cell::Int(4));
     let db = career.db();
     assert_eq!(
         db.cell("Staff_DriverData", 8, "AssignedCarNumber").unwrap(),
@@ -454,6 +461,10 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
     );
 
     career.swap_seats(5, 1).unwrap();
+    assert_eq!(
+        cell(&career.view("drivers").unwrap(), 5, "number").value,
+        Cell::Int(9)
+    );
     assert_eq!(
         career
             .db()
