@@ -877,6 +877,8 @@ fn an_addon_turned_on_while_the_game_runs_writes_nothing_until_it_exits() {
     assert!(applied::Applied::read(&store).is_none());
     assert!(!saved.exists());
     assert_eq!(snapshot(&game), stock);
+    assert!(play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
+    assert!(!play::waits_with(&data, &idle, Some(&game), Place::SavedPaks));
 
     let asked = Cell::new(0);
     let starts_during_the_build = || {
@@ -898,6 +900,7 @@ fn an_addon_turned_on_while_the_game_runs_writes_nothing_until_it_exits() {
         "{lines:?}"
     );
     assert_eq!(snapshot(&game), stock);
+    assert!(!play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
 }
 
 #[cfg(not(windows))]

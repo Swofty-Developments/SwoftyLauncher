@@ -86,6 +86,8 @@ pub(crate) struct Side {
     pub(crate) ended: Option<Ended>,
     /// The change Play made on this computer for the copy, which Settings can take back.
     pub(crate) made_setup: Option<Setup>,
+    /// An addon change waits for the game to close before the game's files follow it; set off the UI thread.
+    pub(crate) waits: bool,
 }
 
 impl Side {
@@ -105,6 +107,7 @@ impl Side {
             notice: None,
             ended: None,
             made_setup: None,
+            waits: false,
         };
         side.reload(root);
         side
@@ -203,6 +206,16 @@ pub(crate) struct Games {
 
 /// The default tabs for a game. A game with its own addon store can also have Levels after Discover; F1 Manager
 /// 2024 has its DB Editor right of Library.
+/// A side game in one pass of [`Shell::tidy_games`]: `apply` when it is neither running nor starting and the pass
+/// applies.
+struct TidyPass {
+    game: GameId,
+    name: &'static str,
+    launch: &'static dyn swofty_core::games::Launch,
+    copy: Option<PathBuf>,
+    apply: bool,
+}
+
 pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
     if game == GameId::F1Manager24 {
         return &[
@@ -507,51 +520,61 @@ impl Shell {
     /// Tidies every side game not running or starting now, off the UI thread: takes out of the game folders what
     /// sessions left there when the launcher or a game died, and brings the addon files a game keeps in its folder
     /// up to date with its addons; then, for a game it changed, reads again what Play keeps changed on this computer
-    /// and the addons with the conflicts the new build found.
+    /// and the addons with the conflicts the new build found, and, for every side game, whether its addon changes
+    /// wait for it to close.
     fn tidy_games(&mut self, cx: &mut Context<Self>) {
+        self.tidy_or_check_games(true, cx);
+    }
+
+    /// [`Self::tidy_games`] when `apply`, else only reads again whether each game's addon changes wait for it to close.
+    fn tidy_or_check_games(&mut self, apply: bool, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
-        let idle: Vec<(
-            GameId,
-            &'static str,
-            &'static dyn swofty_core::games::Launch,
-            Option<PathBuf>,
-        )> = self
+        let sides: Vec<TidyPass> = self
             .games
             .sides
             .iter()
-            .filter(|s| s.run.is_none() && !s.starting)
             .filter_map(|s| {
-                Some((
-                    s.game(),
-                    s.def.info.name,
-                    s.def.launch?,
-                    s.copy().map(|c| c.dir.clone()),
-                ))
+                Some(TidyPass {
+                    game: s.game(),
+                    name: s.def.info.name,
+                    launch: s.def.launch?,
+                    copy: s.copy().map(|c| c.dir.clone()),
+                    apply: apply && s.run.is_none() && !s.starting,
+                })
             })
             .collect();
-        if idle.is_empty() {
+        if sides.is_empty() {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let made = cx
+            let done = cx
                 .background_executor()
                 .spawn(async move {
-                    idle.into_iter()
-                        .filter_map(|(game, name, launch, copy)| {
-                            let lines = launch.tidy(&root);
+                    sides
+                        .into_iter()
+                        .map(|s| {
+                            let lines = if s.apply { s.launch.tidy(&root) } else { Vec::new() };
                             for line in &lines {
-                                crate::app::app_log::note(&format!("games: {name}: {line}"));
+                                crate::app::app_log::note(&format!("games: {}: {line}", s.name));
                             }
-                            (!lines.is_empty())
-                                .then(|| (game, copy.and_then(|dir| launch.made_setup(&root, &dir))))
+                            let made = (!lines.is_empty())
+                                .then(|| s.copy.and_then(|dir| s.launch.made_setup(&root, &dir)));
+                            (s.game, made, s.launch.waits_for_exit(&root))
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, made) in made {
-                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
+                for (game, made, waits) in done {
+                    let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
+                        continue;
+                    };
+                    if side.waits != waits {
+                        side.waits = waits;
+                        cx.notify();
+                    }
+                    if let Some(made) = made {
                         side.made_setup = made;
                         side.reload(&root);
                         cx.notify();
@@ -871,6 +894,7 @@ impl Shell {
             window.notify(Notification::error(e.to_string()), cx);
         }
         self.reload_side(cx);
+        self.tidy_or_check_games(false, cx);
     }
 
     /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the

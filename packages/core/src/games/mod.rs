@@ -166,6 +166,12 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// Whether a change to the addons is waiting for the game to close before [`Launch::tidy`] brings the game's files
+    /// in line with it.
+    fn waits_for_exit(&self, _root: &Path) -> bool {
+        false
+    }
+
     /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
     /// there; they go back in at the next Play. Gives a line for each thing done or left.
     fn restore(&self, _root: &Path) -> crate::Result<Vec<String>> {

@@ -6,7 +6,7 @@ use crate::shell::Shell;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
-use crate::ui::{EmptyState, PageHeader, Toggle, badge};
+use crate::ui::{Callout, EmptyState, PageHeader, Toggle, badge};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -54,6 +54,16 @@ impl Shell {
         let folder = side.shelf.addons_dir(&root);
         let listing = side.listing.clone();
         let on = side.on();
+        let waits = side.waits.then(|| {
+            div().px(px(GUTTER)).pb(px(8.)).child(
+                Callout::info(trf!(
+                    "{game} is running. The addon changes you made apply when it closes.",
+                    game = name
+                ))
+                .icon(IconName::Clock)
+                .title(tr("Applies when the game closes")),
+            )
+        });
         let subtitle = match listing.addons.len() {
             0 => trf!("Addons for {game} you install show here", game = name),
             n => trf!(
@@ -90,6 +100,7 @@ impl Shell {
             return v_flex()
                 .size_full()
                 .child(header)
+                .children(waits)
                 .child(
                     EmptyState::new(IconName::Puzzle, trf!("No {game} addons yet", game = name))
                         .body(trf!(
@@ -137,6 +148,7 @@ impl Shell {
         v_flex()
             .size_full()
             .child(header)
+            .children(waits)
             .child(self.list("side-addons", rows, p))
             .child(
                 div()

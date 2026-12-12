@@ -379,27 +379,55 @@ pub fn tidy_with(
     let Some(copy) = copy else {
         return lines;
     };
-    let before = Applied::read(&store);
-    if before.is_none() && store.on().is_empty() {
-        return lines;
-    }
-    let dir = match place.dir(copy) {
-        Ok(dir) => dir,
+    let dir = match stale(&store, copy, place) {
+        Ok(Some(dir)) => dir,
+        Ok(None) => return lines,
         Err(e) => {
             lines.push(format!("could not apply the addons to {}: {e}", copy.display()));
             return lines;
         }
     };
-    let inputs = addons::inputs(&store, copy, &dir, &launcher());
-    if before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy) {
-        return lines;
-    }
     match apply_unless(root, copy, &dir, &|| !running().is_empty()) {
         Ok(Some(done)) => lines.extend(done),
         Ok(None) => lines.push(WAITS.to_owned()),
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
     }
     lines
+}
+
+/// The folder `place` keeps the files of `copy` in when what Play would place there differs from what it placed last,
+/// `None` when nothing changed or nothing was ever placed and no addon is on.
+fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
+    let before = Applied::read(store);
+    if before.is_none() && store.on().is_empty() {
+        return Ok(None);
+    }
+    let dir = place.dir(copy)?;
+    let inputs = addons::inputs(store, copy, &dir, &launcher());
+    Ok((!before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy)).then_some(dir))
+}
+
+/// Whether an addon change is waiting for F1 Manager 2024 to close: what Play would place for the copy Play uses
+/// differs from what it placed last, and the game runs, so [`tidy`] leaves the files as they are until it closes.
+pub fn waits(root: &Path) -> bool {
+    waits_with(
+        root,
+        &running,
+        play_copy(root).as_deref(),
+        super::Place::current(),
+    )
+}
+
+/// [`waits`] with `running` listing the F1 Manager 2024 processes, the copy Play uses, `copy`, and the place it keeps
+/// the files in.
+pub fn waits_with(
+    root: &Path,
+    running: &dyn Fn() -> Vec<Running>,
+    copy: Option<&Path>,
+    place: super::Place,
+) -> bool {
+    copy.is_some_and(|copy| matches!(stale(&Store::new(root), copy, place), Ok(Some(_))))
+        && !running().is_empty()
 }
 
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;

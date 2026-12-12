@@ -156,6 +156,10 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn waits_for_exit(&self, root: &Path) -> bool {
+        play::waits(root)
+    }
+
     fn restore(&self, root: &Path) -> Result<Vec<String>> {
         play::restore(root)
     }
