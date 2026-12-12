@@ -13,3 +13,5 @@ site_Ai_BehaviourTestAvailableTrackSpace_Allocated	Author-verified prototype sit
 site_Ui_SoloTeamSelect_EntrantIdsRead	L2 record without an agree row from a second contributor yet (binding.py agree); until then team.select_group leaves the Grand Prix and Time Trial team select tiles stock
 site_Game_ErsUseData_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_ERS_USE_DATA=1 are required.
 site_Game_ErsUseData_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_ERS_USE_DATA=1 are required.
+site_Sess_FormationLapLogic_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_FORMATION_CACHE=1 are required.
+site_Sess_FormationLapLogic_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_FORMATION_CACHE=1 are required.
