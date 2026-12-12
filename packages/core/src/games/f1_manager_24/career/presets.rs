@@ -20,14 +20,14 @@ pub const PRESETS: &[Preset] = &[
         id: "max-facilities",
         title: "Max facilities",
         about: "Every building of your team at its top level, like new, with any work on it finished.",
-        proven: false,
+        proven: true,
         run: max_facilities,
     },
     Preset {
         id: "equal-cars",
         title: "Equal cars",
         about: "Every F1 team's car takes the grid's average for each stat of each part.",
-        proven: false,
+        proven: true,
         run: equal_cars,
     },
     Preset {
@@ -35,7 +35,7 @@ pub const PRESETS: &[Preset] = &[
         title: "Underdog",
         about: "The slowest F1 chassis takes the grid's best value for each stat of each of its parts (the engine, ERS \
                 and gearbox stay their supplier's).",
-        proven: false,
+        proven: true,
         run: underdog,
     },
 ];

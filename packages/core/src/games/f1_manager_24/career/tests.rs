@@ -655,7 +655,7 @@ fn max_facilities_puts_every_building_of_the_players_team_at_its_top_level() {
             .to_string()
             .contains("no preset chaos")
     );
-    assert!(presets::PRESETS.iter().all(|p| !p.proven));
+    assert!(presets::PRESETS.iter().all(|p| p.proven));
 }
 
 #[test]
