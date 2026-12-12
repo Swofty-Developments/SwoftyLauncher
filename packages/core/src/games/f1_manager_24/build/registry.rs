@@ -1,28 +1,41 @@
-//! `swofty/registry.json`, what the in-game core reads first: the addons on in load order with their entry
-//! modules and option values, and the custom tracks with the stock slot each one takes. The core's README
-//! (`games/f1_manager_24/core/README.md`, "The registry") is the other side of this format.
+//! `swofty/registry.json`, what the runtime half of the std lib reads first: the addons on in load order with their
+//! entry modules and option values, the runtime registries' records that won, and the conflicts the build settled.
+//! The std lib's README ("The registry") is the other side of this format.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::addons::{Kind, OnAddon};
+use super::records::{self, Record, Resolved};
+use crate::games::Conflict;
 
 /// The registry's place in the UI tree.
 pub const PATH: &str = "swofty/registry.json";
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Registry {
     pub schema: u32,
     /// The launcher version that built it.
     pub launcher: String,
-    /// The core version, from the core's `core.json`, when it has one.
+    /// The std lib version, from the core's `core.json`, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub std: Option<String>,
+    /// The core (the std lib's loader) version, from the same file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
     /// The Steam build of the copy it was built for, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_build: Option<String>,
     pub addons: Vec<Entry>,
+    /// The runtime registries' records that won, by registry, each list in load order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub records: BTreeMap<String, Vec<Rec>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<Conflict>,
+    /// The `track` records as cores before the std lib list custom tracks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
 }
@@ -38,33 +51,78 @@ pub struct Entry {
     pub order: usize,
     /// Its entry module as a path under `/Game/UIGameface/`; none for an addon without scripts.
     pub entry: Option<String>,
+    /// Its option values: the player's where set, each `option` record's `default` otherwise.
     pub options: Map<String, Value>,
 }
 
-/// A custom track, as the SWOFTY menu lists it.
+/// A record as the runtime reads it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rec {
+    /// `<addon>/<key>`.
+    pub id: String,
+    pub addon: String,
+    pub key: String,
+    pub data: Value,
+}
+
+/// A custom track, as cores before the std lib list it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub addon: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
-    /// The stock track the custom one takes the place of, as the game names its circuit folder.
+    /// The track slot it takes.
     pub slot: String,
 }
 
+/// The versions the registry names.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Versions {
+    pub launcher: String,
+    pub std: Option<String>,
+    pub core: Option<String>,
+    pub game_build: Option<String>,
+}
+
 impl Registry {
-    pub fn new(
-        launcher: &str,
-        core: Option<String>,
-        game_build: Option<String>,
-        on: &[OnAddon],
-        tracks: Vec<Track>,
-    ) -> Self {
+    /// The registry for the addons `on` with the records `resolved` and `more` (records the appliers made).
+    pub fn new(versions: Versions, on: &[OnAddon], resolved: &Resolved, more: &[Record]) -> Self {
+        let mut by_registry: BTreeMap<String, Vec<Rec>> = BTreeMap::new();
+        let runtime = resolved
+            .records
+            .iter()
+            .filter(|(name, _)| !records::BUILD_ONLY.contains(&name.as_str()))
+            .flat_map(|(_, list)| list)
+            .chain(more);
+        for r in runtime {
+            by_registry.entry(r.registry.clone()).or_default().push(Rec {
+                id: r.id.clone(),
+                addon: r.addon.clone(),
+                key: r.key.clone(),
+                data: r.data.clone(),
+            });
+        }
+        let tracks = resolved
+            .of("track")
+            .iter()
+            .filter_map(|r| {
+                let text = |f: &str| r.data.get(f).and_then(Value::as_str).map(str::to_owned);
+                Some(Track {
+                    addon: r.addon.clone(),
+                    name: text("name")
+                        .or_else(|| on.iter().find(|a| a.id == r.addon).map(|a| a.name.clone()))?,
+                    country: text("country"),
+                    slot: text("slot")?,
+                })
+            })
+            .collect();
         Self {
             schema: SCHEMA,
-            launcher: launcher.to_owned(),
-            core,
-            game_build,
+            launcher: versions.launcher,
+            std: versions.std,
+            core: versions.core,
+            game_build: versions.game_build,
             addons: on
                 .iter()
                 .enumerate()
@@ -76,9 +134,11 @@ impl Registry {
                     kind: a.kinds.iter().map(|k| Kind::name(*k).to_owned()).collect(),
                     order,
                     entry: a.entry.clone(),
-                    options: a.options.clone(),
+                    options: records::option_values(resolved, a),
                 })
                 .collect(),
+            records: by_registry,
+            conflicts: resolved.conflicts.clone(),
             tracks,
         }
     }

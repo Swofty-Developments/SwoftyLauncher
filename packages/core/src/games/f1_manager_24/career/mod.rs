@@ -8,12 +8,13 @@ pub mod names;
 pub mod sections;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 use std::path::{Path, PathBuf};
 
 pub use db::{Affinity, Cell, Column, Db, Page, Row, Table};
 pub use edit::{Change, Check, Edit, Hint};
-pub use sections::{CellRef, CellView, FieldView, Kind, RowView, SECTIONS, View};
+pub use sections::{CarStat, CellRef, CellView, FieldView, Kind, RowView, SECTIONS, TeamInfo, View};
 
 use super::saves::gvas::{Text, Value};
 use super::saves::{self, Meta, Save};
@@ -70,10 +71,34 @@ impl Career {
         sections::view(&self.db, section)
     }
 
+    pub fn teams(&self) -> Result<Vec<TeamInfo>> {
+        sections::teams(&self.db)
+    }
+
+    pub fn car_stats(&self) -> Result<Vec<CarStat>> {
+        sections::car_stats(&self.db)
+    }
+
     /// Applies `edits` together, or none of them; gives the changes made, the cells that moved with them included.
     pub fn apply(&mut self, edits: &[Edit]) -> Result<Vec<Change>> {
         let label = |e: &Edit| format!("{} row {}: {}", e.table, e.rowid, e.column);
         let made = edit::apply(&mut self.db, edits, &self.links, &label)?;
+        self.changes.extend(made.iter().cloned());
+        Ok(made)
+    }
+
+    /// Swaps the race seats of drivers `a` and `b`, of one series: each takes the other's team, seat, car number and
+    /// race engineer.
+    pub fn swap_drivers(&mut self, a: i64, b: i64) -> Result<Vec<Change>> {
+        let edits = transfer::swap(&self.db, a, b)?;
+        let label = format!(
+            "{} and {} swap seats",
+            transfer::name(&self.db, a),
+            transfer::name(&self.db, b)
+        );
+        let made = edit::apply(&mut self.db, &edits, &self.links, &|e: &Edit| {
+            format!("{label} ({}.{})", e.table, e.column)
+        })?;
         self.changes.extend(made.iter().cloned());
         Ok(made)
     }
@@ -255,10 +280,9 @@ fn describe(db: &Db, save: &mut Save) -> Result<()> {
     )?) {
         save.set_meta("RacesInSeason", v);
     }
-    if let Some((track, round)) = db
+    if let Ok((track, round)) = db
         .conn
         .query_row(next, [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-        .ok()
     {
         if let Ok(t) = i8::try_from(track) {
             save.set_meta("TrackID", Value::Int8(t));

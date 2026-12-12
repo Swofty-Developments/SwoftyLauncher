@@ -1,0 +1,28 @@
+{
+  "records": [
+    {
+      "registry": "menu.page",
+      "key": "hello",
+      "data": {
+        "title": "Hello",
+        "component": "HelloPage"
+      }
+    },
+    {
+      "registry": "menu.entry",
+      "key": "hello",
+      "data": {
+        "label": "Hello",
+        "opens": "hello"
+      }
+    },
+    {
+      "registry": "ui.element",
+      "key": "race.fastest_lap",
+      "data": {
+        "mode": "replace",
+        "component": "FastestLapBanner"
+      }
+    }
+  ]
+}

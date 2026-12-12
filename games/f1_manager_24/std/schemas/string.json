@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swofty.net/schemas/f1_manager_24/std/1/string.json",
+  "title": "string record data",
+  "description": "Replaces a game string by its localisation key (the record key, without brackets, for example TRACK_NAME_16). One text per language code; en is required and used for any language the record doesn't give.",
+  "type": "object",
+  "required": [
+    "en"
+  ],
+  "properties": {
+    "en": {
+      "type": "string"
+    },
+    "ja": {
+      "type": "string"
+    },
+    "de": {
+      "type": "string"
+    },
+    "fr": {
+      "type": "string"
+    },
+    "es": {
+      "type": "string"
+    },
+    "pt": {
+      "type": "string"
+    },
+    "ru": {
+      "type": "string"
+    },
+    "ko": {
+      "type": "string"
+    },
+    "it": {
+      "type": "string"
+    },
+    "nl": {
+      "type": "string"
+    },
+    "fi": {
+      "type": "string"
+    },
+    "sv": {
+      "type": "string"
+    },
+    "no": {
+      "type": "string"
+    },
+    "da": {
+      "type": "string"
+    },
+    "pl": {
+      "type": "string"
+    },
+    "zh": {
+      "type": "string"
+    },
+    "th": {
+      "type": "string"
+    },
+    "tr": {
+      "type": "string"
+    },
+    "hu": {
+      "type": "string"
+    },
+    "cs": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

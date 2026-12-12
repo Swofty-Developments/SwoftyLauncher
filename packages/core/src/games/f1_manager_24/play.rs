@@ -4,6 +4,7 @@
 //! starts.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,16 @@ pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
 /// How long Play waits for the game to start: Steam runs the game's install script on its first start.
 pub const FIND_TIMEOUT: Duration = Duration::from_secs(180);
 pub const SESSION_FILE: &str = "session.json";
+/// When set, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the games running
+/// on the computer it runs on.
+pub const IGNORE_PROCESSES_ENV: &str = "SWOFTY_F1M_IGNORE_PROCESSES";
+
+/// One apply at a time in this process: the launcher's tidy, Play and a restore all change the journal and `~mods/`.
+static APPLYING: Mutex<()> = Mutex::new(());
+
+fn applying() -> MutexGuard<'static, ()> {
+    APPLYING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 /// A game found by its start time must have started this close to the request or after it.
 const START_SLACK: Duration = Duration::from_secs(2);
 
@@ -49,6 +60,9 @@ pub struct Running {
 
 /// Every F1 Manager 2024 process running on this computer.
 pub fn running() -> Vec<Running> {
+    if std::env::var_os(IGNORE_PROCESSES_ENV).is_some_and(|v| !v.is_empty()) {
+        return Vec::new();
+    }
     crate::platform::process::running_named(EXE)
         .into_iter()
         .map(|pid| Running {
@@ -220,9 +234,11 @@ pub fn start_with(
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
     }
+    let held = applying();
     for line in apply_now(root, game_dir)? {
         note(ClientNote::Log(line));
     }
+    drop(held);
     let ours = applied::Applied::read(&Store::new(root))
         .map(|a| a.files)
         .unwrap_or_default();
@@ -305,9 +321,10 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
         .map(|f| f.dir)
 }
 
-/// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs: settles an apply that
-/// was cut short, then applies again when the addons, their options or the copy changed since the last apply (and
-/// takes everything out when no addon is on). Gives a line for each thing done.
+/// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs and no other apply of this
+/// launcher is going on: settles an apply that was cut short, then applies again when the addons, their options,
+/// the player's picks or the copy changed since the last apply (and takes everything out when no addon is on). Gives
+/// a line for each thing done.
 pub fn tidy(root: &Path) -> Vec<String> {
     tidy_with(root, &running(), play_copy(root).as_deref())
 }
@@ -318,6 +335,11 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>) -> Vec<S
     if !running.is_empty() {
         return Vec::new();
     }
+    let _held = match APPLYING.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return Vec::new(),
+    };
     let mut lines = applied::settle(&store);
     let Some(copy) = copy else {
         return lines;
@@ -350,6 +372,7 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
     let inputs = play_copy(root)
         .map(|copy| addons::inputs(&store, &copy, &launcher()))
         .unwrap_or_default();
+    let _held = applying();
     applied::restore(&store, &inputs)
 }
 

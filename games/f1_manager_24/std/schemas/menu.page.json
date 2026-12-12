@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swofty.net/schemas/f1_manager_24/std/1/menu.page.json",
+  "title": "menu.page record data",
+  "description": "A page in the in-game SWOFTY menu, drawn by an export of the addon's entry module.",
+  "type": "object",
+  "required": [
+    "title",
+    "component"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "component": {
+      "type": "string",
+      "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+    },
+    "order": {
+      "type": "integer",
+      "default": 0,
+      "description": "pages sort by order, then load order"
+    }
+  },
+  "additionalProperties": false
+}
