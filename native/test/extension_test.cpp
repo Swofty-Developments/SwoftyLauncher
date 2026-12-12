@@ -4,7 +4,8 @@
 // The three tables are the KB build's: the VehicleTerminalDamageSystem's records (0xfa0-byte owner, 27 records of 0x70
 // at +0x50, count at +0xc20; allocation `mov edx, 0xfa0` at 0x1407f2393), the VehicleHelperSystem's per-car cache
 // (0x7b8-byte owner, 27 pointers at +0xa0) and the ParameterStudioSystem's slots (0x52b0-byte owner, 32 slots of 0x290
-// at +0xa0). The decoded fields stand for `cmp qword ptr [rcx+0xc20], rbx` (0x142f164a7) and its disp8 form.
+// at +0xa0), and the AI's nearby gap contributor (0x78-byte owner, 27 floats at +8, with a pass buffer of 63 floats
+// kept right after the stock bytes; allocation `mov edx, 0x78` at 0x1405f192b). The decoded fields stand for `cmp qword ptr [rcx+0xc20], rbx` (0x142f164a7) and its disp8 form.
 
 #include "core/capacity/relocate_logic.hpp"
 
@@ -27,6 +28,7 @@ static void expect(bool ok, const char *what)
 constexpr cap::Extension RECORDS[] = {{.name = "records", .base = 0x50, .stride = 0x70, .cap = 27, .count = 0xc20}};
 constexpr cap::Extension CACHE[] = {{.name = "cache", .base = 0xa0, .stride = 8, .cap = 27}};
 constexpr cap::Extension SLOTS[] = {{.name = "slots", .base = 0xa0, .stride = 0x290, .cap = 32, .start = 0x52b0}};
+constexpr cap::Extension GAPS[] = {{.name = "nearby gap", .base = 8, .stride = 4, .cap = 27}};
 constexpr cap::Accessor NONE[] = {{"site_none", cap::Field::ext_count, 0xc20}};
 
 constexpr cap::Plan with(const char *name, cap::Owner owner, std::span<const cap::Extension> x,
@@ -37,6 +39,7 @@ constexpr cap::Plan with(const char *name, cap::Owner owner, std::span<const cap
 
 constexpr cap::Plan DAMAGE = with("terminal damage records", cap::Owner::heap("site_td_size", 0xfa0), RECORDS);
 constexpr cap::Plan HELPER = with("vehicle helper cache", cap::Owner::heap("site_vh_size", 0x7b8), CACHE);
+constexpr cap::Plan NEARBY = with("ai lateral gaps", cap::Owner::heap("site_lg_size", 0x78, 0x78 + 63 * 4), GAPS);
 constexpr cap::Plan STUDIO = with("parameter studio slots", cap::Owner::heap("site_pss_size", 0x52b0), SLOTS);
 
 static cap::Decoded disp(int64_t value, uint8_t size)
@@ -64,6 +67,13 @@ static void layouts()
     expect(l.ok && l.ext[0].start == 0x52b0 && l.ext[0].gap == 0x10,
            "the studio's slot 32 starts at 0x52b0, 0x10 past its stock place");
     expect(l.size == 0x52b0 + 32 * 0x290, "the studio's owner grows by 32 slots");
+    l = cap::layout(NEARBY);
+    expect(l.ok && !cap::grows_tail(NEARBY), "an owner that keeps a tail and has an extension lays out, not as a tail growth");
+    expect(l.ext[0].start == 0x184 && l.ext[0].gap == 0x110,
+           "the gaps' slot 27 follows the kept tail [0x78, 0x174) at 0x184, with the stock slots' alignment");
+    expect(cap::slot_offset(GAPS[0], l.ext[0], 26) == 0x70 && cap::slot_offset(GAPS[0], l.ext[0], 63) == 0x214 &&
+               l.size == 0x220,
+           "the gaps keep ids below 27 in place, id 63 at 0x214, and the owner grows to 0x220");
 }
 
 static void refusals()

@@ -10,3 +10,5 @@ site_Game_CannotRegainPosition_AllocSize	Author-verified prototype site. Dev bin
 site_Game_CannotRegainPosition_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_VEHICLE_HELPER=1 are required.
 site_Ai_BehaviourTestAvailableTrackSpace_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_TRACK_SPACE=1 are required.
 site_Ai_BehaviourTestAvailableTrackSpace_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_TRACK_SPACE=1 are required.
+site_Ai_LateralNearbyGaps_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_LATERAL_GAPS=1 are required.
+site_Ai_LateralNearbyGaps_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_LATERAL_GAPS=1 are required.
