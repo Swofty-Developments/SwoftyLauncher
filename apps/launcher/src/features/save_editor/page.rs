@@ -508,6 +508,7 @@ impl Shell {
                     .overflow_y_scroll()
                     .gap(px(16.))
                     .children(groups)
+                    .child(self.career_nav_inbox(&place, p, cx))
                     .child(
                         v_flex()
                             .gap(px(2.))
@@ -539,7 +540,9 @@ impl Shell {
             Place::Section(_) if open.people() && open.layout == super::Layout::Cards => {
                 self.career_people(p, cx)
             }
+            Place::Section("career") => self.career_sheet(p, cx),
             Place::Section(_) => self.career_section(p, cx),
+            Place::Inbox => self.career_inbox(p, cx),
             Place::Tables => self.career_tables(p, cx),
             Place::Table(_) => self.career_table(p, cx),
         }

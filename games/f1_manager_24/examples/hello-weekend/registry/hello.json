@@ -13,7 +13,11 @@
       "key": "hello",
       "data": {
         "label": "Hello",
-        "opens": "hello"
+        "opens": "hello",
+        "when": {
+          "option": "menu_button",
+          "is": true
+        }
       }
     },
     {

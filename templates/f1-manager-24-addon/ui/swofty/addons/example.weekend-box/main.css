@@ -3,9 +3,9 @@
     flex-direction: column;
     padding: 1.2vh 1.6vh;
     background-color: rgba(14, 16, 24, 0.86);
-    border-left: 0.4vh solid var(--f1Red, #e10600);
+    border-left: 0.4vh solid #e10600;
     font-family: F1Font, sans-serif;
-    color: var(--whiteColor, #ffffff);
+    color: #f7f4f1;
 }
 
 .weekend-box-session {

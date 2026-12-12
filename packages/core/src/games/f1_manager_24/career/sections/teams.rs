@@ -60,7 +60,6 @@ fn team_list(_: &Db, _: &str) -> Result<Spec> {
             .into(),
         fields: Builder::new()
             .proven()
-            .show("name", "Team", Kind::Text, "t.TeamName")
             .edit("balance", "Balance", Kind::Money, "f", "Finance_TeamBalance", "Balance")
             .edit("engine", "Engine", Kind::Choice, "th", "Parts_TeamHistory", "EngineManufacturer")
             .choose(ENGINES)

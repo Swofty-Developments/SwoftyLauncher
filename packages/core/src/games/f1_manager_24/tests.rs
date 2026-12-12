@@ -808,6 +808,8 @@ fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off()
     let game = game(&t);
     let stock = snapshot(&game);
     let store = addons::Store::new(&data);
+    assert_eq!(addons::anything_on(&store), movies::ON_BY_DEFAULT);
+    addons::set_core_option(&store, movies::STARTUP_INTRO, true.into()).unwrap();
     assert!(store.on().is_empty() && addons::anything_on(&store));
     let mods = applied::mods_dir(&game);
     let dry = play::dry_run(&data, &game, Default::default()).unwrap();
@@ -848,7 +850,8 @@ fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
     };
     let on = intro(&data);
     assert_eq!(on.label, "Swofty startup intro");
-    assert_eq!((on.value, on.default), (true.into(), true.into()));
+    let default = serde_json::Value::Bool(movies::ON_BY_DEFAULT);
+    assert_eq!((on.value, on.default), (default.clone(), default));
     SHELF
         .set_core_option(&data, movies::STARTUP_INTRO, false.into())
         .unwrap();

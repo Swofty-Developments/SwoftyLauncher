@@ -238,6 +238,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
 
     function Row(props) {
         return h("div", { className: "swofty-row" + (props.className ? " " + props.className : "") },
+            props.icon ? h("img", { className: "swofty-row-icon", src: props.icon }) : null,
             h("div", { className: "swofty-row-main" },
                 h("div", { className: "swofty-row-title" }, props.title),
                 props.subtitle ? h("div", { className: "swofty-row-subtitle" }, props.subtitle) : null),
@@ -299,7 +300,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                 h(Row, {
                     className: a.status === "failed" ? "swofty-failed" : "",
                     title: a.name,
-                    subtitle: [a.author ? "by " + a.author : null, a.id, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
+                    subtitle: [a.author ? "by " + a.author : null, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
                     right: "v" + a.version,
                 }),
                 options.length ? h("div", { className: "swofty-options" }, options.map((o) => {
@@ -320,23 +321,21 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
     function TracksPage() {
         const list = info.tracks();
         if (!list.length)
-            return h("div", { className: "swofty-empty" }, "No custom tracks are on.");
+            return h("div", { className: "swofty-empty" }, "No custom tracks are on. Turn a track addon on in Swofty Launcher's F1 Manager 2024 library.");
         return h("div", { className: "swofty-list" }, list.map((t) => h(Row, {
             key: t.addon + ":" + t.slot,
+            icon: t.icon,
             title: t.name,
-            subtitle: [t.country, "replaces " + t.slot, t.addon].filter(Boolean).join("  ·  "),
+            subtitle: [t.country, t.place, t.laps ? t.laps + " laps" : null, t.lengthKm ? t.lengthKm.toFixed(3) + " km" : null, t.addonName].filter(Boolean).join("  ·  "),
             right: t.version ? "v" + t.version : null,
         })));
     }
 
     function AboutPage() {
         return h("div", { className: "swofty-about" },
-            h("div", { className: "swofty-about-mark" }, "SWOFTY"),
-            h("div", { className: "swofty-about-line" }, "Made with Swofty Launcher"),
-            h(Row, { title: "Swofty Std", subtitle: "the standard library for F1 Manager 2024 addons", right: "v" + info.std }),
-            h(Row, { title: "Swofty Core", subtitle: "its in-game loader", right: "v" + info.version }),
-            info.launcher() ? h(Row, { title: "Swofty Launcher", subtitle: "built this game session", right: "v" + info.launcher() }) : null,
-            h(Row, { title: "View", subtitle: info.view(), right: info.screen() }),
+            h(Row, { title: "Swofty Std", subtitle: "The standard library for F1 Manager 2024 addons", right: "v" + info.std }),
+            h(Row, { title: "Swofty Core", subtitle: "The in-game loader", right: "v" + info.version }),
+            info.launcher() ? h(Row, { title: "Swofty Launcher", subtitle: "Built this game session", right: "v" + info.launcher() }) : null,
             h("div", { className: "swofty-about-url" }, "launcher.swofty.net"));
     }
 

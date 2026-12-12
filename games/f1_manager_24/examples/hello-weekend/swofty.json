@@ -3,7 +3,7 @@
   "name": "Hello Weekend",
   "version": "0.2.0",
   "author": "Swofty",
-  "description": "The Swofty Std example: a box in the race weekend view with the session, the lap and the flag, its own fastest lap banner in place of the game's, and a page in the SWOFTY menu with a button for it on the main menu.",
+  "description": "The Swofty Std example: a box in the race weekend view with the session, the lap and the flag, its own fastest lap banner in place of the game's, and a page in the SWOFTY menu, with an optional button for it on the main menu.",
   "license": "MIT",
   "kind": [
     "ui"
@@ -45,6 +45,13 @@
       "label": "Show the flag",
       "description": "Show the current flag under the lap.",
       "default": true
+    },
+    {
+      "id": "menu_button",
+      "type": "toggle",
+      "label": "Main menu button",
+      "description": "Add a Hello button to the main menu. The page is always in the SWOFTY menu.",
+      "default": false
     }
   ]
 }

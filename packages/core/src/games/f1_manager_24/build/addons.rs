@@ -87,6 +87,11 @@ pub trait Source {
         super::records::Picks::default()
     }
 
+    /// Runtime records the launcher adds itself: the DB Editor's texts for careers' mail.
+    fn strings(&self) -> Vec<super::records::Record> {
+        Vec::new()
+    }
+
     /// The core's option values the player set, such as `startup_intro`.
     fn core_options(&self) -> Map<String, Value> {
         Map::new()
@@ -227,6 +232,10 @@ impl Source for Folder {
 
     fn picks(&self) -> super::records::Picks {
         crate::games::f1_manager_24::addons::Store::at(self.dir.clone()).picks()
+    }
+
+    fn strings(&self) -> Vec<super::records::Record> {
+        crate::games::f1_manager_24::career::strings::records(&self.dir)
     }
 
     fn core_options(&self) -> Map<String, Value> {

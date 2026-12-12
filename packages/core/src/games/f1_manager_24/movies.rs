@@ -1,9 +1,11 @@
-//! The `movie` registry's build half: one of the game's videos replaced by an MP4 in an addon. The game plays its
-//! movies from H.264 MP4 files through Windows Media Foundation (its WebM path is switched off on PC: `UseWebM` is
-//! false), so the build puts the addon's file at the stock movie's path inside the generated pak, which the game
-//! reads over its own paks; the stock file stays as it is. Records come in settled: one per key. The core's Swofty
-//! startup intro is the `startup` movie while its `startup_intro` option is on and no addon's `startup` record is
-//! used, so any addon's beats it without a conflict.
+//! The `movie` registry's build half: one of the game's videos replaced by a file in an addon. The game opens its
+//! movies at their `.mp4` paths through Media Foundation (its WebM path is switched off on PC: `UseWebM` is false),
+//! so the build puts the addon's file at the stock movie's path inside the generated pak, which the game reads over
+//! its own paks; the stock file stays as it is. On Windows that file is the record's H.264 MP4. Under Proton an
+//! H.264 video Valve has no transcode of plays as Proton's colour-bars test pattern, while a WebM (VP9 + Opus) at
+//! the same path plays through Wine's GStreamer, so on Linux the build takes the record's `webm` instead. Records
+//! come in settled: one per key. The core's Swofty startup intro is the `startup` movie while its `startup_intro`
+//! option is on and no addon's `startup` record is used, so any addon's beats it without a conflict.
 
 #[cfg(test)]
 mod tests;
@@ -21,14 +23,24 @@ pub const REGISTRY: &str = "movie";
 
 /// The core's id, under which its option values are kept like an addon's.
 pub const CORE_ID: &str = swofty_addon::CORE_ID;
-/// The core's option for its startup intro: on unless the player turned it off.
+/// The core's option for its startup intro: [`ON_BY_DEFAULT`] until the player sets it.
 pub const STARTUP_INTRO: &str = "startup_intro";
 /// The key of the movie the game plays when it starts.
 pub const STARTUP: &str = "startup";
 
-/// The Swofty startup intro, made with `addons/swoftymod/startup_intro/tools/make_intro.py --format f1m`; the video
-/// and generator are vmknolle's work, as for F1 25's.
+/// Whether the game runs under Proton here: on every platform the launcher runs on but Windows.
+pub const PROTON: bool = !cfg!(windows);
+
+/// The Swofty startup intro in the format the game plays here, made with
+/// `addons/swoftymod/startup_intro/tools/make_intro.py --format f1m f1m-webm`; the video and generator are
+/// vmknolle's work, as for F1 25's.
+#[cfg(windows)]
 pub const INTRO: &[u8] = include_bytes!("../../../../../games/f1_manager_24/startup_intro/startup.mp4");
+/// The Swofty startup intro in the format the game plays here, made with
+/// `addons/swoftymod/startup_intro/tools/make_intro.py --format f1m f1m-webm`; the video and generator are
+/// vmknolle's work, as for F1 25's.
+#[cfg(not(windows))]
+pub const INTRO: &[u8] = include_bytes!("../../../../../games/f1_manager_24/startup_intro/startup.webm");
 
 /// One of the game's videos: its key and the stock MP4 the game plays it from, below the pak mount point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,21 +80,35 @@ pub fn is_mp4(bytes: &[u8]) -> bool {
     bytes.get(4..8) == Some(b"ftyp")
 }
 
+/// Whether `bytes` start like a WebM: an EBML header.
+pub fn is_webm(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+}
+
+/// Whether the startup intro is on until the player sets it: on everywhere, Proton included, where the WebM intro
+/// plays at the title movie's path and the game moves on to the main menu after it.
+pub const ON_BY_DEFAULT: bool = true;
+
 /// The core's options, as a manifest lists them.
 pub fn core_options() -> Vec<Value> {
+    let description = "Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game \
+                       starts. Another addon that replaces the startup movie takes its place. Applies the next time \
+                       you press Play.";
     vec![json!({
         "id": STARTUP_INTRO,
         "type": "toggle",
         "label": "Swofty startup intro",
-        "description": "Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game starts. Another addon that replaces the startup movie takes its place. Applies the next time you press Play.",
-        "default": true,
+        "description": description,
+        "default": ON_BY_DEFAULT,
         "multiplayer": "cosmetic"
     })]
 }
 
 /// Whether the core's startup intro is on with the core option values `set` the player set.
 pub fn intro_on(set: &Map<String, Value>) -> bool {
-    set.get(STARTUP_INTRO).and_then(Value::as_bool).unwrap_or(true)
+    set.get(STARTUP_INTRO)
+        .and_then(Value::as_bool)
+        .unwrap_or(ON_BY_DEFAULT)
 }
 
 /// Whether a record's `when` holds for its addon's option `values`; a record without one always does.
@@ -120,7 +146,7 @@ impl Applier for Movies {
                     .push(format!("movie {}: {} is off by its when", r.key, r.id));
                 continue;
             }
-            match place(r, &addon.dir) {
+            match place(r, &addon.dir, PROTON) {
                 Ok((movie, bytes)) => {
                     out.files.push((movie.path.to_owned(), bytes));
                     out.lines.push(format!("movie {}: {}", movie.key, r.id));
@@ -142,17 +168,26 @@ impl Applier for Movies {
     }
 }
 
-fn place(r: &Record, dir: &Path) -> Result<(&'static Movie, Vec<u8>)> {
+/// The movie a record replaces and the bytes that go at its path: the record's `webm` under Proton, its `file`
+/// elsewhere.
+fn place(r: &Record, dir: &Path, proton: bool) -> Result<(&'static Movie, Vec<u8>)> {
     let movie = Movie::by_key(&r.key)
         .ok_or_else(|| Error::Other(format!("the movies are {}", MOVIES.map(|m| m.key).join(", "))))?;
-    let rel = r
-        .data
-        .get("file")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::Other("it names no file".into()))?;
+    let (field, check, kind): (_, fn(&[u8]) -> bool, _) = match proton {
+        true => ("webm", is_webm, "a WebM"),
+        false => ("file", is_mp4, "an MP4"),
+    };
+    let rel = r.data.get(field).and_then(Value::as_str).ok_or_else(|| {
+        Error::Other(match proton {
+            true => {
+                "it has no webm, and under Proton an H.264 MP4 plays as a colour-bars test pattern".into()
+            }
+            false => "it names no file".into(),
+        })
+    })?;
     let bytes = addon_file(dir, rel)?;
-    match is_mp4(&bytes) {
+    match check(&bytes) {
         true => Ok((movie, bytes)),
-        false => Err(Error::Other(format!("{rel} is not an MP4 file"))),
+        false => Err(Error::Other(format!("{rel} is not {kind} file"))),
     }
 }

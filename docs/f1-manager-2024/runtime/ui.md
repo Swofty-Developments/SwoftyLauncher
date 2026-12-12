@@ -81,3 +81,10 @@ std.url("img/clock.svg");            // the file's absolute URL, for <img src> a
 ```
 
 Gameface, the game's interface engine, lays out with flexbox only. Sizes in `vh` follow the game's resolution. The game's fonts are `F1Font`, `DisplayFont` and `ParagraphFont`, and its colours CSS variables such as `--whiteColor` and `--f1Red`. Fonts of your own come from [`font`](/f1-manager-2024/registries/font) records.
+
+Gameface drops a declaration whose `var()` has a fallback, and the property isn't drawn:
+
+```css
+.box { border-top: 0.4vh solid var(--f1Red, #e10600); }   /* no border */
+.box { border-top: 0.4vh solid var(--f1Red); }            /* the game's red, from css/project/Shared.css */
+```

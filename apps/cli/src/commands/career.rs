@@ -16,6 +16,8 @@ use swofty_core::games::f1_manager_24::saves;
 
 use crate::commands::{Execute, Invocation};
 
+mod news;
+
 const PAGE: i64 = 50;
 
 #[derive(Subcommand)]
@@ -210,6 +212,11 @@ pub(crate) enum CareerCommand {
     },
     #[command(about = "List the backups the editor kept, newest first")]
     Backups,
+    #[command(
+        subcommand,
+        about = "The News desk and the inbox: write mail and news articles, read, pin, delete and restore mail"
+    )]
+    News(news::NewsCommand),
 }
 
 impl Execute for CareerCommand {
@@ -340,8 +347,8 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let (row, made) = career.add_row(&section, from)?;
-                println!("row {row} added to {section}");
                 write(root, &mut career, &made)?;
+                println!("row {row} added to {section}");
             }
             Self::RemoveRow {
                 save,
@@ -508,6 +515,7 @@ impl Execute for CareerCommand {
                     println!("{}", b.display());
                 }
             }
+            Self::News(cmd) => news::run(cmd, root)?,
         }
         Ok(ExitCode::SUCCESS)
     }

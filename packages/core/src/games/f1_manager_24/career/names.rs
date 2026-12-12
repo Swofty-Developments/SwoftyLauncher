@@ -49,7 +49,16 @@ pub fn literal_ok(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains(['|', '[', ']'])
 }
 
-/// `FrontWingAndNose` as `Front Wing And Nose`.
+/// Words a name keeps in lower case after its first word.
+const SMALL_WORDS: [&str; 7] = ["and", "of", "the", "de", "del", "da", "la"];
+
+/// Names whose game key lost an accent or a hyphen.
+const PROPER: [(&str, &str); 2] = [
+    ("Hermanos Rodriguez", "Hermanos Rodríguez"),
+    ("Spa Francorchamps", "Spa-Francorchamps"),
+];
+
+/// `FrontWingAndNose` as `Front Wing and Nose`, `CircuitOfTheAmericas` as `Circuit of the Americas`.
 pub fn spaced(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     let chars: Vec<char> = name.chars().collect();
@@ -68,7 +77,21 @@ pub fn spaced(name: &str) -> String {
             out.push(c);
         }
     }
-    out
+    let out = out
+        .split(' ')
+        .enumerate()
+        .map(|(i, w)| {
+            match i > 0 && SMALL_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)) && w != w.to_uppercase() {
+                true => w.to_lowercase(),
+                false => w.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    PROPER
+        .iter()
+        .find(|(key, _)| *key == out)
+        .map_or(out, |(_, proper)| (*proper).to_owned())
 }
 
 /// A game day as `YYYY-MM-DD`.
@@ -132,7 +155,10 @@ mod tests {
         assert_eq!(pretty("[STRING_LITERAL:Value=|Custom|]"), "Custom");
         assert_eq!(pretty(&literal("Max Verstappen")), "Max Verstappen");
         assert!(literal_ok("Kimi") && !literal_ok("a|b") && !literal_ok(" "));
-        assert_eq!(spaced("FrontWingAndNose"), "Front Wing And Nose");
+        assert_eq!(spaced("FrontWingAndNose"), "Front Wing and Nose");
+        assert_eq!(spaced("CircuitOfTheAmericas"), "Circuit of the Americas");
+        assert_eq!(spaced("HermanosRodriguez"), "Hermanos Rodríguez");
+        assert_eq!(spaced("TheBoard"), "The Board");
         assert_eq!(spaced("DRS"), "DRS");
         assert_eq!(spaced("CFDSimulator"), "CFD Simulator");
         assert_eq!(spaced("Car_Part_Test"), "Car Part Test");
