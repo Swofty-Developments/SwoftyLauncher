@@ -1,7 +1,7 @@
 //! The build a Play places: ONE generated set `zzzz_swofty_P.{pak,utoc,ucas}` in `<data>/games/f1_manager_24/build/`
 //! holding the std lib with the loader that replaces the game's `RequireConfig.js`, every addon's `ui/` files,
-//! `swofty/registry.json` with the records that won, and the packages the build changes, such as the merged game
-//! database; and each `pak` addon's own containers under names that keep the load order. Records go through
+//! `swofty/registry.json` with the records that won, the movies that replace the game's, and the packages the build
+//! changes, such as the merged game database; and each `pak` addon's own containers under names that keep the load order. Records go through
 //! [`records::resolve`] (schemas, layers, conflicts), then the appliers of the build-time registries, the `db` one
 //! last. Nothing here touches the game folder: Play places [`Built::files`] in `Content/Paks/~mods/`.
 
@@ -149,12 +149,14 @@ pub fn build(
 ) -> Result<Built> {
     let (on, left) = source.on();
     let picks = source.picks();
+    let core_options = source.core_options();
     let core = std_lib.core.as_ref();
     let stamp = format!("{} build {}", game.stamp, game.build.as_deref().unwrap_or("-"));
     let extra = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
-        serde_json::to_string(&picks).unwrap_or_default()
+        serde_json::to_string(&picks).unwrap_or_default(),
+        serde_json::Value::Object(core_options.clone())
     );
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
@@ -220,12 +222,10 @@ pub fn build(
         on: &on,
         resolved: &resolved,
         work: &work,
+        core: &core_options,
     };
     for applier in &std_lib.appliers {
-        let records = resolved.of(applier.registry());
-        if !records.is_empty() {
-            applier.apply(records, &cx, &mut out);
-        }
+        applier.apply(resolved.of(applier.registry()), &cx, &mut out);
     }
     let (db_changes, warnings) = database::changes(resolved.of("db"), &on);
     built.warnings.extend(warnings);
@@ -263,6 +263,9 @@ pub fn build(
     let mut writer = PakWriter::new(MOUNT);
     for (rel, file) in &tree.files {
         writer.add(format!("{UI_ROOT}/{rel}"), file.src.read()?);
+    }
+    for (rel, bytes) in out.files.drain(..) {
+        writer.add(rel, bytes);
     }
     clear(dir)?;
     let mut written = Vec::new();
