@@ -172,6 +172,26 @@ inline bool branches(const ZydisDecodedInstruction &i)
     }
 }
 
+// The condition (0 to 15, the low nibble of its opcode) of a direct conditional jump (jcc rel8 or rel32), else -1:
+// jrcxz and loop have no inverted form, so they are not one.
+inline int jcc_condition(const ZydisDecodedInstruction &i)
+{
+    if (i.meta.category != ZYDIS_CATEGORY_COND_BR || !(i.attributes & ZYDIS_ATTRIB_IS_RELATIVE))
+        return -1;
+    if (i.opcode_map == ZYDIS_OPCODE_MAP_DEFAULT && i.opcode >= 0x70 && i.opcode <= 0x7f)
+        return i.opcode - 0x70;
+    if (i.opcode_map == ZYDIS_OPCODE_MAP_0F && i.opcode >= 0x80 && i.opcode <= 0x8f)
+        return i.opcode - 0x80;
+    return -1;
+}
+
+// True for a direct jmp rel8 or rel32.
+inline bool direct_jmp(const ZydisDecodedInstruction &i)
+{
+    return i.mnemonic == ZYDIS_MNEMONIC_JMP && (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE) &&
+           i.opcode_map == ZYDIS_OPCODE_MAP_DEFAULT && (i.opcode == 0xeb || i.opcode == 0xe9);
+}
+
 // One accessor of a plan for the overlap check: its instruction [at, at + length) and, when it is hooked, the span its
 // hook's jump covers [at, at + span); span 0 for an in-place accessor.
 struct Extent {
@@ -247,7 +267,9 @@ inline bool lands(const uint8_t *func, uint64_t begin, uint64_t end, uint64_t fr
 // trampoline is in reach), checked against the whole function [begin, end) whose bytes are `func`: the site starts an
 // instruction of a linear decode from `begin`, the covered instructions neither branch, call, return nor move rsp, no
 // direct branch of the function lands inside the span past its first byte, and the span ends inside the function.
-inline Span span(const uint8_t *func, uint64_t begin, uint64_t end, uint64_t site, size_t jump = JUMP)
+// With `jumps` (a wide run, whose stub re-encodes them), a direct conditional jump may be covered anywhere and a direct
+// jmp as the last covered instruction.
+inline Span span(const uint8_t *func, uint64_t begin, uint64_t end, uint64_t site, size_t jump = JUMP, bool jumps = false)
 {
     Span out;
     if (site < begin || site >= end)
@@ -271,12 +293,13 @@ inline Span span(const uint8_t *func, uint64_t begin, uint64_t end, uint64_t sit
         if (in_span) {
             if (at == site && i.mnemonic == ZYDIS_MNEMONIC_JMP)
                 return failed(out, "is a jmp already (hooked?)");
-            if (branches(i))
+            const bool last = at + i.length - site >= jump;
+            if (branches(i) && !(jumps && (jcc_condition(i) >= 0 || (direct_jmp(i) && last))))
                 return failed(out, "covers a branch, call or return");
             if (moves_rsp(i, ops))
                 return failed(out, "covers an instruction that moves rsp");
             out.count++;
-            if (at + i.length - site >= jump) {
+            if (last) {
                 in_span = false;
                 span_end = at + i.length;
             }

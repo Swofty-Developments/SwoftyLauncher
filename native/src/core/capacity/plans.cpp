@@ -1,5 +1,6 @@
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 #include "core/capacity/plans_ai_masks.hpp"
+#include "core/capacity/plans_ai_neighbours.hpp"
 #include "core/capacity/plans_ai_yellow.hpp"
 #include "core/capacity/plans_ai_overtake_sides.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
@@ -25,6 +26,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &vehicle_system::plan,
                                  &ai_masks::plan,
                                  &ai_yellow::plan,
+                                 &ai_neighbours::plan,
                                  &vehicle_helper::channel_plan,
                                  &vehicle_helper::plan,
                                  &pit::system_plan,
