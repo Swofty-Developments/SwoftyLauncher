@@ -108,6 +108,7 @@ core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::load
 core/capacity/plans_pit.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(r.at), callbacks[i], safetyhook::MidHook::StartDisabled); => mid image kb WRITERS_DONE_KB HANDLES_ZEROED_KB RECORD_SLOT_KB PAIR_SLOT_KB PAIR_SLOT_2_KB OTHER_RECORD_KB RECORDS_RESET_KB LIMITERS_KB image steam_1_0_145 WRITERS_DONE_STEAM HANDLES_ZEROED_STEAM RECORD_SLOT_STEAM PAIR_SLOT_STEAM PAIR_SLOT_2_STEAM OTHER_RECORD_STEAM RECORDS_RESET_STEAM LIMITERS_STEAM
 core/capacity/plans_yellow_flags.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), s.fn, safetyhook::MidHook::StartDisabled); => mid image steam_1_0_145 TYPE1_TABLE_RVA INCIDENT_BIT_RVA DIAGONAL_TABLE_RVA NEAR_TABLE_RVA ROW_TAIL_RVA STREAM_WRITE_RVA STREAM_READ_RVA STREAM_READ_TWIN_RVA
 core/capacity/wide_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_ai_masks.cpp core/capacity/plans_ai_yellow.cpp core/capacity/plans_ai_neighbours.cpp core/capacity/plans_ai_obstruction.cpp
+core/capacity/ers_event_monitors.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), s.fn, safetyhook::MidHook::StartDisabled); => mid image steam_1_0_145 BUILD_THUNK_RVA TICK_RVA SCENERY_EVENT_RVA PAIR_FIRST_RVA PAIR_SECOND_RVA
 core/capacity/plans_ai_track_space.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), RESET, on_reset); => mid binding RESET
 core/capacity/cache_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), r.callback, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_vehicle_helper.cpp core/capacity/plans_vehicle_caches.cpp core/capacity/plans_ai_lateral_gaps.cpp core/capacity/plans_ai_overtake_sides.cpp
 core/capacity/relocate.cpp: bool write_code(uint64_t at, uint64_t bytes, size_t n) => none
@@ -124,7 +125,7 @@ core/capacity/vehicle_table.cpp: runtime::loader::Installed r = runtime::loader:
 core/capacity/vehicle_table.cpp: add_hook = place(adder, ADD, on_add); => mid binding ADD
 core/capacity/vehicle_table.cpp: remove_hook = add_hook ? place(remover, REMOVE, on_remove) : nullptr; => mid binding REMOVE
 core/capacity/ers_use_clamp_attach.inc: void install() => none
-core/capacity/ers_use_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, std::span(hooks.data(), n), "exact Steam ERS use count store")) => mid image-rows steam_1_0_145 SITES
+core/capacity/ers_use_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, SITES, "exact Steam ERS use count store")) => mid image-rows steam_1_0_145 SITES
 core/capacity/exact_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), hooks[i].callback, => via
 core/capacity/overtake_stats_attach.inc: void install() => none
 core/capacity/overtake_stats_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam overtake site")) => mid image-rows steam_1_0_145 SITES
