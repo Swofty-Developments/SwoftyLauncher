@@ -28,7 +28,8 @@ constexpr uint8_t FILL_LOOP[] = {0x48, 0x81, 0xc3, 0x78, 0x0d, 0x00, 0x00, 0x44,
                                  0xff, 0xc4, 0x49, 0x83, 0xc7, 0x08, 0x4d, 0x39, 0xe6, 0x75, 0xda};
 constexpr uint8_t FILL_DONE[] = {0x48, 0x8b, 0xbe, 0x40, 0x01, 0x00, 0x00};
 constexpr uint8_t WALK_COUNT_READ[] = {0x0f, 0xb6, 0x0d, 0x55, 0x69, 0xb7, 0x06};
-constexpr uint8_t WALK_COUNT[] = {0x80, 0xf9, 0x1b, 0xb8, 0x1b, 0x00, 0x00, 0x00, 0x0f, 0x42, 0xc1};
+constexpr uint8_t WALK_COUNT[] = {0x80, 0xf9, 0x1b, 0xb8, 0x1b, 0x00, 0x00, 0x00};
+constexpr uint8_t WALK_COUNT_PICK[] = {0x0f, 0x42, 0xc1};
 constexpr uint8_t WALK_RESERVE[] = {0x84, 0xc0, 0x0f, 0x84, 0x47, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0xf8, 0x49, 0x8b, 0x4f,
                                     0x68, 0x89, 0xfa, 0xe8, 0xc8, 0x8a, 0x43, 0x04, 0x84, 0xc0, 0x0f, 0x84, 0x31, 0x04,
                                     0x00, 0x00, 0x48, 0x89, 0x74, 0x24, 0x70, 0x89, 0xf8, 0x48, 0x89, 0x44, 0x24, 0x58};
@@ -36,7 +37,8 @@ constexpr uint8_t WALK_NEXT[] = {0x48, 0xff, 0xc3, 0x48, 0x3b, 0x5c, 0x24, 0x58,
 constexpr uint8_t WALK_SLOT[] = {0x4d, 0x8b, 0xb4, 0xdf, 0x78, 0x0d, 0x00, 0x00};
 constexpr uint8_t WALK_SLOT_TEST[] = {0x4d, 0x85, 0xf6, 0x74, 0xe5};
 constexpr uintptr_t FILL_COUNT_RVA = 0x80c84d, FILL_LOOP_RVA = 0x80c863, FILL_DONE_RVA = 0x80c8a6;
-constexpr uintptr_t WALK_COUNT_READ_RVA = 0x173d80, WALK_COUNT_RVA = 0x173d87, WALK_RESERVE_RVA = 0x173d92;
+constexpr uintptr_t WALK_COUNT_READ_RVA = 0x173d80, WALK_COUNT_RVA = 0x173d87, WALK_COUNT_PICK_RVA = 0x173d8f,
+                    WALK_RESERVE_RVA = 0x173d92;
 constexpr uintptr_t WALK_NEXT_RVA = 0x173dff, WALK_SLOT_RVA = 0x173e0d, WALK_SLOT_TEST_RVA = 0x173e15;
 
 constexpr uintptr_t VEHICLE_COUNT_RVA = 0x6cea6dc, VEHICLE_TABLE_RVA = 0x6cea6e0;
@@ -107,9 +109,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_RENDERER_CAR_SLOTS"))
         return;
-    const exact_attach::ExactBytes checks[] = {
-        {FILL_COUNT_RVA, FILL_COUNT},     {FILL_LOOP_RVA, FILL_LOOP}, {WALK_COUNT_READ_RVA, WALK_COUNT_READ},
-        {WALK_RESERVE_RVA, WALK_RESERVE}, {WALK_NEXT_RVA, WALK_NEXT}, {WALK_SLOT_TEST_RVA, WALK_SLOT_TEST}};
+    const exact_attach::ExactBytes checks[] = {{FILL_COUNT_RVA, FILL_COUNT},           {FILL_LOOP_RVA, FILL_LOOP},
+                                               {WALK_COUNT_READ_RVA, WALK_COUNT_READ}, {WALK_COUNT_PICK_RVA, WALK_COUNT_PICK},
+                                               {WALK_RESERVE_RVA, WALK_RESERVE},       {WALK_NEXT_RVA, WALK_NEXT},
+                                               {WALK_SLOT_TEST_RVA, WALK_SLOT_TEST}};
     const exact_attach::ExactHook hooks[] = {{{FILL_DONE_RVA, FILL_DONE}, fill_done},
                                              {{WALK_COUNT_RVA, WALK_COUNT}, walk_count},
                                              {{WALK_SLOT_RVA, WALK_SLOT}, walk_slot}};
