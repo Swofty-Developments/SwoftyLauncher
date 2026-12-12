@@ -1,6 +1,7 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
 #include "core/capacity/overtake_stats_logic.hpp"
+#include "core/capacity/ruleset_entries_logic.hpp"
 #include "core/capacity/session_bounds_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
@@ -996,6 +997,8 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/placement_attach.inc"
 #include "core/capacity/overtake_stats_attach.inc"
 #include "core/capacity/ers_use_clamp_attach.inc"
+#include "core/capacity/exact_attach.inc"
+#include "core/capacity/ruleset_entries_attach.inc"
 #include "core/capacity/session_bounds_attach.inc"
 #include "core/capacity/steering_wheel_clamp_attach.inc"
 #include "core/capacity/ghost_list_clamp_attach.inc"
@@ -1035,6 +1038,7 @@ void apply_all()
     placement_attach::install();
     overtake_stats_attach::install();
     ers_use_clamp_attach::install();
+    ruleset_entries_attach::install();
     session_bounds_attach::install();
     steering_wheel_clamp_attach::install();
     ghost_list_clamp_attach::install();
