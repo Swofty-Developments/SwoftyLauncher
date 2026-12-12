@@ -82,6 +82,7 @@ fn room(members: u32, max: u32, digest: Option<&str>) -> RoomSummary {
             ..RoomAddons::default()
         }),
         created_at: 0,
+        players: Vec::new(),
     }
 }
 
