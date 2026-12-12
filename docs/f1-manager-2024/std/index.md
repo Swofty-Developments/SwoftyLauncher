@@ -105,7 +105,34 @@ yourname.monaco-classic: registry/monaco.json: weather RAIN_6 is left out: this 
 
 <!-- TODO(docs): the warning text is from the build lane's build/records.rs and build/schema.rs (cdd295669); replace with lines from a build on the box. -->
 
-<!-- TODO(docs): STD.md (line 44, lead decision): any runtime record may carry "when": { "option": "<key>", "is": <value> } (or "not"), applied only while the addon's option matches, live as the player changes it. Write a Conditions section here, and mention it on option.md, once uicore and the build land it. -->
+## Conditions
+
+A runtime record applies only while one of the addon's own options matches, with `when` in its data:
+
+```json [registry/tower.json]
+{
+  "records": [
+    { "registry": "option", "key": "tower", "data": { "type": "toggle", "label": "Broadcast tower", "default": true } },
+    {
+      "registry": "ui.element",
+      "key": "race.timing_tower",
+      "data": { "mode": "overlay", "component": "BroadcastTower", "when": { "option": "tower", "is": true } }
+    },
+    {
+      "registry": "ui.element",
+      "key": "race.lap_counter",
+      "data": { "mode": "hide", "when": { "option": "tower", "not": false } }
+    }
+  ]
+}
+```
+
+- **`option`**: an option key of the same addon.
+- **`is`**: the record applies while the option equals this value. **`not`**: while it differs from it. A `when` has one of the two.
+- A `ui.element` record that switches off brings the stock element back.
+- `string`, `image`, `font`, `ui.element`, `menu.page` and `menu.entry` records take `when`.
+
+<!-- TODO(docs): from the uicore lane's schemas (d892fc7f3, STD.md line 44). The runtime that applies when is not in code yet; prove it, and check "live as the player changes the option" against option.md ("A changed value applies from the next start of the game"). -->
 
 ## Code
 

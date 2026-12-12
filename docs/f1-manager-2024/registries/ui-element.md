@@ -5,7 +5,7 @@ description: A ui.element record hides a named stock element of F1 Manager 2024'
 
 # ui.element
 
-A `ui.element` record hides a stock element of the game's interface, or replaces it with a component of the addon. Its key is the element's id from the [catalogue](/f1-manager-2024/catalogues/elements), such as `race.timing_tower`. Swofty Std knows on which screen each element is, how to find it, how to hide it and where to draw its replacement.
+A `ui.element` record hides a stock element of the game's interface, or replaces or overlays it with a component of the addon. Its key is the element's id from the [catalogue](/f1-manager-2024/catalogues/elements), such as `race.timing_tower`. Swofty Std knows on which screen each element is, how to find it, how to hide it and where to draw its replacement.
 
 Broadcast Tower replaces the timing tower with its own and hides the team radio:
 
@@ -84,19 +84,24 @@ define(["require", "exports"], function (require, exports) {
 .bt-gap { font-size: 1.3vh; }
 ```
 
-<!-- TODO(docs): from the uicore lane's schema and core/std/elements.js (51356a712, 9cd5fafff). The schema also has a priority inside data, which the build doesn't read: conflicts use the record's priority (build/records.rs). Prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's schema and core/std/elements.js (51356a712, 9cd5fafff). Prove the example in game. -->
 
 ## Fields
 
-<!-- TODO(docs): STD.md (line 61): mode "overlay" hides the stock element and keeps the component mounted at its place while its screen is up, so it can show when the game wouldn't. Add it to mode below, with an example, once uicore lands it. -->
 
-- **`mode`**: `"hide"` or `"replace"`.
-- **`component`**: with `replace`, required: the name of a component the addon's entry module exports. Swofty Std draws it where the stock element was.
-- **`props`**: with `replace`, an object the component gets as `props.data`.
-- **`live`**: with `replace`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
+- **`mode`**:
+  - `"replace"` draws the component in the game's own tree in place of the element, so only while the game shows the element.
+  - `"overlay"` hides the stock element and keeps the component drawn at its place for as long as its screen is up, also when the game wouldn't show the element.
+  - `"hide"` draws nothing.
+- **`component`**: with `replace` and `overlay`, required: the name of a component the addon's entry module exports.
+- **`props`**: with `replace` and `overlay`, an object the component gets as `props.data`.
+- **`live`**: with `replace` and `overlay`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
+- **`when`**: applies the record only while one of the addon's options matches. See [Conditions](/f1-manager-2024/std/#conditions).
+
+<!-- TODO(docs): overlay and when are in the uicore lane's schema (d892fc7f3), not yet in core/std/elements.js; prove both in game. The build (build/records.rs) claims an element for mode replace only, so two overlays of one element don't conflict there yet: tell build/uicore (an x-target-when in the schema or a build change). -->
 
 The component gets `props.std`, `props.data`, `props.element`, the element's key, and `props.stock`, the props the game gave the stock element.
 
-One addon replaces an element: two replacements of one element are a [conflict](/f1-manager-2024/std/conflicts), and the record's `priority` counts. Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
+One addon replaces or overlays an element: two such records on one element are a [conflict](/f1-manager-2024/std/conflicts), and the record's `priority` counts. Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
 
 For interface that replaces nothing, such as a new panel, use [`std.ui.mount`](/f1-manager-2024/runtime/ui).
