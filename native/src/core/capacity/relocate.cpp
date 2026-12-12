@@ -536,7 +536,7 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
 // A function-scoped accessor's instruction on the running build (lanes/COMMON.md "Shared mechanisms" item 7).
 cap::FnResolved fn_site(const cap::FnSite &f, runtime::build_proof::Build running)
 {
-    uint64_t function = swofty::api->resolve(f.function);
+    uint64_t function = cap::is_image(f) ? image_base() : swofty::api->resolve(f.function);
     const cap::FnAt *row = cap::fn_at(f, running);
     const uint8_t *code = nullptr;
     size_t available = 0;

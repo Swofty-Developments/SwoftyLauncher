@@ -15,7 +15,7 @@ The sites come from three places in native/src (core, loader, gamelog):
   which may hold none yet; a function-scoped row ({.site = "<label>", ..., .fn = {"<function binding>", <FnAt
   table>}}) is its function's binding plus the offset its FnAt table gives for each build
   (core/runtime/build_proof.hpp KNOWN ties a build to its PE timestamp), and a build without an offset gets no site,
-  since the plan does not apply there;
+  since the plan does not apply there; a row whose function is "<image>" is the RVA its table gives for each build;
 - the binding sets, which give each binding's site on each build.
 
 --check fails on a line that writes code and is not listed, on an entry whose line is gone, on a target that names
@@ -52,6 +52,8 @@ CAP = r'(?:cap::|capacity::|swofty_core::capacity::)?'
 CAP_PREFIX = CAP
 FN_ACCESSOR = re.compile(r'\{\s*\.site\s*=\s*"([^"]+)"(?:[^{}]|\{[^{}]*\})*?\.fn\s*=\s*\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}\s*\}')
 FN_MEMBER = re.compile(r'\.fn\s*=\s*\{')
+# The function name of a row whose offsets are RVAs from the image base (core/capacity/fn_site_logic.hpp IMAGE).
+IMAGE = '<image>'
 POSITIONAL_FN = re.compile(r'\{\s*"([^"]+)"\s*,\s*' + CAP_PREFIX + r'Field::\w+(?:[^{}]|\{[^{}]*\})*?,\s*\{\s*"[^"]+"\s*,\s*\w+\s*\}\s*\}')
 FN_TABLE = re.compile(r'\b' + CAP + r'FnAt\s+(\w+)\s*\[\]\s*=\s*\{(.*?)\};', re.S)
 FN_ROW = re.compile(r'\{\s*' + CAP + r'(?:runtime::build_proof::)?Build::(\w+)\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*,\s*"([0-9a-fA-F ]+)"\s*\}')
@@ -366,6 +368,10 @@ def entry_sites(e, ids):
                     for b in rows.findall(text):
                         binding(path, b)
                     for label, fn, offsets in scoped:
+                        if fn == IMAGE:
+                            out.append(site(path, write, 'image', label, label, length, tag))
+                            out[-1].update(offsets=offsets)
+                            continue
                         binding(path, fn)
                         out[-1].update(name=label, offsets=offsets)
         elif w == 'spec':
@@ -668,6 +674,12 @@ def generate(folder, out, images, version):
                         extra['offset'] = off
                     else:
                         where['rva'] += off
+            elif s['source'] == 'image':
+                off = s['offsets'].get(builds_by_stamp().get(stamp))
+                if off is None:
+                    continue
+                where = {'rva': off}
+                length = s['length'] or default_length(s['write'])
             elif s['source'] == 'import':
                 where = {'rva': None, 'resolve': 'import', 'import': s['name']}
                 length = 8

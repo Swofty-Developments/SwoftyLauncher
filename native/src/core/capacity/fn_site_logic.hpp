@@ -25,10 +25,25 @@ struct FnAt {
     const char *bytes = nullptr;
 };
 
+// A function name for rows whose offsets count from the game image's base instead of a function binding: each row is
+// then the instruction's RVA on its build, checked byte for byte like any other row. For sites by the hundred in
+// functions that hold no binding, on builds a plan restricts itself to.
+inline constexpr char IMAGE[] = "<image>";
+
 struct FnSite {
     const char *function = nullptr;
     std::span<const FnAt> at;
 };
+
+constexpr bool is_image(const FnSite &f)
+{
+    if (!f.function)
+        return false;
+    for (size_t i = 0; i < sizeof IMAGE; i++)
+        if (f.function[i] != IMAGE[i])
+            return false;
+    return true;
+}
 
 struct Instruction {
     bool ok = false;
