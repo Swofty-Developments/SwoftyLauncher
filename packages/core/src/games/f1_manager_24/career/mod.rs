@@ -6,8 +6,12 @@ pub mod art;
 pub mod calendar;
 pub mod db;
 pub mod edit;
+pub mod inbox;
+pub mod loc;
 pub mod names;
+pub mod news;
 pub mod sections;
+pub mod strings;
 #[cfg(test)]
 mod tests;
 mod transfer;
