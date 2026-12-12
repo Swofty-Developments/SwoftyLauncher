@@ -3522,7 +3522,7 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
         r#"{"id":"t.livery","name":"Livery","version":"1.2.0","compat":{"game":"f1_manager_24"},"kind":"pak"}"#,
     );
     put(&f1m.join("addons/t.livery/paks/livery_P.pak"), "pak");
-    put(&f1m.join("enabled.json"), r#"["t.livery"]"#);
+    put(&f1m.join("enabled.json"), r#"{"enabled":["t.livery"]}"#);
     let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
     put(
         &f1m.join("applied.json"),
