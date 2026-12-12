@@ -7,11 +7,21 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. The saves card is drawn from page.rs (describe, the card). proof/career/launcher-01-open.png shows swofty's private saves (his and a friend's names): don't publish it; add a screenshot taken with sample saves. -->
 
 ## Pick a save
 
-**CAREER SAVES** lists the career saves in the game's saves folder, newest first, each with the manager, the team and the date. **Open** opens one.
+**CAREER SAVES** lists the career saves in the game's saves folder, newest first. **Open** opens one.
+
+```text
+A  Alex Smith                                              [Open]
+   McLaren
+2025-03-21 · Race 3 of 24
+━━━━━─────────────────────────────────────────────────────────────
+save2.sav · just now · 6.0 MB
+```
+
+Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
 
 ```text
 Windows   %LOCALAPPDATA%\F1Manager24\Saved\SaveGames\
