@@ -1,4 +1,5 @@
-//! Room invites: the room header's Invite friends popover, sending an invite, and joining a room from one.
+//! Invites: the room header's Invite friends popover, sending a room invite or a game invite, joining a room from
+//! one, and playing a game from one.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -8,13 +9,15 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Friend, Friendship};
+use swofty_core::game::GameId;
+use swofty_core::social::{Friend, Friendship, Status, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::profile::presence_line;
 use super::state::shows_online;
+use crate::shell::games::SideState;
 use crate::shell::notices::Notification;
-use crate::shell::{Page, Shell};
+use crate::shell::{Page, PlayState, Shell};
 use crate::ui::label;
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, SCROLLBAR_GAP, ScrollArea};
@@ -23,12 +26,65 @@ use crate::ui::theme::{Palette, SCROLLBAR_GAP, ScrollArea};
 const COOLDOWN: Duration = Duration::from_secs(60);
 const WIDTH: f32 = 320.;
 
-/// The invite popover and who was invited when.
+/// What an invite asks a friend to: the room this launcher is in, or a game outside a room.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum InviteTo {
+    Room(String),
+    Game(GameId),
+}
+
+impl InviteTo {
+    /// What the sent invite is remembered by: a room invite and a game invite to the same friend are two.
+    fn key(&self, user: &str) -> (String, Option<GameId>) {
+        match self {
+            Self::Room(_) => (user.to_owned(), None),
+            Self::Game(game) => (user.to_owned(), Some(*game)),
+        }
+    }
+}
+
+/// What the conversation header can invite `user` to while the launcher shows `shown`: in F1 25 the room this
+/// launcher is in (`room`), when they aren't in it; in another game, that game. Only someone online, away or busy
+/// can be invited.
+pub(crate) fn invite_for(shown: GameId, room: Option<&str>, user: &UserCard) -> Option<InviteTo> {
+    let presence = user.presence.as_ref()?;
+    if !matches!(presence.status, Status::Online | Status::Away | Status::Dnd) {
+        return None;
+    }
+    if shown != GameId::F1_25 {
+        return Some(InviteTo::Game(shown));
+    }
+    let code = room?;
+    let theirs = presence
+        .activity
+        .as_ref()
+        .and_then(|a| a.room.as_ref())
+        .and_then(|r| r.code.as_deref());
+    (theirs != Some(code)).then(|| InviteTo::Room(code.to_owned()))
+}
+
+/// The game a game invite asks to play, when this launcher knows it.
+pub(crate) fn invited_game(n: &swofty_core::social::Notification) -> Option<GameId> {
+    n.data
+        .get("game")
+        .and_then(serde_json::Value::as_str)
+        .and_then(GameId::parse)
+}
+
+/// What the sender of a game invite reads once it went: how to play together from there.
+pub(crate) fn game_invite_sent(game: GameId) -> String {
+    trf!(
+        "Invited. Start {game} and send them a Steam invite from the game.",
+        game = game.info().name
+    )
+}
+
+/// The invite popover and who was invited to what, when.
 #[derive(Default)]
 pub(crate) struct Invites {
     /// The room the popover invites to, while it is open.
     pub(crate) open: Option<String>,
-    sent: HashMap<String, Instant>,
+    sent: HashMap<(String, Option<GameId>), Instant>,
     /// The people the player asked to be friends with here.
     requested: HashSet<String>,
 }
@@ -46,9 +102,10 @@ impl Invites {
         self.requested.contains(user)
     }
 
-    pub(crate) fn invited(&self, user: &str, now: Instant) -> bool {
+    /// Whether `user` was invited to `to` within the last minute.
+    pub(crate) fn invited(&self, user: &str, to: &InviteTo, now: Instant) -> bool {
         self.sent
-            .get(user)
+            .get(&to.key(user))
             .is_some_and(|at| now.duration_since(*at) < COOLDOWN)
     }
 }
@@ -84,45 +141,79 @@ impl Shell {
 
     /// Invites the friend `user` to the room with `code`.
     pub(crate) fn invite(&mut self, user: String, code: String, cx: &mut Context<Self>) {
+        self.send_invite(user, InviteTo::Room(code), cx);
+    }
+
+    /// Asks the friend `user` to play `game` together, outside a room.
+    pub(crate) fn invite_to_game(&mut self, user: String, game: GameId, cx: &mut Context<Self>) {
+        self.send_invite(user, InviteTo::Game(game), cx);
+    }
+
+    fn send_invite(&mut self, user: String, to: InviteTo, cx: &mut Context<Self>) {
         let now = Instant::now();
-        if self.social.invites.invited(&user, now) {
+        if self.social.invites.invited(&user, &to, now) {
             return;
         }
-        self.social.invites.sent.insert(user.clone(), now);
-        self.forget_invite_later(user.clone(), cx);
+        let key = to.key(&user);
+        self.social.invites.sent.insert(key.clone(), now);
+        self.forget_invite_later(key.clone(), cx);
         cx.notify();
         if super::mock() {
+            if let InviteTo::Game(game) = to {
+                self.account
+                    .toasts
+                    .push(Notification::success(game_invite_sent(game)));
+            }
             return;
         }
         let Some(client) = super::client(self) else {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let to = user.clone();
+            let send = to.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { client.invite(&to, &code) })
+                .spawn(async move {
+                    match &send {
+                        InviteTo::Room(code) => client.invite(&user, code),
+                        InviteTo::Game(game) => client.invite_to_game(&user, game.id()),
+                    }
+                })
                 .await;
             this.update(cx, |s, cx| {
-                if let Err(e) = done {
-                    if e.status() != 429 {
-                        s.social.invites.sent.remove(&user);
+                match (done, &to) {
+                    (Ok(_), InviteTo::Game(game)) => {
+                        s.account
+                            .toasts
+                            .push(Notification::success(game_invite_sent(*game)));
                     }
-                    s.account.toasts.push(Notification::warning(e.to_string()));
-                    cx.notify();
+                    (Ok(_), InviteTo::Room(_)) => {}
+                    (Err(e), _) => {
+                        if e.status() != 429 {
+                            s.social.invites.sent.remove(&key);
+                        }
+                        s.account.toasts.push(Notification::warning(e.to_string()));
+                    }
                 }
+                cx.notify();
             })
             .ok();
         })
         .detach();
     }
 
-    fn forget_invite_later(&mut self, user: String, cx: &mut Context<Self>) {
+    fn forget_invite_later(&mut self, key: (String, Option<GameId>), cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COOLDOWN).await;
             this.update(cx, |s, cx| {
-                if !s.social.invites.invited(&user, Instant::now()) {
-                    s.social.invites.sent.remove(&user);
+                let fresh = s
+                    .social
+                    .invites
+                    .sent
+                    .get(&key)
+                    .is_some_and(|at| at.elapsed() < COOLDOWN);
+                if !fresh {
+                    s.social.invites.sent.remove(&key);
                     cx.notify();
                 }
             })
@@ -141,6 +232,32 @@ impl Shell {
     ) {
         self.open_page(if coop { Page::Coop } else { Page::Multiplayer }, cx);
         self.room_join_by_code(code, window, cx);
+    }
+
+    /// Plays the game a game invite is for: shows that game, then presses its Play when its copy is ready. A game
+    /// that isn't on this computer is only shown; its page says how to get it.
+    pub(crate) fn play_from_invite(
+        &mut self,
+        n: &swofty_core::social::Notification,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.social.read_notification(&n.id, cx);
+        let Some(game) = invited_game(n) else {
+            return;
+        };
+        if game != self.games.active {
+            self.pick_game(game, window, cx);
+            if game != self.games.active {
+                return;
+            }
+        }
+        match self.games.side_of(game).map(|s| s.state()) {
+            Some(SideState::Ready) => self.play_side(window, cx),
+            Some(_) => {}
+            None if matches!(self.play_state(), PlayState::Ready) => self.play(window, cx),
+            None => {}
+        }
     }
 
     /// The room header's Invite friends button, with its popover under it while it is open.
@@ -188,9 +305,10 @@ impl Shell {
         let invites = &self.social.invites;
         let (online, offline) = invite_lists(&self.social.data.friends, in_room);
         let now = Instant::now();
+        let to = InviteTo::Room(code.to_owned());
         let row = |f: &Friend, reachable: bool, cx: &mut Context<Self>| {
             let id = f.user.id.clone();
-            let invited = invites.invited(&id, now);
+            let invited = invites.invited(&id, &to, now);
             let (user, code) = (id.clone(), code.to_owned());
             h_flex()
                 .pl(px(12.))
@@ -298,17 +416,21 @@ impl Shell {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use swofty_core::social::{Friend, Friendship, mock};
+    use swofty_core::game::GameId;
+    use swofty_core::social::{Friend, Friendship, Notification, NotificationKind, Status, mock};
 
-    use super::{Invites, invite_lists};
+    use super::{InviteTo, Invites, game_invite_sent, invite_for, invite_lists, invited_game};
 
     #[test]
     fn lists_put_reachable_friends_first_and_skip_the_room() {
         let friends = mock::friends(1_765_500_000).friends;
         let (online, offline) = invite_lists(&friends, &[mock::JORDI]);
         let names = |v: &[&Friend]| v.iter().map(|f| f.user.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&online), ["Ashton", "Kenji", "Lena", "Mia"]);
-        assert_eq!(names(&offline).len(), 8);
+        assert_eq!(
+            names(&online),
+            ["Ashton", "Kenji", "Lena", "Mia", "Oscar", "Priya"]
+        );
+        assert_eq!(names(&offline).len(), 6);
         assert_eq!(names(&offline).first().map(String::as_str), Some("Dani"));
     }
 
@@ -316,10 +438,79 @@ mod tests {
     fn an_invite_holds_for_a_minute() {
         let mut invites = Invites::default();
         let at = Instant::now();
-        invites.sent.insert("u".into(), at);
-        assert!(invites.invited("u", at + Duration::from_secs(59)));
-        assert!(!invites.invited("u", at + Duration::from_secs(61)));
-        assert!(!invites.invited("v", at));
+        let room = InviteTo::Room("F1-ABC123".into());
+        invites.sent.insert(room.key("u"), at);
+        assert!(invites.invited("u", &room, at + Duration::from_secs(59)));
+        assert!(!invites.invited("u", &room, at + Duration::from_secs(61)));
+        assert!(!invites.invited("v", &room, at));
+    }
+
+    #[test]
+    fn a_room_invite_and_a_game_invite_to_one_friend_are_kept_apart() {
+        let mut invites = Invites::default();
+        let at = Instant::now();
+        let room = InviteTo::Room("F1-ABC123".into());
+        let game = InviteTo::Game(GameId::Overcooked2);
+        invites.sent.insert(game.key("u"), at);
+        assert!(invites.invited("u", &game, at));
+        assert!(!invites.invited("u", &room, at));
+        invites.sent.insert(room.key("u"), at);
+        assert!(
+            invites.invited("u", &InviteTo::Room("F1-OTHER".into()), at),
+            "one room at a time"
+        );
+    }
+
+    #[test]
+    fn the_header_invites_to_the_room_in_f1_25_and_to_the_game_elsewhere() {
+        let friends = mock::friends(1_765_500_000).friends;
+        let user = |handle: &str| {
+            friends
+                .iter()
+                .find(|f| f.user.handle == handle)
+                .map(|f| f.user.clone())
+                .unwrap()
+        };
+        let (ashton, jordi, tommaso) = (user("ashton_r"), user("jordi"), user("tommaso23"));
+        assert_eq!(
+            invite_for(GameId::F1_25, Some("F1-MINE"), &ashton),
+            Some(InviteTo::Room("F1-MINE".into()))
+        );
+        assert_eq!(invite_for(GameId::F1_25, None, &ashton), None, "not in a room");
+        assert_eq!(
+            invite_for(GameId::F1_25, Some("F1-ABC123"), &jordi),
+            None,
+            "already in it"
+        );
+        assert_eq!(
+            invite_for(GameId::Overcooked2, Some("F1-MINE"), &ashton),
+            Some(InviteTo::Game(GameId::Overcooked2))
+        );
+        assert_eq!(
+            invite_for(GameId::Overcooked2, None, &jordi),
+            Some(InviteTo::Game(GameId::Overcooked2))
+        );
+        assert_eq!(invite_for(GameId::Overcooked2, None, &tommaso), None, "offline");
+        let mut hidden = ashton.clone();
+        if let Some(p) = hidden.presence.as_mut() {
+            p.status = Status::Invisible;
+        }
+        assert_eq!(invite_for(GameId::Overcooked2, None, &hidden), None, "invisible");
+    }
+
+    #[test]
+    fn a_game_invite_names_a_game_this_launcher_knows() {
+        let invite = |game: &str| Notification {
+            kind: NotificationKind::GameInvite,
+            data: serde_json::json!({"invite_id": "i", "game": game}),
+            ..Notification::default()
+        };
+        assert_eq!(invited_game(&invite("overcooked_2")), Some(GameId::Overcooked2));
+        assert_eq!(invited_game(&invite("minecraft")), None);
+        assert_eq!(
+            game_invite_sent(GameId::Overcooked2),
+            "Invited. Start Overcooked 2 and send them a Steam invite from the game."
+        );
     }
 
     #[test]
