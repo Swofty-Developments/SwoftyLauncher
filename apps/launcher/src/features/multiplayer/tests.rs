@@ -449,12 +449,12 @@ fn a_start_names_what_the_page_waits_on() {
 }
 
 #[test]
-fn a_room_offers_every_size_from_two_to_ten_and_starts_at_the_servers_default() {
+fn a_room_offers_every_size_from_two_to_twenty_four_and_starts_at_the_servers_default() {
     use swofty_core::online::multiplayer::types::RoomSettings;
     let sizes: Vec<u8> = room_sizes().collect();
     assert_eq!(sizes.first(), Some(&2));
-    assert_eq!(sizes.last(), Some(&10));
-    assert_eq!(sizes.len(), 9);
+    assert_eq!(sizes.last(), Some(&24));
+    assert_eq!(sizes.len(), 23);
     let default = RoomSettings::default().max_members;
     assert_eq!(default, 10, "the room server's default size");
     assert!(room_sizes().contains(&default));
