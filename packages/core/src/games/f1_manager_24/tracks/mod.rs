@@ -5,6 +5,7 @@
 
 pub mod assets;
 pub mod component;
+pub mod generate;
 pub mod reverse;
 pub mod strings;
 pub mod tables;
