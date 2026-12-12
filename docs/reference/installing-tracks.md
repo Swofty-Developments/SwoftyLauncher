@@ -90,6 +90,28 @@ The build also fills gaps in the archive:
 - It gives every route of the AI racing line (`<code>_ai_track.aispline`) a change of passing space. F1 25 sorts each gate of a route into space on the left, on the right or on both sides from its white lines and the stock `ai_track_config.space_lines` settings, and crashes when an AI car drives a route without a single change, such as a pit lane drawn at one width. On such a route the build moves one white line at a gate no other route uses.
 - It makes room for the most cars the track can field if that is more than the `f1_26_myteam` world (with the common world) has grid slots, garages or pit boxes. The count is the larger of the built database's `f1_2026` grid list and the highest `max_entrants` among the entrant setup modes of the game setup modes of the track layer rows whose world the track's archive lacks (values below 1 are ignored). The layer holding the last grid slot gets copies of the last slot, garage, in-garage spot and pit box. Each copy goes one row or bay beyond the two before it. Without two slots, garages or boxes to work out the spacing from, the build warns you that a Grand Prix there with that many cars crashes.
 
+  A track whose rows or bays aren't evenly spaced, or that has too few of them to space from, can say where the copies go with an optional `grid_extension` key in its manifest. All its fields are optional; positions are world `[x, y, z]` in metres:
+
+  ```json
+  "grid_extension": {
+    "grid_step": [0.0, 0.0, -8.0],
+    "garage_step": [15.0, 0.0, 0.0],
+    "pit_box_step": [15.0, 0.0, 0.0],
+    "positions": { "GridSlot25": [12.5, 0.4, -310.0], "PitBox13": [205.0, 0.0, 4.0] },
+    "pit_limit": [230.0, 0.0, 6.0]
+  }
+  ```
+
+  - `grid_step` moves each added grid slot from the slot one row ahead of it (slot n-2), `garage_step` each added garage and its two in-garage spots from the bay before it, `pit_box_step` each added pit box from the box before it (`garage_step` when left out). A copy with a step needs only that one placement before it, so one row and one bay are enough.
+  - `positions` places an added `GridSlot<n>`, `F1Garage<n>`, `PitGarage<n>` or `PitBox<n>` exactly; it wins over the steps. A position for a placement the world already has is not used.
+  - `pit_limit` is a point at the end of the pit lane the garage numbers run towards, such as the pit release line. The build warns about every added garage, in-garage spot or pit box beyond it, measured along the line from garage 1 to the world's last garage (or along `garage_step`):
+
+    ```text
+    warning: mytrack: PitGarage26, F1Garage14, PitBox14 land(s) up to 9.0 m past grid_extension.pit_limit; a car there may leave the pit lane or be retired
+    ```
+
+  A kind with no step and no position is still spaced from the two before it. A track without the key is extended as before. A `grid_extension` the build can't read, or that names a placement other than these four from 1 to 32, leaves the track out of the build. The key changes nothing when the world already has room for the cars.
+
 ## The database
 
 - **`tracks.Track_<n>`**: for a new code, `copy_slot` clones the slot track's row with a new `statId`. If the code already has a row (`bahrain24`), it keeps it. Your `track_overrides` apply here. The row's `nationality` must name an `entrants.nationality` row (`usa`, `britain`, `uae`, `japan`...): F1 25 reads that row at boot without checking that it exists, so a label such as `united_states` crashes the game before the menu. The build sets such a label to `default` and warns:
