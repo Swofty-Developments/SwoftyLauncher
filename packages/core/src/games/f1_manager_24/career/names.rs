@@ -20,9 +20,22 @@ pub fn pretty(key: &str) -> String {
         return key.to_owned();
     };
     let last = inner.rsplit('_').next().unwrap_or(inner);
-    match inner.starts_with("DriverCode_") {
-        true => last.to_uppercase(),
-        false => last.to_owned(),
+    if inner.starts_with("DriverCode_") {
+        return last.to_uppercase();
+    }
+    if !inner.starts_with("StaffName_") {
+        return last.to_owned();
+    }
+    let name = match last.trim_end_matches(|c: char| c.is_ascii_digit()) {
+        "" => last,
+        trimmed => trimmed,
+    };
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some('O'), Some(c)) if c.is_uppercase() && inner.starts_with("StaffName_Surname_") => {
+            format!("O'{}", &name[1..])
+        }
+        _ => name.to_owned(),
     }
 }
 
@@ -43,7 +56,9 @@ pub fn spaced(name: &str) -> String {
     for (i, &c) in chars.iter().enumerate() {
         let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
         let prev = i.checked_sub(1).map(|p| chars[p]);
+        let after_mc = i >= 2 && chars[i - 2] == 'M' && chars[i - 1] == 'c';
         let boundary = c.is_uppercase()
+            && !after_mc
             && prev
                 .is_some_and(|p| p.is_lowercase() || p.is_ascii_digit() || (p.is_uppercase() && next_lower));
         if boundary || (c == '_' && i > 0) {
@@ -109,6 +124,10 @@ mod tests {
         assert_eq!(pretty("[StaffName_Surname_Hamilton]"), "Hamilton");
         assert_eq!(pretty("[TeamName_F1_McLaren]"), "McLaren");
         assert_eq!(pretty("[DriverCode_Ham]"), "HAM");
+        assert_eq!(pretty("[StaffName_Surname_Perez1]"), "Perez");
+        assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Theo");
+        assert_eq!(pretty("[StaffName_Surname_OWard]"), "O'Ward");
+        assert_eq!(pretty("[StaffName_Forename_Male_Oliver]"), "Oliver");
         assert_eq!(pretty("Jacob"), "Jacob");
         assert_eq!(pretty("[STRING_LITERAL:Value=|Custom|]"), "Custom");
         assert_eq!(pretty(&literal("Max Verstappen")), "Max Verstappen");
@@ -117,6 +136,9 @@ mod tests {
         assert_eq!(spaced("DRS"), "DRS");
         assert_eq!(spaced("CFDSimulator"), "CFD Simulator");
         assert_eq!(spaced("Car_Part_Test"), "Car Part Test");
+        assert_eq!(spaced("RedBullRacing"), "Red Bull Racing");
+        assert_eq!(spaced("McLaren"), "McLaren");
+        assert_eq!(spaced("TeamMcLaren"), "Team McLaren");
     }
 
     #[test]

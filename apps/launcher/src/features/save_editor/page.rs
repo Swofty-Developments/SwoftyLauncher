@@ -7,7 +7,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::names;
+use swofty_core::games::f1_manager_24::career::{names, sections};
 use swofty_core::games::f1_manager_24::saves::{self, Listed};
 use swofty_i18n::{tr, trf, trn};
 
@@ -22,7 +22,8 @@ use crate::ui::{EmptyState, PageHeader, ProgressBar, label};
 const CARD_W: f32 = 300.;
 const GAP: f32 = 14.;
 
-/// The sidebar's groups: a title and the sections under it with their icons.
+/// The sidebar's groups: a title and the sections under it with their icons. A section the core lists that isn't
+/// here goes under its own group, after these, with a table icon.
 const NAV: [(&str, &[(&str, IconName)]); 4] = [
     ("CAREER", &[("career", IconName::Briefcase)]),
     (
@@ -76,18 +77,37 @@ pub(crate) fn section_title(id: &str) -> &'static str {
         "constructors" => tr("Constructors"),
         "records" => tr("Career records"),
         "regulations" => tr("Regulations"),
-        _ => "",
+        other => tr(sections::title(other)),
     }
 }
 
-fn group_title(group: &str) -> &'static str {
+fn group_title(group: &'static str) -> &'static str {
     match group {
         "CAREER" => tr("CAREER"),
         "PEOPLE" => tr("PEOPLE"),
         "TEAMS" => tr("TEAMS"),
         "SEASON" => tr("SEASON"),
-        _ => "",
+        other => tr(other),
     }
+}
+
+/// The sidebar's groups: [`NAV`], then every other section the core lists, under its group.
+fn nav_groups() -> Vec<(&'static str, Vec<(&'static str, IconName)>)> {
+    let mut nav: Vec<(&'static str, Vec<(&'static str, IconName)>)> =
+        NAV.iter().map(|(g, items)| (*g, items.to_vec())).collect();
+    for s in sections::list() {
+        if nav
+            .iter()
+            .any(|(_, items)| items.iter().any(|(id, _)| *id == s.id))
+        {
+            continue;
+        }
+        match nav.iter_mut().find(|(g, _)| *g == s.group) {
+            Some((_, items)) => items.push((s.id, IconName::Table2)),
+            None => nav.push((s.group, vec![(s.id, IconName::Table2)])),
+        }
+    }
+    nav
 }
 
 pub(super) fn nav_row(
@@ -128,7 +148,7 @@ fn describe(l: &Listed) -> (String, String, String) {
     match &l.meta {
         Some(m) => (
             format!("{} {}", m.first_name, m.last_name).trim().to_owned(),
-            names::pretty(&m.team),
+            names::spaced(&names::pretty(&m.team)),
             trf!(
                 "{date} · Race {round} of {races}",
                 date = names::date(m.day),
@@ -366,7 +386,7 @@ impl Shell {
                     "{save} · {manager} · {team} · {date}",
                     save = open.name,
                     manager = manager.trim(),
-                    team = names::pretty(&m.team),
+                    team = names::spaced(&names::pretty(&m.team)),
                     date = names::date(m.day)
                 )
             }
@@ -437,8 +457,8 @@ impl Shell {
             return div().into_any_element();
         };
         let place = open.place.clone();
-        let groups: Vec<AnyElement> = NAV
-            .iter()
+        let groups: Vec<AnyElement> = nav_groups()
+            .into_iter()
             .map(|(group, items)| {
                 let rows: Vec<AnyElement> = items
                     .iter()

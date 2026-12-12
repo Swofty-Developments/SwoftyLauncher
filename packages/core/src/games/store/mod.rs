@@ -13,7 +13,7 @@ use swofty_addon::game::GameInfo;
 
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage, Version};
-use crate::games::{Addons, Conflict, Installed, Listing, Unreadable};
+use crate::games::{Addons, Conflict, CoreOption, Installed, Listing, Unreadable};
 use crate::manifest::AddonManifest;
 use crate::{Error, Result, io_err};
 
@@ -51,6 +51,16 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     /// The conflicts between the addons that the last build of the game's folder in the data folder, `dir`, found.
     fn conflicts(_dir: &Path) -> Vec<Conflict> {
         Vec::new()
+    }
+
+    /// The options of the game's own core with their values in the data folder `root` ([`Addons::core_options`]).
+    fn core_options(_root: &Path) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets one of the core's options in the data folder `root` ([`Addons::set_core_option`]).
+    fn set_core_option(_root: &Path, id: &str, _value: serde_json::Value) -> Result<()> {
+        Err(Error::Other(format!("this game's core has no option {id}")))
     }
 }
 
@@ -548,6 +558,14 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn pick(&self, root: &Path, key: &str, addon: Option<&str>) -> Result<()> {
         Store::<M>::new(root).set_pick(key, addon)
+    }
+
+    fn core_options(&self, root: &Path) -> Vec<CoreOption> {
+        M::core_options(root)
+    }
+
+    fn set_core_option(&self, root: &Path, id: &str, value: serde_json::Value) -> Result<()> {
+        M::set_core_option(root, id, value)
     }
 
     fn feed(&self, root: &Path) -> catalog::Feed {
