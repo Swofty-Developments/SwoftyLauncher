@@ -418,9 +418,9 @@ impl Shell {
         out
     }
 
-    /// The trail over an Online page. Time Trial keeps 1.10's trail, from `Time Trial` and at its root too. The
-    /// Multiplayer and Co-op pages have none at their root, and `Online › Multiplayer › <room>` with a back arrow
-    /// while they show the room `room`.
+    /// The trail over a Multiplayer or Co-op page. Time Trial keeps 1.10's trail, from `Time Trial` and at its
+    /// root too. Rooms and Co-op have none at their root, and `Multiplayer › Rooms › <room>` or `Co-op › <room>`
+    /// with a back arrow while they show the room `room`.
     pub(crate) fn crumb_bar(
         &self,
         tab: OnlineTab,
@@ -487,13 +487,14 @@ impl Shell {
                 .size(px(13.))
                 .text_color(p.text_placeholder)
         };
-        let roots: Vec<AnyElement> = match classic {
-            true => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
-            false => vec![
-                root_crumb("crumb-root", tr("Online"), false).into_any_element(),
+        let roots: Vec<AnyElement> = match tab {
+            OnlineTab::TimeTrial => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
+            OnlineTab::Multiplayer => vec![
+                root_crumb("crumb-root", tr("Multiplayer"), false).into_any_element(),
                 chevron().into_any_element(),
                 root_crumb("crumb-tab", tab_name, false).into_any_element(),
             ],
+            OnlineTab::Coop => vec![root_crumb("crumb-root", tab_name, false).into_any_element()],
         };
         row.child(
             Button::new("trail-back")

@@ -146,6 +146,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !self.nav_coop() && self.room_home() != Some(Page::Coop) {
+            return self.coop_locked();
+        }
         self.online_prepare(window, cx);
         let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
         let body = match self.room_page(Page::Coop, p, cx) {
@@ -185,7 +188,7 @@ impl Shell {
         self.online_frame(id, main, card, ranking)
     }
 
-    /// The Multiplayer tab's name with the player's race room or how many rooms are open.
+    /// The Rooms page's name with the player's race room or how many rooms are open.
     pub(crate) fn rooms_tab_label(&self) -> String {
         let lobby = &self.rooms.lobby;
         rooms_label(

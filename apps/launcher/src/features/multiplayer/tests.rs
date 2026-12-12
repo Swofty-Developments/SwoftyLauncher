@@ -1980,27 +1980,28 @@ mod career {
     #[test]
     fn losing_a_page_while_looking_at_its_room_follows_the_room() {
         let (mp, coop, tt) = (Page::Multiplayer, Page::Coop, Page::Online);
-        // Co-op access goes while the player looks at their co-op room: it lives under Multiplayer now.
-        assert!(after_access_change((true, false), coop, (Some(coop), Some(mp)), false) == mp);
+        // Co-op access goes while the player looks at their co-op room: it lives under Rooms now.
+        assert!(after_access_change((true, true), coop, (Some(coop), Some(mp)), false) == mp);
         assert!(
-            after_access_change((true, false), coop, (Some(coop), Some(mp)), true) == tt,
-            "a player who stepped out to the careers has no room on the screen to follow"
+            after_access_change((true, true), coop, (Some(coop), Some(mp)), true) == coop,
+            "a player who stepped out to the careers stays on the Co-op page, which says Co-op is rolling out"
         );
         assert!(
-            after_access_change((true, false), coop, (None, None), false) == tt,
-            "without a room, off to Time Trial"
-        );
-        assert!(
-            after_access_change((false, false), coop, (Some(coop), Some(mp)), false) == tt,
+            after_access_change((true, false), coop, (Some(coop), Some(mp)), false) == tt,
             "with neither page the room has nowhere to show"
         );
         // And the other way round: multiplayer access goes while the player looks at a race room.
-        assert!(after_access_change((false, true), mp, (Some(mp), Some(coop)), false) == coop);
+        assert!(after_access_change((true, false), mp, (Some(mp), Some(coop)), false) == coop);
+        assert!(after_access_change((true, false), mp, (None, None), false) == tt);
         assert!(
-            after_access_change((true, false), mp, (Some(mp), Some(mp)), false) == mp,
+            after_access_change((true, true), mp, (Some(mp), Some(mp)), false) == mp,
             "a page that is still the player's stays"
         );
-        assert!(after_access_change((true, false), Page::News, (Some(coop), Some(mp)), false) == Page::News);
+        assert!(after_access_change((true, true), Page::News, (Some(coop), Some(mp)), false) == Page::News);
+        assert!(
+            after_access_change((false, false), mp, (Some(mp), None), false) == Page::News,
+            "signing out leaves the Multiplayer tab for Home"
+        );
     }
 
     #[test]
