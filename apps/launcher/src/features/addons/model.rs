@@ -226,21 +226,19 @@ pub(super) fn sort_key(sort: Sort, name: &str, author: &str, on: bool) -> (bool,
     }
 }
 
-/// The tabs of an addon's panel.
+/// The views of the panel of an addon with settings, its settings first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
-    Overview,
     Settings,
     Changelog,
     Conflicts,
 }
 
 impl Tab {
-    pub(super) const ALL: [Tab; 4] = [Self::Overview, Self::Settings, Self::Changelog, Self::Conflicts];
+    pub(super) const ALL: [Tab; 3] = [Self::Settings, Self::Changelog, Self::Conflicts];
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Overview => tr("Overview"),
             Self::Settings => tr("Settings"),
             Self::Changelog => tr("Changelog"),
             Self::Conflicts => tr("Conflicts"),
@@ -264,6 +262,10 @@ pub(crate) struct AddonsPage {
     /// The addon a row click opened, and where the list was scrolled then.
     pub(super) opened_from: Option<(String, ListOffset)>,
     pub(super) tab: Tab,
+    /// The addon whose whole description the panel shows.
+    pub(super) more: Option<String>,
+    /// The addon last shown in the side panel, which it goes back to.
+    pub(super) picked: Option<String>,
     pub(super) animating: bool,
     pub(super) read_at: Option<Instant>,
     pub(super) open_pairs: HashSet<(String, String)>,
@@ -311,7 +313,9 @@ impl AddonsPage {
             seen: None,
             scroll_pending: false,
             opened_from: None,
-            tab: Tab::Overview,
+            tab: Tab::Settings,
+            more: None,
+            picked: None,
             animating: false,
             read_at: None,
             open_pairs: HashSet::new(),

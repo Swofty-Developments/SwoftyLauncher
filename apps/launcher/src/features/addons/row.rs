@@ -194,7 +194,7 @@ impl Shell {
                     this.addons.opened_from = (opening && this.navigation.open_addon.is_none())
                         .then(|| (id.clone(), this.addons.scroll.logical_scroll_top()));
                     if opening {
-                        this.addons.tab = Tab::Overview;
+                        this.addons.tab = Tab::Settings;
                     }
                     this.navigation.open_addon = opening.then(|| id.clone());
                     cx.notify();
