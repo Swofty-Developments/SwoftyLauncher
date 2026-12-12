@@ -671,14 +671,22 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
             "files": [],
             "lines": [],
             "warnings": [],
-            "clashes": [{ "path": "js/common/Main.js", "addons": ["a.track", "b.track"] }],
-            "conflicts": [{
-                "registry": "track",
-                "target": "sochi",
-                "addons": ["a.track", "b.track"],
-                "winner": "b.track",
-                "by": "load_order",
-            }],
+            "conflicts": [
+                {
+                    "registry": "track",
+                    "target": "sochi",
+                    "addons": ["a.track", "b.track"],
+                    "winner": "b.track",
+                    "by": "load_order",
+                },
+                {
+                    "registry": "ui.file",
+                    "target": "js/common/Main.js",
+                    "addons": ["a.track", "b.track"],
+                    "winner": "a.track",
+                    "by": "pick",
+                },
+            ],
         })
         .to_string()
         .as_bytes(),
@@ -691,11 +699,11 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
         by: Won::LoadOrder,
     };
     let file = Conflict {
-        registry: addons::UI_FILE.into(),
+        registry: "ui.file".into(),
         target: "js/common/Main.js".into(),
         addons: vec!["a.track".into(), "b.track".into()],
-        winner: "b.track".into(),
-        by: Won::LoadOrder,
+        winner: "a.track".into(),
+        by: Won::Pick,
     };
     assert_eq!(SHELF.list(&data).conflicts, [track.clone(), file]);
     assert!(track.lost_by("a.track") && !track.lost_by("b.track") && !track.lost_by("c.other"));

@@ -9,14 +9,11 @@ use swofty_addon::game::{F1_MANAGER_24, GameInfo};
 use super::build;
 use super::manifest::Manifest;
 use crate::Result;
+use crate::games::Conflict;
 use crate::games::store::{self, Shelved};
-use crate::games::{Conflict, Won};
 use crate::manifest::AddonManifest;
 
 pub use super::build::addons::{GAME_DIR, OPTIONS_FILE};
-/// The registry a file clash between `ui` addons is reported in: the target is the file's path under
-/// `/Game/UIGameface/`.
-pub const UI_FILE: &str = "ui.file";
 
 pub type Stored = store::Stored<Manifest>;
 
@@ -59,34 +56,17 @@ impl Shelved for Manifest {
     }
 }
 
-/// The conflicts the build summary at `built` reports: its record `conflicts`, and its `clashes`, two `ui` addons
-/// with a file at the same path, as conflicts of the `ui.file` registry that the addon loading later has.
+/// The conflicts the build summary at `built` reports: between records, and between `ui` addons with a file at the
+/// same path (registry `ui.file`).
 pub fn conflicts(built: &Path) -> Vec<Conflict> {
-    #[derive(serde::Deserialize)]
-    struct Clash {
-        path: String,
-        addons: Vec<String>,
-    }
     #[derive(serde::Deserialize)]
     struct Summary {
         #[serde(default)]
         conflicts: Vec<Conflict>,
-        #[serde(default)]
-        clashes: Vec<Clash>,
     }
-    let Ok(summary) = crate::read_json::<Summary>(built) else {
-        return Vec::new();
-    };
-    let files = summary.clashes.into_iter().filter_map(|c| {
-        Some(Conflict {
-            registry: UI_FILE.to_owned(),
-            target: c.path,
-            winner: c.addons.last()?.clone(),
-            addons: c.addons,
-            by: Won::LoadOrder,
-        })
-    });
-    summary.conflicts.into_iter().chain(files).collect()
+    crate::read_json::<Summary>(built)
+        .map(|s| s.conflicts)
+        .unwrap_or_default()
 }
 
 /// Every option's value for the addon `a`: the player's where set, the manifest's default otherwise.
