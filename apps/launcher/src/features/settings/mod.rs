@@ -1,13 +1,15 @@
-//! The Settings page: a search box and the categories on the left, and the chosen category's sections on the
-//! right, or every row the search matches under its category's name. Storage shows where Swofty keeps its files:
-//! the data folder's size by part, the room left on its drive and on the drive F1 25 needs, and clearing old game
-//! session logs.
+//! The Settings page: a search box and the categories on the left, the launcher's own under General and then each
+//! game's under its name, and the chosen category's sections on the right, or every row the search matches under
+//! its group and category. Storage shows where Swofty keeps its files: the data folder's size by part, the room
+//! left on its drive and on the drive F1 25 needs, and clearing old game session logs.
 
 mod account;
+mod category;
 mod group;
 mod notifications;
 mod privacy;
 mod sections;
+mod side_game;
 mod usage;
 
 use crate::ui::scale::px;
@@ -17,13 +19,17 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::data::space::Usage;
+use swofty_core::game::GameId;
 use swofty_i18n::{tr, trf, trn};
 
+use crate::shell::play_bar::picker::art;
 use crate::shell::{Page, Shell};
 use crate::ui::form::{SettingsSection, side_nav_item};
 use crate::ui::theme::Palette;
+use category::{GameCategory, RailGroup, group_label};
 use group::{Card, Found, Group, Query};
 
+pub use category::{Category, General};
 pub use usage::{GameCopy, clear_logs_at_start, low_space_warning};
 
 const NAV_WIDTH: f32 = 260.;
@@ -32,105 +38,18 @@ const SECTION_GAP: f32 = 24.;
 /// The content width (unscaled, rail excluded) from which section cards sit in two columns.
 const TWO_COLUMNS_FROM: f32 = 1300.;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Category {
-    #[default]
-    Account,
-    Privacy,
-    Notifications,
-    Game,
-    Addons,
-    TimeTrial,
-    Appearance,
-    Storage,
-    Advanced,
-    About,
-}
-
-impl Category {
-    const ALL: [Self; 10] = [
-        Self::Account,
-        Self::Privacy,
-        Self::Notifications,
-        Self::Game,
-        Self::Addons,
-        Self::TimeTrial,
-        Self::Appearance,
-        Self::Storage,
-        Self::Advanced,
-        Self::About,
-    ];
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Account => tr("Account"),
-            Self::Privacy => tr("Privacy & social"),
-            Self::Notifications => tr("Notifications"),
-            Self::Game => tr("Game"),
-            Self::Addons => tr("Addons"),
-            Self::TimeTrial => tr("Time Trial"),
-            Self::Appearance => tr("Appearance"),
-            Self::Storage => tr("Storage"),
-            Self::Advanced => tr("Advanced"),
-            Self::About => tr("About"),
-        }
-    }
-
-    fn description(self) -> &'static str {
-        match self {
-            Self::Account => tr("How you log in, and your profile."),
-            Self::Privacy => tr("Who can reach you, what friends see, and who you blocked."),
-            Self::Notifications => tr("Which popups show. Everything still lands in Notifications."),
-            Self::Game => tr("How Play starts the game."),
-            Self::Addons => tr("Profiles, and how addons update."),
-            Self::TimeTrial => tr("The Swofty leaderboards for your Time Trial laps."),
-            Self::Appearance => tr("Language, size and motion."),
-            Self::Storage => tr("Where Swofty keeps its files, and clearing old ones."),
-            Self::Advanced => tr("Developer tools and crash reports."),
-            Self::About => tr("Version, updates and links."),
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::Account => IconName::UserRound,
-            Self::Privacy => IconName::Shield,
-            Self::Notifications => IconName::Bell,
-            Self::Game => IconName::Gamepad2,
-            Self::Addons => IconName::Puzzle,
-            Self::TimeTrial => IconName::Timer,
-            Self::Appearance => IconName::Palette,
-            Self::Storage => IconName::HardDrive,
-            Self::Advanced => IconName::Wrench,
-            Self::About => IconName::Info,
-        }
-    }
-
-    /// The category a deep link names, such as `privacy` in `settings:privacy`.
-    pub fn from_key(key: &str) -> Option<Self> {
-        Some(match key {
-            "account" => Self::Account,
-            "privacy" | "social" => Self::Privacy,
-            "notifications" | "popups" => Self::Notifications,
-            "game" => Self::Game,
-            "addons" => Self::Addons,
-            "time-trial" | "timetrial" => Self::TimeTrial,
-            "appearance" | "display" => Self::Appearance,
-            "storage" => Self::Storage,
-            "advanced" => Self::Advanced,
-            "about" => Self::About,
-            _ => return None,
-        })
-    }
-}
-
-/// Opens Settings for a `SWOFTY_LAUNCHER_OPEN_PAGE` value: `settings`, `settings:<category>` or `account`.
+/// Opens Settings for a `SWOFTY_LAUNCHER_OPEN_PAGE` value: `settings`, `settings:<category>` or `account`. A key
+/// that names its game, such as `overcooked_2:game`, opens that game's category whichever game is shown.
 pub(crate) fn open_link(shell: &mut Shell, link: &str, cx: &mut Context<Shell>) {
     let key = link.strip_prefix("settings:").unwrap_or(link);
-    if let Some(category) = Category::from_key(key) {
+    let category = Category::from_key(key);
+    if let Some(category) = category {
         shell.settings.category = category;
     }
     shell.open_page(Page::Settings, cx);
+    if let Some(category) = category.filter(|_| Category::names_game(key)) {
+        shell.settings.category = category;
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -274,33 +193,54 @@ impl Settings {
 }
 
 impl Shell {
+    /// The Settings rail's groups: General, then each game the launcher offers.
+    fn settings_rail_groups(&self) -> Vec<RailGroup> {
+        category::rail(&self.games.offered(), self.nav_mp())
+    }
+
+    /// Settings opening: a category of a game other than the one shown moves to the same category in the game
+    /// shown, or to its first one.
+    pub(crate) fn settings_follow_game(&mut self) {
+        let rail = self.settings_rail_groups();
+        self.settings.category = self.settings.category.for_game(self.games.active, &rail);
+    }
+
     pub(crate) fn settings_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let rail = self.settings_rail_groups();
+        if !rail
+            .iter()
+            .any(|g| g.categories.contains(&self.settings.category))
+        {
+            self.settings.category = self.settings.category.for_game(self.games.active, &rail);
+        }
         let category = self.settings.category;
         let query = self.settings.query(cx);
-        if (query.is_some() || category == Category::Storage) && self.settings.usage.is_none() {
+        if (query.is_some() || category == Category::General(General::Storage))
+            && self.settings.usage.is_none()
+        {
             Settings::measure(self, cx);
         }
-        if query.is_some() || matches!(category, Category::Account | Category::Privacy) {
+        if query.is_some() || matches!(category, Category::General(General::Account | General::Privacy)) {
             privacy::SocialSettings::load(self, cx);
         }
         let two = two_columns(self.layout.window_width / crate::ui::scale::current() - NAV_WIDTH);
         let (rail, content) = match &query {
             Some(query) => {
-                let found = self.settings_search(query, cx);
-                let counts = found.iter().map(|(c, rows)| (*c, rows.len())).collect();
+                let found = self.settings_search(query, &rail, cx);
+                let counts: Vec<(Category, usize)> = found.iter().map(|(c, rows)| (*c, rows.len())).collect();
                 (
-                    self.settings_rail(category, Some(counts), p, cx),
+                    self.settings_rail(category, &rail, Some(&counts), p, cx),
                     search_results(found, two, p),
                 )
             }
             None => (
-                self.settings_rail(category, None, p, cx),
+                self.settings_rail(category, &rail, None, p, cx),
                 self.settings_category_page(category, two, p, cx),
             ),
         };
         let scroll = match &query {
             Some(_) => SharedString::from("settings-scroll-search"),
-            None => SharedString::from(format!("settings-scroll-{category:?}")),
+            None => SharedString::from(format!("settings-scroll-{}", category.key())),
         };
         h_flex()
             .size_full()
@@ -326,22 +266,23 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The full-height panel on the left: the page's name, the search box and the categories; while searching,
-    /// only the categories with matches and their counts.
+    /// The full-height panel on the left: the page's name, the search box and the categories under General and
+    /// each game; while searching, only the categories with matches and their counts, under their groups.
     fn settings_rail(
         &self,
         current: Category,
-        counts: Option<Vec<(Category, usize)>>,
+        rail: &[RailGroup],
+        counts: Option<&[(Category, usize)]>,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let shell = cx.entity().downgrade();
         let search = self.settings.search.as_ref().map(|s| s.input.clone());
-        let nothing = counts.as_ref().is_some_and(Vec::is_empty);
-        let shown: Vec<(Category, Option<usize>)> = match counts {
-            Some(counts) => counts.into_iter().map(|(c, n)| (c, Some(n))).collect(),
-            None => Category::ALL.into_iter().map(|c| (c, None)).collect(),
+        let nothing = counts.is_some_and(<[_]>::is_empty);
+        let shown = match counts {
+            Some(counts) => category::found_rail(rail, counts),
+            None => rail.to_vec(),
         };
+        let count = |c: Category| counts.and_then(|cs| cs.iter().find(|(x, _)| *x == c).map(|(_, n)| *n));
         v_flex()
             .id("settings-rail")
             .w(px(NAV_WIDTH))
@@ -376,38 +317,13 @@ impl Shell {
                 v_flex()
                     .gap(px(3.))
                     .tab_group()
-                    .children(shown.into_iter().map(|(category, count)| {
-                        let (shell, search) = (shell.clone(), search.clone());
-                        let item = side_nav_item(
-                            SharedString::from(format!("settings-nav-{category:?}")),
-                            category.icon(),
-                            category.label(),
-                            count.is_none() && category == current,
-                            move |window, cx| {
-                                if let Some(search) = &search {
-                                    search.update(cx, |s, cx| s.set_value("", window, cx));
-                                }
-                                shell
-                                    .update(cx, |s, cx| {
-                                        s.settings.category = category;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            },
-                            p,
-                        );
-                        match count {
-                            Some(n) => item.child(
-                                div()
-                                    .px(px(7.))
-                                    .rounded_full()
-                                    .bg(p.elevated)
-                                    .text_size(px(12.))
-                                    .text_color(p.text_muted)
-                                    .child(n.to_string()),
-                            ),
-                            None => item,
-                        }
+                    .children(shown.into_iter().enumerate().map(|(i, group)| {
+                        v_flex()
+                            .gap(px(3.))
+                            .child(self.settings_rail_heading(group.game, i == 0, p))
+                            .children(group.categories.into_iter().map(|category| {
+                                self.settings_rail_item(category, count(category), current, p, cx)
+                            }))
                     })),
             )
             .when(nothing, |rail| {
@@ -421,6 +337,70 @@ impl Shell {
                 )
             })
             .into_any_element()
+    }
+
+    /// A group's heading in the rail: General, or a game's art and name, a little stronger for the game shown.
+    fn settings_rail_heading(&self, game: Option<GameId>, first: bool, p: Palette) -> Div {
+        let shown = game == Some(self.games.active);
+        h_flex()
+            .px(px(12.))
+            .pt(px(if first { 2. } else { 16. }))
+            .pb(px(4.))
+            .gap(px(8.))
+            .items_center()
+            .children(game.map(|g| art(self.art_of(g), 16., p)))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if shown { p.text_muted } else { p.text_placeholder })
+                    .child(group_label(game).to_uppercase()),
+            )
+    }
+
+    /// A category in the rail, with its count of matches while searching. Picking it clears the search.
+    fn settings_rail_item(
+        &self,
+        category: Category,
+        count: Option<usize>,
+        current: Category,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let shell = cx.entity().downgrade();
+        let search = self.settings.search.as_ref().map(|s| s.input.clone());
+        let item = side_nav_item(
+            SharedString::from(format!("settings-nav-{}", category.key())),
+            category.icon(),
+            category.label(),
+            count.is_none() && category == current,
+            move |window, cx| {
+                if let Some(search) = &search {
+                    search.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+                shell
+                    .update(cx, |s, cx| {
+                        s.settings.category = category;
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            p,
+        );
+        match count {
+            Some(n) => item.child(
+                div()
+                    .px(px(7.))
+                    .rounded_full()
+                    .bg(p.elevated)
+                    .text_size(px(12.))
+                    .text_color(p.text_muted)
+                    .child(n.to_string()),
+            ),
+            None => item,
+        }
     }
 
     fn settings_category_page(
@@ -438,21 +418,33 @@ impl Shell {
         v_flex()
             .w_full()
             .gap(px(SECTION_GAP))
-            .child(page_title(category.label(), category.description(), p))
+            .child(page_title(
+                Some(category.group()),
+                category.label(),
+                category.description(),
+                p,
+            ))
             .child(lay_out(cards, two))
             .into_any_element()
     }
 
-    /// Every category that has rows matching `query`, in rail order, with those rows.
-    fn settings_search(&mut self, query: &Query, cx: &mut Context<Self>) -> Vec<(Category, Vec<Found>)> {
+    /// Every category in `rail` that has rows matching `query`, in rail order, with those rows. A row's group and
+    /// category names count as part of it.
+    fn settings_search(
+        &mut self,
+        query: &Query,
+        rail: &[RailGroup],
+        cx: &mut Context<Self>,
+    ) -> Vec<(Category, Vec<Found>)> {
         let p = crate::ui::theme::palette(cx);
-        Category::ALL
-            .into_iter()
+        rail.iter()
+            .flat_map(|g| g.categories.iter().copied())
             .filter_map(|category| {
+                let context = format!("{} {}", category.group(), category.label());
                 let rows: Vec<Found> = self
                     .settings_groups(category, p, cx)
                     .into_iter()
-                    .flat_map(|g| g.matching(query, category.label()))
+                    .flat_map(|g| g.matching(query, &context))
                     .collect();
                 (!rows.is_empty()).then_some((category, rows))
             })
@@ -461,16 +453,19 @@ impl Shell {
 
     fn settings_groups(&mut self, category: Category, p: Palette, cx: &mut Context<Self>) -> Vec<Group> {
         match category {
-            Category::Account => self.settings_account(p, cx),
-            Category::Privacy => self.settings_privacy(p, cx),
-            Category::Notifications => self.settings_notifications(cx),
-            Category::Game => self.settings_game(p, cx),
-            Category::Addons => self.settings_addons(cx),
-            Category::TimeTrial => self.settings_time_trial(cx),
-            Category::Appearance => self.settings_appearance(p, cx),
-            Category::Storage => self.settings_storage(p, cx),
-            Category::Advanced => self.settings_advanced(cx),
-            Category::About => self.settings_about(cx),
+            Category::General(General::Account) => self.settings_account(p, cx),
+            Category::General(General::Privacy) => self.settings_privacy(p, cx),
+            Category::General(General::Notifications) => self.settings_notifications(cx),
+            Category::General(General::Appearance) => self.settings_appearance(p, cx),
+            Category::General(General::Storage) => self.settings_storage(p, cx),
+            Category::General(General::Advanced) => self.settings_advanced(cx),
+            Category::General(General::About) => self.settings_about(cx),
+            Category::Game(GameId::F1_25, GameCategory::Game) => self.settings_game(p, cx),
+            Category::Game(GameId::F1_25, GameCategory::Addons) => self.settings_addons(cx),
+            Category::Game(GameId::F1_25, GameCategory::TimeTrial) => self.settings_time_trial(cx),
+            Category::Game(GameId::F1_25, GameCategory::Multiplayer) => self.settings_multiplayer(cx),
+            Category::Game(game, GameCategory::Game) => self.settings_side_game(game, cx),
+            Category::Game(_, _) => Vec::new(),
         }
     }
 }
@@ -527,9 +522,17 @@ fn lay_out(cards: Vec<Card>, two: bool) -> Div {
         )
 }
 
-fn page_title(title: &str, description: &str, p: Palette) -> Div {
+/// The page's heading: the group it is under (General or the game) above its name, then what it holds.
+fn page_title(group: Option<&str>, title: &str, description: &str, p: Palette) -> Div {
     v_flex()
         .gap(px(6.))
+        .children(group.map(|group| {
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_placeholder)
+                .child(group.to_uppercase())
+        }))
         .child(
             div()
                 .text_size(px(24.))
@@ -544,7 +547,7 @@ fn page_title(title: &str, description: &str, p: Palette) -> Div {
         )
 }
 
-/// The search's answer: each matching category's rows in one card under its name.
+/// The search's answer: each matching category's rows in one card under its group and name.
 fn search_results(found: Vec<(Category, Vec<Found>)>, two: bool, p: Palette) -> AnyElement {
     let total: usize = found.iter().map(|(_, rows)| rows.len()).sum();
     let description = if total == 0 {
@@ -561,7 +564,7 @@ fn search_results(found: Vec<(Category, Vec<Found>)>, two: bool, p: Palette) -> 
             weight: 1 + rows.iter().map(|f| f.weight).sum::<usize>(),
             full: rows.iter().any(|f| f.full),
             section: rows.into_iter().map(|f| f.row).fold(
-                SettingsSection::new(category.label()).action(
+                SettingsSection::new(category.full_label()).action(
                     h_flex()
                         .gap(px(6.))
                         .items_center()
@@ -577,14 +580,14 @@ fn search_results(found: Vec<(Category, Vec<Found>)>, two: bool, p: Palette) -> 
     v_flex()
         .w_full()
         .gap(px(SECTION_GAP))
-        .child(page_title(tr("Search results"), &description, p))
+        .child(page_title(None, tr("Search results"), &description, p))
         .child(lay_out(cards, two))
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AddonRecheck, Category, addon_recheck_description, columns, two_columns};
+    use super::{AddonRecheck, addon_recheck_description, columns, two_columns};
 
     #[test]
     fn cards_join_the_shorter_column() {
@@ -598,28 +601,6 @@ mod tests {
     fn two_columns_only_on_wide_content() {
         assert!(!two_columns(1100.));
         assert!(two_columns(1340.));
-    }
-
-    #[test]
-    fn deep_links_name_every_category() {
-        for (key, category) in [
-            ("account", Category::Account),
-            ("privacy", Category::Privacy),
-            ("notifications", Category::Notifications),
-            ("game", Category::Game),
-            ("addons", Category::Addons),
-            ("time-trial", Category::TimeTrial),
-            ("appearance", Category::Appearance),
-            ("display", Category::Appearance),
-            ("storage", Category::Storage),
-            ("advanced", Category::Advanced),
-            ("about", Category::About),
-        ] {
-            assert_eq!(Category::from_key(key), Some(category), "{key}");
-        }
-        assert_eq!(Category::from_key("general"), None);
-        assert_eq!(Category::ALL.len(), 10);
-        assert_eq!(Category::ALL[0], Category::default());
     }
 
     #[test]
