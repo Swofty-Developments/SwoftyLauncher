@@ -275,8 +275,8 @@ void SymbolTable::load(const std::wstring &path, DWORD stamp)
     fclose(f);
     std::sort(symbol_table.symbols.begin(), symbol_table.symbols.end(),
               [](const Symbol &a, const Symbol &b) { return a.rva < b.rva; });
-    cl(match ? "[crash] symbols.tsv: %zu KB function name(s) for this exe"
-             : "[crash] symbols.tsv is for another build (%zu names loaded); exe frames show rva only",
+    cl(matches ? "[crash] symbols.tsv: %zu function name(s) for this exe"
+               : "[crash] symbols.tsv has no block for this exe (%zu names loaded); exe frames show rva only",
        symbol_table.symbols.size());
 }
 
