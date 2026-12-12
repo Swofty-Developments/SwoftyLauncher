@@ -356,7 +356,7 @@ pub fn players_paks(game_dir: &Path, ours: &[File]) -> Vec<String> {
             let placed = rel == "~mods" && (ours.iter().any(|f| f.name == name) || name.ends_with(PART));
             if kind.is_dir() {
                 walk(&entry.path(), &path, ours, out);
-            } else if !(rel.is_empty() && stock_pak(&name)) && !placed {
+            } else if !(placed || (rel.is_empty() && stock_pak(&name))) {
                 out.push(path);
             }
         }
