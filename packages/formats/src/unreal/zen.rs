@@ -56,7 +56,9 @@ pub struct Package<'a> {
     exports: Vec<Export>,
     /// Each export's name as stored: its index in the name map and its number (0 for none, else the suffix + 1).
     export_names: Vec<(usize, u32)>,
-    serial_base: u64,
+    /// Where each export's bytes start, from the end of the header: the loader reads them in export bundle order,
+    /// one after the other from each bundle's serial offset, which need not follow the exports' cooked offsets.
+    data_at: Vec<usize>,
     name_map: usize,
     hashes: usize,
     export_map: usize,
@@ -223,9 +225,24 @@ impl<'a> Package<'a> {
         } else {
             0
         };
+        let mut data_at: Vec<Option<u64>> = vec![None; exports.len()];
+        for b in &bundles {
+            let mut at = b.serial_offset;
+            for &(export, command) in &commands[b.first as usize..(b.first + b.count) as usize] {
+                if command == COMMAND_SERIALIZE {
+                    data_at[export as usize] = Some(at);
+                    at = at.saturating_add(exports[export as usize].serial_size);
+                }
+            }
+        }
+        let data_at: Vec<u64> = data_at
+            .iter()
+            .zip(&exports)
+            .map(|(at, e)| at.unwrap_or(e.serial_offset.saturating_sub(serial_base)))
+            .collect();
         let data_len = (data.len() - header_size) as u64;
         for (i, e) in exports.iter().enumerate() {
-            let end = (e.serial_offset - serial_base).checked_add(e.serial_size);
+            let end = data_at[i].checked_add(e.serial_size);
             if end.is_none_or(|end| end > data_len) {
                 return Err(Error::Format(format!(
                     "export {i} ({}) lies outside the package's {data_len} bytes of export data",
@@ -242,7 +259,7 @@ impl<'a> Package<'a> {
             imports,
             exports,
             export_names,
-            serial_base,
+            data_at: data_at.into_iter().map(|at| at as usize).collect(),
             name_map,
             hashes: hashes_at,
             export_map: exports_at,
@@ -265,12 +282,12 @@ impl<'a> Package<'a> {
             .exports
             .get(export)
             .ok_or_else(|| Error::Format(format!("the package has no export {export}")))?;
-        let start = self.data_at(e);
+        let start = self.data_at(export);
         Ok(&self.data[start..start + e.serial_size as usize])
     }
 
-    fn data_at(&self, e: &Export) -> usize {
-        self.header_size + (e.serial_offset - self.serial_base) as usize
+    fn data_at(&self, export: usize) -> usize {
+        self.header_size + self.data_at[export]
     }
 
     /// The store entry a container header needs for this package, when it imports no other packages. A package
@@ -291,22 +308,6 @@ impl<'a> Package<'a> {
         })
     }
 
-    fn bundle_offsets(&self, sizes: &[u64]) -> Vec<u64> {
-        let mut at = 0;
-        self.bundles
-            .iter()
-            .map(|b| {
-                let start = at;
-                for &(export, command) in &self.commands[b.first as usize..(b.first + b.count) as usize] {
-                    if command == COMMAND_SERIALIZE {
-                        at += sizes[export as usize];
-                    }
-                }
-                start
-            })
-            .collect()
-    }
-
     /// The package with export `export`'s serialized bytes replaced by `bytes`, of any length. The exports after
     /// it move, so their offsets, and the export bundles' serial offsets, are rewritten.
     pub fn replace_export(&self, export: usize, bytes: &[u8]) -> Result<Vec<u8>> {
@@ -314,12 +315,6 @@ impl<'a> Package<'a> {
             .exports
             .get(export)
             .ok_or_else(|| Error::Format(format!("the package has no export {export}")))?;
-        let sizes: Vec<u64> = self.exports.iter().map(|e| e.serial_size).collect();
-        let bundles_follow_sizes = self
-            .bundle_offsets(&sizes)
-            .iter()
-            .zip(&self.bundles)
-            .all(|(&want, b)| want == b.serial_offset);
         let old_end = old.serial_offset + old.serial_size;
         for (i, e) in self.exports.iter().enumerate() {
             let overlaps = e.serial_offset < old_end && e.serial_offset + e.serial_size > old.serial_offset;
@@ -330,7 +325,7 @@ impl<'a> Package<'a> {
             }
         }
 
-        let start = self.data_at(old);
+        let start = self.data_at(export);
         let end = start + old.serial_size as usize;
         let mut out = Vec::with_capacity(self.data.len() - (end - start) + bytes.len());
         out.extend_from_slice(&self.data[..start]);
@@ -338,8 +333,6 @@ impl<'a> Package<'a> {
         out.extend_from_slice(&self.data[end..]);
 
         let new_size = bytes.len() as u64;
-        let mut new_sizes = sizes;
-        new_sizes[export] = new_size;
         for (i, e) in self.exports.iter().enumerate() {
             let at = self.export_map + i * EXPORT_SIZE;
             if i == export {
@@ -351,10 +344,16 @@ impl<'a> Package<'a> {
                 out[at..at + 8].copy_from_slice(&moved.to_le_bytes());
             }
         }
-        if bundles_follow_sizes {
-            for (i, offset) in self.bundle_offsets(&new_sizes).into_iter().enumerate() {
+        let holder = self.bundles.iter().position(|b| {
+            self.commands[b.first as usize..(b.first + b.count) as usize]
+                .iter()
+                .any(|&(e, command)| e as usize == export && command == COMMAND_SERIALIZE)
+        });
+        if let Some(holder) = holder {
+            for (i, b) in self.bundles.iter().enumerate().skip(holder + 1) {
                 let at = self.graph + i * BUNDLE_SIZE;
-                out[at..at + 8].copy_from_slice(&offset.to_le_bytes());
+                let moved = b.serial_offset - old.serial_size + new_size;
+                out[at..at + 8].copy_from_slice(&moved.to_le_bytes());
             }
         }
         Ok(out)
@@ -668,8 +667,10 @@ pub(crate) mod tests {
         }
         put_u32(&mut out, 0);
         assert_eq!(out.len(), header_size);
-        for e in exports {
-            out.extend_from_slice(e);
+        for &(e, c) in &commands {
+            if c == COMMAND_SERIALIZE {
+                out.extend_from_slice(&exports[e as usize]);
+            }
         }
         out
     }
@@ -718,6 +719,7 @@ pub(crate) mod tests {
         assert_eq!(p.exports()[2].serial_offset, COOKED_HEADER_SIZE + 5);
         assert_eq!(p.export_bundle_count(), 2);
         assert_eq!(p.export_data(2).unwrap(), export_bytes(2, 300));
+        assert_eq!(p.export_data(0).unwrap(), export_bytes(0, 5));
         assert_eq!(p.export_data(1).unwrap(), b"");
         assert!(p.export_data(3).is_err());
     }
