@@ -4,6 +4,7 @@
 
 pub mod addons;
 pub mod applied;
+pub mod bridge;
 pub mod build;
 pub mod career;
 pub mod manifest;

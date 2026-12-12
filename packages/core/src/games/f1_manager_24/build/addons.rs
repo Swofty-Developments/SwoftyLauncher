@@ -96,6 +96,39 @@ pub trait Source {
     fn core_options(&self) -> Map<String, Value> {
         Map::new()
     }
+
+    /// The URL of the options bridge the in-game core reads and sets option values through while the game runs.
+    fn bridge(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Another source with the options bridge URL `url`.
+pub struct Bridged<'a> {
+    pub source: &'a dyn Source,
+    pub url: Option<String>,
+}
+
+impl Source for Bridged<'_> {
+    fn on(&self) -> (Vec<OnAddon>, Vec<String>) {
+        self.source.on()
+    }
+
+    fn picks(&self) -> super::records::Picks {
+        self.source.picks()
+    }
+
+    fn strings(&self) -> Vec<super::records::Record> {
+        self.source.strings()
+    }
+
+    fn core_options(&self) -> Map<String, Value> {
+        self.source.core_options()
+    }
+
+    fn bridge(&self) -> Option<String> {
+        self.url.clone()
+    }
 }
 
 /// The fields of a `swofty.json` a build reads.

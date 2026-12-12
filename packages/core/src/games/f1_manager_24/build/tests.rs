@@ -170,6 +170,46 @@ fn run(t: &Tree, stock: &FakeStock, core: Option<&CoreDir>) -> Built {
 }
 
 #[test]
+fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
+    let t = Tree::new("bridge");
+    let core = t.core();
+    t.addon("swofty.hello", "ui".into(), json!({}));
+    t.enable(&["swofty.hello"]);
+    let bridged = |url: Option<&str>| {
+        build(
+            &build_dir(&t.data()),
+            &super::addons::Bridged {
+                source: &Folder::new(&t.data()),
+                url: url.map(str::to_owned),
+            },
+            &FakeStock::pages(),
+            &game("stock 1"),
+            &std_of(Some(&core)),
+        )
+        .unwrap()
+    };
+    let registry_of = |built: &Built| -> registry::Registry {
+        serde_json::from_slice(&read_pak(&built.files[0].src)[&ui_path(registry::PATH)]).unwrap()
+    };
+    let none = bridged(None);
+    assert!(registry_of(&none).bridge.is_none());
+    let text = String::from_utf8(read_pak(&none.files[0].src)[&ui_path(registry::PATH)].clone()).unwrap();
+    assert!(!text.contains("bridge"), "{text}");
+
+    let url = "http://127.0.0.1:47990/swofty/f1m/0123abcd/options";
+    let first = bridged(Some(url));
+    assert!(!first.reused);
+    assert_eq!(registry_of(&first).bridge.unwrap().options, url);
+    assert!(bridged(Some(url)).reused);
+    let moved = bridged(Some("http://127.0.0.1:47991/swofty/f1m/0123abcd/options"));
+    assert!(!moved.reused);
+    assert_eq!(
+        registry_of(&moved).bridge.unwrap().options,
+        "http://127.0.0.1:47991/swofty/f1m/0123abcd/options"
+    );
+}
+
+#[test]
 fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
     let t = Tree::new("whole");
     let core = t.core();

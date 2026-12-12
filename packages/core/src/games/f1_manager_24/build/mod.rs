@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use swofty_formats::unreal::pak::PakWriter;
 
-use self::addons::{Folder, Source};
+use self::addons::{Bridged, Folder, Source};
 use self::container::Package;
 use self::core_dir::CoreDir;
 use self::records::Schemas;
@@ -128,7 +128,11 @@ impl Std {
 
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`.
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    run_with(root, game_dir, &Folder::new(root), &Std::find())
+    let source = Bridged {
+        source: &Folder::new(root),
+        url: super::bridge::build_url(root),
+    };
+    run_with(root, game_dir, &source, &Std::find())
 }
 
 /// [`run`] with where the addons and the std lib come from.
@@ -168,6 +172,11 @@ pub fn build(
         serde_json::Value::Object(core_options.clone()),
         serde_json::to_string(&strings).unwrap_or_default()
     );
+    let bridge = source.bridge();
+    let extra = match &bridge {
+        Some(url) => format!("{extra}\nbridge {url}"),
+        None => extra,
+    };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.reused = true;
@@ -268,6 +277,10 @@ pub fn build(
         &resolved,
         &out.records,
     );
+    let registry = registry::Registry {
+        bridge: bridge.map(|options| registry::Bridge { options }),
+        ..registry
+    };
     tree.put(registry::PATH, registry.to_bytes());
     built.lines.push(format!(
         "ui: {} files, {} over the game's own",
