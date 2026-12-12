@@ -28,6 +28,8 @@ Another addon that replaces the startup movie takes its place. Applies the next 
 
 **Reset to defaults** shows once a setting is changed.
 
+With no addon installed, the Library says `No F1 Manager 2024 addons yet` and `Find addons for F1 Manager 2024 in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.`, with **Open Discover** and **Install addon…**.
+
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`; in an addon's menu, that addon's folder.
@@ -72,7 +74,7 @@ Then it gives up with `F1 Manager 2024 didn't start within 900 s; if it starts l
 play: F1 Manager 2024 started after Play gave up, pid 41234, session …/games/f1_manager_24/sessions/20261213-011500; following it
 ```
 
-While the game runs, the play bar shows **Running · 2 addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
+While the game runs, the play bar shows **Running · 2 addons on · pid 41234**, or **Running · No addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
 
 ```text [launcher log]
 std 1.0.0 (core 0.2.0)
@@ -165,7 +167,19 @@ F1 Manager 2024 started while the addons were being built; they apply when it cl
 
 **Remove addon files** takes every file the launcher placed back out of `Saved/Paks`, and the folder when it is empty. The game then loads only its own files and yours.
 
-Open **Settings → Game**. Under **F1 Manager 2024**, **Addon files** says how many files the launcher keeps. Press **Remove addon files**:
+Open **Settings → Game**. With F1 Manager 2024 picked, its group comes after **Starting the game** and before the **F1 25** settings:
+
+```text
+F1 Manager 2024
+Addon files                                                           Remove addon files
+Swofty Launcher keeps 3 addon files in F1 Manager 2024's Saved folder in your app data, where the game
+loads mods from, so it has your addons however it starts. The game folder itself is never changed.
+Removing takes them out; Play or an addon change puts them back.
+```
+
+With no files placed, **Addon files** says `None kept yet. Turning an addon on or pressing Play puts them in F1 Manager 2024's Saved folder in your app data, where the game loads mods from. The game folder itself is never changed.` **Settings → Addons** says `Profiles are for F1 25. F1 Manager 2024 has one set of addons, which you turn on and off in its Library.`
+
+Press **Remove addon files**:
 
 ```text
 Remove addon files?
@@ -189,7 +203,7 @@ With nothing placed, it says `restored: nothing of the launcher's is left in …
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The `game arguments:` line and the track addon's lines are from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/play-143637.log, lines of its broadcast overlay addon left out). The dry-run's `-dx12` start line is from launch 8b691cf57's play.rs, not a run: replace it with the preview's final run's ~/preview-run/dry-run.log (copied into proof/preview/<commit>/). -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog); the Settings → Game order, the None row and the Profiles note from the polish lane's 97776e93c, the empty Library from ef5f1b416, No addons on from 371dbba52 (sections.rs, game_addons.rs, play_bar/side.rs; not in a screenshot yet). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The `game arguments:` line and the track addon's lines are from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/play-143637.log, lines of its broadcast overlay addon left out). The dry-run's `-dx12` start line is from launch 8b691cf57's play.rs, not a run: replace it with the preview's final run's ~/preview-run/dry-run.log (copied into proof/preview/<commit>/). -->
 
 ## The SWOFTY menu
 
