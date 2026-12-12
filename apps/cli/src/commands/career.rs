@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::saves;
 
@@ -84,6 +85,25 @@ pub(crate) enum CareerCommand {
         save: String,
         section: String,
         row: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Write who holds every seat of every team, with contract terms and race numbers, as JSON (to stdout or --out)"
+    )]
+    GridExport {
+        save: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Put a grid from grid-export (this career's or another's) into the save and write it back after a backup"
+    )]
+    GridImport {
+        save: String,
+        file: PathBuf,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -306,6 +326,29 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let made = career.remove_row(&section, row)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::GridExport { save, out, dir } => {
+                let path = locate(&save, dir)?;
+                let json = Career::open(&path)?.grid()?.to_json()?;
+                match out {
+                    Some(out) => {
+                        std::fs::write(&out, json).with_context(|| format!("writing {}", out.display()))?;
+                        println!("wrote {}", out.display());
+                    }
+                    None => println!("{json}"),
+                }
+            }
+            Self::GridImport { save, file, dir } => {
+                let text =
+                    std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+                let grid = Grid::from_json(&text)?;
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let (notes, made) = career.import_grid(&grid)?;
+                for note in notes {
+                    eprintln!("note: {note}");
+                }
                 write(root, &mut career, &made)?;
             }
             Self::Search {

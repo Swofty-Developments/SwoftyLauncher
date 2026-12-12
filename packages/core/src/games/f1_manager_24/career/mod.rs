@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod db;
 pub mod edit;
 mod game_names;
+pub mod grid;
 pub mod names;
 mod person;
 pub mod presets;
@@ -156,6 +157,17 @@ impl Career {
         }
         hits.truncate(limit);
         Ok(hits)
+    }
+
+    /// Who holds every seat of every team, with their contract terms and race numbers.
+    pub fn grid(&self) -> Result<grid::Grid> {
+        grid::export(&self.db)
+    }
+
+    /// Puts a grid from [`Career::grid`] (this career's or another's) into this career as one write; gives what it
+    /// left out, in words, and the changes.
+    pub fn import_grid(&mut self, grid: &grid::Grid) -> Result<(Vec<String>, Vec<Change>)> {
+        self.write(|w| grid::import(w, grid))
     }
 
     /// Makes the preset `id` (see [`presets`]) as one write; gives the changes.

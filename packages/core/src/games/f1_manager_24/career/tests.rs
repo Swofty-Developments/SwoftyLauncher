@@ -682,6 +682,103 @@ fn equal_cars_gives_every_f1_car_the_grids_average() {
 }
 
 #[test]
+fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
+    let (_, path) = fixture("grid");
+    let mut career = Career::open(&path).unwrap();
+    let grid = career.grid().unwrap();
+    let json = grid.to_json().unwrap();
+    assert_eq!(grid::Grid::from_json(&json).unwrap(), grid);
+    let lewis = grid.seats.iter().find(|s| s.staff == 1).unwrap();
+    assert_eq!((lewis.team, lewis.pos, lewis.job), (1, 2, 0));
+    assert_eq!(
+        (lewis.name.as_str(), lewis.team_name.as_str()),
+        ("Lewis Hamilton", "Ferrari")
+    );
+    assert_eq!(lewis.number, Some(44));
+    assert_eq!(lewis.terms["Salary"], 50_000_000.0);
+    assert!(grid.seats.iter().all(|s| s.staff != 2 || s.team == 1));
+
+    career.swap_seats(1, 3).unwrap();
+    career.set_field("drivers", 1, "number", "7").unwrap();
+    let seat = |career: &Career, staff: i64| -> (i64, i64, i64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT TeamID, PosInTeam, Salary FROM Staff_Contracts WHERE StaffID = ?1 AND ContractType = 0",
+                [staff],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(seat(&career, 1).0, 2);
+
+    let mut moved = grid.clone();
+    moved.seats.push(grid::Seat {
+        staff: 99,
+        name: "Nobody Here".into(),
+        pos: 9,
+        ..lewis.clone()
+    });
+    moved.seats.push(grid::Seat {
+        staff: 98,
+        name: "Someone Else".into(),
+        team: 7,
+        team_key: "[TeamName_F1_Brawn]".into(),
+        team_name: "Brawn".into(),
+        ..lewis.clone()
+    });
+    let (notes, made) = career.import_grid(&moved).unwrap();
+    assert!(!made.is_empty());
+    assert_eq!(
+        notes,
+        [
+            "Nobody Here isn't in this career, so is left out",
+            "this career has no Brawn, so Someone Else is left out"
+        ]
+    );
+    assert_eq!(seat(&career, 1), (1, 2, 50_000_000));
+    assert_eq!(seat(&career, 3), (2, 1, 20_000_000));
+    let numbers: Vec<(i64, i64)> = career
+        .db()
+        .conn
+        .prepare("SELECT Number, CurrentHolder FROM Staff_DriverNumbers WHERE CurrentHolder IS NOT NULL ORDER BY Number")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(numbers, [(4, 3), (16, 2), (44, 1), (81, 4)]);
+    assert_eq!(career.grid().unwrap(), grid);
+
+    let edits = career.edits();
+    let (notes, made) = career.import_grid(&grid).unwrap();
+    assert!(notes.is_empty() && made.is_empty());
+    assert_eq!(career.edits(), edits);
+
+    let mut twice = grid.clone();
+    twice.seats.push(grid.seats[0].clone());
+    assert!(
+        career
+            .import_grid(&twice)
+            .unwrap_err()
+            .to_string()
+            .contains("in the grid twice")
+    );
+    let other = grid::Grid {
+        game: "f1_25".into(),
+        seats: Vec::new(),
+    };
+    assert!(
+        career
+            .import_grid(&other)
+            .unwrap_err()
+            .to_string()
+            .contains("not F1 Manager 2024")
+    );
+}
+
+#[test]
 fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
     let (_, path) = fixture("bulk");
     let mut career = Career::open(&path).unwrap();
