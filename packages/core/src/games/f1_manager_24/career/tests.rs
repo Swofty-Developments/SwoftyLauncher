@@ -304,7 +304,7 @@ fn every_section_reads_the_fixture() {
         "Front and Rear Jacks"
     );
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
-    assert!(!crew.fields[crew.field("stat32").unwrap()].proven);
+    assert!(crew.fields[crew.field("stat32").unwrap()].proven);
     let results = career.view("results").unwrap();
     assert_eq!(results.rows[0].label, "Lando Norris");
     assert_eq!(results.fields[results.field("race1").unwrap()].label, "1 Bahrain");
@@ -416,7 +416,7 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         assert_eq!(rows_of(&career, table, 8), 1, "{table}");
     }
     assert_eq!(rows_of(&career, "Staff_PerformanceStats", 8), 2);
-    assert!(drivers.row_ops.add && drivers.row_ops.remove && !drivers.row_ops.proven);
+    assert!(drivers.row_ops.add && drivers.row_ops.remove && drivers.row_ops.proven);
 
     let err = career.add_row("drivers", Some(6)).unwrap_err().to_string();
     assert!(err.contains("no row 6"), "{err}");
