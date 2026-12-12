@@ -47,6 +47,26 @@ const LEVELS: Choices = Choices {
     label: Label::Plain,
     by: Some("type"),
 };
+const ENGINES: Choices = Choices::of(
+    "SELECT Value, Name FROM Parts_Enum_EngineManufacturers ORDER BY Value",
+    Label::Plain,
+);
+/// The weather states the game rolls for a session, as the flags it stores.
+const WEATHER: Choices = Choices::of(
+    "SELECT 1, 'Sunny' UNION ALL SELECT 2, 'Partly cloudy' UNION ALL SELECT 4, 'Cloudy' \
+     UNION ALL SELECT 8, 'Light rain' UNION ALL SELECT 16, 'Rain' UNION ALL SELECT 32, 'Heavy rain'",
+    Label::Plain,
+);
+/// Whether the season of the race `r` has started: its order, tracks and formats are fixed from then on.
+const SEASON_STARTED: &str =
+    "EXISTS (SELECT 1 FROM Races r3 WHERE r3.SeasonID = r.SeasonID AND r3.State <> 0)";
+/// The first and last day of the current season's cost cap, the year its deadlines span.
+const CAP_FROM: &str =
+    "(SELECT min(Day) FROM Seasons_Deadlines WHERE SeasonID = (SELECT CurrentSeason FROM Player_State))";
+const CAP_TO: &str =
+    "(SELECT max(Day) FROM Seasons_Deadlines WHERE SeasonID = (SELECT CurrentSeason FROM Player_State))";
+/// The current season's spending cap.
+const CAP_LIMIT: &str = "SELECT CurrentValue FROM Regulations_Enum_Changes WHERE Name = 'SpendingCap'";
 /// The sections as (id, title), in the editor's order.
 pub const SECTIONS: &[(&str, &str)] = &[
     ("career", "Career"),
@@ -57,9 +77,13 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("directors", "Sporting directors"),
     ("teams", "Teams"),
     ("facilities", "Facilities"),
+    ("pitcrew", "Pit crew"),
     ("car", "Car performance"),
     ("parts", "Parts in stock"),
     ("calendar", "Calendar"),
+    ("results", "Race results"),
+    ("constructors", "Constructors"),
+    ("records", "Career records"),
     ("regulations", "Regulations"),
 ];
 
@@ -118,6 +142,8 @@ struct Field {
     expr: String,
     target: Option<Target>,
     choices: Option<Choices>,
+    /// An expression over the row that makes this field read-only when true.
+    lock: Option<&'static str>,
 }
 
 /// A section's query: an id and a label for each row, a lock that makes a row read-only, and its fields.
@@ -226,6 +252,7 @@ impl Builder {
             expr: expr.into(),
             target: None,
             choices: None,
+            lock: None,
         });
         self
     }
@@ -250,6 +277,7 @@ impl Builder {
                 column,
             }),
             choices: None,
+            lock: None,
         });
         self
     }
@@ -258,6 +286,13 @@ impl Builder {
         if let Some(f) = self.fields.last_mut() {
             f.kind = Kind::Choice;
             f.choices = Some(choices);
+        }
+        self
+    }
+
+    fn locked_when(mut self, lock: &'static str) -> Self {
+        if let Some(f) = self.fields.last_mut() {
+            f.lock = Some(lock);
         }
         self
     }
@@ -419,9 +454,125 @@ fn staff(db: &Db, id: &'static str, staff_type: i64, title: &str) -> Result<Spec
     })
 }
 
+/// What the team `t` spent this season that counts against the cost cap.
+fn cap_spent() -> String {
+    format!(
+        "(SELECT -coalesce(sum(x.Value), 0) FROM Finance_Transactions x WHERE x.TeamID = t.TeamID \
+         AND x.AffectsCostCap = 1 AND x.Day >= {CAP_FROM} AND x.Day < {CAP_TO})"
+    )
+}
+
+/// The pit crews of the F1 teams, a row each with a column for each of their stats.
+fn pit_crew(db: &Db) -> Result<Spec> {
+    let stats: Vec<(i64, String)> = db
+        .conn
+        .prepare(
+            "SELECT DISTINCT p.StatID, e.Name FROM Staff_PitCrew_PerformanceStats p \
+             JOIN Staff_Enum_PerformanceStatTypes e ON e.Value = p.StatID ORDER BY p.StatID",
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?
+                .collect()
+        })
+        .map_err(sql)?;
+    let mut b = Builder::new().show("team", "Team", Kind::Text, "t.TeamName");
+    let mut joins = String::new();
+    for (stat, name) in &stats {
+        let alias = format!("p{stat}");
+        b = b.edit(
+            &format!("stat{stat}"),
+            &names::spaced(name),
+            Kind::Real,
+            &alias,
+            "Staff_PitCrew_PerformanceStats",
+            "Val",
+        );
+        joins.push_str(&format!(
+            " LEFT JOIN Staff_PitCrew_PerformanceStats {alias} ON {alias}.TeamID = t.TeamID AND {alias}.StatID = {stat}"
+        ));
+    }
+    Ok(Spec {
+        id: "pitcrew",
+        title: title("pitcrew").into(),
+        row_id: "t.TeamID",
+        row_label: "t.TeamName".into(),
+        locked: "0",
+        from: format!(
+            "FROM Teams t{joins} WHERE t.Formula = 1 \
+             AND (t.IsCustomTeam = 0 OR t.TeamID = (SELECT TeamID FROM Player)) ORDER BY t.TeamID"
+        ),
+        fields: b.fields,
+    })
+}
+
+/// The current season's F1 drivers by their place in the championship, with where each finished every race run.
+fn results(db: &Db) -> Result<Spec> {
+    let races: Vec<(i64, String)> = db
+        .conn
+        .prepare(
+            "SELECT r.RaceID, rt.Name FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
+             WHERE r.SeasonID = (SELECT CurrentSeason FROM Player_State) AND r.State = 2 ORDER BY r.Day",
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?
+                .collect()
+        })
+        .map_err(sql)?;
+    let mut b = Builder::new()
+        .show("pos", "Position", Kind::Int, "ds.Position")
+        .show(
+            "team",
+            "Team",
+            Kind::Text,
+            "(SELECT t.TeamName FROM Races_Results x JOIN Teams t ON t.TeamID = x.TeamID \
+              WHERE x.DriverID = ds.DriverID AND x.Season = ds.SeasonID ORDER BY x.RaceID DESC LIMIT 1)",
+        )
+        .show("points", "Points", Kind::Int, "ds.Points")
+        .show(
+            "wins",
+            "Wins",
+            Kind::Int,
+            "(SELECT count(*) FROM Races_Results x WHERE x.DriverID = ds.DriverID AND x.Season = ds.SeasonID \
+              AND x.FinishingPos = 1)",
+        );
+    for (round, (race, track)) in races.iter().enumerate() {
+        b = b.show(
+            &format!("race{race}"),
+            &format!("{} {}", round + 1, names::spaced(&names::pretty(track))),
+            Kind::Text,
+            &format!(
+                "(SELECT CASE WHEN x.DNF <> 0 THEN 'DNF' ELSE CAST(x.FinishingPos AS TEXT) END \
+                  FROM Races_Results x WHERE x.RaceID = {race} AND x.DriverID = ds.DriverID)"
+            ),
+        );
+    }
+    Ok(Spec {
+        id: "results",
+        title: title("results").into(),
+        row_id: "ds.DriverID",
+        row_label: "b.FirstName || char(31) || b.LastName".into(),
+        locked: "1",
+        from: "FROM Races_DriverStandings ds JOIN Staff_BasicData b ON b.StaffID = ds.DriverID \
+               WHERE ds.SeasonID = (SELECT CurrentSeason FROM Player_State) AND ds.RaceFormula = 1 \
+               ORDER BY ds.Position, ds.DriverID"
+            .into(),
+        fields: b.fields,
+    })
+}
+
+/// The sum of a career record over the seasons before the game started and since.
+fn record(column: &str) -> String {
+    format!("coalesce(rb.{column}, 0) + coalesce(rs.{column}, 0)")
+}
+
 fn spec(db: &Db, id: &str) -> Result<Spec> {
     if let Some(&(id, staff_type)) = STAFF.iter().find(|(s, _)| *s == id) {
         return staff(db, id, staff_type, title(id));
+    }
+    match id {
+        "pitcrew" => return pit_crew(db),
+        "results" => return results(db),
+        _ => {}
     }
     let s = match id {
         "career" => Spec {
@@ -452,12 +603,22 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             row_label: "t.TeamName".into(),
             locked: "0",
             from: "FROM Teams t LEFT JOIN Finance_TeamBalance f ON f.TeamID = t.TeamID \
+                   LEFT JOIN Parts_TeamHistory th ON th.TeamID = t.TeamID \
+                     AND th.SeasonID = (SELECT CurrentSeason FROM Player_State) \
                    WHERE t.Formula = 1 AND (t.IsCustomTeam = 0 OR t.TeamID = (SELECT TeamID FROM Player)) \
                    ORDER BY t.TeamID"
                 .into(),
             fields: Builder::new()
                 .show("name", "Team", Kind::Text, "t.TeamName")
                 .edit("balance", "Balance", Kind::Money, "f", "Finance_TeamBalance", "Balance")
+                .edit("engine", "Engine", Kind::Choice, "th", "Parts_TeamHistory", "EngineManufacturer")
+                .choose(ENGINES)
+                .locked_when(
+                    "EXISTS (SELECT 1 FROM Parts_Enum_EngineManufacturers em WHERE em.TeamID = t.TeamID)",
+                )
+                .show("cap", "Cost cap", Kind::Money, &format!("({CAP_LIMIT})"))
+                .show("cap_spent", "Cost cap spent", Kind::Money, &cap_spent())
+                .show("cap_left", "Cost cap left", Kind::Money, &format!("({CAP_LIMIT}) - {}", cap_spent()))
                 .show(
                     "drivers",
                     "Drivers",
@@ -555,21 +716,104 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
                     "(SELECT count(*) FROM Races r2 WHERE r2.SeasonID = r.SeasonID AND r2.Day <= r.Day)",
                 )
                 .edit("date", "Race day", Kind::Day, "r", "Races", "Day")
+                .locked_when(SEASON_STARTED)
                 .edit("track", "Track", Kind::Choice, "r", "Races", "TrackID")
                 .choose(TRACKS)
+                .locked_when(SEASON_STARTED)
                 .edit("weekend", "Weekend", Kind::Choice, "r", "Races", "WeekendType")
                 .choose(WEEKENDS)
+                .locked_when(SEASON_STARTED)
                 .show("state", "State", Kind::Choice, "r.State")
                 .choose(RACE_STATES)
-                .edit("rain_p", "Practice rain", Kind::Percent, "r", "Races", "RainPractice")
+                .edit("weather_p", "Practice weather", Kind::Choice, "r", "Races", "WeatherStatePractice")
+                .choose(WEATHER)
                 .edit("temp_p", "Practice °C", Kind::Real, "r", "Races", "TemperaturePractice")
-                .edit("weather_p", "Practice weather", Kind::Int, "r", "Races", "WeatherStatePractice")
-                .edit("rain_q", "Qualifying rain", Kind::Percent, "r", "Races", "RainQualifying")
+                .edit("weather_q", "Qualifying weather", Kind::Choice, "r", "Races", "WeatherStateQualifying")
+                .choose(WEATHER)
                 .edit("temp_q", "Qualifying °C", Kind::Real, "r", "Races", "TemperatureQualifying")
-                .edit("weather_q", "Qualifying weather", Kind::Int, "r", "Races", "WeatherStateQualifying")
-                .edit("rain_r", "Race rain", Kind::Percent, "r", "Races", "RainRace")
+                .edit("weather_r", "Race weather", Kind::Choice, "r", "Races", "WeatherStateRace")
+                .choose(WEATHER)
                 .edit("temp_r", "Race °C", Kind::Real, "r", "Races", "TemperatureRace")
-                .edit("weather_r", "Race weather", Kind::Int, "r", "Races", "WeatherStateRace")
+                .fields,
+        },
+        "constructors" => Spec {
+            id: "constructors",
+            title: title("constructors").into(),
+            row_id: "ts.TeamID",
+            row_label: "t.TeamName".into(),
+            locked: "1",
+            from: "FROM Races_TeamStandings ts JOIN Teams t ON t.TeamID = ts.TeamID \
+                   WHERE ts.SeasonID = (SELECT CurrentSeason FROM Player_State) AND ts.RaceFormula = 1 \
+                   ORDER BY ts.Position, ts.TeamID"
+                .into(),
+            fields: Builder::new()
+                .show("pos", "Position", Kind::Int, "ts.Position")
+                .show("points", "Points", Kind::Int, "ts.Points")
+                .show(
+                    "wins",
+                    "Wins",
+                    Kind::Int,
+                    "(SELECT count(*) FROM Races_Results x WHERE x.TeamID = ts.TeamID AND x.Season = ts.SeasonID \
+                      AND x.FinishingPos = 1)",
+                )
+                .show(
+                    "podiums",
+                    "Podiums",
+                    Kind::Int,
+                    "(SELECT count(*) FROM Races_Results x WHERE x.TeamID = ts.TeamID AND x.Season = ts.SeasonID \
+                      AND x.FinishingPos <= 3)",
+                )
+                .show(
+                    "poles",
+                    "Poles",
+                    Kind::Int,
+                    "(SELECT count(*) FROM Races_Results x WHERE x.TeamID = ts.TeamID AND x.Season = ts.SeasonID \
+                      AND x.StartingPos = 1)",
+                )
+                .show(
+                    "dnfs",
+                    "Retirements",
+                    Kind::Int,
+                    "(SELECT count(*) FROM Races_Results x WHERE x.TeamID = ts.TeamID AND x.Season = ts.SeasonID \
+                      AND x.DNF <> 0)",
+                )
+                .fields,
+        },
+        "records" => Spec {
+            id: "records",
+            title: title("records").into(),
+            row_id: "b.StaffID",
+            row_label: "b.FirstName || char(31) || b.LastName".into(),
+            locked: "1",
+            from: "FROM Staff_BasicData b JOIN Staff_GameData g ON g.StaffID = b.StaffID AND g.StaffType = 0 \
+                   LEFT JOIN Staff_Driver_RaceRecordBeforeGameStart rb ON rb.StaffID = b.StaffID AND rb.Formula = 1 \
+                   LEFT JOIN Staff_Driver_RaceRecordSinceGameStart rs ON rs.StaffID = b.StaffID AND rs.Formula = 1 \
+                   WHERE rb.StaffID IS NOT NULL OR rs.StaffID IS NOT NULL \
+                   ORDER BY coalesce(rb.TotalChampionshipWins, 0) + coalesce(rs.TotalChampionshipWins, 0) DESC, \
+                     coalesce(rb.TotalWins, 0) + coalesce(rs.TotalWins, 0) DESC, \
+                     coalesce(rb.TotalPodiums, 0) + coalesce(rs.TotalPodiums, 0) DESC, b.StaffID"
+                .into(),
+            fields: Builder::new()
+                .show("titles", "Championships", Kind::Int, &record("TotalChampionshipWins"))
+                .show("starts", "Starts", Kind::Int, &record("TotalStarts"))
+                .show("wins", "Wins", Kind::Int, &record("TotalWins"))
+                .show("podiums", "Podiums", Kind::Int, &record("TotalPodiums"))
+                .show("poles", "Poles", Kind::Int, &record("TotalPoles"))
+                .show("points", "Points", Kind::Int, &record("TotalPointsScored"))
+                .show("fastest", "Fastest laps", Kind::Int, &record("TotalFastestLaps"))
+                .show("sprints", "Sprint wins", Kind::Int, &record("TotalSprintWins"))
+                .show(
+                    "first",
+                    "First race",
+                    Kind::Int,
+                    "coalesce(rb.FirstRace, rs.FirstRace)",
+                )
+                .show(
+                    "best",
+                    "Best championship",
+                    Kind::Int,
+                    "nullif(min(coalesce(rb.BestChampionPlace, 99), coalesce(rs.BestChampionPlace, 99)), 99)",
+                )
                 .fields,
         },
         "regulations" => Spec {
@@ -685,6 +929,16 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
             .iter()
             .map(|f| format!("{} AS {}", f.expr, quote(&f.key))),
     );
+    let locks: Vec<usize> = (0..s.fields.len())
+        .filter(|&i| s.fields[i].lock.is_some())
+        .collect();
+    cols.extend(locks.iter().map(|&i| {
+        format!(
+            "{} AS \"{}#locked\"",
+            s.fields[i].lock.unwrap_or("0"),
+            s.fields[i].key
+        )
+    }));
     let query = format!("SELECT {} {}", cols.join(", "), s.from);
     let fixed: Vec<Option<Vec<(i64, String)>>> = s
         .fields
@@ -697,12 +951,20 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
     let mut by_cache: HashMap<(usize, i64), Vec<(i64, String)>> = HashMap::new();
     let mut stmt = db.conn.prepare(&query).map_err(sql)?;
     let n_alias = aliases.len();
-    type Raw = (i64, String, bool, i64, Vec<Option<i64>>, Vec<Cell>);
+    let n_fields = s.fields.len();
+    type Raw = (i64, String, bool, i64, Vec<Option<i64>>, Vec<Cell>, Vec<bool>);
     let raw: Vec<Raw> = stmt
         .query_map([], |r| {
-            let label_cells: Vec<Cell> = (0..s.fields.len())
+            let label_cells: Vec<Cell> = (0..n_fields)
                 .map(|i| r.get_ref(4 + n_alias + i).map(Cell::of))
                 .collect::<rusqlite::Result<_>>()?;
+            let mut locked = vec![false; n_fields];
+            for (j, &i) in locks.iter().enumerate() {
+                locked[i] = r
+                    .get::<_, Option<i64>>(4 + n_alias + n_fields + j)?
+                    .unwrap_or_default()
+                    != 0;
+            }
             Ok((
                 r.get::<_, Option<i64>>(0)?.unwrap_or_default(),
                 r.get_ref(1).map(Cell::of)?.text(),
@@ -712,12 +974,13 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                     .map(|i| r.get::<_, Option<i64>>(4 + i))
                     .collect::<rusqlite::Result<_>>()?,
                 label_cells,
+                locked,
             ))
         })
         .and_then(|rows| rows.collect())
         .map_err(sql)?;
     let mut rows = Vec::with_capacity(raw.len());
-    for (row_id, label, locked, today, rowids, cells) in raw {
+    for (row_id, label, locked, today, rowids, cells, field_locked) in raw {
         let mut out = Vec::with_capacity(cells.len());
         for (i, (f, value)) in s.fields.iter().zip(&cells).enumerate() {
             let choices = match (f.choices, &fixed[i]) {
@@ -733,7 +996,7 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                 }
                 _ => None,
             };
-            let target = match (&f.target, locked) {
+            let target = match (&f.target, locked || field_locked[i]) {
                 (Some(t), false) => {
                     let at = aliases
                         .iter()
@@ -781,6 +1044,95 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
             .collect(),
         rows,
     })
+}
+
+/// A team as the editor draws it: its name, its series, the game's colour for it and whether the player runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TeamInfo {
+    pub id: i64,
+    pub name: String,
+    pub formula: i64,
+    /// The team's first colour as 0xRRGGBB.
+    pub colour: Option<u32>,
+    pub player: bool,
+}
+
+/// Every team, F1 first, with its colour from `Teams_Colours` when the database has it.
+pub fn teams(db: &Db) -> Result<Vec<TeamInfo>> {
+    let colour = match db.table_name("Teams_Colours") {
+        Ok(_) => {
+            "(SELECT c.Colour FROM Teams_Colours c WHERE c.TeamID = t.TeamID ORDER BY c.ColourID LIMIT 1)"
+        }
+        Err(_) => "NULL",
+    };
+    let query = format!(
+        "SELECT t.TeamID, t.TeamName, t.Formula, {colour}, t.TeamID = (SELECT TeamID FROM Player LIMIT 1) \
+         FROM Teams t ORDER BY t.Formula, t.TeamID"
+    );
+    db.conn
+        .prepare(&query)
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(TeamInfo {
+                    id: r.get(0)?,
+                    name: names::pretty(&r.get_ref(1).map(Cell::of)?.text()),
+                    formula: r.get::<_, Option<i64>>(2)?.unwrap_or(1),
+                    colour: r.get::<_, Option<i64>>(3)?.map(|c| (c & 0xff_ffff) as u32),
+                    player: r.get::<_, Option<bool>>(4)?.unwrap_or(false),
+                })
+            })?
+            .collect()
+        })
+        .map_err(sql)
+}
+
+/// A part's stat compared across the F1 teams, from the designs on their cars: each team's score out of 100, the
+/// game's own measure that puts every stat on one scale.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CarStat {
+    pub part: String,
+    pub stat: String,
+    pub teams: Vec<(i64, f64)>,
+}
+
+/// Every part stat of the F1 cars, part by part, with each team's score.
+pub fn car_stats(db: &Db) -> Result<Vec<CarStat>> {
+    let rows: Vec<(String, String, i64, f64)> = db
+        .conn
+        .prepare(
+            "SELECT pt.Name, ps.Name, l.TeamID, avg(v.Value) / 10.0 \
+             FROM (SELECT DISTINCT TeamID, PartType, DesignID FROM Parts_CarLoadout WHERE DesignID IS NOT NULL) l \
+             JOIN Teams t ON t.TeamID = l.TeamID AND t.Formula = 1 \
+             JOIN Parts_Designs_StatValues v ON v.DesignID = l.DesignID \
+             JOIN Parts_Enum_Type pt ON pt.Value = l.PartType JOIN Parts_Enum_Stats ps ON ps.Value = v.PartStat \
+             WHERE ps.Name NOT LIKE 'DEPRECATED%' \
+             GROUP BY l.PartType, v.PartStat, l.TeamID ORDER BY l.PartType, v.PartStat, l.TeamID",
+        )
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok((
+                    r.get_ref(0).map(Cell::of)?.text(),
+                    r.get_ref(1).map(Cell::of)?.text(),
+                    r.get(2)?,
+                    r.get::<_, Option<f64>>(3)?.unwrap_or_default(),
+                ))
+            })?
+            .collect()
+        })
+        .map_err(sql)?;
+    let mut out: Vec<CarStat> = Vec::new();
+    for (part, stat, team, score) in rows {
+        let (part, stat) = (names::spaced(&part), names::spaced(&stat));
+        match out.last_mut() {
+            Some(last) if last.part == part && last.stat == stat => last.teams.push((team, score)),
+            _ => out.push(CarStat {
+                part,
+                stat,
+                teams: vec![(team, score)],
+            }),
+        }
+    }
+    Ok(out)
 }
 
 /// The section's title without reading its rows.
