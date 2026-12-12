@@ -1,0 +1,118 @@
+#include "capabilities.hpp"
+
+#include <swofty/json.hpp>
+
+#include "sites.h"
+
+namespace f1m {
+
+namespace {
+
+std::vector<std::string> split(std::string_view s)
+{
+    std::vector<std::string> out;
+    while (!s.empty()) {
+        auto comma = s.find(',');
+        auto part = s.substr(0, comma);
+        if (!part.empty())
+            out.emplace_back(part);
+        if (comma == std::string_view::npos)
+            break;
+        s.remove_prefix(comma + 1);
+    }
+    return out;
+}
+
+} // namespace
+
+bool CapabilityDef::needs_grant(std::string_view method) const
+{
+    if (session == "*")
+        return true;
+    for (const auto &m : split(session))
+        if (m == method)
+            return true;
+    return false;
+}
+
+const std::vector<CapabilityDef> &capability_defs()
+{
+    static const std::vector<CapabilityDef> defs = [] {
+        std::vector<CapabilityDef> d;
+        for (const auto &c : SWOFTY_F1M_CAP_ROWS)
+            d.push_back({c.name, c.session, split(c.rows)});
+        return d;
+    }();
+    return defs;
+}
+
+const CapabilityDef *capability_def(std::string_view name)
+{
+    for (const auto &d : capability_defs())
+        if (d.name == name)
+            return &d;
+    return nullptr;
+}
+
+void CapabilityTable::compute(const TableInputs &in, const std::vector<CapabilityDef> &defs)
+{
+    defs_ = defs;
+    statuses_.clear();
+    for (const auto &d : defs_) {
+        Status s;
+        if (in.build.empty()) {
+            s = Status::unavailable("build");
+        } else if (!in.conflict.empty()) {
+            s = Status::unavailable("conflicting mod " + in.conflict);
+        } else if (!in.arm.armed(d.name)) {
+            s = Status::unavailable("not armed (no addon on asks for it)");
+        } else {
+            for (const auto &row : d.rows) {
+                std::string why = in.row_missing ? in.row_missing(row) : std::string("not resolved");
+                if (!why.empty()) {
+                    s = Status::unavailable(row);
+                    break;
+                }
+            }
+        }
+        statuses_.emplace_back(d.name, std::move(s));
+    }
+}
+
+Status CapabilityTable::status(std::string_view name) const
+{
+    for (const auto &[n, s] : statuses_)
+        if (n == name)
+            return s;
+    return Status::unavailable("unknown capability " + std::string(name));
+}
+
+std::string CapabilityTable::json() const
+{
+    swofty::json::Object o;
+    for (const auto &[n, s] : statuses_)
+        o[n] = text(s);
+    return swofty::json::dump(swofty::json::Value(std::move(o)));
+}
+
+Status CapabilityTable::check_call(std::string_view capability, std::string_view method, const Arm &arm,
+                                   const std::string *addon, const Grant *grant) const
+{
+    Status s = status(capability);
+    if (!s.ok())
+        return s;
+    if (addon && !arm.allows(*addon, capability))
+        return Status::refused((addon->empty() ? std::string("the call names no addon") : *addon + " did not list " +
+                                                                                               std::string(capability) +
+                                                                                               " in its native permissions"));
+    const CapabilityDef *def = nullptr;
+    for (const auto &d : defs_)
+        if (d.name == capability)
+            def = &d;
+    if (def && def->needs_grant(method) && !(grant && grant->covers(capability)))
+        return Status::refused(std::string(capability) + "." + std::string(method) +
+                               " needs a session grant; the launcher writes one when it starts the game for a room");
+    return Status::good();
+}
+
+} // namespace f1m

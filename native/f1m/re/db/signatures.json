@@ -1,0 +1,31 @@
+{
+ "schema": 1,
+ "build": {
+  "exe": "F1Manager24.exe",
+  "sha256": "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356",
+  "size": 553445376,
+  "distribution": "Steam",
+  "version": "1.11.0",
+  "steam_build": 17356935
+ },
+ "note": "Every site a capability needs (capabilities.tsv) is a row here, and must match exactly once on the build. A row with no pattern is not found yet: its capabilities report unavailable: <row>. Patterns are our own, derived from the exe on the f1m box; none come from the community mod.",
+ "signatures": [
+  {"id": "ue.objects", "kind": "data", "section": ".text", "pattern": null, "notes": "GUObjectArray, read through the instruction that loads it."},
+  {"id": "ue.names", "kind": "data", "section": ".text", "pattern": null, "notes": "FNamePool."},
+  {"id": "ue.process_event", "kind": "function", "section": ".text", "pattern": null, "notes": "UObject::ProcessEvent."},
+  {"id": "engine.tick", "kind": "function", "section": ".text", "pattern": null, "notes": "The engine tick the core's queue drains on (game thread)."},
+  {"id": "career.save_handler", "kind": "data", "section": ".text", "pattern": null, "notes": "The save handler that owns the in-memory career SQLite database."},
+  {"id": "career.lock", "kind": "data", "section": ".text", "pattern": null, "notes": "The save handler's critical section."},
+  {"id": "career.export", "kind": "function", "section": ".text", "pattern": null, "notes": "The game's own export of the live career database."},
+  {"id": "career.import", "kind": "function", "section": ".text", "pattern": null, "notes": "The game's own import of a career database image."},
+  {"id": "career.import_steps", "kind": "call", "section": ".text", "pattern": null, "notes": "The steps after an import that rebuild the live state."},
+  {"id": "flow.advance", "kind": "function", "section": ".text", "pattern": null, "notes": "The handler of the game's advance (Continue) event."},
+  {"id": "flow.mail_read", "kind": "function", "section": ".text", "pattern": null, "notes": "Marks a mail read through the game's own path."},
+  {"id": "race.sim", "kind": "data", "section": ".text", "pattern": null, "notes": "The race simulation and its session state."},
+  {"id": "race.cars", "kind": "data", "section": ".text", "pattern": null, "notes": "The per-car state the race simulation keeps."},
+  {"id": "race.controllers", "kind": "call", "section": ".text", "pattern": null, "notes": "Where the game builds its car controller list at career load."},
+  {"id": "race.commands", "kind": "function", "section": ".text", "pattern": null, "notes": "The game's team order handlers."},
+  {"id": "race.sim_step", "kind": "call", "section": ".text", "pattern": null, "notes": "The race simulation step a puppet holds."},
+  {"id": "race.car_write", "kind": "function", "section": ".text", "pattern": null, "notes": "Writes a car's standing fields and pose."}
+ ]
+}

@@ -1,0 +1,7 @@
+capability	session	rows	notes
+game	-	ue.objects,ue.names,ue.process_event,engine.tick	On whenever the loader arms the core; every other capability needs its rows too. State from DataStore mirrors and the core's own hooks; the queue drains on engine.tick.
+career.live	import,load_slot	@game,career.save_handler,career.lock,career.export,career.import,career.import_steps	The live career database through the game's own export and import under the save handler's lock.
+career.flow	-	@game,flow.advance,flow.mail_read	Day advance held, run to a day, stall causes cleared through the game's own paths.
+race.read	-	@game,race.sim,race.cars	Live race state every sim second and car poses.
+race.control	*	@game,race.controllers,race.commands	Who drives which car, and team orders to any car through the game's own handlers.
+race.puppet	*	@game,race.sim_step,race.car_write	The local sim held while frames from elsewhere are written onto it.

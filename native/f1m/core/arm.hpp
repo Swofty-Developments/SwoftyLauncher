@@ -1,0 +1,58 @@
+#pragma once
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// The two files the launcher writes in swofty\native\: arm.json (the capabilities the addons on asked for, written by
+// the build, kept between sessions) and session.json (written when the launcher starts the game: the session folder
+// for the log and, for a room, the grant of the session-scoped capabilities). Formats in
+// packages/core/src/games/f1_manager_24/native.rs.
+namespace f1m {
+
+struct Arm {
+    std::string exe_sha256;
+    std::vector<std::string> capabilities;
+    // Each addon on that asked for native capabilities, with the ones it asked for.
+    std::vector<std::pair<std::string, std::vector<std::string>>> addons;
+
+    bool armed(std::string_view capability) const;
+    // Whether `addon` listed `capability`.
+    bool allows(std::string_view addon, std::string_view capability) const;
+};
+
+std::optional<Arm> parse_arm(std::string_view text, std::string *why);
+
+// A grant lasts this long at most from when the launcher wrote it.
+inline constexpr int64_t GRANT_LIFE = 12 * 3600;
+// How far the launcher's clock may run ahead of the game's.
+inline constexpr int64_t GRANT_SKEW = 300;
+
+struct Grant {
+    std::string nonce;
+    int64_t issued = 0;
+    int64_t expires = 0;
+    std::vector<std::string> capabilities;
+    // The launcher's session folder as the game opens it, for native.log; empty when not named.
+    std::string log;
+    std::string room;
+
+    bool covers(std::string_view capability) const;
+};
+
+enum class GrantState { none, fresh, unreadable, other_schema, bad_nonce, bad_window, expired, ahead };
+
+struct GrantRead {
+    GrantState state = GrantState::none;
+    Grant grant;
+    // What the log says about it, including session-scoped capabilities it names that the core doesn't know.
+    std::string why;
+};
+
+const char *grant_state_name(GrantState s);
+// session.json's text (nullopt: no file) read at unix time `now`.
+GrantRead read_grant(std::optional<std::string_view> text, int64_t now);
+
+} // namespace f1m
