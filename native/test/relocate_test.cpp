@@ -195,6 +195,18 @@ static void grow_tail_tests()
     tail.ready = "site_ready";
     const cap::Layout l = cap::layout(tail);
     expect(cap::needs_ready(tail) && l.ok && l.size == 0x240, "a trailing array grows without moving its stock slots");
+
+    static constexpr cap::Accessor SIDES_SIZE[] = {{"site_sides_size", cap::Field::imm, 0xf0}};
+    const cap::Plan sides{
+        .name = "ai overtake sides",
+        .owner = cap::Owner::heap("site_sides_size", 0xf0, 0x84 + cap::VEHICLES * 4),
+        .moves = {},
+        .accessors = SIDES_SIZE,
+        .ready = "site_sides_ready",
+    };
+    const cap::Layout s = cap::layout(sides);
+    expect(cap::grows_tail(sides) && s.ok && s.size == 0x190,
+           "a u32[27] that ends the 0xf0-byte overtake test grows in place to VEHICLES slots, the owner to 0x190");
 }
 
 static void ready_zero_tests()

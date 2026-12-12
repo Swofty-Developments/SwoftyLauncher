@@ -1012,6 +1012,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/failure_weights_attach.inc"
 #include "core/capacity/grid_order_attach.inc"
 #include "core/capacity/team_list_attach.inc"
+#include "core/capacity/yellow_list_attach.inc"
 
 void apply_all()
 {
@@ -1056,6 +1057,7 @@ void apply_all()
     failure_weights_attach::install();
     grid_order_attach::install();
     team_list_attach::install();
+    yellow_list_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
