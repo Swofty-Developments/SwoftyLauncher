@@ -3,6 +3,7 @@
 #include "core/capacity/overtake_stats_logic.hpp"
 #include "core/capacity/ruleset_entries_logic.hpp"
 #include "core/capacity/session_bounds_logic.hpp"
+#include "core/capacity/team_list_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/relocate.hpp"
@@ -1005,6 +1006,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/steering_wheel_clamp_attach.inc"
 #include "core/capacity/ghost_list_clamp_attach.inc"
 #include "core/capacity/failure_weights_attach.inc"
+#include "core/capacity/team_list_attach.inc"
 
 void apply_all()
 {
@@ -1046,6 +1048,7 @@ void apply_all()
     steering_wheel_clamp_attach::install();
     ghost_list_clamp_attach::install();
     failure_weights_attach::install();
+    team_list_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
