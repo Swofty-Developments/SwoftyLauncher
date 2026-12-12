@@ -55,6 +55,7 @@ impl Root {
             .env("SWOFTY_DATA_DIR", self.0.join("data"))
             .env("SWOFTY_STEAM_ROOT_ONLY", self.0.join("steam"))
             .env("SWOFTY_OC2_CORE_DIR", self.0.join("dist"))
+            .env("SWOFTY_F1M_IGNORE_PROCESSES", "1")
             .env("SWOFTY_USAGE", "0")
             .env_remove("SWOFTY_STEAM_ROOT")
             .env_remove("LD_PRELOAD")

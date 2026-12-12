@@ -24,6 +24,9 @@ pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
 /// How long Play waits for the game to start: Steam runs the game's install script on its first start.
 pub const FIND_TIMEOUT: Duration = Duration::from_secs(180);
 pub const SESSION_FILE: &str = "session.json";
+/// When set, [`running`] sees no F1 Manager 2024 process, so a test of the CLI doesn't depend on the games running
+/// on the computer it runs on.
+pub const IGNORE_PROCESSES_ENV: &str = "SWOFTY_F1M_IGNORE_PROCESSES";
 /// A game found by its start time must have started this close to the request or after it.
 const START_SLACK: Duration = Duration::from_secs(2);
 
@@ -49,6 +52,9 @@ pub struct Running {
 
 /// Every F1 Manager 2024 process running on this computer.
 pub fn running() -> Vec<Running> {
+    if std::env::var_os(IGNORE_PROCESSES_ENV).is_some_and(|v| !v.is_empty()) {
+        return Vec::new();
+    }
     crate::platform::process::running_named(EXE)
         .into_iter()
         .map(|pid| Running {
