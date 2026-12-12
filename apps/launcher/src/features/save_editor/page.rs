@@ -128,7 +128,7 @@ fn describe(l: &Listed) -> (String, String, String) {
     match &l.meta {
         Some(m) => (
             format!("{} {}", m.first_name, m.last_name).trim().to_owned(),
-            names::pretty(&m.team),
+            names::spaced(&names::pretty(&m.team)),
             trf!(
                 "{date} · Race {round} of {races}",
                 date = names::date(m.day),
@@ -366,7 +366,7 @@ impl Shell {
                     "{save} · {manager} · {team} · {date}",
                     save = open.name,
                     manager = manager.trim(),
-                    team = names::pretty(&m.team),
+                    team = names::spaced(&names::pretty(&m.team)),
                     date = names::date(m.day)
                 )
             }

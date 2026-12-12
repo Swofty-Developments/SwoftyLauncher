@@ -268,7 +268,7 @@ fn describe(m: &saves::Meta) -> String {
         "{} {} · {} · {} · race {} of {}",
         m.first_name,
         m.last_name,
-        names::pretty(&m.team),
+        names::spaced(&names::pretty(&m.team)),
         names::date(m.day),
         m.current_race,
         m.races_in_season
