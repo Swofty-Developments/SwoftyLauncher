@@ -30,6 +30,24 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return typeof str === "string" && str.length > 2 && str.charAt(0) === "[" && str.charAt(str.length - 1) === "]" ? str.slice(1, -1) : null;
     }
 
+    function literal(text) {
+        return "|" + String(text).replace(/[|\[\]]/g, "") + "|";
+    }
+
+    function nested(str) {
+        if (str.indexOf("[", 1) < 0)
+            return null;
+        let changed = false;
+        const inner = str.slice(1, -1).replace(/\[([A-Za-z0-9_]+)\]/g, (whole, key) => {
+            const value = lookup(key);
+            if (value === undefined)
+                return whole;
+            changed = true;
+            return literal(value);
+        });
+        return changed ? "[" + inner + "]" : null;
+    }
+
     function install(localisation, system) {
         System = system || null;
         Localisation = localisation || null;
@@ -42,6 +60,9 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
                 const value = lookup(key);
                 if (value !== undefined)
                     return value;
+                const rewritten = nested(str);
+                if (rewritten !== null)
+                    return translate.call(this, rewritten);
             }
             return translate.apply(this, arguments);
         };
@@ -85,6 +106,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.set = set;
     exports.removeOwner = removeOwner;
     exports.lookup = lookup;
+    exports.nested = nested;
     exports.language = language;
     exports.keys = () => Array.from(strings.keys());
 });
