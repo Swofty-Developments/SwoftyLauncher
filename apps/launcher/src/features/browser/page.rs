@@ -13,14 +13,23 @@ use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 
-/// The widest the search field in Discover's header grows.
-const SEARCH_W: f32 = 680.;
-/// The narrowest the search field gets beside the title.
-const SEARCH_MIN: f32 = 420.;
-/// Content narrower than this puts the search on its own row under the title.
-const SEARCH_ROW_MIN: f32 = 1240.;
+/// The share of the page's width the search takes.
+const SEARCH_SHARE: f32 = 0.6;
+const SEARCH_MIN: f32 = 560.;
+const SEARCH_MAX: f32 = 900.;
+/// The room the title and the count, and Creators, each keep beside a centred search.
+const SEARCH_SIDE: f32 = 250.;
 /// How far the top bar's sub-row reaches down over the top of the page.
 const SUB_ROW_OVERLAP: f32 = 20.;
+/// The gap between the sub-row and a search in the title row under it.
+const SUB_ROW_GAP: f32 = 12.;
+
+/// How wide the search is on a page `content` wide, and whether it fits centred in the title row; otherwise it takes
+/// a row of its own under the title.
+pub(super) fn search_fit(content: f32) -> (f32, bool) {
+    let width = (content * SEARCH_SHARE).clamp(SEARCH_MIN, SEARCH_MAX);
+    (width, content - width >= SEARCH_SIDE * 2.)
+}
 
 impl Shell {
     pub(crate) fn browser_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -51,8 +60,7 @@ impl Shell {
                 self.browser_grid(p, cx),
             ),
         };
-        let banded = band.is_some();
-        let header = self.discover_header(grid, p, cx);
+        let header = self.discover_header(grid, band.is_some(), p, cx);
         let filters = grid.then(|| self.filter_row(p, cx));
         v_flex()
             .size_full()
@@ -62,7 +70,6 @@ impl Shell {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .when(grid && !banded, |d| d.pt(px(SUB_ROW_OVERLAP)))
                     .child(header)
                     .children(filters)
                     .children(back)
@@ -84,9 +91,15 @@ impl Shell {
         b.subtitle(shown)
     }
 
-    /// Discover's title row: the title and count on the left, the search centred and Creators on the right. On a
-    /// narrow page the search takes its own row under them. Only All addons searches.
-    fn discover_header(&mut self, grid: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// Discover's title row: the title and count on the left, the search centred and Creators on the right, clear of
+    /// the sub-row above. On a narrow page the search takes its own row under them. Only All addons searches.
+    fn discover_header(
+        &mut self,
+        grid: bool,
+        banded: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let creators = Button::new("browser-creators")
             .map(|b| {
                 if *self.browser.trail.view() == View::Creators {
@@ -105,21 +118,25 @@ impl Shell {
             return header.into_any_element();
         }
         let search = self.discover_search(p, cx);
-        if self.layout.content_width >= SEARCH_ROW_MIN {
-            return header
-                .middle(Some(
-                    div()
-                        .w(px(SEARCH_W))
-                        .flex_shrink(1.)
-                        .min_w(px(SEARCH_MIN))
-                        .child(search),
-                ))
+        let top = if banded { 6. } else { SUB_ROW_OVERLAP };
+        let (width, beside) = search_fit(self.layout.content_width);
+        if beside {
+            return div()
+                .flex_shrink_0()
+                .pt(px(top + if banded { 0. } else { SUB_ROW_GAP }))
+                .child(header.middle(Some(div().w(px(width)).child(search))))
                 .into_any_element();
         }
         v_flex()
             .flex_shrink_0()
+            .pt(px(top))
             .child(header)
-            .child(div().px(px(GUTTER)).pb(px(12.)).child(search))
+            .child(
+                div()
+                    .px(px(GUTTER))
+                    .pb(px(4.))
+                    .child(div().w_full().max_w(px(SEARCH_MAX)).child(search)),
+            )
             .into_any_element()
     }
 }
