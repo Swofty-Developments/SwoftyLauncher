@@ -255,10 +255,9 @@ fn describe(db: &Db, save: &mut Save) -> Result<()> {
     )?) {
         save.set_meta("RacesInSeason", v);
     }
-    if let Some((track, round)) = db
+    if let Ok((track, round)) = db
         .conn
         .query_row(next, [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-        .ok()
     {
         if let Ok(t) = i8::try_from(track) {
             save.set_meta("TrackID", Value::Int8(t));

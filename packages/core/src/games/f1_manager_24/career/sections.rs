@@ -2,6 +2,7 @@
 //! over the tables behind it with every editable cell traced back to the row and column it came from.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use rusqlite::params_from_iter;
 use serde::Serialize;
@@ -654,7 +655,7 @@ pub fn money(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -696,7 +697,8 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
     let mut by_cache: HashMap<(usize, i64), Vec<(i64, String)>> = HashMap::new();
     let mut stmt = db.conn.prepare(&query).map_err(sql)?;
     let n_alias = aliases.len();
-    let raw: Vec<(i64, String, bool, i64, Vec<Option<i64>>, Vec<Cell>)> = stmt
+    type Raw = (i64, String, bool, i64, Vec<Option<i64>>, Vec<Cell>);
+    let raw: Vec<Raw> = stmt
         .query_map([], |r| {
             let label_cells: Vec<Cell> = (0..s.fields.len())
                 .map(|i| r.get_ref(4 + n_alias + i).map(Cell::of))
@@ -724,8 +726,8 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
                         c.by.and_then(|k| s.fields.iter().position(|g| g.key == k))
                             .map(|j| &cells[j]);
                     let key = (i, by.and_then(Cell::int).unwrap_or(i64::MIN));
-                    if !by_cache.contains_key(&key) {
-                        by_cache.insert(key, load_choices(db, &c, by)?);
+                    if let Entry::Vacant(e) = by_cache.entry(key) {
+                        e.insert(load_choices(db, &c, by)?);
                     }
                     by_cache.get(&key).cloned()
                 }
