@@ -29,6 +29,7 @@ const STAFF_TYPES: Choices = Choices::of(
 
 fn priorities(_: &Db, _: &str) -> Result<Spec> {
     let fields = Builder::new()
+        .proven()
         .show(
             "task",
             "Task",

@@ -32,7 +32,7 @@ const RECORD: [(&str, &str, &str); 11] = [
 ];
 
 fn history(_: &Db, _: &str) -> Result<Spec> {
-    let mut b = Builder::new();
+    let mut b = Builder::new().proven();
     for (key, label, column) in RECORD {
         b = b.edit(key, label, Kind::Int, "r", BEFORE, column);
     }

@@ -540,7 +540,7 @@ fn a_team_history_counts_what_came_before_the_career() {
     assert_eq!(cell(&history, 1, "constructors").text, "16");
     assert_eq!(cell(&history, 1, "career_titles").text, "1");
     assert_eq!(cell(&history, 2, "career_wins").text, "0");
-    assert!(history.fields.iter().all(|f| !f.proven));
+    assert!(history.fields.iter().all(|f| f.proven));
     career.set_field("history", 2, "constructors", "10").unwrap();
     assert_eq!(
         career
@@ -560,6 +560,7 @@ fn the_ai_works_down_one_list_of_steps() {
     let (_, path) = fixture("ai");
     let mut career = Career::open(&path).unwrap();
     let ai = career.view("ai").unwrap();
+    assert!(ai.fields.iter().all(|f| f.proven));
     let texts = |id: i64| -> Vec<String> {
         [
             "task",
