@@ -741,7 +741,17 @@ impl Shell {
                 tr("Steam's launch option was removed"),
                 "remove the Steam launch option",
             ),
-            Setup::KeptFiles { .. } => (
+            Setup::KeptFiles { outside: true, .. } => (
+                tr("Remove addon files?"),
+                trf!(
+                    "Takes every file Swofty Launcher placed back out of {game}'s Saved folder in your app data. The game folder is never changed. Play or an addon change puts your addons back.",
+                    game = name
+                ),
+                tr("Remove"),
+                tr("The addon files were removed"),
+                "remove the addon files",
+            ),
+            Setup::KeptFiles { outside: false, .. } => (
                 tr("Restore game files?"),
                 trf!(
                     "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.",
