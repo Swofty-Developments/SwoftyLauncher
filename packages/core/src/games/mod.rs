@@ -499,6 +499,23 @@ pub trait Addons: Sync {
             "this game's core has no option {id}"
         )))
     }
+
+    /// The options of the installed addon `id` with the values the next build uses, which the launcher lists under
+    /// its row; none for an addon without options or a game whose addons have none.
+    fn addon_options(&self, _root: &Path, _id: &str) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets the option `key` of the addon `id` from the next build on.
+    fn set_addon_option(
+        &self,
+        _root: &Path,
+        id: &str,
+        key: &str,
+        _value: serde_json::Value,
+    ) -> crate::Result<()> {
+        Err(crate::Error::Other(format!("{id} has no option {key}")))
+    }
 }
 
 pub struct GameDef {
