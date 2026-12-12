@@ -81,10 +81,7 @@ struct Result {
     Matrix second{};
 };
 
-inline bool neighbour(uint64_t mask, uint32_t car, bool wide)
-{
-    return car < (wide ? CARS : 32u) && ((mask >> car) & 1u);
-}
+inline bool neighbour(uint64_t mask, uint32_t car, bool wide) { return car < (wide ? CARS : 32u) && ((mask >> car) & 1u); }
 
 inline bool selected(Mode mode, const Car &c, uint32_t i, bool wide)
 {

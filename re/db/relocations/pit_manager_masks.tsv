@@ -1,0 +1,5 @@
+va	field	old	new	site	section	evidence	notes
+0x1434b8802	imm	0x1a	VEHICLES - 1	Game_PitLane_UpdateMovement+0x422	.xtls	scan:build/sixty-pit boundscan.py, open3.txt (cfgtaint3.py) and own disasm	vehicle bound: cmp r12b, 0x1a; ja 0x1434b87d0; raised to VEHICLES - 1 only with the ai masks plan (the 1 << id at 0x1434b8855 and the OR into AiManager +0x90 it guards are 64-bit there): the reads it guards are extension rows of the pit plans or tables sized by the participants
+0x1434b8802	fsite	0x422	4180fc1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8802	fsite	0x422	4180fc1a	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8802	fsite	0x422	4180fc1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	

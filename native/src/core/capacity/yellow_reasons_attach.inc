@@ -18,6 +18,17 @@
 // SWOFTY_CAP_YELLOW_REASONS_TEST_CAP=n (tests only, 1 to 26) takes the cars from n on out instead, so a stock grid runs
 // the skips. SWOFTY_CAP_YELLOW_REASONS_CHECK=1 then reads the pair matrix at each update: every row and column of a car
 // taken out must stay zero (`[cap] yellow reasons check`).
+//
+// Once the yellow flags plan grew the flags and the pair matrix to 64 cars (plans_yellow_flags.cpp, which requires this
+// switch), only the mask walk and ApplyVehicleYellow keep their skips: their stack masks and the 33-column rows stay 27
+// cars wide. The other sites are the plan's (its accessors patch several of them), and the check does not run.
+//
+// The mask walk's skip still makes the walk's stores for the car (0x143570d96 to 0x143570efb), so the car's
+// VehicleController ([[this+0x68]+0x70][id]) is reset each update as the game resets every car below 27: bits 8, 16,
+// 19 and 21 of +0x17c from the walk's network masks (eax, ecx, r8d, r9d: one bit per car below 32, from the 33-column
+// rows), the yellow mask +0x168 from its stack mask (int[27] at rsp+0xe4; 0 past it, and both halves once the ai
+// yellow plan widened the mask), and below 27 bit 12 of the car's +0x40 and +0x44 in the table at [this+0xd8] (from ecx
+// and edx). Without it a car's yellow mask kept every bit the nearby walk ORs into it once the plan holds 64 cars.
 namespace yellow_reasons_attach {
 
 namespace ea = exact_attach;
@@ -95,7 +106,9 @@ constexpr uint8_t MATRIX_BASE[] = {0x48, 0x8d, 0xbe, 0x9c, 0x01, 0x00, 0x00};
 
 uint64_t held = STOCK;
 bool checking = false;
-std::atomic<bool> said{}, check_said{};
+// One first-skip line per walk, so a run shows which walks meet a car past the cap.
+constexpr size_t WALKS = 13;
+std::atomic<bool> said[WALKS]{}, check_said{};
 std::atomic<uint64_t> skipped{}, checked{}, nonzero{};
 
 uint8_t byte_at(uintptr_t at) { return *reinterpret_cast<const uint8_t *>(at); }
@@ -104,12 +117,13 @@ uintptr_t pointer_at(uintptr_t at) { return *reinterpret_cast<const uintptr_t *>
 
 uint8_t id_of(uintptr_t record) { return byte_at(record + VEHICLE_ID); }
 
-void leave(safetyhook::Context &c, uintptr_t to, uint64_t id, const char *walk)
+void leave(safetyhook::Context &c, uintptr_t to, uint64_t id, const char *walk, size_t which)
 {
     c.rip = image_base() + to;
     skipped.fetch_add(1, std::memory_order_relaxed);
-    if (!said.exchange(true))
-        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once)", NAME, (unsigned long long)id, walk);
+    if (which < WALKS && !said[which].exchange(true))
+        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once per walk)", NAME,
+                    (unsigned long long)id, walk);
 }
 
 void check(uintptr_t flags)
@@ -138,14 +152,14 @@ void reason_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r9);
     if (id >= held)
-        leave(c, REASON_NEXT, id, "reason walk");
+        leave(c, REASON_NEXT, id, "reason walk", 0);
 }
 
 void diagonal_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r14);
     if (id >= held)
-        leave(c, DIAGONAL_NEXT, id, "diagonal walk");
+        leave(c, DIAGONAL_NEXT, id, "diagonal walk", 1);
 }
 
 void index_pass(safetyhook::Context &c)
@@ -153,42 +167,90 @@ void index_pass(safetyhook::Context &c)
     if (!c.rdx)
         check(c.rsi);
     if (c.rdx >= held)
-        leave(c, INDEX_NEXT, c.rdx, "reason pass by index");
+        leave(c, INDEX_NEXT, c.rdx, "reason pass by index", 2);
+}
+
+constexpr uint64_t AI_SYSTEM = 0x68;
+constexpr uint64_t CONTROLLERS = 0x70;
+constexpr uint64_t CONTROLLERS_END = 0x78;
+constexpr uint64_t CONTROLLER_FLAGS = 0x17c;
+constexpr uint64_t YELLOW_MASK = 0x168;
+constexpr uint64_t STACK_MASKS = 0xe4;
+constexpr uint64_t CAR_TABLE = 0xd8;
+constexpr uint64_t CAR_TABLE_ROWS = 0x40;
+constexpr uint32_t NETWORK_BIT = 12;
+constexpr uint64_t MASK_BITS = 32;
+bool wide_yellow_mask = false;
+
+bool named(uint64_t mask, uint64_t id) { return id < MASK_BITS && ((uint32_t(mask) >> id) & 1u); }
+
+void put_bit(uint32_t &word, uint32_t bit, bool on) { word = (word & ~(1u << bit)) | (uint32_t(on) << bit); }
+
+void mask_stores(const safetyhook::Context &c, uint64_t id)
+{
+    const uintptr_t ai = pointer_at(c.rsi + AI_SYSTEM);
+    const uintptr_t begin = pointer_at(ai + CONTROLLERS);
+    const uintptr_t end = pointer_at(ai + CONTROLLERS_END);
+    if (end < begin || id >= (end - begin) / sizeof(uintptr_t))
+        return;
+    const uintptr_t controller = pointer_at(begin + id * sizeof(uintptr_t));
+    if (!controller)
+        return;
+    auto *flags = reinterpret_cast<uint32_t *>(controller + CONTROLLER_FLAGS);
+    uint32_t f = *flags;
+    put_bit(f, 8, named(c.rax, id));
+    put_bit(f, 16, named(c.rcx, id));
+    put_bit(f, 19, named(c.r8, id));
+    put_bit(f, 21, named(c.r9, id));
+    *flags = f;
+    const uint32_t mask = id < STOCK ? *reinterpret_cast<const uint32_t *>(c.rsp + STACK_MASKS + id * sizeof(uint32_t)) : 0;
+    if (wide_yellow_mask)
+        *reinterpret_cast<uint64_t *>(controller + YELLOW_MASK) = mask;
+    else
+        *reinterpret_cast<uint32_t *>(controller + YELLOW_MASK) = mask;
+    const uintptr_t table = pointer_at(c.rsi + CAR_TABLE);
+    if (id >= STOCK || !table)
+        return;
+    auto *row = reinterpret_cast<uint32_t *>(table + CAR_TABLE_ROWS + id * 2 * sizeof(uint32_t));
+    put_bit(row[0], NETWORK_BIT, named(c.rcx, id));
+    put_bit(row[1], NETWORK_BIT, named(c.rdx, id));
 }
 
 void mask_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.rbx);
+    if (id >= held && id != NO_VEHICLE)
+        mask_stores(c, id);
     if (id >= held)
-        leave(c, MASK_NEXT, id, "mask walk");
+        leave(c, MASK_NEXT, id, "mask walk, its controller stores made in core", 3);
 }
 
 void pair_outer(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(pointer_at(c.rsp + 0x38)));
     if (id >= held)
-        leave(c, PAIR_OUTER_NEXT, id, "pair walk");
+        leave(c, PAIR_OUTER_NEXT, id, "pair walk", 4);
 }
 
 void pair_inner(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(c.r12));
     if (id >= held)
-        leave(c, PAIR_INNER_NEXT, id, "pair walk row");
+        leave(c, PAIR_INNER_NEXT, id, "pair walk row", 5);
 }
 
 void near_outer(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r8);
     if (id >= held)
-        leave(c, NEAR_OUTER_NEXT, id, "nearby walk");
+        leave(c, NEAR_OUTER_NEXT, id, "nearby walk", 6);
 }
 
 void near_inner(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(c.r9));
     if (id >= held)
-        leave(c, NEAR_INNER_NEXT, id, "nearby walk row");
+        leave(c, NEAR_INNER_NEXT, id, "nearby walk row", 7);
 }
 
 void post_reason(safetyhook::Context &c)
@@ -197,7 +259,7 @@ void post_reason(safetyhook::Context &c)
     if (id < held || id == NO_VEHICLE)
         return;
     c.rax = 0;
-    leave(c, POST_REASON_NEXT, id, "flag post");
+    leave(c, POST_REASON_NEXT, id, "flag post", 8);
 }
 
 void index_reason(safetyhook::Context &c)
@@ -205,21 +267,21 @@ void index_reason(safetyhook::Context &c)
     if (c.rdi < held)
         return;
     c.rflags &= ~ZF;
-    leave(c, INDEX_REASON_NEXT, c.rdi, "flag pass by index");
+    leave(c, INDEX_REASON_NEXT, c.rdi, "flag pass by index", 9);
 }
 
 void apply_walk(safetyhook::Context &c)
 {
     const uint64_t index = c.rcx & 0xff;
     if (index >= held)
-        leave(c, APPLY_DONE, index, "apply vehicle yellow");
+        leave(c, APPLY_DONE, index, "apply vehicle yellow", 10);
 }
 
 void row_clear(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.rax);
     if (id >= STOCK)
-        leave(c, ROW_CLEAR_NEXT, id, "rules update row clear");
+        leave(c, ROW_CLEAR_NEXT, id, "rules update row clear", 11);
 }
 
 void reason_clear(safetyhook::Context &c)
@@ -228,7 +290,7 @@ void reason_clear(safetyhook::Context &c)
     if (id < STOCK)
         return;
     c.rcx = id;
-    leave(c, REASON_CLEAR_NEXT, id, "rules update reason clear");
+    leave(c, REASON_CLEAR_NEXT, id, "rules update reason clear", 12);
 }
 
 struct Site {
@@ -267,21 +329,32 @@ bool test_cap()
     return true;
 }
 
+constexpr Site GROWN_SITES[] = {
+    {MASK_WALK, MASK_WALK_BYTES, mask_walk},
+    {APPLY_WALK, APPLY_WALK_BYTES, apply_walk},
+};
+
 void install()
 {
     if (!ea::switched_on(ENV))
         return;
     if (!test_cap())
         return;
-    checking = ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
+    const bool grown = swofty_core::capacity::yellow_flags::grown();
+    wide_yellow_mask = swofty_core::capacity::applied(swofty_core::capacity::ai_yellow::plan);
+    checking = !grown && ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
     const ea::ExactBytes checks[] = {{MATRIX_BASE_RVA, MATRIX_BASE}, {POST_REASON_READ, POST_REASON_READ_BYTES}};
+    const std::span<const Site> sites = grown ? std::span<const Site>(GROWN_SITES) : std::span<const Site>(SITES);
     std::array<ea::ExactHook, std::size(SITES)> hooks{};
-    for (size_t i = 0; i < std::size(SITES); ++i)
-        hooks[i] = {{SITES[i].rva, SITES[i].bytes}, SITES[i].fn};
-    if (!ea::attach(NAME, checks, hooks, "exact Steam yellow flag walk"))
+    for (size_t i = 0; i < sites.size(); ++i)
+        hooks[i] = {{sites[i].rva, sites[i].bytes}, sites[i].fn};
+    const auto checked = grown ? std::span<const ea::ExactBytes>() : std::span<const ea::ExactBytes>(checks);
+    const auto hooked = std::span<const ea::ExactHook>(hooks).first(sites.size());
+    if (!ea::attach(NAME, checked, hooked, "exact Steam yellow flag walk"))
         return;
-    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s", NAME, std::size(SITES),
-                (unsigned long long)held, checking ? "; check on" : "");
+    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s%s%s", NAME, sites.size(),
+                (unsigned long long)held, grown ? " (the yellow flags plan holds the rest)" : "",
+                wide_yellow_mask ? "; the yellow mask reset is 64-bit" : "", checking ? "; check on" : "");
 }
 
 } // namespace yellow_reasons_attach

@@ -226,7 +226,8 @@ static void stock_parity()
             }
         }
     char line[160];
-    std::snprintf(line, sizeof line, "up to 27 cars the core's depths and matrix bytes equal the game's (%llu of %llu tests, %llu with a chain)",
+    std::snprintf(line, sizeof line,
+                  "up to 27 cars the core's depths and matrix bytes equal the game's (%llu of %llu tests, %llu with a chain)",
                   (unsigned long long)same, (unsigned long long)runs, (unsigned long long)nonzero);
     expect(same == runs && nonzero > runs / 8, line);
 }
@@ -241,7 +242,8 @@ static void game_overruns()
     buf[aa::TEST_CAR_AT] = 0;
     Game g{s, buf.data()};
     g.evaluate();
-    expect(g.highest > aa::TEST_FIRST_AT + aa::MATRIX_BYTES, "the game's walk of a 29-car chain writes past its 0x60-byte matrix");
+    expect(g.highest > aa::TEST_FIRST_AT + aa::MATRIX_BYTES,
+           "the game's walk of a 29-car chain writes past its 0x60-byte matrix");
 }
 
 static void line_depths()
@@ -310,8 +312,8 @@ static void wide()
     auto rd = host_read;
     buf[aa::TEST_CAR_AT] = 40;
     aa::Result w = aa::evaluate(rd, addr(buf.data()), addr(s.sys), true);
-    expect(w.valid && w.depth_first == 1 && w.depth_second == 1 && ((w.first[40] >> 45) & 1u) &&
-               ((w.first[40] >> 8) & 1u) && ((w.second[50] >> 40) & 1u) && ((w.either[45] >> 40) & 1u),
+    expect(w.valid && w.depth_first == 1 && w.depth_second == 1 && ((w.first[40] >> 45) & 1u) && ((w.first[40] >> 8) & 1u) &&
+               ((w.second[50] >> 40) & 1u) && ((w.either[45] >> 40) & 1u),
            "with the masks widened car 40 has cars 45 and 8 on one side and 50 on the other");
     aa::Result n = aa::evaluate(rd, addr(buf.data()), addr(s.sys), false);
     expect(n.valid && n.depth_first == 1 && n.depth_second == 0 && ((n.first[40] >> 8) & 1u) && !((n.first[40] >> 45) & 1u),

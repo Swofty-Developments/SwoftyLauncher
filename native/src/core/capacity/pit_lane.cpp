@@ -272,13 +272,12 @@ uint64_t crew_ready_entry(void *mgr, const void *msg)
     uint8_t vehicle = static_cast<const uint8_t *>(msg)[0x10];
     if (pl::crew_ready_record(stock, vehicle).record)
         return h_crew.call<uint64_t>(mgr, msg);
-    void *pair = cap::applied(pit::manager_plan)
-                     ? cap::ext::slot(pit::manager_plan, 0, reinterpret_cast<uint64_t>(mgr), vehicle)
-                     : nullptr;
+    void *pair = cap::applied(pit::manager_plan) ? cap::ext::slot(pit::manager_plan, 0, reinterpret_cast<uint64_t>(mgr), vehicle)
+                                                 : nullptr;
     if (!pair) {
         if (!said_vehicle.exchange(true))
-            swofty::log("[pit] capacity: crew ready for vehicle %u, past the %u stock pit lane records; left as it is",
-                        vehicle, stock.records);
+            swofty::log("[pit] capacity: crew ready for vehicle %u, past the %u stock pit lane records; left as it is", vehicle,
+                        stock.records);
         return 0;
     }
     void *record = read<void *>(pair, 8);
@@ -334,6 +333,16 @@ void manager_owner_ready(void *owner, uint32_t)
             return;
     }
     grown_managers[grown_next.fetch_add(1) % grown_managers.size()].store(owner);
+}
+
+bool manager_grown(const void *mgr)
+{
+    if (!mgr)
+        return false;
+    for (auto &slot : grown_managers)
+        if (slot.load(std::memory_order_acquire) == mgr)
+            return true;
+    return false;
 }
 
 }

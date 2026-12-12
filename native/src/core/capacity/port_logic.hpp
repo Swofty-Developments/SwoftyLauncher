@@ -38,6 +38,14 @@ struct Rewrite {
     int32_t to = 0;
 };
 
+// An immediate the copy runs changed (a safety car box, a count): its instruction's offset in the body, the value the
+// body holds there and the copy's.
+struct PortImm {
+    uint16_t at = 0;
+    uint32_t old = 0;
+    uint32_t value = 0;
+};
+
 struct Port {
     const char *site = nullptr;
     // The body's .pdata length and FNV-1a 64 over its bytes, on the build of fn's row.
@@ -45,6 +53,11 @@ struct Port {
     uint64_t hash = 0;
     // The offsets of the extension table instructions inside the body.
     std::span<const uint16_t> sites;
+    // For a body whose sites index more than one extension of the plan: each site's extension (its index in
+    // Plan::extensions), in the order of sites. Empty: every site indexes its set's.
+    std::span<const uint8_t> site_extensions = {};
+    // Immediates the copy runs changed, in rising order of offset, none of them a site, rewrite or wide offset.
+    std::span<const PortImm> imms = {};
     // The instructions that address moved fields, in rising order, none of them a site.
     std::span<const Rewrite> rewrites = {};
     // A leaf the image's .pdata does not cover (no frame, no saved registers, so no unwind info): `length` is then the
@@ -83,9 +96,25 @@ constexpr bool rising(std::span<const uint16_t> offsets, uint32_t length)
 constexpr bool ports_ok(std::span<const Port> ports)
 {
     for (const Port &p : ports) {
-        if (!p.site || !p.length || (p.sites.empty() && p.rewrites.empty() && p.wide.empty()) || !is_image(p.fn) ||
-            !fn_table_ok(p.fn.at))
+        if (!p.site || !p.length || (p.sites.empty() && p.rewrites.empty() && p.wide.empty() && p.imms.empty()) ||
+            !is_image(p.fn) || !fn_table_ok(p.fn.at))
             return false;
+        if (!p.site_extensions.empty() && p.site_extensions.size() != p.sites.size())
+            return false;
+        for (size_t k = 0; k < p.imms.size(); k++) {
+            const uint16_t at = p.imms[k].at;
+            if (at >= p.length || (k && at <= p.imms[k - 1].at))
+                return false;
+            for (uint16_t s : p.sites)
+                if (s == at)
+                    return false;
+            for (uint16_t w : p.wide)
+                if (w == at)
+                    return false;
+            for (const Rewrite &r : p.rewrites)
+                if (r.at == at)
+                    return false;
+        }
         for (const FnAt &a : p.fn.at) {
             Instruction i = parse_instruction(a.bytes);
             if (i.length != 5 || i.bytes[0] != 0xe9)
@@ -179,6 +208,56 @@ inline bool put_rel32(uint8_t *out, size_t at, uint64_t target, uint64_t next)
     return true;
 }
 
+// The extension table site k of a copy indexes, with the plan's gap for it and its stray counter.
+struct SiteTable {
+    const Extension *x = nullptr;
+    int64_t gap = 0;
+    uint64_t *stray = nullptr;
+};
+
+// Writes imm.value over the immediate of the instruction at imm.at in `out` (a copy of `body`), after checking that it
+// starts an instruction (start[at]), holds imm.old in an immediate that is not relative and that the value fits it the
+// way the instruction extends it. Its length, or 0 with why.
+inline size_t change_imm(const uint8_t *body, size_t length, const std::vector<uint8_t> &start, uint8_t *out, const PortImm &imm,
+                         const char *&why)
+{
+    why = nullptr;
+    if (imm.at >= length || !start[imm.at])
+        return why = "is not an instruction of the body", 0;
+    ZydisDecodedInstruction i;
+    ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+    if (!hooked::decode(body + imm.at, length - imm.at, i, ops))
+        return why = "does not decode", 0;
+    int k = -1;
+    for (int n = 0; n < i.operand_count_visible; n++)
+        if (ops[n].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            if (k >= 0 || ops[n].imm.is_relative)
+                return why = "has no single immediate that is not relative", 0;
+            k = n;
+        }
+    if (k < 0 || !i.raw.imm[0].size)
+        return why = "has no immediate", 0;
+    const unsigned bits = i.raw.imm[0].size;
+    const bool sign = i.raw.imm[0].is_signed;
+    auto fits = [&](uint32_t v) {
+        if (bits >= 32)
+            return true;
+        const int64_t lo = sign ? -(int64_t(1) << (bits - 1)) : 0;
+        const int64_t hi = sign ? (int64_t(1) << (bits - 1)) - 1 : (int64_t(1) << bits) - 1;
+        return int64_t(v) >= lo && int64_t(v) <= hi;
+    };
+    uint64_t held = 0;
+    std::memcpy(&held, body + imm.at + i.raw.imm[0].offset, bits / 8);
+    const uint64_t mask = bits >= 64 ? ~uint64_t(0) : (uint64_t(1) << bits) - 1;
+    if (!fits(imm.old) || held != (uint64_t(imm.old) & mask))
+        return why = "does not hold the immediate the port names", 0;
+    if (!fits(imm.value))
+        return why = "cannot hold the new immediate", 0;
+    const uint64_t value = uint64_t(imm.value) & mask;
+    std::memcpy(out + imm.at + i.raw.imm[0].offset, &value, bits / 8);
+    return i.length;
+}
+
 // Puts stub `st`, which takes the place of st.original bytes at s, in its slot (running at slot_at) and the jump to it
 // at s over `covered` bytes; the instructions from st.original to covered go after the stub, which returns to them,
 // and they jump back past the last one. Null on success, else why.
@@ -221,10 +300,14 @@ inline const char *place(const uint8_t *body, uint8_t *out, uint64_t to, size_t 
 // run gets the stub of its run (wide::run over the instructions a jump covers, slot sites.size() + k for wide[k]): the
 // covered instructions must not branch or move rsp, no branch of the body may land inside the run or the jump, and none
 // of their bytes may be a site's. A stub carries the game's bytes, so no site's or run's jump may cover a rewrite.
+// Site k indexes tables[k]. Each of `imms` changes an immediate of the copy (change_imm), which like a rewrite no
+// site's or run's jump may cover.
 inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to, std::span<const uint16_t> sites,
-                   const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at, uint64_t *stray = nullptr,
-                   std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
+                   std::span<const SiteTable> tables, uint8_t *stubs, uint64_t stubs_at, std::span<const Rewrite> rewrites = {},
+                   std::span<const uint16_t> wide = {}, std::span<const PortImm> imms = {})
 {
+    if (tables.size() != sites.size())
+        return refuse(0, "names a table count other than its site count");
     if (!length)
         return refuse(0, "is empty");
     std::memcpy(out, body, length);
@@ -293,8 +376,21 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
         std::memcpy(out + r.at + i.raw.disp.offset, &r.to, sizeof r.to);
         std::fill(rewritten.begin() + long(r.at), rewritten.begin() + long(r.at + i.length), uint8_t(1));
     }
+    for (const PortImm &m : imms) {
+        for (uint16_t s : sites)
+            if (s == m.at)
+                return refuse(m.at, "is both a site and an immediate");
+        const char *why = nullptr;
+        const size_t n = change_imm(body, length, start, out, m, why);
+        if (!n)
+            return refuse(m.at, why);
+        std::fill(rewritten.begin() + long(m.at), rewritten.begin() + long(m.at + n), uint8_t(1));
+    }
     for (size_t k = 0; k < sites.size(); k++) {
         size_t s = sites[k];
+        const Extension &x = *tables[k].x;
+        const int64_t gap = tables[k].gap;
+        uint64_t *stray = tables[k].stray;
         for (size_t j = 0; j < k; j++)
             if (sites[j] == s)
                 return refuse(s, "is listed twice");
@@ -369,6 +465,15 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
     }
     b.ok = true;
     return b;
+}
+
+// A copy whose sites all index one extension.
+inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to, std::span<const uint16_t> sites,
+                   const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at, uint64_t *stray = nullptr,
+                   std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
+{
+    std::vector<SiteTable> tables(sites.size(), SiteTable{&x, gap, stray});
+    return clone(body, length, from, out, to, sites, tables, stubs, stubs_at, rewrites, wide);
 }
 
 }
