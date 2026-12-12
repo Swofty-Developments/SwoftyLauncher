@@ -100,6 +100,63 @@ public:
     }
 };
 
+constexpr uint32_t ENTRY_STRIDE = 0x688;
+constexpr uint64_t STATE_LIMIT = 0xffff;
+
+struct SizeRow {
+    uint32_t max = 0;
+    uint32_t logged = 0;
+    uint32_t vehicles = 0;
+};
+
+class Sizes {
+public:
+    static constexpr size_t ROWS = 256;
+    static constexpr uint32_t FLOOR = 0x400;
+    static constexpr uint64_t SUMMARY_FRAMES = 3600;
+
+    static bool index_of(uint64_t offset, size_t &index)
+    {
+        if (offset % ENTRY_STRIDE || offset / ENTRY_STRIDE >= ROWS)
+            return false;
+        index = size_t(offset / ENTRY_STRIDE);
+        return true;
+    }
+    bool new_frame(size_t index)
+    {
+        const bool wrapped = seen && index <= last;
+        seen = true;
+        last = index;
+        if (wrapped)
+            frame_count++;
+        return wrapped;
+    }
+    bool summary_due() const { return frame_count && frame_count % SUMMARY_FRAMES == 0; }
+    bool grows(size_t index, uint64_t state) const { return index < ROWS && state > rows[index].max; }
+    bool note(size_t index, uint64_t state, uint32_t vehicles)
+    {
+        if (!grows(index, state))
+            return false;
+        SizeRow &r = rows[index];
+        const uint32_t now = state > 0xffffffffull ? 0xffffffffu : uint32_t(state);
+        r.max = now;
+        r.vehicles = vehicles;
+        const bool crossed = now > STATE_LIMIT && r.logged <= STATE_LIMIT;
+        if (now < FLOOR || (r.logged && now < uint64_t(r.logged) + r.logged / 4 && !crossed))
+            return false;
+        r.logged = now;
+        return true;
+    }
+    const SizeRow &row(size_t index) const { return rows[index]; }
+    uint64_t frames() const { return frame_count; }
+
+private:
+    SizeRow rows[ROWS];
+    size_t last = 0;
+    bool seen = false;
+    uint64_t frame_count = 0;
+};
+
 inline std::atomic<int64_t> session_vehicles{-1};
 
 inline uint64_t capacity_of(uint64_t raw) { return raw & 0xffffffffull; }

@@ -129,5 +129,32 @@ int main()
     for (auto &w : workers)
         w.join();
     CHECK(logged == 1, "threads log one line between them");
+
+    size_t index = 99;
+    CHECK(rg::Sizes::index_of(3 * rg::ENTRY_STRIDE, index) && index == 3, "a registry offset gives its entry's index");
+    CHECK(!rg::Sizes::index_of(3 * rg::ENTRY_STRIDE + 8, index), "an offset inside an entry is not an index");
+    CHECK(!rg::Sizes::index_of(uint64_t(rg::Sizes::ROWS) * rg::ENTRY_STRIDE, index), "an index past the rows is refused");
+
+    rg::Sizes sizes;
+    CHECK(!sizes.new_frame(0) && !sizes.new_frame(1) && !sizes.new_frame(5), "the first walk is not a new frame");
+    CHECK(sizes.new_frame(0) && sizes.frames() == 1, "the walk starting again is a new frame");
+    CHECK(!sizes.new_frame(2) && sizes.new_frame(2) && sizes.frames() == 2, "an entry seen twice in a row starts a frame");
+    CHECK(!sizes.summary_due(), "no summary before its frame count");
+    rg::Sizes due;
+    due.new_frame(0);
+    for (uint64_t f = 0; f < rg::Sizes::SUMMARY_FRAMES; f++)
+        due.new_frame(0);
+    CHECK(due.summary_due(), "a summary is due every SUMMARY_FRAMES frames");
+
+    CHECK(!sizes.note(7, 0x300, 22) && sizes.row(7).max == 0x300 && sizes.row(7).vehicles == 22,
+          "a state under 1 KB is kept and not logged");
+    CHECK(sizes.note(7, 0x1000, 22), "a state past 1 KB is logged");
+    CHECK(!sizes.note(7, 0x1000, 22) && !sizes.grows(7, 0x1000), "the same state is not a growth");
+    CHECK(!sizes.note(7, 0x13ff, 22) && sizes.row(7).max == 0x13ff, "a growth under a quarter is kept and not logged");
+    CHECK(sizes.note(7, 0x1400, 23) && sizes.row(7).vehicles == 23, "a growth of a quarter is logged with its cars");
+    CHECK(sizes.note(7, 0xf000, 22) && !sizes.note(7, 0xffff, 22), "states up to the limit follow the quarter rule");
+    CHECK(sizes.note(7, 0x10000, 64), "a state past the recorder's 16 bits is always logged");
+    CHECK(!sizes.note(rg::Sizes::ROWS, 0x4000, 22) && !sizes.grows(rg::Sizes::ROWS, 0x4000), "an index past the rows is ignored");
+    CHECK(sizes.note(8, 0x200000000ull, 64) && sizes.row(8).max == 0xffffffffu, "a huge state is held at 32 bits");
     return failures ? 1 : 0;
 }
