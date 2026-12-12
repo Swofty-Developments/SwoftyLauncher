@@ -141,7 +141,7 @@ With Swofty Core in the build, the game's main menu has a **SWOFTY** button next
 
 ## Send Logs
 
-**Send Logs to Developers** adds an `f1_manager_24/` folder to the zip:
+[Send Logs to Developers](/using/send-logs) adds an `f1_manager_24/` folder to the zip:
 
 ```text
 f1_manager_24/
