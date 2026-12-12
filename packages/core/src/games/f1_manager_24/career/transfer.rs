@@ -210,6 +210,53 @@ fn driver_number(db: &Db, driver: i64) -> Result<Option<Edit>> {
     }
 }
 
+/// The edits that give `driver` the race number typed in `text` and free the one they had. Number 1 is the
+/// champion's and stays theirs beside their own number; asking for 1 gives up their own.
+pub(crate) fn number(db: &Db, driver: i64, text: &str) -> Result<Vec<Edit>> {
+    const T: &str = "Staff_DriverNumbers";
+    let typed = text.trim().trim_start_matches('#').trim();
+    let n: i64 = typed
+        .parse()
+        .ok()
+        .filter(|n| (1..=99).contains(n))
+        .ok_or_else(|| Error::Other(format!("{typed:?} is not a race number: they go from 1 to 99")))?;
+    let held: Vec<(i64, i64)> = db
+        .conn
+        .prepare("SELECT rowid, Number FROM Staff_DriverNumbers WHERE CurrentHolder = ?1 ORDER BY Number")
+        .and_then(|mut s| s.query_map([driver], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    if held.is_empty() && seat(db, driver)?.is_none_or(|s| s.formula != 1) {
+        return Err(Error::Other(format!(
+            "{} has no F1 seat, so no race number",
+            name(db, driver)
+        )));
+    }
+    let wanted = db.conn.query_row(
+        "SELECT rowid, CurrentHolder FROM Staff_DriverNumbers WHERE Number = ?1",
+        [n],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
+    );
+    let (rowid, holder) = match wanted {
+        Ok(found) => found,
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            return Err(Error::Other(format!("the game has no race number {n}")));
+        }
+        Err(e) => return Err(sql(e)),
+    };
+    if let Some(other) = holder.filter(|h| *h != driver) {
+        return Err(Error::Other(format!("number {n} is {}'s", name(db, other))));
+    }
+    let mut out: Vec<Edit> = held
+        .iter()
+        .filter(|&&(_, m)| m != 1 && m != n)
+        .map(|&(r, _)| set(T, r, "CurrentHolder", Cell::Null))
+        .collect();
+    if holder.is_none() {
+        out.push(set(T, rowid, "CurrentHolder", Cell::Int(driver)));
+    }
+    Ok(out)
+}
+
 /// The edits that hand the race engineer pairings of `from`'s seat to `to`, who takes that seat: for a driver, the
 /// engineer who works the seat; for a race engineer, the drivers. A pairing the two had before becomes the current
 /// one again; otherwise `from`'s pairing becomes `to`'s.

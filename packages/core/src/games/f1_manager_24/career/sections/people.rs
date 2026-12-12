@@ -4,7 +4,7 @@ use super::{Adds, Builder, COUNTRIES, Domain, Kind, New, Removes, SERIES, Sectio
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Db, sql};
 use crate::games::f1_manager_24::career::edit::Writer;
-use crate::games::f1_manager_24::career::{names, person};
+use crate::games::f1_manager_24::career::{names, person, transfer};
 
 pub(super) const DOMAIN: Domain = Domain {
     sections: &[
@@ -33,6 +33,14 @@ fn staff_type(section: &str) -> i64 {
 /// A new person of the section's kind, a free agent: a copy of the row `from`, or from scratch.
 fn new_person(w: &mut Writer, new: &New) -> Result<i64> {
     person::create(w, staff_type(&new.section), new.from)
+}
+
+/// A driver's own race number: the champion's 1 shows only when they have no other.
+fn set_number(w: &mut Writer, driver: i64, text: &str) -> Result<()> {
+    for e in transfer::number(w.db(), driver, text)? {
+        w.set(&e)?;
+    }
+    Ok(())
 }
 
 fn stat_names(db: &Db, staff_type: i64) -> Result<Vec<(i64, String)>> {
@@ -74,12 +82,17 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
     if staff_type == 0 {
         b = b
             .edit("code", "Code", Kind::Name, "d", "Staff_DriverData", "DriverCode")
-            .show(
+            .edit_with(
                 "number",
                 "Number",
                 Kind::Int,
-                "(SELECT min(n.Number) FROM Staff_DriverNumbers n WHERE n.CurrentHolder = b.StaffID)",
-            );
+                "COALESCE((SELECT min(n.Number) FROM Staff_DriverNumbers n \
+                   WHERE n.CurrentHolder = b.StaffID AND n.Number <> 1), \
+                 (SELECT min(n.Number) FROM Staff_DriverNumbers n WHERE n.CurrentHolder = b.StaffID))",
+                "Staff_DriverNumbers",
+                set_number,
+            )
+            .unproven();
     }
     b = b
         .edit(
