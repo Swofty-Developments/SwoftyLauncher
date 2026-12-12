@@ -59,7 +59,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
 - **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, the track gets a template that is turned off: it is in the database and not in the default calendar of new careers.
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
-- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own.
+- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. A `flag` left out is the stock flag of `country`, else of the `base` track; a `thumbnail` or `header` left out is the `base` track's photo (the slot's own when the track has `levels`); a `loading` left out keeps the slot's own.
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
