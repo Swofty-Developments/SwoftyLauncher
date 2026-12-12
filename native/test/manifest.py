@@ -179,6 +179,7 @@ UNITS = [
     Unit('overtake_stats', 'Offline Grand Prix overtake bounds unit test'),
     Unit('session_bounds', 'Offline Grand Prix speed trap and extra time bounds unit test'),
     Unit('team_list', 'Race distinct team list past 26 teams unit test'),
+    Unit('grid_order', 'Grid system order block past 26 cars unit test'),
     Unit('ruleset_entries', 'Ruleset per-vehicle entries past 26 unit test'),
     Unit('rip_scan', 'Capacity scanned accessor and vehicle table unit test',
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),

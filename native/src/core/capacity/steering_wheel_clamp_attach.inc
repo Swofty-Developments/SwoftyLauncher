@@ -9,7 +9,8 @@
 //
 // The hook also publishes the owner for the field census as `swss` (SWOFTY_FIELD_CENSUS=name:@swss:lo:hi).
 //
-// SWOFTY_CAP_STEERING_WHEEL_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_STEERING_WHEEL_CLAMP=1 turns it on (off by default). When the steering wheel records plan applied
+// (plans_steering_wheel.cpp, SWOFTY_CAP_STEERING_WHEEL=1) the owner holds 64 records and the clamp stands down.
 namespace steering_wheel_clamp_attach {
 
 constexpr const char *NAME = "steering wheel shader record clamp";
@@ -36,6 +37,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_STEERING_WHEEL_CLAMP"))
         return;
+    if (cap::applied(cap::steering_wheel::plan)) {
+        swofty::log("[cap] %s stands down: the steering wheel records plan holds %u records", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactHook hooks[] = {{{RVA, BYTES}, clamp_walk}};
     if (!exact_attach::attach(NAME, {}, hooks, "exact Steam steering wheel shader builder loop bound"))
         return;

@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Car_SteeringWheelShaderSystem_AllocSize",
+ "table": "globals",
+ "author": "sixty-helper",
+ "row": {
+  "addr": "0x1407f252b",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "car",
+  "evidence": "decomp:own disasm 0x1407f24f0-0x1407f2620;xref:0x1407f2536",
+  "notes": "Game_GameConfig_AddAllSystems loads the 0x11a0 Car_SteeringWheelShaderSystem allocation size (align 0x10) into EDX before the allocator call [rax+0x18]."
+ },
+ "signature": {
+  "id": "car.steering_wheel_shader_system_alloc_size",
+  "section": ".xtls",
+  "pattern": "48 8B 01 BA A0 11 00 00 41 B8 10 00 00 00",
+  "match": "0x1407f2528",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407f252b",
+  "kind": "mid",
+  "expect": "BA A0 11 00 00",
+  "names": [
+   "site_Car_SteeringWheelShaderSystem_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sixty-helper",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_steering_wheel.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f2528",
+    "target": "0x1407f252b"
+   },
+   "sigcheck": "passed",
+   "digest": "7ff8b0dd6d71d356437826f6524570adf6c7770b88c7944f3cf2d87a3333c14d"
+  },
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f2573",
+    "target": "0x1407f2576"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "6a9a7b237d717512f01c6a339e69392f3b628405d741c0fa7be4aad94d1eb615"
+  }
+ ]
+}

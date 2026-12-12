@@ -10,12 +10,17 @@
 // A second body in the shape of the stuck monitor builders (`lea rdx, [rdi+rsi]`, a site shorter than a jump, then
 // `add rdx, 0x30` and the store through rdx) checks that a short site carries the instructions after it into its slot,
 // and the refusals of a carry that a branch lands in, that branches, that reaches the body's end or another site.
+//
+// A third body in the shape of the steering wheel shader system's clear (a count read, an increment and a store of the
+// count at owner +0x1180) checks that rewrites move each displacement to the count's new place, refuse an instruction
+// that does not name it, and that the copy runs over the moved count while the original keeps the old one.
 
 #include "core/capacity/port_logic.hpp"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <vector>
 
 #if defined(__x86_64__) && defined(__linux__)
@@ -96,6 +101,67 @@ static void tables()
     int32_t rel = 0;
     expect(port::jump_rel(0x1000, 0x2000, rel) && rel == 0xffb, "a jump in reach gets its rel32");
     expect(!port::jump_rel(0x1000, 0x1000 + (uint64_t(1) << 32), rel), "a jump four gigabytes away is out of reach");
+}
+
+constexpr std::span<const uint16_t> NO_SITES{};
+constexpr int32_t OLD_COUNT = 0x1180, NEW_COUNT = 0x2a70;
+const std::vector<uint8_t> MOVED_BODY = {
+    0x48, 0x8b, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 00 mov rax, [rdi+0x1180]
+    0x48, 0xff, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 07 inc qword [rdi+0x1180]
+    0x48, 0x39, 0x87, 0x80, 0x11, 0x00, 0x00,                         // 0e cmp [rdi+0x1180], rax
+    0xc3,                                                             // 15 ret
+};
+constexpr port::Rewrite MOVES[] = {{0x00, OLD_COUNT, NEW_COUNT}, {0x07, OLD_COUNT, NEW_COUNT}, {0x0e, OLD_COUNT, NEW_COUNT}};
+
+static void rewrites()
+{
+    static constexpr cap::FnAt THUNK[] = {{cap::Build::steam_1_0_145, 0x2f43660, "e9 1b 8e 42 0c"}};
+    static constexpr uint16_t ONE_SITE[] = {0x07};
+    static constexpr port::Rewrite BACKWARDS[] = {{0x07, OLD_COUNT, NEW_COUNT}, {0x00, OLD_COUNT, NEW_COUNT}};
+    static constexpr port::Rewrite SAME[] = {{0x00, OLD_COUNT, OLD_COUNT}};
+    static constexpr port::Port ONLY[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = MOVES,
+                                           .fn = {"<image>", THUNK}}};
+    static constexpr port::Port BOTH[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = ONE_SITE, .rewrites = MOVES,
+                                           .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ORDER[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES,
+                                            .rewrites = BACKWARDS, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port NOOP[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .rewrites = SAME,
+                                           .fn = {"<image>", THUNK}}};
+    static constexpr port::Port EMPTY[] = {{.site = "p", .length = 0x16, .hash = 1, .sites = NO_SITES, .fn = {"<image>", THUNK}}};
+    static_assert(port::ports_ok(ONLY));
+    static_assert(!port::ports_ok(BOTH) && !port::ports_ok(ORDER) && !port::ports_ok(NOOP) && !port::ports_ok(EMPTY));
+
+    const uint64_t base = 0x140000000;
+    std::vector<uint8_t> out(MOVED_BODY.size());
+    port::Built r = port::clone(MOVED_BODY.data(), MOVED_BODY.size(), base + BODY, out.data(), base + COPY, NO_SITES, {}, 0,
+                                nullptr, base + STUBS, nullptr, MOVES);
+    bool moved = r.ok;
+    for (const port::Rewrite &m : MOVES)
+        moved = moved && rel_at(&out[m.at + 3]) == NEW_COUNT;
+    expect(moved, "every rewrite holds the moved count's displacement in the copy");
+    expect(std::memcmp(out.data(), MOVED_BODY.data(), 3) == 0 && out[0x15] == 0xc3,
+           "and leaves the rest of each instruction as the body has it");
+
+    const port::Rewrite inside[] = {{0x01, OLD_COUNT, NEW_COUNT}};
+    const port::Rewrite other[] = {{0x00, 0x1190, NEW_COUNT}};
+    const port::Rewrite on_site[] = {{0x07, OLD_COUNT, NEW_COUNT}};
+    const port::Rewrite ret[] = {{0x15, OLD_COUNT, NEW_COUNT}};
+    const struct {
+        std::span<const port::Rewrite> moves;
+        std::span<const uint16_t> sites;
+        const char *what;
+    } bad[] = {
+        {inside, NO_SITES, "a rewrite inside an instruction is refused"},
+        {other, NO_SITES, "a rewrite whose displacement is not the instruction's is refused"},
+        {on_site, ONE_SITE, "a rewrite on an extension site is refused"},
+        {ret, NO_SITES, "a rewrite on an instruction with no displacement is refused"},
+    };
+    std::vector<uint8_t> stubs(port::STUB, 0xcc);
+    for (const auto &b : bad) {
+        port::Built x = port::clone(MOVED_BODY.data(), MOVED_BODY.size(), base + BODY, out.data(), base + COPY, b.sites,
+                                    CACHE, GAP, stubs.data(), base + STUBS, nullptr, b.moves);
+        expect(!x.ok, b.what);
+    }
 }
 
 static void copies()
@@ -298,15 +364,48 @@ static void runs()
 }
 #endif
 
+#if defined(__x86_64__) && defined(__linux__)
+static void rewrite_runs()
+{
+    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (mem == MAP_FAILED) {
+        expect(false, "an executable page for the moved-field copy");
+        return;
+    }
+    std::memset(mem, 0xcc, SIZE);
+    const uint64_t base = reinterpret_cast<uint64_t>(mem);
+    std::memcpy(mem + BODY, MOVED_BODY.data(), MOVED_BODY.size());
+    port::Built r = port::clone(mem + BODY, MOVED_BODY.size(), base + BODY, mem + COPY, base + COPY, NO_SITES, {}, 0, nullptr,
+                                base + STUBS, nullptr, MOVES);
+    expect(r.ok, "the moved-field body copies in place");
+    __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
+    using Fn = uint64_t (*)(uint8_t *);
+    auto original = reinterpret_cast<Fn>(mem + BODY), copy = reinterpret_cast<Fn>(mem + COPY);
+    std::vector<uint8_t> owner(0x2a90, 0);
+    const uint64_t stock = 26, grown = 40;
+    std::memcpy(&owner[OLD_COUNT], &stock, sizeof stock);
+    std::memcpy(&owner[NEW_COUNT], &grown, sizeof grown);
+    expect(copy(owner.data()) == grown, "the copy reads the count at its new place");
+    uint64_t at_old = 0, at_new = 0;
+    std::memcpy(&at_old, &owner[OLD_COUNT], sizeof at_old);
+    std::memcpy(&at_new, &owner[NEW_COUNT], sizeof at_new);
+    expect(at_new == grown + 1 && at_old == stock, "and increments it there, leaving the old place to the records");
+    expect(original(owner.data()) == stock, "the original still reads the old place");
+    munmap(mem, SIZE);
+}
+#endif
+
 int main()
 {
     tables();
     copies();
     refusals();
     carries();
+    rewrites();
 #if defined(__x86_64__) && defined(__linux__)
     runs();
     carry_runs();
+    rewrite_runs();
 #endif
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

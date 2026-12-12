@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Ai_BehaviourTestOvertake_AllocSize",
+ "table": "globals",
+ "author": "ai",
+ "row": {
+  "addr": "0x1405f38b5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ai",
+  "evidence": "decomp:re/decomp/1405f11b0.c;xref:0x1405f38c0,0x1405f38e3",
+  "notes": "Ai_Build_BehaviourSystem loads the 0xf0 allocation size of the BehaviourTestOvertake test (vtable 0x145637140, slot 4 Ai_BehaviourTestOvertake_Evaluate) into EDX before the allocator call [rax+0x18]; the constructor 0x14064d3f0 runs on it and it is stored at [ctl+0x30]+0x48. Its per-vehicle side decisions are a u32[27] at +0x84, the last field."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_overtake_alloc_size",
+  "section": ".xtls",
+  "pattern": "49 8B 45 30 48 89 70 40 49 8B 4D 00 48 8B 01 BA F0 00 00 00 41 B8 08 00 00 00",
+  "match": "0x1405f38a6",
+  "anchor": "0xf",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1405f38b5",
+  "kind": "mid",
+  "names": [
+   "site_Ai_BehaviourTestOvertake_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_overtake_sides.cpp"
+  ],
+  "expect": "BA F0 00 00 00",
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1405f38e6",
+  "made_on_target": "0x1405f38f5",
+  "twin": "made on steam-26566308; the target 0x1405f38f5 is KB 0x1405f38b5: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f38e6",
+    "target": "0x1405f38f5"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5d219a13b1cb462ea27a6771f413e297158d9ce0a105fe0b1871fa7e2bad21ea"
+  }
+ ]
+}

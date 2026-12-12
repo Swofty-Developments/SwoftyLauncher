@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Car_SteeringWheelShaderSystem_Allocated",
+ "table": "globals",
+ "author": "sixty-helper",
+ "row": {
+  "addr": "0x1407f2539",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "car",
+  "evidence": "decomp:own disasm 0x1407f24f0-0x1407f2620;xref:0x1407f2536",
+  "notes": "Right after the Car_SteeringWheelShaderSystem allocation, RAX holds the owner before its inline constructor."
+ },
+ "signature": {
+  "id": "car.steering_wheel_shader_system_allocated",
+  "section": ".xtls",
+  "pattern": "BA A0 11 00 00 41 B8 10 00 00 00 FF 50 18 48 89 C7 48 85 C0",
+  "match": "0x1407f252b",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407f2539",
+  "kind": "mid",
+  "names": [
+   "site_Car_SteeringWheelShaderSystem_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sixty-helper",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_steering_wheel.cpp"
+  ],
+  "expect": "48 89 C7 48 85 C0"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f252b",
+    "target": "0x1407f2539"
+   },
+   "sigcheck": "passed",
+   "digest": "a5f02c2d4219ec1da4ec2be5bd5b0ec45411a3cf343a24b0be66e86dc1a2e308"
+  },
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f2576",
+    "target": "0x1407f2584"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "362d93ba6efbf7f6eab4de0d59a8dbdcd71c44662ea00cb01c9dfe13f93e5b4c"
+  }
+ ]
+}
