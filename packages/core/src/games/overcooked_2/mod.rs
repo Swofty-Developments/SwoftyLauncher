@@ -235,6 +235,7 @@ pub fn start_with(
         exe: plan.exe,
         placed,
         record: recorded.then(|| placed::record_path(&written.dir)),
+        serving: None,
     })
 }
 

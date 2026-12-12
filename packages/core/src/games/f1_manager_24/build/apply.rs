@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::addons::OnAddon;
 use super::container::Package;
-use super::records::{Record, Resolved};
+use super::records::{Dropped, Record, Resolved};
 use super::stock::Stock;
 use crate::games::f1_manager_24::volta::Named;
 
@@ -41,6 +41,16 @@ pub struct Out {
     pub records: Vec<Record>,
     pub lines: Vec<String>,
     pub warnings: Vec<String>,
+    /// The records left out that Play won't start the game without, which are warnings too.
+    pub dropped: Vec<Dropped>,
+}
+
+impl Out {
+    /// Notes `text` about a record of `addon` left out, which Play won't start the game without.
+    pub fn left_out(&mut self, addon: &str, text: String) {
+        self.dropped.push(Dropped::of(addon, text.clone()));
+        self.warnings.push(text);
+    }
 }
 
 pub trait Applier {

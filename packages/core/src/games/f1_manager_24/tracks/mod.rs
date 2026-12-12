@@ -307,7 +307,7 @@ impl Applier for Tracks {
         for r in records {
             match plan(r, cx) {
                 Ok(p) => planned.push(p),
-                Err(e) => out.warnings.push(left_out(r, &e)),
+                Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
         }
         let mut built = Vec::new();
@@ -317,7 +317,7 @@ impl Applier for Tracks {
                     out.packages.extend(package);
                     built.push(p);
                 }
-                Err(e) => out.warnings.push(left_out(p.record, &e)),
+                Err(e) => out.left_out(&p.record.addon, left_out(p.record, &e)),
             }
         }
         if built.is_empty() {
@@ -338,7 +338,7 @@ impl Applier for Tracks {
             }
             Err(e) => {
                 for p in &built {
-                    out.warnings.push(left_out(p.record, &e));
+                    out.left_out(&p.record.addon, left_out(p.record, &e));
                 }
                 out.packages
                     .retain(|pkg| !built.iter().any(|p| pkg.path == p.slot.level()));

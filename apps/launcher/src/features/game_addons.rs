@@ -57,7 +57,7 @@ impl Shell {
         let folder = side.shelf.addons_dir(&root);
         let listing = side.listing.clone();
         let on = side.on();
-        let core = self.side_core_card(name, &side.core_options, p, cx);
+        let core = self.side_core_card(name, &side.core_options, &side.core_problems, p, cx);
         let waits = side.waits.then(|| {
             div().px(px(GUTTER)).pb(px(8.)).child(
                 Callout::info(trf!(
@@ -204,19 +204,27 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The Swofty card: the game's own core options, each with its control and description, and Reset to defaults
-    /// once one differs from its default; none for a game whose core has no options.
+    /// The Swofty card: why Play would refuse the next build, then the game's own core options, each with its control
+    /// and description, and Reset to defaults once one differs from its default; none for a game whose core has no
+    /// options and nothing wrong.
     fn side_core_card(
         &self,
         game: &str,
         options: &[CoreOption],
+        problems: &[String],
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if options.is_empty() {
+        if options.is_empty() && problems.is_empty() {
             return None;
         }
+        let refused = (!problems.is_empty()).then(|| {
+            Callout::error(problems.join("\n"))
+                .icon(IconName::TriangleAlert)
+                .title(tr("Play won't start the game until this is fixed"))
+        });
         let reset = self.side_reset(&Owner::Core, options, p, cx);
+        let rows = (!options.is_empty()).then(|| self.side_option_rows(&Owner::Core, options, p, cx));
         Some(
             v_flex()
                 .gap(px(8.))
@@ -246,7 +254,8 @@ impl Shell {
                         )
                         .children(reset),
                 )
-                .child(self.side_option_rows(&Owner::Core, options, p, cx))
+                .children(refused)
+                .children(rows)
                 .into_any_element(),
         )
     }

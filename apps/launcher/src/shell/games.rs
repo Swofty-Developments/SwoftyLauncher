@@ -92,6 +92,8 @@ pub(crate) struct Side {
     pub(crate) waits: bool,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
+    /// Why Play would refuse the game's next build, which its Swofty card shows.
+    pub(crate) core_problems: Vec<String>,
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
@@ -123,6 +125,7 @@ impl Side {
             made_setup: None,
             waits: false,
             core_options: Vec::new(),
+            core_problems: Vec::new(),
             addon_options: HashMap::new(),
             open: None,
             gave_up: None,
@@ -140,6 +143,7 @@ impl Side {
     pub(crate) fn reload(&mut self, root: &Path) {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
+        self.core_problems = self.shelf.core_problems(root);
         self.addon_options = self
             .listing
             .addons

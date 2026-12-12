@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use super::records::Dropped;
 use crate::Result;
 
 pub const GAME_DIR: &str = "games/f1_manager_24";
@@ -79,8 +80,8 @@ impl OnAddon {
 
 /// Where a build finds the addons on.
 pub trait Source {
-    /// The addons on, installed and whole, in load order; and a line for each one left out.
-    fn on(&self) -> (Vec<OnAddon>, Vec<String>);
+    /// The addons on, installed and whole, in load order; and each one left out.
+    fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>);
 
     /// The player's picks where addons conflict, by [`crate::games::Conflict::key`].
     fn picks(&self) -> super::records::Picks {
@@ -95,6 +96,39 @@ pub trait Source {
     /// The core's option values the player set, such as `startup_intro`.
     fn core_options(&self) -> Map<String, Value> {
         Map::new()
+    }
+
+    /// The URL of the options bridge the in-game core reads and sets option values through while the game runs.
+    fn bridge(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Another source with the options bridge URL `url`.
+pub struct Bridged<'a> {
+    pub source: &'a dyn Source,
+    pub url: Option<String>,
+}
+
+impl Source for Bridged<'_> {
+    fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
+        self.source.on()
+    }
+
+    fn picks(&self) -> super::records::Picks {
+        self.source.picks()
+    }
+
+    fn strings(&self) -> Vec<super::records::Record> {
+        self.source.strings()
+    }
+
+    fn core_options(&self) -> Map<String, Value> {
+        self.source.core_options()
+    }
+
+    fn bridge(&self) -> Option<String> {
+        self.url.clone()
     }
 }
 
@@ -215,7 +249,7 @@ impl Folder {
 }
 
 impl Source for Folder {
-    fn on(&self) -> (Vec<OnAddon>, Vec<String>) {
+    fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
         let mut on = Vec::new();
         let mut left = Vec::new();
         for id in self.enabled() {
@@ -224,7 +258,7 @@ impl Source for Folder {
             }
             match self.read(&id) {
                 Ok(a) => on.push(a),
-                Err(e) => left.push(format!("{id} is left out: {e}")),
+                Err(e) => left.push(Dropped::of(&id, format!("{id} is left out: {e}"))),
             }
         }
         (on, left)

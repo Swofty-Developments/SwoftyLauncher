@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::addons::OnAddon;
 use super::container::Package;
-use super::records::Record;
+use super::records::{Dropped, Record};
 use super::stock::Stock;
 use crate::games::f1_manager_24::volta::{self, Change, Named};
 use crate::games::store::inside;
@@ -25,6 +25,18 @@ pub struct Merged {
     pub package: Option<Package>,
     pub lines: Vec<String>,
     pub warnings: Vec<String>,
+    /// The changes left out, which Play won't start the game without; warnings too.
+    pub dropped: Vec<Dropped>,
+}
+
+impl Merged {
+    fn left_out(&mut self, addons: Vec<String>, text: String) {
+        self.dropped.push(Dropped {
+            addons,
+            text: text.clone(),
+        });
+        self.warnings.push(text);
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -152,32 +164,45 @@ pub fn change(r: &Record, dir: &Path) -> Result<Named, String> {
     Err(format!("{}: it has none of sql, set or insert", r.file))
 }
 
-/// The changes of the `db` records `records` of the addons `on`, in order; a record whose change can't be read is
-/// a warning.
-pub fn changes(records: &[Record], on: &[OnAddon]) -> (Vec<Named>, Vec<String>) {
+/// The changes of the `db` records `records` of the addons `on`, in order, and the records whose change can't be
+/// read.
+pub fn changes(records: &[Record], on: &[OnAddon]) -> (Vec<Named>, Vec<Dropped>) {
     let mut out = Vec::new();
-    let mut warnings = Vec::new();
+    let mut dropped = Vec::new();
     for r in records {
         let Some(addon) = on.iter().find(|a| a.id == r.addon) else {
             continue;
         };
         match change(r, &addon.dir) {
             Ok(c) => out.push(c),
-            Err(e) => warnings.push(format!("{}: its database change is left out: {e}", r.id)),
+            Err(e) => dropped.push(Dropped::of(
+                &r.addon,
+                format!("{}: its database change is left out: {e}", r.id),
+            )),
         }
     }
-    (out, warnings)
+    (out, dropped)
+}
+
+/// The addon of the change `id`, `<addon>/<key>`.
+fn addon_of(id: &str) -> &str {
+    id.split('/').next().unwrap_or(id)
+}
+
+/// The addons of the changes `ids`, each once, in order.
+fn addon_ids(ids: &[String]) -> Vec<String> {
+    let mut addons: Vec<String> = Vec::new();
+    for id in ids {
+        let addon = addon_of(id);
+        if !addons.iter().any(|a| a == addon) {
+            addons.push(addon.to_owned());
+        }
+    }
+    addons
 }
 
 fn addons_of(ids: &[String]) -> String {
-    let mut addons: Vec<&str> = Vec::new();
-    for id in ids {
-        let addon = id.split('/').next().unwrap_or(id);
-        if !addons.contains(&addon) {
-            addons.push(addon);
-        }
-    }
-    addons.join(", ")
+    addon_ids(ids).join(", ")
 }
 
 /// The player's own Volta with `changes` run on it in order, packaged again with its stock store entry when any of
@@ -193,7 +218,7 @@ pub fn merge(stock: &dyn Stock, changes: Vec<Named>, work: &Path) -> Merged {
     let package = match stock.package(volta::PACKAGE) {
         Ok(p) => p,
         Err(e) => {
-            merged.warnings.push(left_out(&e));
+            merged.left_out(addon_ids(&ids), left_out(&e));
             return merged;
         }
     };
@@ -208,12 +233,10 @@ pub fn merge(stock: &dyn Stock, changes: Vec<Named>, work: &Path) -> Merged {
         });
     match made {
         Ok((applied, new)) => {
-            merged.warnings.extend(
-                applied
-                    .failed
-                    .iter()
-                    .map(|f| format!("{}: its database change is left out: {}", f.id, f.error)),
-            );
+            for f in &applied.failed {
+                let text = format!("{}: its database change is left out: {}", f.id, f.error);
+                merged.left_out(vec![addon_of(&f.id).to_owned()], text);
+            }
             if !applied.applied.is_empty() {
                 merged.lines.push(format!(
                     "database: {} change(s) from {}",
@@ -227,7 +250,7 @@ pub fn merge(stock: &dyn Stock, changes: Vec<Named>, work: &Path) -> Merged {
                 store: stock.store_entry(volta::PACKAGE).ok(),
             });
         }
-        Err(e) => merged.warnings.push(left_out(&e)),
+        Err(e) => merged.left_out(addon_ids(&ids), left_out(&e)),
     }
     merged
 }

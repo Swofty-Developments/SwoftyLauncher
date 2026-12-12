@@ -58,6 +58,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
         Vec::new()
     }
 
+    /// Why Play would refuse the next build in the data folder `root` ([`Addons::core_problems`]).
+    fn core_problems(_root: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Sets one of the core's options in the data folder `root` ([`Addons::set_core_option`]).
     fn set_core_option(_root: &Path, id: &str, _value: serde_json::Value) -> Result<()> {
         Err(Error::Other(format!("this game's core has no option {id}")))
@@ -572,6 +577,10 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn core_options(&self, root: &Path) -> Vec<CoreOption> {
         M::core_options(root)
+    }
+
+    fn core_problems(&self, root: &Path) -> Vec<String> {
+        M::core_problems(root)
     }
 
     fn set_core_option(&self, root: &Path, id: &str, value: serde_json::Value) -> Result<()> {
