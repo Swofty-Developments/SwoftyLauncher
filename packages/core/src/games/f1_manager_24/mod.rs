@@ -1,6 +1,8 @@
 //! F1 Manager 2024: found on Steam and the Epic Games Launcher. Its addons, build, Play and restore arrive in
 //! the modules under this one.
 
+pub mod career;
+pub mod saves;
 #[cfg(test)]
 mod tests;
 
