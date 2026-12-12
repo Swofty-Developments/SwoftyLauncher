@@ -10,9 +10,9 @@ A [`ui.element`](/f1-manager-2024/registries/ui-element) record names a stock el
 | Key | Screen | What it is |
 |---|---|---|
 | `race.timing_tower` | race view | The live standings tower, with the lap counter at its top |
-| `race.lap_counter` | race view | LAP n / N in races, the time left in practice and qualifying, and the flag strip under it |
-| `race.safety_car_banner` | race view | The SC / VSC pop-up |
-| `race.red_flag_banner` | race view | The red flag pop-up |
+| `race.lap_counter` | race view | LAP n / N above the timing tower in the race and the sprint, with the flag strip under it |
+| `race.session_timer` | race view | The time left above the timing tower in practice and qualifying (the same stock element as race.lap_counter, which it is in the race) |
+| `race.flag_banner` | race view | The safety car, virtual safety car and red flag pop-ups. std.race.session.flag says which flag it is |
 | `race.drs_banner` | race view | The DRS enabled / disabled pop-up |
 | `race.track_banner` | race view | The track conditions pop-up |
 | `race.fastest_lap` | race view | The fastest lap pop-up |
@@ -30,6 +30,6 @@ A [`ui.element`](/f1-manager-2024/registries/ui-element) record names a stock el
 | `race.sim_speed` | race view | The pause / speed indicator shown when the sim speed changes |
 | `menu.news` | main menu | The news / DLC carousel on the right of the main menu |
 
-<!-- TODO(docs): from the uicore lane's catalogue, games/f1_manager_24/core/std/elements.js (uncommitted, read 2026-12-12 ~22:45); regenerate when it changes or is committed. STD.md also named race.flag_banner and race.session_timer, which the catalogue splits into the banners above and race.lap_counter. -->
+<!-- TODO(docs): generated from the uicore lane's catalogue, games/f1_manager_24/core/std/elements.js (51356a712); regenerate when it changes. -->
 
 New keys come in later 1.x versions. A record with a key that isn't in the catalogue is left out, and the log says `there is no stock element <key>`.

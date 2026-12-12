@@ -51,4 +51,4 @@ B, Esc, Backspace          close
 
 When the main menu's row of buttons can't be found, the **SWOFTY** button sits in the main menu's bottom-right corner instead.
 
-<!-- TODO(docs): from the uicore lane's core/lib/menu.js and core/core.js (uncommitted, read 2026-12-12 ~23:10). Add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/. -->
+<!-- TODO(docs): from the uicore lane's core/lib/menu.js and core/core.js (1730cfa83). Add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/. -->

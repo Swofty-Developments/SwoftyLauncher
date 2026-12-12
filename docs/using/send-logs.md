@@ -102,7 +102,7 @@ The logs go to the developers' Discord as one zip file, `swofty-logs-<username>-
 | `overcooked_2/levels.txt` | The folders of your saved and downloaded custom levels, each with its level's name and the size of its files |
 | `f1_manager_24/sessions/<time>/` | Every file of your three latest F1 Manager 2024 sessions, such as `session.json` with the copy, the launcher version and the addons on |
 | `f1_manager_24/addons.json` | The F1 Manager 2024 addons installed, with their versions, kinds, missing files and settings, and the ones on in `enabled.json`, in load order |
-| `f1_manager_24/applied.json`, `f1_manager_24/applying.json` | The files the launcher keeps in the game's `~mods` folder, and the record of a Play, addon change or restore that stopped halfway |
+| `f1_manager_24/applied.json`, `f1_manager_24/applying.json` | The files the launcher keeps for the game, and the record of a Play, addon change or restore that stopped halfway |
 | `f1_manager_24/logs/*.log` | The game's two newest Unreal logs, the newest session and the one before. A log over 2 MB keeps its first 64 KB and its end |
 | `f1_manager_24/crash/<report>/` | The text files of the newest crash report the game wrote in `Saved/Crashes`, each cut to 256 KB. The minidump is left out |
 | `addons/<id>/helper.log` | Each addon helper's log |
@@ -113,7 +113,7 @@ The logs go to the developers' Discord as one zip file, `swofty-logs-<username>-
 
 The **Overcooked 2** section of `summary.txt` comes before the F1 25 sections when Overcooked 2 ran last. It gives the copy Play uses, the newest session's start time, launcher, game build and core versions, the addons on, loaded and failed, whether the game reached the main menu, the inbox and outbox files not handled yet, the installed addons and saved levels, then the `core.log` lines a bug report needs: every warning and error, and every line about lobbies, hosting, joining and loads held for other players. It ends with the `[Swofty]` lines in `output.log`, the exceptions in `player.log` and a line for each earlier session.
 
-The **F1 Manager 2024** section gives the copy Play uses, the newest session's start time, launcher, game folder and addons on, the files kept in `~mods`, a line when a Play, addon change or restore stopped halfway, the files in the game's pak folder that are neither the game's own nor the launcher's, the installed addons, those on and any that can't be used, and the newest Unreal log with its last 40 error lines. It ends with the newest crash report's name.
+The **F1 Manager 2024** section gives the copy Play uses, the newest session's start time, launcher, game folder and addons on, the files the launcher keeps for the game, a line when a Play, addon change or restore stopped halfway, the files in the game's pak folder that are neither the game's own nor the launcher's, the installed addons, those on and any that can't be used, and the newest Unreal log with its last 40 error lines. It ends with the newest crash report's name.
 
 The logs can include folder paths with your computer's user name, your hardware, and your installed mods and profiles. Passwords, tokens and keys in `config.json`, in addon settings and in each session's `env.txt` are replaced with `[redacted]`. Each file is cut to its last 5 MB. A `loader.log` over 5 MB keeps its first 2.5 MB, up to 512 KB from its `stage: window` line, and its end. The whole zip holds at most 40 MB before compression.
 

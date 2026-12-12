@@ -51,7 +51,9 @@ std.option("opacity", 85)           // the value, or 85 when the addon has none
 - **`label`**, **`description`**: shown on the addon's page in the launcher.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
+- An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
+- **`hidden`**: `true` keeps the option out of the launcher's settings. The addon still reads its value: the default, unless something else sets it.
 
 The `options` list in `swofty.json` stays valid: each entry becomes an `option` record with its `id` as the key. A changed value applies from the next start of the game.
 
-<!-- TODO(docs): from the uicore lane's schema (std/schemas/option.json, committed). The schema also has hidden (boolean, default false) with no description; document it once its meaning is settled. Check where the launcher shows F1 Manager 2024 options. -->
+<!-- TODO(docs): from the uicore lane's schema (std/schemas/option.json, 9cd5fafff). Check where the launcher shows F1 Manager 2024 options. -->
