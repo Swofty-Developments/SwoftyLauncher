@@ -761,9 +761,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Plays the side game's copy at `dir` from now on.
-    pub(crate) fn pick_side_copy(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        let Some(side) = self.games.side_mut() else {
+    /// Plays the copy of the side game `game` at `dir` from now on, and looks again at what Play set up for it.
+    pub(crate) fn pick_side_copy(&mut self, game: GameId, dir: PathBuf, cx: &mut Context<Self>) {
+        let Some(side) = self.games.sides.iter_mut().find(|s| s.game() == game) else {
             return;
         };
         side.picked = Some(dir.clone());
@@ -773,6 +773,7 @@ impl Shell {
         if let Err(e) = self.store.save_config(&config) {
             crate::app::app_log::action("save the copy picked").failed(&e);
         }
+        self.rediscover_games(cx);
         cx.notify();
     }
 
