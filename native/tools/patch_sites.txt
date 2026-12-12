@@ -72,6 +72,11 @@ helper core/capacity/misconduct_pairs_clamp_attach.inc \battach\(NAME,
 helper core/capacity/pit_entering_clamp_attach.inc \battach\(NAME,
 helper core/capacity/pit_follow_clamp_attach.inc \battach\(NAME,
 helper core/capacity/car_physics_slot_clamp_attach.inc \battach\(NAME,
+helper core/capacity/session_flag_slots_clamp_attach.inc \battach\(NAME,
+helper core/capacity/param_studio_slot_clamp_attach.inc \battach\(NAME,
+helper core/capacity/track_info_cars_clamp_attach.inc \battach\(NAME,
+helper core/capacity/track_surface_cars_clamp_attach.inc \battach\(NAME,
+helper core/capacity/skidmark_records_clamp_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
 helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
@@ -172,6 +177,16 @@ core/capacity/pit_follow_clamp_attach.inc: void install() => none
 core/capacity/pit_follow_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane follow limit walk")) => mid image steam_1_0_145 PAIR_READ_RVA
 core/capacity/car_physics_slot_clamp_attach.inc: void install() => none
 core/capacity/car_physics_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics frame update")) => mid image steam_1_0_145 FRAME_ENTRY_RVA
+core/capacity/session_flag_slots_clamp_attach.inc: void install() => none
+core/capacity/session_flag_slots_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session flag record loops")) => mid image steam_1_0_145 CLEAR_BOUND_RVA SET_BOUND_RVA MSG_CLEAR_BOUND_RVA MSG_SET_BOUND_RVA TWIN_SET_BOUND_RVA ONE_SET_RVA ONE_CLEAR_RVA ERS_SET_RVA ERS_CLEAR_RVA
+core/capacity/param_studio_slot_clamp_attach.inc: void install() => none
+core/capacity/param_studio_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam parameter studio vehicle loop")) => mid image steam_1_0_145 SLOT_INDEX_RVA
+core/capacity/track_info_cars_clamp_attach.inc: void install() => none
+core/capacity/track_info_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam track information car copy")) => mid image steam_1_0_145 COUNT_STORE_RVA
+core/capacity/track_surface_cars_clamp_attach.inc: void install() => none
+core/capacity/track_surface_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam track surface wheel record walk")) => mid image steam_1_0_145 WALK_BOUND_RVA POINTER_STORE_RVA
+core/capacity/skidmark_records_clamp_attach.inc: void install() => none
+core/capacity/skidmark_records_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam skidmark car loop")) => mid image steam_1_0_145 LOOP_END_RVA
 core/capacity/result_rows_attach.inc: void install() => none
 core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
 core/capacity/minimap_markers_attach.inc: void install() => none
@@ -187,6 +202,8 @@ core/capacity/virtual_entrant_pit_attach.inc: if (!exact_attach::attach(NAME, ch
 core/capacity/plans_misconduct_pairs.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 ROW_STRIDE_RVA PAIR_STRIDE_RVA
 core/capacity/strategy_replay_bound_attach.inc: void install() => none
 core/capacity/strategy_replay_bound_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_read)); => inline image steam_1_0_145 READ_THUNK_RVA
+core/capacity/replay_chunks_attach.inc: void install() => none
+core/capacity/replay_chunks_attach.inc: auto hook = safetyhook::InlineHook::create(target, fn); => inline image steam_1_0_145 HELPER_WRITE_RVA HELPER_READ_RVA STRATEGY_WRITE_RVA UNREGISTER_RVA REGISTER_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START

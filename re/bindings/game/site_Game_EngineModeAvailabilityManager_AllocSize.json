@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "name": "site_Game_EngineModeAvailabilityManager_AllocSize",
+ "table": "globals",
+ "author": "sixty-scan",
+ "row": {
+  "addr": "0x1407e5e1e",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1407e5e4b-0x1407e5f30;xref:0x1407e5e69",
+  "notes": "Game_GameConfig_AddAllSystems loads the 0x368 EngineModeAvailabilityManager allocation size (align 8) into EDX before the allocator call [rax+0x18]."
+ },
+ "signature": {
+  "id": "game.engine_mode_availability_manager_alloc_size",
+  "section": ".xtls",
+  "pattern": "48 8B 01 BA 68 03 00 00 41 B8 08 00 00 00 FF 50 18 48 89 C7 48 85 C0 0F 84 ?? ?? ?? ?? 48 8D 05",
+  "match": "0x1407e5e1b",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407e5e1e",
+  "kind": "mid",
+  "names": [
+   "site_Game_EngineModeAvailabilityManager_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sixty-scan",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_engine_modes.cpp"
+  ],
+  "expect": "BA 68 03 00 00",
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1407e5e5b",
+  "made_on_target": "0x1407e5e5e",
+  "twin": "made on steam-26566308; the target 0x1407e5e5e is KB 0x1407e5e1e: Game_Apply_PresetEqualPerformance (0x7e1dd0) and site_Game_VehicleSystem_AllocSize (0x7e82f4) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sixty-scan",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407e5e5b",
+    "target": "0x1407e5e5e"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "68b02a171b627c201ad30b739b203ca83b78803ead48148926394b5394d6745d"
+  },
+  {
+   "by": "sixty-scan",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407e5e1b",
+    "target": "0x1407e5e1e"
+   },
+   "sigcheck": "passed",
+   "digest": "62fb931e64477df6e9d9d8d8c522106afeecc0aec3b03905c4bdd9698d770f23"
+  }
+ ]
+}
