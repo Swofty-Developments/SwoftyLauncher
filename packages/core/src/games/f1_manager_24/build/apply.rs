@@ -43,5 +43,5 @@ pub trait Applier {
 
 /// The appliers of the build-time registries other than `db`, in the order they run.
 pub fn appliers() -> Vec<Box<dyn Applier>> {
-    Vec::new()
+    vec![Box::new(crate::games::f1_manager_24::tracks::Tracks)]
 }
