@@ -35,6 +35,10 @@ testring.zip
     "track_overrides": [               // set path to value on the cloned Track row
       { "path": "allow_night_start", "value": "False" }
     ],
+    "skip_tables": ["track_trivia"],   // per-track tables where the track gets no row cloned from its base
+    "table_overrides": [               // set path to value on the track's own row in a per-track table
+      { "table": "tyre_wear_scale_e1ca72", "path": "Softer", "value": "1.2" }
+    ],
     "sprint": ["f1_2026"]              // the data sets in which the track's weekend is a sprint weekend; none by default
   },
   "career_only": false,                // true: no Grand Prix or Time Trial box offers the track
@@ -102,6 +106,13 @@ mytrack: sprint f1_2025: mytrack has no weekend format in that data set, so it t
 ```
 
 - An override `value` is a string, such as `"1.55"` or `"64,64,64"`. A JSON number is also accepted and written as its text: `1.55` sets `"1.55"`.
+- An added track gets a row cloned from its slot track, or its base track, in each per-track table ([How tracks are installed](/reference/installing-tracks#the-database)). So a track on the Spa slot shows Spa's trivia. `skip_tables` names the tables where it gets no row: `track_trivia` (trivia), `replay_hero_shots` (replay hero cameras), `specialist_track_data_91e0d1` and `specialist_track_data_ed5bc1` (specialist objectives), `tyre_wear_scale_e1ca72`, `tyre_wear_scale_070c09` and `tyre_wear_scale_2d566a`, `pp_tyre_wear_4c25f0` and `pp_tyre_wear_7b6f82` (practice tyre wear), `pp25_*` and `pp26_*` (practice programmes), `pit_spline_generation` and `pit_track_slide`. Leave a table out only when you know the game copes without the row: stock F1 25 has trivia for 32 tracks and per-race DNFs for 44, so some stock tracks run without trivia. `canned_dnfs` can't be left out, as the game reads it for every track without checking; the build clones it anyway and warns:
+
+```text
+mytrack: canned_dnfs: mytrack still gets a row cloned from spa; the game reads this table for every track without checking, so skip_tables can't leave it out
+```
+
+- `table_overrides` set a `path` on the track's own row in the per-track `table`, with the same path rules as `overrides`. Trivia rows are `TrackTriviaTrivia_<n>.trivia`, each holding a text key such as `lng_track_trivia_1_bahrain_1`; `TrackTriviaTrivia_*.trivia` sets them all. A table the track has no row in, or a path with no field, warns and changes nothing. A track code that already has a row (`bahrain24`) keeps it, and `table_overrides` apply to that row.
 - Keep every path in the package inside the package.
 
 A build leaves out a package with neither `copy_from_track` nor `copy_slot`, or with a `manifest.json` that doesn't read, and builds the rest of the profile. It warns:

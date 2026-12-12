@@ -86,6 +86,22 @@ pub struct Activation {
     pub track_overrides: Vec<Override>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sprint: Vec<String>,
+    /// Per-track tables (ids from track_tables.json, such as `track_trivia`) where a new code gets no row cloned
+    /// from its base track, so it doesn't show the base track's trivia or hero shots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip_tables: Vec<String>,
+    /// Fields set on the track's own row in a per-track table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table_overrides: Vec<TableOverride>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TableOverride {
+    /// A per-track table id from track_tables.json, such as `track_trivia`.
+    pub table: String,
+    pub path: String,
+    #[serde(deserialize_with = "string_or_number")]
+    pub value: String,
 }
 
 impl Activation {
@@ -423,6 +439,30 @@ pub(crate) mod tests {
         assert_eq!(p.activation.track_overrides[0].value, "64");
         let bad = OKAYAMA_LIKE.replace(r#""value": "C3""#, r#""value": [1]"#);
         assert!(TrackPackage::parse(bad.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn reads_skip_tables_and_table_overrides() {
+        let json = OKAYAMA_LIKE.replace(
+            r#""track_overrides": [{ "path": "allow_night_start", "value": "False" }]"#,
+            r#""skip_tables": ["replay_hero_shots"],
+               "table_overrides": [{ "table": "track_trivia", "path": "TrackTriviaTrivia_0.trivia", "value": 7 }]"#,
+        );
+        let p = TrackPackage::parse(json.as_bytes()).unwrap();
+        assert_eq!(p.activation.skip_tables, ["replay_hero_shots"]);
+        assert_eq!(
+            p.activation.table_overrides,
+            [TableOverride {
+                table: "track_trivia".into(),
+                path: "TrackTriviaTrivia_0.trivia".into(),
+                value: "7".into(),
+            }]
+        );
+        let plain = TrackPackage::parse(OKAYAMA_LIKE.as_bytes()).unwrap();
+        assert!(plain.activation.skip_tables.is_empty() && plain.activation.table_overrides.is_empty());
+        let out = serde_json::to_value(&plain).unwrap();
+        assert!(out["activation"].get("skip_tables").is_none());
+        assert!(out["activation"].get("table_overrides").is_none());
     }
 
     #[test]
