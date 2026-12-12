@@ -343,7 +343,9 @@ pub fn updates<'a>(
 pub fn store_updates(store: &Store, catalog: &[Addon], launcher: &semver::Version) -> Result<Vec<Update>> {
     let addons = store.addons()?;
     let installed = addons.values().filter(|m| {
-        !store.is_builtin(&m.id) && !crate::updates::managed::is_managed(&m.id) && source::takes_updates(m)
+        !store.is_builtin(&m.id)
+            && !crate::updates::managed::is_managed(&m.id)
+            && source::takes_updates(store, m)
     });
     Ok(updates(installed, catalog, launcher))
 }
