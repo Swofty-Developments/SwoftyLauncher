@@ -14,6 +14,7 @@
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/plans_pit_crew.hpp"
+#include "core/capacity/plans_skidmark_records.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_terminal_damage.hpp"
 #include "core/capacity/plans_vehicle_system.hpp"
@@ -49,7 +50,8 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &steering_wheel::plan,
                                  &misconduct_pairs::plan,
                                  &engine_modes::plan,
-                                 &car_physics_slots::plan};
+                                 &car_physics_slots::plan,
+                                 &skidmark_records::plan};
 
 }
 

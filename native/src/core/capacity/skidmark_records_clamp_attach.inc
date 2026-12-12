@@ -6,7 +6,8 @@
 // and the safety car car 32 writes past the block (lane ai's census, build/ai/out/rank2.tsv). The hook on the loop's
 // end keeps it at 32 records, so the cars from 32 on lay no skidmarks until a plan grows the block.
 //
-// SWOFTY_CAP_SKIDMARK_RECORDS_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_SKIDMARK_RECORDS_CLAMP=1 turns it on (off by default). When the skidmark records plan applied
+// (plans_skidmark_records.cpp, SWOFTY_CAP_SKIDMARK_RECORDS=1) the block holds 64 records and the clamp stands down.
 namespace skidmark_records_clamp_attach {
 
 constexpr const char *NAME = "skidmark records clamp";
@@ -39,6 +40,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_SKIDMARK_RECORDS_CLAMP"))
         return;
+    if (cap::applied(cap::skidmark_records::plan)) {
+        swofty::log("[cap] %s stands down: the skidmark records plan holds %u records", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{RECORD_READ_RVA, RECORD_READ},
                                                {RECORD_STATE_RVA, RECORD_STATE},
                                                {RECORD_NEXT_RVA, RECORD_NEXT},
