@@ -149,7 +149,7 @@ core/capacity/yellow_reasons_attach.inc: if (!ea::attach(NAME, checks, hooks, "e
 core/capacity/marshal_zone_clamp_attach.inc: void install() => none
 core/capacity/marshal_zone_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam marshal zone vehicle walk")) => mid image steam_1_0_145 WALK_ID_RVA
 core/capacity/broadcast_rundown_clamp_attach.inc: void install() => none
-core/capacity/broadcast_rundown_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown row")) => mid image steam_1_0_145 ROW_INDEX_RVA
+core/capacity/broadcast_rundown_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown row")) => mid image steam_1_0_145 ROW_INDEX_RVA POLE_PAIR_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START
