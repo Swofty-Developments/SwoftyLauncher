@@ -278,20 +278,11 @@ impl Shell {
     ) -> AnyElement {
         let search = self.settings.search.as_ref().map(|s| s.input.clone());
         let nothing = counts.is_some_and(<[_]>::is_empty);
-        let shown: Vec<(Option<GameId>, Vec<(Category, Option<usize>)>)> = rail
-            .iter()
-            .filter_map(|group| {
-                let items: Vec<(Category, Option<usize>)> = group
-                    .categories
-                    .iter()
-                    .filter_map(|&c| match counts {
-                        None => Some((c, None)),
-                        Some(counts) => counts.iter().find(|(x, _)| *x == c).map(|(_, n)| (c, Some(*n))),
-                    })
-                    .collect();
-                (!items.is_empty()).then_some((group.game, items))
-            })
-            .collect();
+        let shown = match counts {
+            Some(counts) => category::found_rail(rail, counts),
+            None => rail.to_vec(),
+        };
+        let count = |c: Category| counts.and_then(|cs| cs.iter().find(|(x, _)| *x == c).map(|(_, n)| *n));
         v_flex()
             .id("settings-rail")
             .w(px(NAV_WIDTH))
@@ -326,12 +317,12 @@ impl Shell {
                 v_flex()
                     .gap(px(3.))
                     .tab_group()
-                    .children(shown.into_iter().enumerate().map(|(i, (game, items))| {
+                    .children(shown.into_iter().enumerate().map(|(i, group)| {
                         v_flex()
                             .gap(px(3.))
-                            .child(self.settings_rail_heading(game, i == 0, p))
-                            .children(items.into_iter().map(|(category, count)| {
-                                self.settings_rail_item(category, count, current, p, cx)
+                            .child(self.settings_rail_heading(group.game, i == 0, p))
+                            .children(group.categories.into_iter().map(|category| {
+                                self.settings_rail_item(category, count(category), current, p, cx)
                             }))
                     })),
             )

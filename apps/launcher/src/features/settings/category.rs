@@ -267,9 +267,27 @@ pub(super) fn rail(offered: &[GameId], multiplayer: bool) -> Vec<RailGroup> {
         .collect()
 }
 
+/// The rail while searching: the groups that have categories in `found`, each with only those categories.
+pub(super) fn found_rail(rail: &[RailGroup], found: &[(Category, usize)]) -> Vec<RailGroup> {
+    rail.iter()
+        .filter_map(|group| {
+            let categories: Vec<Category> = group
+                .categories
+                .iter()
+                .copied()
+                .filter(|c| found.iter().any(|(f, _)| f == c))
+                .collect();
+            (!categories.is_empty()).then_some(RailGroup {
+                game: group.game,
+                categories,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Category, GameCategory, General, RailGroup, rail};
+    use super::{Category, GameCategory, General, RailGroup, found_rail, rail};
     use swofty_core::game::GameId;
 
     const BOTH: [GameId; 2] = [GameId::F1_25, GameId::Overcooked2];
@@ -415,6 +433,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_search_keeps_only_the_groups_and_categories_with_matches() {
+        let groups = rail(&BOTH, true);
+        let found = [(f1(GameCategory::Game), 1), (oc2(GameCategory::Game), 3)];
+        assert_eq!(
+            found_rail(&groups, &found),
+            [
+                RailGroup {
+                    game: Some(GameId::F1_25),
+                    categories: vec![f1(GameCategory::Game)],
+                },
+                RailGroup {
+                    game: Some(GameId::Overcooked2),
+                    categories: vec![oc2(GameCategory::Game)],
+                },
+            ]
+        );
+        let general = [(Category::General(General::Storage), 2)];
+        let only = found_rail(&groups, &general);
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].game, None);
+        assert!(found_rail(&groups, &[]).is_empty());
     }
 
     #[test]
