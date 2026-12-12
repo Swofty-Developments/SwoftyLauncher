@@ -205,8 +205,6 @@ impl Shell {
                 let page = shell.tab_home(crate::shell::tabs::Tab::Multiplayer);
                 shell.open_page(page, cx);
             }
-            Ok("friends") => shell.open_page(Page::Friends, cx),
-            Ok("profile") => shell.open_page(Page::Profile, cx),
             Ok("login") => shell.open_login_sheet(cx),
             Ok("multiplayer") => shell.open_page(Page::Multiplayer, cx),
             Ok("coop") => shell.open_page(Page::Coop, cx),
