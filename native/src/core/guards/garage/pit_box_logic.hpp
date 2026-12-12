@@ -15,6 +15,22 @@ inline bool box_usable(uint32_t box) { return box < BOX_SLOTS; }
 
 inline bool registry_full(uint32_t count) { return count >= REGISTRY_SLOTS; }
 
+constexpr uint64_t SPLINE_CACHE = 0x7f8;
+constexpr uint64_t SPLINE_SLOT = 8;
+// The guard's window in Game_PitLane_ProjectBoxPose: mov r14d, edi; mov r8, [rbx + r14*8 + 0x7f8]. The guard runs
+// before both, so for a seat whose slot lives elsewhere it does what they do with that slot and resumes after them.
+constexpr uint8_t BOX_READ_WINDOW[] = {0x41, 0x89, 0xfe, 0x4e, 0x8b, 0x84, 0xf3, 0xf8, 0x07, 0x00, 0x00};
+
+// The r14 for which [mgr + r14 * 8 + 0x7f8] is `slot`, so the function's own store back after a miss lands there too.
+// False when the slot is not a whole number of slots past the stock cache.
+inline bool spline_index(uint64_t mgr, uint64_t slot, uint64_t &index)
+{
+    if (mgr > UINT64_MAX - SPLINE_CACHE || slot <= mgr + SPLINE_CACHE || (slot - mgr - SPLINE_CACHE) % SPLINE_SLOT)
+        return false;
+    index = (slot - mgr - SPLINE_CACHE) / SPLINE_SLOT;
+    return true;
+}
+
 constexpr size_t PLACEMENT_OFFSET = 8;
 constexpr size_t SAFETY_CAR_SLOT = 0x738;
 constexpr size_t BOX_13_SLOT = 0x838 + 12 * sizeof(uint64_t);

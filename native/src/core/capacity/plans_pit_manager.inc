@@ -481,6 +481,8 @@ constexpr cap::FnAt AT_1434D1277[] = {{cap::Build::kb, 0x17, "80fa1a"}, {cap::Bu
 static_assert(cap::fn_table_ok(AT_1434D1277));
 constexpr cap::FnAt AT_1434D12E0[] = {{cap::Build::kb, 0x80, "80fb1a"}, {cap::Build::steam_1_0_145, 0x80, "80fb1a"}, {cap::Build::ea, 0x80, "80fb1a"}, {cap::Build::ea_1_0_145, 0x80, "80fb1a"}};
 static_assert(cap::fn_table_ok(AT_1434D12E0));
+constexpr cap::FnAt AT_1434C0405[] = {{cap::Build::kb, 0x34c0405, "83f817"}, {cap::Build::steam_1_0_145, 0x34c2985, "83f817"}, {cap::Build::ea, 0x34b0735, "83f817"}, {cap::Build::ea_1_0_145, 0x34b2cb5, "83f817"}};
+static_assert(cap::fn_table_ok(AT_1434C0405));
 
 constexpr cap::Accessor MANAGER_ACCESSORS[] = {
     {"site_Game_PitLane_ManagerAllocSize", cap::Field::imm, 0xca0},
@@ -724,4 +726,5 @@ constexpr cap::Accessor MANAGER_ACCESSORS[] = {
     {.site = "Game_PitLane_ExitLimitZone+0x178", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"Game_PitLane_ExitLimitZone", AT_1434D0928}},
     {.site = "Game_PitLane_PutVehicleInPitBox+0x17", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"Game_PitLane_PutVehicleInPitBox", AT_1434D1277}},
     {.site = "Game_PitLane_PutVehicleInPitBox+0x80", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"Game_PitLane_PutVehicleInPitBox", AT_1434D12E0}},
+    {.site = "Game_Pitlane_ApplyVehicleResetState+0x45", .field = cap::Field::imm, .old_value = 0x17, .value = cap::VEHICLES - 1, .fn = {"<image>", AT_1434C0405}},
 };

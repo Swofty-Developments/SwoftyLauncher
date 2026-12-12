@@ -33,7 +33,11 @@
 //
 // At site_Game_PitLane_BoxSlotRead the guard looks at the box (edi). A box of 24 or more sends the function to its
 // shared epilogue with edi = 2, the value its own failed projection leaves there, so it returns false having written
-// nothing and the caller leaves the car where it is.
+// nothing and the caller leaves the car where it is. Once the pit manager plan applied (capacity/plans_pit.hpp), the
+// seats 24 to VEHICLES - 1 of a grown manager have slots in its box splines extension: for those the guard does what
+// the two instructions of its window do (mov r14d, edi; mov r8, [rbx + r14*8 + 0x7f8]) with an r14 that addresses the
+// extension slot, and resumes after them, so the store back after a miss (0x1434c36a6) lands in the same slot. edi
+// keeps the seat for the call that takes it (0x1434c366b).
 //
 // SWOFTY_PIT_BOX_GUARD=0 turns it off.
 //
@@ -72,6 +76,8 @@ namespace guards = swofty_core::guards;
 namespace pb = runtime::pit_box;
 
 uintptr_t pose_false = 0;
+uintptr_t read_resume = 0;
+std::atomic<bool> spline_logged{false};
 pb::Seen seen{"repairs"};
 
 constexpr const char *BOX13_MIXIN = "swofty_core.dll (pit box 13)";
@@ -352,6 +358,16 @@ void box_read(SwoftyContext *c)
     uint32_t box = uint32_t(c->rdi);
     if (pb::box_usable(box))
         return;
+    uint64_t index = 0;
+    if (const uint64_t slot = read_resume ? pit::spline_slot(c->rbx, box) : 0; slot && pb::spline_index(c->rbx, slot, index)) {
+        if (!spline_logged.exchange(true, std::memory_order_relaxed))
+            swofty::log("[pit] guard: seat %u's spline slot is in the pit manager's box splines extension (seats %u to %u)", box,
+                        pb::BOX_SLOTS, swofty_core::capacity::VEHICLES - 1);
+        c->r14 = index;
+        c->r8 = *reinterpret_cast<const uint64_t *>(slot);
+        c->rip = read_resume;
+        return;
+    }
     if (auto line = seen.note(box))
         swofty::log("[pit] guard: a car in the garage has pit box %d, which has no spline slot; it is not aligned%s",
                     int32_t(box), line.tail);
@@ -420,11 +436,21 @@ private:
             return;
         }
         pose_false = swofty::api->resolve(FALSE_);
-        if (!pose_false || !swofty::api->resolve(READ)) {
+        const uintptr_t read = swofty::api->resolve(READ);
+        if (!pose_false || !read) {
             pose_false = 0;
             swofty::log("[pit] box guard off: needs %s and %s, which this build does not resolve", READ, FALSE_);
             return;
         }
+        read_resume =
+            swofty::mem::readable(read, sizeof pb::BOX_READ_WINDOW) &&
+                    std::memcmp(reinterpret_cast<const void *>(read), pb::BOX_READ_WINDOW, sizeof pb::BOX_READ_WINDOW) == 0
+                ? read + sizeof pb::BOX_READ_WINDOW
+                : 0;
+        if (!read_resume)
+            swofty::log("[pit] box guard: %s is not the two instructions it expects, so seats 24 and up are refused even "
+                        "with the pit manager's box splines extension",
+                        READ);
         out.push_back({MIXIN, {{READ, SWOFTY_MIXIN_SITE, 100, (void *)&box_read, nullptr}}});
     }
 
