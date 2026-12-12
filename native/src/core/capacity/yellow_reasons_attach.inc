@@ -18,6 +18,10 @@
 // SWOFTY_CAP_YELLOW_REASONS_TEST_CAP=n (tests only, 1 to 26) takes the cars from n on out instead, so a stock grid runs
 // the skips. SWOFTY_CAP_YELLOW_REASONS_CHECK=1 then reads the pair matrix at each update: every row and column of a car
 // taken out must stay zero (`[cap] yellow reasons check`).
+//
+// Once the yellow flags plan grew the flags and the pair matrix to 64 cars (plans_yellow_flags.cpp, which requires this
+// switch), only the mask walk and ApplyVehicleYellow keep their skips: their stack masks and the 33-column rows stay 27
+// cars wide. The other sites are the plan's (its accessors patch several of them), and the check does not run.
 namespace yellow_reasons_attach {
 
 namespace ea = exact_attach;
@@ -267,21 +271,30 @@ bool test_cap()
     return true;
 }
 
+constexpr Site GROWN_SITES[] = {
+    {MASK_WALK, MASK_WALK_BYTES, mask_walk},
+    {APPLY_WALK, APPLY_WALK_BYTES, apply_walk},
+};
+
 void install()
 {
     if (!ea::switched_on(ENV))
         return;
     if (!test_cap())
         return;
-    checking = ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
+    const bool grown = swofty_core::capacity::yellow_flags::grown();
+    checking = !grown && ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
     const ea::ExactBytes checks[] = {{MATRIX_BASE_RVA, MATRIX_BASE}, {POST_REASON_READ, POST_REASON_READ_BYTES}};
+    const std::span<const Site> sites = grown ? std::span<const Site>(GROWN_SITES) : std::span<const Site>(SITES);
     std::array<ea::ExactHook, std::size(SITES)> hooks{};
-    for (size_t i = 0; i < std::size(SITES); ++i)
-        hooks[i] = {{SITES[i].rva, SITES[i].bytes}, SITES[i].fn};
-    if (!ea::attach(NAME, checks, hooks, "exact Steam yellow flag walk"))
+    for (size_t i = 0; i < sites.size(); ++i)
+        hooks[i] = {{sites[i].rva, sites[i].bytes}, sites[i].fn};
+    const auto checked = grown ? std::span<const ea::ExactBytes>() : std::span<const ea::ExactBytes>(checks);
+    const auto hooked = std::span<const ea::ExactHook>(hooks).first(sites.size());
+    if (!ea::attach(NAME, checked, hooked, "exact Steam yellow flag walk"))
         return;
-    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s", NAME, std::size(SITES),
-                (unsigned long long)held, checking ? "; check on" : "");
+    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s%s", NAME, sites.size(),
+                (unsigned long long)held, grown ? " (the yellow flags plan holds the rest)" : "", checking ? "; check on" : "");
 }
 
 } // namespace yellow_reasons_attach

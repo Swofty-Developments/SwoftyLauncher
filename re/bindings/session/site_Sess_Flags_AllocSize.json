@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Sess_Flags_AllocSize",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1407ed971",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "session",
+  "evidence": "decomp:own disasm Steam 0x1407ed9b1-0x1407ed9d2 (KB 0x1407ed971-0x1407ed992);xref:0x1407ed97c,0x1407ed98d",
+  "notes": "Game_GameConfig_AddAllSystems loads the 0x1d38 Sess_Flags allocation size into EDX before the allocator call [rax+0x18]; the constructor (KB 0x143566b80, Steam 0x143569110) builds the yellow flag object at +0x40: per-vehicle reasons int[27] at +0x170, the 27x27 u32 pair matrix at +0x1dc (row 0x6c) to +0xd40, and 27 rows of 33 dwords at +0xdf8."
+ },
+ "signature": {
+  "id": "session.flags_alloc_size",
+  "section": ".xtls",
+  "pattern": "48 8B 01 BA 38 1D 00 00 41 B8 08 00 00 00",
+  "match": "0x1407ed96e",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407ed971",
+  "kind": "mid",
+  "expect": "BA 38 1D 00 00",
+  "names": [
+   "site_Sess_Flags_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_yellow_flags.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ed96e",
+    "target": "0x1407ed971"
+   },
+   "sigcheck": "passed",
+   "digest": "e2ecac21c7e6099263ce8c37d33360be299143ce540ba06885a2fb6a526387f9"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ed9ae",
+    "target": "0x1407ed9b1"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "afdda4d9d10fc9ce4f1724fc100e7f3dba8920891e2c4f35c58240665ad1e6ea"
+  }
+ ]
+}

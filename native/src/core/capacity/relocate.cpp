@@ -13,6 +13,7 @@
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
+#include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
