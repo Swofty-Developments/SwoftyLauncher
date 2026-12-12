@@ -371,7 +371,7 @@ constexpr uintptr_t STREAM_READ_TWIN_RET = 0x35845cd;
 constexpr uint8_t STREAM_READ_BYTES[] = {0x56, 0x48, 0x8b, 0x42, 0x08};
 constexpr uint8_t RET[] = {0xc3};
 
-std::atomic<bool> said_table{}, said_bit{}, said_stream{}, said_other{};
+std::atomic<bool> said_table{}, said_bit{}, said_write{}, said_read{}, said_other{};
 
 uint64_t image(uintptr_t rva) { return cap::game_image() + rva; }
 
@@ -438,10 +438,35 @@ uint8_t *grown_matrix(uint64_t self)
     return nullptr;
 }
 
-void stream_said(const char *what, uint32_t rows)
+void stream_said(std::atomic<bool> &said, const char *what, uint32_t rows)
 {
-    if (!said_stream.exchange(true))
+    if (!said.exchange(true))
         swofty::log("[cap] yellow flags: the replay %s %u rows of the pair matrix (logged once)", what, rows);
+}
+
+// The network flag rows (27 rows of 33 dwords at this + 0xdb8, written by Game_NetworkFlagManager_StartReceivingId and
+// OR-reduced by UpdateYellowReasons for the cars it does not simulate): how full they are at the 1st, 1000th and
+// 100000th replay write, so a run shows whether an offline race uses them.
+constexpr uint64_t NETWORK_ROWS = 0xdb8;
+constexpr uint32_t NETWORK_COLUMNS = 33;
+std::atomic<uint64_t> writes{};
+
+void network_rows_said(uint64_t self)
+{
+    const uint64_t n = writes.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n != 1 && n != 1000 && n != 100000)
+        return;
+    const auto *rows = reinterpret_cast<const uint32_t *>(self + NETWORK_ROWS);
+    uint32_t nonzero = 0, used = 0;
+    for (uint32_t r = 0; r < STOCK_SLOTS; r++) {
+        uint32_t here = 0;
+        for (uint32_t k = 0; k < NETWORK_COLUMNS; k++)
+            here += rows[r * NETWORK_COLUMNS + k] != 0;
+        nonzero += here;
+        used += here != 0;
+    }
+    swofty::log("[cap] yellow flags: replay write %llu: the network flag rows hold %u nonzero dwords in %u of %u rows",
+                (unsigned long long)n, nonzero, used, STOCK_SLOTS);
 }
 
 void on_stream_write(safetyhook::Context &c)
@@ -458,7 +483,8 @@ void on_stream_write(safetyhook::Context &c)
         *cursor += STOCK_ROW;
     }
     c.rip = image(STREAM_WRITE_RET);
-    stream_said("writer wrote", rows);
+    stream_said(said_write, "writer wrote", rows);
+    network_rows_said(c.rcx);
 }
 
 void read_rows(safetyhook::Context &c, uintptr_t ret)
@@ -480,7 +506,7 @@ void read_rows(safetyhook::Context &c, uintptr_t ret)
     for (uint32_t r = std::max(rows, STOCK_SLOTS); r < VEHICLES; r++)
         std::memset(matrix + r * GROWN_ROW, 0, GROWN_ROW);
     c.rip = image(ret);
-    stream_said("reader read", rows);
+    stream_said(said_read, "reader read", rows);
 }
 
 void on_stream_read(safetyhook::Context &c) { read_rows(c, STREAM_READ_RET); }

@@ -99,7 +99,9 @@ constexpr uint8_t MATRIX_BASE[] = {0x48, 0x8d, 0xbe, 0x9c, 0x01, 0x00, 0x00};
 
 uint64_t held = STOCK;
 bool checking = false;
-std::atomic<bool> said{}, check_said{};
+// One first-skip line per walk, so a run shows which walks meet a car past the cap.
+constexpr size_t WALKS = 13;
+std::atomic<bool> said[WALKS]{}, check_said{};
 std::atomic<uint64_t> skipped{}, checked{}, nonzero{};
 
 uint8_t byte_at(uintptr_t at) { return *reinterpret_cast<const uint8_t *>(at); }
@@ -108,12 +110,13 @@ uintptr_t pointer_at(uintptr_t at) { return *reinterpret_cast<const uintptr_t *>
 
 uint8_t id_of(uintptr_t record) { return byte_at(record + VEHICLE_ID); }
 
-void leave(safetyhook::Context &c, uintptr_t to, uint64_t id, const char *walk)
+void leave(safetyhook::Context &c, uintptr_t to, uint64_t id, const char *walk, size_t which)
 {
     c.rip = image_base() + to;
     skipped.fetch_add(1, std::memory_order_relaxed);
-    if (!said.exchange(true))
-        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once)", NAME, (unsigned long long)id, walk);
+    if (which < WALKS && !said[which].exchange(true))
+        swofty::log("[cap] %s: left vehicle %llu out of the yellow flags (%s; logged once per walk)", NAME,
+                    (unsigned long long)id, walk);
 }
 
 void check(uintptr_t flags)
@@ -142,14 +145,14 @@ void reason_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r9);
     if (id >= held)
-        leave(c, REASON_NEXT, id, "reason walk");
+        leave(c, REASON_NEXT, id, "reason walk", 0);
 }
 
 void diagonal_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r14);
     if (id >= held)
-        leave(c, DIAGONAL_NEXT, id, "diagonal walk");
+        leave(c, DIAGONAL_NEXT, id, "diagonal walk", 1);
 }
 
 void index_pass(safetyhook::Context &c)
@@ -157,42 +160,42 @@ void index_pass(safetyhook::Context &c)
     if (!c.rdx)
         check(c.rsi);
     if (c.rdx >= held)
-        leave(c, INDEX_NEXT, c.rdx, "reason pass by index");
+        leave(c, INDEX_NEXT, c.rdx, "reason pass by index", 2);
 }
 
 void mask_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.rbx);
     if (id >= held)
-        leave(c, MASK_NEXT, id, "mask walk");
+        leave(c, MASK_NEXT, id, "mask walk", 3);
 }
 
 void pair_outer(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(pointer_at(c.rsp + 0x38)));
     if (id >= held)
-        leave(c, PAIR_OUTER_NEXT, id, "pair walk");
+        leave(c, PAIR_OUTER_NEXT, id, "pair walk", 4);
 }
 
 void pair_inner(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(c.r12));
     if (id >= held)
-        leave(c, PAIR_INNER_NEXT, id, "pair walk row");
+        leave(c, PAIR_INNER_NEXT, id, "pair walk row", 5);
 }
 
 void near_outer(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.r8);
     if (id >= held)
-        leave(c, NEAR_OUTER_NEXT, id, "nearby walk");
+        leave(c, NEAR_OUTER_NEXT, id, "nearby walk", 6);
 }
 
 void near_inner(safetyhook::Context &c)
 {
     const uint64_t id = id_of(pointer_at(c.r9));
     if (id >= held)
-        leave(c, NEAR_INNER_NEXT, id, "nearby walk row");
+        leave(c, NEAR_INNER_NEXT, id, "nearby walk row", 7);
 }
 
 void post_reason(safetyhook::Context &c)
@@ -201,7 +204,7 @@ void post_reason(safetyhook::Context &c)
     if (id < held || id == NO_VEHICLE)
         return;
     c.rax = 0;
-    leave(c, POST_REASON_NEXT, id, "flag post");
+    leave(c, POST_REASON_NEXT, id, "flag post", 8);
 }
 
 void index_reason(safetyhook::Context &c)
@@ -209,21 +212,21 @@ void index_reason(safetyhook::Context &c)
     if (c.rdi < held)
         return;
     c.rflags &= ~ZF;
-    leave(c, INDEX_REASON_NEXT, c.rdi, "flag pass by index");
+    leave(c, INDEX_REASON_NEXT, c.rdi, "flag pass by index", 9);
 }
 
 void apply_walk(safetyhook::Context &c)
 {
     const uint64_t index = c.rcx & 0xff;
     if (index >= held)
-        leave(c, APPLY_DONE, index, "apply vehicle yellow");
+        leave(c, APPLY_DONE, index, "apply vehicle yellow", 10);
 }
 
 void row_clear(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.rax);
     if (id >= STOCK)
-        leave(c, ROW_CLEAR_NEXT, id, "rules update row clear");
+        leave(c, ROW_CLEAR_NEXT, id, "rules update row clear", 11);
 }
 
 void reason_clear(safetyhook::Context &c)
@@ -232,7 +235,7 @@ void reason_clear(safetyhook::Context &c)
     if (id < STOCK)
         return;
     c.rcx = id;
-    leave(c, REASON_CLEAR_NEXT, id, "rules update reason clear");
+    leave(c, REASON_CLEAR_NEXT, id, "rules update reason clear", 12);
 }
 
 struct Site {
