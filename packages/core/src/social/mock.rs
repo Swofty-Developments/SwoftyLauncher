@@ -1,0 +1,764 @@
+//! Made-up social data for debug builds run with `SWOFTY_SOCIAL_MOCK=1`: friends in every state, requests, a two
+//! day conversation, notifications of every kind, profiles, addon comments, room chat and reports, all relative
+//! to `now` (unix seconds) so every screen can be shown without a server.
+
+use serde_json::json;
+
+use super::{
+    Activity, ActivityKind, Badge, Comment, Comments, DmPage, Friend, FriendRequest, Friends, Friendship, Me,
+    Message, Notification, NotificationKind, Notifications, Presence, Privacy, Profile, ProfileStats, Report,
+    ReportTarget, Reports, RoomChat, RoomMessage, RoomRef, RoomUser, Status, Unread, UserCard,
+};
+
+/// The signed-in player in mock mode.
+pub const ME: &str = "100000000000000001";
+/// The friend whose conversation is long.
+pub const JORDI: &str = "100000000000000002";
+
+const MIN: i64 = 60;
+const HOUR: i64 = 60 * MIN;
+const DAY: i64 = 24 * HOUR;
+
+struct Person {
+    id: &'static str,
+    handle: &'static str,
+    name: &'static str,
+    accent: &'static str,
+}
+
+const PEOPLE: [Person; 18] = [
+    person(ME, "swofty", "Swofty", "#8b7fd6"),
+    person(JORDI, "jordi", "Jordi", "#4fd1b4"),
+    person("100000000000000003", "ashton_r", "Ashton", "#f4b942"),
+    person("100000000000000004", "miacodes", "Mia", "#e64980"),
+    person("100000000000000005", "kenji", "Kenji", "#7ba6ff"),
+    person("100000000000000006", "lena_f1", "Lena", "#6bcf86"),
+    person("100000000000000007", "tommaso23", "Tommaso", "#ff8a3d"),
+    person("100000000000000008", "priya", "Priya", "#f27b6b"),
+    person("100000000000000009", "oscar_p", "Oscar", "#7ba6ff"),
+    person("100000000000000010", "felixr", "Felix", "#4fd1b4"),
+    person("100000000000000011", "nyx", "Nyx", "#8b7fd6"),
+    person("100000000000000012", "samwise", "Sam", "#f4b942"),
+    person("100000000000000013", "dani_m", "Dani", "#e64980"),
+    person("100000000000000014", "rafa", "Rafa", "#6bcf86"),
+    person("100000000000000015", "carlos55", "Carlos", "#ff8a3d"),
+    person("100000000000000016", "hana_k", "Hana", "#7ba6ff"),
+    person("100000000000000017", "theo", "Theo", "#4fd1b4"),
+    person("100000000000000018", "lap_spammer", "Free Coins", "#f27b6b"),
+];
+
+const fn person(id: &'static str, handle: &'static str, name: &'static str, accent: &'static str) -> Person {
+    Person {
+        id,
+        handle,
+        name,
+        accent,
+    }
+}
+
+fn find(id: &str) -> Option<&'static Person> {
+    PEOPLE.iter().find(|p| p.id == id || p.handle == id)
+}
+
+fn card_of(p: &Person) -> UserCard {
+    let badges = match p.handle {
+        "swofty" => vec![Badge::Staff, Badge::Creator],
+        "jordi" => vec![Badge::Supporter],
+        "ashton_r" => vec![Badge::Creator],
+        _ => Vec::new(),
+    };
+    UserCard {
+        id: p.id.into(),
+        handle: p.handle.into(),
+        name: p.name.into(),
+        avatar: None,
+        accent: Some(p.accent.into()),
+        badges,
+        presence: None,
+        role: None,
+    }
+}
+
+/// The user card of `id` (an id or a handle), without presence.
+pub fn card(id: &str) -> Option<UserCard> {
+    find(id).map(card_of)
+}
+
+fn with(id: &str, status: Status, activity: Option<Activity>, since: i64) -> UserCard {
+    let mut card = card(id).unwrap_or_default();
+    card.presence = Some(Presence {
+        status,
+        activity,
+        since,
+    });
+    card
+}
+
+fn doing(kind: ActivityKind, text: &str, room: Option<RoomRef>) -> Option<Activity> {
+    Some(Activity {
+        kind,
+        text: text.into(),
+        room,
+    })
+}
+
+fn race_room(code: &str, members: u32, seats: u32) -> RoomRef {
+    RoomRef {
+        code: Some(code.into()),
+        mode: "race".into(),
+        host: Some("Jordi".into()),
+        members,
+        seats,
+        joinable: true,
+    }
+}
+
+/// Everyone's presence and the friend list: online, away, do not disturb, in a room, in a career, offline.
+pub fn friends(now: i64) -> Friends {
+    let at = |ago: i64| now - ago;
+    let friend = |card: UserCard, since_days: i64, unread: u32, last: Option<i64>| Friend {
+        user: card,
+        since: now - since_days * DAY,
+        unread,
+        last_message_at: last,
+    };
+    let offline = [
+        ("100000000000000007", 2 * HOUR),
+        ("100000000000000008", 5 * HOUR),
+        ("100000000000000009", 26 * HOUR),
+        ("100000000000000010", 3 * DAY),
+        ("100000000000000011", 40 * MIN),
+        ("100000000000000012", 9 * DAY),
+        ("100000000000000013", 14 * HOUR),
+        ("100000000000000014", 31 * DAY),
+    ];
+    let mut list = vec![
+        friend(
+            with(
+                JORDI,
+                Status::Online,
+                doing(
+                    ActivityKind::Room,
+                    "In a race room · 6/10",
+                    Some(race_room("F1-ABC123", 6, 10)),
+                ),
+                at(25 * MIN),
+            ),
+            120,
+            2,
+            Some(at(3 * MIN) * 1000),
+        ),
+        friend(
+            with(
+                "100000000000000003",
+                Status::Online,
+                doing(ActivityKind::TimeTrial, "In F1 25 · Time Trial", None),
+                at(50 * MIN),
+            ),
+            80,
+            0,
+            Some(at(DAY) * 1000),
+        ),
+        friend(
+            with(
+                "100000000000000006",
+                Status::Online,
+                doing(
+                    ActivityKind::Coop,
+                    "In a Co-op career",
+                    Some(RoomRef {
+                        mode: "coop".into(),
+                        members: 2,
+                        seats: 2,
+                        ..Default::default()
+                    }),
+                ),
+                at(2 * HOUR),
+            ),
+            40,
+            1,
+            Some(at(2 * HOUR) * 1000),
+        ),
+        friend(
+            with(
+                "100000000000000004",
+                Status::Away,
+                doing(ActivityKind::Launcher, "In the launcher", None),
+                at(18 * MIN),
+            ),
+            60,
+            0,
+            None,
+        ),
+        friend(
+            with(
+                "100000000000000005",
+                Status::Dnd,
+                doing(ActivityKind::Playing, "In F1 25", None),
+                at(HOUR),
+            ),
+            20,
+            0,
+            None,
+        ),
+    ];
+    list.extend(
+        offline
+            .iter()
+            .map(|(id, ago)| friend(with(id, Status::Offline, None, at(*ago)), 30, 0, None)),
+    );
+    let request = |id: &str, n: &str, ago: i64| FriendRequest {
+        id: n.into(),
+        user: card(id).unwrap_or_default(),
+        at: now - ago,
+    };
+    Friends {
+        friends: list,
+        incoming: vec![
+            request("100000000000000015", "r_mock_1", 12 * MIN),
+            request("100000000000000016", "r_mock_2", 5 * HOUR),
+        ],
+        outgoing: vec![request("100000000000000017", "r_mock_3", DAY)],
+        blocked: vec![card("100000000000000018").unwrap_or_default()],
+    }
+}
+
+/// The signed-in player's own profile and unread counts.
+pub fn me(now: i64) -> Me {
+    let mut profile = profile_of(ME, now);
+    profile.friendship = Friendship::Me;
+    profile.privacy = Some(Privacy::default());
+    profile.status = Some(Status::Online);
+    profile.user.presence = Some(Presence {
+        status: Status::Online,
+        activity: doing(ActivityKind::Launcher, "In the launcher", None),
+        since: now - HOUR,
+    });
+    Me {
+        profile,
+        unread: Unread {
+            messages: 3,
+            notifications: 5,
+            requests: 2,
+        },
+    }
+}
+
+fn profile_of(id: &str, now: i64) -> Profile {
+    let user = friends(now)
+        .friends
+        .into_iter()
+        .find(|f| f.user.id == id || f.user.handle == id)
+        .map(|f| f.user)
+        .or_else(|| card(id))
+        .unwrap_or_default();
+    let (bio, team, country) = match user.handle.as_str() {
+        "swofty" => ("Building the launcher.", Some("mclaren"), Some("AU")),
+        "jordi" => (
+            "Wet races only. League stewarding on Sundays.",
+            Some("ferrari"),
+            Some("ES"),
+        ),
+        "ashton_r" => ("Time Trial nerd. Makes liveries.", Some("williams"), Some("GB")),
+        "miacodes" => ("", Some("mercedes"), Some("DE")),
+        _ => ("", None, None),
+    };
+    Profile {
+        bio: bio.into(),
+        team: team.map(Into::into),
+        country: country.map(Into::into),
+        member_since: now - 400 * DAY,
+        showcase: match user.handle.as_str() {
+            "swofty" => vec![
+                "swofty.f1-1990".into(),
+                "swofty.progressive-career".into(),
+                "swofty.my-team-existing-team".into(),
+            ],
+            "jordi" => vec!["swofty.f1-1990".into()],
+            _ => Vec::new(),
+        },
+        published: match user.handle.as_str() {
+            "swofty" => vec!["swofty.f1-1990".into(), "swofty.progressive-career".into()],
+            _ => Vec::new(),
+        },
+        stats: ProfileStats {
+            friends: 14,
+            comments: 31,
+        },
+        friendship: match user.handle.as_str() {
+            "carlos55" | "hana_k" => Friendship::Incoming,
+            "theo" => Friendship::Outgoing,
+            "lap_spammer" => Friendship::Blocked,
+            _ if user.presence.is_some() => Friendship::Friends,
+            _ => Friendship::None,
+        },
+        request_id: match user.handle.as_str() {
+            "carlos55" => Some("r_mock_1".into()),
+            "hana_k" => Some("r_mock_2".into()),
+            "theo" => Some("r_mock_3".into()),
+            _ => None,
+        },
+        mutual: 3,
+        privacy: None,
+        status: None,
+        user,
+    }
+}
+
+/// Anyone's profile by id or handle; the signed-in player's is [`me`].
+pub fn profile(id: &str, now: i64) -> Option<Profile> {
+    if id == ME || id == "swofty" {
+        return Some(me(now).profile);
+    }
+    find(id).map(|_| profile_of(id, now))
+}
+
+/// People matching `query` the way the server's search does: handle prefix first, then name contains.
+pub fn search(query: &str) -> Vec<UserCard> {
+    let q = query.trim().trim_start_matches('@').to_lowercase();
+    if q.chars().count() < 2 {
+        return Vec::new();
+    }
+    let stranger = |id: &str, handle: &str, name: &str| UserCard {
+        id: id.into(),
+        handle: handle.into(),
+        name: name.into(),
+        accent: Some("#7ba6ff".into()),
+        ..Default::default()
+    };
+    let mut pool: Vec<UserCard> = PEOPLE
+        .iter()
+        .filter(|p| p.id != ME && p.handle != "lap_spammer")
+        .map(card_of)
+        .collect();
+    pool.extend([
+        stranger("200000000000000001", "jordan_gp", "Jordan"),
+        stranger("200000000000000002", "joaquin", "Joaquín"),
+        stranger("200000000000000003", "max_attack", "Max"),
+    ]);
+    let mut hits: Vec<UserCard> = pool
+        .iter()
+        .filter(|u| u.handle.starts_with(&q))
+        .cloned()
+        .collect();
+    hits.extend(
+        pool.iter()
+            .filter(|u| !u.handle.starts_with(&q) && u.name.to_lowercase().contains(&q))
+            .cloned(),
+    );
+    hits.truncate(20);
+    hits
+}
+
+const JORDI_LINES: [(bool, i64, &str); 25] = [
+    (false, 0, "you around tonight? league practice at 8"),
+    (true, 1, "yeah should be, which track?"),
+    (false, 2, "Spa, full wet like last week"),
+    (false, 2, "bring the 1990 car, the rain tyres are hilarious"),
+    (true, 9, "ha ok"),
+    (true, 9, "did the update fix the pit lane thing for you?"),
+    (false, 15, "mostly. ai still dives in on lap 1 sometimes"),
+    (false, 16, "clip here: https://youtu.be/dQw4w9WgXcQ"),
+    (true, 40, "that's the lap-1 AI table, I'll look at it"),
+    (true, 41, "thanks for the clip"),
+    (false, 95, "np. also are you doing the co-op thing with Lena?"),
+    (true, 96, "trying to, her career keeps asking for the 2008 addons"),
+    (false, 97, "she needs Progressive 0.12.4 I think"),
+    (true, 98, "yep that was it"),
+    (false, 300, "gg tonight 🏁"),
+    (true, 301, "gg! that last chicane was rough"),
+    (false, 1300, "morning, room's up whenever you want"),
+    (false, 1301, "F1-ABC123, 6 of us so far"),
+    (true, 1330, "give me 10 min"),
+    (true, 1331, "need to finish a build"),
+    (false, 1335, "no rush"),
+    (false, 1336, "we're doing quali first anyway"),
+    (true, 1388, "omw"),
+    (false, 1390, "see you on track"),
+    (false, 1391, "bring snacks"),
+];
+
+/// Messages with `user_id`, oldest first: a long two-day talk with Jordi, a few lines with the others.
+pub fn conversation(user_id: &str, now: i64) -> DmPage {
+    let ms = |at: i64| at * 1000;
+    let start = now - 1395 * MIN;
+    let lines: Vec<(bool, i64, &str)> = match user_id {
+        JORDI => JORDI_LINES.to_vec(),
+        "100000000000000003" => vec![
+            (false, 1300, "new Monza record, 1:19.402"),
+            (true, 1310, "show off"),
+            (false, 1311, "ghost is on the board if you want it"),
+        ],
+        "100000000000000006" => vec![(true, 1200, "ready for round 3?"), (false, 1270, "after lunch!")],
+        _ => Vec::new(),
+    };
+    let messages: Vec<Message> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, (mine, minute, body))| Message {
+            id: format!("m_{user_id}_{i:03}"),
+            from: if *mine { ME.into() } else { user_id.into() },
+            body: (*body).into(),
+            at: ms(start + minute * MIN) + i as i64,
+            nonce: None,
+        })
+        .collect();
+    let read_up_to = messages.iter().rev().find(|m| m.from == ME).map(|m| m.id.clone());
+    DmPage {
+        messages,
+        more: user_id == JORDI,
+        read_up_to,
+    }
+}
+
+/// One notification of every kind, newest first.
+pub fn notifications(now: i64) -> Notifications {
+    let n =
+        |id: &str, kind: NotificationKind, ago: i64, read: bool, actor: Option<&str>, data| Notification {
+            id: id.into(),
+            kind,
+            at: now - ago,
+            read,
+            actor: actor.and_then(card),
+            data,
+        };
+    let items = vec![
+        n(
+            "n_mock_1",
+            NotificationKind::RoomInvite,
+            2 * MIN,
+            false,
+            Some(JORDI),
+            json!({
+                "invite_id": "i_mock_1",
+                "room": {"code": "F1-ABC123", "mode": "race", "host": "Jordi", "members": 6, "seats": 10},
+                "expires_at": now + 8 * MIN,
+            }),
+        ),
+        n(
+            "n_mock_2",
+            NotificationKind::FriendRequest,
+            12 * MIN,
+            false,
+            Some("carlos55"),
+            json!({"request_id": "r_mock_1"}),
+        ),
+        n(
+            "n_mock_3",
+            NotificationKind::CommentOnAddon,
+            40 * MIN,
+            false,
+            Some("ashton_r"),
+            json!({
+                "addon": "swofty.f1-1990",
+                "addon_name": "F1 1990",
+                "comment_id": "k_mock_1",
+                "excerpt": "The Phoenix finally handles like it should. Great update!",
+            }),
+        ),
+        n(
+            "n_mock_4",
+            NotificationKind::CommentReply,
+            2 * HOUR,
+            false,
+            Some("miacodes"),
+            json!({
+                "addon": "swofty.progressive-career",
+                "addon_name": "Progressive Career",
+                "comment_id": "k_mock_9",
+                "parent_id": "k_mock_8",
+                "excerpt": "Same here, 0.12.4 fixed it for me.",
+            }),
+        ),
+        n(
+            "n_mock_5",
+            NotificationKind::FriendAccepted,
+            5 * HOUR,
+            false,
+            Some("miacodes"),
+            json!({}),
+        ),
+        n(
+            "n_mock_6",
+            NotificationKind::CommentPinned,
+            DAY,
+            true,
+            Some("ashton_r"),
+            json!({"addon": "swofty.f1-1990", "addon_name": "F1 1990", "comment_id": "k_mock_2"}),
+        ),
+        n(
+            "n_mock_7",
+            NotificationKind::RoomInvite,
+            DAY + HOUR,
+            true,
+            Some("lena_f1"),
+            json!({
+                "invite_id": "i_mock_2",
+                "room": {"code": "F1-XYZ789", "mode": "coop", "host": "Lena", "members": 1, "seats": 2},
+                "expires_at": now - DAY,
+            }),
+        ),
+        n(
+            "n_mock_8",
+            NotificationKind::System,
+            2 * DAY,
+            true,
+            None,
+            json!({"title": "Friends are here", "body": "Add friends, chat and invite them to rooms."}),
+        ),
+    ];
+    Notifications {
+        unread: items.iter().filter(|i| !i.read).count() as u32,
+        items,
+    }
+}
+
+fn comment(id: &str, addon: &str, who: &str, body: &str, at: i64, likes: u32) -> Comment {
+    Comment {
+        id: id.into(),
+        addon: addon.into(),
+        author: card(who).unwrap_or_default(),
+        body: body.into(),
+        at,
+        likes,
+        ..Default::default()
+    }
+}
+
+/// A comment thread for any addon: ten comments, replies, a pinned one by the author and a removed one.
+pub fn comments(addon: &str, now: i64) -> Comments {
+    let c = |n: u32, who: &str, body: &str, ago: i64, likes: u32| {
+        comment(&format!("k_mock_{n}"), addon, who, body, now - ago, likes)
+    };
+    let mut pinned = c(
+        2,
+        "swofty",
+        "Thanks for all the reports! 0.1.26 fixes the long-race AI crash. Post here if you still see it.",
+        DAY,
+        41,
+    );
+    pinned.pinned = true;
+    pinned.author.role = Some("publisher".into());
+    let mut first = c(
+        1,
+        "ashton_r",
+        "The Phoenix finally handles like it should. Great update!",
+        40 * MIN,
+        12,
+    );
+    first.replies = 5;
+    first.first_replies = vec![
+        c(11, "jordi", "Agreed, Monaco is so much fun now.", 30 * MIN, 3),
+        c(
+            12,
+            "miacodes",
+            "Does it work with the 2008 season too?",
+            20 * MIN,
+            1,
+        ),
+        {
+            let mut r = c(
+                13,
+                "swofty",
+                "It does, both are on the same base car.",
+                10 * MIN,
+                6,
+            );
+            r.author.role = Some("publisher".into());
+            r
+        },
+    ];
+    for r in &mut first.first_replies {
+        r.parent = Some(first.id.clone());
+    }
+    let mut removed = c(5, "lap_spammer", "", 3 * HOUR, 0);
+    removed.deleted = true;
+    removed.replies = 1;
+    removed.first_replies = vec![{
+        let mut r = c(51, "kenji", "Reported.", 3 * HOUR - 5 * MIN, 2);
+        r.parent = Some(removed.id.clone());
+        r
+    }];
+    let mut staff = c(
+        7,
+        "kenji",
+        "If the game crashes on the first lap, check that no other AI tables addon is on.",
+        5 * HOUR,
+        9,
+    );
+    staff.author.role = Some("staff".into());
+    staff.edited_at = Some(now - 4 * HOUR);
+    let mut comments = vec![
+        first,
+        c(
+            3,
+            "jordi",
+            "Wet races with this are something else 🌧️",
+            90 * MIN,
+            8,
+        ),
+        c(4, "lena_f1", "Any chance of the 1991 cars next?", 2 * HOUR, 15),
+        removed,
+        c(
+            6,
+            "tommaso23",
+            "Installed it through the launcher, worked first time.",
+            4 * HOUR,
+            4,
+        ),
+        staff,
+        c(8, "priya", "The commentary lines are a nice touch.", 7 * HOUR, 2),
+        c(
+            9,
+            "oscar_p",
+            "Is there a way to turn off the classic HUD?",
+            10 * HOUR,
+            1,
+        ),
+        c(
+            10,
+            "felixr",
+            "Best addon on the launcher, no contest.",
+            2 * DAY,
+            22,
+        ),
+    ];
+    for c in &mut comments {
+        c.liked = c.likes > 10;
+    }
+    Comments {
+        count: 16,
+        next: Some("cursor_mock_2".into()),
+        pinned: Some(pinned),
+        comments,
+    }
+}
+
+/// The chat of any room: joins, a host change and a few lines, oldest first.
+pub fn room_chat(code: &str, now: i64) -> RoomChat {
+    let user = |id: &str| {
+        card(id).map(|c| RoomUser {
+            id: c.id,
+            name: c.name,
+            handle: c.handle,
+            avatar: c.avatar,
+        })
+    };
+    let line = |n: u32, who: &str, body: &str, ago: i64, system: Option<&str>| RoomMessage {
+        id: format!("c_{code}_{n:03}"),
+        from: user(who),
+        body: body.into(),
+        at: (now - ago) * 1000,
+        system: system.map(Into::into),
+    };
+    RoomChat {
+        messages: vec![
+            line(1, JORDI, "Jordi joined", 20 * MIN, Some("joined")),
+            line(2, "ashton_r", "Ashton joined", 18 * MIN, Some("joined")),
+            line(3, JORDI, "quali first, then a 50% race", 17 * MIN, None),
+            line(4, "ashton_r", "sounds good", 16 * MIN, None),
+            line(5, "miacodes", "Mia joined", 12 * MIN, Some("joined")),
+            line(6, "miacodes", "hi all! first time in a room", 11 * MIN, None),
+            line(7, JORDI, "welcome 👋 assists are up to you", 10 * MIN, None),
+            line(8, "tommaso23", "Tommaso left", 6 * MIN, Some("left")),
+            line(9, ME, "Swofty is the host now", 5 * MIN, Some("host")),
+            line(10, ME, "starting in 2 min, check your setups", 4 * MIN, None),
+            line(11, "ashton_r", "ready", MIN, None),
+        ],
+    }
+}
+
+/// Open and closed reports for the moderation page.
+pub fn reports(now: i64) -> Reports {
+    let report = |id: &str, kind: &str, who: &str, text: &str, reason: &str, ago: i64, closed: bool| Report {
+        id: id.into(),
+        at: now - ago,
+        reporter: card("kenji"),
+        target: ReportTarget {
+            kind: kind.into(),
+            id: format!("{id}_target"),
+            user: card(who),
+            text: text.into(),
+            addon: (kind == "comment").then(|| "swofty.f1-1990".into()),
+        },
+        reason: reason.into(),
+        note: if closed {
+            String::new()
+        } else {
+            "Posted the same thing in three rooms.".into()
+        },
+        state: if closed { "closed" } else { "open" }.into(),
+        action: closed.then(|| "dismiss".into()),
+        closed_by: closed.then(|| card("swofty")).flatten(),
+    };
+    Reports {
+        reports: vec![
+            report(
+                "rep_mock_1",
+                "room_message",
+                "lap_spammer",
+                "free coins at totally-legit.example",
+                "spam",
+                20 * MIN,
+                false,
+            ),
+            report(
+                "rep_mock_2",
+                "comment",
+                "lap_spammer",
+                "click here for free laps",
+                "spam",
+                3 * HOUR,
+                false,
+            ),
+            report("rep_mock_3", "user", "oscar_p", "", "other", 2 * DAY, true),
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_765_500_000;
+
+    #[test]
+    fn the_mock_has_every_state_the_screens_show() {
+        let f = friends(NOW);
+        let status = |s: Status| {
+            f.friends
+                .iter()
+                .filter(|x| x.user.presence.as_ref().is_some_and(|p| p.status == s))
+                .count()
+        };
+        assert!(status(Status::Online) >= 3 && status(Status::Away) == 1 && status(Status::Dnd) == 1);
+        assert!(status(Status::Offline) >= 5);
+        assert_eq!((f.incoming.len(), f.outgoing.len(), f.blocked.len()), (2, 1, 1));
+        let jordi = conversation(JORDI, NOW);
+        assert_eq!(jordi.messages.len(), 25);
+        assert!(
+            jordi
+                .messages
+                .windows(2)
+                .all(|w| w[0].id < w[1].id && w[0].at < w[1].at)
+        );
+        let kinds: std::collections::HashSet<_> = notifications(NOW).items.iter().map(|n| n.kind).collect();
+        assert_eq!(kinds.len(), 7);
+        assert_eq!(me(NOW).profile.friendship, Friendship::Me);
+        assert!(comments("any.addon", NOW).pinned.is_some());
+        assert!(
+            room_chat("F1-ABC123", NOW)
+                .messages
+                .iter()
+                .any(|m| m.system.is_some())
+        );
+    }
+
+    #[test]
+    fn search_puts_handle_prefixes_first_and_needs_two_characters() {
+        assert!(search("j").is_empty());
+        let hits: Vec<String> = search("@jo").into_iter().map(|u| u.handle).collect();
+        assert_eq!(hits[..3], ["jordi", "jordan_gp", "joaquin"]);
+        assert!(search("free").is_empty(), "blocked people are left out");
+    }
+}

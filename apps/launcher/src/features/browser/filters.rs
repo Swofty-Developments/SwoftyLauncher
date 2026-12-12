@@ -233,6 +233,13 @@ impl Shell {
         cx.notify();
     }
 
+    /// Turns every filter off, leaving the search.
+    pub(super) fn clear_facets(&mut self, cx: &mut Context<Self>) {
+        self.browser.facets.clear();
+        self.browser.hide_code = false;
+        cx.notify();
+    }
+
     pub(super) fn shelve(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let b = &mut self.browser;
         if b.landing || b.tab != tab {

@@ -69,7 +69,8 @@ fn activity_row(i: usize, e: &Activity, p: Palette) -> AnyElement {
 }
 
 impl Shell {
-    pub(super) fn stars_status(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// How the stars sync went, as an icon and, when `named`, a few words.
+    pub(super) fn stars_status(&self, named: bool, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let s = &self.browser.stars;
         let waiting = s.pending.len();
         let (icon, color, text) = if self.browser.feed.syncing {
@@ -132,8 +133,15 @@ impl Shell {
             .text_size(px(12.))
             .text_color(color)
             .child(Icon::new(icon).size(px(13.)))
-            .child(text)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .when(named, |d| d.child(text.clone()))
+            .tooltip(move |window, cx| {
+                let tip = if named {
+                    tip.clone()
+                } else {
+                    format!("{text}\n{tip}")
+                };
+                Tooltip::new(tip).build(window, cx)
+            })
             .on_click(cx.listener(|this, _, _, cx| Browser::sync_stars(this, cx)))
     }
 

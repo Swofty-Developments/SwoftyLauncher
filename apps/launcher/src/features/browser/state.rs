@@ -33,9 +33,9 @@ pub(crate) struct Browser {
     pub(crate) toasts: Vec<Notification>,
     pub(super) icons: HashMap<String, Arc<Image>>,
     pub(super) search: Entity<InputState>,
-    pub(super) window: AnyWindowHandle,
+    pub(crate) window: AnyWindowHandle,
     pub(super) trail: Trail,
-    pub(super) scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
     pub(super) grid_scroll: ListState,
     pub(super) grid_cache: Option<GridCache>,
     pub(super) catalog_revision: u64,
@@ -64,12 +64,18 @@ pub(crate) struct Browser {
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,
+    /// Whether the Filters popover under Discover's header is open.
+    pub(super) filters_open: bool,
+    /// The tab an addon's page shows.
+    pub(crate) detail_tab: DetailTab,
+    /// The Comments tab's thread.
+    pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
     pub(super) profiles: HashMap<String, Profile>,
     pub(super) profile_loading: BTreeSet<String>,
     pub(super) profile_failed: HashMap<String, String>,
     pub(super) author_sort: Sort,
-    pub(super) avatars: HashMap<String, Arc<Image>>,
+    pub(crate) avatars: HashMap<String, Arc<Image>>,
     pub(super) media: HashMap<String, Arc<Image>>,
     pub(super) media_pick: HashMap<String, usize>,
     pub(super) _search: Subscription,
@@ -155,6 +161,9 @@ impl Browser {
             facets: BTreeSet::new(),
             hide_code: false,
             activity_open: false,
+            filters_open: false,
+            detail_tab: DetailTab::Overview,
+            comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),
             profile_loading: BTreeSet::new(),
@@ -255,6 +264,11 @@ impl Browser {
 
     pub(crate) fn find(&self, id: &str) -> Option<&Addon> {
         self.addons.iter().find(|a| a.id == id)
+    }
+
+    /// Whether the user `id` publishes a listed addon, so the browser has a page for them.
+    pub(crate) fn publishes_listed(&self, id: &str) -> bool {
+        self.addons.iter().any(|a| a.published_by(id))
     }
 
     /// Whether `a` works in career rooms: one only they list, one whose version says so, or one the room server

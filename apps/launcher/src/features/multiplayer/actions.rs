@@ -64,7 +64,7 @@ impl Shell {
     /// Where the player's page stands once access to the rooms or to Co-op changed: a room they were looking at
     /// on a page that went with the access takes them to the page it lives under now.
     pub(crate) fn page_after_access(&self) -> Page {
-        let access = (self.nav_mp(), self.nav_coop());
+        let access = (self.signed_in(), self.nav_mp());
         let room = (self.rooms.home, self.room_home());
         after_access_change(access, self.navigation.page, room, self.rooms.away)
     }
@@ -325,6 +325,11 @@ impl Shell {
         if !code.is_empty() {
             self.room_play(Start::Join(code), window, cx);
         }
+    }
+
+    /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks.
+    pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.room_play(Start::Join(code), window, cx);
     }
 
     pub(crate) fn room_leave(&mut self, cx: &mut Context<Self>) {
