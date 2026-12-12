@@ -12,6 +12,7 @@ mod model;
 mod needs;
 mod options;
 mod page;
+mod panel;
 mod problems;
 mod row;
 mod select;
