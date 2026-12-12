@@ -1,0 +1,66 @@
+{
+ "schema": 1,
+ "name": "Ai_BehaviourTestAlongsideRecursive_Evaluate",
+ "table": "functions",
+ "author": "sim",
+ "row": {
+  "addr": "0x140622c50",
+  "level": "L2",
+  "subsystem": "ai",
+  "proto": "uint64_t Ai_BehaviourTestAlongsideRecursive_Evaluate(void *test, void *unused, void *sys)",
+  "evidence": "decomp:re/decomp/140622c50.c;xref:0x145634d30",
+  "notes": "Slot 4 (+0x20) of the BehaviourTestAlongsideRecursive vtable 0x145634d10 (KB). Calls slot 5 (zeroes +0x50..+0x177) first; car = byte test+0x1d, car records sys+0xa8 (0x508 stride), count sys+8; returns 0 when [[rec+0x30]+0x17c] bit 5 is set. Builds three 27-wide reachability bit matrices of 0x60 bytes at test+0x58 (masks +0x50|+0x58), +0xb8 (+0x50) and +0x118 (+0x58) with Ai_BehaviourTestAlongsideRecursive_MarkReachable (bits a*27+b and b*27+a, no bound: past the 0x178-byte test from 29 cars) and stores the longest chain from Ai_BehaviourTestAlongsideRecursive_ChainDepth at test+0x50 (matrix +0xb8) and test+0x54 (matrix +0x118). Only this function reads the matrices; other behaviours read +0x50/+0x54 (0x1406657c7, 0x1406674a1, 0x1406678b5). Returns 0."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_alongside_recursive_evaluate",
+  "section": ".xtls",
+  "pattern": "41 56 56 57 53 48 83 EC 38 4C 89 C7 48 89 CE 48 8B 01",
+  "match": "0x140622c50",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x140622c50",
+  "kind": "func_start",
+  "names": [
+   "Ai_BehaviourTestAlongsideRecursive_Evaluate"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/ai/ai_alongside_guard.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x140622c90",
+  "made_on_target": "0x140622c90",
+  "twin": "made on steam-26566308; the target 0x140622c90 is KB 0x140622c50: Ai_TestGraph_EvalDistanceSpeedA (0x621660) and Ai_HashMap_FindIndexU64 (0x63bcc0) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140622c90",
+    "target": "0x140622c90"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f791857e4dbdac2e99dd71b9c099d057641e3bbec68f0eb1be9419ece846c6e1"
+  }
+ ]
+}

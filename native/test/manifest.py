@@ -70,6 +70,7 @@ UNITS = [
     Unit('ai_corner', 'AI brake line guard unit test'),
     Unit('ai_curves', 'AI team curves guard unit test'),
     Unit('ai_line_set', 'AI line set guard unit test'),
+    Unit('ai_alongside', 'AI alongside port unit test'),
     Unit('ai_marker_cap', 'AI marker cap guard unit test'),
     Unit('ai_vehicle_slots', 'AI vehicle slot guard unit test'),
     Unit('collision_pool', 'Collision tile pool unit test'),

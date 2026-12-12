@@ -16,8 +16,6 @@ namespace swofty_core::capacity::placement {
 inline constexpr std::string_view STEAM_SHA = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389";
 inline constexpr std::string_view FIXTURE_WORLD = "gt3_capacity";
 inline constexpr std::string_view FIXTURE_LIST = "swy_gt3";
-inline constexpr std::string_view FIXTURE_TRACK = "bahrain";
-inline constexpr std::size_t FIXTURE_ENTRANTS = 60;
 inline constexpr std::size_t STOCK_SLOTS = 32;
 inline constexpr std::size_t KINDS = 9;
 inline constexpr std::size_t HIGH_SLOTS = VEHICLES - STOCK_SLOTS;
@@ -92,15 +90,15 @@ bool deactivate_marker(Requests entries, std::size_t kind, std::size_t slot, std
 // kinds 1–4 calls request vtable slot 0 with flags=0, then the paired allocator vtable + 0x38 release.
 struct FixtureScope {
     std::string_view mode;
-    std::string_view entrant_list;
-    std::string_view track;
     std::size_t entrants = 0;
     bool opted_in = false;
     bool formation_disabled = false;
     bool sites_verified = false;
 };
 
-// The initial 60-car fixture is an offline, single-player Bahrain GP. Unknown or partial session facts refuse it.
+// A grid past the stock 32 slots is an offline, single-player Grand Prix of 33 to VEHICLES entrants on a box that owns
+// the capacity world (its archive holds the high grid slots, which the launcher refuses as world edits). Unknown or
+// partial session facts refuse it.
 inline constexpr bool capacity_world(std::string_view world)
 {
     return world == FIXTURE_WORLD;
@@ -108,7 +106,7 @@ inline constexpr bool capacity_world(std::string_view world)
 
 inline constexpr bool capacity_archive_ready(std::string_view track, std::span<const std::string> installed_tracks)
 {
-    if (track != FIXTURE_TRACK)
+    if (track.empty())
         return false;
     for (const auto &installed : installed_tracks)
         if (installed == track)
@@ -119,7 +117,7 @@ inline constexpr bool capacity_archive_ready(std::string_view track, std::span<c
 inline constexpr bool fixture_scope(const FixtureScope &scope)
 {
     return scope.opted_in && scope.sites_verified && scope.formation_disabled && scope.mode == "grand_prix" &&
-           scope.entrant_list == FIXTURE_LIST && scope.track == FIXTURE_TRACK && scope.entrants == FIXTURE_ENTRANTS;
+           scope.entrants > STOCK_SLOTS && scope.entrants <= VEHICLES;
 }
 
 // Capture admission before publishing high markers. The world can still unload when the menu has already changed

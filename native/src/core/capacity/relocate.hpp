@@ -16,6 +16,9 @@ bool applied(const Plan &p);
 
 // Disarm new high registrations. The existing admitted world keeps its cleanup authorization.
 void placement_close_registration();
+// Whether the grid past the stock 32 slots is switched on (SWOFTY_CAP_GT3_PLACEMENT=1).
+bool placement_requested();
+// Opens high registrations for the session about to load, or says why it may not.
 const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
                             bool formation_disabled);
 
