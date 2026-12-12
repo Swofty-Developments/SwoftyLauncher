@@ -22,13 +22,15 @@ use swofty_i18n::{tr, trf, trn};
 use crate::shell::{Page, Shell};
 use crate::ui::form::{SettingsSection, side_nav_item};
 use crate::ui::theme::Palette;
-use crate::ui::tokens::space::GUTTER;
-use group::{Group, Query};
+use group::{Card, Group, Query};
 
 pub use usage::{GameCopy, clear_logs_at_start, low_space_warning};
 
-const NAV_WIDTH: f32 = 220.;
-const CONTENT_WIDTH: f32 = 760.;
+const NAV_WIDTH: f32 = 260.;
+const CONTENT_PAD_X: f32 = 36.;
+const SECTION_GAP: f32 = 24.;
+/// The content width (unscaled, rail excluded) from which section cards sit in two columns.
+const TWO_COLUMNS_FROM: f32 = 1300.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Category {
@@ -281,61 +283,51 @@ impl Shell {
         if query.is_some() || matches!(category, Category::Account | Category::Privacy) {
             privacy::SocialSettings::load(self, cx);
         }
+        let two = two_columns(self.layout.window_width / crate::ui::scale::current() - NAV_WIDTH);
         let (rail, content) = match &query {
             Some(query) => {
                 let found = self.settings_search(query, cx);
                 let counts = found.iter().map(|(c, rows)| (*c, rows.len())).collect();
                 (
                     self.settings_rail(category, Some(counts), p, cx),
-                    search_results(found, p),
+                    search_results(found, two, p),
                 )
             }
             None => (
                 self.settings_rail(category, None, p, cx),
-                self.settings_category_page(category, p, cx),
+                self.settings_category_page(category, two, p, cx),
             ),
         };
         let scroll = match &query {
             Some(_) => SharedString::from("settings-scroll-search"),
             None => SharedString::from(format!("settings-scroll-{category:?}")),
         };
-        v_flex()
+        h_flex()
             .size_full()
-            .child(self.header(
-                Page::Settings.label(),
-                tr("Launcher options, and where Swofty keeps its files").to_owned(),
-                div(),
-                p,
-            ))
+            .items_start()
+            .child(rail)
             .child(
-                h_flex()
+                div()
+                    .id(scroll)
                     .flex_1()
-                    .min_h_0()
-                    .items_start()
-                    .gap(px(24.))
-                    .px(px(GUTTER))
-                    .child(rail)
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
                     .child(
-                        div()
-                            .id(scroll)
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .child(
-                                v_flex()
-                                    .max_w(px(CONTENT_WIDTH))
-                                    .gap(px(24.))
-                                    .pb(px(28.))
-                                    .pr(px(8.))
-                                    .child(content),
-                            ),
+                        v_flex()
+                            .w_full()
+                            .px(px(CONTENT_PAD_X))
+                            .pt(px(28.))
+                            .pb(px(40.))
+                            .gap(px(SECTION_GAP))
+                            .child(content),
                     ),
             )
             .into_any_element()
     }
 
-    /// The search box and the categories; while searching, only the categories with matches and their counts.
+    /// The full-height panel on the left: the page's name, the search box and the categories; while searching,
+    /// only the categories with matches and their counts.
     fn settings_rail(
         &self,
         current: Category,
@@ -351,11 +343,28 @@ impl Shell {
             None => Category::ALL.into_iter().map(|c| (c, None)).collect(),
         };
         v_flex()
+            .id("settings-rail")
             .w(px(NAV_WIDTH))
             .flex_shrink_0()
-            .gap(px(2.))
+            .h_full()
+            .overflow_y_scroll()
+            .bg(p.chrome)
+            .border_r_1()
+            .border_color(p.border_variant)
+            .px(px(14.))
+            .pt(px(22.))
+            .pb(px(16.))
+            .gap(px(3.))
+            .child(
+                div()
+                    .px(px(6.))
+                    .pb(px(10.))
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(Page::Settings.label()),
+            )
             .children(search.as_ref().map(|input| {
-                div().pb(px(10.)).child(
+                div().pb(px(12.)).child(
                     Input::new(input).cleanable(true).prefix(
                         Icon::new(IconName::Search)
                             .size(px(14.))
@@ -365,7 +374,7 @@ impl Shell {
             }))
             .child(
                 v_flex()
-                    .gap(px(2.))
+                    .gap(px(3.))
                     .tab_group()
                     .children(shown.into_iter().map(|(category, count)| {
                         let (shell, search) = (shell.clone(), search.clone());
@@ -390,8 +399,11 @@ impl Shell {
                         match count {
                             Some(n) => item.child(
                                 div()
+                                    .px(px(7.))
+                                    .rounded_full()
+                                    .bg(p.elevated)
                                     .text_size(px(12.))
-                                    .text_color(p.text_placeholder)
+                                    .text_color(p.text_muted)
                                     .child(n.to_string()),
                             ),
                             None => item,
@@ -414,29 +426,20 @@ impl Shell {
     fn settings_category_page(
         &mut self,
         category: Category,
+        two: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let groups = self.settings_groups(category, p, cx);
+        let cards = self
+            .settings_groups(category, p, cx)
+            .into_iter()
+            .map(Group::card)
+            .collect();
         v_flex()
-            .gap(px(24.))
-            .child(
-                v_flex()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(category.label()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(p.text_muted)
-                            .child(category.description()),
-                    ),
-            )
-            .children(groups.into_iter().map(Group::section))
+            .w_full()
+            .gap(px(SECTION_GAP))
+            .child(page_title(category.label(), category.description(), p))
+            .child(lay_out(cards, two))
             .into_any_element()
     }
 
@@ -472,35 +475,92 @@ impl Shell {
     }
 }
 
-/// The search's answer: each matching category's rows in one card under its name.
-fn search_results(found: Vec<(Category, Vec<AnyElement>)>, p: Palette) -> AnyElement {
-    let total: usize = found.iter().map(|(_, rows)| rows.len()).sum();
-    let head = v_flex()
-        .gap(px(4.))
+/// Whether a content area this wide (unscaled) lays its section cards out in two columns.
+fn two_columns(content_width: f32) -> bool {
+    content_width >= TWO_COLUMNS_FROM
+}
+
+/// Which column each card goes in, by row count: each card joins the shorter column so far. `true` is the right.
+fn columns(weights: &[usize]) -> Vec<bool> {
+    let (mut left, mut right) = (0, 0);
+    weights
+        .iter()
+        .map(|&w| {
+            let right_side = right < left;
+            if right_side {
+                right += w;
+            } else {
+                left += w;
+            }
+            right_side
+        })
+        .collect()
+}
+
+/// The page's section cards: one full-width column, or two side by side on wide windows, where cards that
+/// span both columns come first.
+fn lay_out(cards: Vec<Card>, two: bool) -> Div {
+    let column = || v_flex().flex_1().min_w_0().gap(px(SECTION_GAP));
+    if !two {
+        return column().w_full().children(cards.into_iter().map(|c| c.section));
+    }
+    let (full, halves): (Vec<Card>, Vec<Card>) = cards.into_iter().partition(|c| c.full);
+    let sides = columns(&halves.iter().map(|c| c.weight).collect::<Vec<_>>());
+    let (mut left, mut right) = (column(), column());
+    for (card, right_side) in halves.into_iter().zip(sides) {
+        if right_side {
+            right = right.child(card.section);
+        } else {
+            left = left.child(card.section);
+        }
+    }
+    column()
+        .w_full()
+        .children(full.into_iter().map(|c| c.section))
+        .child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap(px(SECTION_GAP))
+                .child(left)
+                .child(right),
+        )
+}
+
+fn page_title(title: &str, description: &str, p: Palette) -> Div {
+    v_flex()
+        .gap(px(6.))
         .child(
             div()
-                .text_size(px(20.))
+                .text_size(px(24.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(tr("Search results")),
+                .child(title.to_owned()),
         )
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(px(14.))
                 .text_color(p.text_muted)
-                .child(if total == 0 {
-                    tr("No settings match. Try another word, or press Esc to go back.").to_owned()
-                } else {
-                    trf!(
-                        "{settings}. Press Esc to go back.",
-                        settings = trn(total, "{count} setting matches", "{count} settings match")
-                    )
-                }),
-        );
-    v_flex()
-        .gap(px(24.))
-        .child(head)
-        .children(found.into_iter().map(|(category, rows)| {
-            rows.into_iter().fold(
+                .child(description.to_owned()),
+        )
+}
+
+/// The search's answer: each matching category's rows in one card under its name.
+fn search_results(found: Vec<(Category, Vec<AnyElement>)>, two: bool, p: Palette) -> AnyElement {
+    let total: usize = found.iter().map(|(_, rows)| rows.len()).sum();
+    let description = if total == 0 {
+        tr("No settings match. Try another word, or press Esc to go back.").to_owned()
+    } else {
+        trf!(
+            "{settings}. Press Esc to go back.",
+            settings = trn(total, "{count} setting matches", "{count} settings match")
+        )
+    };
+    let cards = found
+        .into_iter()
+        .map(|(category, rows)| Card {
+            weight: rows.len() + 1,
+            full: false,
+            section: rows.into_iter().fold(
                 SettingsSection::new(category.label()).action(
                     h_flex()
                         .gap(px(6.))
@@ -511,14 +571,34 @@ fn search_results(found: Vec<(Category, Vec<AnyElement>)>, p: Palette) -> AnyEle
                         .child(category.description()),
                 ),
                 SettingsSection::row,
-            )
-        }))
+            ),
+        })
+        .collect();
+    v_flex()
+        .w_full()
+        .gap(px(SECTION_GAP))
+        .child(page_title(tr("Search results"), &description, p))
+        .child(lay_out(cards, two))
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AddonRecheck, Category, addon_recheck_description};
+    use super::{AddonRecheck, Category, addon_recheck_description, columns, two_columns};
+
+    #[test]
+    fn cards_join_the_shorter_column() {
+        assert_eq!(columns(&[2, 2, 2, 2]), [false, true, false, true]);
+        assert_eq!(columns(&[6, 2, 2, 2]), [false, true, true, true]);
+        assert_eq!(columns(&[3, 5, 2]), [false, true, false]);
+        assert!(columns(&[]).is_empty());
+    }
+
+    #[test]
+    fn two_columns_only_on_wide_content() {
+        assert!(!two_columns(1100.));
+        assert!(two_columns(1340.));
+    }
 
     #[test]
     fn deep_links_name_every_category() {

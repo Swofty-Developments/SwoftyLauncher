@@ -13,7 +13,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::server::api::{Api, ApiError};
-use swofty_core::social::{Friends, Me, Privacy, Profile, ProfileEdit, Status, UserCard};
+use swofty_core::social::{Badge, Friends, Me, Privacy, Profile, ProfileEdit, Status, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::Category;
@@ -47,6 +47,7 @@ pub(super) fn mock_profile() -> Profile {
             handle: "swofty".into(),
             name: "Swofty".into(),
             accent: Some("#8b7fd6".into()),
+            badges: vec![Badge::Staff, Badge::Creator],
             ..Default::default()
         },
         privacy: Some(Privacy::default()),
@@ -95,6 +96,13 @@ impl SocialSettings {
             .as_ref()
             .map(|p| p.user.handle.clone())
             .filter(|h| !h.is_empty())
+    }
+
+    pub(super) fn badges(&self) -> Vec<Badge> {
+        self.profile
+            .as_ref()
+            .map(|p| p.user.badges.clone())
+            .unwrap_or_default()
     }
 
     fn privacy(&self) -> Option<Privacy> {
