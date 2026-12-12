@@ -9,7 +9,7 @@ rings after the encode. The sound is a low swell and a soft pad, with no chime o
 --voice mixes an optional voice line (any mono or stereo WAV) in over it; the shipped videos have none.
 The wordmark is Segoe UI Bold (--font names another copy of segoeuib.ttf off Windows).
 
-  python make_intro.py --logo logo.png [--format mp4 f1m] [--voice voice.wav] [--out DIR]
+  python make_intro.py --logo logo.png [--format mp4 f1m f1m-webm] [--voice voice.wav] [--out DIR]
   -> DIR/swofty_intro.wav, one video per --format and two stills
 
 --format (one or both; the frames are drawn once and fed to each encoder):
@@ -19,6 +19,9 @@ The wordmark is Segoe UI Bold (--font names another copy of segoeuib.ttf off Win
   f1m   DIR/startup.mp4, H.264 High + AAC 48 kHz stereo, faststart, about 5 MB: F1 Manager 2024 plays
         its movies as MP4 through Windows Media Foundation, and this one is the core's `startup` movie
         (games/f1_manager_24/startup_intro/startup.mp4).
+  f1m-webm  DIR/startup.webm, VP9 CRF 4 + Opus 48 kHz stereo, about 5 MB: the same movie for F1 Manager
+        2024 under Proton, which shows a test pattern in place of an H.264 video it has no transcode of
+        and decodes VP9 itself (games/f1_manager_24/startup_intro/startup.webm).
 """
 import argparse, os, subprocess, wave
 import numpy as np
@@ -42,6 +45,9 @@ FORMATS = {
                             "-tune", "grain", "-pix_fmt", "yuv420p", "-color_primaries", "bt709",
                             "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart",
                             "-c:a", "aac", "-b:a", "160k", "-ar", str(SR), "-ac", "2"]),
+    "f1m-webm": ("startup.webm", ["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-crf", "4", "-b:v", "0",
+                                  "-deadline", "good", "-cpu-used", "2", "-row-mt", "1", "-tile-columns", "2",
+                                  "-c:a", "libopus", "-b:a", "160k", "-ar", str(SR), "-ac", "2"]),
 }
 
 
