@@ -64,6 +64,32 @@ The homepage in `docs/.vitepress/theme/components/Landing.vue` and `docs/.vitepr
 
 `packages/formats/src/nefs.rs` reads the NeFS 1.6 archive layout that NefsEdit documents, <https://github.com/victorbush/ego.nefsedit>. It is written from scratch and contains no NefsEdit code.
 
+## Unreal formats
+
+`packages/formats/src/unreal/` reads and writes the Unreal Engine 5 pak, IoStore and zen package layouts that F1 Manager 2024 uses. It is written from scratch from the published layouts of those formats. Its CityHash64, `packages/formats/src/unreal/cityhash.rs`, is a port of CityHash v1.1 by Google, <https://github.com/google/cityhash>, under the MIT licence below. Oodle-compressed blocks are decoded by the `oozextract` crate, <https://github.com/lvlvllvlvllvlvl/oozextract>, a Rust port of the ooz decompressor that its crate declares MIT-licensed.
+
+```
+Copyright (c) 2011 Google, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
 ## Simplified Suite
 
 The built-in Team Simplified addon, `addons/simplified`, reads the `.serps` package format of the Simplified Suite by Team Simplified, <https://github.com/TeamSimplified/simplified-suite>. Its `mod.serps` reader (`src/serps.rs`) and its package root, content root and entry path checks (`src/package.rs`) are ported from `ModManifest.cs`, `ModImport.cs` and `ModStaging.cs` of the Simplified Launcher, with Team Simplified's permission. The texture array layout and slice merge behind the `erp.merge-slices` operation (`packages/formats/src/texarray.rs`, used by `packages/core/src/erpbuild.rs`) are ported from `src/texarray.rs` of the Team Simplified addon for Swofty Launcher, which ports them from `merge_resources.py` of the Simplified Launcher and `LogoBaker.cs` and `LogoSource.cs` of the Simplified Team Editor. The Simplified Suite is licensed under the GNU General Public License version 3, which section 13 lets this AGPL-3.0-or-later program combine with.

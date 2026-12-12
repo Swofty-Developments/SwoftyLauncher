@@ -1,8 +1,11 @@
 //! Unreal Engine 5 containers: pak files, IoStore (utoc/ucas) containers and zen packages, as F1 Manager 2024
 //! ships them.
 
+pub mod cityhash;
+pub mod iostore;
 pub mod oodle;
 pub mod pak;
+pub mod zen;
 
 mod archive;
 
