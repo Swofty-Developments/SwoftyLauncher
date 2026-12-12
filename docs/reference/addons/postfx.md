@@ -482,6 +482,16 @@ SWOFTY_POSTFX_BURST_DUMP=C:\frames
 [postfx] SWOFTY_POSTFX=0; every pass is off
 ```
 
+### Skipping a pass without native data
+
+Set `"requires_data": true` on a pass that only draws when it has bytes from its addon's
+native code. The core skips the pass until `set_data` supplies a non-empty payload.
+The next frame after `clear_data` skips it again. Camera filters, options and the GPU
+budget still apply. Passes without this option still run with an empty payload.
+
+A skipped pass does not update its output texture. Gate any consumer that needs fresh
+output from that pass, or handle the skipped output explicitly.
+
 ### Replacing stock lens droplets
 
 A native addon can call `swofty::postfx::replace_stock_lens(addon_id, pass, true)` before entering a
