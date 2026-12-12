@@ -71,6 +71,14 @@ public:
             s_.bytes[rel8] = uint8_t(d);
     }
 
+    // An absolute jump to a fixed address.
+    void to(uint64_t target)
+    {
+        static constexpr uint8_t JUMP_ABS[6] = {0xff, 0x25, 0, 0, 0, 0};
+        raw(JUMP_ABS, sizeof JUMP_ABS);
+        raw(reinterpret_cast<const uint8_t *>(&target), 8);
+    }
+
     void back()
     {
         static constexpr uint8_t JUMP_ABS[6] = {0xff, 0x25, 0, 0, 0, 0};

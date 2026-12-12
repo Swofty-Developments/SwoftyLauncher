@@ -196,6 +196,49 @@ static void run_tests()
     s = wd::run(add_bt.b, sizeof add_bt.b, 0x140669f3b, 5, add_and_bt);
     expect(stub_starts(s, {0x48, 0x01, 0xc2, 0x8b, 0x02, 0x48, 0x0f, 0xa3, 0xc1}) && s.original == 8,
            "a listed 64-bit add starts the run of the bt after it and is copied as it is");
+
+    // Ai_BehaviourTestAlongsideRecursive_MarkReachable 0x140622e34: bt edx, ecx; jae 0x140622eb6, under one hook.
+    Code bt_jae{0x0f, 0xa3, 0xca, 0x73, 0x7d};
+    const uint64_t bt_only[] = {0x140622e34};
+    s = wd::run(bt_jae.b, sizeof bt_jae.b, 0x140622e34, 5, bt_only);
+    expect(stub_starts(s, {0x48, 0x0f, 0xa3, 0xca, 0x72, 0x0e, 0xff, 0x25, 0, 0, 0, 0, 0xb6, 0x2e, 0x62, 0x40, 0x01, 0, 0, 0}) &&
+               s.original == 5,
+           "a covered jae becomes jb over an absolute jump to its target, and the run takes the whole span");
+    // Ai_Lateral_AddOpponentIntervals 0x140666024: test edx, eax; jne 0x140665ff0; mov rbp, [r13+0xa8].
+    Code test_jne{0x85, 0xc2, 0x75, 0xc8, 0x49, 0x8b, 0xad, 0xa8, 0x00, 0x00, 0x00};
+    const uint64_t test_only[] = {0x140666024};
+    s = wd::run(test_jne.b, sizeof test_jne.b, 0x140666024, 11, test_only);
+    expect(stub_starts(s, {0x48, 0x85, 0xc2, 0x74, 0x0e, 0xff, 0x25, 0,    0,    0,    0,    0xf0, 0x5f,
+                           0x66, 0x40, 0x01, 0,    0,    0,    0x49, 0x8b, 0xad, 0xa8, 0x00, 0x00, 0x00}) &&
+               s.original == 11,
+           "a jcc in the middle of the span is re-encoded and what follows it in the span is copied");
+    // Ai_BehaviourTestBlock_Evaluate 0x140625a0a: cmp dword [rax+0x50], 0; jmp 0x140625a24.
+    Code cmp_jmp{0x83, 0x78, 0x50, 0x00, 0xeb, 0x14, 0x83, 0x78, 0x58, 0x00};
+    const uint64_t cmp_and_next[] = {0x140625a0a, 0x140625a10};
+    s = wd::run(cmp_jmp.b, sizeof cmp_jmp.b, 0x140625a0a, 6, cmp_and_next);
+    expect(stub_starts(s, {0x48, 0x83, 0x78, 0x50, 0x00, 0xff, 0x25, 0, 0, 0, 0, 0x24, 0x5a, 0x62, 0x40, 0x01, 0, 0, 0}) &&
+               s.original == 6,
+           "a jmp ending the span becomes an absolute jump and the run stops there");
+    // Ai_BehaviourTestAlongside_Evaluate 0x140621e98: mov r15d, 1; mov ecx, r14d; shl r15d, cl; or [rdi+0x58], r15d;
+    // mov eax, [rdi+0x50], whose next instruction is a branch target, so the run starts four instructions before it.
+    Code evaluate{0x41, 0xbf, 0x01, 0x00, 0x00, 0x00, 0x44, 0x89, 0xf1, 0x41, 0xd3, 0xe7,
+                  0x44, 0x09, 0x7f, 0x58, 0x8b, 0x47, 0x50, 0x49, 0x8b, 0x4c, 0x34, 0x18};
+    const uint64_t evaluate_run[] = {0x140621e98, 0x140621e9e, 0x140621ea1, 0x140621ea4, 0x140621ea8};
+    s = wd::run(evaluate.b, sizeof evaluate.b, 0x140621e98, 6, evaluate_run);
+    expect(stub_starts(s, {0x49, 0xc7, 0xc7, 0x01, 0x00, 0x00, 0x00, 0x4c, 0x89, 0xf1, 0x49,
+                           0xd3, 0xe7, 0x4c, 0x09, 0x7f, 0x58, 0x48, 0x8b, 0x47, 0x50}) &&
+               s.original == 19,
+           "a run started by a widened mov of 1 reaches a load four instructions on and returns at the branch target");
+    Code jmp_mid{0xd3, 0xe2, 0xeb, 0x01, 0x90, 0x90, 0x90};
+    const uint64_t shl_only[] = {0x5000};
+    s = wd::run(jmp_mid.b, sizeof jmp_mid.b, 0x5000, 5, shl_only);
+    expect(!s.ok && std::strstr(s.error, "re-encode"), "a jmp that does not end the span is refused");
+    Code jrcxz{0xd3, 0xe2, 0xe3, 0x01, 0x90, 0x90, 0x90};
+    s = wd::run(jrcxz.b, sizeof jrcxz.b, 0x5000, 5, shl_only);
+    expect(!s.ok && std::strstr(s.error, "re-encode"), "a jrcxz has no inverted form: refused");
+    Code call{0xd3, 0xe2, 0xe8, 0x00, 0x00, 0x00, 0x00};
+    s = wd::run(call.b, sizeof call.b, 0x5000, 7, shl_only);
+    expect(!s.ok && std::strstr(s.error, "re-encode"), "a call is refused");
 }
 
 #if defined(__x86_64__) && defined(__linux__)
@@ -206,17 +249,34 @@ struct Regs {
     uint64_t rbx = 0, rcx = 0, rdx = 0;
 };
 
+// The executable page the stubs run from, with a landing at TAKEN for a re-encoded jump that is taken: mov rdx, 0x77;
+// ret.
+static constexpr size_t TAKEN = 0x800;
+
+static uint8_t *exec_page()
+{
+    static uint8_t *page = [] {
+        auto *p =
+            static_cast<uint8_t *>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (p != MAP_FAILED) {
+            static constexpr uint8_t LANDING[] = {0x48, 0xc7, 0xc2, 0x77, 0x00, 0x00, 0x00, 0xc3};
+            std::memcpy(p + TAKEN, LANDING, sizeof LANDING);
+        }
+        return p;
+    }();
+    return page;
+}
+
 static Regs execute(const cap::extstub::Stub &s, Regs r)
 {
-    static uint8_t *page =
-        static_cast<uint8_t *>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    uint8_t *page = exec_page();
     if (page == MAP_FAILED || !s.ok)
         return {};
     std::memcpy(page, s.bytes, s.length);
     page[s.length] = 0xc3;
     uint64_t back = reinterpret_cast<uint64_t>(page + s.length);
     std::memcpy(page + s.back, &back, sizeof back);
-    __builtin___clear_cache(reinterpret_cast<char *>(page), reinterpret_cast<char *>(page + s.length + 1));
+    __builtin___clear_cache(reinterpret_cast<char *>(page), reinterpret_cast<char *>(page + TAKEN + 8));
     asm volatile("push %%rsi\n\t"
                  "mov 0(%%rsi), %%rbx\n\t"
                  "mov 8(%%rsi), %%rcx\n\t"
@@ -264,6 +324,25 @@ static void execute_tests()
     out = execute(l, {.rbx = 1ull << 40, .rcx = sizeof ids[0], .rdx = reinterpret_cast<uint64_t>(ids)});
     expect(l.original == 7 && out.rbx == 1 && out.rcx == 40,
            "a run led by a 64-bit add loads the id and shifts the 64-bit mask by it");
+
+    // bt edx, ecx; jae +0x10, sited so that its target is the landing: taken it sets rdx to 0x77, not taken it returns
+    // through the jump back with rdx as it was.
+    if (exec_page() == MAP_FAILED)
+        return;
+    Code bt_jae{0x0f, 0xa3, 0xca, 0x73, 0x10};
+    const uint64_t bt_at = reinterpret_cast<uint64_t>(exec_page()) + TAKEN - 0x15;
+    const uint64_t bt_only[] = {bt_at};
+    cap::extstub::Stub b = wd::run(bt_jae.b, sizeof bt_jae.b, bt_at, 5, bt_only);
+    out = execute(b, {.rcx = 40, .rdx = 1ull << 40});
+    expect(b.ok && out.rdx == 1ull << 40, "id 40's bit is set: the widened bt sets CF and the jae is not taken");
+    out = execute(b, {.rcx = 8, .rdx = 1ull << 40});
+    expect(b.ok && out.rdx == 0x77, "id 8's bit is clear (no aliasing onto id 40): the jae is taken to its target");
+    Code test_jmp{0x85, 0xd2, 0xeb, 0x10};
+    const uint64_t jmp_at = reinterpret_cast<uint64_t>(exec_page()) + TAKEN - 0x14;
+    const uint64_t test_only[] = {jmp_at};
+    cap::extstub::Stub t = wd::run(test_jmp.b, sizeof test_jmp.b, jmp_at, 4, test_only);
+    out = execute(t, {.rdx = 1ull << 40});
+    expect(t.ok && out.rdx == 0x77, "a re-encoded jmp always goes to its target");
 }
 
 #endif

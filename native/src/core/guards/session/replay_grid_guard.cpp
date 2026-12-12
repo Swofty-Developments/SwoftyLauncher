@@ -1,4 +1,5 @@
 #include "core/guards/session/replay_grid_logic.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
@@ -9,7 +10,10 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -56,6 +60,13 @@
 // 50 ms on a build whose class vtables moved) does not land in a race frame.
 //
 // SWOFTY_REPLAY_GRID_GUARD=0 turns it off.
+//
+// SWOFTY_REPLAY_GRID_GUARD_SIZES=1 (diagnostics) measures every recordable's state at the same site: its largest
+// state so far and the cars in the engine's vehicle table when it was reached, logged as `[replay] sizes:` once the
+// state passes 1 KB and again each time it grows by a quarter or passes 0xffff, the most the recorder stores (its size
+// field is 16 bits, its scratch buffer 0x10080 bytes). Recordables are told apart by their registry object, since the
+// recorder walks several registries on their own threads. Every minute a summary lists every recordable of 1 KB or
+// more, largest first. A field of 20 cars and one of 22 give each recordable's bytes per car.
 
 namespace {
 
@@ -69,6 +80,8 @@ runtime::replay_grid::Emptied emptied;
 std::once_flag classes_once;
 bool classes_ok = false;
 safetyhook::MidHook h_full, h_delta;
+runtime::replay_grid::Sizes sizes;
+std::atomic<bool> sizes_on{false};
 
 uint64_t &slot(SwoftyContext *c, uint32_t off) { return *reinterpret_cast<uint64_t *>(c->rsp + off); }
 
@@ -224,9 +237,66 @@ uintptr_t recordable_of_entry(SwoftyContext *c)
     return rec;
 }
 
+uint32_t live_vehicles()
+{
+    swofty_core::capacity::VehicleTable t = swofty_core::capacity::live_vehicle_table();
+    uint8_t n = 0;
+    if (t.count)
+        swofty::mem::read(t.count, n);
+    return n;
+}
+
+void log_size_summary()
+{
+    namespace rg = runtime::replay_grid;
+    struct Big {
+        std::string name;
+        uint32_t max, vehicles;
+    };
+    std::vector<Big> big;
+    sizes.each_big([&](const rg::SizeRow &r) {
+        big.push_back({r.name[0] ? r.name : "?", r.max.load(std::memory_order_relaxed), r.vehicles});
+    });
+    std::sort(big.begin(), big.end(), [](const Big &a, const Big &b) { return a.max > b.max; });
+    swofty::log("[replay] sizes, %u cars now: %zu recordables of 1 KB or more", live_vehicles(), big.size());
+    std::string line;
+    for (size_t k = 0; k < big.size(); k++) {
+        char item[96];
+        snprintf(item, sizeof item, "%s%s %u/%u", line.empty() ? "" : ", ", big[k].name.c_str(), big[k].max, big[k].vehicles);
+        line += item;
+        if (k % 4 == 3 || k + 1 == big.size()) {
+            swofty::log("[replay] sizes (bytes/cars): %s", line.c_str());
+            line.clear();
+        }
+    }
+}
+
+void note_size(SwoftyContext *c)
+{
+    namespace rg = runtime::replay_grid;
+    if (sizes.summary_due(GetTickCount64()))
+        log_size_summary();
+    const uint64_t pos = slot(c, rg::STREAM_POS), base = slot(c, rg::STREAM_BASE);
+    if (pos <= base)
+        return;
+    bool fresh = false;
+    const size_t at = sizes.slot_of(recordable_of_entry(c), fresh);
+    if (!sizes.grows(at, pos - base))
+        return;
+    const std::string name = name_of(c->r13);
+    const uint32_t cars = live_vehicles();
+    if (sizes.note(at, pos - base, cars, name.c_str()))
+        swofty::log("[replay] sizes: %s state %llu bytes with %u cars (holder %llu, the recorder stores at most %llu)",
+                    sizes.row(at).name[0] ? sizes.row(at).name : "?", static_cast<unsigned long long>(pos - base), cars,
+                    static_cast<unsigned long long>(rg::capacity_of(slot(c, rg::HOLDER_CAPACITY))),
+                    static_cast<unsigned long long>(rg::STATE_LIMIT));
+}
+
 void after_record(SwoftyContext *c)
 {
     namespace rg = runtime::replay_grid;
+    if (sizes_on.load(std::memory_order_relaxed))
+        note_size(c);
     const int64_t cars = rg::session_vehicles.load();
     const bool raised = rg::guards(cars);
     uint64_t pos = slot(c, rg::STREAM_POS), base = slot(c, rg::STREAM_BASE);
@@ -329,7 +399,16 @@ guards::SiteGuard guard{guards::CoreSetId::replay_grid_guard,
                             .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&after_record, nullptr}},
                             .armed = "a recordable whose state outgrows its holder gets a larger holder",
                             .settles_when_off = true,
-                            .on_armed = [] { std::thread([] { check_classes(); }).detach(); },
+                            .on_armed =
+                                [] {
+                                    char v[2] = {};
+                                    if (GetEnvironmentVariableA("SWOFTY_REPLAY_GRID_GUARD_SIZES", v, sizeof v) == 1 &&
+                                        v[0] == '1') {
+                                        sizes_on.store(true, std::memory_order_relaxed);
+                                        swofty::log("[replay] sizes: measuring every recordable's state (diagnostics)");
+                                    }
+                                    std::thread([] { check_classes(); }).detach();
+                                },
                         }};
 
 }

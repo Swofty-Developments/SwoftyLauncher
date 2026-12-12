@@ -103,6 +103,8 @@ void crash_blame(const char *text)
     capture.blame_tid = GetCurrentThreadId();
 }
 
+void crash_quiet_thread(unsigned long tid) { capture.quiet_tid = tid; }
+
 void crash_close_asked(const char *msg)
 {
     capture.close_msg = msg;

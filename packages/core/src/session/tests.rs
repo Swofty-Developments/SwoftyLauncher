@@ -427,6 +427,20 @@ fn game_env_drops_build_shell_junk() {
 }
 
 #[test]
+fn game_env_keeps_launcher_switches_that_look_like_build_flags() {
+    let parent = [
+        ("SWOFTY_CAP_YELLOW_FLAGS".to_string(), "1".to_string()),
+        ("SWOFTY_NIX_CMAKE_FLAGS".to_string(), "1".to_string()),
+        ("LDFLAGS".to_string(), "-L/nix".to_string()),
+    ];
+    let env = game_env(parent, &BTreeMap::new());
+    assert_eq!(
+        env.keys().collect::<Vec<_>>(),
+        ["SWOFTY_CAP_YELLOW_FLAGS", "SWOFTY_NIX_CMAKE_FLAGS"]
+    );
+}
+
+#[test]
 fn game_env_drops_an_inherited_compat_layer() {
     let parent = || {
         [

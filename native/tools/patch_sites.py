@@ -13,7 +13,7 @@ The sites come from three places in native/src (core with its .inc files, loader
   WriteProcessMemory, and each line a "helper" pattern in the list matches; the capacity relocation writes name the
   accessor tables of the plans ({"<binding>", cap::Field::<field>, ...}) and their ready sites (.ready = "<binding>"),
   which may hold none yet; a function-scoped row ({.site = "<label>", ..., .fn = {"<function binding>", <FnAt
-  table>}}) is its function's binding plus the offset its FnAt table gives for each build
+  table>}}, or a .frame after the .fn) is its function's binding plus the offset its FnAt table gives for each build
   (core/runtime/build_proof.hpp KNOWN ties a build to its PE timestamp), and a build without an offset gets no site,
   since the plan does not apply there; a row whose function is "<image>" is the RVA its table gives for each build;
 - the binding sets, which give each binding's site on each build.
@@ -51,7 +51,8 @@ TARGET_WORDS = {'sig', 'sigs-in', 'binding', 'binding-consts', 'accessors-in', '
 ACCESSOR = re.compile(r'\{\s*"([^"]+)"\s*,\s*(?:cap::|capacity::|swofty_core::capacity::)?Field::\w+\b')
 CAP = r'(?:cap::|capacity::|swofty_core::capacity::)?'
 CAP_PREFIX = CAP
-FN_ACCESSOR = re.compile(r'\{\s*\.site\s*=\s*"([^"]+)"(?:[^{}]|\{[^{}]*\})*?\.fn\s*=\s*\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}\s*\}')
+FN_ACCESSOR = re.compile(r'\{\s*\.site\s*=\s*"([^"]+)"(?:[^{}]|\{[^{}]*\})*?\.fn\s*=\s*\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}'
+                         r'(?:\s*,\s*\.frame\s*=\s*[\w +-]+?)?\s*\}')
 FN_MEMBER = re.compile(r'\.fn\s*=\s*\{')
 # The function name of a row whose offsets are RVAs from the image base (core/capacity/fn_site_logic.hpp IMAGE).
 IMAGE = '<image>'
