@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
 use super::build;
+use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::games::{Followed, How, Note, Process, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, client};
@@ -201,7 +202,8 @@ pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
             src: p.src,
         })
         .collect();
-    lines.extend(applied::apply(&store, game_dir, &wanted, &inputs)?);
+    let dir = super::files_dir(game_dir)?;
+    lines.extend(applied::apply(&store, game_dir, &dir, &wanted, &inputs)?);
     Ok(lines)
 }
 
@@ -239,13 +241,11 @@ pub fn start_with(
         note(ClientNote::Log(line));
     }
     drop(held);
-    let ours = applied::Applied::read(&Store::new(root))
-        .map(|a| a.files)
-        .unwrap_or_default();
-    let players = applied::players_paks(game_dir, &ours);
+    let ours = applied::Applied::read(&Store::new(root));
+    let players = applied::players_paks(game_dir, ours.as_ref());
     if !players.is_empty() {
         note(ClientNote::Log(format!(
-            "the game's pak folder also has files the launcher leaves alone: {}",
+            "the game's pak folders also have files the launcher leaves alone: {}",
             players.join(", ")
         )));
     }
@@ -385,18 +385,29 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     lines.extend(built.lines);
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
-    let mods = applied::mods_dir(game_dir);
+    let mods = super::files_dir(game_dir)?;
     let on = !store.on().is_empty();
     for p in built.files.iter().filter(|_| on) {
-        lines.push(format!(
-            "place {} from {}",
-            mods.join(&p.name).display(),
-            p.src.display()
-        ));
+        let path = mods.join(&p.name);
+        let kept = before.as_ref().is_some_and(|b| {
+            b.files_dir() == mods
+                && b.files.iter().any(|f| {
+                    f.name == p.name
+                        && sha256_opt(&path).ok().flatten().as_deref() == Some(f.sha256.as_str())
+                        && sha256_file(&p.src).ok().as_deref() == Some(f.sha256.as_str())
+                })
+        });
+        lines.push(if kept {
+            format!("keep {} (placed before)", path.display())
+        } else {
+            format!("place {} from {}", path.display(), p.src.display())
+        });
     }
-    for f in before.iter().flat_map(|b| &b.files) {
-        if !on || !built.files.iter().any(|p| p.name == f.name) {
-            lines.push(format!("take out {}", mods.join(&f.name).display()));
+    if let Some(b) = &before {
+        for f in &b.files {
+            if !on || b.files_dir() != mods || !built.files.iter().any(|p| p.name == f.name) {
+                lines.push(format!("take out {}", b.files_dir().join(&f.name).display()));
+            }
         }
     }
     lines.push(match route(game_dir, how) {

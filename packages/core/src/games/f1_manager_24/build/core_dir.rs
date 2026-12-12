@@ -18,6 +18,8 @@ pub const CHECKOUT: &str = "games/f1_manager_24/std";
 pub const OLD_CHECKOUT: &str = "games/f1_manager_24/core";
 /// The registries' schemas, in the std lib's folder.
 pub const SCHEMAS: &str = "schemas";
+/// Names a schemas folder of its own, for a std lib in development.
+pub const SCHEMAS_ENV: &str = "SWOFTY_F1M_SCHEMAS_DIR";
 /// The module the stock pages require, `swofty/core`.
 pub const ENTRY: &str = "core.js";
 
@@ -52,11 +54,22 @@ pub fn find_for(env: Option<PathBuf>, exe: Option<&Path>) -> Option<CoreDir> {
     find(CHECKOUT).or_else(|| find(OLD_CHECKOUT)).map(CoreDir)
 }
 
-/// The registries' schemas for the launcher whose exe is `exe`: the core's `schemas/` folder, else the checkout's
-/// [`CHECKOUT`]`/schemas` above the exe.
-pub fn schemas_for(core: Option<&CoreDir>, exe: Option<&Path>) -> Option<PathBuf> {
-    core.map(|c| c.0.join(SCHEMAS))
-        .filter(|d| d.is_dir())
+/// The registries' schemas for the launcher whose exe is `exe`, first match wins: the folder `env`
+/// ([`SCHEMAS_ENV`]) names, the core's `schemas/` folder (a release copies them there), the `std/schemas/` folder
+/// beside a checkout's `core/`, then [`BUNDLED`]`/schemas` or [`CHECKOUT`]`/schemas` as [`find_for`] looks.
+pub fn schemas_for(core: Option<&CoreDir>, env: Option<PathBuf>, exe: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = env.filter(|d| !d.as_os_str().is_empty()) {
+        return Some(dir);
+    }
+    let beside = |c: &CoreDir| {
+        let parent = c.0.parent()?;
+        let std_dir = parent.join(CHECKOUT.rsplit('/').next()?);
+        Some(std_dir.join(SCHEMAS))
+    };
+    core.into_iter()
+        .flat_map(|c| [Some(c.0.join(SCHEMAS)), beside(c)])
+        .flatten()
+        .find(|d| d.is_dir())
         .or_else(|| {
             let bundled = format!("{BUNDLED}/{SCHEMAS}");
             let checkout = format!("{CHECKOUT}/{SCHEMAS}");
