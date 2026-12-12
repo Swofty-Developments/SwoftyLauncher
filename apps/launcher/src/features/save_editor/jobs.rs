@@ -276,6 +276,65 @@ impl Shell {
         self.career_reload(cx);
     }
 
+    /// Adds a row to `section`: a copy of its row `from`, or a fresh one. A new person opens in the panel.
+    pub(crate) fn career_add_row(
+        &mut self,
+        section: &'static str,
+        from: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let people = open.people();
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        match career.add_row(section, from) {
+            Ok((row, made)) => {
+                if people {
+                    open.person = Some(row);
+                }
+                if let Some(first) = made.first() {
+                    post(Notification::success(first.label.clone()), cx);
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
+    /// Takes the row `row` away from `section`, when the section allows it.
+    pub(crate) fn career_remove_row(&mut self, section: &'static str, row: i64, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        match career.remove_row(section, row) {
+            Ok(made) => {
+                if open.person == Some(row) {
+                    open.person = None;
+                }
+                for list in open.compare.values_mut() {
+                    list.retain(|id| *id != row);
+                }
+                if let Some(first) = made.first() {
+                    post(Notification::success(first.label.clone()), cx);
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
     /// Starts typing into the cell `at`, which shows `shown`; Enter or leaving the box applies it.
     pub(crate) fn career_start_cell(
         &mut self,

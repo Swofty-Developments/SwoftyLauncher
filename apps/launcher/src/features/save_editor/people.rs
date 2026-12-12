@@ -435,6 +435,29 @@ impl Shell {
             .map(|(f, name, value)| self.career_rating_row(view, r, f, name, value, p, cx))
             .collect();
         let id = row.id;
+        let section = open.section().unwrap_or_default();
+        let ops = view.row_ops;
+        let editable = self.save_editor.editable();
+        let copy = (ops.add && ops.proven).then(|| {
+            Button::new("career-panel-copy")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Copy)
+                .tooltip(tr("Add a copy of this person, without a team"))
+                .disabled(!editable)
+                .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(section, Some(id), cx)))
+        });
+        let remove = (ops.remove && ops.proven).then(|| {
+            Button::new("career-panel-remove")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Trash)
+                .tooltip(tr(
+                    "Take this person away: only someone with no contract and no record in the game",
+                ))
+                .disabled(!editable)
+                .on_click(cx.listener(move |this, _, _, cx| this.career_remove_row(section, id, cx)))
+        });
         let head = h_flex()
             .gap(px(12.))
             .child(person_face(
@@ -463,6 +486,8 @@ impl Shell {
                             .child(team.map_or_else(|| tr("Without a team").to_owned(), |t| t.name.clone())),
                     ),
             )
+            .children(copy)
+            .children(remove)
             .child(
                 Button::new("career-panel-close")
                     .ghost()
@@ -631,7 +656,19 @@ impl Shell {
         let first = &view.rows[picked[0]];
         let stats = ratings(view, first);
         let swap = match (open.section(), picked) {
-            (Some("drivers"), &[a, b]) => Some((view.rows[a].id, view.rows[b].id)),
+            (Some(section), &[a, b]) => {
+                let seated = (team_of(a).is_some(), team_of(b).is_some());
+                let offered = match seated {
+                    (true, true) => section == "drivers" || view.row_ops.proven,
+                    (true, false) | (false, true) => view.row_ops.proven,
+                    (false, false) => false,
+                };
+                let label = match seated {
+                    (true, true) => tr("Swap seats"),
+                    _ => tr("Take the seat"),
+                };
+                offered.then(|| (view.rows[a].id, view.rows[b].id, label))
+            }
             _ => None,
         };
         let col_w = 150.;
@@ -757,12 +794,12 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr("Side by side")),
                     )
-                    .children(swap.map(|(a, b)| {
+                    .children(swap.map(|(a, b, label)| {
                         Button::new("career-compare-swap")
                             .ghost()
                             .tap_sm()
                             .icon(IconName::ArrowLeftRight)
-                            .label(tr("Swap seats"))
+                            .label(label)
                             .disabled(!self.save_editor.editable())
                             .on_click(cx.listener(move |this, _, _, cx| this.career_swap(a, b, cx)))
                     }))
