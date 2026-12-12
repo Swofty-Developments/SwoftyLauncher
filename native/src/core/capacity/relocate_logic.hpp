@@ -516,7 +516,7 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
     case Field::wide: {
         if (a.old_value != 32 || a.value != DERIVE)
             return fail(out, "a wide accessor names old value 32 and no new value");
-        if (d.operand_width != 32)
+        if (d.operand_width != 32 && d.operand_width != 64)
             return fail(out, "is not a 32-bit operation");
         if (d.imm_relative)
             return fail(out, "has a relative immediate");
@@ -525,7 +525,7 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         out.from = 32;
         out.to = 64;
         out.ok = true;
-        if (d.widens_in_place) {
+        if (d.widens_in_place && d.operand_width == 32) {
             out.offset = d.rex_offset;
             out.size = 1;
             out.bytes = d.rex_wide;

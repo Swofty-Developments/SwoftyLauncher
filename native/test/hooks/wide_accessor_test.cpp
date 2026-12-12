@@ -122,6 +122,12 @@ static void widen_tests()
     Code movzx{0x40, 0x0f, 0xb6, 0xcf};
     e = wd::widen(movzx.b, sizeof movzx.b);
     expect(bytes_are(e, {0x48, 0x0f, 0xb6, 0xcf}), "movzx ecx, dil re-encodes as movzx rcx, dil");
+    Code add64{0x48, 0x01, 0xc2};
+    e = wd::widen(add64.b, sizeof add64.b);
+    expect(bytes_are(e, {0x48, 0x01, 0xc2}) && e.original == 3, "add rdx, rax already runs on 64 bits: copied as it is");
+    Code rip64{0x48, 0x8b, 0x05, 0x10, 0x00, 0x00, 0x00};
+    e = wd::widen(rip64.b, sizeof rip64.b);
+    expect(!e.ok && std::strstr(e.error, "rip-relative"), "a rip-relative 64-bit one cannot go in a stub either");
     Code movzx_bh{0x0f, 0xb6, 0xcf};
     e = wd::widen(movzx_bh.b, sizeof movzx_bh.b);
     expect(!e.ok, "movzx ecx, bh has no 64-bit form (a REX prefix makes bh dil): refused");
@@ -182,6 +188,14 @@ static void run_tests()
     const uint64_t every[] = {0x3000, 0x3002, 0x3004, 0x3006, 0x3008, 0x300a, 0x300c, 0x300e};
     s = wd::run(chain.b, sizeof chain.b, 0x3000, 6, every);
     expect(s.ok && s.original == 6 + 2 * wd::MAX_BEYOND, "a run takes at most MAX_BEYOND instructions past the span");
+
+    // Ai_SpeedLimit_Contrib_Reason0F 0x140669f3b: add rdx, rax; mov eax, [rdx]; bt ecx, eax right before its jb. The bt
+    // has no room for a hook, so the listed add (already 64-bit) starts the run.
+    Code add_bt{0x48, 0x01, 0xc2, 0x8b, 0x02, 0x0f, 0xa3, 0xc1, 0x0f, 0x82, 0x89, 0x00, 0x00, 0x00};
+    const uint64_t add_and_bt[] = {0x140669f3b, 0x140669f40};
+    s = wd::run(add_bt.b, sizeof add_bt.b, 0x140669f3b, 5, add_and_bt);
+    expect(stub_starts(s, {0x48, 0x01, 0xc2, 0x8b, 0x02, 0x48, 0x0f, 0xa3, 0xc1}) && s.original == 8,
+           "a listed 64-bit add starts the run of the bt after it and is copied as it is");
 }
 
 #if defined(__x86_64__) && defined(__linux__)
@@ -243,6 +257,13 @@ static void execute_tests()
     state[2] = 1ull << 40;
     Regs out = execute(r, {.rbx = reinterpret_cast<uint64_t>(state), .rcx = 40});
     expect(r.original == 7 && out.rdx == 1, "a run past the span runs the listed shift on the 64-bit mask");
+    Code lead{0x48, 0x01, 0xca, 0x8b, 0x0a, 0xd3, 0xeb};
+    const uint64_t add_shift[] = {0x4000, 0x4005};
+    cap::extstub::Stub l = wd::run(lead.b, sizeof lead.b, 0x4000, 5, add_shift);
+    uint32_t ids[2] = {3, 40};
+    out = execute(l, {.rbx = 1ull << 40, .rcx = sizeof ids[0], .rdx = reinterpret_cast<uint64_t>(ids)});
+    expect(l.original == 7 && out.rbx == 1 && out.rcx == 40,
+           "a run led by a 64-bit add loads the id and shifts the 64-bit mask by it");
 }
 
 #endif
