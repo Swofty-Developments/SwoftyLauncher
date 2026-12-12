@@ -289,7 +289,8 @@ void already(const char *what)
 LONG CALLBACK veh(EXCEPTION_POINTERS *e)
 {
     DWORD code = e->ExceptionRecord->ExceptionCode;
-    if (capture.stall_tid && capture.stall_tid == GetCurrentThreadId())
+    DWORD self = GetCurrentThreadId();
+    if ((capture.stall_tid && capture.stall_tid == self) || (capture.quiet_tid && capture.quiet_tid == self))
         return EXCEPTION_CONTINUE_SEARCH;
     if (writer_fault(e, false))
         return EXCEPTION_CONTINUE_EXECUTION;

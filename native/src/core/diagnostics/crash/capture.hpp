@@ -28,6 +28,8 @@ struct FaultCapture {
     DWORD blame_tid;
     ULONGLONG blame_ms;
     volatile DWORD stall_tid;
+    /* A diagnostics thread that walks other threads' stacks under its own SEH (the reach sampler): its faults are its own. */
+    volatile DWORD quiet_tid;
     /* When the game's window was last asked to close, and by which message: an exit soon after is that close. */
     volatile ULONGLONG close_ms;
     const char *volatile close_msg;

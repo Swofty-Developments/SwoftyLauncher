@@ -342,6 +342,7 @@ void part_pool_setup();
 // The pit probe diagnostics switch, SWOFTY_PIT_PROBE (diagnostics/pit_probe.cpp).
 void pit_probe_setup();
 void field_census_setup();
+void reach_sample_setup();
 void capacity_setup();
 // Places the hooks the pit lane capacity plans need, ahead of the plans (capacity/pit_lane.cpp).
 void pit_lane_capacity_setup();
