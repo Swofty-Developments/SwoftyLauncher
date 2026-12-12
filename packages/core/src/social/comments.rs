@@ -1,6 +1,5 @@
-//! Addon comments: reading a thread and its replies, posting, editing, deleting, likes, pins and reports
-//! (`/v1/addons/{id}/comments`, `/v1/comments/*`, `/v1/social/reports`). Reading works signed out; the rest
-//! needs the launcher session.
+//! Addon comments: reading a thread and its replies, posting, editing, deleting, likes and pins
+//! (`/v1/addons/{id}/comments`, `/v1/comments/*`). Reading works signed out; the rest needs the launcher session.
 
 use std::time::Duration;
 
@@ -48,7 +47,7 @@ struct Posted {
     comment: Comment,
 }
 
-/// Why a comment is reported.
+/// Why a comment is reported, as [`super::NewReport::reason`] names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Spam,
@@ -60,7 +59,7 @@ pub enum Reason {
 impl Reason {
     pub const ALL: [Reason; 4] = [Self::Spam, Self::Harassment, Self::Inappropriate, Self::Other];
 
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::Spam => "spam",
             Self::Harassment => "harassment",
@@ -175,14 +174,6 @@ pub fn pin(token: &str, id: &str, on: bool) -> Result<(), ApiError> {
     let path = format!("{}/pin", comment_path(id));
     Api::new(token)
         .call_json::<Value>(if on { "PUT" } else { "DELETE" }, &path, None)
-        .map(|_| ())
-}
-
-/// Reports the comment `id` to the moderators.
-pub fn report(token: &str, id: &str, reason: Reason, note: &str) -> Result<(), ApiError> {
-    let sent = json!({ "target": "comment", "id": id, "reason": reason.key(), "note": note });
-    Api::new(token)
-        .call_json::<Value>("POST", "/v1/social/reports", Some(&sent))
         .map(|_| ())
 }
 

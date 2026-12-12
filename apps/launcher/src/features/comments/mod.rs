@@ -19,7 +19,6 @@ use swofty_core::catalog::Addon;
 use swofty_core::social::comments::Sort;
 use swofty_i18n::tr;
 
-use crate::features::browser::DetailTab;
 use crate::shell::Shell;
 use thread::Thread;
 
@@ -58,6 +57,8 @@ pub(crate) struct Comments {
     highlight: Option<String>,
     /// Whether the page still has to scroll to [`Comments::highlight`].
     scroll_to: bool,
+    /// Whether the page still has to scroll to the comments.
+    pub(crate) jump: bool,
     avatars_asked: HashSet<String>,
     _inputs: Vec<Subscription>,
 }
@@ -66,7 +67,7 @@ impl Comments {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(tr("Write a comment…"))
+                .placeholder(tr("Leave a comment…"))
                 .auto_grow(2, 10)
         });
         let reply = cx.new(|cx| {
@@ -102,6 +103,7 @@ impl Comments {
             error: None,
             highlight: None,
             scroll_to: false,
+            jump: false,
             avatars_asked: HashSet::new(),
             _inputs: inputs,
         }
@@ -111,6 +113,8 @@ impl Comments {
     pub(crate) fn count_for(&self, a: &Addon) -> u32 {
         if self.addon.as_deref() == Some(a.id.as_str()) && self.load == Load::Ready {
             self.thread.count
+        } else if a.comments == 0 && mocked() {
+            mock::count(&a.id)
         } else {
             a.comments
         }
@@ -122,11 +126,10 @@ fn mocked() -> bool {
     cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some_and(|v| !v.is_empty())
 }
 
-/// Opens Discover on the addon `addon`'s Comments tab, scrolled to the comment `comment` and marking it, as a
+/// Opens Discover on the addon `addon`'s page, scrolled to the comment `comment` and marking it, as a
 /// notification about it asks.
 pub(crate) fn open_comment(shell: &mut Shell, addon: &str, comment: &str, cx: &mut Context<Shell>) {
     shell.discover_addon(addon, cx);
-    shell.browser.detail_tab = DetailTab::Comments;
     let c = &mut shell.browser.comments;
     if c.addon.as_deref() == Some(addon) {
         c.addon = None;

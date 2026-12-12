@@ -207,7 +207,7 @@ pub(super) fn thread(addon: &str, me: Option<&str>, sort: Sort) -> Thread {
         ),
     ];
     if sort == Sort::New {
-        items.sort_by(|a, b| b.at.cmp(&a.at));
+        items.sort_by_key(|c| std::cmp::Reverse(c.at));
     } else {
         items.sort_by(|a, b| b.likes.cmp(&a.likes).then(b.at.cmp(&a.at)));
     }
@@ -217,6 +217,11 @@ pub(super) fn thread(addon: &str, me: Option<&str>, sort: Sort) -> Thread {
         next: None,
         pinned: Some(pinned),
     })
+}
+
+/// A made-up comment count for an addon whose thread isn't loaded, steady for each `addon`.
+pub(super) fn count(addon: &str) -> u32 {
+    addon.bytes().map(u32::from).sum::<u32>() % 48
 }
 
 /// The replies past the first three to the comment `parent`.
