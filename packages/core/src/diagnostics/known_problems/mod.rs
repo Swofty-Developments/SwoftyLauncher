@@ -25,6 +25,7 @@ mod slow_init;
 mod stall;
 mod startup;
 mod system;
+mod track_data;
 mod tyres;
 pub mod weekend;
 mod withdrawn;
@@ -224,6 +225,11 @@ const RULES: &[Rule] = &[
     |c| skip_cutscenes_crash(c.evidence, &c.fatal).then(|| skip_cutscenes(c.evidence)),
     hooks::stray_jump,
     memory::heap_exhausted,
+    |c| {
+        let (code, message) = memory::heap_error(c.evidence)?;
+        track_data::track_info_heap(code, &message)
+            .then(|| track_data::track_info_tiles(c.evidence, Some(&c.fatal)))
+    },
     |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods)),
     |c| pitlane_crash(c.evidence, &c.fatal).then(|| pitlane(c.evidence)),
     |c| td_wheel_off_crash(c.evidence, &c.fatal).then(|| td_wheel_off(c.evidence)),
@@ -231,6 +237,7 @@ const RULES: &[Rule] = &[
     |c| td_wheel_off_anim_crash(c.evidence, &c.fatal).then(|| td_wheel_off_anim(c.evidence)),
     |c| anim_clip_crash(c.evidence, &c.fatal).then(anim_clip_nan),
     |c| unloaded_ai_line_crash(&c.fatal).then(|| unloaded_ai_line(c.evidence, &c.fatal)),
+    |c| track_data::track_data_crash(&c.fatal).map(|t| track_data::track_data(c.evidence, &c.fatal, t)),
     |c| marshal_lights_crash(c.evidence, &c.fatal).then(|| marshal_lights(c.evidence, &c.fatal)),
     |c| hardware_settings_crash(c.evidence, &c.fatal).then(|| hardware_settings(c.evidence)),
     |c| entrant_list_crash(c.evidence, &c.fatal).then(|| missing_entrant_list(c.evidence)),
