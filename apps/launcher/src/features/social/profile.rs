@@ -538,7 +538,13 @@ impl Shell {
     pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
         self.navigation.popover = None;
         self.social.profile.edit_when_loaded = edit;
-        self.open_profile(None, cx);
+        self.open_profile_outside(None, cx);
+    }
+
+    /// Opens a profile from outside the pages (the account menu, Settings, a link), with Friends lit under it.
+    pub(crate) fn open_profile_outside(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        self.open_profile(target, cx);
+        self.navigation.profile_outside = true;
     }
 }
 

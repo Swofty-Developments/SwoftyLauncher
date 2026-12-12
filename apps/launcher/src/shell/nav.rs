@@ -17,6 +17,8 @@ pub(crate) struct Navigation {
     pub(crate) transition: usize,
     /// The page a profile was opened from, whose tab stays lit under it and which Back goes to.
     pub(crate) profile_from: Page,
+    /// The profile was opened from outside the pages (the account menu, Settings, a link), so Friends is lit under it.
+    pub(crate) profile_outside: bool,
     /// The locked right-hand group of tabs is hovered, which frosts it over.
     pub(crate) frost: bool,
     /// Counts hovers of the locked group, keying its fade.
@@ -69,6 +71,7 @@ impl Shell {
         let page = super::games::page_for(self.games.active, allowed);
         if page == Page::Profile && self.navigation.page != Page::Profile {
             self.navigation.profile_from = self.navigation.page;
+            self.navigation.profile_outside = false;
         }
         if self.navigation.page != page {
             self.cancel_scroll();
