@@ -6,6 +6,7 @@
 #include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
 #include "core/capacity/plans_vehicle_helper.hpp"
+#include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/plans_pit_crew.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
@@ -34,7 +35,8 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &vehicle_caches::formation_plan,
                                  &ai_lateral_gaps::plan,
                                  &ai_overtake_sides::plan,
-                                 &steering_wheel::plan};
+                                 &steering_wheel::plan,
+                                 &misconduct_pairs::plan};
 
 }
 

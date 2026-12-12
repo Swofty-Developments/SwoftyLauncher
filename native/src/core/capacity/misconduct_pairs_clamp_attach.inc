@@ -7,7 +7,8 @@
 // the matrix at [id_a * 27 + id_b] for car pairs (0x1435b641e). The hooks stop a row's columns at 27 and treat a pair
 // with an id from 27 on as no pair, so the cars past 26 stay out of the pair checks until a plan grows the matrix.
 //
-// SWOFTY_CAP_MISCONDUCT_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_MISCONDUCT_CLAMP=1 turns it on (off by default). When the misconduct pair matrix plan applied
+// (plans_misconduct_pairs.cpp, SWOFTY_CAP_MISCONDUCT_PAIRS=1) the matrix holds 64 cars and the clamp stands down.
 namespace misconduct_pairs_clamp_attach {
 
 constexpr const char *NAME = "misconduct pair clamp";
@@ -55,6 +56,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_MISCONDUCT_CLAMP"))
         return;
+    if (cap::applied(cap::misconduct_pairs::plan)) {
+        swofty::log("[cap] %s stands down: the misconduct pair matrix plan holds %u cars", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {
         {ROW_DONE_RVA, ROW_DONE}, {PAIR_SECOND_RVA, PAIR_SECOND}, {PAIR_NEXT_RVA, PAIR_NEXT}};
     const exact_attach::ExactHook hooks[] = {{{COLUMN_RVA, COLUMN}, column}, {{PAIR_READ_RVA, PAIR_READ}, pair_read}};
