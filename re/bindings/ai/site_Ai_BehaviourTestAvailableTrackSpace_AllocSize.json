@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Ai_BehaviourTestAvailableTrackSpace_AllocSize",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1405f41c3",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ai",
+  "evidence": "decomp:re/decomp/1405f11b0.c;xref:0x1405f41ce,0x1405f4219",
+  "notes": "Ai_Build_BehaviourSystem loads the 0x200 BehaviourTestAvailableTrackSpace allocation size into EDX before the allocator call [rax+0x18]; the test is built inline after it and stored at [ctl+0x30]+0xb8."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_available_track_space_alloc_size",
+  "section": ".xtls",
+  "pattern": "49 8B 4D 00 48 8B 01 BA 00 02 00 00 41 B8 08 00 00 00",
+  "match": "0x1405f41bc",
+  "anchor": "0x7",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1405f41c3",
+  "kind": "mid",
+  "expect": "BA 00 02 00 00",
+  "names": [
+   "site_Ai_BehaviourTestAvailableTrackSpace_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_track_space.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1405f41fc",
+  "made_on_target": "0x1405f4203",
+  "twin": "made on steam-26566308; the target 0x1405f4203 is KB 0x1405f41c3: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f41fc",
+    "target": "0x1405f4203"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "ba16702915ca9af33ea1d97dd2b6beb9d7cb855efb4f6161d705fefba89f1238"
+  }
+ ]
+}

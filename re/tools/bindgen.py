@@ -6,7 +6,8 @@
   bindgen.py --no-exe        skip the sigcheck pass over the KB exe
   bindgen.py --exe PATH      run the sigcheck pass over PATH (default work/exe/F1_25.exe)
 
-symbols.tsv (every KB function name by rva) is a crash-log label table, not a binding: it is not gated.
+symbols.tsv (every KB function name by rva) is a crash-log label table, not a binding: it is not gated. A build overlay
+with a name map in re/db/symmaps/<build>.tsv (symmap.py) adds a block of the same names at that build's rvas.
 
 Every re/db/builds/<build>.json overlay yields one bindings set from the same gated bindings: the overlay
 whose build is the KB build writes bindings.json, every other one writes bindings.<build>.json beside it.
@@ -24,7 +25,7 @@ rename, covers the newest of those retired rows; `deprecated` exports the old na
 `replacement`, which must export itself. Runtime bindings need a signature verified on the KB build; struct fields go
 through the same gate.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, bisect, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -34,6 +35,7 @@ from sigcheck import MIN_LEN, parse_pattern
 
 ROOT = kb.ROOT
 BUILDS = os.path.join(kb.DB, 'builds')
+SYMMAPS = os.path.join(kb.DB, 'symmaps')
 BUILD_KEYS = ('exe', 'sha256', 'size', 'pe_timestamp', 'image_base', 'distribution', 'packed')
 KB_BUILD_KEYS = ('exe', 'sha256', 'size', 'pe_timestamp', 'image_base')
 OVERLAY_KEYS = {'schema', 'build', 'note', 'sections', 'overrides', 'hints', 'unresolvable'}
@@ -838,10 +840,34 @@ def rustfmt(text):
     return (r.stdout, True) if r.returncode == 0 else (text, False)
 
 
-def gen_symbols(build):
+def read_symmap(path):
+    runs = []
+    with open(path) as f:
+        for line in f:
+            if line.strip() and not line.startswith('#'):
+                a, b, d = line.split('\t')
+                runs.append((int(a, 16), int(b, 16), int(d, 16)))
+    return sorted(runs)
+
+
+def gen_symbols(build, overlays=None, mdir=SYMMAPS):
     base = int(build['image_base'], 16)
     rows = sorted((int(r['addr'], 16) - base, r['name'], r['level']) for r in kb.read_table('functions')[0])
-    return f'# {build["exe"]} {build["sha256"]} {build["pe_timestamp"]}\n' + ''.join(f'{a:x}\t{n}\t{l}\n' for a, n, l in rows)
+    blocks = [(build, rows)]
+    for name, overlay in sorted((overlays or {}).items()):
+        path = os.path.join(mdir, name + '.tsv')
+        if overlay['build']['sha256'] == build['sha256'] or not os.path.exists(path):
+            continue
+        runs = read_symmap(path)
+        starts = [r[0] for r in runs]
+        out = []
+        for a, n, l in rows:
+            i = bisect.bisect_right(starts, a) - 1
+            if i >= 0 and a <= runs[i][1]:
+                out.append((a + runs[i][2], n, l))
+        blocks.append((overlay['build'], sorted(out)))
+    return ''.join(f'# {b["exe"]} {b["sha256"]} {b["pe_timestamp"]}\n' + ''.join(f'{a:x}\t{n}\t{l}\n' for a, n, l in rs)
+                   for b, rs in blocks)
 
 
 def run_sigcheck(build, bindings, exe):
@@ -894,7 +920,7 @@ def main():
     rust, formatted = rustfmt(gen_rust(build, bindings, structs))
     if not formatted:
         print('bindgen: rustfmt unavailable or failed; game.rs is written unformatted', file=sys.stderr)
-    outputs = {a.rust: rust, a.symbols: gen_symbols(build)}
+    outputs = {a.rust: rust, a.symbols: gen_symbols(build, overlays)}
     built = {a.symbols}
     sets = []
     for name, overlay in overlays.items():

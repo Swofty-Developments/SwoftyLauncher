@@ -120,6 +120,8 @@ the last two.
    `frontend/player_name/copies.hpp` `TT_NAME_LAYOUT`, with the build's row in `REGISTRY_VTABLES` (the vtable RVAs
    portcheck prints). The signature-found parts (game database classes, crash names) follow on their own.
 4. A failing dependency names the function to port by hand.
+5. Run `symmap.py --port <exe> --build <new>` on the build box and commit `re/db/symmaps/<new>.tsv`, so crash reports on
+   the build name their frames.
 
 ## Appendix: portcheck.py output for this build
 

@@ -1,0 +1,129 @@
+#include "core/capacity/port.hpp"
+
+#include "core/capacity/relocate.hpp"
+#include "core/runtime/build.hpp"
+
+#include <windows.h>
+
+#include <swofty/mem.hpp>
+#include <swofty/mixin.hpp>
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace swofty_core::capacity::port {
+
+namespace {
+
+constexpr uint8_t UNW_FLAGS_SHIFT = 3;
+
+bool refuse(const Plan &p, const char *site, const char *why)
+{
+    swofty::log("[cap] %s: port %s: %s", p.name, site ? site : "?", why);
+    return false;
+}
+
+struct Placed {
+    const Port *port = nullptr;
+    uint64_t thunk = 0;
+    uint64_t body = 0;
+    uint64_t at = 0;
+    DWORD unwind = 0;
+};
+
+}
+
+bool apply_ports(const Plan &p, size_t x, std::span<const Port> ports)
+{
+    int64_t gap = 0;
+    uint64_t *stray = nullptr;
+    if (!finishing_extension(p, x, gap, stray))
+        return refuse(p, nullptr, "ports are placed from the plan's finish only");
+    if (ports.empty())
+        return true;
+    const Build running = runtime::running_build();
+    const uint64_t image = game_image();
+    std::vector<Placed> placed;
+    placed.reserve(ports.size());
+    uint64_t total = 0;
+    for (const Port &pt : ports) {
+        const FnAt *row = fn_at(pt.fn, running);
+        if (!is_image(pt.fn) || !row)
+            return refuse(p, pt.site, "the port has no thunk for the running build");
+        const uint64_t thunk = image + row->offset;
+        const bool readable = swofty::mem::readable(uintptr_t(thunk), hooked::JUMP);
+        FnResolved r = fn_resolve(pt.fn, running, image, readable ? reinterpret_cast<const uint8_t *>(thunk) : nullptr,
+                                  readable ? hooked::JUMP : 0);
+        if (r.error)
+            return refuse(p, pt.site, r.error);
+        const uint64_t body = jump_target(reinterpret_cast<const uint8_t *>(thunk), thunk);
+        DWORD64 base = 0;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(body), &base, nullptr);
+        if (!f || base != image || base + f->BeginAddress != body || f->EndAddress - f->BeginAddress != pt.length)
+            return refuse(p, pt.site, "its thunk's target is not a function of the length the port names");
+        if (!swofty::mem::readable(uintptr_t(body), pt.length) ||
+            fnv1a(reinterpret_cast<const uint8_t *>(body), pt.length) != pt.hash)
+            return refuse(p, pt.site, "the body's bytes are not the ones the port was made from");
+        const uint8_t *unwind = reinterpret_cast<const uint8_t *>(image + f->UnwindData);
+        if (!swofty::mem::readable(uintptr_t(unwind), 2) || (unwind[0] >> UNW_FLAGS_SHIFT) != 0)
+            return refuse(p, pt.site, "its unwind info chains or names a handler");
+        for (uint16_t s : pt.sites)
+            if (s < unwind[1])
+                return refuse(p, pt.site, "a site lies in the body's prologue");
+        placed.push_back({&pt, thunk, body, total, f->UnwindData});
+        total += footprint(pt);
+    }
+    const uint64_t block = near_image(total);
+    if (!block)
+        return refuse(p, nullptr, "no memory within rip-relative reach of the image for the ports");
+    auto release = [&] { VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE); };
+    std::memset(reinterpret_cast<void *>(block), 0xcc, total);
+    size_t sites = 0;
+    for (const Placed &pl : placed) {
+        const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
+        Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
+                        to, pl.port->sites, p.extensions[x], gap, reinterpret_cast<uint8_t *>(stubs), stubs, stray);
+        if (!b.ok) {
+            release();
+            return refuse(p, pl.port->site, b.error);
+        }
+        sites += pl.port->sites.size();
+    }
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void *>(block), total, PAGE_EXECUTE_READ, &old)) {
+        release();
+        return refuse(p, nullptr, "the ports could not be made executable");
+    }
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(block), total);
+    auto *table = new RUNTIME_FUNCTION[placed.size()];
+    for (size_t i = 0; i < placed.size(); i++) {
+        table[i].BeginAddress = DWORD(block + placed[i].at - image);
+        table[i].EndAddress = DWORD(block + placed[i].at + placed[i].port->length - image);
+        table[i].UnwindData = placed[i].unwind;
+    }
+    if (!RtlAddFunctionTable(table, DWORD(placed.size()), image)) {
+        delete[] table;
+        release();
+        return refuse(p, nullptr, "the ports' unwind entries could not be registered");
+    }
+    std::vector<Retarget> jumps;
+    jumps.reserve(placed.size());
+    for (const Placed &pl : placed)
+        jumps.push_back({pl.port->site, pl.thunk, block + pl.at});
+    if (!retarget_jumps(p, jumps)) {
+        RtlDeleteFunctionTable(table);
+        delete[] table;
+        release();
+        return false;
+    }
+    for (const Placed &pl : placed)
+        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites)", p.name, pl.port->site,
+                    (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at), (unsigned long long)pl.body,
+                    pl.port->sites.size());
+    swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites", p.name, placed.size(),
+                (unsigned long long)block, sites);
+    return true;
+}
+
+}

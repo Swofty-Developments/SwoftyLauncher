@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Ai_BehaviourTestAvailableTrackSpace_Allocated",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1405f41d1",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ai",
+  "evidence": "decomp:re/decomp/1405f11b0.c;xref:0x1405f41ce,0x1405f4338",
+  "notes": "Ai_Build_BehaviourSystem, the instruction after the BehaviourTestAvailableTrackSpace allocator call: RAX is the new 0x200-byte test (null skips the inline constructor)."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_available_track_space_allocated",
+  "section": ".xtls",
+  "pattern": "48 85 C0 0F 84 ?? ?? ?? ?? 41 0F B6 4D 78",
+  "match": "0x1405f41d1",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1405f41d1",
+  "kind": "mid",
+  "expect": "48 85 C0 0F 84 5A 01 00 00",
+  "names": [
+   "site_Ai_BehaviourTestAvailableTrackSpace_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_track_space.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1405f4211",
+  "made_on_target": "0x1405f4211",
+  "twin": "made on steam-26566308; the target 0x1405f4211 is KB 0x1405f41d1: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f4211",
+    "target": "0x1405f4211"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "a7730e3406350464804cb7a4f6c986f8f0c1f0a2244decd22e960740f1128c43"
+  }
+ ]
+}

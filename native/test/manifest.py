@@ -483,6 +483,8 @@ SCRIPTS = [
            cwd='test', programs=[hook_test('hooked_accessor')]),
     Script('extension_stub', 'Capacity extension table stubs host test', ['{out}/extension_stub_test'],
            cwd='test', programs=[hook_test('extension_stub')]),
+    Script('port', 'Ported copies of protected bodies host test', ['{out}/port_test'], cwd='test',
+           programs=[hook_test('port')]),
     Script('car_live', 'Live car operations host test', each('car_live_test', 'car_profile_test', 'car_identity_test', 'ai_racecraft_test', 'setup_layout_registry_test'), cwd='test',
            programs=CAR_LIVE),
     Script('w5_review', 'Hook points review test', ['{out}/w5_review_test'], cwd='test',

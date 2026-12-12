@@ -2,6 +2,7 @@
 
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/vehicle_system_logic.hpp"
+#include "core/diagnostics/field_census.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 
 #include <swofty/mem.hpp>
@@ -86,6 +87,7 @@
 //
 // SWOFTY_CAP_VEHICLE_TRACK_TRACE=1 compares the tyre track reader's component pointers with the completed list for
 // the first three seconds after each list build. It observes the native result without changing it.
+// Each new system is published to the field census as `vsys` (SWOFTY_FIELD_CENSUS=name:@vsys:lo:hi).
 // SWOFTY_CAP_VEHICLE_SYSTEM=0 turns the plan off.
 
 namespace swofty_core::capacity::vehicle_system {
@@ -461,6 +463,8 @@ void place_track_trace()
     swofty::log("[cap] tyre track: recording read-only VehicleSystem snapshots and stock return values");
 }
 
+void publish_owner(void *owner, uint32_t) { runtime::field_census::publish("vsys", owner); }
+
 bool install_hooks(uint64_t, uint64_t)
 {
     start_hook = place(LIST_START, on_list_start);
@@ -488,6 +492,7 @@ constinit const Plan plan{
     .extensions = EXTENSIONS,
     .ready = "site_Game_VehicleSystem_Allocated",
     .leaves = LEAVES,
+    .owner_ready = publish_owner,
 };
 
 }
