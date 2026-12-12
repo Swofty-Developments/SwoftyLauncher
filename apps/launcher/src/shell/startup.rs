@@ -176,6 +176,7 @@ impl Shell {
             games,
             tours: crate::features::tour::Tours::new(&config, cx),
             picker: Default::default(),
+            social: crate::features::social::Social::new(window, cx),
             navigation: crate::shell::nav::Navigation {
                 page: Page::News,
                 cursor: None,
@@ -188,6 +189,7 @@ impl Shell {
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);
         shell.follow_online_access(cx);
+        shell.social_follow_account(cx);
         shell.update_discord_presence();
         shell.rediscover_games(cx);
         match std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE").as_deref() {
@@ -211,6 +213,11 @@ impl Shell {
             }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
+            Ok("friends") => shell.open_page(Page::Friends, cx),
+            Ok("profile") => {
+                shell.social.profile_target = shell.social.data.me_id().map(str::to_owned);
+                shell.open_page(Page::Profile, cx);
+            }
             Ok(page) if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = shell

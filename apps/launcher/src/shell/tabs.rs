@@ -104,7 +104,7 @@ impl Page {
             Self::Levels => Some(Tab::Levels),
             Self::Online | Self::Multiplayer | Self::Coop | Self::Moderation => Some(Tab::Online),
             Self::Store => Some(Tab::Store),
-            Self::Settings => None,
+            Self::Settings | Self::Friends | Self::Profile => None,
             Self::Tools => Some(Tab::Tools),
             Self::Addons
             | Self::Shaders

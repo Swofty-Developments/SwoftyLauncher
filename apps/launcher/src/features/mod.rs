@@ -16,6 +16,7 @@ pub(crate) mod online;
 pub(crate) mod sections;
 pub(crate) mod settings;
 pub(crate) mod shaders;
+pub(crate) mod social;
 pub(crate) mod store;
 pub(crate) mod time_trial;
 pub(crate) mod tools;
