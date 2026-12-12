@@ -12,6 +12,8 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
     let panel = null;
     let isOpen = false;
     let current = "addons";
+    let focus = -1;
+    let focusables = [];
     let lastFocus = null;
 
     function setup(p, coreInfo) {
@@ -120,8 +122,49 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         const next = list[(i + delta + list.length) % list.length];
         if (next) {
             current = next.id;
+            focus = -1;
             update();
         }
+    }
+
+    function optionFocus() {
+        return current === "addons" && focus >= 0 && focus < focusables.length ? focusables[focus] : null;
+    }
+
+    function stepFocused(dir) {
+        const f = optionFocus();
+        if (!f)
+            return false;
+        info.setOption(f.addon, f.option.key, nextValue(f.option, dir));
+        return true;
+    }
+
+    function moveFocus(delta) {
+        if (current !== "addons" || !focusables.length)
+            return false;
+        const next = Math.max(-1, Math.min(focusables.length - 1, focus + delta));
+        if (next === focus)
+            return next >= 0;
+        focus = next;
+        update();
+        setTimeout(revealFocus, 0);
+        return true;
+    }
+
+    function revealFocus() {
+        try {
+            const body = panel && panel.body;
+            const el = body && body.querySelector(".swofty-option-focused");
+            if (!el)
+                return;
+            const b = body.getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            if (r.bottom > b.bottom)
+                body.scrollTop += r.bottom - b.bottom;
+            else if (r.top < b.top)
+                body.scrollTop -= b.top - r.top;
+        }
+        catch (e) { }
     }
 
     function scroll(delta) {
@@ -141,21 +184,32 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         lastCommand = { name, source, time: now };
         switch (name) {
             case "select":
+                stepFocused(1);
                 return true;
             case "back":
                 close();
                 return true;
-            case "next":
+            case "tab-next":
                 move(1);
                 return true;
-            case "previous":
+            case "tab-previous":
                 move(-1);
                 return true;
+            case "next":
+                if (!stepFocused(1))
+                    move(1);
+                return true;
+            case "previous":
+                if (!stepFocused(-1))
+                    move(-1);
+                return true;
             case "up":
-                scroll(-1);
+                if (!moveFocus(-1))
+                    scroll(-1);
                 return true;
             case "down":
-                scroll(1);
+                if (!moveFocus(1))
+                    scroll(1);
                 return true;
             default:
                 return false;
@@ -167,10 +221,10 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
             return;
         const map = {
             Escape: "back", Backspace: "back",
-            ArrowLeft: "previous", ArrowRight: "next", q: "previous", e: "next",
-            ArrowUp: "up", ArrowDown: "down", PageUp: "up", PageDown: "down",
+            ArrowLeft: "previous", ArrowRight: "next", q: "tab-previous", e: "tab-next",
+            ArrowUp: "up", ArrowDown: "down", PageUp: "up", PageDown: "down", Enter: "select", " ": "select",
         };
-        const byCode = { 27: "back", 8: "back", 37: "previous", 39: "next", 38: "up", 40: "down" };
+        const byCode = { 27: "back", 8: "back", 37: "previous", 39: "next", 38: "up", 40: "down", 13: "select" };
         const name = map[e.key] || byCode[e.keyCode];
         if (name && command(name, "key")) {
             e.preventDefault();
@@ -221,7 +275,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         const o = props.option;
         const set = (dir) => info.setOption(props.addon, o.key, nextValue(o, dir));
         const fixed = o.type === "fixed";
-        return h("div", { className: "swofty-option" + (fixed ? " swofty-option-fixed" : "") },
+        return h("div", { className: "swofty-option" + (fixed ? " swofty-option-fixed" : "") + (props.focused ? " swofty-option-focused" : "") },
             h("div", { className: "swofty-row-main" },
                 h("div", { className: "swofty-option-label" }, o.label),
                 o.description ? h("div", { className: "swofty-row-subtitle" }, o.description) : null),
@@ -234,9 +288,12 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
 
     function AddonsPage() {
         const list = info.addons();
-        if (!list.length)
+        const found = [];
+        if (!list.length) {
+            focusables = found;
             return h("div", { className: "swofty-empty" }, "No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.");
-        return h("div", { className: "swofty-list" }, list.map((a) => {
+        }
+        const rows = list.map((a) => {
             const options = a.status === "failed" || !info.options ? [] : info.options(a.id);
             return h("div", { key: a.id, className: "swofty-addon" },
                 h(Row, {
@@ -245,8 +302,19 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                     subtitle: [a.author ? "by " + a.author : null, a.id, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
                     right: "v" + a.version,
                 }),
-                options.length ? h("div", { className: "swofty-options" }, options.map((o) => h(OptionRow, { key: o.key, addon: a.id, option: o }))) : null);
-        }));
+                options.length ? h("div", { className: "swofty-options" }, options.map((o) => {
+                    let focused = false;
+                    if (o.type !== "fixed") {
+                        focused = found.length === focus;
+                        found.push({ addon: a.id, option: o });
+                    }
+                    return h(OptionRow, { key: o.key, addon: a.id, option: o, focused });
+                })) : null);
+        });
+        focusables = found;
+        if (focus >= found.length)
+            focus = found.length - 1;
+        return h("div", { className: "swofty-list" }, rows);
     }
 
     function TracksPage() {
@@ -334,6 +402,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                             h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  std v" + info.std),
                             h("div", { className: "swofty-hints" },
                                 h("span", { className: "swofty-hint" }, "LB / RB  Pages"),
+                                page && page.id === "addons" && focusables.length ? h("span", { className: "swofty-hint" }, "D-pad / A  Options") : null,
                                 h("span", { className: "swofty-hint", onClick: close }, "B / Esc  Back")))));
             }
         };
