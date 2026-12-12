@@ -1140,6 +1140,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/auto_reset_clamp_attach.inc"
 #include "core/capacity/renderer_car_slots_attach.inc"
 #include "core/capacity/virtual_entrant_pit_attach.inc"
+#include "core/capacity/netresult_bound_attach.inc"
 
 void apply_all()
 {
@@ -1205,6 +1206,7 @@ void apply_all()
     auto_reset_clamp_attach::install();
     renderer_car_slots_attach::install();
     virtual_entrant_pit_attach::install();
+    netresult_bound_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
