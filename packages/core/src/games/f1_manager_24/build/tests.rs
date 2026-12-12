@@ -521,22 +521,37 @@ fn the_core_is_found_from_the_variable_the_bundle_or_a_checkout() {
         core_dir::find_for(None, Some(&exe)),
         Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
     );
-    assert_eq!(core_dir::schemas_for(None, Some(&exe)), None);
+    assert_eq!(core_dir::schemas_for(None, None, Some(&exe)), None);
     t.file("repo/games/f1_manager_24/std/schemas/db.json", b"{}");
     assert_eq!(
         core_dir::find_for(None, Some(&exe)),
         Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
     );
     assert_eq!(
-        core_dir::schemas_for(None, Some(&exe)),
+        core_dir::schemas_for(None, None, Some(&exe)),
         Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    let old_core = CoreDir(t.0.join("repo/games/f1_manager_24/core"));
+    let elsewhere = t.0.join("targets/debug/swofty-launcher");
+    assert_eq!(
+        core_dir::schemas_for(Some(&old_core), None, Some(&elsewhere)),
+        Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    t.file("bundle/cores/f1_manager_24/schemas/db.json", b"{}");
+    assert_eq!(
+        core_dir::schemas_for(Some(&CoreDir(t.0.join("bundle/cores/f1_manager_24"))), None, None),
+        Some(t.0.join("bundle/cores/f1_manager_24/schemas"))
     );
     t.file("repo/games/f1_manager_24/std/core.js", b"define([], 1);");
     let std_dir = core_dir::find_for(None, Some(&exe)).unwrap();
     assert_eq!(std_dir, CoreDir(t.0.join("repo/games/f1_manager_24/std")));
     assert_eq!(
-        core_dir::schemas_for(Some(&std_dir), None),
+        core_dir::schemas_for(Some(&std_dir), None, None),
         Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    assert_eq!(
+        core_dir::schemas_for(Some(&std_dir), Some(t.0.join("dev")), None),
+        Some(t.0.join("dev"))
     );
 }
 
@@ -640,7 +655,10 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
         );
     }
     t.enable(&["swofty.hello-weekend"]);
-    let built = run(&t, &FakeStock::pages(), Some(&core));
+    let std_lib = Std::at(Some(core.clone()));
+    assert!(std_lib.warnings.is_empty(), "{:?}", std_lib.warnings);
+    assert!(std_lib.schemas.get("menu.page").is_some());
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
 
     let pak = read_pak(&built.files[0].src);
@@ -652,6 +670,14 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
     let entry = registry.addons[0].entry.clone().unwrap();
     assert!(pak.contains_key(&ui_path(&entry)), "{entry}");
     assert_eq!(registry.addons[0].options["corner"], "top-right");
+    for (name, list) in &registry.records {
+        assert!(list.iter().all(|r| r.addon == "swofty.hello-weekend"), "{name}");
+    }
+    assert!(
+        registry.records.contains_key("menu.page"),
+        "{:?}",
+        registry.records.keys()
+    );
 }
 
 fn record_file(t: &Tree, addon: &str, name: &str, records: Value) {
