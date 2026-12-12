@@ -222,7 +222,13 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
         None => true,
         Some(_) => matches!(
             page,
-            Page::News | Page::Addons | Page::Browser | Page::Downloads | Page::Store | Page::Settings
+            Page::News
+                | Page::Addons
+                | Page::Browser
+                | Page::Downloads
+                | Page::Store
+                | Page::Settings
+                | Page::Profile
         ),
     }
 }
@@ -321,8 +327,13 @@ impl Shell {
         }
     }
 
+    /// The tab lit in the bar: the open page's, or under a profile the tab of the page it was opened from.
     pub(crate) fn current_tab(&self) -> Option<Tab> {
-        self.navigation.page.tab_with_tools(self.has_installed_tools())
+        let page = match self.navigation.page {
+            Page::Profile => self.navigation.profile_from,
+            page => page,
+        };
+        page.tab_with_tools(self.has_installed_tools())
     }
 
     /// The library the Addon Browser compares the catalog with: the active game's.
@@ -926,6 +937,8 @@ mod tests {
             Page::Coop,
             Page::Online,
             Page::Moderation,
+            Page::Friends,
+            Page::Profile,
             Page::Section(2),
         ] {
             assert!(has_page(GameId::F1_25, page));
@@ -948,6 +961,7 @@ mod tests {
             Page::Levels,
             Page::Store,
             Page::Settings,
+            Page::Profile,
         ] {
             assert!(has_page(GameId::Overcooked2, page));
         }
@@ -961,6 +975,7 @@ mod tests {
             Page::Coop,
             Page::Online,
             Page::Moderation,
+            Page::Friends,
             Page::Section(0),
         ] {
             assert!(!has_page(GameId::Overcooked2, page));
@@ -968,6 +983,7 @@ mod tests {
         assert!(page_for(GameId::Overcooked2, Page::Shaders) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Section(1)) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Multiplayer) == Page::News);
+        assert!(page_for(GameId::Overcooked2, Page::Friends) == Page::News);
         assert!(page_for(GameId::Overcooked2, Page::Browser) == Page::Browser);
         for tab in tabs_of(GameId::Overcooked2) {
             assert!(has_page(GameId::Overcooked2, tab.home()));

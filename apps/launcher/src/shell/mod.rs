@@ -46,6 +46,7 @@ pub struct Shell {
     pub(crate) popup_timer: bool,
     pub(crate) root_focus: FocusHandle,
     pub(crate) online: crate::features::online::Online,
+    pub(crate) social: crate::features::social::Social,
     pub(crate) library: Library,
     pub(crate) rooms: crate::features::multiplayer::Multiplayer,
     pub(crate) seen: Seen,
