@@ -1,16 +1,16 @@
-use super::model::{back_offset, row_of};
+use super::model::{Tab, back_offset, row_of};
 use super::needs::{Need, NeedKind};
-use super::row::{experimental_labels, fallback_icon};
+use super::row::experimental_labels;
 use super::{DETAIL_W, SPLIT_AT};
 use crate::services::library::{AddonItem, Changes, Source, Type};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
-use crate::ui::{Callout, addon_icon, back_row, chevron, fact, label, logo, tag};
+use crate::ui::{Callout, back_row, chevron, fact, label, tag};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Icon, Selectable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::{AddonManifest, Category};
@@ -45,120 +45,24 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_settings = self.addons.settings_addon.as_deref() == Some(id);
-        let changes = self.changes_of(id);
-        let changelog = self
-            .library
-            .addons
-            .iter()
-            .find(|a| a.manifest.id == id && a.source != Source::Builtin)
-            .map(|a| a.manifest.version.clone())
-            .and_then(|v| self.changelog_section(id, &v, p, cx));
+        let tab = self.addons.tab;
+        let body = match tab {
+            Tab::Overview => self.detail_overview(id, p, cx),
+            Tab::Settings => self.detail_settings(id, p, cx),
+            Tab::Changelog => self.detail_changelog(id, p, cx),
+            Tab::Conflicts => self.conflicts_block(id, p, cx).into_any_element(),
+        };
         let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
-        let man = &m.manifest;
-        let head = h_flex()
-            .gap(px(12.))
-            .items_start()
-            .child(match &m.icon {
-                _ if man.is_builtin() => logo(40.),
-                Some(icon) => addon_icon(icon, 40., p),
-                None => fallback_icon(m, 40., p),
-            })
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(man.name.clone()),
-                    )
-                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(
-                        match man.author.trim() {
-                            "" | "Unknown" => man.version.to_string(),
-                            author => trf!("{version} · by {author}", version = man.version, author = author),
-                        },
-                    )),
-            );
-        let facts = self.detail_facts(m, p, cx);
-        let advanced = self.detail_advanced(man, p, cx);
-        let what = detail_what(m, &changes, p);
-        let (actions, remove) = self.detail_buttons(m, p, cx);
-        let has_settings = !man.options.is_empty();
-        let show_settings = show_settings && has_settings;
-        let conflicts = self.conflicts_block(id, p, cx).into_any_element();
-        let flag = self.problem_list(id, p, cx);
-        let withdrawn = self.withdrawn_callout(m, cx);
-        let body = v_flex()
-            .gap(px(18.))
-            .when(!inline, |d| d.child(head))
-            .children(withdrawn)
-            .children(flag)
-            .when_some(man.description.clone(), |d, text| {
-                d.child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(20.))
-                        .text_color(p.text_muted)
-                        .child(text),
-                )
-            })
-            .when(!actions.is_empty() || !remove.is_empty(), |d| {
-                d.child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap(px(8.))
-                        .when(!actions.is_empty(), |d| d.children(actions).child(div().flex_1()))
-                        .children(remove),
-                )
-            })
-            .child(facts)
-            .children(self.registry_section(id, p, cx))
-            .children(changelog)
-            .child(what)
-            .child(conflicts)
-            .child(advanced);
-        let tabs = has_settings.then(|| {
-            let id = id.to_owned();
-            h_flex()
-                .gap(px(6.))
-                .child(
-                    Button::new("addon-overview")
-                        .tap_sm()
-                        .outline()
-                        .selected(!show_settings)
-                        .label(tr("Overview"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.addons.settings_addon = None;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("addon-settings")
-                        .tap_sm()
-                        .outline()
-                        .selected(show_settings)
-                        .label(tr("Settings"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.addons.settings_addon = Some(id.clone());
-                            cx.notify();
-                        })),
-                )
-        });
-        let body = if show_settings {
-            v_flex().child(self.options_panel(man, p, cx))
-        } else {
-            body
-        };
-        let key = SharedString::from(format!("detail-{id}-{show_settings}"));
+        let actions = self.detail_actions(m, p, cx);
+        let tabs = self.detail_tabs(m, p, cx);
+        let key = SharedString::from(format!("detail-{id}-{tab:?}"));
         if inline {
             return v_flex()
                 .gap(px(14.))
-                .children(tabs)
+                .children(actions)
+                .child(tabs)
                 .child(body)
                 .id(key)
                 .flex_shrink_0()
@@ -170,12 +74,7 @@ impl Shell {
                 .border_color(p.border_variant)
                 .into_any_element();
         }
-        let back = self
-            .panel_back(&man.name, p, cx)
-            .px(px(18.))
-            .py(px(10.))
-            .border_b_1()
-            .border_color(p.border_variant);
+        let hero = self.detail_hero(m, p, cx);
         v_flex()
             .w(px(DETAIL_W))
             .flex_shrink_0()
@@ -185,15 +84,73 @@ impl Shell {
             .border_color(p.border)
             .bg(p.surface)
             .overflow_hidden()
-            .child(back)
-            .children(tabs.map(|tabs| tabs.px(px(18.)).pt(px(10.))))
+            .child(
+                v_flex()
+                    .flex_shrink_0()
+                    .px(px(18.))
+                    .pt(px(16.))
+                    .gap(px(14.))
+                    .child(hero)
+                    .children(actions)
+                    .child(tabs),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(body.size_full().p(px(18.)).scroll_y(key)),
+                    .child(v_flex().child(body).size_full().p(px(18.)).scroll_y(key)),
             )
             .into_any_element()
+    }
+
+    fn detail_overview(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let changes = self.changes_of(id);
+        let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
+            return div().into_any_element();
+        };
+        let man = &m.manifest;
+        v_flex()
+            .gap(px(18.))
+            .children(self.withdrawn_callout(m, cx))
+            .children(self.problem_list(id, p, cx))
+            .when_some(man.description.clone(), |d, text| {
+                d.child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(20.))
+                        .text_color(p.text_muted)
+                        .child(text),
+                )
+            })
+            .child(self.detail_facts(m, p, cx))
+            .children(self.registry_section(id, p, cx))
+            .child(detail_what(m, &changes, p))
+            .child(self.detail_advanced(man, p, cx))
+            .into_any_element()
+    }
+
+    fn detail_settings(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        match self.library.addons.iter().find(|a| a.manifest.id == id) {
+            Some(m) if !m.manifest.options.is_empty() => {
+                self.options_panel(&m.manifest, p, cx).into_any_element()
+            }
+            _ => tab_note(tr("This addon has no settings"), p),
+        }
+    }
+
+    fn detail_changelog(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let version = self
+            .library
+            .addons
+            .iter()
+            .find(|a| a.manifest.id == id && a.source != Source::Builtin)
+            .map(|a| a.manifest.version.clone());
+        version
+            .and_then(|v| self.changelog_section(id, &v, p, cx))
+            .unwrap_or_else(|| match self.browser.has(id) {
+                true => tab_note(tr("The Addon Browser has no changelog for it yet"), p),
+                false => tab_note(tr("Only addons from the Addon Browser show a changelog here"), p),
+            })
     }
 
     /// Back and the addon's name, at the top of its panel.
@@ -214,7 +171,7 @@ impl Shell {
         let Some(id) = self.navigation.open_addon.take() else {
             return;
         };
-        self.addons.settings_addon = None;
+        self.addons.tab = Tab::Overview;
         let opened_from = self.addons.opened_from.take();
         let a = &self.addons;
         if self.layout.content_width < SPLIT_AT
@@ -394,46 +351,16 @@ impl Shell {
         };
         Some(callout.into_any_element())
     }
+}
 
-    fn detail_buttons(
-        &self,
-        m: &AddonItem,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
-        let man = &m.manifest;
-        let id = man.id.as_str();
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if m.source == Source::DbEditor {
-            let id = id.to_owned();
-            actions.push(
-                Button::new("detail-edit-db")
-                    .outline()
-                    .tap_sm()
-                    .icon(IconName::Database)
-                    .label(tr("Edit in DB Editor"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.db_edit_addon(&id, cx)))
-                    .into_any_element(),
-            );
-        }
-        let mut remove: Vec<AnyElement> = Vec::new();
-        if m.source != Source::Builtin && !m.locked {
-            let (id, name) = (man.id.clone(), man.name.clone());
-            remove.push(
-                Button::new("detail-remove")
-                    .ghost()
-                    .tap_sm()
-                    .icon(IconName::Trash)
-                    .label(tr("Uninstall"))
-                    .text_color(p.error)
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.remove_addon(&id, &name, window, cx)),
-                    )
-                    .into_any_element(),
-            );
-        }
-        (actions, remove)
-    }
+/// The muted line a tab shows when it has nothing for the addon.
+fn tab_note(text: &str, p: Palette) -> AnyElement {
+    div()
+        .py(px(8.))
+        .text_size(px(13.))
+        .text_color(p.text_placeholder)
+        .child(text.to_owned())
+        .into_any_element()
 }
 
 fn detail_what(m: &AddonItem, changes: &Changes, p: Palette) -> Div {

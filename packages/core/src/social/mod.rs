@@ -5,7 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod client;
+pub mod clock;
 pub mod comments;
+pub mod events;
+pub mod mock;
 
 /// Someone as every social list shows them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -315,7 +319,7 @@ pub struct Notification {
     pub data: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationKind {
     FriendRequest,
@@ -489,6 +493,25 @@ pub struct Report {
     pub action: Option<String>,
     #[serde(default)]
     pub closed_by: Option<UserCard>,
+}
+
+/// What `POST /v1/social/reports` sends: `target` is `user`, `message`, `room_message` or `comment`, `reason` is
+/// `spam`, `harassment`, `inappropriate` or `other`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NewReport {
+    pub target: String,
+    pub id: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// A room invite the server sent (`POST /v1/social/invites`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Invite {
+    pub id: String,
+    #[serde(default)]
+    pub expires_at: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

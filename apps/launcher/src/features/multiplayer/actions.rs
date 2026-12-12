@@ -64,7 +64,7 @@ impl Shell {
     /// Where the player's page stands once access to the rooms or to Co-op changed: a room they were looking at
     /// on a page that went with the access takes them to the page it lives under now.
     pub(crate) fn page_after_access(&self) -> Page {
-        let access = (self.nav_mp(), self.nav_coop());
+        let access = (self.signed_in(), self.nav_mp());
         let room = (self.rooms.home, self.room_home());
         after_access_change(access, self.navigation.page, room, self.rooms.away)
     }
