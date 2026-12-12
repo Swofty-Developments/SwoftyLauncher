@@ -201,6 +201,7 @@ impl Shell {
                 self.social.load = Load::Unavailable;
             } else if self.social.load == Load::Off {
                 self.social_fill_mock();
+                self.social_load_faces(cx);
                 self.social_mock_arrivals(cx);
                 cx.notify();
             }
@@ -437,7 +438,7 @@ impl Shell {
             .chain(d.incoming.iter().chain(&d.outgoing).map(|r| &r.user))
             .chain(d.me.iter().map(|p| &p.user))
             .chain(self.social.recent.iter().flatten().map(|p| &p.user))
-            .filter_map(|u| u.avatar.clone())
+            .flat_map(|u| u.avatar.iter().chain(&u.banner_url).cloned())
             .collect();
         crate::features::multiplayer::Multiplayer::load_faces(self, urls, cx);
     }
@@ -776,9 +777,8 @@ impl Shell {
 
     /// Opens someone's profile over the page that is open.
     pub(crate) fn social_view_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.social.profile_target = Some(id.to_owned());
         self.social.ui.menu = false;
-        self.open_page(Page::Profile, cx);
+        self.open_profile(Some(id.to_owned()), cx);
     }
 
     /// Any input from the player: ends the away the launcher set.

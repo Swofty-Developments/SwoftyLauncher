@@ -31,6 +31,12 @@ pub struct UserCard {
     /// On a comment's author: `publisher` or `staff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// Their Discord profile banner (png or gif, 600 wide), when they have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_url: Option<String>,
+    /// Their Discord banner colour (`#rrggbb`), when they picked one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,12 +143,39 @@ pub struct Profile {
     pub request_id: Option<String>,
     #[serde(default)]
     pub mutual: u32,
+    /// The Co-op careers the caller shares with a friend, or on their own profile every one they play with
+    /// someone; empty for everyone else.
+    #[serde(default)]
+    pub coop: Vec<CoopCareer>,
     /// Only on the caller's own profile.
     #[serde(default)]
     pub privacy: Option<Privacy>,
     /// Only on the caller's own profile: the status they chose, `Invisible` included.
     #[serde(default)]
     pub status: Option<Status>,
+}
+
+/// A Co-op career on a profile, newest save first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoopCareer {
+    pub career_id: String,
+    /// `standard_2025`, `f1_2026` or `progressive`.
+    #[serde(default)]
+    pub kind: String,
+    /// The English name of the kind, for a kind this launcher doesn't know.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub season: Option<u32>,
+    /// How many addons its Co-op set has; none for a career made before sets.
+    #[serde(default)]
+    pub addons: Option<u32>,
+    /// The career's last save, in unix milliseconds.
+    #[serde(default)]
+    pub last_played_at: i64,
+    /// Only on the caller's own profile: who they play it with.
+    #[serde(default)]
+    pub partner: Option<UserCard>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -584,6 +617,25 @@ mod tests {
         assert_eq!(me.profile.friendship, Friendship::Me);
         assert_eq!(me.profile.privacy.unwrap().messages, "friends");
         assert_eq!(me.profile.status, Some(Status::Invisible));
+    }
+
+    #[test]
+    fn a_profile_reads_its_banner_and_coop_careers() {
+        let profile: Profile = serde_json::from_str(
+            r##"{"user":{"id":"2","banner_url":"https://cdn.discordapp.com/banners/2/a.png","banner_color":"#123456"},
+            "coop":[{"career_id":"4127","kind":"progressive","name":"Progressive","season":2012,"addons":7,
+            "last_played_at":1765500000000,"partner":{"id":"3","handle":"ashton_r"},"later":1},
+            {"career_id":"9","kind":"f1_2026","season":null,"addons":null}]}"##,
+        )
+        .unwrap();
+        assert_eq!(profile.user.banner_color.as_deref(), Some("#123456"));
+        assert!(profile.user.banner_url.is_some());
+        assert_eq!(profile.coop.len(), 2);
+        assert_eq!(profile.coop[0].season, Some(2012));
+        assert_eq!(profile.coop[0].partner.as_ref().unwrap().handle, "ashton_r");
+        assert_eq!((profile.coop[1].addons, profile.coop[1].season), (None, None));
+        let stranger: Profile = serde_json::from_str(r#"{"user":{"id":"5"}}"#).unwrap();
+        assert!(stranger.coop.is_empty() && stranger.user.banner_url.is_none());
     }
 
     #[test]

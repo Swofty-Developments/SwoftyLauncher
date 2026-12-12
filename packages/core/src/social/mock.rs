@@ -7,16 +7,21 @@ use serde_json::json;
 use super::client::SocialError;
 
 use super::{
-    Activity, ActivityKind, Badge, Comment, Comments, DmPage, Event, Friend, FriendRequest, Friends,
-    Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence, Privacy,
-    Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomChat, RoomMessage, RoomRef,
-    RoomUser, Status, Unread, UserCard,
+    Activity, ActivityKind, Badge, Comment, Comments, CoopCareer, DmPage, Event, Friend, FriendRequest,
+    Friends, Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence,
+    Privacy, Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomChat, RoomMessage,
+    RoomRef, RoomUser, Status, Unread, UserCard,
 };
 
 /// The signed-in player in mock mode.
 pub const ME: &str = "100000000000000001";
 /// The friend whose conversation is long.
 pub const JORDI: &str = "100000000000000002";
+/// Someone who is no one's friend.
+pub const STRANGER: &str = "100000000000000019";
+/// The banner picture of the friend with a Discord banner.
+const BANNER: &str = "https://cdn.swofty.net/media/swofty.f1-broadcast-overlay/1210503d7708c6e2f6fc3e393130dcd7b25c72f6f6c07a97b3f6fe615f297360.jpg";
+const LENA: &str = "100000000000000006";
 
 const MIN: i64 = 60;
 const HOUR: i64 = 60 * MIN;
@@ -29,7 +34,7 @@ struct Person {
     accent: &'static str,
 }
 
-const PEOPLE: [Person; 18] = [
+const PEOPLE: [Person; 19] = [
     person(ME, "swofty", "Swofty", "#8b7fd6"),
     person(JORDI, "jordi", "Jordi", "#4fd1b4"),
     person("100000000000000003", "ashton_r", "Ashton", "#f4b942"),
@@ -48,6 +53,7 @@ const PEOPLE: [Person; 18] = [
     person("100000000000000016", "hana_k", "Hana", "#7ba6ff"),
     person("100000000000000017", "theo", "Theo", "#4fd1b4"),
     person("100000000000000018", "lap_spammer", "Free Coins", "#f27b6b"),
+    person(STRANGER, "apex_hunter", "Apex Hunter", "#ff8a3d"),
 ];
 
 const fn person(id: &'static str, handle: &'static str, name: &'static str, accent: &'static str) -> Person {
@@ -70,6 +76,11 @@ fn card_of(p: &Person) -> UserCard {
         "ashton_r" => vec![Badge::Creator],
         _ => Vec::new(),
     };
+    let (banner_url, banner_color) = match p.handle {
+        "jordi" => (Some(BANNER.into()), Some("#2b6b5e".into())),
+        "ashton_r" => (None, Some("#b8862b".into())),
+        _ => (None, None),
+    };
     UserCard {
         id: p.id.into(),
         handle: p.handle.into(),
@@ -79,6 +90,8 @@ fn card_of(p: &Person) -> UserCard {
         badges,
         presence: None,
         role: None,
+        banner_url,
+        banner_color,
     }
 }
 
@@ -302,10 +315,40 @@ fn profile_of(id: &str, now: i64) -> Profile {
             _ => None,
         },
         mutual: 3,
+        coop: match user.handle.as_str() {
+            "jordi" => coop_careers(now, false).into_iter().take(2).collect(),
+            "swofty" => coop_careers(now, true),
+            _ => Vec::new(),
+        },
         privacy: None,
         status: None,
         user,
     }
+}
+
+/// The Co-op careers the signed-in player plays: two with Jordi, one with Lena. `own` names each partner, as only
+/// the player's own profile does.
+fn coop_careers(now: i64, own: bool) -> Vec<CoopCareer> {
+    let career = |id: &str, kind: &str, name: &str, season: u32, partner: &str, ago: i64| CoopCareer {
+        career_id: id.into(),
+        kind: kind.into(),
+        name: name.into(),
+        season: Some(season),
+        last_played_at: (now - ago) * 1000,
+        partner: own.then(|| card(partner)).flatten(),
+        ..Default::default()
+    };
+    vec![
+        CoopCareer {
+            addons: Some(7),
+            ..career("4127", "progressive", "Progressive", 2012, JORDI, 2 * DAY)
+        },
+        CoopCareer {
+            addons: Some(3),
+            ..career("4188", "f1_2026", "F1 2026", 2026, JORDI, 6 * DAY)
+        },
+        career("3920", "standard_2025", "Standard 2025", 2025, LENA, 19 * DAY),
+    ]
 }
 
 /// Anyone's profile by id or handle; the signed-in player's is [`me`].
@@ -900,6 +943,16 @@ mod tests {
         let kinds: std::collections::HashSet<_> = notifications(NOW).items.iter().map(|n| n.kind).collect();
         assert_eq!(kinds.len(), 7);
         assert_eq!(me(NOW).profile.friendship, Friendship::Me);
+        let own = me(NOW).profile.coop;
+        assert_eq!(own.len(), 3);
+        assert!(own.iter().all(|c| c.partner.is_some()));
+        let shared = profile(JORDI, NOW).unwrap().coop;
+        assert_eq!(shared.len(), 2);
+        assert!(shared.iter().all(|c| c.partner.is_none()));
+        let stranger = profile(STRANGER, NOW).unwrap();
+        assert_eq!(stranger.friendship, Friendship::None);
+        assert!(stranger.coop.is_empty());
+        assert!(card(JORDI).unwrap().banner_url.is_some());
         assert!(comments("any.addon", NOW).pinned.is_some());
         assert!(
             room_chat("F1-ABC123", NOW)
