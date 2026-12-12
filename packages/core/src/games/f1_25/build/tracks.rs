@@ -103,9 +103,10 @@ pub(super) fn fit_tracks(
     if !crate::tracks::may_fill_track_lists(fitted.tracks.len()) {
         return Ok(fitted);
     }
-    let listed = listed_tracks(&original(&store.root, game, GVDB))?;
+    let (listed, stock) = shipped_tracks(&original(&store.root, game, GVDB))?;
+    let season = crate::tracks::season_tracks(store, order, addons, &stock);
     let tracks = std::mem::take(&mut fitted.tracks);
-    let (kept, full) = crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded);
+    let (kept, full) = crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &season);
     fitted.tracks = kept;
     let names: Vec<String> = full
         .iter()
@@ -142,14 +143,15 @@ pub(super) fn fit_tracks(
     Ok(fitted)
 }
 
-/// The tracks the game database at `path` puts in the game's track lists, kept while the file's size and time
-/// stay the same: the shipped database is the same for every build and check until the game updates.
-fn listed_tracks(path: &Path) -> Result<crate::tracks::ListedTracks> {
+/// The tracks the game database at `path` puts in the game's track lists and its shipped schedule, kept while the
+/// file's size and time stay the same: the shipped database is the same for every build and check until the game
+/// updates.
+fn shipped_tracks(path: &Path) -> Result<(crate::tracks::ListedTracks, crate::tracks::Schedule)> {
     type Cached = (
         PathBuf,
         u64,
         Option<std::time::SystemTime>,
-        crate::tracks::ListedTracks,
+        (crate::tracks::ListedTracks, crate::tracks::Schedule),
     );
     static CACHE: std::sync::Mutex<Option<Cached>> = std::sync::Mutex::new(None);
     let meta = std::fs::metadata(path).map_err(io_err(path))?;
@@ -164,7 +166,10 @@ fn listed_tracks(path: &Path) -> Result<crate::tracks::ListedTracks> {
         return Ok(listed.clone());
     }
     let shipped = Gvdb::parse(&std::fs::read(path).map_err(io_err(path))?)?;
-    let listed = crate::tracks::ListedTracks::of(&shipped);
+    let listed = (
+        crate::tracks::ListedTracks::of(&shipped),
+        crate::tracks::Schedule::of(&shipped),
+    );
     *cache = Some((path.to_owned(), len, modified, listed.clone()));
     Ok(listed)
 }
