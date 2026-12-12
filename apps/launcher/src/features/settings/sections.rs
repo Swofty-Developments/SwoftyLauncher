@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::slider::Slider;
@@ -25,7 +25,6 @@ const DOCS: &str = "https://launcher.swofty.net";
 fn link_button(id: &'static str, url: &'static str) -> Button {
     Button::new(id)
         .outline()
-        .tap_sm()
         .icon(IconName::ExternalLink)
         .label(tr("Open"))
         .on_click(move |_, _, cx| cx.open_url(url))
@@ -123,7 +122,6 @@ impl Shell {
         let rechecking_addons = matches!(self.settings.addon_recheck, super::AddonRecheck::Checking { .. });
         let recheck_addons = Button::new("settings-recheck-addon-updates")
             .outline()
-            .tap_sm()
             .icon(IconName::RefreshCw)
             .label(if rechecking_addons {
                 tr("Rechecking…")
@@ -200,7 +198,6 @@ impl Shell {
         let readout = shown.map_or_else(|| tr("Auto").to_owned(), |p| format!("{p}%"));
         let reset = Button::new("settings-ui-scale-reset")
             .outline()
-            .tap_sm()
             .label(tr("Reset to automatic"))
             .disabled(self.scaling.percent.is_none() && self.scaling.drag.is_none())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -278,19 +275,16 @@ impl Shell {
         let root = self.store.root.clone();
         let open = Button::new("settings-open-data")
             .outline()
-            .tap_sm()
             .icon(IconName::FolderOpen)
             .label(tr("Open"))
             .on_click(move |_, _, cx| cx.open_with_system(&crate::services::reveal::real_path(&root)));
         let moving = Button::new("settings-move-data")
             .outline()
-            .tap_sm()
             .icon(IconName::FolderInput)
             .label(tr("Move…"))
             .on_click(cx.listener(|this, _, window, cx| this.open_data_move(window, cx)));
         let find = Button::new("settings-find-data")
             .outline()
-            .tap_sm()
             .icon(IconName::Search)
             .label(tr("Find"))
             .on_click(cx.listener(|this, _, window, cx| this.scan_for_data(true, window, cx)));
@@ -317,7 +311,6 @@ impl Shell {
     fn storage_usage(&self, p: Palette, cx: &mut Context<Self>) -> Group {
         let refresh = Button::new("settings-refresh")
             .outline()
-            .tap_sm()
             .icon(IconName::RefreshCw)
             .label(tr("Refresh"))
             .disabled(self.settings.measuring)
@@ -372,10 +365,12 @@ impl Shell {
             }
             None => group,
         };
-        group.item(
-            format!("{} {names}", tr("Breakdown")),
-            SettingRow::new(tr("Breakdown")).below(bars),
-        )
+        group
+            .item(
+                format!("{} {names}", tr("Breakdown")),
+                SettingRow::new(tr("Breakdown")).below(bars),
+            )
+            .tall()
     }
 
     fn storage_logs(&self, cx: &mut Context<Self>) -> Group {
@@ -399,7 +394,6 @@ impl Shell {
         let old = self.settings.prunable;
         let clear = Button::new("settings-clear-logs")
             .outline()
-            .tap_sm()
             .icon(IconName::Eraser)
             .label(if old.sessions == 0 {
                 tr("Nothing to clear").to_owned()
@@ -431,7 +425,6 @@ impl Shell {
         }
         let clear = Button::new("settings-clear-cache")
             .outline()
-            .tap_sm()
             .icon(IconName::Eraser)
             .label(tr("Clear"))
             .disabled(cache.bytes == 0 || self.settings.clearing)
@@ -461,7 +454,6 @@ impl Shell {
                 .control(
                     Button::new("settings-tours-again")
                         .outline()
-                        .tap_sm()
                         .label(tr("Show the tours again"))
                         .on_click(cx.listener(|this, _, window, cx| this.show_tours_again(window, cx))),
                 )
@@ -497,7 +489,6 @@ impl Shell {
                 let game = side.game();
                 let remove = Button::new(SharedString::from(format!("settings-undo-setup-{}", side.def.info.id)))
                     .outline()
-                    .tap_sm()
                     .label(tr("Remove"))
                     .on_click(cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)));
                 Some(

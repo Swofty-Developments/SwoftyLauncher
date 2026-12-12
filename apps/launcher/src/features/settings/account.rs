@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
@@ -220,7 +220,6 @@ impl Shell {
             let working = self.account.picture_busy;
             let change = Button::new("settings-picture-change")
                 .outline()
-                .tap_sm()
                 .icon(IconName::Upload)
                 .label(if working {
                     tr("Saving…")
@@ -241,7 +240,6 @@ impl Shell {
                 row.control(
                     Button::new("settings-picture-remove")
                         .ghost()
-                        .tap_sm()
                         .icon(IconName::Trash)
                         .label(tr("Remove"))
                         .disabled(working)
@@ -257,8 +255,8 @@ impl Shell {
         };
 
         vec![
-            Group::new(tr("Logged in")).item(card_text, card).full(),
-            Group::new(tr("Picture")).row(picture),
+            Group::new(tr("Logged in")).item(card_text, card).tall().full(),
+            Group::new(tr("Picture")).row(picture).full(),
         ]
     }
 
@@ -309,16 +307,18 @@ impl Shell {
                         .child(tr("Close the game to log in")),
                 )
             });
-        Group::new(tr("Not logged in")).item(
-            format!(
-                "{} {} {} {}",
-                tr("Not logged in"),
-                tr("Log in to Swofty Launcher"),
-                tr("Continue with Discord"),
-                tr("Continue with email")
-            ),
-            card,
-        )
+        Group::new(tr("Not logged in"))
+            .item(
+                format!(
+                    "{} {} {} {}",
+                    tr("Not logged in"),
+                    tr("Log in to Swofty Launcher"),
+                    tr("Continue with Discord"),
+                    tr("Continue with email")
+                ),
+                card,
+            )
+            .full()
     }
 
     pub(crate) fn pick_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
