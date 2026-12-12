@@ -41,7 +41,10 @@ that build, `new` = the instruction's bytes there (hex), `site` = the build over
 `fsites` makes them: it finds the function on each named image by its own bytes (rip displacements and branch targets
 masked; copies of the same code are told apart by their order on the KB build), decodes it, lines its instructions up
 with the KB's and takes the one at the same place, which must have the same bytes. `check --image NAME=PATH` checks
-them again on that image: the offset starts an instruction of the function's decode and holds the bytes.
+them again on that image: the offset starts an instruction of the function's decode and holds the bytes. A function
+with no exported binding names its rows the same way with notes starting `image:`; emit places those by their rva
+instead (`<image>` rows), the KB row's and on each other build the function start its fsite row's evidence names (every
+build loads at the KB's image base) plus the offset.
 
 Rows a plan finds by scan (lanes/COMMON.md item 5, re/tools/ripscan.py) are listed but never registered or emitted:
 `rip` rows whose evidence starts with scan: (the KB build's hits), `scan` rows (va the owner global on the KB build,
@@ -64,6 +67,7 @@ FIELDS = ('disp', 'disp8', 'rip', 'imm', 'imm_wide', 'indirect', 'ext_count', 'e
 WALK_START = re.compile(r'\bwalk start (0x[0-9a-f]+)\b')
 WALK_REACH = 0x1000
 TABLE_VIA = re.compile(r'\btable via (0x[0-9a-f]+)\b')
+FSITE_START = re.compile(r'\bstart (0x[0-9a-f]+)\b')
 LISTED = ('scan', 'data1', 'write', 'hook')
 HOOKED = ('disp8', 'imm_wide', 'ext_index', 'ext_scaled', 'ext_step')
 JUMP = 5
@@ -156,6 +160,11 @@ def fn_site(r):
     """(function binding, offset on the KB build) of a function-scoped row, else None."""
     m = FN_SITE.match(r.get('site') or '')
     return (m.group(1), int(m.group(2), 16)) if m else None
+
+
+def image_row(r):
+    """A function-scoped row of a function with no exported binding, which emit places by rva."""
+    return bool(fn_site(r)) and (r.get('notes') or '').startswith('image:')
 
 
 def disasm(exe, va, n):
@@ -526,9 +535,17 @@ def cmd_emit(a):
     kb = kb_exe(getattr(a, 'kb', None)) if scoped else None
     for r in scoped:
         i = insn(kb, int(r['va'], 16))
-        at = [f'{{cap::Build::kb, 0x{fn_site(r)[1]:x}, "{i.bytes.hex() if i else "?"}"}}']
-        at += [f'{{cap::Build::{OVERLAYS[b["site"]]}, {b["old"]}, "{b["new"]}"}}'
-               for b in sorted(builds.get(r['va'], []), key=lambda b: list(OVERLAYS).index(b['site']))]
+        image = image_row(r)
+        kb_at = int(r['va'], 16) - kb.base if image else fn_site(r)[1]
+        at = [f'{{cap::Build::kb, 0x{kb_at:x}, "{i.bytes.hex() if i else "?"}"}}']
+        for b in sorted(builds.get(r['va'], []), key=lambda b: list(OVERLAYS).index(b['site'])):
+            off = b['old']
+            if image:
+                m = FSITE_START.search(b['evidence'])
+                if not m:
+                    sys.exit(f'relocations.py emit: the {b["site"]} fsite row of image row {r["va"]} names no function start')
+                off = f'0x{int(m.group(1), 16) - kb.base + int(b["old"], 16):x}'
+            at.append(f'{{cap::Build::{OVERLAYS[b["site"]]}, {off}, "{b["new"]}"}}')
         print(f'constexpr cap::FnAt AT_{int(r["va"], 16):X}[] = {{{", ".join(at)}}};')
         print(f'static_assert(cap::fn_table_ok(AT_{int(r["va"], 16):X}));')
     if scoped:
@@ -549,8 +566,9 @@ def cmd_emit(a):
         fs = fn_site(r)
         if fs:
             value = f', .value = {new}' if new else ''
+            fn = '<image>' if image_row(r) else fs[0]
             print(f'    {{.site = "{site}", .field = cap::Field::{names[r["field"]]}, .old_value = {r["old"]}{value}, '
-                  f'.fn = {{"{fs[0]}", AT_{int(r["va"], 16):X}}}}},')
+                  f'.fn = {{"{fn}", AT_{int(r["va"], 16):X}}}}},')
             continue
         new = ', ' + new if new else ''
         print(f'    {{"{site}", cap::Field::{names[r["field"]]}, {r["old"]}{new}}},')

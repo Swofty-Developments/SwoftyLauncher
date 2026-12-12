@@ -220,6 +220,24 @@ class FunctionScoped(unittest.TestCase):
         self.assertEqual(lines[3], f'    {{.site = "Game_Test_Fn+{hex(off)}", .field = cap::Field::disp, .old_value = 0x210, '
                          f'.fn = {{"Game_Test_Fn", {name}}}}},')
 
+    def test_an_image_row_is_placed_by_rva_on_every_build(self):
+        row = self.kb_row()
+        row[7] = 'image: garage state'
+        path = self.plan([row])
+        code, out = self.run_cmd(relocations.cmd_fsites, tsv=path, kb=self.kb, image=self.images)
+        self.assertEqual(code, 0, out)
+        code, out = self.run_cmd(relocations.cmd_emit, tsv=path, kb=self.kb)
+        lines = out.splitlines()
+        name = f'AT_{BASE + ACCESSOR_KB:X}'
+        off = ACCESSOR_KB - FN
+        rva = ACCESSOR_KB
+        self.assertEqual(lines[0], f'constexpr cap::FnAt {name}[] = {{{{cap::Build::kb, {hex(rva)}, "{STORE_210.hex()}"}}, '
+                         f'{{cap::Build::steam_1_0_145, {hex(rva + 0x40 + 1)}, "{STORE_210.hex()}"}}, '
+                         f'{{cap::Build::ea, {hex(rva)}, "{STORE_210.hex()}"}}, '
+                         f'{{cap::Build::ea_1_0_145, {hex(rva + 0x40 + 1)}, "{STORE_210.hex()}"}}}};')
+        self.assertEqual(lines[3], f'    {{.site = "Game_Test_Fn+{hex(off)}", .field = cap::Field::disp, .old_value = 0x210, '
+                         f'.fn = {{"<image>", {name}}}}},')
+
     def test_check_refuses_missing_builds_wrong_offsets_and_wrong_bytes(self):
         off = ACCESSOR_KB - FN
         path = self.plan([
