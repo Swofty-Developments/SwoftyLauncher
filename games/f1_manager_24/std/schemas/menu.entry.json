@@ -21,9 +21,56 @@
     },
     "icon": {
       "type": "string",
-      "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]+\\.(png|svg)$",
+      "pattern": "^[^/\\\\][^\\\\]*\\.(png|svg)$",
+      "not": {
+        "pattern": "\\.\\."
+      },
       "description": "icon file in the addon's folder"
+    },
+    "when": {
+      "type": "object",
+      "description": "Applies the record only while one of the addon's own options matches: is (equal to the value) or not (different from it). Applied live as the player changes the option; a ui.element record that switches off brings the stock element back.",
+      "required": [
+        "option"
+      ],
+      "properties": {
+        "option": {
+          "type": "string",
+          "minLength": 1,
+          "description": "an option key of the same addon"
+        },
+        "is": {
+          "description": "the record applies while the option equals this"
+        },
+        "not": {
+          "description": "the record applies while the option differs from this"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "is"
+          ]
+        },
+        {
+          "required": [
+            "not"
+          ]
+        }
+      ],
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "examples": [
+    {
+      "label": "Hello",
+      "opens": "hello"
+    },
+    {
+      "label": "[MY_ADDON_MENU]",
+      "opens": "swofty",
+      "icon": "img/icon.svg"
+    }
+  ]
 }
