@@ -12,7 +12,7 @@
 // SWOFTY_CAP_REPLAY_CHUNKS=1 gives each of them three companion recordables (ids 0xf8-0xfa and 0xfb-0xfd, no static
 // caller registers an id past 0x8f and the AI vehicle slot guard takes the free ids from 0x90), registered through
 // Sess_Recordable_Register (thunk 0x1445cf6f0, registry entries of 0x688 bytes at [registry+0x18, +0x20)) with a
-// holder of the 0xffff class (vtable 0x145658910, 0x80 + 2 x 0x10080 bytes from the registry's allocator at +0x08)
+// holder of the 0xffff class (vtable 0x14565a910, 0x80 + 2 x 0x10080 bytes from the registry's allocator at +0x08)
 // and moved to right after their parent, so a frame carries the parent and then its companions. They register when
 // the AI system registers its 26th vehicle (id 0x56) in an offline Grand Prix, and leave through
 // Sess_Recordable_Unregister (thunk 0x1445cf850) when that vehicle, the general AI data (0x3c) or a parent leaves the
@@ -39,7 +39,12 @@ constexpr uintptr_t HELPER_WRITE_RVA = 0x2f2a5b0;
 constexpr uintptr_t HELPER_READ_RVA = 0x2f2aac0;
 constexpr uintptr_t STRATEGY_WRITE_RVA = 0x36ae9f0;
 constexpr uintptr_t SCRATCH_RVA = 0x6cc6ec0;
-constexpr uintptr_t HOLDER_VTABLE_RVA = 0x5658910;
+constexpr uintptr_t HOLDER_VTABLE_RVA = 0x565a910;
+// The holder class's slots 2 to 4: mov eax, 0xffff; ret (capacity), lea rax, [rcx + 0x80]; ret (current buffer) and
+// lea rax, [rcx + 0x10100]; ret (previous buffer).
+constexpr uint8_t HOLDER_CAPACITY[] = {0xb8, 0xff, 0xff, 0x00, 0x00, 0xc3};
+constexpr uint8_t HOLDER_CURRENT[] = {0x48, 0x8d, 0x81, 0x80, 0x00, 0x00, 0x00, 0xc3};
+constexpr uint8_t HOLDER_PREVIOUS[] = {0x48, 0x8d, 0x81, 0x00, 0x01, 0x01, 0x00, 0xc3};
 // jmp 0x154677b30 and jmp 0x15467a7d0: the register and unregister thunks.
 constexpr uint8_t REGISTER[] = {0xe9, 0x3b, 0x84, 0x0a, 0x10};
 constexpr uint8_t UNREGISTER[] = {0xe9, 0x7b, 0xaf, 0x0a, 0x10};
@@ -570,6 +575,17 @@ void install()
         const size_t read_slot = &p == &parents[HELPER] ? 5 : 8;
         if (vt[4] != image_base() + p.write_slot_rva || vt[read_slot] != image_base() + p.read_slot_rva) {
             swofty::log("[cap] %s refused: %s's vtable differs", NAME, p.what);
+            return;
+        }
+    }
+    const auto *holder_vt = reinterpret_cast<const uintptr_t *>(image_base() + HOLDER_VTABLE_RVA);
+    const std::span<const uint8_t> holder_slots[] = {HOLDER_CAPACITY, HOLDER_CURRENT, HOLDER_PREVIOUS};
+    for (size_t i = 0; i < 3; ++i) {
+        const uintptr_t fn = holder_vt[2 + i];
+        if (fn < image_base() || !swofty::mem::readable(fn, holder_slots[i].size()) ||
+            std::memcmp(reinterpret_cast<const void *>(fn), holder_slots[i].data(), holder_slots[i].size())) {
+            swofty::log("[cap] %s refused: the 0xffff holder class at 0x%llx differs", NAME,
+                        (unsigned long long)(image_base() + HOLDER_VTABLE_RVA));
             return;
         }
     }
