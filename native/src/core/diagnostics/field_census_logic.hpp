@@ -12,6 +12,7 @@ namespace runtime::field_census {
 constexpr size_t MAX_WATCHES = 8;
 constexpr size_t NAME_SIZE = 16;
 constexpr uint32_t MAX_SPAN = 0x10000;
+constexpr size_t MAX_LINKS = 4;
 constexpr size_t SLOTS = 4096;
 constexpr size_t MAX_KEYS = 16;
 constexpr uint64_t RIP_LIMIT = uint64_t(1) << 40;
@@ -23,6 +24,8 @@ struct Watch {
     char name[NAME_SIZE] = {};
     uint64_t at = 0;
     bool deref = false;
+    uint32_t links[MAX_LINKS] = {};
+    uint8_t link_count = 0;
     char key[NAME_SIZE] = {};
     uint32_t lo = 0;
     uint32_t hi = 0;
@@ -89,8 +92,22 @@ inline bool parse(const char *text, Spec &out, char *error, size_t n)
                 w.deref = true;
                 p++;
             }
-            if (!number(p, at) || *p++ != ':' || !number(p, lo) || *p++ != ':' || !number(p, hi)) {
-                std::snprintf(error, n, "watch %s: expected name:[*]address:lo:hi", w.name);
+            if (!number(p, at)) {
+                std::snprintf(error, n, "watch %s: expected name:[*]address[>link...]:lo:hi", w.name);
+                return false;
+            }
+            while (*p == '>') {
+                uint64_t link = 0;
+                p++;
+                if (!w.deref || w.link_count == MAX_LINKS || !number(p, link) || link >= MAX_SPAN) {
+                    std::snprintf(error, n, "watch %s: a link follows *address, at most %zu links below 0x%x", w.name,
+                                  MAX_LINKS, MAX_SPAN);
+                    return false;
+                }
+                w.links[w.link_count++] = uint32_t(link);
+            }
+            if (*p++ != ':' || !number(p, lo) || *p++ != ':' || !number(p, hi)) {
+                std::snprintf(error, n, "watch %s: expected name:[*]address[>link...]:lo:hi", w.name);
                 return false;
             }
         }

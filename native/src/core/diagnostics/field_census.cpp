@@ -17,7 +17,9 @@
 //
 // SWOFTY_FIELD_CENSUS=name:[*]address:lo:hi[,...] (up to 8 watches; numbers in C notation). The watched range is
 // [base + lo, base + hi), where base is the address itself, or with '*' the pointer stored at it (a singleton global),
-// read again every period so the watch follows the object when the game makes a new one. A watch name:@key:lo:hi
+// read again every period so the watch follows the object when the game makes a new one. After *address, up to four
+// links >off follow a pointer chain: name:*g>0x38>0xa8:lo:hi watches [[[g]+0x38]+0xa8], an object only reached through
+// other objects; a chain that hits a null or an unreadable pointer leaves the watch without a base. A watch name:@key:lo:hi
 // takes as base the object core code last published under key (field_census.hpp), read again every period the same
 // way.
 //
@@ -191,6 +193,9 @@ void retarget()
             b = board.find(w.key);
         else if (w.deref && !read_pointer(w.at, b))
             b = 0;
+        for (uint8_t k = 0; b && k < w.link_count; k++)
+            if (!read_pointer(b + w.links[k], b))
+                b = 0;
         next[i] = b;
         if (b != bases[i].load())
             changed = true;
