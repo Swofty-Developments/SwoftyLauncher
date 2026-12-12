@@ -12,8 +12,8 @@
 #include <span>
 
 // What the plans that widen 32-bit vehicle masks to 64 bits share (plans_ai_masks.cpp, plans_ai_yellow.cpp,
-// plans_ai_neighbours.cpp, plans_ai_obstruction.cpp, plans_ai_divebomb.cpp): the shape of their rows, their switch, the
-// mid hooks that zero a new owner's upper halves, and the line that logs it once.
+// plans_ai_neighbours.cpp, plans_ai_obstruction.cpp, plans_ai_divebomb.cpp, plans_illegal_overtake.cpp): the shape of
+// their rows, their switch, the mid hooks that zero a new owner's upper halves, and the line that logs it once.
 
 namespace swofty_core::capacity::wide_plan {
 
