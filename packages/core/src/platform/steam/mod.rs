@@ -1,6 +1,7 @@
 pub mod client;
 mod library;
 pub mod licences;
+pub mod options;
 mod proton;
 mod saves;
 pub mod vdf;
