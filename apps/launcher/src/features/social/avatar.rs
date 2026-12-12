@@ -28,34 +28,27 @@ pub(crate) fn dot_color(status: Status, p: Palette) -> Hsla {
 }
 
 impl Shell {
-    /// `user`'s picture, else the first letter of their name on their accent colour.
+    /// Someone's round picture once it is in, else their letter face.
+    pub(crate) fn person_face(
+        &self,
+        id: &str,
+        name: &str,
+        avatar: Option<&str>,
+        size: f32,
+        p: Palette,
+    ) -> Div {
+        let image = avatar.and_then(|u| self.fetched_image(u));
+        crate::ui::face(image.as_ref(), id, name, size, p)
+    }
+
+    /// `user`'s round picture, their letter face named by their handle when they have no name.
     pub(crate) fn social_face(&self, user: &UserCard, size: f32, p: Palette) -> Div {
-        let image = user.avatar.as_deref().and_then(|u| self.fetched_image(u));
-        let face = div()
-            .size(px(size))
-            .flex_shrink_0()
-            .rounded_full()
-            .overflow_hidden();
-        match image {
-            Some(image) => face.child(img(image).size_full().rounded_full()),
-            None => {
-                let c = accent(user).unwrap_or(crate::ui::face_color(&user.id, p));
-                let name = if user.name.is_empty() {
-                    &user.handle
-                } else {
-                    &user.name
-                };
-                let letter: String = name.trim().chars().take(1).flat_map(char::to_uppercase).collect();
-                face.flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(c)
-                    .text_color(hsla(0., 0., 1., 0.95))
-                    .text_size(px(size * 0.44))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(letter)
-            }
-        }
+        let name = if user.name.is_empty() {
+            &user.handle
+        } else {
+            &user.name
+        };
+        self.person_face(&user.id, name, user.avatar.as_deref(), size, p)
     }
 
     /// [`Shell::social_face`] with the presence dot at its bottom right, ringed in `ring` (the colour behind it).

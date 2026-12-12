@@ -367,66 +367,6 @@ pub(crate) fn badge_chips(badges: &[Badge], p: Palette) -> Vec<Div> {
 }
 
 impl Shell {
-    /// Someone's round picture: their avatar once it is in, else their initial on their colour.
-    pub(crate) fn person_face(
-        &self,
-        id: &str,
-        name: &str,
-        avatar: Option<&str>,
-        accent: Option<&str>,
-        size: f32,
-        p: Palette,
-    ) -> Div {
-        let face = div()
-            .size(px(size))
-            .flex_shrink_0()
-            .rounded_full()
-            .overflow_hidden();
-        match avatar.and_then(|u| self.fetched_image(u)) {
-            Some(image) => face.child(img(image).size_full().rounded_full()),
-            None => {
-                let colour = match accent {
-                    Some(_) => accent_colour(accent, p),
-                    None => crate::ui::face_color(id, p),
-                };
-                let letter: String = name.trim().chars().take(1).flat_map(char::to_uppercase).collect();
-                face.flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(colour)
-                    .text_color(p.on_accent)
-                    .text_size(px(size * 0.44))
-                    .font_weight(FontWeight::BOLD)
-                    .child(letter)
-            }
-        }
-    }
-
-    /// `card`'s picture with their presence dot at the bottom right when it is known.
-    pub(crate) fn card_face(&self, card: &UserCard, size: f32, chrome: Hsla, p: Palette) -> Div {
-        let face = self.person_face(
-            &card.id,
-            &card.name,
-            card.avatar.as_deref(),
-            card.accent.as_deref(),
-            size,
-            p,
-        );
-        let dot = (size * 0.3).clamp(10., 22.);
-        div()
-            .relative()
-            .flex_shrink_0()
-            .size(px(size))
-            .child(face)
-            .children(card.presence.as_ref().map(|pr| {
-                div()
-                    .absolute()
-                    .right(px(-dot * 0.08))
-                    .bottom(px(-dot * 0.08))
-                    .child(presence_dot(pr.status, dot, (dot / 5.).max(2.), chrome, p))
-            }))
-    }
-
     /// Opens the Profile page on `target` (a handle or id), or on the player's own profile.
     pub(crate) fn open_profile(&mut self, target: Option<String>, cx: &mut Context<Self>) {
         self.open_profile_at(target, None, ProfileTab::Overview, cx);
@@ -832,14 +772,7 @@ impl Shell {
         let own = profile.friendship == Friendship::Me;
         let face = match self.account_picture().filter(|_| own) {
             Some(picture) => crate::ui::face(Some(picture), &profile.user.id, &profile.user.name, AVATAR, p),
-            None => self.person_face(
-                &profile.user.id,
-                &profile.user.name,
-                profile.user.avatar.as_deref(),
-                profile.user.accent.as_deref(),
-                AVATAR,
-                p,
-            ),
+            None => self.social_face(&profile.user, AVATAR, p),
         };
         let avatar = self.profile_avatar(face, profile.user.presence.as_ref(), p);
         let tt_id = tt_id_of(profile, &self.myself());
@@ -1113,6 +1046,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let open = career.career_id.clone();
         let partner = career.partner.as_ref().map(|u| {
             let id = u.id.clone();
             h_flex()
@@ -1125,7 +1059,7 @@ impl Shell {
                 .cursor_pointer()
                 .hover(move |s| s.text_color(p.text))
                 .child(tr("With"))
-                .child(self.person_face(&u.id, &u.name, u.avatar.as_deref(), u.accent.as_deref(), 20., p))
+                .child(self.social_face(u, 20., p))
                 .child(
                     div()
                         .truncate()
@@ -1181,7 +1115,7 @@ impl Shell {
                     .outline()
                     .small()
                     .label(tr("Continue in Co-op"))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Coop, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_coop_career(open.clone(), cx))),
             )
             .into_any_element()
     }
@@ -1463,7 +1397,7 @@ impl Shell {
     ) -> Option<AnyElement> {
         let addon = self.browser.find(id)?;
         let name = addon.name.clone();
-        let author = Some(addon.author.clone()).filter(|a| !a.is_empty());
+        let author = Some(addon.author_name().to_owned()).filter(|a| !a.is_empty());
         let summary = addon.summary.clone();
         let downloads = addon.downloads;
         let icon = self
@@ -1512,6 +1446,7 @@ impl Shell {
                             .text_size(px(12.))
                             .line_height(px(17.))
                             .text_color(p.text_muted)
+                            .text_ellipsis()
                             .line_clamp(2)
                             .child(summary),
                     )

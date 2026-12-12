@@ -1852,6 +1852,29 @@ mod career {
     }
 
     #[test]
+    fn a_profiles_career_stays_marked_while_the_list_has_it() {
+        let mut c = Careers {
+            focus: Some("4411".into()),
+            ..Careers::default()
+        };
+        c.settle_focus();
+        assert_eq!(c.focus.as_deref(), Some("4411"), "kept while the careers read");
+        c.took(Ok(vec![joined("4411", &[("u1", "Ana")])]), Instant::now());
+        c.settle_focus();
+        assert_eq!(c.focus.as_deref(), Some("4411"), "listed");
+        c.focus = Some("9999".into());
+        c.settle_focus();
+        assert_eq!(
+            c.focus, None,
+            "a career the list doesn't have just opens the page"
+        );
+        c.focus = Some("4411".into());
+        c.took(Ok(Vec::new()), Instant::now());
+        c.settle_focus();
+        assert_eq!(c.focus, None, "no careers");
+    }
+
+    #[test]
     fn a_career_a_room_has_open_cant_be_continued_in_a_second_room() {
         let mut open = career("4411", &[("u1", "Ana"), ("u2", "Max")]);
         open.room = Some("F1-QW8RTZ".into());

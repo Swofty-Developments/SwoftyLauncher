@@ -13,14 +13,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
-pub(super) fn tone(seed: &str) -> Hsla {
-    let mut h: u32 = 2166136261;
-    for b in seed.bytes() {
-        h = (h ^ u32::from(b)).wrapping_mul(16777619);
-    }
-    hsla((h % 360) as f32 / 360., 0.42, 0.34, 1.)
-}
-
 pub(super) fn medal(rank: u32, p: &Palette) -> Hsla {
     match rank {
         1 => hsla(0.125, 0.88, 0.58, 1.),
@@ -114,21 +106,7 @@ impl Shell {
             Some(Art::Raster(image)) => {
                 frame.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
             }
-            _ => frame
-                .bg(tone(&d.name))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(size * 0.42))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(0xffffff))
-                .child(
-                    d.name
-                        .chars()
-                        .take(1)
-                        .flat_map(char::to_uppercase)
-                        .collect::<String>(),
-                ),
+            _ => frame.child(crate::ui::face(None, &d.id, &d.name, size, p).size_full()),
         }
     }
 

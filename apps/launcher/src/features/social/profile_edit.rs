@@ -405,14 +405,7 @@ impl Shell {
         let avatar = h_flex()
             .gap(px(14.))
             .items_center()
-            .child(self.person_face(
-                &e.was.user.id,
-                &draft.name,
-                e.was.user.avatar.as_deref(),
-                Some(&draft.accent),
-                56.,
-                p,
-            ))
+            .child(self.person_face(&e.was.user.id, &draft.name, e.was.user.avatar.as_deref(), 56., p))
             .child(if email {
                 h_flex()
                     .gap(px(8.))
