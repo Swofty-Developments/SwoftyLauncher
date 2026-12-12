@@ -385,7 +385,7 @@ impl Shell {
                 cx.listener(|this, on: &bool, window, cx| this.set_clear_old_session_logs(*on, window, cx)),
             );
         let group = Group::new(tr("Logs")).row(
-            SettingRow::new(tr("Clear old logs automatically"))
+            SettingRow::new(tr("Clear old logs"))
                 .description(trf!(
                     "Off by default. When on, the launcher clears old logs as it starts, as Clear old does: keeps the newest {sessions} sessions and the last {days} days",
                     sessions = KEEP_SESSIONS,

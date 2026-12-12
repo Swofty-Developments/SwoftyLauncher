@@ -303,7 +303,7 @@ impl Shell {
             .size_full()
             .child(self.header(
                 Page::Settings.label(),
-                tr("Launcher options, privacy, and where Swofty keeps its files").to_owned(),
+                tr("Launcher options, and where Swofty keeps its files").to_owned(),
                 div(),
                 p,
             ))
