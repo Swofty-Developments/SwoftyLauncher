@@ -1,10 +1,10 @@
-//! The row of filters under Discover's header, all in view: the category chips, the Game, Type, Platform and Sort
-//! pills and the Installed, Starred and Has updates toggles. Each one is a filter the search shows as a chip too.
+//! The row of filters under Discover's header, all in view: the Game, Type, Platform and Sort pills and the Installed,
+//! Starred and Has updates toggles. Each one is a filter the search shows as a chip too.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::{tr, trn};
@@ -13,12 +13,9 @@ use super::finder::Choice;
 use super::*;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
-use crate::ui::side_scroll;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 
-/// Content narrower than this puts the pills and toggles on a row under the category chips.
-const ROW_SPLIT: f32 = 1180.;
 const PILL_H: f32 = 28.;
 
 fn divider(p: Palette) -> Div {
@@ -81,85 +78,13 @@ impl Shell {
             .when(self.coop_shown(), |d| {
                 d.child(self.filter_toggle(Facet::Coop, IconName::Handshake, tr("Co-op"), p, cx))
             });
-        let chips = typed.then(|| self.category_chips(p, cx));
-        if self.layout.content_width < ROW_SPLIT {
-            v_flex()
-                .px(px(GUTTER))
-                .pt(px(6.))
-                .pb(px(12.))
-                .gap(px(8.))
-                .flex_shrink_0()
-                .children(chips)
-                .child(controls)
-        } else {
-            h_flex()
-                .px(px(GUTTER))
-                .pt(px(6.))
-                .pb(px(12.))
-                .gap(px(14.))
-                .flex_shrink_0()
-                .items_center()
-                .child(div().flex_1().min_w_0().children(chips))
-                .child(controls)
-        }
-    }
-
-    /// The category chips, All first, each with how many addons the other filters leave in it.
-    fn category_chips(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let counts = self
-            .browser
-            .grid_cache
-            .as_ref()
-            .map(|cache| cache.categories.clone())
-            .unwrap_or_default();
-        let chips = [None].into_iter().chain(shelves()).enumerate().map(|(i, tab)| {
-            let n = counts.get(i).copied().unwrap_or(0);
-            let on = self.browser.tab == tab;
-            let tint = shelf_tint(tab, p);
-            h_flex()
-                .id(SharedString::from(format!("browser-tab-{tab:?}")))
-                .h(px(PILL_H))
-                .px(px(11.))
-                .gap(px(6.))
-                .flex_shrink_0()
-                .items_center()
-                .rounded(px(PILL_H / 2.))
-                .border_1()
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .map(|d| {
-                    if on {
-                        d.bg(tint.opacity(0.16))
-                            .border_color(tint.opacity(0.6))
-                            .text_color(p.text)
-                    } else {
-                        d.border_color(p.border)
-                            .text_color(p.text_muted)
-                            .hover(move |s| s.bg(p.hover).text_color(p.text))
-                    }
-                })
-                .when(tab.is_some(), |d| {
-                    d.child(shelf_glyph(tab, 13., if on { tint } else { p.text_placeholder }))
-                })
-                .child(tab_label(tab))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(if on { p.text_muted } else { p.text_placeholder })
-                        .child(n.to_string()),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.shelve(tab, cx)))
-                .into_any_element()
-        });
-        let row = h_flex()
-            .id("browser-category-chips")
-            .w_full()
-            .gap(px(6.))
+        h_flex()
+            .px(px(GUTTER))
+            .pt(px(6.))
+            .pb(px(12.))
+            .flex_shrink_0()
             .items_center()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .children(chips);
-        side_scroll("browser-category-more", row, &self.browser.chips_scroll, p, cx)
+            .child(controls)
     }
 
     /// The game whose addons show, when there is another to pick.

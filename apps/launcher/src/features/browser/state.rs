@@ -63,8 +63,6 @@ pub(crate) struct Browser {
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,
-    /// The category chips under Discover's header, which scroll sideways.
-    pub(super) chips_scroll: ScrollHandle,
     /// The tab an addon's page shows.
     pub(crate) detail_tab: DetailTab,
     /// Whether the addon page's long description is shown in full.
@@ -162,7 +160,6 @@ impl Browser {
             facets: BTreeSet::new(),
             hide_code: false,
             activity_open: false,
-            chips_scroll: ScrollHandle::new(),
             detail_tab: DetailTab::Overview,
             about_open: false,
             strips: Default::default(),
