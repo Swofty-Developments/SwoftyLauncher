@@ -359,6 +359,7 @@
 [pit] manager assign #%u inputs: link vector valid %d entries %u; safety vector valid %d decoded %u/%u max %d
 [pit] manager assign #%u returned: manager back-pointer still matches %d
 [pit] box 13: the pit lane resolves box 12 from PitBox13's placement instead of the safety car's spot
+[pit] guard: seat %u's spline slot is in the pit manager's box splines extension (seats %u to %u)
 [pit] guard: a car in the garage has pit box %d, which has no spline slot; it is not aligned%s
 [pit] race tyre change rule off (SWOFTY_RACE_TYRE_RULE=%s)
 [pit] race tyre change rule off: this build does not resolve %s
@@ -368,6 +369,7 @@
 [pit] session init observation unavailable: %s did not resolve
 [pit] box guard off (SWOFTY_PIT_BOX_GUARD=%s)
 [pit] box guard off: needs %s and %s, which this build does not resolve
+[pit] box guard: %s is not the two instructions it expects, so seats 24 and up are refused even with the pit manager's box splines extension
 [pit] race tyre change rule %s
 [pit] census sources %s
 [pit] session init observation %s

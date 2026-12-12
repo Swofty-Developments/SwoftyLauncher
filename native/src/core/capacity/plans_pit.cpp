@@ -49,8 +49,11 @@
 // functions that have no binding (image rows). The rows leave the garage state words alone: the stores that index them
 // keep the safety car's slot 12 (the words have no indexed reader, and the garage state guard matches those bytes).
 // Its finish ports the two box bodies in .data1 (ports_pit_manager.inc), calls the box writer for boxes 13 up to the
-// safety car's after UpdateMovement's unrolled calls for boxes 0..12, and zeroes the extension's handles where
-// Game_PitLane_InitForSession zeroes the stock ones. The spline cache keeps its 24 seats (pit box guard).
+// safety car's after UpdateMovement's unrolled calls for boxes 0..12, and zeroes the extension's handles and spline
+// slots where Game_PitLane_InitForSession zeroes the stock ones. Game_PitLane_ProjectBoxPose caches a zone key per seat
+// at +0x7f8 (24 seats); seats 24 and up have their slots in the box splines extension, which the pit box guard
+// (guards/garage/pit_box.cpp) hands the function through spline_slot instead of refusing those seats, and
+// Game_Pitlane_ApplyVehicleResetState's seat bound (0x17) goes to VEHICLES - 1.
 //
 // The manager plan also lets the Game_PitLane_* functions run for vehicles 27 and up: their `cmp id, 0x1a` (0x1b)
 // bounds go to VEHICLES - 1 (VEHICLES), UpdateMovement's three walks over the records step into the extension at the
@@ -243,8 +246,10 @@ void on_writers_done(safetyhook::Context &c)
 
 void on_handles_zeroed(safetyhook::Context &c)
 {
-    if (boxes_live.load(std::memory_order_acquire) && manager_grown(reinterpret_cast<void *>(c.rdi)))
-        cap::ext::clear(manager_plan, MANAGER_BOX_HANDLES_X, c.rdi);
+    if (!boxes_live.load(std::memory_order_acquire) || !manager_grown(reinterpret_cast<void *>(c.rdi)))
+        return;
+    cap::ext::clear(manager_plan, MANAGER_BOX_HANDLES_X, c.rdi);
+    cap::ext::clear(manager_plan, MANAGER_BOX_SPLINES_X, c.rdi);
 }
 
 void on_record_slot(safetyhook::Context &c)
@@ -322,7 +327,7 @@ bool finish_manager(uint64_t, uint64_t)
     const FnSite *sites[] = {&WRITERS_DONE_SITE, &HANDLES_ZEROED_SITE, &RECORD_SLOT_SITE,   &PAIR_SLOT_SITE,
                              &PAIR_SLOT_2_SITE,  &OTHER_RECORD_SITE,   &RECORDS_RESET_SITE, &LIMITERS_SITE};
     constexpr const char *names[] = {"Game_PitLane_UpdateMovement (box writers done)",
-                                     "Game_PitLane_InitForSession (box handles zeroed)",
+                                     "Game_PitLane_InitForSession (box handles and splines zeroed)",
                                      "Game_PitLane_UpdateMovement (record slot)",
                                      "Game_PitLane_UpdateMovement (car state slot)",
                                      "Game_PitLane_UpdateMovement (car state slot, second)",
@@ -367,9 +372,10 @@ bool finish_manager(uint64_t, uint64_t)
     boxes_live.store(true, std::memory_order_release);
     swofty::log("[cap] pit manager: boxes %u to %u in the extensions, the safety car's box %u; the box writer and pose "
                 "bodies ported, boxes %u to %u written after the stock ones each movement tick; %zu finish hooks, records "
-                "%u to %u walked, reset and speed limited like the stock ones",
+                "%u to %u walked, reset and speed limited like the stock ones; spline seats %u to %u in the extension (pit box "
+                "guard)",
                 STOCK_BOXES, VEHICLES - 1, SAFETY_CAR_BOX, STOCK_BOXES, SAFETY_CAR_BOX, hooks.size(), STOCK_VEHICLES,
-                VEHICLES - 1);
+                VEHICLES - 1, STOCK_SPLINE_SEATS, VEHICLES - 1);
     return true;
 }
 
@@ -377,8 +383,8 @@ bool finish_manager(uint64_t, uint64_t)
 
 constexpr cap::Extension SYSTEM_EXTENSIONS[] = {SYSTEM_PAIR_EXTENSION};
 
-constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS, MANAGER_BOX_RECORDS, MANAGER_BOX_HANDLES};
-static_assert(std::size(MANAGER_EXTENSIONS) == MANAGER_BOX_HANDLES_X + 1 && MANAGER_RECORDS_X == 0);
+constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS, MANAGER_BOX_RECORDS, MANAGER_BOX_HANDLES, MANAGER_BOX_SPLINES};
+static_assert(std::size(MANAGER_EXTENSIONS) == MANAGER_BOX_SPLINES_X + 1 && MANAGER_RECORDS_X == 0);
 
 constexpr cap::Plan system_plan{.name = "pit system",
                                 .env = "SWOFTY_CAP_PIT_SYSTEM",
@@ -408,5 +414,13 @@ constexpr cap::Plan manager_masks_plan{.name = "pit manager masks",
                                        .accessors = MANAGER_MASK_ACCESSORS,
                                        .after = "ai masks",
                                        .prepare = prepare_manager_masks};
+
+uint64_t spline_slot(uint64_t mgr, uint32_t seat)
+{
+    if (seat < STOCK_SPLINE_SEATS || seat >= VEHICLES || !boxes_live.load(std::memory_order_acquire) ||
+        !manager_grown(reinterpret_cast<void *>(mgr)))
+        return 0;
+    return reinterpret_cast<uint64_t>(cap::ext::slot(manager_plan, MANAGER_BOX_SPLINES_X, mgr, seat));
+}
 
 }
