@@ -15,9 +15,9 @@
 // vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
 // from re/db/relocations/pit_manager.tsv: the manager's allocation size and the loops of
 // Game_PitLane_AssignGarageIndices that read a record for every vehicle with no 27 bound, which stock read the
-// manager's own members past the pairs (+0xae8 for vehicle 27) and write through them. The ready hook follows the
-// allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the extension, so a vehicle past the
-// stock pairs reads no record until something allocates one.
+// manager's own members past the pairs (+0xae8 for vehicle 27) and write through them, and its record loop, which now
+// makes a record for every vehicle id (pit_lane.cpp frees the extension's records at release). The ready hook follows
+// the allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the extension.
 //
 // SWOFTY_CAP_PIT_SYSTEM=0 turns the system plan off. The manager plan applies only with SWOFTY_CAP_PIT_MANAGER=1, on the
 // Steam 1.0.145 build and the KB build its rows were checked on.
@@ -38,7 +38,8 @@ bool prepare_manager()
     if (GetEnvironmentVariableA("SWOFTY_CAP_PIT_MANAGER", value, sizeof value) != 1 || value[0] != '1')
         return false;
     runtime::build_proof::Build b = runtime::running_build();
-    return b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb;
+    return (b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb) &&
+           manager_hooks_ready();
 }
 
 }
@@ -64,6 +65,7 @@ constexpr cap::Plan manager_plan{.name = "pit manager",
                                  .extensions = MANAGER_EXTENSIONS,
                                  .ready = "site_Game_PitLane_ManagerAllocSize",
                                  .prepare = prepare_manager,
-                                 .ready_handoff = {.allocator_call = MANAGER_ALLOCATOR_CALL}};
+                                 .ready_handoff = {.allocator_call = MANAGER_ALLOCATOR_CALL},
+                                 .owner_ready = manager_owner_ready};
 
 }

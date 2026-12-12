@@ -38,7 +38,14 @@
 // past the garage states (the stock body reads and writes past both). Without the plans a vehicle past the 27 stock records is skipped too, and every other
 // one runs the stock body.
 //
-// SWOFTY_CAP_PIT_SYSTEM=0 turns the plans and the hooks' extra work off (relocate.cpp).
+// Game_PitLane_UnsubscribeAndFreeCrewData: the stock body frees the manager's vehicle records through the 27 stock
+// pairs. With the manager plan, Game_PitLane_AssignGarageIndices makes a record for every vehicle id, so the hook first
+// frees the records in the extension pairs (27 and up) the way the stock body frees one (its two spline sub-objects,
+// then the record, each through its own allocator's slot 7) and clears those pairs. It only touches a manager the
+// plan's ready hook saw allocated.
+//
+// SWOFTY_CAP_PIT_SYSTEM=0 turns the system plan's hooks off (relocate.cpp); the manager's hook goes on only with
+// SWOFTY_CAP_PIT_MANAGER=1, which its plan needs.
 
 namespace {
 
@@ -49,6 +56,7 @@ namespace pl = swofty_core::capacity::pit_lane;
 constexpr const char *CTOR = "Game_PitLane_Ctor";
 constexpr const char *CREW_READY = "Game_PitLane_SetPitCrewReady";
 constexpr const char *RELEASE = "Game_PitLaneSystem_Release";
+constexpr const char *UNSUBSCRIBE = "Game_PitLane_UnsubscribeAndFreeCrewData";
 constexpr size_t FREE_SLOT = 7;
 constexpr char ALLOC_SIZE[] = "site_Game_PitLane_SystemAllocSize";
 constexpr char PAIR_PROBE[] = "SWOFTY_QA_PIT_SYSTEM_PAIRS";
@@ -56,6 +64,7 @@ constexpr char PAIR_PROBE[] = "SWOFTY_QA_PIT_SYSTEM_PAIRS";
 safetyhook::InlineHook h_ctor;
 safetyhook::InlineHook h_crew;
 safetyhook::InlineHook h_release;
+safetyhook::InlineHook h_unsubscribe;
 pl::CrewReadyShape shape;
 bool shaped = false;
 std::atomic<bool> said_vehicle{false};
@@ -217,6 +226,74 @@ void release_entry(void *sys)
     h_release.call<void>(sys);
 }
 
+// Grown managers the ready hook saw and the release hook has not freed yet. A manager lives for a session, so a few
+// slots hold every live one; a slot taken over when all are in use leaves that manager's extension records to leak.
+std::array<std::atomic<void *>, 8> grown_managers{};
+std::atomic<size_t> grown_next{0};
+
+bool take_grown(void *mgr)
+{
+    for (auto &slot : grown_managers) {
+        void *want = mgr;
+        if (slot.compare_exchange_strong(want, nullptr))
+            return true;
+    }
+    return false;
+}
+
+void zero(void *p, uint32_t offset, size_t n) { std::memset(bytes(p) + offset, 0, n); }
+
+void free_spline(void *alloc, void *spline)
+{
+    void *points = read<void *>(spline, 0x10);
+    write<void *>(spline, 0x18, points);
+    if (points)
+        free_with(read<void *>(spline, 0x08), points);
+    zero(spline, 0x10, 0x18);
+    void *extra = read<void *>(spline, 0x30);
+    write<void *>(spline, 0x38, extra);
+    if (extra)
+        free_with(read<void *>(spline, 0x28), extra);
+    zero(spline, 0x30, 0x18);
+    free_with(alloc, spline);
+}
+
+void free_record(void *alloc, void *record)
+{
+    constexpr uint32_t SPLINES[][2] = {{0x128, 0x120}, {0x118, 0x110}};
+    for (const auto &at : SPLINES) {
+        void *spline = read<void *>(record, at[0]);
+        void *spline_alloc = read<void *>(record, at[1]);
+        if (spline && spline_alloc)
+            free_spline(spline_alloc, spline);
+    }
+    free_with(alloc, record);
+}
+
+void unsubscribe_entry(void *mgr)
+{
+    if (mgr && cap::applied(pit::manager_plan) && take_grown(mgr)) {
+        uint32_t freed = 0;
+        for (uint32_t v = pit::STOCK_VEHICLES; v < cap::VEHICLES; v++) {
+            void *pair = cap::ext::slot(pit::manager_plan, 0, reinterpret_cast<uint64_t>(mgr), v);
+            if (!pair)
+                break;
+            void *alloc = read<void *>(pair, 0);
+            void *record = read<void *>(pair, 8);
+            if (alloc && record) {
+                free_record(alloc, record);
+                freed++;
+            }
+            write<void *>(pair, 0, nullptr);
+            write<void *>(pair, 8, nullptr);
+        }
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1) < 4)
+            swofty::log("[pit] capacity: freed %u vehicle records in the extension of manager %p", freed, mgr);
+    }
+    h_unsubscribe.call<void>(mgr);
+}
+
 uint64_t crew_ready_entry(void *mgr, const void *msg)
 {
     if (!mgr || !msg)
@@ -278,6 +355,18 @@ constexpr Accessor PAIR_PROBE_ACCESSORS[] = {{ALLOC_SIZE, Field::imm, SYSTEM_SIZ
 
 }
 
+bool manager_hooks_ready() { return bool(h_unsubscribe); }
+
+void manager_owner_ready(void *owner, uint32_t)
+{
+    for (auto &slot : grown_managers) {
+        void *empty = nullptr;
+        if (slot.compare_exchange_strong(empty, owner))
+            return;
+    }
+    grown_managers[grown_next.fetch_add(1) % grown_managers.size()].store(owner);
+}
+
 const Plan pair_owner_probe{
     .name = "pit system pair owner probe",
     .env = PAIR_PROBE,
@@ -298,6 +387,14 @@ namespace runtime {
 
 void pit_lane_capacity_setup()
 {
+    char m[2] = {};
+    if (GetEnvironmentVariableA("SWOFTY_CAP_PIT_MANAGER", m, sizeof m) == 1 && m[0] == '1') {
+        if (place(h_unsubscribe, UNSUBSCRIBE, reinterpret_cast<void *>(&unsubscribe_entry)))
+            swofty::log("[pit] capacity hook placed on %s; it frees extension records once the pit manager plan applies",
+                        UNSUBSCRIBE);
+        else
+            swofty::log("[pit] capacity hook on %s did not go on; the pit manager plan stays off", UNSUBSCRIBE);
+    }
     char v[16] = {};
     DWORD n = GetEnvironmentVariableA("SWOFTY_CAP_PIT_SYSTEM", v, sizeof v);
     if (n && n < sizeof v && (!std::strcmp(v, "0") || !std::strcmp(v, "off"))) {

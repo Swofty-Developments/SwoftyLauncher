@@ -67,6 +67,10 @@ static_assert(MGR_BOXES == 0xca0 && MGR_HANDLES == 0x1f30 && MGR_SPLINES == 0x20
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
+// pit_lane.cpp: whether the manager plan's release hook went on, and the plan's owner_ready, which remembers the grown
+// manager for that hook.
+bool manager_hooks_ready();
+void manager_owner_ready(void *owner, uint32_t size);
 // QA lifecycle probe. Only the owner allocation grows. Native high-slot consumers are still a separate prerequisite.
 extern const Plan pair_owner_probe;
 
