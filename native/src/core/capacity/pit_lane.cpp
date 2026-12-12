@@ -33,10 +33,9 @@
 //
 // Game_PitLane_SetPitCrewReady: the 'pitstop_crewready' handler is a jmp into a .data1 body that writes the garage
 // state at the stock offset, which the system plan leaves dead. The hook does what the body does on the grown arrays:
-// record +0x104 = 1 and the garage state of its slot = 2, the safety car's slot being the manager plan's when that
-// plan applied. It leaves out the body's channel log lines and its protector store, writes nothing when the record
-// is null (as the body does), and skips a vehicle past the records and a slot past the garage states (the stock body
-// reads and writes past both). Without the plans a vehicle past the 27 stock records is skipped too, and every other
+// record +0x104 = 1 and the garage state of its slot = 2. It leaves out the body's channel log lines and its protector
+// store, writes nothing when the record is null (as the body does), and skips a vehicle past the records and a slot
+// past the garage states (the stock body reads and writes past both). Without the plans a vehicle past the 27 stock records is skipped too, and every other
 // one runs the stock body.
 //
 // SWOFTY_CAP_PIT_SYSTEM=0 turns the plans and the hooks' extra work off (relocate.cpp).
@@ -170,11 +169,6 @@ const pl::CrewReadyShape &crew_shape()
 {
     if (shaped)
         return shape;
-    if (cap::applied(pit::manager_plan)) {
-        shape.records = cap::VEHICLES;
-        shape.record_offset = cap::offset_of(pit::manager_plan, pit::MANAGER_PAIRS_OLD + 8);
-        shape.safety_car_slot = pit::SAFETY_CAR_BOX;
-    }
     shape.garage_offset = cap::offset_of(pit::system_plan, pit::SYSTEM_GARAGE_OLD);
     shape.garage_words = pit::BOXES + 1;
     shaped = true;
