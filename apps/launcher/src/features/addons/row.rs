@@ -1,9 +1,9 @@
 use super::drag::{Dragged, NESTED};
 use super::model::Tab;
+use super::select::Ticks;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
-use crate::ui::facet::checkbox;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{addon_icon, badge, logo, track_badge};
@@ -89,7 +89,7 @@ impl Shell {
         let man = &m.manifest;
         let id = man.id.clone();
         let selected = self.navigation.open_addon.as_ref() == Some(&id);
-        let draggable = self.movable(m);
+        let draggable = self.movable(m) && self.addons.sort == super::model::Sort::LoadOrder;
         let shader_only = man.is_shader_only();
         let off = !self.vanilla() && !self.addon_on(m) && !shader_only;
         let trailing = self.row_trailing(m, p, cx);
@@ -115,7 +115,10 @@ impl Shell {
                 d.child(
                     div()
                         .id(SharedString::from(format!("tick-{id}")))
-                        .child(checkbox(ticked, p))
+                        .child(super::list::tick_box(
+                            if ticked { Ticks::All } else { Ticks::None },
+                            p,
+                        ))
                         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             match ev.modifiers().shift {

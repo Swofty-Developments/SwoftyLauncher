@@ -65,10 +65,10 @@ impl Shell {
             .filter(|u| Some(u.id.as_str()) != self.social.data.me_id())
             .cloned()
             .collect();
-        let hint = match (ui.add_busy, typed.chars().count() >= 2, results.is_empty()) {
-            (true, _, true) => Some(tr("Searching…")),
-            (false, true, true) => Some(tr("Nobody matches that.")),
-            (false, false, _) => Some(tr("Type at least 2 characters of their username.")),
+        let searching = typed.chars().count() >= 2 || !results.is_empty();
+        let hint = match (ui.add_busy, results.is_empty()) {
+            (true, true) => Some(tr("Searching…")),
+            (false, true) => Some(tr("Nobody matches that.")),
             _ => None,
         };
         let shell = cx.entity().downgrade();
@@ -126,22 +126,27 @@ impl Shell {
             .child(
                 v_flex()
                     .id("add-friend-results")
-                    .max_h(px(320.))
+                    .max_h(px(360.))
                     .overflow_y_scroll()
-                    .children(
-                        results
-                            .iter()
-                            .enumerate()
-                            .map(|(i, u)| self.match_row(i, u, p, cx)),
-                    )
-                    .when_some(hint, |d, hint| {
-                        d.child(
-                            div()
-                                .py(px(10.))
-                                .text_size(px(13.))
-                                .text_color(p.text_placeholder)
-                                .child(hint),
+                    .when(searching, |d| {
+                        d.children(
+                            results
+                                .iter()
+                                .enumerate()
+                                .map(|(i, u)| self.match_row(i, u, p, cx)),
                         )
+                        .when_some(hint, |d, hint| {
+                            d.child(
+                                div()
+                                    .py(px(10.))
+                                    .text_size(px(13.))
+                                    .text_color(p.text_placeholder)
+                                    .child(hint),
+                            )
+                        })
+                    })
+                    .when(!searching, |d| {
+                        d.child(self.recent_section("add-recent", super::recent::LIMIT as usize, p, cx))
                     }),
             );
         Overlay::new("add-friend-overlay")
@@ -165,20 +170,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let offer = self.social_offer(u);
-        let id = u.id.clone();
-        let request = self
-            .social
-            .data
-            .incoming
-            .iter()
-            .find(|r| r.user.id == u.id)
-            .map(|r| r.id.clone());
-        let (label, icon, enabled) = match offer {
-            Offer::Add => (tr("Add"), IconName::UserPlus, true),
-            Offer::Accept => (tr("Accept"), IconName::Check, true),
-            Offer::Requested => (tr("Requested"), IconName::Check, false),
-            Offer::Friends => (tr("Friends"), IconName::Users, false),
-        };
         h_flex()
             .py(px(8.))
             .gap(px(12.))
@@ -203,18 +194,41 @@ impl Shell {
                             .child(format!("@{}", u.handle)),
                     ),
             )
-            .child(
-                Button::new(SharedString::from(format!("add-match-{i}")))
-                    .when_else(enabled, |b| b.primary(), |b| b.outline())
-                    .tap_sm()
-                    .icon(icon)
-                    .label(label)
-                    .disabled(!enabled)
-                    .on_click(cx.listener(move |this, _, _, cx| match &request {
-                        Some(r) => this.social.accept_request(r, cx),
-                        None => this.social_request(Target::Id(&id), cx),
-                    })),
-            )
+            .child(self.social_offer_button(format!("add-match-{i}"), u, offer, cx))
+    }
+
+    /// The button on someone's row: Add friend, Accept their request, or a disabled Requested or Friends.
+    pub(crate) fn social_offer_button(
+        &self,
+        key: String,
+        u: &UserCard,
+        offer: Offer,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let id = u.id.clone();
+        let request = self
+            .social
+            .data
+            .incoming
+            .iter()
+            .find(|r| r.user.id == u.id)
+            .map(|r| r.id.clone());
+        let (label, icon, enabled) = match offer {
+            Offer::Add => (tr("Add friend"), IconName::UserPlus, true),
+            Offer::Accept => (tr("Accept"), IconName::Check, true),
+            Offer::Requested => (tr("Requested"), IconName::Check, false),
+            Offer::Friends => (tr("Friends"), IconName::Users, false),
+        };
+        Button::new(SharedString::from(key))
+            .when_else(enabled, |b| b.primary(), |b| b.outline())
+            .tap_sm()
+            .icon(icon)
+            .label(label)
+            .disabled(!enabled)
+            .on_click(cx.listener(move |this, _, _, cx| match &request {
+                Some(r) => this.social.accept_request(r, cx),
+                None => this.social_request(Target::Id(&id), cx),
+            }))
     }
 
     fn leave_dialog(&self, link: String, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {

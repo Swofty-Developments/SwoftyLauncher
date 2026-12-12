@@ -11,6 +11,7 @@ mod popups;
 pub(crate) mod presence;
 pub(crate) mod profile;
 pub(crate) mod profile_edit;
+pub(crate) mod recent;
 pub(crate) mod report;
 pub(crate) mod reports;
 pub(crate) mod room_chat;
@@ -26,7 +27,7 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use swofty_core::social::client::Client;
 use swofty_core::social::events::Poll;
-use swofty_core::social::{ActivityKind, ActivityReport, Notification, Status, UserCard};
+use swofty_core::social::{ActivityKind, ActivityReport, Notification, RecentPlayer, Status, UserCard};
 use swofty_i18n::tr;
 
 use crate::shell::Shell;
@@ -83,8 +84,10 @@ pub(crate) struct Social {
     pub(crate) activity: Option<(ActivityReport, Instant)>,
     /// The events poll can't reach the server right now.
     pub(crate) offline: bool,
-    /// Members of rooms this launcher was in this session who aren't friends.
-    pub(crate) raced_with: Vec<UserCard>,
+    /// Members of the rooms this launcher was in this session, with when it last saw them.
+    pub(crate) raced_with: Vec<RecentPlayer>,
+    /// The server's list of people the player was in rooms with, once it answered.
+    pub(crate) recent: Option<Vec<RecentPlayer>>,
     pub(crate) ui: Ui,
     pub(crate) window: AnyWindowHandle,
     poll: Option<Poll>,
@@ -154,6 +157,7 @@ impl Social {
             activity: None,
             offline: false,
             raced_with: Vec::new(),
+            recent: None,
             ui: Ui {
                 search,
                 composer,
@@ -282,7 +286,14 @@ impl Social {
     /// Opens the addon comment a notification is about.
     pub(crate) fn open_comment(shell: &mut Shell, notification: &Notification, cx: &mut Context<Shell>) {
         shell.social.read_notification(&notification.id, cx);
-        shell.open_page(crate::shell::Page::Browser, cx);
+        let field = |key: &str| notification.data.get(key).and_then(serde_json::Value::as_str);
+        match (field("addon"), field("comment_id")) {
+            (Some(addon), Some(comment)) => {
+                let (addon, comment) = (addon.to_owned(), comment.to_owned());
+                crate::features::comments::open_comment(shell, &addon, &comment, cx);
+            }
+            _ => shell.open_page(crate::shell::Page::Browser, cx),
+        }
     }
 
     /// Opens the conversation with the user `user_id` on the Friends page.

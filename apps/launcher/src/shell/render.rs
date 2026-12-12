@@ -69,6 +69,12 @@ impl Render for Shell {
             .is_none()
             .then(|| self.profiles_sidebar(p, cx))
             .flatten();
+        let gutter = side.as_ref().map(|_| {
+            div()
+                .w(crate::ui::scale::px(self.profiles_width()))
+                .h_full()
+                .flex_shrink_0()
+        });
         if side.is_some() {
             self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
         }
@@ -170,12 +176,13 @@ impl Render for Shell {
                     8.,
                     h_flex().flex_1().min_h_0().items_start().bg(p.background).child(
                         h_flex()
+                            .relative()
                             .flex_1()
                             .h_full()
                             .min_w_0()
                             .overflow_hidden()
                             .bg(p.background)
-                            .children(side)
+                            .children(gutter)
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -187,7 +194,8 @@ impl Render for Shell {
                                         0.
                                     }))
                                     .child(content),
-                            ),
+                            )
+                            .children(side),
                     ),
                     cx.reduce_motion(),
                 ),

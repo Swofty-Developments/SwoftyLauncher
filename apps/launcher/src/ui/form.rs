@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -52,8 +52,9 @@ impl RenderOnce for SettingsSection {
             .gap(px(10.))
             .child(
                 h_flex()
+                    .h(px(28.))
                     .gap(px(12.))
-                    .items_end()
+                    .items_center()
                     .child(
                         v_flex().flex_1().min_w_0().gap(px(2.)).child(
                             div()
@@ -316,7 +317,6 @@ pub fn select(id: impl Into<ElementId>, choices: Vec<Choice>) -> impl IntoElemen
         .unwrap_or_default();
     Button::new(id)
         .outline()
-        .tap_sm()
         .label(current)
         .dropdown_caret(true)
         .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
@@ -349,7 +349,6 @@ pub fn segmented_enabled(id: &'static str, choices: Vec<Choice>, enabled: bool, 
         .children(choices.into_iter().enumerate().map(|(i, choice)| {
             let pick = choice.pick;
             let button = Button::new(SharedString::from(format!("{id}-{i}")))
-                .tap_sm()
                 .label(choice.label)
                 .disabled(!enabled)
                 .on_click(move |_, window, cx| pick(window, cx));

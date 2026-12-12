@@ -10,22 +10,29 @@ use swofty_i18n::{tr, trf};
 use super::Social;
 use super::state::Arrived;
 use crate::shell::Shell;
-use crate::shell::notices::{Notification, post as post_notice};
+use crate::shell::notices::{Toast, ToastKind, post_toast};
 
-/// What a popup's button does.
+/// What a popup's buttons do.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Act {
-    /// Opens the conversation with this friend.
+    /// Reply: opens the conversation with this friend.
     Reply(String),
-    Accept(String),
-    Join(swofty_core::social::Notification),
+    /// Message: opens the conversation with this friend.
+    Message(String),
+    /// Accept and Decline on this friend request.
+    Request(String),
+    /// Join and Decline on this room invite.
+    Invite(swofty_core::social::Notification),
+    /// View: opens the comment.
     Comment(swofty_core::social::Notification),
     None,
 }
 
-/// A popup card: its title (who it is about), its line, and its button.
+/// A popup card: what it is about, the picture and name of who it is from, its line, and its buttons.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Popup {
+    pub(crate) kind: ToastKind,
+    pub(crate) avatar: Option<String>,
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) act: Act,
@@ -59,6 +66,8 @@ pub(crate) fn popup_for(
                 return None;
             }
             Some(Popup {
+                kind: ToastKind::Message,
+                avatar: from.avatar.clone(),
                 title: name_of(Some(from)),
                 body: if prefs.previews {
                     message.body.clone()
@@ -69,9 +78,11 @@ pub(crate) fn popup_for(
             })
         }
         Arrived::FriendOnline(user) => prefs.online.then(|| Popup {
+            kind: ToastKind::FriendOnline,
+            avatar: user.avatar.clone(),
             title: name_of(Some(user)),
-            body: tr("is online").to_owned(),
-            act: Act::Reply(user.id.clone()),
+            body: tr("Is online").to_owned(),
+            act: Act::Message(user.id.clone()),
         }),
         Arrived::Notification(n) => {
             let actor = n.actor.as_ref();
@@ -83,40 +94,48 @@ pub(crate) fn popup_for(
                     .unwrap_or_default()
                     .to_owned()
             };
-            let (on, body, act) = match n.kind {
+            let (on, kind, body, act) = match n.kind {
                 NotificationKind::FriendRequest => (
                     prefs.requests,
+                    ToastKind::FriendRequest,
                     tr("Sent you a friend request").to_owned(),
-                    Act::Accept(text("request_id")),
+                    Act::Request(text("request_id")),
                 ),
                 NotificationKind::FriendAccepted => (
                     prefs.requests,
+                    ToastKind::FriendAccepted,
                     tr("Accepted your friend request").to_owned(),
-                    actor.map_or(Act::None, |a| Act::Reply(a.id.clone())),
+                    actor.map_or(Act::None, |a| Act::Message(a.id.clone())),
                 ),
                 NotificationKind::RoomInvite => (
                     prefs.invites,
-                    tr("Invited you to their room").to_owned(),
-                    Act::Join(n.clone()),
+                    ToastKind::RoomInvite,
+                    invite_line(n),
+                    Act::Invite(n.clone()),
                 ),
                 NotificationKind::CommentOnAddon => (
                     prefs.comments,
+                    ToastKind::Comment,
                     trf!("Commented on {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
                 NotificationKind::CommentReply => (
                     prefs.replies,
+                    ToastKind::Comment,
                     trf!("Replied to your comment on {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
                 NotificationKind::CommentPinned => (
                     prefs.comments,
+                    ToastKind::Comment,
                     trf!("Pinned your comment on {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
                 NotificationKind::System | NotificationKind::Other => return None,
             };
             on.then(|| Popup {
+                kind,
+                avatar: actor.and_then(|a| a.avatar.clone()),
                 title: who,
                 body,
                 act,
@@ -125,26 +144,75 @@ pub(crate) fn popup_for(
     }
 }
 
-/// Shows `popup` as a launcher notice with its button.
+/// The line of a room invite popup: "Invited you to their Co-op career" or "Invited you to a race room · 6/10".
+fn invite_line(n: &swofty_core::social::Notification) -> String {
+    let room = n.data.get("room");
+    let field = |key: &str| room.and_then(|r| r.get(key));
+    if field("mode").and_then(serde_json::Value::as_str) == Some("coop") {
+        return tr("Invited you to their Co-op career").to_owned();
+    }
+    match (
+        field("members").and_then(serde_json::Value::as_u64),
+        field("seats").and_then(serde_json::Value::as_u64),
+    ) {
+        (Some(members), Some(seats)) => trf!(
+            "Invited you to a race room · {members}/{seats}",
+            members = members,
+            seats = seats
+        ),
+        _ => tr("Invited you to their race room").to_owned(),
+    }
+}
+
+/// Shows `popup` as a social toast with its buttons.
 pub(crate) fn post(popup: Popup, cx: &mut Context<Shell>) {
     let shell = cx.entity().downgrade();
-    let note = Notification::info(popup.body).title(popup.title);
-    let note = match popup.act {
-        Act::None => note,
-        Act::Reply(id) => note.action(tr("Reply"), move |_, cx| {
-            shell.update(cx, |s, cx| Social::open_chat(s, &id, cx)).ok();
-        }),
-        Act::Accept(id) => note.action(tr("Accept"), move |_, cx| {
-            shell.update(cx, |s, cx| s.social.accept_request(&id, cx)).ok();
-        }),
-        Act::Join(n) => note.action(tr("Join"), move |window, cx| {
-            shell
-                .update(cx, |s, cx| Social::join_invite(s, &n, window, cx))
-                .ok();
-        }),
-        Act::Comment(n) => note.action(tr("View"), move |_, cx| {
+    let toast = Toast {
+        avatar: popup.avatar,
+        ..Toast::new(popup.kind, popup.title, popup.body)
+    };
+    let chat = |label: &'static str, id: String| {
+        let shell = shell.clone();
+        move |toast: Toast| {
+            toast.action(label, move |_, cx| {
+                shell.update(cx, |s, cx| Social::open_chat(s, &id, cx)).ok();
+            })
+        }
+    };
+    let toast = match popup.act {
+        Act::None => toast,
+        Act::Reply(id) => chat(tr("Reply"), id)(toast),
+        Act::Message(id) => chat(tr("Message"), id)(toast),
+        Act::Request(id) => {
+            let (accept, decline) = (shell.clone(), shell);
+            let other = id.clone();
+            toast
+                .action(tr("Accept"), move |_, cx| {
+                    accept.update(cx, |s, cx| s.social.accept_request(&id, cx)).ok();
+                })
+                .action(tr("Decline"), move |_, cx| {
+                    decline
+                        .update(cx, |s, cx| s.social.decline_request(&other, cx))
+                        .ok();
+                })
+        }
+        Act::Invite(n) => {
+            let (join, decline) = (shell.clone(), shell);
+            let other = n.clone();
+            toast
+                .action(tr("Join"), move |window, cx| {
+                    join.update(cx, |s, cx| Social::join_invite(s, &n, window, cx))
+                        .ok();
+                })
+                .action(tr("Decline"), move |_, cx| {
+                    decline
+                        .update(cx, |s, cx| s.social.decline_invite(&other, cx))
+                        .ok();
+                })
+        }
+        Act::Comment(n) => toast.action(tr("View"), move |_, cx| {
             shell.update(cx, |s, cx| Social::open_comment(s, &n, cx)).ok();
         }),
     };
-    post_notice(note, cx);
+    post_toast(toast, cx);
 }

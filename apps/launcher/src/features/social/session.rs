@@ -8,7 +8,8 @@ use gpui_kit::*;
 use swofty_core::social::client::{Client, Requested, SocialError, Target};
 use swofty_core::social::events::{Poll, Update};
 use swofty_core::social::{
-    FriendRequest, Friends, Me, Message, Notifications, ProfileEdit, Status, UserCard, mock,
+    FriendRequest, Friends, Friendship, Me, Message, Notifications, PlayedKind, ProfileEdit, RecentPlayer,
+    Status, UserCard, mock,
 };
 use swofty_i18n::{tr, trf};
 
@@ -185,6 +186,7 @@ impl Social {
         self.sent_activity = None;
         self.offline = false;
         self.raced_with.clear();
+        self.recent = None;
         self.ui.drafts.clear();
         self.ui.add_requested.clear();
     }
@@ -197,6 +199,7 @@ impl Shell {
         if self.social.mock {
             if self.social.load == Load::Off {
                 self.social_fill_mock();
+                self.social_mock_arrivals(cx);
                 cx.notify();
             }
             return;
@@ -210,6 +213,20 @@ impl Shell {
             self.social_fetch(cx);
         }
         cx.notify();
+    }
+
+    /// In mock mode, brings in a message a few seconds after start the way the events poll would, so the popup
+    /// and the unread count can be seen.
+    fn social_mock_arrivals(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(8)).await;
+            this.update(cx, |s, cx| {
+                s.social_update(Update::Events(mock::arriving(now_secs())), cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn social_fill_mock(&mut self) {
@@ -226,18 +243,7 @@ impl Shell {
                 s.data.conversation(&f.user.id).took(page, false);
             }
         }
-        s.raced_with = ["200000000000000001", "200000000000000003"]
-            .iter()
-            .zip(["jordan_gp", "max_attack"])
-            .zip(["Jordan", "Max"])
-            .map(|((id, handle), name)| UserCard {
-                id: (*id).into(),
-                handle: handle.into(),
-                name: name.into(),
-                accent: Some("#7ba6ff".into()),
-                ..Default::default()
-            })
-            .collect();
+        s.recent = Some(mock::recent(now));
         s.token = Some("mock".into());
         s.load = Load::Ready;
     }
@@ -308,10 +314,30 @@ impl Shell {
             self.social_load_messages(&id, false, cx);
         }
         self.social_load_faces(cx);
+        self.social_fetch_recent(cx);
         if self.social.poll.is_none() {
             self.social_start_poll(cx);
         }
         cx.notify();
+    }
+
+    /// Asks for the people the player was last in rooms with; this session's rooms stand in until it answers.
+    pub(crate) fn social_fetch_recent(&mut self, cx: &mut Context<Self>) {
+        if self.social.mock {
+            return;
+        }
+        self.social.call(
+            cx,
+            |c| c.recent(super::recent::LIMIT),
+            |shell, result, cx| match result {
+                Ok(players) => {
+                    shell.social.recent = Some(players);
+                    shell.social_load_faces(cx);
+                }
+                Err(SocialError::Unavailable) => {}
+                Err(e) => eprintln!("swofty-launcher: couldn't load recent players: {e}"),
+            },
+        );
     }
 
     fn social_start_poll(&mut self, cx: &mut Context<Self>) {
@@ -408,6 +434,7 @@ impl Shell {
             .map(|f| &f.user)
             .chain(d.incoming.iter().chain(&d.outgoing).map(|r| &r.user))
             .chain(d.me.iter().map(|p| &p.user))
+            .chain(self.social.recent.iter().flatten().map(|p| &p.user))
             .filter_map(|u| u.avatar.clone())
             .collect();
         crate::features::multiplayer::Multiplayer::load_faces(self, urls, cx);
@@ -799,17 +826,38 @@ impl Shell {
             return;
         };
         let me = self.social.data.me_id().map(str::to_owned);
-        for m in state.members.iter().filter(|m| !m.me) {
-            let known = self.social.raced_with.iter().any(|u| u.id == m.id)
-                || self.social.data.is_friend(&m.id)
-                || me.as_deref() == Some(m.id.as_str());
-            if !known && !m.id.is_empty() {
-                self.social.raced_with.push(UserCard {
+        let (room_name, kind) = state
+            .room
+            .as_ref()
+            .map_or((String::new(), PlayedKind::Race), |r| {
+                let kind = if r.is_career() {
+                    PlayedKind::Coop
+                } else {
+                    PlayedKind::Race
+                };
+                (r.name.clone(), kind)
+            });
+        let at = now_ms();
+        for m in state
+            .members
+            .iter()
+            .filter(|m| !m.me && !m.id.is_empty() && me.as_deref() != Some(m.id.as_str()))
+        {
+            let seen = RecentPlayer {
+                user: UserCard {
                     id: m.id.clone(),
                     name: m.name.clone(),
                     avatar: m.avatar.clone(),
                     ..Default::default()
-                });
+                },
+                last_at: at,
+                room_name: room_name.clone(),
+                kind,
+                friendship: Friendship::None,
+            };
+            match self.social.raced_with.iter_mut().find(|p| p.user.id == m.id) {
+                Some(known) => *known = seen,
+                None => self.social.raced_with.push(seen),
             }
         }
     }
@@ -892,6 +940,7 @@ impl Shell {
         s.ui.add_searched.clear();
         s.ui.add.update(cx, |i, cx| i.set_value("", window, cx));
         window.focus(&s.ui.add.focus_handle(cx), cx);
+        self.social_fetch_recent(cx);
         cx.notify();
     }
 

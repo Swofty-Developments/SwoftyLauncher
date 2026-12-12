@@ -2,14 +2,17 @@ use std::time::Duration;
 
 use swofty_core::session::SocialPopups;
 use swofty_core::social::{
-    Activity, ActivityKind, DmPage, Event, Message, Notification, NotificationKind, Presence, Status,
-    UserCard, mock,
+    Activity, ActivityKind, DmPage, Event, Friendship, Message, Notification, NotificationKind, PlayedKind,
+    Presence, RecentPlayer, Status, UserCard, mock,
 };
 
+use super::add_friend::Offer;
 use super::format::{self, Line, Part};
 use super::popups::{Act, popup_for};
 use super::presence::{self, AutoStatus, RoomNow};
+use super::recent;
 use super::state::{Arrived, Conversation, Data, Pending};
+use crate::shell::notices::ToastKind;
 
 const NOW: i64 = 1_765_500_000;
 
@@ -329,5 +332,88 @@ fn popups_follow_the_switches_and_stay_quiet_when_busy() {
         ..SocialPopups::default()
     };
     let invite = mock::notifications(NOW).items.remove(0);
+    let shown = popup_for(&Arrived::Notification(invite.clone()), &prefs, false, None).unwrap();
+    assert_eq!(
+        (shown.kind, shown.body.as_str()),
+        (ToastKind::RoomInvite, "Invited you to a race room · 6/10")
+    );
+    assert!(matches!(shown.act, Act::Invite(_)));
     assert!(popup_for(&Arrived::Notification(invite), &no_invites, false, None).is_none());
+}
+
+fn played(id: &str, last_at: i64, room: &str) -> RecentPlayer {
+    RecentPlayer {
+        user: UserCard {
+            id: id.into(),
+            ..UserCard::default()
+        },
+        last_at,
+        room_name: room.into(),
+        ..RecentPlayer::default()
+    }
+}
+
+#[test]
+fn the_server_list_wins_and_this_sessions_rooms_fill_in() {
+    let session = [played("a", 900, "Tonight"), played("c", 950, "Tonight")];
+    let ids = |list: Vec<RecentPlayer>| -> Vec<(String, String)> {
+        list.into_iter().map(|p| (p.user.id, p.room_name)).collect()
+    };
+    assert_eq!(
+        ids(recent::merged(None, &session)),
+        [("c".into(), "Tonight".into()), ("a".into(), "Tonight".into())],
+        "before the server answers"
+    );
+    let server = [played("a", 500, "Server room"), played("b", 700, "Other")];
+    assert_eq!(
+        ids(recent::merged(Some(&server), &session)),
+        [
+            ("c".into(), "Tonight".into()),
+            ("b".into(), "Other".into()),
+            ("a".into(), "Server room".into())
+        ]
+    );
+}
+
+#[test]
+fn the_friend_lists_decide_the_button_and_the_server_fills_gaps() {
+    assert_eq!(
+        recent::offer_for(Offer::Add, Friendship::Outgoing),
+        Offer::Requested
+    );
+    assert_eq!(recent::offer_for(Offer::Add, Friendship::Friends), Offer::Friends);
+    assert_eq!(recent::offer_for(Offer::Add, Friendship::None), Offer::Add);
+    assert_eq!(recent::offer_for(Offer::Accept, Friendship::None), Offer::Accept);
+    assert_eq!(
+        recent::offer_for(Offer::Friends, Friendship::None),
+        Offer::Friends
+    );
+}
+
+#[test]
+fn played_lines_say_where_and_how_long_ago() {
+    let now = NOW * 1000;
+    let min = 60_000;
+    let noon = 12 * 3600;
+    let mut p = played("a", now - 2 * 60 * min, "Sunday league");
+    assert_eq!(
+        recent::played_line(&p, now, noon),
+        "Raced in Sunday league · 2 h ago"
+    );
+    assert_eq!(
+        recent::played_line(&p, now, 0),
+        "Raced in Sunday league · yesterday",
+        "before midnight"
+    );
+    p.kind = PlayedKind::Coop;
+    p.last_at = now - 24 * 60 * min;
+    assert_eq!(
+        recent::played_line(&p, now, noon),
+        "Co-op in Sunday league · yesterday"
+    );
+    p.room_name.clear();
+    p.last_at = now - 30 * 1000;
+    assert_eq!(recent::played_line(&p, now, noon), "Co-op together · just now");
+    assert_eq!(recent::ago(now - 25 * min, now, noon), "25 min ago");
+    assert_eq!(recent::ago(now - 4 * 24 * 60 * min, now, noon), "4 d ago");
 }

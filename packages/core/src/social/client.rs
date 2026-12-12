@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{
     ActivityReport, DmPage, Events, Friend, FriendRequest, Friends, Invite, Me, Message, NewReport,
-    Notifications, Profile, ProfileEdit, Report, Reports, RoomChat, RoomMessage, UserCard,
+    Notifications, Profile, ProfileEdit, RecentPlayer, Report, Reports, RoomChat, RoomMessage, UserCard,
 };
 use crate::online::server::api::{Api, ApiError};
 
@@ -96,6 +96,12 @@ struct UsersAnswer {
 }
 
 #[derive(Deserialize)]
+struct RecentAnswer {
+    #[serde(default)]
+    players: Vec<RecentPlayer>,
+}
+
+#[derive(Deserialize)]
 struct RequestAnswer {
     #[serde(default)]
     request: Option<FriendRequest>,
@@ -171,6 +177,18 @@ impl Client {
             .api
             .get_json(&format!("/v1/social/search?q={}", percent(query.trim())))?;
         Ok(answer.users)
+    }
+
+    /// The people you were last in multiplayer rooms with, newest first; a server without the list is Unavailable.
+    pub fn recent(&self, limit: u32) -> Result<Vec<RecentPlayer>> {
+        let answer: RecentAnswer = self
+            .api
+            .get_json(&format!("/v1/social/recent?limit={limit}"))
+            .map_err(|e| match e.status {
+                404 => SocialError::Unavailable,
+                _ => SocialError::Api(e),
+            })?;
+        Ok(answer.players)
     }
 
     pub fn friends(&self) -> Result<Friends> {

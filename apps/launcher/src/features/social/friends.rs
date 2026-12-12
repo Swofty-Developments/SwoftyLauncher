@@ -4,7 +4,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::social::{Badge, Friend, FriendRequest, UserCard};
@@ -34,6 +34,15 @@ fn section_head(label: &str, count: usize, p: Palette) -> impl IntoElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_placeholder)
         .child(format!("{} · {count}", label.to_uppercase()))
+}
+
+/// The name to show for someone: their display name, else their handle.
+pub(super) fn display_name(user: &UserCard) -> String {
+    if user.name.is_empty() {
+        user.handle.clone()
+    } else {
+        user.name.clone()
+    }
 }
 
 fn matches(user: &UserCard, query: &str) -> bool {
@@ -323,13 +332,6 @@ impl Shell {
             .ui
             .copied
             .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2));
-        let raced: Vec<UserCard> = self
-            .social
-            .raced_with
-            .iter()
-            .filter(|u| !self.social.data.is_friend(&u.id))
-            .cloned()
-            .collect();
         v_flex()
             .id("friends-landing")
             .flex_1()
@@ -401,76 +403,9 @@ impl Shell {
                                     .on_click(cx.listener(|this, _, _, cx| this.social_copy_handle(cx))),
                             ),
                     )
-                    .child(
-                        v_flex()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text_placeholder)
-                                    .child(tr("People you raced with").to_uppercase()),
-                            )
-                            .child(match raced.is_empty() {
-                                true => div()
-                                    .text_size(px(13.))
-                                    .text_color(p.text_muted)
-                                    .child(tr("People from the rooms you join show up here."))
-                                    .into_any_element(),
-                                false => v_flex()
-                                    .rounded(px(10.))
-                                    .bg(p.surface)
-                                    .border_1()
-                                    .border_color(p.border_variant)
-                                    .children(
-                                        raced.iter().enumerate().map(|(i, u)| self.raced_row(i, u, p, cx)),
-                                    )
-                                    .into_any_element(),
-                            }),
-                    ),
+                    .child(self.recent_section("landing-recent", 8, p, cx)),
             )
             .into_any_element()
-    }
-
-    fn raced_row(
-        &self,
-        i: usize,
-        u: &UserCard,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let asked = self.social.data.outgoing.iter().any(|r| r.user.id == u.id);
-        let id = u.id.clone();
-        h_flex()
-            .px(px(14.))
-            .py(px(10.))
-            .gap(px(12.))
-            .items_center()
-            .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
-            .child(self.social_face(u, 32., p))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(14.))
-                    .truncate()
-                    .child(u.name.clone()),
-            )
-            .child(
-                Button::new(SharedString::from(format!("raced-add-{i}")))
-                    .outline()
-                    .tap_sm()
-                    .icon(if asked {
-                        IconName::Check
-                    } else {
-                        IconName::UserPlus
-                    })
-                    .label(if asked { tr("Requested") } else { tr("Add friend") })
-                    .disabled(asked)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.social_request(swofty_core::social::client::Target::Id(&id), cx)
-                    })),
-            )
     }
 
     fn mini_profile(&self, f: &Friend, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {

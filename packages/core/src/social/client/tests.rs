@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 
 use super::*;
-use crate::social::{NewReport, Status};
+use crate::social::{Friendship, NewReport, PlayedKind, Status};
 
 /// A one-connection-per-reply HTTP server on loopback: answers each request with the next reply and hands back
 /// what it was sent.
@@ -240,4 +240,38 @@ fn search_presence_notifications_invites_and_reports_send_what_the_contract_says
     );
     assert!(seen[7].starts_with("GET /v1/mp/lobbies/F1-ABC123/chat?after=c_0 HTTP/1.1"));
     assert!(seen[8].starts_with("GET /v1/social/admin/reports?state=open HTTP/1.1"));
+}
+
+#[test]
+fn recent_players_carry_where_and_when_and_a_server_without_the_list_is_unavailable() {
+    let (client, t) = serve(vec![
+        (
+            "200 OK",
+            r#"{"players":[{"id":"7","handle":"max","last_at":1700000000000,"room_name":"Sunday league","kind":"coop","friendship":"outgoing"},{"id":"8","handle":"jo","kind":"drift"}]}"#,
+        ),
+        ("404 Not Found", "404: Not Found"),
+    ]);
+    let players = client.recent(20).unwrap();
+    assert_eq!(players.len(), 2);
+    let max = &players[0];
+    assert_eq!(
+        (max.user.handle.as_str(), max.last_at, max.room_name.as_str()),
+        ("max", 1_700_000_000_000, "Sunday league")
+    );
+    assert_eq!(
+        (max.kind, max.friendship),
+        (PlayedKind::Coop, Friendship::Outgoing)
+    );
+    assert_eq!(
+        (players[1].kind, players[1].friendship),
+        (PlayedKind::Race, Friendship::None),
+        "an unknown kind reads as a race"
+    );
+    assert!(matches!(client.recent(20), Err(SocialError::Unavailable)));
+    let seen = t.join().unwrap();
+    assert!(
+        seen[0].starts_with("GET /v1/social/recent?limit=20 "),
+        "{}",
+        seen[0]
+    );
 }

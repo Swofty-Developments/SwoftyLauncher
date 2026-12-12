@@ -259,6 +259,32 @@ pub struct Friend {
     pub last_message_at: Option<i64>,
 }
 
+/// The kind of room you played in with someone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayedKind {
+    Coop,
+    #[default]
+    #[serde(other)]
+    Race,
+}
+
+/// Someone you were in a multiplayer room with, as `GET /v1/social/recent` lists them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RecentPlayer {
+    #[serde(flatten)]
+    pub user: UserCard,
+    /// When you last played together, unix milliseconds.
+    #[serde(default)]
+    pub last_at: i64,
+    #[serde(default)]
+    pub room_name: String,
+    #[serde(default)]
+    pub kind: PlayedKind,
+    #[serde(default)]
+    pub friendship: Friendship,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FriendRequest {
     pub id: String,

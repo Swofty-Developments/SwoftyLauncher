@@ -296,8 +296,11 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use swofty_core::social::mock;
+    use std::time::{Duration, Instant};
+
+    use swofty_core::social::{Friend, Friendship, mock};
+
+    use super::{Invites, invite_lists};
 
     #[test]
     fn lists_put_reachable_friends_first_and_skip_the_room() {
