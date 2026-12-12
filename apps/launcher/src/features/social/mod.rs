@@ -1,13 +1,19 @@
-//! Friends, direct messages, presence and social notifications: the launcher's state for the signed-in player,
-//! the Friends page, and the accessors the top bar and other pages read.
+//! Friends, direct messages, presence, social notifications, profiles, room invites, room chat and reports: the
+//! launcher's state for the signed-in player, its pages, and the accessors the top bar and other pages read.
 
 pub(crate) mod add_friend;
 pub(crate) mod avatar;
 mod chat;
 pub(crate) mod format;
 mod friends;
+pub(crate) mod invite;
 mod popups;
 pub(crate) mod presence;
+pub(crate) mod profile;
+pub(crate) mod profile_edit;
+pub(crate) mod report;
+pub(crate) mod reports;
+pub(crate) mod room_chat;
 mod session;
 pub(crate) mod state;
 #[cfg(test)]
@@ -18,6 +24,7 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use swofty_core::online::server::api::Api;
 use swofty_core::social::events::Poll;
 use swofty_core::social::{ActivityKind, ActivityReport, Notification, Status, UserCard};
 use swofty_i18n::tr;
@@ -59,8 +66,14 @@ pub(crate) struct Social {
     pub(crate) token: Option<String>,
     /// The friend whose conversation is open.
     pub(crate) selected: Option<String>,
-    /// Whose profile the Profile page shows.
+    /// Whose profile the Profile page shows, by handle or id; `None` is the player's own.
     pub(crate) profile_target: Option<String>,
+    pub(crate) profile: profile::ProfileView,
+    pub(crate) editor: Option<profile_edit::Editor>,
+    pub(crate) invites: invite::Invites,
+    pub(crate) room_chat: room_chat::RoomChatView,
+    pub(crate) report: Option<report::ReportDialog>,
+    pub(crate) reports: reports::ReportsView,
     /// The launcher marked the player away on its own.
     pub(crate) set_away: bool,
     pub(crate) last_input: Instant,
@@ -128,6 +141,12 @@ impl Social {
             token: None,
             selected: None,
             profile_target: None,
+            profile: Default::default(),
+            editor: None,
+            invites: Default::default(),
+            room_chat: Default::default(),
+            report: None,
+            reports: Default::default(),
             set_away: false,
             last_input: Instant::now(),
             focused: true,
@@ -297,9 +316,19 @@ pub(crate) fn friends_page(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     shell.friends_page(window, cx)
 }
 
-/// The Profile page, until it has its own view: whose profile it is.
-pub(crate) fn profile_page(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    shell.profile_placeholder(cx)
+/// The Profile page.
+pub(crate) fn profile_page(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    profile::render(shell, window, cx)
+}
+
+/// Whether a debug build fills the social screens with made-up people instead of asking the server.
+pub(crate) fn mock() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some()
+}
+
+/// The signed-in player's client for the social API.
+pub(crate) fn api(shell: &Shell) -> Option<Api> {
+    shell.account.session.as_ref().map(|s| Api::new(&s.token))
 }
 
 /// The dialogs the Friends page opens over the whole window.

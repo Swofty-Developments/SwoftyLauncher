@@ -313,6 +313,11 @@ impl Multiplayer {
         self.outro.is_some()
     }
 
+    /// The code of the room the page shows, once the room has one.
+    pub(crate) fn room_code(&self) -> Option<String> {
+        self.state.as_ref()?.room.as_ref().map(|r| r.code.clone())
+    }
+
     /// Whether the page shows a room: one this launcher is in, or a previewed one.
     pub(crate) fn in_room(&self) -> bool {
         self.session.is_some() || self.preview.is_some()

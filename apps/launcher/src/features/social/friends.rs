@@ -561,47 +561,6 @@ impl Shell {
             )
             .child(div().h(px(16.)))
     }
-
-    pub(crate) fn profile_placeholder(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let p = palette(cx);
-        let target = self.social.profile_target.clone().unwrap_or_default();
-        let user = self
-            .social
-            .data
-            .friend(&target)
-            .map(|f| f.user.clone())
-            .or_else(|| {
-                self.social
-                    .data
-                    .me
-                    .as_ref()
-                    .filter(|m| m.user.id == target)
-                    .map(|m| m.user.clone())
-            });
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap(px(12.))
-            .children(
-                user.as_ref()
-                    .map(|u| self.social_face_dot(u, 96., p.background, p)),
-            )
-            .child(
-                div()
-                    .text_size(px(22.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(user.map(|u| u.name).unwrap_or_else(|| tr("Profile").to_owned())),
-            )
-            .child(
-                Button::new("profile-back")
-                    .outline()
-                    .icon(IconName::ArrowLeft)
-                    .label(tr("Back to friends"))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_page(crate::shell::Page::Friends, cx))),
-            )
-            .into_any_element()
-    }
 }
 
 fn name_lines(name: &str, line: &str, p: Palette) -> impl IntoElement {

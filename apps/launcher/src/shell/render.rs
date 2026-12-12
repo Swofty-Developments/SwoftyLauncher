@@ -207,6 +207,8 @@ impl Render for Shell {
             .children(self.login_sheet_overlay(p, cx))
             .children(self.email_login_overlay(p, cx))
             .children(crate::features::social::overlay(self, window, cx))
+            .children(self.profile_editor(p, cx))
+            .children(self.report_dialog(p, cx))
             .children(self.data_move_overlay(p, cx))
             .children(self.found_data_overlay(p, cx))
             .when(self.overlays.dropping, |d| d.child(self.drop_overlay(p)))

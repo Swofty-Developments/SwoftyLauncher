@@ -1,0 +1,1094 @@
+//! The Profile page: a player's banner, who they are, what they show off, and what you can do with them.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use serde_json::{Value, json};
+use swofty_core::online::server::api::{Api, ApiError};
+use swofty_core::social::{Badge, Friendship, Presence, Profile, Status, UserCard};
+use swofty_i18n::{tr, trf, trn};
+
+use super::profile_edit::{country_name, flag};
+use super::report::ReportTarget;
+use crate::shell::notices::Notification;
+use crate::shell::{Page, Shell};
+use crate::ui::scale::px;
+use crate::ui::theme::{Palette, ScrollArea};
+use crate::ui::tokens::space::GUTTER;
+use crate::ui::{EmptyState, back_button, back_row, badge, label};
+
+const BANNER_H: f32 = 150.;
+const AVATAR: f32 = 104.;
+const RING: f32 = 4.;
+const LEFT_W: f32 = 320.;
+const SHOWCASE_W: f32 = 920.;
+
+/// The ten 2025 teams a player can pick as their favourite: key, name and colour.
+pub(crate) const TEAMS: &[(&str, &str, u32)] = &[
+    ("alpine", "Alpine", 0x0093cc),
+    ("aston_martin", "Aston Martin", 0x229971),
+    ("ferrari", "Ferrari", 0xe8002d),
+    ("haas", "Haas", 0xb6babd),
+    ("kick_sauber", "Kick Sauber", 0x52e252),
+    ("mclaren", "McLaren", 0xff8000),
+    ("mercedes", "Mercedes", 0x27f4d2),
+    ("racing_bulls", "Racing Bulls", 0x6692ff),
+    ("red_bull", "Red Bull Racing", 0x3671c6),
+    ("williams", "Williams", 0x64c4ff),
+];
+
+/// The eight colours a profile can take, in the order the editor shows them.
+pub(crate) const ACCENTS: &[&str] = &[
+    "#8b7fd6", "#7ba6ff", "#4fd1b4", "#f4b942", "#ff8a3d", "#f27b6b", "#e64980", "#6bcf86",
+];
+
+/// What the Profile page holds: the profile on screen, and where Back goes.
+#[derive(Default)]
+pub(crate) struct ProfileView {
+    pub(crate) shown: Option<Profile>,
+    /// The handle or id being fetched.
+    pub(crate) loading: Option<String>,
+    pub(crate) error: Option<String>,
+    /// The page the profile was opened from.
+    pub(crate) from: Option<Page>,
+    /// A friend action is on its way to the server.
+    pub(crate) busy: bool,
+}
+
+/// A friendship change the Profile page and the room's player list can ask for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PersonAction {
+    Add,
+    Cancel(String),
+    Accept(String),
+    Decline(String),
+    Remove,
+    Block,
+    Unblock,
+}
+
+impl PersonAction {
+    /// The friendship after the server took the action.
+    pub(crate) fn after(&self) -> Friendship {
+        match self {
+            Self::Add => Friendship::Outgoing,
+            Self::Accept(_) => Friendship::Friends,
+            Self::Block => Friendship::Blocked,
+            Self::Cancel(_) | Self::Decline(_) | Self::Remove | Self::Unblock => Friendship::None,
+        }
+    }
+
+    fn call(&self, api: &Api, user: &str) -> Result<Value, ApiError> {
+        match self {
+            Self::Add => api.post_value("/v1/social/friends/requests", &json!({ "user_id": user })),
+            Self::Cancel(id) => api.call_json("DELETE", &format!("/v1/social/friends/requests/{id}"), None),
+            Self::Accept(id) => {
+                api.post_value(&format!("/v1/social/friends/requests/{id}/accept"), &json!({}))
+            }
+            Self::Decline(id) => {
+                api.post_value(&format!("/v1/social/friends/requests/{id}/decline"), &json!({}))
+            }
+            Self::Remove => api.call_json("DELETE", &format!("/v1/social/friends/{user}"), None),
+            Self::Block => api.post_value(&format!("/v1/social/blocks/{user}"), &json!({})),
+            Self::Unblock => api.call_json("DELETE", &format!("/v1/social/blocks/{user}"), None),
+        }
+    }
+}
+
+/// A `#rrggbb` colour, or the launcher's accent when there is none or it doesn't read.
+pub(crate) fn accent_colour(hex: Option<&str>, p: Palette) -> Hsla {
+    hex.and_then(|h| h.strip_prefix('#'))
+        .filter(|h| h.len() == 6)
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .map_or(p.accent, |v| rgb(v).into())
+}
+
+pub(crate) fn team(key: &str) -> Option<(&'static str, Hsla)> {
+    TEAMS
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map(|(_, name, colour)| (*name, rgb(*colour).into()))
+}
+
+pub(crate) fn status_colour(status: Status, p: Palette) -> Hsla {
+    match status {
+        Status::Online => p.success,
+        Status::Away => p.warning,
+        Status::Dnd => p.error,
+        Status::Invisible | Status::Offline => p.text_placeholder,
+    }
+}
+
+pub(crate) fn status_word(status: Status) -> &'static str {
+    match status {
+        Status::Online => tr("Online"),
+        Status::Away => tr("Away"),
+        Status::Dnd => tr("Do not disturb"),
+        Status::Invisible => tr("Invisible"),
+        Status::Offline => tr("Offline"),
+    }
+}
+
+/// What someone is doing, as a line under their name: their activity while online, else their status.
+pub(crate) fn presence_line(presence: &Presence) -> String {
+    match &presence.activity {
+        Some(a) if !a.text.is_empty() && presence.status != Status::Offline => a.text.clone(),
+        _ => status_word(presence.status).to_owned(),
+    }
+}
+
+/// A presence dot of `size` with a ring of `ring` in `chrome`, hollow for someone who shows as offline.
+pub(crate) fn presence_dot(status: Status, size: f32, ring: f32, chrome: Hsla, p: Palette) -> Div {
+    let colour = status_colour(status, p);
+    let dot = div()
+        .size(px(size))
+        .rounded_full()
+        .border(px(ring))
+        .border_color(chrome);
+    match status {
+        Status::Offline | Status::Invisible => dot.bg(chrome).child(
+            div()
+                .size_full()
+                .rounded_full()
+                .border(px((size / 6.).max(1.5)))
+                .border_color(colour),
+        ),
+        _ => dot.bg(colour),
+    }
+}
+
+/// The month and year of a unix time, "October 2024".
+pub(crate) fn month_year(ts: i64) -> String {
+    let days = ts.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let name = match month {
+        1 => tr("January"),
+        2 => tr("February"),
+        3 => tr("March"),
+        4 => tr("April"),
+        5 => tr("May"),
+        6 => tr("June"),
+        7 => tr("July"),
+        8 => tr("August"),
+        9 => tr("September"),
+        10 => tr("October"),
+        11 => tr("November"),
+        _ => tr("December"),
+    };
+    format!("{name} {year}")
+}
+
+fn badge_chip(b: Badge, p: Palette) -> Option<Div> {
+    let (text, colour, icon) = match b {
+        Badge::Staff => (tr("Staff"), p.error, IconName::ShieldCheck),
+        Badge::Supporter => (tr("Supporter"), p.tab_store, IconName::Heart),
+        Badge::Creator => (tr("Addon Creator"), p.accent, IconName::Package),
+        Badge::Other => return None,
+    };
+    Some(
+        h_flex()
+            .h(px(22.))
+            .px(px(8.))
+            .gap(px(5.))
+            .items_center()
+            .flex_shrink_0()
+            .rounded(px(999.))
+            .bg(colour.opacity(0.14))
+            .border_1()
+            .border_color(colour.opacity(0.35))
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colour)
+            .child(Icon::new(icon).size(px(12.)).text_color(colour))
+            .child(text),
+    )
+}
+
+/// The badge chips of `badges`.
+pub(crate) fn badge_chips(badges: &[Badge], p: Palette) -> Vec<Div> {
+    badges.iter().filter_map(|b| badge_chip(*b, p)).collect()
+}
+
+impl Shell {
+    /// Someone's round picture: their avatar once it is in, else their initial on their colour.
+    pub(crate) fn person_face(
+        &self,
+        id: &str,
+        name: &str,
+        avatar: Option<&str>,
+        accent: Option<&str>,
+        size: f32,
+        p: Palette,
+    ) -> Div {
+        let face = div()
+            .size(px(size))
+            .flex_shrink_0()
+            .rounded_full()
+            .overflow_hidden();
+        match avatar.and_then(|u| self.fetched_image(u)) {
+            Some(image) => face.child(img(image).size_full().rounded_full()),
+            None => {
+                let colour = match accent {
+                    Some(_) => accent_colour(accent, p),
+                    None => crate::ui::face_color(id, p),
+                };
+                let letter: String = name.trim().chars().take(1).flat_map(char::to_uppercase).collect();
+                face.flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colour)
+                    .text_color(p.on_accent)
+                    .text_size(px(size * 0.44))
+                    .font_weight(FontWeight::BOLD)
+                    .child(letter)
+            }
+        }
+    }
+
+    /// `card`'s picture with their presence dot at the bottom right when it is known.
+    pub(crate) fn card_face(&self, card: &UserCard, size: f32, chrome: Hsla, p: Palette) -> Div {
+        let face = self.person_face(
+            &card.id,
+            &card.name,
+            card.avatar.as_deref(),
+            card.accent.as_deref(),
+            size,
+            p,
+        );
+        let dot = (size * 0.3).clamp(10., 22.);
+        div()
+            .relative()
+            .flex_shrink_0()
+            .size(px(size))
+            .child(face)
+            .children(card.presence.as_ref().map(|pr| {
+                div()
+                    .absolute()
+                    .right(px(-dot * 0.08))
+                    .bottom(px(-dot * 0.08))
+                    .child(presence_dot(pr.status, dot, (dot / 5.).max(2.), chrome, p))
+            }))
+    }
+
+    /// Opens the Profile page on `target` (a handle or id), or on the player's own profile.
+    pub(crate) fn open_profile(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        if self.navigation.page != Page::Profile {
+            self.social.profile.from = Some(self.navigation.page);
+        }
+        let mine = target.is_none();
+        self.social.profile_target = target.clone();
+        let view = &mut self.social.profile;
+        let same = view.shown.as_ref().is_some_and(|s| match &target {
+            Some(t) => s.user.handle == *t || s.user.id == *t,
+            None => s.friendship == Friendship::Me,
+        });
+        if !same {
+            view.shown = None;
+        }
+        view.error = None;
+        self.load_profile(target.unwrap_or_default(), mine, cx);
+        self.open_page(Page::Profile, cx);
+    }
+
+    fn profile_back(&mut self, cx: &mut Context<Self>) {
+        let to = self.social.profile.from.take().unwrap_or(Page::News);
+        self.open_page(to, cx);
+    }
+
+    fn load_profile(&mut self, key: String, mine: bool, cx: &mut Context<Self>) {
+        if super::mock() {
+            let found = mock_profile(if mine { "swofty" } else { &key });
+            let view = &mut self.social.profile;
+            view.error = found
+                .is_none()
+                .then(|| tr("That player doesn't exist.").to_owned());
+            view.shown = found;
+            return;
+        }
+        let Some(api) = super::api(self) else {
+            self.social.profile.error = Some(tr("Log in to see profiles.").to_owned());
+            return;
+        };
+        self.social.profile.loading = Some(key.clone());
+        cx.spawn(async move |this, cx| {
+            let wanted = key.clone();
+            let got = cx
+                .background_executor()
+                .spawn(async move {
+                    let path = if mine {
+                        "/v1/social/me".to_owned()
+                    } else {
+                        format!("/v1/social/users/{wanted}")
+                    };
+                    api.get_json::<Value>(&path).and_then(|v| {
+                        serde_json::from_value::<Profile>(v.get("profile").cloned().unwrap_or(Value::Null))
+                            .map_err(|e| ApiError::network(e.to_string()))
+                    })
+                })
+                .await;
+            this.update(cx, |s, cx| {
+                let view = &mut s.social.profile;
+                if view.loading.as_deref() != Some(key.as_str()) {
+                    return;
+                }
+                view.loading = None;
+                match got {
+                    Ok(profile) => {
+                        let urls = profile.user.avatar.iter().cloned().collect();
+                        view.shown = Some(profile);
+                        view.error = None;
+                        crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
+                    }
+                    Err(e) if e.status == 404 => {
+                        view.error = Some(tr("That player doesn't exist.").to_owned())
+                    }
+                    Err(e) => view.error = Some(e.message),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Asks the server for a friendship change with `user`, and follows it on the profile on screen.
+    pub(crate) fn person_act(&mut self, user: String, action: PersonAction, cx: &mut Context<Self>) {
+        let after = action.after();
+        let who = user.clone();
+        let follow = move |s: &mut Shell, answer: &Value| {
+            if let Some(shown) = s.social.profile.shown.as_mut().filter(|p| p.user.id == who) {
+                shown.friendship = after;
+                shown.request_id = match after {
+                    Friendship::Outgoing => answer
+                        .get("request")
+                        .and_then(|r| r.get("id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    _ => None,
+                };
+                if answer.get("friend").is_some() {
+                    shown.friendship = Friendship::Friends;
+                }
+            }
+            s.social.invites.followed(&who, after);
+        };
+        if super::mock() {
+            follow(self, &json!({ "request": { "id": format!("r_{user}") } }));
+            cx.notify();
+            return;
+        }
+        let Some(api) = super::api(self) else {
+            return;
+        };
+        self.social.profile.busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move { action.call(&api, &user) })
+                .await;
+            this.update(cx, |s, cx| {
+                s.social.profile.busy = false;
+                match done {
+                    Ok(answer) => follow(s, &answer),
+                    Err(e) => s.account.toasts.push(Notification::error(e.message)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Opens the conversation with `user` on the Friends page.
+    fn profile_message(&mut self, user: &str, cx: &mut Context<Self>) {
+        self.social.profile_target = Some(user.to_owned());
+        cx.notify();
+    }
+}
+
+/// The Profile page.
+pub(crate) fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let p = crate::ui::theme::palette(cx);
+    let back = back_button("profile-back").on_click(cx.listener(|this, _, _, cx| this.profile_back(cx)));
+    let view = &shell.social.profile;
+    let place = view
+        .shown
+        .as_ref()
+        .map_or_else(|| tr("Profile").to_owned(), |s| s.user.name.clone());
+    let bar = div().px(px(GUTTER)).pt(px(16.)).pb(px(12.)).child(back_row(
+        back,
+        [div().text_color(p.text).child(place).into_any_element()],
+        p,
+    ));
+    let body = match (&view.shown, &view.error, view.loading.is_some()) {
+        (Some(profile), _, _) => shell.profile_body(&profile.clone(), p, cx),
+        (None, Some(error), _) => EmptyState::new(IconName::UserX, tr("Couldn't open this profile"))
+            .body(error.clone())
+            .into_any_element(),
+        _ => h_flex()
+            .flex_1()
+            .justify_center()
+            .pt(px(80.))
+            .child(Spinner::new().with_size(px(28.)).color(p.text_muted))
+            .into_any_element(),
+    };
+    v_flex()
+        .size_full()
+        .child(bar)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .scroll_y("profile-page")
+                .pb(px(32.))
+                .child(body),
+        )
+        .into_any_element()
+}
+
+impl Shell {
+    fn profile_body(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let accent = accent_colour(profile.user.accent.as_deref(), p);
+        let stripe = profile.team.as_deref().and_then(team).map(|(_, c)| c);
+        let banner = div()
+            .relative()
+            .mx(px(GUTTER))
+            .h(px(BANNER_H))
+            .flex_shrink_0()
+            .rounded(px(10.))
+            .overflow_hidden()
+            .border_1()
+            .border_color(p.border_variant)
+            .bg(linear_gradient(
+                135.,
+                linear_color_stop(accent.opacity(0.4), 0.),
+                linear_color_stop(p.background, 1.),
+            ))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                135.,
+                linear_color_stop(accent, 0.),
+                linear_color_stop(accent.opacity(0.), 0.6),
+            )))
+            .children(stripe.map(|c| {
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .gap(px(4.))
+                    .child(div().w(px(4.)).h_full().bg(c.opacity(0.55)))
+                    .child(div().w(px(12.)).h_full().bg(c))
+            }));
+        let ring = AVATAR + 2. * RING;
+        let dot = 24.;
+        let avatar = div()
+            .relative()
+            .flex_shrink_0()
+            .size(px(ring))
+            .rounded_full()
+            .bg(p.background)
+            .p(px(RING))
+            .child(self.person_face(
+                &profile.user.id,
+                &profile.user.name,
+                profile.user.avatar.as_deref(),
+                profile.user.accent.as_deref(),
+                AVATAR,
+                p,
+            ))
+            .children(profile.user.presence.as_ref().map(|pr| {
+                div().absolute().right(px(6.)).bottom(px(6.)).child(presence_dot(
+                    pr.status,
+                    dot,
+                    RING,
+                    p.background,
+                    p,
+                ))
+            }));
+        let activity = profile.user.presence.as_ref().map(|pr| {
+            h_flex()
+                .gap(px(6.))
+                .items_center()
+                .text_size(px(13.))
+                .text_color(p.text_muted)
+                .child(div().size(px(8.)).rounded_full().bg(status_colour(pr.status, p)))
+                .child(presence_line(pr))
+        });
+        let who = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(6.))
+            .pb(px(4.))
+            .child(
+                h_flex()
+                    .gap(px(10.))
+                    .items_baseline()
+                    .child(
+                        div()
+                            .text_size(px(24.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .truncate()
+                            .child(profile.user.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(p.text_muted)
+                            .child(format!("@{}", profile.user.handle)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .items_center()
+                    .children(badge_chips(&profile.user.badges, p))
+                    .children(activity),
+            );
+        let head = h_flex()
+            .px(px(GUTTER + 24.))
+            .mt(px(-ring * 0.45))
+            .gap(px(20.))
+            .items_end()
+            .child(avatar)
+            .child(who)
+            .child(self.profile_actions(profile, p, cx));
+        let left = self.profile_facts(profile, p);
+        let right = self.profile_showcase(profile, p, cx);
+        let columns = h_flex()
+            .px(px(GUTTER))
+            .mt(px(24.))
+            .gap(px(24.))
+            .items_start()
+            .child(left)
+            .child(right);
+        v_flex()
+            .child(banner)
+            .child(head)
+            .child(columns)
+            .into_any_element()
+    }
+
+    fn profile_actions(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> Div {
+        let user = profile.user.id.clone();
+        let busy = self.social.profile.busy;
+        let act = |action: PersonAction, user: String| {
+            move |this: &mut Shell, _: &ClickEvent, _: &mut Window, cx: &mut Context<Shell>| {
+                this.person_act(user.clone(), action.clone(), cx);
+            }
+        };
+        let row = h_flex().gap(px(8.)).pb(px(8.)).flex_shrink_0();
+        let request = profile.request_id.clone().unwrap_or_default();
+        let row = match profile.friendship {
+            Friendship::Me => {
+                return row.child(
+                    Button::new("profile-edit")
+                        .outline()
+                        .icon(IconName::Pencil)
+                        .label(tr("Edit profile"))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_profile_editor(window, cx))),
+                );
+            }
+            Friendship::Friends => row.child({
+                let to = user.clone();
+                Button::new("profile-message")
+                    .primary()
+                    .icon(IconName::MessageCircle)
+                    .label(tr("Message"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.profile_message(&to, cx)))
+            }),
+            Friendship::Incoming => row
+                .child(
+                    Button::new("profile-accept")
+                        .primary()
+                        .icon(IconName::UserCheck)
+                        .label(tr("Accept"))
+                        .disabled(busy)
+                        .on_click(cx.listener(act(PersonAction::Accept(request.clone()), user.clone()))),
+                )
+                .child(
+                    Button::new("profile-decline")
+                        .outline()
+                        .label(tr("Decline"))
+                        .disabled(busy)
+                        .on_click(cx.listener(act(PersonAction::Decline(request.clone()), user.clone()))),
+                ),
+            Friendship::Outgoing => row.child(
+                Button::new("profile-requested")
+                    .outline()
+                    .icon(IconName::Check)
+                    .label(tr("Requested"))
+                    .tooltip(tr("Click to cancel the request"))
+                    .disabled(busy)
+                    .on_click(cx.listener(act(PersonAction::Cancel(request.clone()), user.clone()))),
+            ),
+            Friendship::None => row.child(
+                Button::new("profile-add")
+                    .primary()
+                    .icon(IconName::UserPlus)
+                    .label(tr("Add friend"))
+                    .disabled(busy)
+                    .on_click(cx.listener(act(PersonAction::Add, user.clone()))),
+            ),
+            Friendship::Blocked => row.child(
+                Button::new("profile-unblock")
+                    .outline()
+                    .label(tr("Unblock"))
+                    .disabled(busy)
+                    .on_click(cx.listener(act(PersonAction::Unblock, user.clone()))),
+            ),
+        };
+        let shell = cx.entity().downgrade();
+        let friends = profile.friendship == Friendship::Friends;
+        let blocked = profile.friendship == Friendship::Blocked;
+        let name = profile.user.name.clone();
+        let _ = p;
+        row.child(
+            Button::new("profile-more")
+                .outline()
+                .icon(IconName::Ellipsis)
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                    let (remove, block, report) = (shell.clone(), shell.clone(), shell.clone());
+                    let (u1, u2, u3, name) = (user.clone(), user.clone(), user.clone(), name.clone());
+                    menu.when(friends, |m| {
+                        m.item(
+                            PopupMenuItem::new(tr("Remove friend"))
+                                .icon(IconName::UserMinus)
+                                .on_click(move |_, _, cx| {
+                                    remove
+                                        .update(cx, |s, cx| {
+                                            s.person_act(u1.clone(), PersonAction::Remove, cx)
+                                        })
+                                        .ok();
+                                }),
+                        )
+                    })
+                    .when(!blocked, |m| {
+                        m.item(PopupMenuItem::new(tr("Block")).icon(IconName::Ban).on_click(
+                            move |_, _, cx| {
+                                block
+                                    .update(cx, |s, cx| s.person_act(u2.clone(), PersonAction::Block, cx))
+                                    .ok();
+                            },
+                        ))
+                    })
+                    .item(
+                        PopupMenuItem::new(tr("Report")).icon(IconName::Flag).on_click(
+                            move |_, window, cx| {
+                                let target = ReportTarget::user(&u3, &name);
+                                report
+                                    .update(cx, |s, cx| s.open_report(target.clone(), window, cx))
+                                    .ok();
+                            },
+                        ),
+                    )
+                }),
+        )
+    }
+
+    fn profile_facts(&self, profile: &Profile, p: Palette) -> Div {
+        let block = |title: &'static str, value: AnyElement| {
+            v_flex()
+                .gap(px(6.))
+                .child(label(title.to_uppercase(), p))
+                .child(value)
+        };
+        let text = |s: String, muted: bool| {
+            div()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .text_color(if muted { p.text_placeholder } else { p.text })
+                .child(s)
+                .into_any_element()
+        };
+        let about = if profile.bio.trim().is_empty() {
+            text(tr("Nothing here yet.").to_owned(), true)
+        } else {
+            text(profile.bio.clone(), false)
+        };
+        let team = match profile.team.as_deref().and_then(team) {
+            Some((name, colour)) => h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(div().w(px(6.)).h(px(18.)).rounded(px(2.)).bg(colour))
+                .child(div().text_size(px(14.)).child(name))
+                .into_any_element(),
+            None => text(tr("Not picked").to_owned(), true),
+        };
+        let country = match profile.country.as_deref() {
+            Some(code) => h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(div().text_size(px(16.)).child(flag(code)))
+                .child(div().text_size(px(14.)).child(country_name(code).to_owned()))
+                .into_any_element(),
+            None => text(tr("Not picked").to_owned(), true),
+        };
+        let mutual = (profile.friendship != Friendship::Me).then(|| {
+            let shown = profile.mutual.min(3) as usize;
+            let value = if profile.mutual == 0 {
+                text(tr("None yet").to_owned(), true)
+            } else {
+                h_flex()
+                    .gap(px(10.))
+                    .items_center()
+                    .child(h_flex().children((0..shown).map(|i| {
+                        div()
+                            .size(px(24.))
+                            .rounded_full()
+                            .when(i > 0, |d| d.ml(px(-8.)))
+                            .border_2()
+                            .border_color(p.surface)
+                            .bg(crate::ui::face_color(&format!("mutual-{i}"), p).opacity(0.7))
+                    })))
+                    .child(div().text_size(px(14.)).child(trn(
+                        profile.mutual,
+                        "{count} mutual friend",
+                        "{count} mutual friends",
+                    )))
+                    .into_any_element()
+            };
+            block("Mutual friends", value)
+        });
+        v_flex()
+            .w(px(LEFT_W))
+            .flex_shrink_0()
+            .p(px(18.))
+            .gap(px(18.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.border_variant)
+            .bg(p.surface)
+            .child(block("About", about))
+            .child(block("Favourite team", team))
+            .child(block("Country", country))
+            .child(
+                h_flex()
+                    .gap(px(24.))
+                    .child(block(
+                        "Member since",
+                        text(month_year(profile.member_since), false),
+                    ))
+                    .child(block("Friends", text(profile.stats.friends.to_string(), false))),
+            )
+            .children(mutual)
+    }
+
+    fn profile_showcase(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> Div {
+        let heading = |title: String| {
+            div()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(title)
+        };
+        let cards = |ids: &[String], key: &'static str, cx: &mut Context<Self>| {
+            div()
+                .w_full()
+                .max_w(px(SHOWCASE_W))
+                .grid()
+                .grid_cols(2)
+                .gap(px(12.))
+                .children(ids.iter().map(|id| self.showcase_card(id, key, p, cx)))
+        };
+        let mut col = v_flex().flex_1().min_w_0().gap(px(14.));
+        col = col.child(heading(tr("Showcase").to_owned()));
+        col = if profile.showcase.is_empty() {
+            col.child(div().text_size(px(14.)).text_color(p.text_placeholder).child(
+                if profile.friendship == Friendship::Me {
+                    tr("Pick up to four addons to show here in Edit profile.")
+                } else {
+                    tr("Nothing in the showcase yet.")
+                },
+            ))
+        } else {
+            col.child(cards(&profile.showcase, "showcase", cx))
+        };
+        if !profile.published.is_empty() {
+            col = col
+                .child(div().h(px(8.)))
+                .child(heading(trf!(
+                    "Published addons · {count}",
+                    count = profile.published.len()
+                )))
+                .child(cards(&profile.published, "published", cx));
+        }
+        col.child(div().h(px(8.))).child(
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .text_size(px(13.))
+                .text_color(p.text_muted)
+                .child(
+                    Icon::new(IconName::MessageSquare)
+                        .size(px(14.))
+                        .text_color(p.text_placeholder),
+                )
+                .child(match profile.stats.comments {
+                    0 => tr("No addon comments yet").to_owned(),
+                    n => trn(n, "{count} addon comment", "{count} addon comments"),
+                }),
+        )
+    }
+
+    fn showcase_card(&self, id: &str, key: &'static str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let addon = self.browser.find(id);
+        let name = addon.map_or_else(|| id.to_owned(), |a| a.name.clone());
+        let author = addon.map(|a| a.author.clone()).filter(|a| !a.is_empty());
+        let summary = addon.map(|a| a.summary.clone()).unwrap_or_default();
+        let downloads = addon.map(|a| a.downloads);
+        let icon = self
+            .catalog_icon_of(id, 44., p)
+            .unwrap_or_else(|| badge(IconName::Package, 44., p));
+        let open = id.to_owned();
+        v_flex()
+            .id(SharedString::from(format!("profile-{key}-{id}")))
+            .w_full()
+            .min_w_0()
+            .h(px(136.))
+            .p(px(14.))
+            .gap(px(10.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.hover))
+            .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&open, cx)))
+            .child(
+                h_flex().gap(px(12.)).items_center().child(icon).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .truncate()
+                                .child(name),
+                        )
+                        .children(author.map(|a| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(p.text_muted)
+                                .truncate()
+                                .child(trf!("by {author}", author = a))
+                        })),
+                ),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .h(px(34.))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .text_color(p.text_muted)
+                    .line_clamp(2)
+                    .child(summary),
+            )
+            .children(downloads.map(|n| {
+                h_flex()
+                    .mt_auto()
+                    .gap(px(4.))
+                    .text_size(px(11.))
+                    .text_color(p.text_placeholder)
+                    .child(Icon::new(IconName::Download).size(px(11.)))
+                    .child(crate::ui::format::compact(n))
+            }))
+            .into_any_element()
+    }
+}
+
+fn card(
+    id: &str,
+    handle: &str,
+    name: &str,
+    accent: &str,
+    badges: Vec<Badge>,
+    presence: Option<Presence>,
+) -> UserCard {
+    UserCard {
+        id: id.into(),
+        handle: handle.into(),
+        name: name.into(),
+        avatar: None,
+        accent: Some(accent.into()),
+        badges,
+        presence,
+        role: None,
+    }
+}
+
+fn online(text: &str, kind: swofty_core::social::ActivityKind) -> Option<Presence> {
+    Some(Presence {
+        status: Status::Online,
+        activity: Some(swofty_core::social::Activity {
+            kind,
+            text: text.into(),
+            room: None,
+        }),
+        since: 1_765_500_000,
+    })
+}
+
+/// The made-up people a debug build shows with `SWOFTY_SOCIAL_MOCK`, by handle.
+pub(crate) fn mock_profile(key: &str) -> Option<Profile> {
+    use swofty_core::social::ActivityKind as K;
+    let base = |user: UserCard| Profile {
+        user,
+        member_since: 1_729_000_000,
+        ..Profile::default()
+    };
+    let profile = match key {
+        "swofty" | "873815509097918504" => Profile {
+            bio: "Building the launcher. Ask me about the career editor.".into(),
+            team: Some("mclaren".into()),
+            country: Some("AU".into()),
+            showcase: vec![
+                "swofty.career-editor".into(),
+                "swofty.swofty-seasons-progressive".into(),
+                "kizi.ai-tweaks".into(),
+                "swofty.swofty-seasons-2021".into(),
+            ],
+            published: vec![
+                "swofty.career-editor".into(),
+                "swofty.swofty-seasons-progressive".into(),
+            ],
+            stats: swofty_core::social::ProfileStats {
+                friends: 14,
+                comments: 31,
+            },
+            friendship: Friendship::Me,
+            status: Some(Status::Online),
+            privacy: Some(Default::default()),
+            ..base(card(
+                "873815509097918504",
+                "swofty",
+                "Swofty",
+                "#8b7fd6",
+                vec![Badge::Staff, Badge::Supporter, Badge::Creator],
+                online("In the launcher", K::Launcher),
+            ))
+        },
+        "jordi" | "u_jordi" => Profile {
+            bio: "Wet races only. Ferrari since 2004.".into(),
+            team: Some("ferrari".into()),
+            country: Some("ES".into()),
+            showcase: vec!["swofty.swofty-seasons-2021".into(), "kizi.ai-tweaks".into()],
+            stats: swofty_core::social::ProfileStats {
+                friends: 22,
+                comments: 4,
+            },
+            friendship: Friendship::Friends,
+            mutual: 3,
+            member_since: 1_741_000_000,
+            ..base(card(
+                "u_jordi",
+                "jordi",
+                "Jordi",
+                "#4fd1b4",
+                vec![Badge::Supporter],
+                online("In a race room · 6/10", K::Room),
+            ))
+        },
+        "ashton" | "u_ashton" => Profile {
+            bio: "League racer, Thursday nights.".into(),
+            team: Some("williams".into()),
+            country: Some("GB".into()),
+            stats: swofty_core::social::ProfileStats {
+                friends: 8,
+                comments: 0,
+            },
+            mutual: 1,
+            member_since: 1_752_000_000,
+            ..base(card("u_ashton", "ashton", "Ashton", "#f4b942", Vec::new(), None))
+        },
+        "maya" | "u_maya" => Profile {
+            bio: "I make liveries and track addons.".into(),
+            team: Some("red_bull".into()),
+            country: Some("NZ".into()),
+            showcase: vec!["swofty.swofty-seasons-2020".into()],
+            published: vec!["swofty.swofty-seasons-2020".into()],
+            stats: swofty_core::social::ProfileStats {
+                friends: 41,
+                comments: 12,
+            },
+            friendship: Friendship::Incoming,
+            request_id: Some("r_maya".into()),
+            mutual: 2,
+            ..base(card(
+                "u_maya",
+                "maya",
+                "Maya",
+                "#e64980",
+                vec![Badge::Creator],
+                None,
+            ))
+        },
+        _ => return None,
+    };
+    Some(profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn month_year_reads_a_unix_time() {
+        assert_eq!(month_year(1_729_000_000), "October 2024");
+        assert_eq!(month_year(0), "January 1970");
+        assert_eq!(month_year(1_765_500_000), "December 2025");
+        assert_eq!(month_year(951_782_400), "February 2000");
+    }
+
+    #[test]
+    fn accents_parse_and_fall_back() {
+        let p = crate::ui::theme::Palette::dark();
+        assert_eq!(accent_colour(Some("#f27b6b"), p), rgb(0xf27b6b).into());
+        assert_eq!(accent_colour(Some("red"), p), p.accent);
+        assert_eq!(accent_colour(None, p), p.accent);
+    }
+
+    #[test]
+    fn friend_actions_land_on_the_right_friendship() {
+        assert_eq!(PersonAction::Add.after(), Friendship::Outgoing);
+        assert_eq!(PersonAction::Accept("r".into()).after(), Friendship::Friends);
+        assert_eq!(PersonAction::Block.after(), Friendship::Blocked);
+        assert_eq!(PersonAction::Cancel("r".into()).after(), Friendship::None);
+        assert_eq!(PersonAction::Remove.after(), Friendship::None);
+    }
+
+    #[test]
+    fn every_team_has_a_name_and_colour() {
+        assert_eq!(TEAMS.len(), 10);
+        assert_eq!(team("mclaren").map(|t| t.0), Some("McLaren"));
+        assert!(team("lotus").is_none());
+    }
+
+    #[test]
+    fn presence_line_prefers_the_activity_while_online() {
+        let mut presence = online("In F1 25", swofty_core::social::ActivityKind::Playing).unwrap();
+        assert_eq!(presence_line(&presence), "In F1 25");
+        presence.status = Status::Offline;
+        assert_eq!(presence_line(&presence), "Offline");
+        presence.status = Status::Dnd;
+        presence.activity = None;
+        assert_eq!(presence_line(&presence), "Do not disturb");
+    }
+}
