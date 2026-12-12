@@ -91,10 +91,15 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
 
 In each view:
 
+0. The core's `RequireConfig.js` sets `skipDataMain`, so RequireJS loads `swofty/core` first and holds back the view's
+   app module (the `data-main` of its `require.js` tag). It requires the app once step 2 is done (`core.early`), at
+   once when the core fails to load, and after 4 s whatever happens, with a warning. The app's first render, and what
+   the game caches during it (the hub's next-race flag and city), then already comes from the records.
 1. The registry and the early stock modules (`preact`, `Engine`, `Localisation`, `System`, `TrackUtil`,
    `TeamLogoConfig`) load together.
-2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), then every addon's
-   entry module is required.
+2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), and `track` records
+   with no `track.<id>.flag` image take a stock flag (below). The view's app starts loading, then every addon's entry
+   module is required.
 3. `ui.element` records for this view are applied: the modules of the catalogued elements load and `preact.h` is
    wrapped so a catalogued stock class renders the addon's component, or nothing.
 4. After `Engine.whenReady`: the DataStore and the rest load, race state and the game's `UpdateFlag`,
@@ -105,6 +110,19 @@ In each view:
    time; after that render the areas, controller input and the SWOFTY button go live.
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
+
+### Strings and track flags
+
+`Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text in
+the player's culture: `System.getLanguage()` mapped to an Unreal culture name (`zh-Hans`, `zh-Hant`, `cs`, ...;
+`es-MX` for Spanish with a Latin American locale), then its parent, then `en`, read again at most every 2 s. A
+compound key that nests one of those keys, such as `[RACE_NAME_YEAR:Race=[RACE_NAME_16]:Year={2024}]`, goes to the
+game with the nested key written as literal text (`Race=|Bahrain Reverse Grand Prix|`), because the game resolves
+nested keys itself.
+
+`TrackUtil.getFlagTexture(id)` gives the `track.<id>.flag` image when there is one. Otherwise, for a `track` record's
+slot, it gives the stock flag of the record's `country` when a stock track has that flag (`Bahrain`, `Japan`,
+`United States`, `Great Britain`, ...), else the flag of its `base` track.
 
 ### Options and conditions
 
