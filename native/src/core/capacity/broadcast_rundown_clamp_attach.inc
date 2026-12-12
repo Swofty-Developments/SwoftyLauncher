@@ -12,7 +12,8 @@
 // session's car count is above 2p+2, so 27 cars or more take p to 13 and the reads past the end. The second hook,
 // after the prologue, sends a pair whose second row is past the end straight to the epilogue (nothing is built yet).
 //
-// SWOFTY_CAP_BROADCAST_RUNDOWN_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_BROADCAST_RUNDOWN_CLAMP=1 turns it on (off by default), and so does SWOFTY_CAP_BROADCAST_RUNDOWN_CARDS=1:
+// with a row per car the checks skip nothing, and they still skip a car or pair past the rows.
 namespace broadcast_rundown_clamp_attach {
 
 constexpr const char *NAME = "broadcast grid rundown clamp";
@@ -68,7 +69,8 @@ void pole_pair(safetyhook::Context &c)
 
 void install()
 {
-    if (!exact_attach::switched_on("SWOFTY_CAP_BROADCAST_RUNDOWN_CLAMP"))
+    if (!exact_attach::switched_on("SWOFTY_CAP_BROADCAST_RUNDOWN_CLAMP") &&
+        !exact_attach::switched_on("SWOFTY_CAP_BROADCAST_RUNDOWN_CARDS"))
         return;
     const exact_attach::ExactBytes checks[] = {
         {ROWS_LOAD_RVA, ROWS_LOAD}, {NEXT_CAR_RVA, NEXT_CAR}, {POLE_EPILOGUE_RVA, POLE_EPILOGUE}};
