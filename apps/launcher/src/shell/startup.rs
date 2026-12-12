@@ -140,7 +140,7 @@ impl Shell {
             modpacks: crate::features::modpacks::Modpacks::started(&root),
             shaders,
             tools: crate::features::tools::ToolsPage::new(&root),
-            settings: Default::default(),
+            settings: crate::features::settings::Settings::new(window, cx),
             ads,
             game: crate::shell::probe::GameWatch::new(),
             launching: crate::shell::play::Launching::default(),
@@ -213,10 +213,8 @@ impl Shell {
             Ok("browser") => shell.open_page(Page::Browser, cx),
             Ok("modpacks") => shell.open_page(Page::Modpacks, cx),
             Ok("levels") => shell.open_page(Page::Levels, cx),
-            Ok("settings") => shell.open_page(Page::Settings, cx),
-            Ok("account") => {
-                shell.settings.category = crate::features::settings::Category::Account;
-                shell.open_page(Page::Settings, cx);
+            Ok(link) if link == "account" || link.starts_with("settings") => {
+                crate::features::settings::open_link(&mut shell, link, cx)
             }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
