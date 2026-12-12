@@ -139,6 +139,26 @@ With Swofty Core in the build, the game's main menu has a **SWOFTY** button next
 
 <!-- TODO(docs): add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/ once it exists. -->
 
+## Send Logs
+
+**Send Logs to Developers** adds an `f1_manager_24/` folder to the zip:
+
+```text
+f1_manager_24/
+├── addons.json            the addons installed and on, with their kinds, missing files and option values
+├── applied.json           the files the launcher keeps in the game folder
+├── applying.json          when a Play or restore stopped halfway
+├── sessions/<stamp>/      the launcher's newest sessions
+├── logs/                  the game's two newest Unreal logs
+└── crash/<report>/        the newest crash report, without its minidump
+```
+
+`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files kept in `~mods`, the addons on and the errors in the newest Unreal log.
+
+The game writes its Unreal logs to `%LOCALAPPDATA%\F1Manager24\Saved\Logs` on Windows and to `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Logs` in the Steam library on Linux.
+
+<!-- TODO(docs): Send Logs for F1 Manager 2024 is in the launch lane's working tree, not committed yet; check the folder names and the summary section against it. -->
+
 ## Where the files are
 
 ```text
