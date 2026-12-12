@@ -15,7 +15,9 @@
 // Game_ErsSystem_Update (0x14251a3c0) sets and clears bit 0x200 of +0x44 past the record of each car by id through
 // the same pointer. The records belong to the EngineModeAvailabilityManager (0x368 bytes, 26 records; lane scan).
 // The loop hooks bound each loop count at the 26 vehicles the slots hold, and the per-vehicle hooks skip the writes
-// for a vehicle id of 26 or more, so vehicles from 26 on get no flag record until a plan grows the array.
+// for a vehicle id of 26 or more, so vehicles from 26 on get no flag record until a plan grows the array. When the
+// engine mode records plan applies (plans_engine_modes.cpp, SWOFTY_CAP_ENGINE_MODES=1) the array holds 64 records and
+// the clamp stands down.
 //
 // SWOFTY_CAP_SESSION_FLAG_SLOTS_CLAMP=1 turns it on (off by default).
 namespace session_flag_slots_clamp_attach {
@@ -131,6 +133,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_SESSION_FLAG_SLOTS_CLAMP"))
         return;
+    if (cap::applied(cap::engine_modes::plan)) {
+        swofty::log("[cap] %s stands down: the engine mode records plan holds %u records", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{CLEAR_RECORDS_RVA, CLEAR_RECORDS},
                                                {SET_RECORDS_RVA, SET_RECORDS},
                                                {SET_FLAG_RVA, SET_FLAG},

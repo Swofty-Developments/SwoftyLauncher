@@ -5,6 +5,7 @@
 #include "core/capacity/plans_ai_yellow.hpp"
 #include "core/capacity/plans_ai_overtake_sides.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
+#include "core/capacity/plans_engine_modes.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
@@ -45,7 +46,8 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ai_lateral_gaps::plan,
                                  &ai_overtake_sides::plan,
                                  &steering_wheel::plan,
-                                 &misconduct_pairs::plan};
+                                 &misconduct_pairs::plan,
+                                 &engine_modes::plan};
 
 }
 
