@@ -630,3 +630,69 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
     assert_ne!(after.inputs, first.inputs);
     assert!(play::tidy_with(&data, &[], Some(&game)).is_empty());
 }
+
+#[test]
+fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_inputs() {
+    use crate::games::{Addons, Conflict, Won};
+    let t = Tree::new("conflicts");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let store = addons::Store::new(&data);
+    for id in ["a.track", "b.track"] {
+        store
+            .install_folder(&ui_addon(&t, &format!("src/{id}"), id, "f1_manager_24"), None)
+            .unwrap();
+    }
+    assert!(SHELF.list(&data).conflicts.is_empty());
+    t.file(
+        "data/games/f1_manager_24/build/built.json",
+        serde_json::json!({
+            "hash": "h",
+            "files": [],
+            "lines": [],
+            "warnings": [],
+            "clashes": [{ "path": "js/common/Main.js", "addons": ["a.track", "b.track"] }],
+            "conflicts": [{
+                "registry": "track",
+                "target": "sochi",
+                "addons": ["a.track", "b.track"],
+                "winner": "b.track",
+                "by": "load_order",
+            }],
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let track = Conflict {
+        registry: "track".into(),
+        target: "sochi".into(),
+        addons: vec!["a.track".into(), "b.track".into()],
+        winner: "b.track".into(),
+        by: Won::LoadOrder,
+    };
+    let file = Conflict {
+        registry: addons::UI_FILE.into(),
+        target: "js/common/Main.js".into(),
+        addons: vec!["a.track".into(), "b.track".into()],
+        winner: "b.track".into(),
+        by: Won::LoadOrder,
+    };
+    assert_eq!(SHELF.list(&data).conflicts, [track.clone(), file]);
+    assert!(track.lost_by("a.track") && !track.lost_by("b.track") && !track.lost_by("c.other"));
+    assert_eq!(track.key(), "track/sochi");
+
+    let before = addons::inputs(&store, &game, "1.0.0");
+    SHELF.pick(&data, &track.key(), Some("a.track")).unwrap();
+    assert_eq!(
+        store.picks().get("track/sochi").map(String::as_str),
+        Some("a.track")
+    );
+    assert_ne!(addons::inputs(&store, &game, "1.0.0"), before);
+    let e = SHELF
+        .pick(&data, "track/sochi", Some("c.gone"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no addon named c.gone"), "{e}");
+    SHELF.pick(&data, "track/sochi", None).unwrap();
+    assert!(store.picks().is_empty());
+}
