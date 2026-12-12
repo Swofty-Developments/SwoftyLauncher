@@ -8,6 +8,7 @@
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
+#include "core/diagnostics/field_census.hpp"
 #include "core/apply/moments.hpp"
 #include "core/guards/session/replay_grid_logic.hpp"
 #include "core/runtime/loader/bindings.hpp"
