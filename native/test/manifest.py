@@ -182,6 +182,7 @@ UNITS = [
     Unit('grid_order', 'Grid system order block past 26 cars unit test'),
     Unit('result_rows', 'Session result rows past 26 rows unit test'),
     Unit('minimap_markers', 'Minimap car markers past 26 unit test'),
+    Unit('broadcast_rundown_cards', 'Broadcast grid rundown cards past 26 unit test'),
     Unit('ruleset_entries', 'Ruleset per-vehicle entries past 26 unit test'),
     Unit('rip_scan', 'Capacity scanned accessor and vehicle table unit test',
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),

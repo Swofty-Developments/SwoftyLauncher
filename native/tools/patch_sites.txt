@@ -71,6 +71,7 @@ helper core/capacity/broadcast_rundown_clamp_attach.inc \battach\(NAME,
 helper core/capacity/misconduct_pairs_clamp_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
+helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -160,6 +161,8 @@ core/capacity/result_rows_attach.inc: void install() => none
 core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
 core/capacity/minimap_markers_attach.inc: void install() => none
 core/capacity/minimap_markers_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam minimap markers")) => mid image steam_1_0_145 LOOP_RVA NAME_STEP_RVA
+core/capacity/broadcast_rundown_cards_attach.inc: void install() => none
+core/capacity/broadcast_rundown_cards_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown cards")) => mid image steam_1_0_145 LOOP_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START
