@@ -155,10 +155,10 @@ pub fn parse(column: &Column, check: Option<Check>, hint: Hint, text: &str) -> R
             _ => Err(bad("yes or no")),
         };
     }
-    if hint == Hint::Day || matches!(check, Some(Check::DayIn(_))) {
-        if let Some(day) = names::day(t) {
-            return Ok(Cell::Int(day));
-        }
+    if (hint == Hint::Day || matches!(check, Some(Check::DayIn(_))))
+        && let Some(day) = names::day(t)
+    {
+        return Ok(Cell::Int(day));
     }
     let number = t.replace([',', '_', ' ', '$'], "");
     if hint == Hint::Percent {
@@ -227,10 +227,8 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
         ))
     };
     match rule(&table, &column.name) {
-        Some(Check::Range(lo, hi)) => {
-            if v.real().is_some_and(|n| !(lo..=hi).contains(&n)) {
-                return Err(out_of(lo, hi));
-            }
+        Some(Check::Range(lo, hi)) if v.real().is_some_and(|n| !(lo..=hi).contains(&n)) => {
+            return Err(out_of(lo, hi));
         }
         Some(Check::Between(lo, hi)) => {
             if let (Some(lo), Some(hi), Some(n)) = (row(lo)?.real(), row(hi)?.real(), v.real())
@@ -239,10 +237,8 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 return Err(out_of(lo, hi));
             }
         }
-        Some(Check::Bool) => {
-            if !matches!(v, Cell::Int(0 | 1) | Cell::Null) {
-                return Err(Error::Other(format!("{at} takes 0 or 1, not {}", v.text())));
-            }
+        Some(Check::Bool) if !matches!(v, Cell::Int(0 | 1) | Cell::Null) => {
+            return Err(Error::Other(format!("{at} takes 0 or 1, not {}", v.text())));
         }
         Some(Check::Name) => {
             let Cell::Text(t) = v else {
@@ -255,10 +251,8 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 )));
             }
         }
-        Some(Check::Filled) => {
-            if v.text().trim().is_empty() {
-                return Err(Error::Other(format!("{at} can't be empty")));
-            }
+        Some(Check::Filled) if v.text().trim().is_empty() => {
+            return Err(Error::Other(format!("{at} can't be empty")));
         }
         Some(Check::DayIn(year)) => {
             if let (Some(day), Some(year)) = (v.int(), row(year)?.int())
@@ -270,7 +264,7 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 )));
             }
         }
-        None => {}
+        _ => {}
     }
     Ok(Edit {
         table,
