@@ -1,6 +1,6 @@
 # run.ps1: the whole track cook on the Windows cook box, from port-export's output to a container set.
 #   powershell -File run.ps1 -Name Jerez -Glb C:\f1m\in\jerez\track.glb -GameConfig C:\f1m\game-config
-#              [-Substitutions <json> -Substitutes <json> -GameAssets <json>]
+#              [-Substitutions <json> -Substitutes <json> -GameAssets <json> -Catalog <json>]
 #              [-ScriptObjects <json> -Usmap <file> -Classes A,B] [-Engine <UE 5.1 folder>]
 # 1. gen_project.py writes C:\f1m\F1Manager24 (again each run: it holds no state but Content).
 # 2. editor/placeholders.py makes stand-ins for the game assets the level references (-GameAssets).
@@ -13,6 +13,7 @@ param(
     [string]$Substitutions = '',
     [string]$Substitutes = '',
     [string]$GameAssets = '',
+    [string]$Catalog = '',
     [string]$ScriptObjects = '',
     [string]$Usmap = '',
     [string]$Classes = '',
@@ -49,6 +50,7 @@ if ($GameAssets) {
 Step "import $Glb"
 $ImportArgs = "$Tools\editor\import_track.py --name $Name --glb $Glb --work C:\f1m\work\$Name --report $Out\import.json"
 if ($Substitutions) { $ImportArgs += " --substitutions $Substitutions --substitutes $Substitutes" }
+if ($Catalog) { $ImportArgs += " --catalog $Catalog" }
 Editor-Script "C:\f1m\logs\import-$Name.log" $ImportArgs
 $Report = Get-Content "$Out\import.json" -Raw | ConvertFrom-Json
 if ($Report.error) { throw "import failed: $($Report.error)" }

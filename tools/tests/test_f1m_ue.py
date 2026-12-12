@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'f1m-ue'))
 
+import catalog
 import gen_project
 import glb
 import iostore
@@ -202,6 +203,83 @@ class Project(unittest.TestCase):
             self.assertTrue(any('OnChanged' in w for w in stubs.warnings))
             self.assertIn('IMPLEMENT_PRIMARY_GAME_MODULE',
                           open(os.path.join(d, 'Source', 'RaceSim', 'Private', 'RaceSimModule.cpp')).read())
+
+
+DUMP = """Asset Registry
+  Assets: 3
+
+AssetData {
+    object_path: "/Game/Environment/Props/FencingWalls/Barrier_Safer_S01/Models",
+    package_path: "/Script/Engine",
+    asset_class: "StaticMesh",
+    package_name: "/Game/Environment/Props/FencingWalls/Barrier_Safer_S01/Models/SM_Barrier_Safer_C001",
+    asset_name: "SM_Barrier_Safer_C001",
+    tags: [
+        Pair {
+            name: "ApproxSize",
+            type: AnsiString,
+            value: "400x20x102",
+        },
+        Pair {
+            name: "Triangles",
+            type: AnsiString,
+            value: "52",
+        },
+    ],
+    chunk_ids: [
+        0,
+    ],
+}
+
+AssetData {
+    object_path: "/Game/Actors",
+    package_path: "/Script/Engine",
+    asset_class: "MaterialInstanceConstant",
+    package_name: "/Game/Actors/MI_SplineIndicator",
+    asset_name: "MI_SplineIndicator",
+    tags: [
+        Pair {
+            name: "GeneratedClass",
+            type: NumberlessExportPath,
+            value: ExportPath {
+                object_path: "X_C",
+                package_path: "/Game/X",
+                asset_class: TopLevelAssetPath(
+                    FTopLevelAssetPath {
+                        package_name: "/Script/Engine",
+                        asset_name: "BlueprintGeneratedClass",
+                    },
+                ),
+            },
+        },
+        Pair {
+            name: "Parent",
+            type: AnsiString,
+            value: "/Script/Engine.Material'/Game/MasterMaterials/Materials/M_Opaque_Tint.M_Opaque_Tint'",
+        },
+    ],
+}
+
+AssetData {
+    object_path: "/Engine/BasicShapes",
+    package_path: "/Script/Engine",
+    asset_class: "StaticMesh",
+    package_name: "/Engine/BasicShapes/Cube",
+    asset_name: "Cube",
+    tags: [],
+}
+"""
+
+
+class Catalog(unittest.TestCase):
+    def test_the_registry_dump_gives_sizes_and_parents(self):
+        out = catalog.catalog(DUMP.splitlines(True))
+        self.assertEqual(out, {
+            '/Game/Actors/MI_SplineIndicator': {'class': 'MaterialInstanceConstant',
+                                                'parent': '/Game/MasterMaterials/Materials/M_Opaque_Tint'},
+            '/Game/Environment/Props/FencingWalls/Barrier_Safer_S01/Models/SM_Barrier_Safer_C001': {
+                'class': 'StaticMesh', 'size': [400, 20, 102], 'triangles': 52},
+        })
 
 
 if __name__ == '__main__':

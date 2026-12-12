@@ -1,8 +1,8 @@
 """Builds a track's scenery level in the F1Manager24 cook project from port-export's output. Runs in the editor:
 
     UnrealEditor-Cmd.exe F1Manager24.uproject -run=pythonscript -unattended -nullrhi
-        -script="<this file> --name Jerez --glb <track.glb> [--substitutions <json> --substitutes <json>]
-                 [--work <dir>] [--report <json>]"
+        -script="<this file> --name Jerez --glb <track.glb> [--substitutions <json> --substitutes <json>
+                 --catalog <json>] [--work <dir>] [--report <json>]"
 
 Everything it makes goes under /Game/SwoftyTracks/<name>/: Meshes, Textures, Materials, the level Lvl_<name> and the
 label that puts the folder in its own cook chunk.
@@ -15,10 +15,16 @@ label that puts the folder in its own cook chunk.
 - Materials are always our own MaterialInstanceConstants of the glTF masters the game itself ships
   (/Interchange/gltf/..., cooked into the game's pakchunk0), so no material of ours needs shaders compiled to match
   the game's: base colour, metallic-roughness, normal, occlusion and emissive textures and factors from the glb.
-  Textures are extracted from the glb and imported with their colour space and compression set by use.
+  Textures are extracted from the glb and imported with their colour space and compression set by use. M_Opaque is
+  masked (alphaCutoff), and two-sided materials take the masters' _TS instances, so no material overrides a base
+  property.
 - Substitutions (port-export's substitutions.json: a stock F1 25 asset's kind and glTF placement) become
   StaticMeshActors of the game's own asset that the substitutes table maps them to. That asset is referenced by its
   path in the game's paks and never cooked by us: editor/placeholders.py makes a stand-in at the same path first.
+  The substitutes table maps a stock id (or a kind) to {"asset": game package path, "yaw": deg, "scale": number or
+  "fit", "offset": [x, y, z] cm}; "fit" scales the game asset's size (from the table or --catalog, catalog.py's
+  output from the game's asset registry) to the placement's. A glb image that is a stock texture (extras.stock or
+  uri "stock:<id>") becomes a reference to the game texture its table entry names, the same way.
 - Actors: StaticMeshActor, static, no collision (the race sim drives the race line, not physics).
 """
 
@@ -36,11 +42,12 @@ sys.path.insert(0, os.path.dirname(HERE))
 import glb  # noqa: E402
 
 ROOT = '/Game/SwoftyTracks'
+GLTF_MI = '/Interchange/gltf/MaterialInstances_MR/'
 PARENTS = {
-    'OPAQUE': '/Interchange/gltf/MaterialInstances_MR/MI_Opaque',
-    'MASK': '/Interchange/gltf/MaterialInstances_MR/MI_Opaque',
-    'BLEND': '/Interchange/gltf/MaterialInstances_MR/MI_Translucent',
-    'UNLIT': '/Interchange/gltf/MaterialInstances_MR/MI_Opaque_Unlit',
+    'OPAQUE': GLTF_MI + 'MI_Opaque',
+    'MASK': GLTF_MI + 'MI_Opaque',
+    'BLEND': GLTF_MI + 'MI_Translucent',
+    'UNLIT': GLTF_MI + 'MI_Opaque_Unlit',
 }
 WARNINGS = []
 
@@ -124,9 +131,25 @@ def correction4(m):
 
 
 class Textures:
-    def __init__(self, doc, binary, work, dest):
-        self.doc, self.bin, self.work, self.dest = doc, binary, work, dest
+    def __init__(self, doc, binary, work, dest, table):
+        self.doc, self.bin, self.work, self.dest, self.table = doc, binary, work, dest, table
         self.done = {}
+
+    def stock(self, image):
+        img = self.doc['images'][image]
+        sid = (img.get('extras') or {}).get('stock')
+        if not sid and str(img.get('uri', '')).startswith('stock:'):
+            sid = img['uri'][len('stock:'):]
+        if not sid:
+            return None, None
+        rule = self.table.get(sid) or self.table.get('texture')
+        if not rule:
+            warn(f'image {image} is the stock texture {sid}, which has no substitute in the table; left out')
+            return sid, None
+        t = unreal.load_asset(rule['asset'])
+        if t is None:
+            warn(f'substitute {rule["asset"]} has no stand-in in the project: run editor/placeholders.py')
+        return sid, t
 
     def get(self, texture_index, use):
         key = (texture_index, use)
@@ -138,6 +161,10 @@ class Textures:
             warn(f'texture {texture_index} has no image source')
             self.done[key] = None
             return None
+        sid, sub = self.stock(image)
+        if sid:
+            self.done[key] = sub
+            return sub
         data, mime = glb.image_bytes(self.doc, self.bin, image)
         img = self.doc['images'][image]
         base = safe(img.get('name') or tex.get('name') or f'Image{image}')
@@ -198,22 +225,25 @@ class Materials:
         self.made = {}
         self.parents = {}
 
-    def parent(self, kind):
-        if kind not in self.parents:
-            p = unreal.load_asset(PARENTS[kind])
+    def parent(self, path):
+        if path not in self.parents:
+            p = unreal.load_asset(path)
             if p is None:
-                raise RuntimeError(f'{PARENTS[kind]} is missing: enable the Interchange plugin, whose glTF '
-                                   'materials the game ships')
-            self.parents[kind] = (p, parameter_names(p))
-        return self.parents[kind]
+                raise RuntimeError(f'{path} is missing: enable the Interchange plugin, whose glTF materials the '
+                                   'game ships')
+            self.parents[path] = (p, parameter_names(p))
+        return self.parents[path]
 
     def get(self, index):
         if index in self.made:
             return self.made[index]
         m = self.doc['materials'][index] if index is not None else {'name': 'Default'}
         kind = 'UNLIT' if 'KHR_materials_unlit' in m.get('extensions', {}) else m.get('alphaMode', 'OPAQUE')
-        parent, (tex_names, scalar_names, vector_names) = self.parent(kind)
+        parent_path = PARENTS[kind] + ('_TS' if m.get('doubleSided') else '')
+        parent, (tex_names, scalar_names, vector_names) = self.parent(parent_path)
         name = 'MI_' + safe(m.get('name') or f'Material{index}')
+        if kind == 'UNLIT' and m.get('alphaMode', 'OPAQUE') == 'BLEND':
+            warn(f'{name}: unlit and blended; the glTF masters have no unlit translucent instance, so it is opaque')
         path = f'{self.dest}/{name}'
         if unreal.EditorAssetLibrary.does_asset_exist(path):
             unreal.EditorAssetLibrary.delete_asset(path)
@@ -237,14 +267,14 @@ class Materials:
             if param and tex:
                 lib.set_material_instance_texture_parameter_value(mic, param, tex)
             elif tex:
-                warn(f'{name}: {PARENTS[kind]} has no texture parameter for {wanted[0]} ({tex_names})')
+                warn(f'{name}: {parent_path} has no texture parameter for {wanted[0]} ({tex_names})')
             if ref.get('texCoord', 0):
                 warn(f'{name}: {wanted[0]} uses TEXCOORD_{ref["texCoord"]}; the glTF masters read UV 0')
         scalars = [(pbr.get('metallicFactor', 1.0), ('metallicfactor', 'metallic')),
                    (pbr.get('roughnessFactor', 1.0), ('roughnessfactor', 'roughness')),
                    ((m.get('normalTexture') or {}).get('scale', 1.0), ('normalscale',)),
                    ((m.get('occlusionTexture') or {}).get('strength', 1.0), ('occlusionstrength',)),
-                   (m.get('alphaCutoff', 0.5), ('alphacutoff',))]
+                   (m.get('alphaCutoff', 0.5) if kind == 'MASK' else 0.0, ('alphacutoff',))]
         for value, wanted in scalars:
             param = pick(scalar_names, *wanted)
             if param:
@@ -255,12 +285,6 @@ class Materials:
             param = pick(vector_names, *wanted)
             if param:
                 lib.set_material_instance_vector_parameter_value(mic, param, unreal.LinearColor(*value[:4]))
-        if m.get('doubleSided'):
-            overrides = mic.get_editor_property('base_property_overrides')
-            overrides.set_editor_property('override_two_sided', True)
-            overrides.set_editor_property('two_sided', True)
-            mic.set_editor_property('base_property_overrides', overrides)
-            warn(f'{name}: two-sided overrides the parent and compiles its own shaders')
         lib.update_material_instance(mic)
         unreal.EditorAssetLibrary.save_loaded_asset(mic)
         self.made[index] = mic
@@ -340,12 +364,22 @@ def spawn(mesh, m4, label, cast_shadow=True):
     return actor
 
 
-def substitutions(path, table_path):
+def load_table(path, catalog_path):
+    table = json.load(open(path)) if path else {}
+    catalog = json.load(open(catalog_path)) if catalog_path else {}
+    for rule in table.values():
+        found = catalog.get(rule.get('asset', '').split('.')[0])
+        if found and 'size' in found and 'size' not in rule:
+            rule['size'] = found['size']
+    return table
+
+
+def substitutions(path, table):
     if not path:
         return 0
     placements = json.load(open(path))
     placements = placements.get('placements', placements) if isinstance(placements, dict) else placements
-    table = json.load(open(table_path)) if table_path else {}
+    placements = [p for p in placements if p.get('kind') != 'texture']
     count = 0
     missing = {}
     for k, p in enumerate(placements):
@@ -417,7 +451,8 @@ def build(a):
     if not meshes:
         raise RuntimeError(f'the glTF importer made no static mesh from {a.glb}')
     log(f'{len(meshes)} static meshes from {a.glb}')
-    textures = Textures(doc, binary, work, f'{root}/Textures')
+    table = load_table(a.substitutes, a.catalog)
+    textures = Textures(doc, binary, work, f'{root}/Textures', table)
     materials = Materials(doc, textures, f'{root}/Materials')
     placed = []
     used = set()
@@ -459,7 +494,7 @@ def build(a):
             spawn(mesh, glb.matmul(glb.gltf_to_ue_matrix(world), corr), safe(node_name))
             actors += 1
     report['actors'] = actors
-    report['substitutions'] = substitutions(a.substitutions, a.substitutes)
+    report['substitutions'] = substitutions(a.substitutions, table)
     les.save_current_level()
     label(root, name)
     unreal.EditorAssetLibrary.save_directory(root)
@@ -475,6 +510,7 @@ def main():
     ap.add_argument('--glb', required=True)
     ap.add_argument('--substitutions')
     ap.add_argument('--substitutes')
+    ap.add_argument('--catalog')
     ap.add_argument('--work')
     ap.add_argument('--report')
     a = ap.parse_args()
