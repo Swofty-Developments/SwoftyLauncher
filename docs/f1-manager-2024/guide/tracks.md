@@ -38,9 +38,9 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 ## Racing a custom track
 
-A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track in a free slot without a week is in the database and not in a new career's calendar. A track in a stock track's slot races in that track's week. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
+A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track in a free slot without a week is in the database and not in a new career's calendar. A track in a stock track's slot races in that track's week. A track in a free slot is also in the track picker of **Create a Season**. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
 
-<!-- TODO(docs): the calendar field is from the track lane's draft schema (uncommitted) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
+<!-- TODO(docs): the calendar field is from the track lane's draft schema (uncommitted) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). Confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 

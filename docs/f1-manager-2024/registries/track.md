@@ -84,7 +84,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 | `spa_francorchamps` | 13 | | |
 | `monza` | 14 | | |
 
-`sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
+`sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar, and Swofty Std adds it to the track picker of **Create a Season**. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
 
 One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order.
 
