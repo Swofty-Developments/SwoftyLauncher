@@ -58,6 +58,7 @@ helper core/capacity/ruleset_entries_attach.inc \battach\(NAME,
 helper core/capacity/session_bounds_attach.inc \battach\(NAME,
 helper core/capacity/steering_wheel_clamp_attach.inc \battach\(NAME,
 helper core/capacity/ghost_list_clamp_attach.inc \battach\(NAME,
+helper core/capacity/team_list_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -126,6 +127,8 @@ core/capacity/ghost_list_clamp_attach.inc: void install() => none
 core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
 core/capacity/failure_weights_attach.inc: void install() => none
 core/capacity/failure_weights_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), fns[i], => mid image-rows steam_1_0_145 SITES
+core/capacity/team_list_attach.inc: void install() => none
+core/capacity/team_list_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image steam_1_0_145 HUD_BUILD_RVA HUD_READ_RVA GRID_BUILD_RVA APPEND_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START
