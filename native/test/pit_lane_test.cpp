@@ -39,6 +39,7 @@ struct PairFixture {
     size_t stock_reuse_at = pit::EXTRA_PAIRS;
     void *stock_state = nullptr;
     bool native_request = true;
+    std::byte *chunk = nullptr;
 
     PairFixture()
     {
@@ -54,6 +55,8 @@ struct PairFixture {
         const size_t index = self.attempts++;
         if (index == self.stock_reuse_at)
             return self.stock_state;
+        if (self.chunk)
+            return self.chunk + index * pit::STATE_SIZE;
         return index < self.limit ? self.states[index].bytes.data() : nullptr;
     }
 
@@ -89,12 +92,14 @@ void test_system_pair_lifetime()
            "append-only lookup maps exactly IDs 27..63");
     PairFixture fixture;
     auto allocator = fixture.allocator();
-    expect(!pit::initialize_system_pairs(std::span{fixture.owner}.first(pit::SYSTEM_SIZE), allocator) &&
-               fixture.attempts == 0 && fixture.stock_intact(),
+    pit::PairFault fault;
+    expect(!pit::initialize_system_pairs(std::span{fixture.owner}.first(pit::SYSTEM_SIZE), allocator, &fault) &&
+               fixture.attempts == 0 && fixture.stock_intact() && fault.what == pit::PairFailure::tail,
            "a stock-size owner is refused before the first allocation");
 
     fixture.owner.back() = std::byte{1};
-    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 0,
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator, &fault) && fixture.attempts == 0 &&
+               fault.what == pit::PairFailure::occupied && fault.id == 63,
            "a dirty appended pair refuses initialization before the first allocation");
     fixture.owner.back() = std::byte{};
     expect(pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS &&
@@ -143,9 +148,27 @@ void test_system_pair_lifetime()
                pit::release_system_pairs(eight_aligned, ordinary_alignment.allocator()),
            "the native owner can be 8-byte aligned while its car states are 16-byte aligned");
 
+    PairFixture pooled;
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::EXTRA_PAIRS * pit::STATE_SIZE + 8> pool{};
+    pooled.chunk = pool.data() + 8;
+    expect(pit::initialize_system_pairs(pooled.owner, pooled.allocator()) &&
+               pit::read_system_pair(pooled.owner, pit::system_pair_offset(28)).state == pooled.chunk + pit::STATE_SIZE &&
+               pit::release_system_pairs(pooled.owner, pooled.allocator()) && pooled.frees == pit::EXTRA_PAIRS,
+           "a pool that hands out 0x28-byte chunks back to back, 8-aligned, gives every appended state");
+
+    PairFixture odd;
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::EXTRA_PAIRS * pit::STATE_SIZE + 8> odd_pool{};
+    odd.chunk = odd_pool.data() + 4;
+    pit::PairFault odd_fault;
+    expect(!pit::initialize_system_pairs(odd.owner, odd.allocator(), &odd_fault) && odd.attempts == 1 && odd.frees == 1 &&
+               odd.freed[0] == odd.chunk && odd_fault.what == pit::PairFailure::allocation && odd_fault.id == 27 &&
+               odd.tail_empty(),
+           "a return below 8-byte alignment is refused and given back, with no pair published");
+
     PairFixture failure;
     failure.limit = 3;
-    expect(!pit::initialize_system_pairs(failure.owner, failure.allocator()) && failure.attempts == 4 && failure.frees == 3 &&
+    expect(!pit::initialize_system_pairs(failure.owner, failure.allocator(), &fault) && failure.attempts == 4 &&
+               failure.frees == 3 && fault.what == pit::PairFailure::allocation && fault.id == 30 && !fault.value &&
                failure.freed[0] == failure.states[2].bytes.data() && failure.freed[1] == failure.states[1].bytes.data() &&
                failure.freed[2] == failure.states[0].bytes.data() && failure.stock_intact() && failure.tail_empty(),
            "allocation failure rolls back acquired states in reverse without publishing any pair");
@@ -163,7 +186,9 @@ void test_stock_state_alias()
     pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
     const auto snapshot = fixture.owner;
     const auto stock_before = stock.bytes;
-    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 3 && fixture.frees == 2 &&
+    pit::PairFault fault;
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator, &fault) && fixture.attempts == 3 && fixture.frees == 2 &&
+               fault.what == pit::PairFailure::overlap && fault.id == 29 && fault.value == fixture.stock_state &&
                fixture.freed[0] == fixture.states[1].bytes.data() && fixture.freed[1] == fixture.states[0].bytes.data() &&
                fixture.owner == snapshot && stock.bytes == stock_before,
            "allocation rejects aliasing a stock state without freeing or initializing it");
@@ -211,6 +236,14 @@ void test_system_pair_owner_proof()
                cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 27) == 0x320 &&
                cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 63) == 0x560,
            "the shared extension layout agrees with the stock and appended pair addresses");
+    expect(cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 26 << 4, 1) + (26 << 4) + 0x68 == 0x10208 &&
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 27 << 4, 1) + (27 << 4) + 0x68 ==
+                   0x10328 &&
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 63 << 4, 1) + (63 << 4) + 0x68 ==
+                   0x10568,
+           "a car state read [sys + (id << 4) + 0x68] reads 26 in place and 27..63 in the extension, past the garage "
+           "states");
+    expect(pit::SYSTEM_GARAGE_END_OLD <= extension.start, "the garage states stay below the extension");
 
     PairFixture first, other;
     pit::SystemPairLifetime lifetime, separate;
@@ -221,7 +254,9 @@ void test_system_pair_owner_proof()
     expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() &&
                !lifetime.ready(other.owner).owner && !lifetime.state(proof, 27),
            "ready records only one owner and offers no child before construction");
-    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator()) &&
+    pit::PairFault fault;
+    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator(), &fault) &&
+               fault.what == pit::PairFailure::not_ready && fault.value == other.owner.data() &&
                !lifetime.constructed(unrelated, first.owner.data(), first.allocator()) && first.attempts == 0,
            "an unrelated proof or constructor result cannot allocate any appended child");
     expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) &&
@@ -267,22 +302,6 @@ int main()
         expect(s.garage && s.slot == 13, "slot 13 is the last stock garage state word");
         s = pl::crew_ready_slot(stock, pl::crew_ready_record(stock, 3), 28);
         expect(!s.garage, "slot 14 is past the stock garage states");
-    }
-    {
-        pl::CrewReadyShape grown;
-        grown.records = cap::VEHICLES;
-        grown.record_offset = pit::MGR_PAIRS + 8;
-        grown.garage_offset = pit::SYS_GARAGE;
-        grown.garage_words = pit::BOXES + 1;
-        grown.safety_car_slot = pit::SAFETY_CAR_BOX;
-        pl::CrewReadyStep s = pl::crew_ready_record(grown, 63);
-        expect(s.record && s.record_at == 0x2258 + 63 * 0x10, "the grown shape reads record 63 in the moved pairs");
-        expect(!pl::crew_ready_record(grown, 64).record, "vehicle 64 has no record");
-        s = pl::crew_ready_slot(grown, s, 59);
-        expect(s.garage && s.slot == 29, "garage 59 writes the 30th team's slot");
-        s = pl::crew_ready_slot(grown, s, 99);
-        expect(s.garage && s.slot == 32, "the safety car writes its own slot past the teams");
-        expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
     expect(pit::stock_manager_header_alias(26) == 0, "the last stock record is not a header alias");
     expect(pit::stock_manager_header_alias(27) == pit::MANAGER_SYSTEM, "stock ID 27 aliases the manager's system link");

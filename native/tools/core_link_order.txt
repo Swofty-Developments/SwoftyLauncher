@@ -262,6 +262,7 @@ src/core/audio/voice.cpp
 src/core/guards/engine/phys_nonfinite_guard.cpp
 src/core/frontend/tt_blocked.cpp
 src/core/guards/ai/ai_marker_cap_guard.cpp
+src/core/guards/ai/ai_alongside_guard.cpp
 src/core/guards/tracks/collision_pool_guard.cpp
 src/core/guards/tracks/trackinfo_tiles_guard.cpp
 src/core/guards/session/humans_first_guard.cpp

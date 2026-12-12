@@ -305,18 +305,20 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (fixture_installed && chosen.empty())
         stop_session_load("the experimental GT3 capacity world requires a verifiable Grand Prix entrant list");
     const bool capacity_world = uses_capacity_world(chosen);
-    if (capacity_world || chosen == placement::FIXTURE_LIST) {
+    if (capacity_world || chosen == placement::FIXTURE_LIST || swofty_core::capacity::placement_requested()) {
         const bool known_list = mem::read(setup + SELECTED_LIST, list) && list;
         const int64_t entrants = known_list ? list_cars(reinterpret_cast<void *>(list)).cars : -1;
         if (capacity_world || entrants > int64_t(placement::STOCK_SLOTS)) {
-            if (!capacity_world || chosen != placement::FIXTURE_LIST || entrants != int64_t(placement::FIXTURE_ENTRANTS))
-                stop_session_load("the experimental GT3 capacity world requires the Bahrain fixture with exactly 60 "
-                                  "verified entrants");
+            if (!capacity_world || entrants <= int64_t(placement::STOCK_SLOTS) ||
+                entrants > int64_t(swofty_core::capacity::VEHICLES))
+                stop_session_load("a Grand Prix past 32 cars requires a box that owns the experimental GT3 capacity world "
+                                  "and 33 to 64 verified entrants");
             const auto package = swofty_core::apply::scheduler().find_package(chosen);
             const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
             if (!box.world_checked || !placement::capacity_world(box.own_world) ||
                 !placement::capacity_archive_ready(track, box.world_tracks))
-                stop_session_load("the 60-car Grand Prix requires its installed Bahrain world with box-owned worlds enabled");
+                stop_session_load("a Grand Prix past 32 cars requires its box's capacity world installed for this track, "
+                                  "with box-owned worlds enabled");
             if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
                                                                          runtime::box_formation_disabled()))
                 stop_session_load(why);

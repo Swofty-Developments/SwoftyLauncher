@@ -64,6 +64,12 @@ unresolved [ai] marker cap guard off: needs Game_AiRoute_CompileMarkerChannel, w
 armed [ai] marker cap guard armed: an AI lane with more than 256 markers on one channel gets its marker tables compiled by core instead of overflowing the game's stack arrays
 not_installed [ai] marker cap guard did not install (see the [core] lines)
 
+[ai_alongside]
+off [ai] alongside port off (SWOFTY_CAP_AI_ALONGSIDE=%s)
+unresolved [ai] alongside port off: needs Ai_BehaviourTestAlongsideRecursive_Evaluate, which this build does not resolve
+armed [ai] alongside port armed: an AI car's alongside chains in a session of more than 27 cars are evaluated by the core on 64x64 matrices instead of past the game's 27x27 ones
+not_installed [ai] alongside port did not install (see the [core] lines)
+
 [collision_pool]
 off [collision] tile pool off (SWOFTY_COLLISION_GEOM_POOL=%s)
 unresolved [collision] tile pool off: needs site_Game_PhysicsWorldConfigOverrides, which this build does not resolve

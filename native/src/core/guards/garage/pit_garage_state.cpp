@@ -39,9 +39,9 @@
 // bytes (the box +0xe0, the system +0xae8, the array +0x210 and the 99 to 12 mapping), in .tls$ for .xtls and .trace
 // for .data1. A build that matches no pattern leaves that store as it is.
 //
-// Once the pit lane system plan has applied (capacity/plans_pit.hpp), the .xtls stores hold the displacement the plan
-// wrote; the guard then looks for exactly that form (and only it) and takes the grown garage state count as its bound.
-// The .data1 store keeps its stock form and bound.
+// The pit lane system plan (capacity/plans_pit.hpp) keeps the garage states where they are, but its rows replace the
+// car state read that follows two of the stores with a jump, so once it has applied the guard looks for those with that
+// read as a wildcard.
 //
 // SWOFTY_PIT_GARAGE_STATE_GUARD=0 turns it off.
 
@@ -164,16 +164,13 @@ bool arm(size_t n)
     namespace cap = swofty_core::capacity;
     namespace pit = swofty_core::capacity::pit;
     if (cap::applied(pit::system_plan) && std::string(s.sig.section) == ".xtls") {
-        uint32_t sc = 0;
-        uint32_t disp = cap::offset_of(pit::system_plan, pit::SYSTEM_GARAGE_OLD);
-        std::string pattern = pgs::relocated_pattern(s.sig.pattern, disp, sc);
+        std::string pattern = pgs::extension_pattern(s.sig.pattern);
         if (pattern.size() >= sizeof patterns[n])
             return false;
         std::memcpy(patterns[n], pattern.c_str(), pattern.size() + 1);
         moved[n] = s.sig;
         moved[n].pattern = patterns[n];
         sig = &moved[n];
-        words[n] = pit::BOXES + 1;
     }
     uintptr_t at = runtime::find(*sig, "pit garage state guard", "pit");
     if (!at)

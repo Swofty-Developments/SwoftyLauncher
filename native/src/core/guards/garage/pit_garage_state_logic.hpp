@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <cstdio>
 #include <string>
 
 namespace runtime::pit_garage_state {
@@ -16,24 +15,15 @@ constexpr uint32_t slot_of(uint32_t box) { return box == SPECIAL_BOX ? SPECIAL_S
 
 constexpr bool slot_usable(uint64_t slot, uint32_t words = SLOTS) { return slot < words; }
 
-// The store's pattern once the pit lane plans have rewritten it: the garage state displacement (stock 10 02 00 00) as
-// the system plan placed it and, with the manager plan, the safety car's slot (mov eax, 0xc: B8 0C 00 00 00) as that
-// plan raised it (0 keeps the stock slot). Every other byte stays, so a build whose stores differ still finds none.
-inline std::string relocated_pattern(const std::string &stock, uint32_t garage_disp, uint32_t safety_car_slot)
+// The store's pattern once the pit lane system plan has applied: its rows send the car state read
+// mov rax, [rcx + rax + 0x68] (48 8B 44 01 68) that follows two of the stores through a jump to their stub, so those
+// five bytes match anything. Every other byte stays, so a build whose stores differ still finds none.
+inline std::string extension_pattern(const std::string &stock)
 {
-    auto hex = [](uint32_t v) {
-        char b[16];
-        std::snprintf(b, sizeof b, "%02X %02X %02X %02X", v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, v >> 24);
-        return std::string(b);
-    };
     std::string out = stock;
-    auto swap = [&out](const std::string &from, const std::string &to) {
-        for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + to.size()))
-            out.replace(at, from.size(), to);
-    };
-    swap("10 02 00 00", hex(garage_disp));
-    if (safety_car_slot)
-        swap("B8 0C 00 00 00", "B8 " + hex(safety_car_slot));
+    const std::string from = "48 8B 44 01 68", to = "?? ?? ?? ?? ??";
+    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + to.size()))
+        out.replace(at, from.size(), to);
     return out;
 }
 
