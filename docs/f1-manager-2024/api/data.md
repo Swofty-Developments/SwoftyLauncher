@@ -48,13 +48,15 @@ api.data.get(["RaceSim"], "currentLap", null)                          // one va
 api.data.get("RaceSim.RaceStandings.3", "racePosition", null)          // a dotted path works too
 api.data.getMany(["RaceSim", "RaceStandings", "3"], ["carID", "driverID", "racePosition", "lapCount"])
                                                                        // { carID: 3, driverID: 12, racePosition: 5, lapCount: 21 }
-api.data.children("RaceSim.RaceStandings", { prop: "carID" })          // ["0", "1", …, "19"]: the numeric keys that have carID
+api.data.children("RaceSim.RaceStandings")                             // ["0", "1", …, "19"]: the list's child keys
+api.data.watchChildren("RaceSim.RaceStandings", (keys) => api.log.info(keys.length + " cars"))
 api.data.available()                                                   // whether the game's DataStore loaded
 api.data.raw()                                                         // the game's own DataStore module
 ```
 
 - A path is a list, `["RaceSim", "RaceStandings", "3"]`, or a dotted string, `"RaceSim.RaceStandings.3"`.
-- `children` tries the keys `0` to `limit - 1`, 32 unless given.
+- `children(path, { prop, limit, sort })` gives a list's child keys, as strings: a list is keyed by id, such as `RaceSim.RaceStandings.<carID>`. The first call starts the game's children listener for the list, which fills in within a frame or two. Until then it tries the keys `0` to `limit - 1`, 32 unless given, that have `prop`.
+- `watchChildren(path, callback, { sort })` calls `callback(keys)` when children are added or removed.
 - The contexts the game's interface reads include `RaceSim`, `RaceSim.RaceStandings.<car>`, `RaceSim.FlagState`, `DriverData.<driver>`, `Staff.<staff>`, `Weekend` and `Options`.
 
 ## Watching a value
