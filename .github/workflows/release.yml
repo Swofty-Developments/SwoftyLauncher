@@ -130,7 +130,8 @@ jobs:
     with:
       ref: ${{ inputs.tag || github.ref_name }}
 
-  # The packaging job per system joins the native loader, the Overcooked 2 core and that system's binaries.
+  # The packaging job per system joins the native loader, the Overcooked 2 core, the F1 Manager 2024 core and that
+  # system's binaries.
   linux:
     name: Linux
     needs: [native, overcooked-2, ci-binaries, binaries]
@@ -168,10 +169,11 @@ jobs:
       - name: Package
         run: |
           out="swofty-launcher-$TAG-linux-x86_64"
-          mkdir -p "$out/bin" "$out/loader" "$out/cores/overcooked_2" "$out/share/applications" "$out/share/icons/hicolor/256x256/apps" "$out/share/icons/hicolor/512x512/apps" "$out/share/icons/hicolor/scalable/apps"
+          mkdir -p "$out/bin" "$out/loader" "$out/cores/overcooked_2" "$out/cores/f1_manager_24" "$out/share/applications" "$out/share/icons/hicolor/256x256/apps" "$out/share/icons/hicolor/512x512/apps" "$out/share/icons/hicolor/scalable/apps"
           cp target/release/swofty target/release/swofty-launcher target/release/swofty-ads dist/swofty-ui/swofty-ui "$out/bin/"
           cp -r native/dist/. "$out/loader/"
           cp -r games/overcooked_2/dist/. "$out/cores/overcooked_2/"
+          cp -r games/f1_manager_24/core/. "$out/cores/f1_manager_24/"
           if [ -d dxc ]; then cp -r dxc "$out/dxc"; fi
           cp apps/launcher/assets/net.swofty.ModLauncher.desktop tools/swofty-ui/res/net.swofty.SwoftyUI.desktop "$out/share/applications/"
           cp apps/launcher/assets/icon-256.png "$out/share/icons/hicolor/256x256/apps/net.swofty.ModLauncher.png"
@@ -223,10 +225,11 @@ jobs:
         shell: pwsh
         run: |
           $out = "swofty-launcher-$env:TAG-windows-x86_64"
-          New-Item -ItemType Directory -Force "$out/bin", "$out/loader", "$out/cores/overcooked_2" | Out-Null
+          New-Item -ItemType Directory -Force "$out/bin", "$out/loader", "$out/cores/overcooked_2", "$out/cores/f1_manager_24" | Out-Null
           Copy-Item target/release/swofty.exe, target/release/swofty-launcher.exe, dist/swofty-ui/swofty-ui.exe "$out/bin/"
           Copy-Item -Recurse native/dist/* "$out/loader/"
           Copy-Item -Recurse games/overcooked_2/dist/* "$out/cores/overcooked_2/"
+          Copy-Item -Recurse games/f1_manager_24/core/* "$out/cores/f1_manager_24/"
           if (Test-Path dxc) { Copy-Item -Recurse dxc "$out/dxc" }
           Copy-Item LICENSE, README.md, THIRD_PARTY.md "$out/"
           Compress-Archive -Path $out -DestinationPath "$out.zip"
