@@ -177,6 +177,50 @@ static void steps()
            "a zeroed word or a pointer is no tag");
 }
 
+// A walk whose pointer sits inside its slot (step_at): the tag names the stock end plus that offset, so the stepped
+// pointer still lands at the same offset inside the first extension slot. The second table has no step site.
+static void inner_steps()
+{
+    constexpr cap::Extension TABLES[] = {{.name = "monitor", .base = 0x520, .stride = 0x30, .cap = 27, .step_at = 0x24},
+                                         {.name = "results", .base = 0xa80, .stride = 8, .cap = 32}};
+    constexpr cap::Accessor STEP[] = {{"site_step", cap::Field::ext_step, 0x30}};
+    const cap::Plan WALKED = {.name = "inner walk",
+                              .env = "SWOFTY_TEST",
+                              .owner = cap::Owner::heap("site_size", 0xce0),
+                              .accessors = STEP,
+                              .extensions = TABLES};
+    cap::Layout l = cap::layout(WALKED);
+    const cap::ExtLayout &e = l.ext[0], &r = l.ext[1];
+    expect(l.ok && e.tag && !r.tag && e.start % 16 == 0xa30 % 16 && r.start >= e.end,
+           "only the stepped table gets a tag, and its slots keep their alignment");
+    const uint64_t key = 0xc3a5c85c97cb3127ull | (uint64_t(1) << 63);
+    const cap::Extension &x = TABLES[0];
+    uint64_t owners[] = {0x7f0000200000ull, 0x7f0000204000ull, 0x7f0000208000ull};
+    auto word = [&](uint64_t at) -> uint64_t {
+        for (uint64_t o : owners)
+            if (at == o + e.tag)
+                return cap::step_tag(x, o, key);
+        return 0;
+    };
+    bool walks = true, reads = true;
+    for (uint64_t o : owners) {
+        uint64_t p = o + x.base + x.step_at;
+        for (uint32_t id = 1; id < cap::VEHICLES; id++) {
+            p += x.stride;
+            uint64_t at = p + uint64_t(e.tag_delta);
+            reads = reads && at >= o + r.end && at + 8 <= o + l.size && (word(at) == 0 || at == o + e.tag);
+            p = cap::stepped(e, p, word(at), key);
+            walks = walks && p == o + uint64_t(cap::slot_offset(x, e, id)) + x.step_at;
+        }
+    }
+    expect(walks, "a walk 0x24 into each slot reaches every slot of its own owner, the extension's from id 27");
+    expect(reads, "every word it reads is its own tag or a grown byte past both extensions, inside the owner");
+    expect(cap::stepped(e, owners[0] + 0xa30, cap::step_tag(x, owners[0], key), key) == owners[0] + 0xa30,
+           "a pointer at the slot's start is not the walk the tag names");
+    constexpr cap::Extension outside[] = {{.name = "outside", .base = 0x520, .stride = 0x30, .cap = 27, .step_at = 0x30}};
+    expect(!cap::layout(with("x", cap::Owner::heap("s", 0xce0), outside)).ok, "a step offset outside the slot is refused");
+}
+
 static void counts()
 {
     cap::Layout l = cap::layout(DAMAGE);
@@ -220,6 +264,7 @@ int main()
 {
     layouts();
     steps();
+    inner_steps();
     refusals();
     slots();
     counts();
