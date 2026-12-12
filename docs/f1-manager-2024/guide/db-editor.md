@@ -120,12 +120,25 @@ swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 2
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
 swofty --game f1_manager_24 career swap save1 12 38                       # two drivers' race seats, by the row ids show prints
+swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
+swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
+swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-race`, `remove-race` and `import` back the save up and write it at once.
+
+`add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
+
+```text
+the 2025 season has started: races are added and taken off before its first race
+the 2025 calendar has 24 races, the most the game runs: take one off first
+the game has no race weekend for Paul Ricard
+```
+
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430). Not in the DB Editor tab yet: add the tab's controls when career commits them. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 
