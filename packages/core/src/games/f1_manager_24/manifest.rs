@@ -8,47 +8,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use swofty_addon::game::{F1_MANAGER_24, GameId};
 
+pub use super::build::addons::Kind;
 use crate::games::store::{inside, valid_id};
 use crate::manifest::{AddonManifest, MANIFEST_FILE, Requirement};
 use crate::{Error, Result};
 
-/// The kinds of addon this game has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Kind {
-    /// Files under `ui/`, mapped onto `/Game/UIGameface/`.
-    Ui,
-    /// Prebuilt containers under `paks/`.
-    Pak,
-    /// Operations on the game database under `database/`.
-    Database,
-    /// A track package, which may carry all three.
-    Track,
-}
+/// Every kind, in the order a refusal names them.
+const KINDS: [Kind; 4] = [Kind::Ui, Kind::Pak, Kind::Database, Kind::Track];
 
-impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Ui, Kind::Pak, Kind::Database, Kind::Track];
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.name() == s)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Ui => "ui",
-            Self::Pak => "pak",
-            Self::Database => "database",
-            Self::Track => "track",
-        }
-    }
-
-    /// The folder of the addon its files are in.
-    pub fn folder(self) -> Option<&'static str> {
-        match self {
-            Self::Ui => Some("ui"),
-            Self::Pak => Some("paks"),
-            Self::Database => Some("database"),
-            Self::Track => None,
-        }
+/// The folder of an addon the files of `kind` are in; a track carries any of them.
+pub fn folder(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Ui => Some("ui"),
+        Kind::Pak => Some("paks"),
+        Kind::Database => Some("database"),
+        Kind::Track => None,
     }
 }
 
@@ -124,7 +98,7 @@ impl Manifest {
                 "{} is not a kind of {} addon: use {}",
                 bad,
                 F1_MANAGER_24.name,
-                Kind::ALL.map(Kind::name).join(", ")
+                KINDS.map(Kind::name).join(", ")
             )));
         }
         if let Some(bad) = self.icon.iter().find(|a| !inside(a)) {
@@ -137,21 +111,7 @@ impl Manifest {
 
     /// The kinds `kind` names, each once, and the names this game doesn't have.
     pub fn kinds(&self) -> (Vec<Kind>, Vec<String>) {
-        let names: Vec<&str> = match &self.kind {
-            Some(Value::String(s)) => vec![s.as_str()],
-            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
-            _ => Vec::new(),
-        };
-        let mut known = Vec::new();
-        let mut unknown = Vec::new();
-        for n in names {
-            match Kind::parse(n) {
-                Some(k) if !known.contains(&k) => known.push(k),
-                Some(_) => {}
-                None => unknown.push(n.to_owned()),
-            }
-        }
-        (known, unknown)
+        super::build::addons::kinds(self.kind.as_ref())
     }
 
     /// The folders its kinds name that `dir` lacks.
@@ -159,7 +119,7 @@ impl Manifest {
         self.kinds()
             .0
             .into_iter()
-            .filter_map(Kind::folder)
+            .filter_map(folder)
             .filter(|f| !dir.join(f).is_dir())
             .collect()
     }

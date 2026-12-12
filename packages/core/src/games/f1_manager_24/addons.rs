@@ -11,9 +11,7 @@ use crate::Result;
 use crate::games::store::{self, Shelved};
 use crate::manifest::AddonManifest;
 
-pub const GAME_DIR: &str = "games/f1_manager_24";
-/// An addon's option values the player set, in its data folder.
-pub const OPTIONS_FILE: &str = "options.json";
+pub use super::build::addons::{GAME_DIR, OPTIONS_FILE};
 
 pub type Stored = store::Stored<Manifest>;
 
