@@ -71,7 +71,7 @@ impl Shell {
                 .row(
                     SettingRow::new(tr("Launch mode"))
                         .description(trf!(
-                            "How Play starts the game for {profile}. The Play menu changes it too.",
+                            "How Play starts the game for the {profile} profile. The Play menu changes it too.",
                             profile = profile.name
                         ))
                         .control(segmented(
@@ -102,7 +102,7 @@ impl Shell {
                         tr("The vanilla profile always plays on the game's own saves.").to_owned()
                     } else {
                         trf!(
-                            "{profile} plays on its own saves, kept by the launcher, instead of the game's. The Saves page and the Play menu change it too.",
+                            "The {profile} profile plays on its own saves, kept by the launcher, instead of the game's. The Saves page and the Play menu change it too.",
                             profile = profile.name
                         )
                     })
@@ -225,12 +225,12 @@ impl Shell {
             .checked(self.prefs.home_video)
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_home_video(*on, window, cx)));
         vec![
-            Group::new(tr("Language")).row(
-                SettingRow::new(tr("Language"))
-                    .description(tr("The launcher's own text. Text that isn't translated yet stays in English, and addons and F1 25 keep their own"))
-                    .control(select("settings-language", languages)),
-            ),
             Group::new(tr("Interface"))
+                .row(
+                    SettingRow::new(tr("Language"))
+                        .description(tr("The launcher's own text. Text that isn't translated yet stays in English, and addons and F1 25 keep their own"))
+                        .control(select("settings-language", languages)),
+                )
                 .row(
                     SettingRow::new(tr("Interface scale"))
                         .description(tr("Makes the whole launcher larger or smaller, on top of the display mode. Auto keeps the size the display mode gives"))
@@ -345,7 +345,12 @@ impl Shell {
         parts.push((tr("Other").to_owned(), u.other));
         parts.sort_by_key(|x| std::cmp::Reverse(x.1));
         let max = parts.first().map_or(1, |x| x.1.max(1));
-        let names = parts.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" ");
+        let names = parts
+            .iter()
+            .filter(|x| x.1 > 0)
+            .map(|x| x.0.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         let bars = v_flex().w_full().gap(px(10.)).children(
             parts
                 .into_iter()

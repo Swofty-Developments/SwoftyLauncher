@@ -263,7 +263,7 @@ impl Shell {
                         .child(tr("Close the game to log in")),
                 )
             });
-        Group::new(tr("Log in")).item(
+        Group::new(tr("Not logged in")).item(
             format!(
                 "{} {} {} {}",
                 tr("Not logged in"),

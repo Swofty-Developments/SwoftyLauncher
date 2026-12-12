@@ -76,7 +76,7 @@ impl Group {
     }
 }
 
-/// What the player typed in the Settings search: lower-case words that must all appear.
+/// What the player typed in the Settings search: lower-case words that must each start a word of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Query {
     words: Vec<String>,
@@ -85,14 +85,23 @@ pub(super) struct Query {
 impl Query {
     /// `None` for a blank search, which shows the chosen category.
     pub(super) fn parse(text: &str) -> Option<Self> {
-        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        let words = words(text);
         (!words.is_empty()).then_some(Self { words })
     }
 
     pub(super) fn matches(&self, text: &str) -> bool {
-        let text = text.to_lowercase();
-        self.words.iter().all(|w| text.contains(w.as_str()))
+        let text = words(text);
+        self.words
+            .iter()
+            .all(|w| text.iter().any(|t| t.starts_with(w.as_str())))
     }
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
 }
 
 #[cfg(test)]
@@ -115,5 +124,19 @@ mod tests {
         assert!(q.matches("Storage Logs Clear old logs automatically"));
         assert!(q.matches("Account Log out"));
         assert!(!q.matches("Appearance Language"));
+        assert!(!q.matches("Check the Addon Browser catalog for addon updates"));
+    }
+
+    #[test]
+    fn punctuation_splits_words_on_both_sides() {
+        let q = Query::parse("in-game").unwrap();
+        assert!(q.matches("In-game leaderboards"));
+        assert!(Query::parse("i'm").unwrap().matches("Share what I'm doing"));
+        assert!(
+            Query::parse("privacy")
+                .unwrap()
+                .matches("Privacy & social Discord")
+        );
+        assert_eq!(Query::parse("- & -"), None);
     }
 }

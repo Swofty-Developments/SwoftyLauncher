@@ -10,6 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::server::api::{Api, ApiError};
 use swofty_core::social::{Friends, Me, Privacy, Profile, ProfileEdit, Status, UserCard};
@@ -28,7 +29,8 @@ const EVERYONE: &str = "everyone";
 const FRIENDS: &str = "friends";
 const NOBODY: &str = "nobody";
 
-/// Fake social data instead of the server, in debug builds only.
+/// Fake social data instead of the server, in debug builds only; `SWOFTY_SOCIAL_MOCK=offline` acts as if the
+/// server had no social API.
 pub(super) fn mock() -> bool {
     cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some()
 }
@@ -146,7 +148,14 @@ impl SocialSettings {
         if mock() {
             let s = &mut shell.settings.social;
             if s.load == Load::Idle && mock_signed_in() {
-                *s = Self::ready(mock_profile(), mock_blocked());
+                *s = if std::env::var("SWOFTY_SOCIAL_MOCK").as_deref() == Ok("offline") {
+                    Self {
+                        load: Load::Unavailable,
+                        ..Self::default()
+                    }
+                } else {
+                    Self::ready(mock_profile(), mock_blocked())
+                };
             }
             return;
         }
@@ -197,6 +206,11 @@ impl SocialSettings {
         Self::load(shell, cx);
         cx.notify();
     }
+}
+
+/// A switch shown faded while it can't be changed, as the rows around it are.
+fn dimmed(control: Switch, enabled: bool) -> Div {
+    div().when(!enabled, |d| d.opacity(0.45)).child(control)
 }
 
 fn fetch(token: &str) -> Result<(Profile, Vec<UserCard>), ApiError> {
@@ -430,14 +444,14 @@ impl Shell {
             .row(
                 SettingRow::new(tr("Share what I'm doing"))
                     .description(tr("Friends see what you're playing and which room you're in."))
-                    .control(activity),
+                    .control(dimmed(activity, ready)),
             )
             .row(
                 SettingRow::new(tr("Friends can join my room"))
                     .description(tr(
                         "Friends can join your room from the Friends page without an invite.",
                     ))
-                    .control(room_join),
+                    .control(dimmed(room_join, ready)),
             );
         vec![friends, self.privacy_blocked(ready, p, cx)]
     }
@@ -446,7 +460,12 @@ impl Shell {
         let s = &self.settings.social;
         let group = Group::new(tr("Blocked people"));
         if !ready {
-            return group.row(SettingRow::new(tr("Blocked people")).description(tr(
+            let title = if s.load == Load::Unavailable {
+                tr("Not available right now")
+            } else {
+                tr("Loading…")
+            };
+            return group.row(SettingRow::new(title).description(tr(
                 "The people you blocked show here once your privacy settings load.",
             )));
         }
