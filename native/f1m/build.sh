@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Swofty Std native for F1 Manager 2024 with zig: the loader (version.dll, the forwarding proxy) and the core
-# (swofty_std.dll). Objects go to native/build/f1m; the files the launcher places go to native/dist-f1m, laid out as in
+# (swofty_std.dll, with F1 25's safetyhook for its hooks). Objects go to native/build/f1m; the files the launcher places go to native/dist-f1m, laid out as in
 # the game's Binaries\Win64 folder: version.dll and swofty/native/swofty_std.dll.
 set -euo pipefail
 SELF=$(readlink -f "$0")
@@ -30,13 +30,17 @@ cmp -s "$OUT/gen/sites.h" f1m/core/sites.h || {
 "${PIN[@]}" zig cc -target "$TARGET" -O2 -Wall -Wextra -Werror -D__USE_MINGW_ANSI_STDIO=1 -s -shared -Isrc/loader -Iinclude \
     -If1m/common -o "$OUT/version.dll" f1m/loader/version.c f1m/loader/version.def
 CXXFLAGS=(-target "$TARGET" -std=c++23 -O2 -Wall -Wextra -Werror -Wno-nullability-completeness -fms-extensions
-    -I"$SDK" -If1m/common -If1m/core -Isrc/loader -Iinclude)
+    -I"$SDK" -If1m/common -If1m/core -Isrc/loader -Iinclude -isystem third_party/safetyhook)
 OBJS=()
 for src in f1m/core/*.cpp; do
     obj=$OUT/obj/$(basename "${src%.cpp}").o
     "${PIN[@]}" zig c++ "${CXXFLAGS[@]}" -c "$src" -o "$obj"
     OBJS+=("$obj")
 done
+"${PIN[@]}" zig c++ -target "$TARGET" -std=c++23 -O2 -Ithird_party/safetyhook -c third_party/safetyhook/safetyhook.cpp \
+    -o "$OUT/obj/safetyhook.o"
+"${PIN[@]}" zig cc -target "$TARGET" -O2 -Ithird_party/safetyhook -c third_party/safetyhook/Zydis.c -o "$OUT/obj/zydis.o"
+OBJS+=("$OUT/obj/safetyhook.o" "$OUT/obj/zydis.o")
 "${PIN[@]}" zig c++ -target "$TARGET" -shared -s -o "$OUT/swofty_std.dll" "${OBJS[@]}" -lws2_32
 
 cp "$OUT/version.dll" "$DIST/version.dll"

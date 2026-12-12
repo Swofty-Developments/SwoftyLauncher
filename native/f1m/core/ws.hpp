@@ -12,6 +12,8 @@ namespace f1m::ws {
 
 std::array<uint8_t, 20> sha1(std::string_view data);
 std::string base64(const uint8_t *data, size_t len);
+// The bytes of standard base64 text (padding optional), or false when it is not base64.
+bool unbase64(std::string_view text, std::string *out);
 // Sec-WebSocket-Accept for a client's Sec-WebSocket-Key.
 std::string accept_key(std::string_view client_key);
 

@@ -129,6 +129,42 @@ std::string base64(const uint8_t *data, size_t len)
     return out;
 }
 
+bool unbase64(std::string_view text, std::string *out)
+{
+    out->clear();
+    out->reserve(text.size() / 4 * 3);
+    uint32_t v = 0;
+    int bits = 0;
+    size_t pad = 0;
+    for (char c : text) {
+        int d;
+        if (c >= 'A' && c <= 'Z')
+            d = c - 'A';
+        else if (c >= 'a' && c <= 'z')
+            d = c - 'a' + 26;
+        else if (c >= '0' && c <= '9')
+            d = c - '0' + 52;
+        else if (c == '+')
+            d = 62;
+        else if (c == '/')
+            d = 63;
+        else if (c == '=') {
+            pad++;
+            continue;
+        } else
+            return false;
+        if (pad)
+            return false;
+        v = v << 6 | static_cast<uint32_t>(d);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out->push_back(static_cast<char>(v >> bits & 0xff));
+        }
+    }
+    return pad <= 2 && bits < 6;
+}
+
 std::string accept_key(std::string_view client_key)
 {
     std::string s(trim(client_key));

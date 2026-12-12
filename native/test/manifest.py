@@ -364,14 +364,19 @@ SCHEMA = [
 JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK]
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
-F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'conflicts', 'core', 'log', 'net',
-                                             'queue', 'sites', 'status', 'ws')]
+F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'career', 'conflicts', 'core', 'live',
+                                             'log', 'net', 'queue', 'race', 'sites', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
     Program('f1m_core_test', [Objects(['test/f1m/core_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_bridge_test', [Objects(['test/f1m/bridge_test.cpp'], F1M_FLAGS), F1M_CORE]),
-    Program('swofty_std.dll', [Objects(F1M_PORTABLE + ['f1m/core/win.cpp'], F1M_FLAGS + ['-fms-extensions'], WINDOWS)], 'dll',
+    Program('f1m_live_test', [Objects(['test/f1m/live_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('swofty_std.dll', [Objects(F1M_PORTABLE + ['f1m/core/win.cpp'], F1M_FLAGS + ['-fms-extensions', '-isystem',
+                                                                                        'third_party/safetyhook'], WINDOWS),
+                               Objects(['third_party/safetyhook/safetyhook.cpp'], ['-std=c++23', '-O2', '-Ithird_party/safetyhook'],
+                                       WINDOWS),
+                               Objects(['third_party/safetyhook/Zydis.c'], ['-O2', '-Ithird_party/safetyhook'], WINDOWS)], 'dll',
             ldflags=['-lws2_32']),
 ]
 

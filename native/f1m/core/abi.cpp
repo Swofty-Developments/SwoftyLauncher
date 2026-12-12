@@ -1,11 +1,12 @@
 // The plugin ABI's tables (swofty_f1m_api.h) over the core. Every game-touching entry first asks the capability table
-// (and, for a session-scoped method, the session grant), so until the core's database proves a capability's rows on
-// this build the entry answers unavailable: <row>.
+// (the capability's status, the rows the method needs, and for a session-scoped method the session grant), then runs
+// on Live; queued calls answer through their done callback, and only when the entry itself answered ok.
 #include <cstring>
 #include <list>
 #include <mutex>
 
 #include "core.hpp"
+#include "live.hpp"
 #include "log.hpp"
 #include "queue.hpp"
 
@@ -13,41 +14,63 @@ namespace f1m {
 
 namespace {
 
-SwoftyF1mStatus gate(const char *capability, const char *method)
-{
-    Status s = core().check_plugin_call(capability, method);
-    if (!s.ok())
-        return to_c(s);
-    return to_c(Status::unavailable(std::string(capability) + "." + method + " is not in this core yet"));
-}
+Status allowed(const char *capability, const char *method) { return core().check_plugin_call(capability, method); }
 
-SwoftyF1mStatus write_json(const char *capability, const char *method, char *json, size_t cap, size_t *len)
+SwoftyF1mStatus write_json(const Status &s, const std::string &out, char *json, size_t cap, size_t *len)
 {
     if (len)
-        *len = 0;
+        *len = s.ok() ? out.size() : 0;
     if (json && cap)
         json[0] = 0;
-    return gate(capability, method);
+    if (!s.ok())
+        return to_c(s);
+    if (!json || cap <= out.size())
+        return to_c(Status::refused("the JSON needs " + std::to_string(out.size() + 1) + " bytes"));
+    std::memcpy(json, out.data(), out.size() + 1);
+    return to_c(s);
+}
+
+// An entry the core has no code for yet: its checks, then unavailable: the row it waits on.
+SwoftyF1mStatus pending(const char *capability, const char *method, const char *row)
+{
+    Status s = allowed(capability, method);
+    return to_c(s.ok() ? Status::unavailable(row) : s);
+}
+
+Live::Done answer(SwoftyF1mDoneFn done, void *user)
+{
+    return [done, user](const Status &s, std::string result) {
+        if (done)
+            done(to_c(s), result.data(), result.size(), user);
+    };
 }
 
 SwoftyF1mStatus game_capability(const char *name) { return to_c(core().status(name ? name : "")); }
 
-SwoftyF1mStatus game_state(char *json, size_t cap, size_t *len) { return write_json(SWOFTY_F1M_CAP_GAME, "state", json, cap, len); }
+SwoftyF1mStatus game_state(char *json, size_t cap, size_t *len)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_GAME, "state");
+    return write_json(s.ok() ? Status::unavailable("game.state.fields") : s, {}, json, cap, len);
+}
 
 SwoftyF1mStatus game_subscribe(const char *event, SwoftyF1mEventFn fn, void *user, uint32_t *token)
 {
-    (void)event;
-    (void)fn;
-    (void)user;
     if (token)
         *token = 0;
-    return gate(SWOFTY_F1M_CAP_GAME, "subscribe");
+    Status s = allowed(SWOFTY_F1M_CAP_GAME, "subscribe");
+    if (!s.ok())
+        return to_c(s);
+    if (!event || !*event || !fn)
+        return to_c(Status::refused("a subscription needs an event and a function"));
+    uint32_t t = core().subscribe(event, fn, user);
+    if (token)
+        *token = t;
+    return to_c(Status::good());
 }
 
 SwoftyF1mStatus game_unsubscribe(uint32_t token)
 {
-    (void)token;
-    return to_c(Status::good());
+    return to_c(core().unsubscribe(token) ? Status::good() : Status::refused("no subscription has that token"));
 }
 
 SwoftyF1mStatus game_post(SwoftyF1mJobFn job, void *user)
@@ -77,23 +100,100 @@ void game_log(const char *line)
         log().line("plugin: %s", line);
 }
 
-SwoftyF1mStatus career_export(SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_LIVE, "export"); }
-SwoftyF1mStatus career_import(const void *, size_t, int, SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_LIVE, "import"); }
-SwoftyF1mStatus career_save_slot(const char *, SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_LIVE, "save_slot"); }
-SwoftyF1mStatus career_load_slot(const char *, SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_LIVE, "load_slot"); }
-SwoftyF1mStatus flow_hold(const char *) { return gate(SWOFTY_F1M_CAP_CAREER_FLOW, "hold"); }
-SwoftyF1mStatus flow_release() { return gate(SWOFTY_F1M_CAP_CAREER_FLOW, "release"); }
-SwoftyF1mStatus flow_advance_to(int64_t, SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_FLOW, "advance_to"); }
-SwoftyF1mStatus flow_close_blockers(SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_CAREER_FLOW, "close_blockers"); }
+SwoftyF1mStatus career_export(SwoftyF1mDoneFn done, void *user)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_LIVE, "export");
+    return to_c(s.ok() ? live().career_export(answer(done, user)) : s);
+}
 
-SwoftyF1mStatus race_frame(char *json, size_t cap, size_t *len) { return write_json(SWOFTY_F1M_CAP_RACE_READ, "frame", json, cap, len); }
-SwoftyF1mStatus race_set_controllers(const char *) { return gate(SWOFTY_F1M_CAP_RACE_CONTROL, "set_controllers"); }
-SwoftyF1mStatus race_command(int32_t, const char *, const char *, SwoftyF1mDoneFn, void *) { return gate(SWOFTY_F1M_CAP_RACE_CONTROL, "command"); }
-SwoftyF1mStatus race_no_pause_layers(const char *) { return gate(SWOFTY_F1M_CAP_RACE_CONTROL, "no_pause_layers"); }
-SwoftyF1mStatus puppet_begin() { return gate(SWOFTY_F1M_CAP_RACE_PUPPET, "begin"); }
-SwoftyF1mStatus puppet_end() { return gate(SWOFTY_F1M_CAP_RACE_PUPPET, "end"); }
-SwoftyF1mStatus puppet_apply(const char *, const char *) { return gate(SWOFTY_F1M_CAP_RACE_PUPPET, "apply"); }
-SwoftyF1mStatus puppet_incidents(int) { return gate(SWOFTY_F1M_CAP_RACE_PUPPET, "incidents"); }
+SwoftyF1mStatus career_import(const void *bytes, size_t size, int mode, SwoftyF1mDoneFn done, void *user)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_LIVE, "import");
+    if (s.ok() && (!bytes || !size))
+        s = Status::refused("an import needs the image's bytes");
+    return to_c(s.ok() ? live().career_import(std::string(static_cast<const char *>(bytes), size), mode, answer(done, user)) : s);
+}
+
+SwoftyF1mStatus career_save_slot(const char *, SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "save_slot", "career.slots"); }
+SwoftyF1mStatus career_load_slot(const char *, SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "load_slot", "career.slots"); }
+SwoftyF1mStatus flow_hold(const char *reason)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_FLOW, "hold");
+    return to_c(s.ok() ? live().flow_hold(reason ? reason : "") : s);
+}
+
+SwoftyF1mStatus flow_release()
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_FLOW, "release");
+    return to_c(s.ok() ? live().flow_release() : s);
+}
+
+SwoftyF1mStatus flow_advance_to(int64_t day, SwoftyF1mDoneFn done, void *user)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_FLOW, "advance_to");
+    return to_c(s.ok() ? live().flow_advance_to(day, answer(done, user)) : s);
+}
+
+SwoftyF1mStatus flow_close_blockers(SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_FLOW, "close_blockers", "career.flow.blocker_args"); }
+
+SwoftyF1mStatus career_set_human_teams(const char *json)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_HUMANS, "set_human_teams");
+    std::string result;
+    return to_c(s.ok() ? live().set_human_teams(json ? json : "", &result) : s);
+}
+
+SwoftyF1mStatus career_human_teams(char *json, size_t cap, size_t *len)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_CAREER_HUMANS, "human_teams");
+    std::string out;
+    if (s.ok())
+        s = live().human_teams(&out);
+    return write_json(s, out, json, cap, len);
+}
+
+SwoftyF1mStatus race_frame(char *json, size_t cap, size_t *len)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_READ, "frame");
+    std::string out;
+    if (s.ok())
+        s = live().frame(&out);
+    return write_json(s, out, json, cap, len);
+}
+
+SwoftyF1mStatus race_set_controllers(const char *json)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_CONTROL, "set_controllers");
+    std::string result;
+    return to_c(s.ok() ? live().set_controllers(json ? json : "", &result) : s);
+}
+
+SwoftyF1mStatus race_command(int32_t car, const char *command, const char *args, SwoftyF1mDoneFn done, void *user)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_CONTROL, "command");
+    return to_c(s.ok() ? live().command(car, command ? command : "", args ? args : "", answer(done, user)) : s);
+}
+
+SwoftyF1mStatus race_no_pause_layers(const char *json)
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_CONTROL, "no_pause_layers");
+    return to_c(s.ok() ? live().no_pause_layers(json ? json : "") : s);
+}
+
+SwoftyF1mStatus puppet_begin()
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_PUPPET, "begin");
+    return to_c(s.ok() ? live().puppet(true) : s);
+}
+
+SwoftyF1mStatus puppet_end()
+{
+    Status s = allowed(SWOFTY_F1M_CAP_RACE_PUPPET, "end");
+    return to_c(s.ok() ? live().puppet(false) : s);
+}
+
+SwoftyF1mStatus puppet_apply(const char *, const char *) { return pending(SWOFTY_F1M_CAP_RACE_PUPPET, "apply", "race.read.fields"); }
+SwoftyF1mStatus puppet_incidents(int) { return pending(SWOFTY_F1M_CAP_RACE_PUPPET, "incidents", "race.incidents"); }
 
 SwoftyF1mStatus bridge_emit(const char *event, const char *json)
 {
@@ -112,7 +212,7 @@ const SwoftyF1mGame GAME = {
 
 const SwoftyF1mCareer CAREER = {
     sizeof(SwoftyF1mCareer), SWOFTY_F1M_CAREER_VERSION, career_export, career_import, career_save_slot, career_load_slot,
-    flow_hold, flow_release, flow_advance_to, flow_close_blockers,
+    flow_hold, flow_release, flow_advance_to, flow_close_blockers, career_set_human_teams, career_human_teams,
 };
 
 const SwoftyF1mRace RACE = {

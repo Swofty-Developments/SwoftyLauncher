@@ -15,6 +15,7 @@
 #include "bridge.hpp"
 #include "capabilities.hpp"
 #include "conflicts.hpp"
+#include "platform.hpp"
 #include "sites.hpp"
 #include "status.hpp"
 
@@ -44,6 +45,8 @@ struct Env {
     uint16_t first_port = Bridge::FIRST_PORT;
     uint16_t last_port = Bridge::LAST_PORT;
     bool bridge = true;
+    // The game's memory, calls and hooks (win.cpp's); nullptr where there is no game, so no hook goes in.
+    Platform *platform = nullptr;
 };
 
 class Core {
@@ -71,9 +74,16 @@ public:
     Status unserve(const std::string &name);
     // Drops every service whose function `owned` claims (a plugin's, as the core unloads it).
     size_t unserve_where(const std::function<bool(void *fn)> &owned);
+    // Events to plugins, and to the bridge's clients. A plugin's callback runs on the thread that emits (the game
+    // thread for the game's events).
     Status emit(std::string_view event, std::string_view json);
+    uint32_t subscribe(const std::string &event, SwoftyF1mEventFn fn, void *user);
+    bool unsubscribe(uint32_t token);
 
 private:
+    // A capability method that passed its checks, on Live.
+    void run(const Call &call, Reply reply);
+
     Env env_;
     std::string sha_;
     std::string build_;
@@ -81,11 +91,19 @@ private:
     GrantRead grant_;
     bool grant_ok_ = false;
     Conflict conflict_;
-    std::map<std::string, std::string> rows_;
+    std::map<std::string, RowResult> rows_;
     CapabilityTable table_;
     std::unique_ptr<Bridge> bridge_;
     std::mutex serve_m_;
     std::map<std::string, std::pair<SwoftyF1mServeFn, void *>> served_;
+    struct Subscriber {
+        std::string event;
+        SwoftyF1mEventFn fn;
+        void *user;
+    };
+    std::mutex subs_m_;
+    std::map<uint32_t, Subscriber> subs_;
+    uint32_t next_token_ = 1;
 };
 
 Core &core();
