@@ -30,7 +30,7 @@ The addon is listed in the game's SWOFTY menu, off the main menu, and its log li
 its id.
 
 The `show_leader` option is on the addon's page in the launcher and on its row in the SWOFTY menu. A change in the
-launcher applies at the next start of the game. A change in the SWOFTY menu applies at once: `std.option` returns the
+launcher applies at the next start of the game. A change in the SWOFTY menu applies at once, until the game closes: `std.option` returns the
 new value, and records with a `"when": { "option": "show_leader", "is": true }` follow it live.
 
 ## Rules
