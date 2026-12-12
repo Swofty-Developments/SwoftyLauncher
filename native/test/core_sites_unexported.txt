@@ -17,5 +17,7 @@ site_Sess_FormationLapLogic_AllocSize	Author-verified prototype site. Dev bindin
 site_Sess_FormationLapLogic_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_FORMATION_CACHE=1 are required.
 site_Ai_LateralNearbyGaps_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_LATERAL_GAPS=1 are required.
 site_Ai_LateralNearbyGaps_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_LATERAL_GAPS=1 are required.
+site_Ai_BehaviourTestOvertake_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_OVERTAKE_SIDES=1 are required.
+site_Ai_BehaviourTestOvertake_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_AI_OVERTAKE_SIDES=1 are required.
 site_Game_SafetyCarTether_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TETHER_CACHE=1 are required.
 site_Game_SafetyCarTether_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TETHER_CACHE=1 are required.
