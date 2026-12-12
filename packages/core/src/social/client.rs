@@ -23,6 +23,8 @@ pub const EVENTS_TIMEOUT: Duration = Duration::from_secs(35);
 pub enum SocialError {
     /// The server has no social API yet: it answered 404 on `/v1/social/me`.
     Unavailable,
+    /// Screening turned the text down as a slur or a threat (422); the server's sentence says so.
+    Blocked(String),
     Api(ApiError),
 }
 
@@ -30,6 +32,7 @@ impl fmt::Display for SocialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable => f.write_str("friends aren't available on this server yet"),
+            Self::Blocked(message) => f.write_str(message),
             Self::Api(e) => f.write_str(&e.message),
         }
     }
@@ -39,7 +42,10 @@ impl std::error::Error for SocialError {}
 
 impl From<ApiError> for SocialError {
     fn from(e: ApiError) -> Self {
-        Self::Api(e)
+        match e.status {
+            422 => Self::Blocked(e.message),
+            _ => Self::Api(e),
+        }
     }
 }
 
@@ -57,6 +63,7 @@ impl SocialError {
     pub fn status(&self) -> u16 {
         match self {
             Self::Unavailable => 404,
+            Self::Blocked(_) => 422,
             Self::Api(e) => e.status,
         }
     }

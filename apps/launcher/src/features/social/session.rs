@@ -197,7 +197,9 @@ impl Shell {
     pub(crate) fn social_follow_account(&mut self, cx: &mut Context<Self>) {
         let token = self.account.session.as_ref().map(|s| s.token.clone());
         if self.social.mock {
-            if self.social.load == Load::Off {
+            if std::env::var("SWOFTY_SOCIAL_MOCK").as_deref() == Ok("offline") {
+                self.social.load = Load::Unavailable;
+            } else if self.social.load == Load::Off {
                 self.social_fill_mock();
                 self.social_mock_arrivals(cx);
                 cx.notify();
@@ -456,7 +458,9 @@ impl Shell {
                 .unwrap_or_default();
             let placeholder = trf!("Message @{handle}", handle = handle);
             s.ui.composer.update(cx, |c, cx| {
+                let end = next.len();
                 c.set_value(next, window, cx);
+                c.set_selected_range(end..end, cx);
                 c.set_placeholder(placeholder, window, cx);
             });
             s.selected = Some(id.to_owned());
@@ -582,19 +586,8 @@ impl Shell {
 
     fn social_deliver(&mut self, id: String, body: String, nonce: String, cx: &mut Context<Self>) {
         if self.social.mock {
-            let me = mock::ME.to_owned();
-            let c = self.social.data.conversation(&id);
-            let message = Message {
-                id: format!("m_{id}_{}", now_ms()),
-                from: me,
-                body,
-                at: now_ms(),
-                nonce: Some(nonce),
-            };
-            c.add(message);
-            if let Some(f) = self.social.data.friends.iter_mut().find(|f| f.user.id == id) {
-                f.last_message_at = Some(now_ms());
-            }
+            let result = mock::send_dm(&id, &body, &nonce, now_ms());
+            self.social_sent(id, nonce, result, cx);
             return;
         }
         let user = id.clone();
@@ -602,21 +595,73 @@ impl Shell {
         self.social.call(
             cx,
             move |c| c.send_dm(&user, &body, &sent),
-            move |shell, result, _| {
-                let c = shell.social.data.conversation(&id);
-                match result {
-                    Ok(message) => {
-                        let at = message.at;
-                        c.add(message);
-                        if let Some(f) = shell.social.data.friends.iter_mut().find(|f| f.user.id == id) {
-                            f.last_message_at = Some(at);
-                        }
-                    }
-                    Err(e) => c.failed(&nonce, e.to_string()),
-                }
-                shell.social.ui.messages.scroll_to_bottom();
-            },
+            move |shell, result, cx| shell.social_sent(id, nonce, result, cx),
         );
+    }
+
+    /// What the server said to a message: stored, blocked by screening, or refused for another reason.
+    fn social_sent(
+        &mut self,
+        id: String,
+        nonce: String,
+        result: Result<Message, SocialError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(message) => {
+                let at = message.at;
+                self.social.data.conversation(&id).add(message);
+                if let Some(f) = self.social.data.friends.iter_mut().find(|f| f.user.id == id) {
+                    f.last_message_at = Some(at);
+                }
+                self.social.ui.messages.scroll_to_bottom();
+            }
+            Err(SocialError::Blocked(message)) => {
+                self.social.on_shell(cx, move |s, window, cx| {
+                    s.social_blocked(id, &nonce, message, window, cx)
+                });
+            }
+            Err(e) => {
+                self.social.data.conversation(&id).failed(&nonce, e.to_string());
+                self.social.ui.messages.scroll_to_bottom();
+            }
+        }
+        cx.notify();
+    }
+
+    /// Screening blocked a message: it leaves the thread and its text goes back in the composer (or the draft
+    /// when another conversation is open), with the server's sentence under it.
+    fn social_blocked(
+        &mut self,
+        id: String,
+        nonce: &str,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = self.social.data.conversation(&id).withdrawn(nonce) else {
+            return;
+        };
+        let ui = &mut self.social.ui;
+        if self.social.selected.as_deref() == Some(id.as_str()) {
+            if ui.composer.read(cx).value().trim().is_empty() {
+                ui.composer.update(cx, |c, cx| {
+                    c.set_value(text.clone(), window, cx);
+                    c.set_selected_range(text.len()..text.len(), cx);
+                });
+            }
+        } else {
+            let draft = ui.drafts.entry(id.clone()).or_default();
+            if draft.trim().is_empty() {
+                draft.clone_from(&text);
+            }
+        }
+        ui.blocked = Some(super::Blocked {
+            conversation: id,
+            text,
+            message,
+        });
+        cx.notify();
     }
 
     pub(crate) fn social_retry(&mut self, id: &str, nonce: &str, cx: &mut Context<Self>) {

@@ -46,7 +46,7 @@ impl Invites {
         self.requested.contains(user)
     }
 
-    fn invited(&self, user: &str, now: Instant) -> bool {
+    pub(crate) fn invited(&self, user: &str, now: Instant) -> bool {
         self.sent
             .get(user)
             .is_some_and(|at| now.duration_since(*at) < COOLDOWN)

@@ -33,6 +33,14 @@ use swofty_i18n::tr;
 use crate::shell::Shell;
 pub(crate) use state::{Data, Load};
 
+/// A message the server's screening turned down: the conversation, the text put back, and the server's sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Blocked {
+    pub(crate) conversation: String,
+    pub(crate) text: String,
+    pub(crate) message: String,
+}
+
 /// The input boxes, scroll positions and open dialogs of the Friends page.
 pub(crate) struct Ui {
     pub(crate) search: Entity<InputState>,
@@ -54,6 +62,8 @@ pub(crate) struct Ui {
     pub(crate) menu: bool,
     /// A link waiting for "Leave the launcher?".
     pub(crate) link: Option<String>,
+    /// The message screening blocked, shown under the composer until its text changes.
+    pub(crate) blocked: Option<Blocked>,
     pub(crate) copied: Option<Instant>,
 }
 
@@ -61,7 +71,8 @@ pub(crate) struct Ui {
 pub(crate) struct Social {
     pub(crate) data: Data,
     pub(crate) load: Load,
-    /// Debug builds with `SWOFTY_SOCIAL_MOCK=1`: made-up data and actions that only change it locally.
+    /// Debug builds with `SWOFTY_SOCIAL_MOCK=1`: made-up data and actions that only change it locally;
+    /// `SWOFTY_SOCIAL_MOCK=offline` acts as if the server had no social API.
     pub(crate) mock: bool,
     /// The session token the data belongs to.
     pub(crate) token: Option<String>,
@@ -116,7 +127,19 @@ impl Social {
                 window,
                 |this: &mut Shell, _, e: &InputEvent, window, cx| match e {
                     InputEvent::PressEnter { shift: false, .. } => this.social_send(window, cx),
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => {
+                        let text = this.social.ui.composer.read(cx).value();
+                        if this
+                            .social
+                            .ui
+                            .blocked
+                            .as_ref()
+                            .is_some_and(|b| b.text != text.as_ref())
+                        {
+                            this.social.ui.blocked = None;
+                        }
+                        cx.notify();
+                    }
                     _ => {}
                 },
             ),
@@ -174,6 +197,7 @@ impl Social {
                 rail: ScrollHandle::new(),
                 menu: false,
                 link: None,
+                blocked: None,
                 copied: None,
             },
             window: window.window_handle(),
@@ -184,9 +208,10 @@ impl Social {
         }
     }
 
-    /// The status the player shows with: what they chose, away when the launcher set it, offline signed out.
+    /// The status the player shows with: what they chose, away when the launcher set it, offline when signed out
+    /// or when the server has no friends to offer.
     pub(crate) fn my_status(&self) -> Status {
-        if self.load == Load::Off {
+        if matches!(self.load, Load::Off | Load::Unavailable) {
             return Status::Offline;
         }
         self.data

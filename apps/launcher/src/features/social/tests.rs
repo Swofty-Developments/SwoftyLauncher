@@ -169,6 +169,23 @@ fn a_failed_send_can_be_retried_and_an_older_page_goes_in_front() {
 }
 
 #[test]
+fn a_blocked_message_leaves_the_thread_with_its_text() {
+    let mut c = Conversation::default();
+    for nonce in ["n1", "n2"] {
+        c.pending.push(Pending {
+            nonce: nonce.into(),
+            body: format!("text {nonce}"),
+            at: 1,
+            failed: None,
+        });
+    }
+    assert_eq!(c.withdrawn("n1").as_deref(), Some("text n1"));
+    assert_eq!(c.withdrawn("n1"), None);
+    assert_eq!(c.pending.len(), 1);
+    assert_eq!(c.pending[0].nonce, "n2");
+}
+
+#[test]
 fn events_update_presence_unread_counts_and_notifications() {
     let mut d = mock_data();
     let jordi = d.friend(mock::JORDI).unwrap().user.clone();

@@ -4,6 +4,8 @@
 
 use serde_json::json;
 
+use super::client::SocialError;
+
 use super::{
     Activity, ActivityKind, Badge, Comment, Comments, DmPage, Event, Friend, FriendRequest, Friends,
     Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence, Privacy,
@@ -458,7 +460,7 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
         (
             "200000000000000002",
             30 * HOUR,
-            "Co-op with Joaquín",
+            "Joaquín's 2008 career",
             PlayedKind::Coop,
             Friendship::None,
         ),
@@ -483,6 +485,24 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
             })
         })
         .collect()
+}
+
+/// The sentence the server answers a screened message with.
+pub const BLOCKED: &str = "This breaks the community rules (slurs or threats), so it wasn't sent.";
+
+/// Sends a message in mock mode: one with `BLOCKME` in it is screened out the way the server blocks a slur or a
+/// threat; any other comes back as stored.
+pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Message, SocialError> {
+    if body.contains("BLOCKME") {
+        return Err(SocialError::Blocked(BLOCKED.into()));
+    }
+    Ok(Message {
+        id: format!("m_{user_id}_s{now_ms}"),
+        from: ME.into(),
+        body: body.into(),
+        at: now_ms,
+        nonce: Some(nonce.into()),
+    })
 }
 
 /// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton.
@@ -832,6 +852,17 @@ mod tests {
         let outgoing = players.iter().find(|p| p.friendship == Friendship::Outgoing);
         let asked = friends(NOW).outgoing;
         assert!(outgoing.is_some_and(|p| asked.iter().any(|r| r.user.id == p.user.id)));
+    }
+
+    #[test]
+    fn a_mock_send_is_blocked_only_with_the_marker() {
+        let sent = send_dm(JORDI, "gg", "n1", 5_000).unwrap();
+        assert_eq!((sent.from.as_str(), sent.nonce.as_deref()), (ME, Some("n1")));
+        assert!(sent.id > conversation(JORDI, NOW).messages.last().unwrap().id);
+        assert_eq!(
+            send_dm(JORDI, "you BLOCKME", "n2", 5_000),
+            Err(SocialError::Blocked(BLOCKED.into()))
+        );
     }
 
     #[test]
