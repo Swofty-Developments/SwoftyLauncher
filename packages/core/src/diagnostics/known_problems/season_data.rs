@@ -145,10 +145,13 @@ pub(super) fn race_heap() -> Diagnosis {
         title: "F1 25 ran out of memory for the drivers of a race".to_owned(),
         what: "F1 25 keeps a fixed amount of memory for the cars and drivers of a race (its RACE heap), and it \
                filled up as the session loaded, so the game closed. Addons that give drivers their own heads, \
-               helmets or name textures use a lot of it. It is a limit in the game, not your PC's memory, and \
-               Swofty has no setting to make it larger."
+               helmets or name textures use a lot of it. It is a limit in the game, not your PC's memory: the game \
+               gives it 20 MiB, and Swofty's core raises that to 64 MiB."
             .to_owned(),
         steps: vec![
+            "Give the heap more room: in Swofty's config.json, set SWOFTY_RACE_HEAP_MB to 128 or 256 (up to 512) \
+             under \"env\" in \"launch\", and press Play again."
+                .to_owned(),
             "Turn off some of the addons that give drivers their own heads, helmets or name textures (season, \
              driver and helmet packs), and press Play again."
                 .to_owned(),

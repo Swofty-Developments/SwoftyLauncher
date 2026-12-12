@@ -99,6 +99,7 @@ fn a_full_race_heap_names_the_driver_parts() {
     let d = diagnose(&season_on(RACE_HEAP_LOG)).unwrap();
     assert_eq!(d.id, "race_heap");
     assert!(d.what.contains("heads, helmets or name textures"), "{}", d.what);
+    assert!(d.steps[0].contains("SWOFTY_RACE_HEAP_MB"), "{:?}", d.steps);
 }
 
 #[test]
