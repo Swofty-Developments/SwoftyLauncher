@@ -451,6 +451,16 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
             .unwrap()
     };
     assert_eq!((engineer_of(8), engineer_of(3)), (1, 0));
+    let standing = |driver: i64| -> (i64, i64, i64) {
+        db.conn
+            .query_row(
+                "SELECT Points, Position, RaceFormula FROM Races_DriverStandings WHERE SeasonID = 2025 AND DriverID = ?1",
+                [driver],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!((standing(8), standing(3)), ((0, 5, 1), (26, 1, 1)));
     assert!(
         career
             .changes()
