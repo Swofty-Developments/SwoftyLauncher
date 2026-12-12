@@ -1,0 +1,66 @@
+{
+ "schema": 1,
+ "name": "Ai_BehaviourTestOvertake_ComputeCandidateCost",
+ "table": "functions",
+ "author": "sim",
+ "row": {
+  "addr": "0x140650150",
+  "level": "L2",
+  "subsystem": "ai",
+  "proto": "uint64_t Ai_BehaviourTestOvertake_ComputeCandidateCost(void *test, void *self_rec, uint32_t *other_rec, void *plan)",
+  "evidence": "decomp:re/decomp/140650150.c;xref:0x14064e3f1,0x14064e6b7",
+  "notes": "Returns a bool (low byte), not a cost. Gate: max of the AvailableTrackSpace test's (holder+0xb8) floats +0x50 and +0xbc indexed by the other car's id byte *other_rec must be > 0; then compares two resampled path profiles (0x140650f90, 0x140652020). Better name: Ai_BehaviourTestOvertake_IsCandidateFeasible."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_overtake_compute_candidate_cost",
+  "section": ".xtls",
+  "pattern": "41 57 41 56 56 57 55 53 B8 D8 01 01 00",
+  "match": "0x140650150",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x140650150",
+  "kind": "func_start",
+  "names": [
+   "Ai_BehaviourTestOvertake_ComputeCandidateCost"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_track_space.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x140650190",
+  "made_on_target": "0x140650190",
+  "twin": "made on steam-26566308; the target 0x140650190 is KB 0x140650150: Ai_Ers_DecidePushReasons (0x6487e0) and Ai_Build_SpeedProfileAhead (0x650fd0) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140650190",
+    "target": "0x140650190"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "585b0c912d61e8a4a1a598d4776f3df1e746c96b275dcf6679418dc3b30071ee"
+  }
+ ]
+}
