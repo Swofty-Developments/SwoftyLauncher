@@ -187,6 +187,7 @@ impl Shell {
                     let opening = this.navigation.open_addon.as_ref() != Some(&id);
                     this.addons.opened_from = (opening && this.navigation.open_addon.is_none())
                         .then(|| (id.clone(), this.addons.scroll.logical_scroll_top()));
+                    this.addons.settings_addon = None;
                     this.navigation.open_addon = opening.then(|| id.clone());
                     cx.notify();
                 }
