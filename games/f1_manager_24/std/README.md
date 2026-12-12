@@ -51,7 +51,7 @@ and loading art are documented with the build).
 
 | Registry | Key | `data` | What it does |
 |---|---|---|---|
-| `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<language>": "..." }`, `en` required | Replaces the game's text for that key in every view, also where the game nests it in another key (`[RACE_NAME_YEAR:Race=[RACE_NAME_16]:...]`). The player's language is used, else `en` |
+| `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<culture>": "..." }`, `en` required | Replaces the game's text for that key in every view, also where the game nests it in another key (`[RACE_NAME_YEAR:Race=[RACE_NAME_16]:...]`). Texts are keyed by Unreal culture name (below); the player's culture is used, then its parent (`es-MX` -> `es`), then `en` |
 | `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP) | Replaces a game image |
 | `font` | a font family | `{ "file", "weight", "style" }` or `{ "files": [ ... ] }` | Registers the family for the addon's CSS |
 | `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element, `overlay` draws it over the game in that element's area (below) with the stock element still there, `hide` hides it |
@@ -139,6 +139,17 @@ An overlay is drawn in the area of the element's place: `race.timing_tower`, `ra
 `race.sim_speed`) in `weekend.top`; `race.team_radio` in `weekend.bottom`; `race.results`, `race.starting_grid` in
 `weekend.center`; `race.weather`, `race.track_conditions`, `race.minimap` in `weekend.right`; `menu.news` in
 `menu.right`. `std.game.elements()` lists every id with its place.
+
+### String languages
+
+A `string` record keys its texts by Unreal culture name, the names of the game's `Localization/Volta/<culture>`
+folders: `en`, `de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans` and `zh-Hant` have
+game text, and `ko`, `fi`, `sv`, `nb`, `da`, `th`, `hu` and `cs` are the game's other menu languages. The std lib
+reads the player's language from the game (`System.getLanguage()`, which tells Simplified from Traditional Chinese;
+the game's own short codes, `cz` for Czech and `zh` for both Chinese, are not used) and looks for that culture, then
+its parent (`es-MX` -> `es`), then `en`. The game reports Latin American Spanish as Spanish, so `es-MX` is picked
+when the game's locale is a Latin American country (the game's locale list has Mexico, Argentina, Chile and
+Colombia; any other Spanish-speaking Latin American country is matched too if the game ever reports one).
 
 ### Image keys
 

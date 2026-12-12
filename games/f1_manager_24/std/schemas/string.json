@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://swofty.net/schemas/f1_manager_24/std/1/string.json",
   "title": "string record data",
-  "description": "Replaces a game string by its localisation key (the record key, without brackets, for example TRACK_NAME_16). One text per language code; en is required and used for any language the record doesn't give.",
+  "description": "Replaces a game string by its localisation key (the record key, without brackets, for example TRACK_NAME_16). One text per language, keyed by Unreal culture name: the 14 the game ships text for (en, de, es, es-MX, fr, it, ja, nl, pl, pt, ru, tr, zh-Hans, zh-Hant) and the game's other menu languages (ko, fi, sv, nb, da, th, hu, cs). The player's culture is used, then its parent (es-MX -> es), then en, which is required.",
   "type": "object",
   "required": [
     "en"
@@ -11,16 +11,28 @@
     "en": {
       "type": "string"
     },
-    "ja": {
+    "de": {
       "type": "string"
     },
-    "de": {
+    "es": {
+      "type": "string"
+    },
+    "es-MX": {
       "type": "string"
     },
     "fr": {
       "type": "string"
     },
-    "es": {
+    "it": {
+      "type": "string"
+    },
+    "ja": {
+      "type": "string"
+    },
+    "nl": {
+      "type": "string"
+    },
+    "pl": {
       "type": "string"
     },
     "pt": {
@@ -29,13 +41,16 @@
     "ru": {
       "type": "string"
     },
+    "tr": {
+      "type": "string"
+    },
+    "zh-Hans": {
+      "type": "string"
+    },
+    "zh-Hant": {
+      "type": "string"
+    },
     "ko": {
-      "type": "string"
-    },
-    "it": {
-      "type": "string"
-    },
-    "nl": {
       "type": "string"
     },
     "fi": {
@@ -44,22 +59,13 @@
     "sv": {
       "type": "string"
     },
-    "no": {
+    "nb": {
       "type": "string"
     },
     "da": {
       "type": "string"
     },
-    "pl": {
-      "type": "string"
-    },
-    "zh": {
-      "type": "string"
-    },
     "th": {
-      "type": "string"
-    },
-    "tr": {
       "type": "string"
     },
     "hu": {
@@ -109,7 +115,8 @@
     },
     {
       "en": "Sepang International Circuit",
-      "de": "Sepang International Circuit",
+      "zh-Hans": "雪邦国际赛道",
+      "zh-Hant": "雪邦國際賽道",
       "when": {
         "option": "long_names",
         "not": false

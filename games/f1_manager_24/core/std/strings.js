@@ -6,24 +6,60 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     let System = null;
     let Localisation = null;
 
+    const CULTURES = ["en", "ja", "de", "fr", "es", "pt", "ru", "ko", "it", "nl", "fi", "sv", "nb", "da", "pl", "zh-Hans", "zh-Hant", "th", "tr", "hu", "cs"];
+    const CODES = { cz: "cs", no: "nb", zh: "zh-Hans" };
+    const LATIN_AMERICA = ["Argentina", "Bolivia", "Chile", "Colombia", "CostaRica", "Cuba", "DominicanRepublic", "Ecuador", "ElSalvador", "Guatemala", "Honduras", "Mexico", "Nicaragua", "Panama", "Paraguay", "Peru", "PuertoRico", "Uruguay", "Venezuela"];
+    const CULTURE_MS = 2000;
+    let cached = { culture: "en", at: -Infinity };
+
+    function cultureOf(language, locale, system) {
+        let c = typeof language === "number" ? CULTURES[language] : undefined;
+        if (!c) {
+            const code = system && system.LanguageCode ? system.LanguageCode[language] : language;
+            c = typeof code === "string" && code !== "unknown" ? (CODES[code] || code) : "en";
+        }
+        if (c === "es" && system && system.Locale && LATIN_AMERICA.indexOf(system.Locale[locale]) >= 0)
+            c = "es-MX";
+        return c;
+    }
+
     function language() {
+        const now = Date.now();
+        if (now - cached.at < CULTURE_MS)
+            return cached.culture;
+        let c = "en";
         try {
-            const code = System && System.LanguageCode && System.LanguageCode[System.getLanguage()];
-            return typeof code === "string" ? code : "en";
+            if (System && typeof System.getLanguage === "function")
+                c = cultureOf(System.getLanguage(), typeof System.getLocale === "function" ? System.getLocale() : null, System);
         }
         catch (e) {
-            return "en";
+            c = "en";
         }
+        cached = { culture: c, at: now };
+        return c;
+    }
+
+    function candidates(culture) {
+        const out = [culture];
+        let c = culture;
+        while (c.lastIndexOf("-") > 0) {
+            c = c.slice(0, c.lastIndexOf("-"));
+            out.push(c);
+        }
+        if (out.indexOf("en") < 0)
+            out.push("en");
+        return out;
     }
 
     function lookup(key) {
         const entry = strings.get(key);
         if (!entry)
             return undefined;
-        const lang = language();
-        if (typeof entry.data[lang] === "string")
-            return entry.data[lang];
-        return typeof entry.data.en === "string" ? entry.data.en : undefined;
+        for (const c of candidates(language())) {
+            if (typeof entry.data[c] === "string")
+                return entry.data[c];
+        }
+        return undefined;
     }
 
     function tokenOf(str) {
@@ -136,5 +172,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.nested = nested;
     exports.display = display;
     exports.language = language;
+    exports.cultureOf = cultureOf;
+    exports.candidates = candidates;
     exports.keys = () => Array.from(strings.keys());
 });
