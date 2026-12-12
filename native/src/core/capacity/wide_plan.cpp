@@ -49,12 +49,13 @@ bool keep(std::span<safetyhook::MidHook> hooks)
     return true;
 }
 
-void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std::atomic<bool> &seen, const char *what)
+void fill_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, uint32_t value, std::atomic<bool> &seen,
+                const char *what)
 {
     if (!owner)
         return;
     for (uint32_t offset : at)
-        std::memset(reinterpret_cast<uint8_t *>(owner) + offset, 0, sizeof(uint32_t));
+        std::memcpy(reinterpret_cast<uint8_t *>(owner) + offset, &value, sizeof value);
     if (seen.exchange(true))
         return;
     char offsets[96] = {};
@@ -63,7 +64,17 @@ void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std
         int n = std::snprintf(offsets + len, sizeof offsets - len, "%s+0x%x", i ? ", " : "", at[i]);
         len += n > 0 ? size_t(n) : 0;
     }
-    swofty::log("[cap] %s: %s 0x%llx: upper halves %s zeroed (logged once)", p.name, what, (unsigned long long)owner, offsets);
+    if (value)
+        swofty::log("[cap] %s: %s 0x%llx: upper halves %s set to 0x%x (logged once)", p.name, what, (unsigned long long)owner,
+                    offsets, value);
+    else
+        swofty::log("[cap] %s: %s 0x%llx: upper halves %s zeroed (logged once)", p.name, what, (unsigned long long)owner,
+                    offsets);
+}
+
+void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std::atomic<bool> &seen, const char *what)
+{
+    fill_upper(p, owner, at, 0, seen, what);
 }
 
 }
