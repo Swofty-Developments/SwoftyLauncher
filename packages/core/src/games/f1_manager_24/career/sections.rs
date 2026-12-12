@@ -668,7 +668,7 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             id: "facilities",
             title: title("facilities").into(),
             row_id: "h.rowid",
-            row_label: "t.TeamName || char(31) || bt.Name".into(),
+            row_label: "t.TeamName || char(31) || char(30) || bt.Name".into(),
             locked: "0",
             from: "FROM Buildings_HQ h JOIN Teams t ON t.TeamID = h.TeamID \
                    JOIN Building_Enum_Types bt ON bt.Type = h.BuildingType \
@@ -689,14 +689,15 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             id: "car",
             title: title("car").into(),
             row_id: "v.rowid",
-            row_label: "t.TeamName || char(31) || pt.Name || char(31) || ps.Name".into(),
+            row_label: "t.TeamName || char(31) || char(30) || pt.Name || char(31) || char(30) || ps.Name".into(),
             locked: "0",
             from: "FROM (SELECT DISTINCT TeamID, DesignID FROM Parts_CarLoadout WHERE DesignID IS NOT NULL) l \
                    JOIN Teams t ON t.TeamID = l.TeamID JOIN Parts_Designs d ON d.DesignID = l.DesignID \
                    JOIN Parts_Enum_Type pt ON pt.Value = d.PartType \
                    JOIN Parts_Designs_StatValues v ON v.DesignID = d.DesignID \
                    JOIN Parts_Enum_Stats ps ON ps.Value = v.PartStat \
-                   WHERE t.Formula = 1 ORDER BY t.TeamID, d.PartType, d.DesignID, v.PartStat"
+                   WHERE t.Formula = 1 AND ps.Name NOT LIKE 'DEPRECATED%' \
+                   ORDER BY t.TeamID, d.PartType, d.DesignID, v.PartStat"
                 .into(),
             fields: Builder::new()
                 .show("team", "Team", Kind::Text, "t.TeamName")
@@ -711,7 +712,7 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             id: "parts",
             title: title("parts").into(),
             row_id: "i.ItemID",
-            row_label: "t.TeamName || char(31) || pt.Name || ' #' || i.ManufactureNumber".into(),
+            row_label: "t.TeamName || char(31) || char(30) || pt.Name || ' #' || i.ManufactureNumber".into(),
             locked: "0",
             from: "FROM Parts_Items i JOIN Parts_Designs d ON d.DesignID = i.DesignID \
                    JOIN Teams t ON t.TeamID = d.TeamID JOIN Parts_Enum_Type pt ON pt.Value = d.PartType \
@@ -732,7 +733,7 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
             title: title("calendar").into(),
             row_id: "r.RaceID",
             row_label: "'Round ' || (SELECT count(*) FROM Races r2 WHERE r2.SeasonID = r.SeasonID AND r2.Day <= r.Day) \
-                        || char(31) || rt.Name"
+                        || char(31) || char(30) || rt.Name"
                 .into(),
             locked: "r.State = 2",
             from: "FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
@@ -866,6 +867,15 @@ fn spec(db: &Db, id: &str) -> Result<Spec> {
     Ok(s)
 }
 
+/// A part of a row's label: a name key read as its name, spaced out when it starts with the record separator
+/// (`char(30)` in a section's label query), as for a track's or a part's key.
+fn label_part(part: &str) -> String {
+    match part.strip_prefix('\u{1e}') {
+        Some(key) => names::spaced(&names::pretty(key)),
+        None => names::pretty(part),
+    }
+}
+
 fn label_text(label: Label, raw: &str) -> String {
     let p = names::pretty(raw);
     match label {
@@ -913,7 +923,7 @@ fn show(kind: Kind, value: &Cell, today: i64, choices: Option<&[(i64, String)]>)
             .map(|r| format!("{:.1}%", r * 100.0))
             .unwrap_or_else(|| v.text()),
         (Kind::Real, Cell::Real(r)) => {
-            let s = format!("{r:.3}");
+            let s = format!("{r:.2}");
             s.trim_end_matches('0').trim_end_matches('.').to_owned()
         }
         (Kind::Choice, v) => v
@@ -1051,7 +1061,7 @@ pub fn view(db: &Db, id: &str) -> Result<View> {
             id: row_id,
             label: label
                 .split('\u{1f}')
-                .map(names::pretty)
+                .map(label_part)
                 .collect::<Vec<_>>()
                 .join(" "),
             cells: out,

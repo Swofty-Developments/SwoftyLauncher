@@ -696,6 +696,8 @@ fn a_rating_moves_its_value_along_the_designs_line() {
         panic!("value is a number");
     };
     assert!((v - 647.6).abs() < 0.01, "{v}");
+    assert!(car.row(3).unwrap().label.ends_with(" Low Speed Downforce"));
+    assert!(car.rows.iter().all(|r| !r.label.contains("DEPRECATED")));
 }
 
 #[test]
