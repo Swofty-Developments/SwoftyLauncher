@@ -5,6 +5,7 @@
 #include "core/capacity/plans_ai_overtake_sides.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
 #include "core/capacity/plans_vehicle_helper.hpp"
 #include "core/capacity/plans_pit.hpp"
@@ -32,6 +33,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &pit::manager_plan,
                                  &ai_track_space::plan,
                                  &ers_use_data::plan,
+                                 &marshal_zone::plan,
                                  &vehicle_caches::tether_plan,
                                  &vehicle_caches::formation_plan,
                                  &ai_lateral_gaps::plan,

@@ -4,7 +4,8 @@
 // ids 0 to 26 by the loop at 0x143580d34). Sess_MarshalZone_UpdateZoneVehicles (0x14357e850) walks the session's
 // vehicles and reads the slot of each car's id, so id 27 reads the pointer at +0x1190 and the update dereferences a
 // field of that object as a vehicle's zone state. The hook sits on the walk's id load and skips the cars from 27 on to
-// the next vehicle, so they stay out of the marshal zones until a plan grows the table to 64.
+// the next vehicle, so they stay out of the marshal zones until a plan grows the table to 64. Once the marshal zone plan
+// applied (plans_marshal_zone.cpp, the table moved to 64 slots) it lets every car through.
 //
 // SWOFTY_CAP_MARSHAL_ZONE_CLAMP=1 turns it on (off by default).
 namespace marshal_zone_clamp_attach {
@@ -23,7 +24,7 @@ std::atomic<bool> reported{};
 void walk_id(safetyhook::Context &c)
 {
     const uint64_t id = *reinterpret_cast<const uint8_t *>(c.r10 + VEHICLE_ID);
-    if (id < SLOTS)
+    if (id < SLOTS || swofty_core::capacity::marshal_zone::grown())
         return;
     c.rip = image_base() + WALK_NEXT_RVA;
     if (!reported.exchange(true))
