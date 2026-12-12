@@ -112,7 +112,7 @@ impl Shell {
             .child(
                 v_flex()
                     .flex_1()
-                    .flex_basis(px(220.))
+                    .flex_basis(px(150.))
                     .min_w_0()
                     .gap(px(2.))
                     .child(

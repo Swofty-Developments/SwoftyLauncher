@@ -1,51 +1,69 @@
+use super::AddonsPage;
 use super::filters::counted;
 use super::model::Tab;
+use super::needs::NeedKind;
+use super::panel_fit::readable_req;
 use super::row::fallback_icon;
-use crate::features::browser::{Browser, View};
-use crate::services::library::{AddonItem, Source};
+use crate::features::browser::View;
+use crate::services::library::{AddonItem, Source, Type};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::{addon_icon, logo};
+use crate::ui::{Segmented, addon_icon, logo};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::manifest::{AddonManifest, Category};
 use swofty_core::profile::VANILLA;
 use swofty_i18n::{tr, trf};
 
-/// A link in the panel's hero, as the author's name or View in Discover.
-fn hero_link(id: &'static str, text: impl Into<SharedString>, p: Palette) -> Stateful<Div> {
+/// A small fact about an addon under its name, tinted when it needs attention or is good news.
+fn chip(icon: Option<IconName>, text: impl Into<SharedString>, tint: Option<Hsla>, p: Palette) -> Div {
     h_flex()
-        .id(id)
+        .h(px(22.))
+        .px(px(7.))
         .gap(px(4.))
-        .min_w_0()
-        .cursor_pointer()
-        .text_color(p.accent)
-        .hover(move |s| s.text_color(p.accent_hover).underline())
-        .child(div().min_w_0().truncate().child(text.into()))
+        .flex_shrink_0()
+        .rounded(px(4.))
+        .text_size(px(11.5))
+        .whitespace_nowrap()
+        .map(|d| match tint {
+            Some(c) => d.bg(c.opacity(0.12)).text_color(c),
+            None => d.bg(p.hover).text_color(p.text_muted),
+        })
+        .children(icon.map(|i| Icon::new(i).size(px(11.))))
+        .child(text.into())
 }
 
 impl Shell {
-    /// The top of the side panel: icon, name and version, the author, View in Discover and close.
+    /// The top of the side panel: icon, name, version and author, the switch, the menu and close.
     pub(super) fn detail_hero(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
         let man = &m.manifest;
-        let id = man.id.clone();
         let icon = match &m.icon {
             _ if man.is_builtin() => logo(48.),
             Some(icon) => addon_icon(icon, 48., p),
             None => fallback_icon(m, 48., p),
         };
-        let listed = self.browser.find(&id);
-        let owner = listed
+        let owner = self
+            .browser
+            .find(&man.id)
             .and_then(|a| a.owner())
             .map(|o| (o.id.clone(), o.name.clone()));
         let author: Option<AnyElement> = match owner {
             Some((owner, name)) => {
-                let from = id.clone();
+                let from = man.id.clone();
                 Some(
-                    hero_link("detail-author", name, p)
+                    div()
+                        .id("detail-author")
+                        .min_w_0()
+                        .truncate()
+                        .cursor_pointer()
+                        .text_color(p.accent)
+                        .hover(move |s| s.text_color(p.accent_hover).underline())
+                        .child(name)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.browse_from_addons(&from, View::Author(owner.clone()), cx)
                         }))
@@ -57,28 +75,21 @@ impl Shell {
                 a => Some(div().min_w_0().truncate().child(a.to_owned()).into_any_element()),
             },
         };
-        let discover = listed.is_some().then(|| {
-            let from = id.clone();
-            hero_link("detail-discover", tr("View in Discover"), p)
-                .child(Icon::new(IconName::ArrowUpRight).size(px(12.)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browse_from_addons(&from, View::Addon(from.clone()), cx)
-                }))
-        });
         h_flex()
-            .gap(px(14.))
-            .items_start()
+            .gap(px(12.))
+            .items_center()
             .child(div().flex_shrink_0().child(icon))
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
+                    .gap(px(2.))
                     .child(
                         div()
                             .min_w_0()
-                            .text_size(px(17.))
-                            .line_height(px(22.))
+                            .line_clamp(2)
+                            .text_size(px(16.))
+                            .line_height(px(21.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(man.name.clone()),
                     )
@@ -99,146 +110,266 @@ impl Shell {
                                     .child(div().flex_shrink_0().child(tr("by")))
                                     .child(a)
                             }),
-                    )
-                    .children(discover.map(|d| d.text_size(px(13.)))),
+                    ),
             )
             .child(
-                Button::new("detail-close")
-                    .ghost()
-                    .tap_xs()
-                    .icon(IconName::X)
-                    .tooltip(tr("Close"))
-                    .on_click(cx.listener(|this, _, _, cx| this.close_addon_panel(cx))),
+                h_flex()
+                    .flex_shrink_0()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(self.panel_switch(m, p, cx))
+                    .child(self.panel_menu(m, p, cx))
+                    .child(
+                        Button::new("detail-close")
+                            .ghost()
+                            .tap_xs()
+                            .icon(IconName::X)
+                            .tooltip(tr("Close"))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_addon_panel(cx))),
+                    ),
             )
     }
 
-    /// Turn on or off, Update, Edit in DB Editor and Uninstall, as the addon allows.
-    pub(super) fn detail_actions(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+    /// The addon's On/Off switch, a lock for one that is always on, or Open in Shaders for a shader pack.
+    fn panel_switch(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let man = &m.manifest;
         let id = man.id.clone();
-        let vanilla = self.vanilla();
-        let mut left: Vec<AnyElement> = Vec::new();
         if man.is_shader_only() {
-            let open = id.clone();
-            left.push(
-                Button::new("detail-shaders")
-                    .outline()
-                    .tap_sm()
-                    .icon(IconName::Palette)
-                    .label(tr("Open in Shaders"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_shaders_for(&open, cx)))
-                    .into_any_element(),
-            );
-        } else if m.locked {
-            left.push(
-                h_flex()
-                    .gap(px(5.))
-                    .text_size(px(12.))
-                    .text_color(p.text_placeholder)
-                    .child(Icon::new(IconName::Lock).size(px(12.)))
-                    .child(match vanilla {
-                        true => trf!("Off in {vanilla}", vanilla = VANILLA),
-                        false => tr("Always on").to_owned(),
-                    })
-                    .into_any_element(),
-            );
-        } else if !vanilla {
-            let (on, target) = (m.enabled, id.clone());
-            left.push(
-                Button::new("detail-switch")
-                    .map(|b| if on { b.outline() } else { b.primary() })
-                    .tap_sm()
-                    .icon(if on { IconName::PowerOff } else { IconName::Power })
-                    .label(if on { tr("Turn off") } else { tr("Turn on") })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_addon_enabled(&target, !on, window, cx)
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if let Some(update) = self.catalog_update(&id).filter(|_| self.browser.has(&id)) {
-            let (target, working) = (id.clone(), self.browser.installing(&id));
-            left.push(
-                Button::new("detail-update")
-                    .outline()
-                    .tap_sm()
-                    .icon(IconName::CircleArrowUp)
-                    .label(trf!("Update to {v}", v = update.to.version))
-                    .loading(working)
-                    .disabled(working || self.launching())
-                    .on_click(cx.listener(move |this, _, _, cx| Browser::install(this, &target, cx)))
-                    .into_any_element(),
-            );
-        }
-        if m.source == Source::DbEditor {
-            let target = id.clone();
-            left.push(
-                Button::new("detail-edit-db")
-                    .outline()
-                    .tap_sm()
-                    .icon(IconName::Database)
-                    .label(tr("Edit in DB Editor"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.db_edit_addon(&target, cx)))
-                    .into_any_element(),
-            );
-        }
-        let uninstall = (m.source != Source::Builtin && !m.locked).then(|| {
-            let (target, name) = (id.clone(), man.name.clone());
-            Button::new("detail-remove")
+            return Button::new("detail-shaders")
                 .ghost()
                 .tap_sm()
-                .icon(IconName::Trash)
-                .label(tr("Uninstall"))
-                .text_color(p.error)
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.remove_addon(&target, &name, window, cx)),
-                )
-        });
-        (!left.is_empty() || uninstall.is_some()).then(|| {
-            h_flex()
-                .flex_wrap()
-                .gap(px(8.))
-                .items_center()
-                .children(left)
-                .child(div().flex_1())
-                .children(uninstall)
-        })
+                .icon(IconName::Palette)
+                .tooltip(tr("Open in Shaders"))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_shaders_for(&id, cx)))
+                .into_any_element();
+        }
+        if m.locked {
+            return h_flex()
+                .gap(px(5.))
+                .mr(px(4.))
+                .text_size(px(12.))
+                .text_color(p.text_placeholder)
+                .whitespace_nowrap()
+                .child(Icon::new(IconName::Lock).size(px(12.)))
+                .child(match self.vanilla() {
+                    true => trf!("Off in {vanilla}", vanilla = VANILLA),
+                    false => tr("Always on").to_owned(),
+                })
+                .into_any_element();
+        }
+        div()
+            .mr(px(6.))
+            .child(self.toggle(
+                format!("detail-toggle-{id}"),
+                m.enabled && !self.vanilla(),
+                cx,
+                move |this, on, window, cx| this.set_addon_enabled(&id, on, window, cx),
+            ))
+            .into_any_element()
     }
 
-    /// Overview · Settings · Changelog · Conflicts, the open one underlined.
-    pub(super) fn addon_panel_tabs(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// `⋯`: View in Discover, Open folder, Open in Shaders, Edit in DB Editor, Check conflicts and
+    /// Uninstall, as the addon allows.
+    pub(super) fn panel_menu(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let man = &m.manifest;
+        let id = man.id.clone();
+        let name = man.name.clone();
+        let shell = cx.entity().downgrade();
+        let listed = self.browser.find(&id).is_some();
+        let folder = (m.source != Source::Builtin).then(|| self.store.addons_dir().join(&id));
+        let shaders = man.is_shader_only();
+        let db = m.source == Source::DbEditor;
+        let checkable = !self.vanilla() && !self.addons.conflicts.checking && !self.launching();
+        let removable = m.source != Source::Builtin && !m.locked;
+        Button::new("detail-menu")
+            .ghost()
+            .tap_xs()
+            .icon(IconName::Ellipsis)
+            .tooltip(tr("More"))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                if listed {
+                    let (shell, id) = (shell.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("View in Discover"))
+                            .icon(IconName::ArrowUpRight)
+                            .on_click(move |_, _, cx| {
+                                shell
+                                    .update(cx, |s, cx| {
+                                        s.browse_from_addons(&id, View::Addon(id.clone()), cx)
+                                    })
+                                    .ok();
+                            }),
+                    );
+                }
+                if let Some(dir) = folder.clone() {
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Open folder"))
+                            .icon(IconName::FolderOpen)
+                            .on_click(move |_, _, cx| crate::services::reveal::show(&dir, cx)),
+                    );
+                }
+                if shaders {
+                    let (shell, id) = (shell.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Open in Shaders"))
+                            .icon(IconName::Palette)
+                            .on_click(move |_, _, cx| {
+                                shell.update(cx, |s, cx| s.open_shaders_for(&id, cx)).ok();
+                            }),
+                    );
+                }
+                if db {
+                    let (shell, id) = (shell.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Edit in DB Editor"))
+                            .icon(IconName::Database)
+                            .on_click(move |_, _, cx| {
+                                shell.update(cx, |s, cx| s.db_edit_addon(&id, cx)).ok();
+                            }),
+                    );
+                }
+                let check = shell.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(tr("Check conflicts"))
+                        .icon(IconName::RefreshCw)
+                        .disabled(!checkable)
+                        .on_click(move |_, _, cx| {
+                            check
+                                .update(cx, |s, cx| {
+                                    s.addons.tab = Tab::Conflicts;
+                                    AddonsPage::check(s, cx)
+                                })
+                                .ok();
+                        }),
+                );
+                if removable {
+                    let (shell, id, name) = (shell.clone(), id.clone(), name.clone());
+                    menu = menu.separator().item(
+                        PopupMenuItem::element(move |_, _| {
+                            h_flex()
+                                .gap(px(8.))
+                                .text_color(p.error)
+                                .child(Icon::new(IconName::Trash).size(px(14.)))
+                                .child(tr("Uninstall"))
+                        })
+                        .on_click(move |_, window, cx| {
+                            shell
+                                .update(cx, |s, cx| s.remove_addon(&id, &name, window, cx))
+                                .ok();
+                        }),
+                    );
+                }
+                menu
+            })
+    }
+
+    /// Small facts under the hero: type, category, source, load order, game version and requirements.
+    pub(super) fn detail_chips(&self, m: &AddonItem, p: Palette) -> Div {
+        let man = &m.manifest;
+        let mut chips: Vec<Div> = Vec::new();
+        if !man.kind.is_empty() {
+            chips.push(chip(None, Type::list(m), None, p));
+        }
+        if m.category().is_some() || m.source != Source::Builtin {
+            let category = m.category().map_or(tr("Uncategorised"), Category::label);
+            chips.push(chip(None, category, None, p));
+        }
+        if m.source != Source::Installed {
+            chips.push(chip(None, m.source.label(), None, p));
+        }
+        let (positions, loaded) = self.positions();
+        if let Some(i) = positions.get(man.id.as_str()) {
+            chips.push(chip(None, trf!("Load {i}/{n}", i = i, n = loaded), None, p));
+        }
+        chips.push(self.compat_chip(man, p));
+        let needs = self.needs(m);
+        for r in &man.requires {
+            let named = format!(
+                "{} {}",
+                self.addon_name(&r.id),
+                readable_req(&r.version.to_string())
+            );
+            let named = named.trim_end();
+            let need = needs.iter().find(|n| n.id == r.id);
+            let text = match need.map(|n| &n.kind) {
+                Some(NeedKind::Missing) => trf!("Requires {named}, not installed", named = named),
+                Some(NeedKind::Off) => trf!("Requires {named}, off", named = named),
+                Some(NeedKind::Version { found }) => {
+                    trf!(
+                        "Requires {named}, {found} installed",
+                        named = named,
+                        found = found
+                    )
+                }
+                Some(NeedKind::Below) | None => trf!("Requires {named}", named = named),
+            };
+            let tint = need.filter(|n| n.blocks()).map(|_| p.warning);
+            chips.push(chip(tint.map(|_| IconName::TriangleAlert), text, tint, p));
+        }
+        h_flex().flex_wrap().gap(px(6.)).children(chips)
+    }
+
+    fn compat_chip(&self, man: &AddonManifest, p: Palette) -> Div {
+        let made_for = man
+            .compat
+            .game_builds
+            .iter()
+            .map(|b| {
+                b.to_string()
+                    .trim_start_matches(['>', '<', '=', '^', '~'])
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        match self.game.install.as_ref().and_then(|i| i.build_id) {
+            _ if man.compat.game_builds.is_empty() => chip(None, tr("Any game version"), None, p),
+            Some(b) if man.compat.accepts_build(b) => chip(
+                Some(IconName::Check),
+                tr("Works with this game version"),
+                Some(p.success),
+                p,
+            ),
+            Some(b) => chip(
+                Some(IconName::TriangleAlert),
+                trf!(
+                    "Made for build {made_for}, yours is {b}",
+                    made_for = made_for,
+                    b = b
+                ),
+                Some(p.warning),
+                p,
+            ),
+            None => chip(
+                None,
+                trf!("Made for build {made_for}", made_for = made_for),
+                None,
+                p,
+            ),
+        }
+    }
+
+    /// Settings · Changelog · Conflicts, for an addon with settings.
+    pub(super) fn panel_views(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Segmented {
         let conflicts = self.pairs_of(&m.manifest.id).count();
-        let has_settings = !m.manifest.options.is_empty();
-        h_flex()
-            .gap(px(18.))
-            .border_b_1()
-            .border_color(p.border_variant)
-            .children(Tab::ALL.into_iter().map(|t| {
-                let active = self.addons.tab == t;
-                let empty = t == Tab::Settings && !has_settings;
+        let settings = m.manifest.options.len();
+        let shell = cx.entity().downgrade();
+        Tab::ALL
+            .into_iter()
+            .fold(Segmented::new("detail-views", p), |seg, t| {
                 let text = match t {
+                    Tab::Settings => counted(t.label(), settings),
                     Tab::Conflicts => counted(t.label(), conflicts),
-                    _ => t.label().to_owned(),
+                    Tab::Changelog => t.label().to_owned(),
                 };
-                div()
-                    .id(SharedString::from(format!("detail-tab-{t:?}")))
-                    .pb(px(8.))
-                    .border_b_2()
-                    .border_color(if active { p.accent } else { transparent_black() })
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .map(|d| match (active, empty) {
-                        (true, _) => d.text_color(p.text),
-                        (false, true) => d.text_color(p.text_placeholder),
-                        (false, false) => d.text_color(p.text_muted),
-                    })
-                    .hover(move |s| s.text_color(p.text))
-                    .child(text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.addons.tab = t;
-                        cx.notify();
-                    }))
-            }))
+                let shell = shell.clone();
+                seg.item(text, self.addons.tab == t, move |_, cx| {
+                    shell
+                        .update(cx, |s, cx| {
+                            s.addons.tab = t;
+                            cx.notify();
+                        })
+                        .ok();
+                })
+            })
     }
 }

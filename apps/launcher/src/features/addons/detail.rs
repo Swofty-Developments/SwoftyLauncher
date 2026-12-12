@@ -1,8 +1,9 @@
+use super::SPLIT_AT;
 use super::model::{Tab, back_offset, row_of};
-use super::needs::{Need, NeedKind};
+use super::panel_fit::{overflows, panel_width};
 use super::row::experimental_labels;
-use super::{DETAIL_W, SPLIT_AT};
-use crate::services::library::{AddonItem, Changes, Source, Type};
+use crate::features::browser::Browser;
+use crate::services::library::{AddonItem, Changes, Source};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
@@ -13,10 +14,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::manifest::{AddonManifest, Category};
-use swofty_core::profile::VANILLA;
 use swofty_core::profile::folders::{self};
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
+
+/// The lines of description the panel shows above an addon's settings before More.
+const DESCRIPTION_LINES: usize = 2;
 
 /// The value of the Source code row: a link to the addon's source, or a note that it names none.
 pub(super) fn source_code(url: Option<&str>, p: Palette) -> AnyElement {
@@ -38,6 +40,8 @@ pub(super) fn source_code(url: Option<&str>, p: Palette) -> AnyElement {
 }
 
 impl Shell {
+    /// The selected addon's panel: beside the list on wide pages, or under its row (`inline`) on narrow ones.
+    /// Its settings come first; an addon without settings shows what it is and its changelog instead.
     pub(super) fn addon_detail(
         &mut self,
         id: &str,
@@ -45,24 +49,34 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tab = self.addons.tab;
-        let body = match tab {
-            Tab::Overview => self.detail_overview(id, p, cx),
-            Tab::Settings => self.detail_settings(id, p, cx),
-            Tab::Changelog => self.detail_changelog(id, p, cx),
-            Tab::Conflicts => self.conflicts_block(id, p, cx).into_any_element(),
+        let width = match inline {
+            true => self.layout.content_width - 40.,
+            false => panel_width(self.layout.content_width),
         };
+        let settings = self
+            .library
+            .addons
+            .iter()
+            .any(|a| a.manifest.id == id && !a.manifest.options.is_empty());
+        let body = self.panel_body(id, settings, width - 36., p, cx);
         let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
-        let actions = self.detail_actions(m, p, cx);
-        let tabs = self.addon_panel_tabs(m, p, cx);
-        let key = SharedString::from(format!("detail-{id}-{tab:?}"));
+        let chips = self.detail_chips(m, p);
+        let views = settings.then(|| h_flex().child(self.panel_views(m, p, cx)));
+        let tab = self.addons.tab;
+        let key = SharedString::from(format!("detail-{id}-{settings}-{tab:?}"));
         if inline {
             return v_flex()
                 .gap(px(14.))
-                .children(actions)
-                .child(tabs)
+                .child(
+                    h_flex()
+                        .gap(px(10.))
+                        .items_start()
+                        .child(div().flex_1().min_w_0().child(chips))
+                        .child(self.panel_menu(m, p, cx)),
+                )
+                .children(views)
                 .child(body)
                 .id(key)
                 .flex_shrink_0()
@@ -76,7 +90,7 @@ impl Shell {
         }
         let hero = self.detail_hero(m, p, cx);
         v_flex()
-            .w(px(DETAIL_W))
+            .w(px(width))
             .flex_shrink_0()
             .h_full()
             .rounded(px(8.))
@@ -89,10 +103,13 @@ impl Shell {
                     .flex_shrink_0()
                     .px(px(18.))
                     .pt(px(16.))
-                    .gap(px(14.))
+                    .pb(px(14.))
+                    .gap(px(12.))
+                    .border_b_1()
+                    .border_color(p.border_variant)
                     .child(hero)
-                    .children(actions)
-                    .child(tabs),
+                    .child(chips)
+                    .children(views),
             )
             .child(
                 div()
@@ -103,54 +120,134 @@ impl Shell {
             .into_any_element()
     }
 
-    fn detail_overview(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let changes = self.changes_of(id);
+    /// What the panel scrolls: warnings and an update first, then the open view.
+    fn panel_body(
+        &mut self,
+        id: &str,
+        settings: bool,
+        width: f32,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let main = match (settings, self.addons.tab) {
+            (true, Tab::Settings) => self.settings_view(id, width, p, cx),
+            (true, Tab::Changelog) => self.detail_changelog(id, p, cx),
+            (true, Tab::Conflicts) => self.conflicts_block(id, p, cx).into_any_element(),
+            (false, _) => self.about_view(id, p, cx),
+        };
         let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
-        let man = &m.manifest;
         v_flex()
             .gap(px(18.))
             .children(self.withdrawn_callout(m, cx))
+            .children(self.update_callout(m, settings, cx))
+            .children(self.conflicts_callout(m, settings, cx))
             .children(self.problem_list(id, p, cx))
-            .when_some(man.description.clone(), |d, text| {
-                d.child(
+            .child(main)
+            .into_any_element()
+    }
+
+    /// The description folded to two lines, the addon's settings, then Details.
+    fn settings_view(&mut self, id: &str, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let details = self.detail_details(id, true, p, cx);
+        let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
+            return div().into_any_element();
+        };
+        v_flex()
+            .gap(px(18.))
+            .children(self.description(m, Some(width), p, cx))
+            .child(self.options_panel(&m.manifest, p, cx))
+            .child(details)
+            .into_any_element()
+    }
+
+    /// For an addon without settings: its description, what it changes, the Addon Browser's side, its
+    /// changelog and conflicts, then Details.
+    fn about_view(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let changes = self.changes_of(id);
+        let changelog = self.registry_changelog(id, p, cx);
+        let details = self.detail_details(id, false, p, cx);
+        let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
+            return div().into_any_element();
+        };
+        let checked = self.addons.conflicts.report.is_some()
+            || self.pairs_of(id).next().is_some()
+            || self.addons.status.contains_key(id);
+        v_flex()
+            .gap(px(22.))
+            .children(self.description(m, None, p, cx))
+            .child(detail_what(m, &changes, p))
+            .children(self.registry_section(id, p, cx))
+            .children(changelog)
+            .when(checked && !self.vanilla(), |d| {
+                d.child(self.conflicts_block(id, p, cx))
+            })
+            .child(details)
+            .into_any_element()
+    }
+
+    /// The addon's description, folded to two lines with More when `fold` gives the width it wraps at.
+    fn description(
+        &self,
+        m: &AddonItem,
+        fold: Option<f32>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let text = m.manifest.description.clone().filter(|t| !t.trim().is_empty())?;
+        let id = m.manifest.id.clone();
+        let long = fold.is_some_and(|w| overflows(&text, w, DESCRIPTION_LINES));
+        let open = self.addons.more.as_deref() == Some(id.as_str());
+        let more = long.then(|| {
+            div()
+                .id("detail-more")
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(p.accent)
+                .hover(move |s| s.text_color(p.accent_hover))
+                .child(if open { tr("Less") } else { tr("More") })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.addons.more = match this.addons.more.as_deref() == Some(id.as_str()) {
+                        true => None,
+                        false => Some(id.clone()),
+                    };
+                    cx.notify();
+                }))
+        });
+        Some(
+            v_flex()
+                .gap(px(4.))
+                .items_start()
+                .child(
                     div()
                         .text_size(px(13.))
                         .line_height(px(20.))
                         .text_color(p.text_muted)
+                        .when(long && !open, |d| d.line_clamp(DESCRIPTION_LINES).text_ellipsis())
                         .child(text),
                 )
-            })
-            .child(self.detail_facts(m, p, cx))
-            .children(self.registry_section(id, p, cx))
-            .child(detail_what(m, &changes, p))
-            .child(self.detail_advanced(man, p, cx))
-            .into_any_element()
-    }
-
-    fn detail_settings(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        match self.library.addons.iter().find(|a| a.manifest.id == id) {
-            Some(m) if !m.manifest.options.is_empty() => {
-                self.options_panel(&m.manifest, p, cx).into_any_element()
-            }
-            _ => tab_note(tr("This addon has no settings"), p),
-        }
+                .children(more)
+                .into_any_element(),
+        )
     }
 
     fn detail_changelog(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        self.registry_changelog(id, p, cx)
+            .unwrap_or_else(|| match self.browser.has(id) {
+                true => tab_note(tr("The Addon Browser has no changelog for it yet"), p),
+                false => tab_note(tr("Only addons from the Addon Browser show a changelog here"), p),
+            })
+    }
+
+    fn registry_changelog(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let version = self
             .library
             .addons
             .iter()
             .find(|a| a.manifest.id == id && a.source != Source::Builtin)
-            .map(|a| a.manifest.version.clone());
-        version
-            .and_then(|v| self.changelog_section(id, &v, p, cx))
-            .unwrap_or_else(|| match self.browser.has(id) {
-                true => tab_note(tr("The Addon Browser has no changelog for it yet"), p),
-                false => tab_note(tr("Only addons from the Addon Browser show a changelog here"), p),
-            })
+            .map(|a| a.manifest.version.clone())?;
+        self.changelog_section(id, &version, p, cx)
     }
 
     /// Back and the addon's name, at the top of its panel.
@@ -171,7 +268,8 @@ impl Shell {
         let Some(id) = self.navigation.open_addon.take() else {
             return;
         };
-        self.addons.tab = Tab::Overview;
+        self.addons.tab = Tab::Settings;
+        self.addons.more = None;
         let opened_from = self.addons.opened_from.take();
         let a = &self.addons;
         if self.layout.content_width < SPLIT_AT
@@ -186,11 +284,162 @@ impl Shell {
 }
 
 impl Shell {
+    /// "Version 1.2 is available" with Update, when the Addon Browser has a newer version.
+    fn update_callout(&self, m: &AddonItem, settings: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let id = m.manifest.id.clone();
+        let update = self.catalog_update(&id).filter(|_| self.browser.has(&id))?;
+        let working = self.browser.installing(&id);
+        let changelog = (settings && self.addons.tab != Tab::Changelog).then(|| {
+            Button::new("detail-update-changes")
+                .ghost()
+                .tap_sm()
+                .label(tr("What's new"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.addons.tab = Tab::Changelog;
+                    cx.notify();
+                }))
+        });
+        let target = id.clone();
+        let actions = h_flex()
+            .gap(px(8.))
+            .child(
+                Button::new("detail-update")
+                    .primary()
+                    .tap_sm()
+                    .icon(IconName::CircleArrowUp)
+                    .label(trf!("Update to {v}", v = update.to.version))
+                    .loading(working)
+                    .disabled(working || self.launching())
+                    .on_click(cx.listener(move |this, _, _, cx| Browser::install(this, &target, cx))),
+            )
+            .children(changelog);
+        Some(
+            Callout::info(trf!("You have {v}.", v = m.manifest.version))
+                .icon(IconName::CircleArrowUp)
+                .title(tr("Update available"))
+                .actions(actions)
+                .into_any_element(),
+        )
+    }
+
+    /// The addon's conflicts with other addons that are on, at the top of the panel, with Show for an
+    /// addon whose conflicts are a view of their own.
+    fn conflicts_callout(&self, m: &AddonItem, settings: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if settings && self.addons.tab == Tab::Conflicts {
+            return None;
+        }
+        let pairs = self.live_pairs(m);
+        if pairs.is_empty() {
+            return None;
+        }
+        let id = m.manifest.id.as_str();
+        let lines: Vec<String> = pairs
+            .iter()
+            .map(|pair| {
+                let counts = super::conflicts::pair_counts(pair);
+                match pair.winner == id {
+                    true => trf!(
+                        "Overrides {addon} on {counts}",
+                        addon = self.addon_name(&pair.loser),
+                        counts = counts
+                    ),
+                    false => trf!(
+                        "Overridden by {addon} on {counts}",
+                        addon = self.addon_name(&pair.winner),
+                        counts = counts
+                    ),
+                }
+            })
+            .collect();
+        let callout = Callout::warning(lines.join("\n")).title(trn(
+            pairs.len(),
+            "Conflicts with {count} addon",
+            "Conflicts with {count} addons",
+        ));
+        let callout = match settings {
+            true => callout.actions(
+                Button::new("detail-conflicts-show")
+                    .outline()
+                    .tap_sm()
+                    .label(tr("Show conflicts"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.addons.tab = Tab::Conflicts;
+                        cx.notify();
+                    })),
+            ),
+            false => callout,
+        };
+        Some(callout.into_any_element())
+    }
+
+    /// The warning at the top of the panel when the registry withdrew the installed version, with
+    /// **Turn off** while it is on.
+    fn withdrawn_callout(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let text = self.withdrawn_note(m)?;
+        let callout = Callout::warning(text).title(tr("Withdrawn from the Addon Browser"));
+        let switchable = m.enabled && !m.locked && !self.vanilla();
+        let callout = match switchable {
+            true => {
+                let id = m.manifest.id.clone();
+                callout.actions(
+                    Button::new("detail-withdrawn-off")
+                        .outline()
+                        .tap_sm()
+                        .icon(IconName::PowerOff)
+                        .label(tr("Turn off"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set_addon_enabled(&id, false, window, cx)
+                        })),
+                )
+            }
+            false => callout,
+        };
+        Some(callout.into_any_element())
+    }
+}
+
+impl Shell {
+    /// Details, folded by default: load order, folder, source, license and the rest. Under an addon's
+    /// settings it also holds what the addon changes and the Addon Browser's side (`about`).
+    fn detail_details(&mut self, id: &str, about: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+        let open = self.addons.advanced;
+        let changes = (about && open).then(|| self.changes_of(id));
+        let head = h_flex()
+            .id("detail-details")
+            .py(px(10.))
+            .gap(px(6.))
+            .items_center()
+            .border_t_1()
+            .border_color(p.border_variant)
+            .cursor_pointer()
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.text_muted)
+            .hover(move |s| s.text_color(p.text))
+            .child(div().flex_1().child(tr("Details")))
+            .child(chevron(open, p))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.addons.advanced = !this.addons.advanced;
+                cx.notify();
+            }));
+        let Some(m) = self.library.addons.iter().find(|a| a.manifest.id == id) else {
+            return v_flex().child(head);
+        };
+        v_flex().child(head).when(open, |d| {
+            d.child(
+                v_flex()
+                    .gap(px(20.))
+                    .pt(px(4.))
+                    .when_some(changes, |d, changes| d.child(detail_what(m, &changes, p)))
+                    .when(about, |d| d.children(self.registry_section(id, p, cx)))
+                    .child(self.detail_facts(m, p, cx)),
+            )
+        })
+    }
+
     fn detail_facts(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
         let man = &m.manifest;
         let id = man.id.as_str();
-        let (compat, compat_color) = self.compat_line(man, p);
-        let (status, status_color) = self.status_line(m, p);
         let (positions, loaded) = self.positions();
         let position = positions.get(id).copied();
         let movable = self.movable(m);
@@ -238,12 +487,16 @@ impl Shell {
                     )
                 })
         });
+        let addon_id = div()
+            .id("detail-id")
+            .truncate()
+            .text_color(p.text_muted)
+            .child(man.id.clone())
+            .tooltip({
+                let id = man.id.clone();
+                move |window, cx| Tooltip::new(id.clone()).build(window, cx)
+            });
         v_flex()
-            .child(fact(
-                tr("Status"),
-                div().text_color(status_color).child(status),
-                p,
-            ))
             .when_some(order_line, |d, line| d.child(fact(tr("Load order"), line, p)))
             .when(!self.vanilla(), |d| {
                 d.child(fact(
@@ -252,16 +505,7 @@ impl Shell {
                     p,
                 ))
             })
-            .when(m.category().is_some() || m.source != Source::Builtin, |d| {
-                d.child(fact(
-                    tr("Category"),
-                    m.category().map_or("Uncategorised", Category::label),
-                    p,
-                ))
-            })
-            .when(!man.kind.is_empty(), |d| {
-                d.child(fact(tr("Type"), Type::list(m), p))
-            })
+            .child(fact(tr("Source"), source, p))
             .when(!man.experimental_features.is_empty(), |d| {
                 d.child(fact(
                     tr("In game"),
@@ -273,87 +517,16 @@ impl Shell {
             .when_some(man.shader.as_ref(), |d, s| {
                 d.child(fact(tr("Look"), s.lut.clone(), p))
             })
-            .child(fact(tr("Source"), source, p))
-            .child(fact(
-                tr("Game version"),
-                div().text_color(compat_color).child(compat),
-                p,
-            ))
-            .when(!man.requires.is_empty(), |d| d.child(self.requires_fact(m, p)))
             .when_some(man.license.clone(), |d, l| d.child(fact(tr("License"), l, p)))
             .when_some(man.homepage.clone(), |d, h| d.child(fact(tr("Homepage"), h, p)))
             .when(m.source == Source::Installed || man.source_url().is_some(), |d| {
                 d.child(fact(tr("Source code"), source_code(man.source_url(), p), p))
             })
-    }
-
-    fn detail_advanced(&self, man: &AddonManifest, p: Palette, cx: &mut Context<Self>) -> Div {
-        let advanced_open = self.addons.advanced;
-        v_flex()
-            .child(
-                h_flex()
-                    .id("detail-advanced")
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .text_color(p.text_placeholder)
-                    .hover(move |s| s.text_color(p.text_muted))
-                    .child(chevron(advanced_open, p))
-                    .child(tr("Advanced"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.addons.advanced = !this.addons.advanced;
-                        cx.notify();
-                    })),
-            )
-            .when(advanced_open, |d| {
-                d.child(
-                    v_flex()
-                        .pt(px(6.))
-                        .gap(px(2.))
-                        .text_size(px(12.))
-                        .child(div().text_color(p.text_muted).child(tr("Addon ID")))
-                        .child(
-                            div()
-                                .id("detail-id")
-                                .text_color(p.text_placeholder)
-                                .truncate()
-                                .child(man.id.clone())
-                                .tooltip({
-                                    let id = man.id.clone();
-                                    move |window, cx| Tooltip::new(id.clone()).build(window, cx)
-                                }),
-                        ),
-                )
-            })
-    }
-
-    /// The warning at the top of the panel when the registry withdrew the installed version, with
-    /// **Turn off** while it is on.
-    fn withdrawn_callout(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let text = self.withdrawn_note(m)?;
-        let callout = Callout::warning(text).title(tr("Withdrawn from the Addon Browser"));
-        let switchable = m.enabled && !m.locked && !self.vanilla();
-        let callout = match switchable {
-            true => {
-                let id = m.manifest.id.clone();
-                callout.actions(
-                    Button::new("detail-withdrawn-off")
-                        .outline()
-                        .tap_sm()
-                        .icon(IconName::PowerOff)
-                        .label(tr("Turn off"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.set_addon_enabled(&id, false, window, cx)
-                        })),
-                )
-            }
-            false => callout,
-        };
-        Some(callout.into_any_element())
+            .child(fact(tr("Addon ID"), addon_id, p))
     }
 }
 
-/// The muted line a tab shows when it has nothing for the addon.
+/// The muted line a view shows when it has nothing for the addon.
 fn tab_note(text: &str, p: Palette) -> AnyElement {
     div()
         .py(px(8.))
@@ -406,82 +579,4 @@ fn detail_what(m: &AddonItem, changes: &Changes, p: Palette) -> Div {
                 )
                 .child(div().flex_1().min_w_0().child(why.clone()))
         }))
-}
-
-impl Shell {
-    fn requires_fact(&self, m: &AddonItem, p: Palette) -> Div {
-        let man = &m.manifest;
-        let needs = self.needs(m);
-        let text = man
-            .requires
-            .iter()
-            .map(|r| {
-                let named = format!("{} {}", self.addon_name(&r.id), r.version);
-                match needs.iter().find(|n| n.id == r.id).map(|n| &n.kind) {
-                    Some(NeedKind::Missing) => trf!("{named} (not installed)", named = named),
-                    Some(NeedKind::Off) => trf!("{named} (off)", named = named),
-                    Some(NeedKind::Version { found, .. }) => {
-                        trf!("{named} ({found} installed)", named = named, found = found)
-                    }
-                    Some(NeedKind::Below) => trf!("{named} (loads first)", named = named),
-                    None => named,
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let color = if needs.iter().any(Need::blocks) {
-            p.warning
-        } else {
-            p.text
-        };
-        fact(tr("Requires"), div().text_color(color).child(text), p)
-    }
-}
-
-impl Shell {
-    fn compat_line(&self, man: &AddonManifest, p: Palette) -> (String, Hsla) {
-        let made_for = man
-            .compat
-            .game_builds
-            .iter()
-            .map(|b| {
-                b.to_string()
-                    .trim_start_matches(['>', '<', '=', '^', '~'])
-                    .to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        match self.game.install.as_ref().and_then(|i| i.build_id) {
-            _ if man.compat.game_builds.is_empty() => (tr("Works with any game version").to_owned(), p.text),
-            Some(b) if man.compat.accepts_build(b) => {
-                (tr("Works with this game version").to_owned(), p.success)
-            }
-            Some(b) => (
-                trf!(
-                    "Made for game build {made_for} (yours: {b})",
-                    made_for = made_for,
-                    b = b
-                ),
-                p.warning,
-            ),
-            None => (
-                trf!("Made for game build {made_for}", made_for = made_for),
-                p.text,
-            ),
-        }
-    }
-
-    fn status_line(&self, m: &AddonItem, p: Palette) -> (String, Hsla) {
-        let on = self.addon_on(m);
-        if self.vanilla() {
-            (
-                trf!("Switch away from {vanilla} to use addons", vanilla = VANILLA),
-                p.warning,
-            )
-        } else if on {
-            (tr("On").to_owned(), p.success)
-        } else {
-            (tr("Off").to_owned(), p.text_muted)
-        }
-    }
 }
