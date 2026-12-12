@@ -201,10 +201,12 @@ impl Shell {
             .child(match nobody {
                 true => v_flex()
                     .flex_1()
-                    .child(
-                        EmptyState::new(IconName::Users, tr("No friends yet"))
-                            .body(tr("Add friends by their username to chat and race together.")),
-                    )
+                    .child(EmptyState::new(IconName::Users, tr("No friends yet")).body(
+                        match self.games.active {
+                            GameId::F1_25 => tr("Add friends by their username to chat and race together."),
+                            _ => tr("Add friends by their username to chat and play together."),
+                        },
+                    ))
                     .into_any_element(),
                 false => div()
                     .id("friends-rail")
