@@ -7,7 +7,7 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): the launcher page is in the career lane's working tree (apps/launcher/src/features/save_editor/), not committed yet. Check every label on this page against it when it lands, and add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
 
 ## Pick a save
 
@@ -20,7 +20,7 @@ Linux     <Steam library>/steamapps/compatdata/2591280/pfx/drive_c/users/steamus
 
 - `save0.sav`, `save1.sav` and on are the game's save slots, and `autosave.sav` its autosave. `customisation.sav` holds liveries and isn't listed.
 - **Open saves folder** shows the folder, **Backups** the backups, and **Refresh** reads the folder again.
-- With no folder, the page says **F1 Manager 2024's saves weren't found**: play the game once, save a career, and press **Refresh**.
+- With no folder, the page says **F1 Manager 2024's saves weren't found**: play the game once, save a career, and press **Refresh**. With a folder but no career save yet, it says **No career saves yet**.
 
 ## Sections
 
@@ -34,10 +34,15 @@ The sidebar groups the sections:
 - **TEAMS**
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
+  - **Pit crew**: each team's pit crew: every rating.
   - **Car performance**: each part on each team's car: the rating and value of every stat. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
   - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
+  - **Race results**: this season's Formula 1 drivers in championship order: position, team, points, wins, and their finish in every race run, or `DNF`.
+  - **Constructors**: this season's teams in championship order: position, points, wins, podiums, poles and retirements.
+  - **Career records**: each driver's championships, starts, wins, podiums, poles, points, fastest laps and sprint wins.
+  - **Race results**, **Constructors** and **Career records** are read only.
   - **Regulations**: the current value of each rule, between its lowest and highest.
 - **DATABASE**
   - **All tables**: every table of the career's database as the game keeps it.
@@ -49,6 +54,8 @@ The sidebar groups the sections:
 The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by team, then **Without a team** and **Retired**, with **Your team** on yours. Click a card for the person's **PROFILE**, **CONTRACT**, **STATUS** and **RATINGS**.
 
 **Compare** on up to four people of a section puts their ratings **Side by side**, with their **Average**. **Clear** empties it.
+
+With two drivers in **Compare**, **Swap seats** swaps their race seats: each takes the other's team, seat, car number and race engineer. Both must have a race seat, in the same series.
 
 ## Change a value
 
@@ -98,13 +105,13 @@ swofty --game f1_manager_24 career show save1 --section drivers --search Norris
 swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 200 --json
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
+swofty --game f1_manager_24 career swap save1 12 38                       # two drivers' race seats, by the row ids show prints
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap` and `import` back the save up and write it at once.
 
-The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `car`, `parts`, `calendar` and `regulations`.
+The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 
-<!-- TODO(docs): the career CLI is in the career lane's working tree, not committed yet; check the commands and examples against it. -->
