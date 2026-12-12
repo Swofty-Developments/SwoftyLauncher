@@ -1,18 +1,15 @@
 #include "core/capacity/plans_vehicle_helper.hpp"
 
-#include "core/capacity/port.hpp"
+#include "core/capacity/cache_plan.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
 #include <swofty/mixin.hpp>
 
-#include <safetyhook.hpp>
 #include <windows.h>
 
-#include <array>
 #include <atomic>
 #include <iterator>
-#include <utility>
 
 namespace swofty_core::capacity::vehicle_helper {
 
@@ -43,26 +40,11 @@ constexpr Accessor CHANNEL_ACCESSORS[] = {{"site_Game_CannotRegainPosition_Alloc
 #include "core/capacity/plans_vehicle_helper_sites.inc"
 #include "core/capacity/ports_vehicle_helper.inc"
 
-constexpr bool sites_ok()
-{
-    for (const Accessor &a : CACHE_SITES)
-        if (a.field != Field::ext_scaled || !is_image(a.fn) || !fn_table_ok(a.fn.at))
-            return false;
-    return true;
-}
-static_assert(sites_ok());
+static_assert(cache_plan::sites_ok(CACHE_SITES));
 static_assert(ports_ok(CACHE_PORTS));
 
 constexpr Accessor ALLOC_SIZE[] = {{"site_Game_VehicleHelper_AllocSize", Field::imm, STOCK_SIZE}};
-constexpr auto ACCESSORS = [] {
-    std::array<Accessor, std::size(ALLOC_SIZE) + std::size(CACHE_SITES)> all{};
-    size_t n = 0;
-    for (const Accessor &a : ALLOC_SIZE)
-        all[n++] = a;
-    for (const Accessor &a : CACHE_SITES)
-        all[n++] = a;
-    return all;
-}();
+constexpr auto ACCESSORS = cache_plan::join(ALLOC_SIZE, CACHE_SITES);
 
 // Both reset sites hold the helper in RCX. Use the ordinary jump into the protected primary reset at its entry.
 // The timing reset writes the last stock pointer immediately before it starts calling other systems.
@@ -76,18 +58,17 @@ constexpr runtime::Sig TIMING_RESET{
 std::atomic<bool> ported{false};
 std::atomic<bool> primary_seen{false}, timing_seen{false};
 
-void clear_cache(uint64_t owner, std::atomic<bool> &seen, const char *what)
+void clear_primary(safetyhook::Context &context)
 {
-    if (!owner || owner != ext::latest(plan) || !ext::clear(plan, 0, owner))
-        return;
-    if (!seen.exchange(true))
-        swofty::log("[cap] vehicle helper: the %s cleared the cache extension of owner 0x%llx (logged once)", what,
-                    (unsigned long long)owner);
+    cache_plan::clear(plan, context.rcx, primary_seen, "vehicle helper", "primary reset");
 }
 
-void clear_primary(safetyhook::Context &context) { clear_cache(context.rcx, primary_seen, "primary reset"); }
+void clear_timing(safetyhook::Context &context)
+{
+    cache_plan::clear(plan, context.rcx, timing_seen, "vehicle helper", "timing reset");
+}
 
-void clear_timing(safetyhook::Context &context) { clear_cache(context.rcx, timing_seen, "timing reset"); }
+constexpr cache_plan::Reset RESETS[] = {{&PRIMARY_RESET, 5, clear_primary}, {&TIMING_RESET, 11, clear_timing}};
 
 bool prepare()
 {
@@ -98,27 +79,8 @@ bool prepare()
 
 bool finish(uint64_t, uint64_t)
 {
-    constexpr const runtime::Sig *sites[] = {&PRIMARY_RESET, &TIMING_RESET};
-    constexpr safetyhook::MidHookFn callbacks[] = {clear_primary, clear_timing};
-    constexpr size_t lengths[] = {5, 11};
-    std::array<safetyhook::MidHook, std::size(sites)> hooks;
-    for (size_t i = 0; i < hooks.size(); ++i) {
-        const runtime::Sig &site = *sites[i];
-        const uintptr_t at = runtime::find(site, "vehicle helper", "cap");
-        if (!at || at != swofty::api->module_base() + site.rva)
-            return false;
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), callbacks[i], safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != lengths[i] || !claim_hook(plan, site.what, at, lengths[i]))
-            return false;
-        hooks[i] = std::move(*hook);
-    }
-    for (auto &hook : hooks)
-        if (!hook.enable())
-            return false; // The hooks' destructors disable any hook already enabled.
-    if (!port::apply_ports(plan, 0, CACHE_PORTS))
+    if (!cache_plan::finish(plan, "vehicle helper", RESETS, CACHE_PORTS))
         return false;
-    static auto *installed = new decltype(hooks)(std::move(hooks));
-    (void)installed;
     ported.store(true, std::memory_order_release);
     swofty::log("[cap] vehicle helper: %zu ordinary cache sites, %zu ported protected bodies and two reset sites",
                 std::size(CACHE_SITES), std::size(CACHE_PORTS));
