@@ -16,7 +16,7 @@ The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers:
 ```text
 A  Alex Smith                                              [Open]
    McLaren
-2025-03-21 · Race 3 of 24
+21 Mar, 2025 · Race 3 of 24
 ━━━━━─────────────────────────────────────────────────────────────
 save2.sav · just now · 6.0 MB
 ```
@@ -57,7 +57,7 @@ The sidebar groups the sections:
 - **DATABASE**
   - **All tables**: every table of the career's database as the game keeps it. It warns: `Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.`
 
-**Search this section** keeps the rows that have every word of the search.
+**Search this section** keeps the rows that have every word of the search, with or without accents: `perez` finds Pérez. Names show as the game spells them.
 
 ## People
 
@@ -92,7 +92,7 @@ A key column, which other rows point at, and binary data don't change.
 
 ## Save and discard
 
-- **Save 3 changes** copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
+- **Save 3 changes**, one for each edit you made, copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
 - **Discard** throws away every change since the save was opened or last saved.
 - **All saves** goes back to the list.
 
@@ -150,7 +150,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; the race number's setter is 8ee15e6f7, held back (unproven) until a box run; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter is 8ee15e6f7, held back (unproven) until a box run; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1 (the tab shows New person, copy, remove and Take the seat only once rows are proven; none are yet). Add the tab's controls when a box run proves them. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 
