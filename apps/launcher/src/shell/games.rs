@@ -201,8 +201,18 @@ pub(crate) struct Games {
     pub(crate) art: HashMap<GameId, Option<Arc<Image>>>,
 }
 
-/// The default tabs for a game. A game with its own addon store can also have Levels after Discover.
+/// The default tabs for a game. A game with its own addon store can also have Levels after Discover; F1 Manager
+/// 2024 has its DB Editor right of Library.
 pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
+    if game == GameId::F1Manager24 {
+        return &[
+            Tab::Home,
+            Tab::Library,
+            Tab::SaveEditor,
+            Tab::Discover,
+            Tab::Store,
+        ];
+    }
     let def = games::def(game);
     match def.addons {
         None => &Tab::ALL,
@@ -217,6 +227,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
         return def.caps().levels;
+    }
+    if page == Page::SaveEditor {
+        return game == GameId::F1Manager24;
     }
     match def.addons {
         None => true,
@@ -1076,10 +1089,16 @@ mod tests {
     }
 
     #[test]
-    fn f1_manager_24_has_home_library_discover_and_donate_and_no_f1_25_pages() {
+    fn f1_manager_24_has_home_library_its_db_editor_discover_and_donate_and_no_f1_25_pages() {
         assert_eq!(
             tabs_of(GameId::F1Manager24),
-            [Tab::Home, Tab::Library, Tab::Discover, Tab::Store]
+            [
+                Tab::Home,
+                Tab::Library,
+                Tab::SaveEditor,
+                Tab::Discover,
+                Tab::Store
+            ]
         );
         for page in [
             Page::News,
@@ -1106,6 +1125,21 @@ mod tests {
         let root = std::env::temp_dir().join(format!("swofty-games-f1m-{}", std::process::id()));
         assert_eq!(Games::new(&root, &config).active, GameId::F1Manager24);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn f1_manager_24_has_its_db_editor_right_of_library_and_no_other_game_has_it() {
+        let tabs = tabs_of(GameId::F1Manager24);
+        assert_eq!(&tabs[..3], [Tab::Home, Tab::Library, Tab::SaveEditor]);
+        assert!(has_page(GameId::F1Manager24, Page::SaveEditor));
+        assert!(page_for(GameId::F1Manager24, Page::SaveEditor) == Page::SaveEditor);
+        for game in [GameId::F1_25, GameId::Overcooked2] {
+            assert!(!tabs_of(game).contains(&Tab::SaveEditor));
+            assert!(!has_page(game, Page::SaveEditor));
+            assert!(page_for(game, Page::SaveEditor) == Page::News);
+        }
+        assert_eq!(Page::SaveEditor.tab(), Some(Tab::SaveEditor));
+        assert!(Tab::SaveEditor.home() == Page::SaveEditor);
     }
 
     #[test]

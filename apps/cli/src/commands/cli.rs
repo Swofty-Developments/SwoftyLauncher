@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    addons, build, db, dev, game, games, hud, laps, levels, logs, offline, play, postfx, profile, registry,
-    run, saves, settings, setup, shaders, steam, testing, tools, update, usage,
+    addons, build, career, db, dev, game, games, hud, laps, levels, logs, offline, play, postfx, profile,
+    registry, run, saves, settings, setup, shaders, steam, testing, tools, update, usage,
 };
 
 #[derive(Parser)]
@@ -84,6 +84,11 @@ pub(crate) enum Command {
     Profile(profile::ProfileCommand),
     #[command(about = "Browse the game database and edit DB Editor addons")]
     Db(db::DbArgs),
+    #[command(
+        subcommand,
+        about = "F1 Manager 2024 careers in the DB Editor: list, show, set, edit, export and import (swofty --game f1_manager_24 career)"
+    )]
+    Career(career::CareerCommand),
     #[command(
         about = "Summarise a previous session's logs and crashes; `logs send` sends your logs to the developers"
     )]

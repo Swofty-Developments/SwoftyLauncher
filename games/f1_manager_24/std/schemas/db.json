@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://launcher.swofty.net/std/f1_manager_24/schemas/db.json",
+  "title": "db",
+  "description": "A change to the game's stock database (Volta), which new careers copy; existing saves never change. Exactly one of sql, set or insert. Each record runs in its own savepoint after the records before it in load order; one that fails is left out with a warning and the rest still apply.",
+  "type": "object",
+  "properties": {
+    "sql": {
+      "description": "An .sql file in the addon (path from the addon's folder), or a list of SQL texts. Every statement runs in turn.",
+      "oneOf": [
+        { "type": "string", "pattern": "\\.[sS][qQ][lL]$" },
+        { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      ]
+    },
+    "set": {
+      "description": "UPDATE table SET values WHERE every column of where holds its value. Matching no row is an error.",
+      "type": "object",
+      "required": ["table", "where", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "table": { "$ref": "#/$defs/name" },
+        "where": { "$ref": "#/$defs/row" },
+        "values": { "$ref": "#/$defs/row" }
+      }
+    },
+    "insert": {
+      "description": "INSERT each row into table. or: replace or ignore a row whose key is taken.",
+      "type": "object",
+      "required": ["table", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "table": { "$ref": "#/$defs/name" },
+        "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/row" } },
+        "or": { "enum": ["replace", "ignore"] }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    { "required": ["sql"] },
+    { "required": ["set"] },
+    { "required": ["insert"] }
+  ],
+  "$defs": {
+    "name": { "type": "string", "minLength": 1 },
+    "row": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+    }
+  },
+  "examples": [
+    { "sql": "database/bahrain.sql" },
+    { "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 33 } } },
+    { "insert": { "table": "Races_Templates", "rows": [{ "TemplateID": 900, "TrackID": 16 }], "or": "replace" } }
+  ]
+}

@@ -173,7 +173,9 @@ jobs:
           cp target/release/swofty target/release/swofty-launcher target/release/swofty-ads dist/swofty-ui/swofty-ui "$out/bin/"
           cp -r native/dist/. "$out/loader/"
           cp -r games/overcooked_2/dist/. "$out/cores/overcooked_2/"
-          cp -r games/f1_manager_24/core/. "$out/cores/f1_manager_24/"
+          f1m=games/f1_manager_24/std; [ -f "$f1m/core.js" ] || f1m=games/f1_manager_24/core
+          cp -r "$f1m/." "$out/cores/f1_manager_24/"
+          if [ "$f1m" != games/f1_manager_24/std ] && [ -d games/f1_manager_24/std/schemas ]; then cp -r games/f1_manager_24/std/schemas "$out/cores/f1_manager_24/"; fi
           if [ -d dxc ]; then cp -r dxc "$out/dxc"; fi
           cp apps/launcher/assets/net.swofty.ModLauncher.desktop tools/swofty-ui/res/net.swofty.SwoftyUI.desktop "$out/share/applications/"
           cp apps/launcher/assets/icon-256.png "$out/share/icons/hicolor/256x256/apps/net.swofty.ModLauncher.png"
@@ -229,7 +231,9 @@ jobs:
           Copy-Item target/release/swofty.exe, target/release/swofty-launcher.exe, dist/swofty-ui/swofty-ui.exe "$out/bin/"
           Copy-Item -Recurse native/dist/* "$out/loader/"
           Copy-Item -Recurse games/overcooked_2/dist/* "$out/cores/overcooked_2/"
-          Copy-Item -Recurse games/f1_manager_24/core/* "$out/cores/f1_manager_24/"
+          $f1m = "games/f1_manager_24/std"; if (-not (Test-Path "$f1m/core.js")) { $f1m = "games/f1_manager_24/core" }
+          Copy-Item -Recurse "$f1m/*" "$out/cores/f1_manager_24/"
+          if (($f1m -ne "games/f1_manager_24/std") -and (Test-Path games/f1_manager_24/std/schemas)) { Copy-Item -Recurse games/f1_manager_24/std/schemas "$out/cores/f1_manager_24/" }
           if (Test-Path dxc) { Copy-Item -Recurse dxc "$out/dxc" }
           Copy-Item LICENSE, README.md, THIRD_PARTY.md "$out/"
           Compress-Archive -Path $out -DestinationPath "$out.zip"

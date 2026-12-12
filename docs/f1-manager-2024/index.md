@@ -2,7 +2,7 @@
 layout: false
 title: Swofty Launcher
 titleTemplate: Addons on Windows and Linux
-description: Swofty Launcher runs F1 Manager 2024 with addons. In-game addons run on Swofty Core, database addons change the game's data and track addons add custom tracks. The DB Editor edits career saves.
+description: Swofty Launcher runs F1 Manager 2024 with addons. Addons declare records on Swofty Std - custom tracks, database changes, strings, images, replaced interface elements - and the DB Editor edits career saves.
 
 hero:
   name: Swofty Launcher
@@ -41,24 +41,24 @@ features:
     details: Track addons fill the game's free <em>Sochi</em> and <em>Paul Ricard</em> slots or replace a stock track, with their own name and minimap.
     link: /f1-manager-2024/guide/tracks
   - icon: chip
-    title: Swofty Core
-    details: Loads with the game's UI, starts every addon and adds the <em>SWOFTY</em> menu to the main menu.
-    link: /f1-manager-2024/core
+    title: Swofty Std
+    details: Addons declare <em>records</em>, such as a track, a database change or a stock element to replace, and the standard library applies them. Most need no code.
+    link: /f1-manager-2024/std/
   - icon: code
-    title: UI addons
-    details: Plain <em>JavaScript</em> and <em>CSS</em> on the game's own Preact. Mount components over the race weekend, hide stock elements, read the live race.
-    link: /f1-manager-2024/addons/
+    title: Interface addons
+    details: Replace the <em>timing tower</em> or any named stock element, or draw your own panels, with <em>std.race</em> for the live race.
+    link: /f1-manager-2024/registries/ui-element
   - icon: sliders
-    title: Database addons
-    details: SQL and JSON changes to the game's database, merged at <em>Play</em> in load order.
-    link: /f1-manager-2024/addons/database
+    title: Database changes
+    details: <em>db</em> records change the game's database for new careers, merged at <em>Play</em> in load order.
+    link: /f1-manager-2024/registries/db
 
 developers:
-  text: An F1 Manager 2024 addon is a <em>swofty.json</em> and a folder of files. A UI addon's entry module exports <em>load(api)</em>, and Swofty Core calls it in every view of the game.
+  text: An F1 Manager 2024 addon is a <em>swofty.json</em> and its <em>records</em>. An addon that draws interface adds an entry module with <em>load(std)</em>.
   actions:
-    - { icon: book, text: Your first addon, link: /f1-manager-2024/addons/, style: solid }
-    - { icon: code, text: The core API, link: /f1-manager-2024/api/, style: outline }
-    - { icon: chip, text: How the core loads, link: /f1-manager-2024/core, style: outline }
+    - { icon: book, text: Records and registries, link: /f1-manager-2024/std/, style: solid }
+    - { icon: code, text: Your first addon, link: /f1-manager-2024/addons/, style: outline }
+    - { icon: layers, text: Registries, link: /f1-manager-2024/registries/track, style: outline }
 
 cta:
   text: Read the <em>installation guide</em> to set up Swofty Launcher, then pick <em>F1 Manager 2024</em> in the bottom-left.
@@ -71,16 +71,14 @@ cta:
 <Landing>
 <template #code>
 
-```js
-define(["require", "exports"], function (require, exports) {
-    "use strict";
-    exports.load = function (api) {
-        const h = api.h;
-        api.slots.mount("weekend.top-right", () => api.ui.ticker(250, () =>
-            h("div", { className: "lap-box" }, "Lap " + api.session.lap + " / " + api.session.totalLaps)));
-        api.on("flag", (e) => api.log.info("flag " + e.name));
-    };
-});
+```json
+{
+  "records": [
+    { "registry": "track", "key": "bahrain-reverse", "data": { "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse", "laps": 57 } },
+    { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": "TimingTower" } },
+    { "registry": "db", "key": "monaco-laps", "data": { "set": { "table": "Races_Tracks", "where": { "TrackID": 6 }, "values": { "Laps": 100 } } } }
+  ]
+}
 ```
 
 </template>

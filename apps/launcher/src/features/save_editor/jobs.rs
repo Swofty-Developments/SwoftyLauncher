@@ -1,0 +1,460 @@
+//! What the DB Editor does: list the career saves, open one off the UI thread, move between its sections and
+//! tables, apply edits, and write the save back (after a backup), export or import its database.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::*;
+use swofty_core::games::f1_manager_24::career::Career;
+use swofty_core::games::f1_manager_24::saves;
+use swofty_i18n::{tr, trf};
+
+use super::{CellEdit, EditAt, Layout, Opened, Place};
+use crate::shell::Shell;
+use crate::shell::notices::{Notification, post};
+
+impl Shell {
+    /// Opens the DB Editor page: the saves folder read again while no save is open.
+    pub(crate) fn enter_save_editor(&mut self, cx: &mut Context<Self>) {
+        if self.save_editor.open.is_none() {
+            self.list_career_saves(cx);
+        }
+    }
+
+    pub(crate) fn list_career_saves(&mut self, cx: &mut Context<Self>) {
+        if self.save_editor.listing {
+            return;
+        }
+        self.save_editor.listing = true;
+        cx.spawn(async move |this, cx| {
+            let (folder, listed) = cx
+                .background_executor()
+                .spawn(async move {
+                    let folder = saves::folder();
+                    let listed = folder.as_deref().map(saves::list).unwrap_or_default();
+                    (folder, listed)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let e = &mut this.save_editor;
+                e.listing = false;
+                e.checked = true;
+                e.folder = folder;
+                e.listed = listed;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(crate) fn open_career(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.save_editor.opening.is_some() {
+            return;
+        }
+        self.save_editor.opening = Some(path.clone());
+        let started = Instant::now();
+        cx.spawn_in(window, async move |this, cx| {
+            let opened = cx
+                .background_executor()
+                .spawn(async move {
+                    let career = Career::open(&path).map_err(|e| e.to_string());
+                    (path, career)
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.save_editor.opening = None;
+                let (path, career) = opened;
+                match career {
+                    Ok(career) => {
+                        crate::app::app_log::note(&format!(
+                            "db editor: opened {} in {} ms",
+                            path.display(),
+                            started.elapsed().as_millis()
+                        ));
+                        this.save_editor.cell = None;
+                        this.save_editor.open = Some(Opened::new(path, career));
+                        this.career_clear_search(window, cx);
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("open a career save").failed(&e);
+                        post(
+                            Notification::error(trf!(
+                                "{name} couldn't be opened: {e}",
+                                name = path.file_name().unwrap_or_default().to_string_lossy(),
+                                e = e
+                            )),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Back to the list of saves; changes not saved are dropped with the working copy.
+    pub(crate) fn close_career(&mut self, cx: &mut Context<Self>) {
+        if self.save_editor.saving {
+            return;
+        }
+        self.save_editor.open = None;
+        self.save_editor.cell = None;
+        self.list_career_saves(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn career_go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        if open.place == place {
+            return;
+        }
+        open.place = place;
+        open.offset = 0;
+        open.person = None;
+        open.page = None;
+        self.save_editor.cell = None;
+        self.save_editor.scroll.set_offset(Point::default());
+        self.save_editor.grid_scroll.set_offset(Point::default());
+        self.save_editor
+            .rows_scroll
+            .scroll_to_item(0, ScrollStrategy::Top);
+        self.career_clear_search(window, cx);
+        self.career_reload(cx);
+    }
+
+    pub(crate) fn career_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.layout = layout;
+            self.save_editor.cell = None;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn career_car_part(&mut self, part: String, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.car_part = Some(part);
+            cx.notify();
+        }
+    }
+
+    fn career_clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_editor
+            .search
+            .update(cx, |s, cx| s.set_value("", window, cx));
+    }
+
+    fn career_search_text(&self, cx: &App) -> String {
+        self.save_editor.search.read(cx).value().trim().to_owned()
+    }
+
+    pub(crate) fn career_reload(&mut self, cx: &mut Context<Self>) {
+        let search = self.career_search_text(cx);
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.reload(&search);
+        }
+        cx.notify();
+    }
+
+    /// The search changed: a table's rows are read again from the first page, a section filters as it draws.
+    pub(crate) fn career_searched(&mut self, cx: &mut Context<Self>) {
+        let table = self
+            .save_editor
+            .open
+            .as_ref()
+            .is_some_and(|o| matches!(o.place, Place::Table(_)));
+        if table {
+            if let Some(open) = self.save_editor.open.as_mut() {
+                open.offset = 0;
+            }
+            self.career_reload(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn career_page(&mut self, offset: i64, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.offset = offset.max(0);
+        }
+        self.career_reload(cx);
+    }
+
+    /// Applies typed `text` to the cell `at`; a refused edit says why and changes nothing.
+    pub(crate) fn career_edit(&mut self, at: EditAt, text: String, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+            return;
+        };
+        let made = match &at {
+            EditAt::Field { section, row, field } => career.set_field(section, *row, field, &text),
+            EditAt::Raw { table, rowid, column } => career.set_raw(table, *rowid, column, &text),
+        };
+        if let Err(e) = made {
+            post(Notification::warning(e.to_string()), cx);
+        }
+        self.career_reload(cx);
+    }
+
+    pub(crate) fn career_swap(&mut self, a: i64, b: i64, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+            return;
+        };
+        match career.swap_drivers(a, b) {
+            Ok(made) => {
+                if let Some(first) = made.first() {
+                    let what = first.label.split(" (").next().unwrap_or_default().to_owned();
+                    post(Notification::success(what), cx);
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
+    /// Starts typing into the cell `at`, which shows `shown`; Enter or leaving the box applies it.
+    pub(crate) fn career_start_cell(
+        &mut self,
+        at: EditAt,
+        shown: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        if let Some(c) = self.save_editor.cell.as_ref()
+            && c.at == at
+        {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(shown.clone()));
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        let key = at.clone();
+        let sub = cx.subscribe_in(&input, window, move |this, state, ev: &InputEvent, _, cx| {
+            if !matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                return;
+            }
+            let Some(cell) = this.save_editor.cell.take_if(|c| c.at == key) else {
+                return;
+            };
+            let text = state.read(cx).value().trim().to_owned();
+            if text != cell.shown {
+                this.career_edit(cell.at, text, cx);
+            }
+            cx.notify();
+        });
+        self.save_editor.cell = Some(CellEdit {
+            at,
+            input,
+            shown,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn career_discard(&mut self, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        if let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut())
+            && let Err(e) = career.discard()
+        {
+            post(Notification::error(e.to_string()), cx);
+        }
+        self.save_editor.cell = None;
+        self.career_reload(cx);
+    }
+
+    /// Writes the save back in the background, after copying the file it replaces into the backups.
+    pub(crate) fn career_save(&mut self, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        if !open.dirty() {
+            return;
+        }
+        let Some(mut career) = open.career.take() else {
+            return;
+        };
+        let name = open.name.clone();
+        self.save_editor.saving = true;
+        self.save_editor.cell = None;
+        let root = self.store.root.clone();
+        let started = Instant::now();
+        cx.spawn(async move |this, cx| {
+            let (career, written) = cx
+                .background_executor()
+                .spawn(async move {
+                    let written = match saves::game_running() {
+                        true => Err(tr(
+                            "Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.",
+                        )
+                        .to_owned()),
+                        false => career.save(&root).map_err(|e| e.to_string()),
+                    };
+                    (career, written)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.save_editor.saving = false;
+                if let Some(open) = this.save_editor.open.as_mut() {
+                    open.career = Some(career);
+                }
+                match written {
+                    Ok(_) => {
+                        crate::app::app_log::note(&format!(
+                            "db editor: saved {name} in {} ms",
+                            started.elapsed().as_millis()
+                        ));
+                        post(
+                            Notification::success(trf!(
+                                "{name} saved. The save it replaced is kept in the backups.",
+                                name = name
+                            )),
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("save a career").failed(&e);
+                        post(
+                            Notification::error(trf!("{name} wasn't saved: {e}", name = name, e = e)),
+                            cx,
+                        );
+                    }
+                }
+                this.career_reload(cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(crate) fn career_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return;
+        };
+        let file = format!("{}.db", open.name);
+        let start = dirs_start();
+        let rx = cx.prompt_for_new_path(&start, Some(&file));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let Some(career) = this.save_editor.open.as_ref().and_then(|o| o.career.as_ref()) else {
+                    return;
+                };
+                match career.export(&path) {
+                    Ok(()) => post(
+                        Notification::success(trf!("Database written to {path}", path = path.display())),
+                        cx,
+                    ),
+                    Err(e) => post(Notification::error(e.to_string()), cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn career_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let Some(career) = this.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+                    return;
+                };
+                match career.import(&path) {
+                    Ok(()) => post(
+                        Notification::info(trf!(
+                            "{path} is loaded in place of the career's database. Save to write it into the save.",
+                            path = path.display()
+                        )),
+                        cx,
+                    ),
+                    Err(e) => post(Notification::error(e.to_string()), cx),
+                }
+                this.career_reload(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn career_pick(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.person = (open.person != Some(id)).then_some(id);
+            self.save_editor.cell = None;
+            cx.notify();
+        }
+    }
+
+    /// Adds a person to the comparison of their section, or takes them out; four at most.
+    pub(crate) fn career_compare(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let Some(section) = open.section() else {
+            return;
+        };
+        let list = open.compare.entry(section).or_default();
+        match list.iter().position(|x| *x == id) {
+            Some(at) => {
+                list.remove(at);
+            }
+            None if list.len() < 4 => list.push(id),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn career_clear_compare(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut()
+            && let Some(section) = open.section()
+        {
+            open.compare.remove(section);
+            cx.notify();
+        }
+    }
+}
+
+fn dirs_start() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}

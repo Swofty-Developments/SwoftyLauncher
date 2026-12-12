@@ -51,4 +51,4 @@ With the addon off, the slot is empty again. A career with the track on its cale
 
 <!-- TODO(docs): confirm what the game does with a calendar race in an empty slot. -->
 
-To make a track addon, see [Track addons](/f1-manager-2024/addons/tracks).
+To make a track addon, see the [`track` registry](/f1-manager-2024/registries/track).

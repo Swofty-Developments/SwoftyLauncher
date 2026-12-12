@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swofty.net/schemas/f1_manager_24/std/1/ui.element.json",
+  "title": "ui.element record data",
+  "description": "Replaces or hides a named stock UI element (the record key, an element id from the catalogue, for example race.timing_tower). Only one addon can replace an element; any number can hide it.",
+  "type": "object",
+  "required": [
+    "mode"
+  ],
+  "properties": {
+    "mode": {
+      "enum": [
+        "replace",
+        "hide"
+      ]
+    },
+    "component": {
+      "type": "string",
+      "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+      "description": "replace: the export of the addon's entry module that draws the element"
+    },
+    "props": {
+      "type": "object",
+      "description": "replace: passed to the component as props.data"
+    },
+    "live": {
+      "type": "boolean",
+      "default": true,
+      "description": "replace: redraw the component four times a second as the race moves"
+    },
+    "priority": {
+      "type": "integer",
+      "default": 0
+    }
+  },
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "replace"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "component"
+    ]
+  },
+  "additionalProperties": false
+}

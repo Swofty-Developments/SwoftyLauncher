@@ -4,7 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Result};
+use swofty_formats::unreal::AesKey;
+use swofty_formats::unreal::iostore::{self, Container, StoreEntry};
+use swofty_formats::unreal::pak::PakReader;
+
+use crate::{Error, Result, formats_at};
 
 /// The key of the game's base paks and containers (zero key GUID), AES-256 in file byte order. Public: the same
 /// key opens F1 Manager 2022, 2023 and 2024.
@@ -21,6 +25,10 @@ pub fn aes_key() -> [u8; 32] {
         *b = u8::from_str_radix(&AES_KEY_HEX[2 * i..2 * i + 2], 16).expect("the key is hex");
     }
     key
+}
+
+pub fn key() -> AesKey {
+    AesKey::new(aes_key())
 }
 
 /// The Steam build of the copy in `game_dir`, from the `appmanifest` of the Steam library it is installed in.
@@ -43,13 +51,16 @@ pub fn paks_dir(game_dir: &Path) -> PathBuf {
         .fold(game_dir.to_path_buf(), |p, part| p.join(part))
 }
 
-/// The game's own files a build reads.
+/// The game's own files a build reads. Paths are below the mount root, such as
+/// `F1Manager24/Content/Database/Volta.uasset`.
 pub trait Stock {
-    /// The size of the stock file at `rel` below the mount root, such as
-    /// `F1Manager24/Content/UIGameface/js/config/RequireConfig.js`, from the pak index alone.
+    /// The size of the stock file at `rel`, from the pak index alone.
     fn size(&self, rel: &str) -> Result<u64>;
-    /// The stock package at `rel` below the mount root, such as `F1Manager24/Content/Database/Volta.uasset`.
+    /// The stock package at `rel`.
     fn package(&self, rel: &str) -> Result<Vec<u8>>;
+    /// The stock package's store entry: the export counts and imported packages the loader reads from its
+    /// container's header. A package that replaces it, or a copy of it under another name, keeps that entry.
+    fn store_entry(&self, rel: &str) -> Result<StoreEntry>;
 }
 
 /// The base paks and containers of the copy in `game_dir`, never the mod folders.
@@ -95,16 +106,55 @@ impl Paks {
     }
 }
 
+impl Paks {
+    /// The base container holding the package at `rel`. The global container holds no packages.
+    fn container_of(&self, rel: &str) -> Result<Container> {
+        let key = key();
+        for utoc in self.containers("utoc") {
+            let global = utoc.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("global"));
+            if global {
+                continue;
+            }
+            let c = Container::open(&utoc, Some(&key)).map_err(formats_at(&utoc))?;
+            if c.file(rel).is_some() {
+                return Ok(c);
+            }
+        }
+        Err(Error::Other(format!(
+            "{rel} is in none of the game's containers in {}",
+            self.dir.display()
+        )))
+    }
+}
+
 impl Stock for Paks {
     fn size(&self, rel: &str) -> Result<u64> {
+        let key = key();
+        for pak in self.containers("pak") {
+            let reader = PakReader::open(&pak, Some(&key)).map_err(formats_at(&pak))?;
+            if let Some(e) = reader.entry(rel) {
+                return Ok(e.uncompressed_size);
+            }
+        }
         Err(Error::Other(format!(
-            "{rel}: reading the game's own pak index needs swofty_formats::unreal::pak"
+            "{rel} is in none of the game's paks in {}",
+            self.dir.display()
         )))
     }
 
     fn package(&self, rel: &str) -> Result<Vec<u8>> {
-        Err(Error::Other(format!(
-            "{rel}: reading the game's own containers needs swofty_formats::unreal::iostore"
-        )))
+        Ok(self.container_of(rel)?.read(rel)?)
+    }
+
+    fn store_entry(&self, rel: &str) -> Result<StoreEntry> {
+        let name = iostore::package_name(rel)
+            .ok_or_else(|| Error::Other(format!("{rel} is not a cooked package path")))?;
+        self.container_of(rel)?
+            .store_entry(iostore::package_id(&name))?
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "the game's container header has no store entry for {name}"
+                ))
+            })
     }
 }
