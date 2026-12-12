@@ -826,6 +826,12 @@ fn a_bulk_edit_sets_one_field_on_many_rows_as_one_change_or_not_at_all() {
         (Cell::Int(10), Cell::Int(10))
     );
 
+    let again = career
+        .set_rows("history", &[1, 2], "constructors", " 10 ")
+        .unwrap();
+    assert!(again.is_empty());
+    assert_eq!(career.edits(), 1);
+
     let err = career
         .set_rows("history", &[1, 9], "constructors", "3")
         .unwrap_err()

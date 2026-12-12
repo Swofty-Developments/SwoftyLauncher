@@ -474,6 +474,15 @@ fn follow_rating(db: &Db, edit: &Edit, before: &Cell) -> Result<Vec<Edit>> {
     }])
 }
 
+/// Whether a cell already holds `value`: the same value, or the same number as an integer or a real.
+fn same(cell: &Cell, value: &Cell) -> bool {
+    cell == value
+        || matches!(
+            (cell, value),
+            (Cell::Int(_) | Cell::Real(_), Cell::Int(_) | Cell::Real(_)) if cell.real() == value.real()
+        )
+}
+
 /// The slope of the line `points` lie on, when they lie on one.
 fn line(points: &[(f64, f64)]) -> Option<f64> {
     let n = points.len() as f64;
@@ -532,10 +541,16 @@ impl Writer<'_> {
     /// Sets a cell, checked against its column and the game's rules, and the cells that move with it.
     pub fn set(&mut self, edit: &Edit) -> Result<()> {
         let edit = check(self.db, edit)?;
+        if same(&self.db.cell(&edit.table, edit.rowid, &edit.column)?, &edit.value) {
+            return Ok(());
+        }
         let before = self.update(&edit)?;
         let follows = follow(self.db, &edit, &before)?;
         self.changes.push(Change::set(edit, before, self.label.clone()));
         for f in follows {
+            if same(&self.db.cell(&f.table, f.rowid, &f.column)?, &f.value) {
+                continue;
+            }
             let before = self.update(&f)?;
             let label = format!("{} ({})", self.label, f.column);
             self.changes.push(Change::set(f, before, label));
