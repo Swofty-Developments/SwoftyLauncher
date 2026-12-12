@@ -56,18 +56,20 @@ constexpr auto FORMATION_ACCESSORS = cache_plan::join(FORMATION_ALLOC, FORMATION
 constexpr runtime::Sig TETHER_RESET{
     "safety car tether reset", "E9 8B 5C C0 0C F3 7F E9 E7 FE CC 23 AB", 0x360ee00, runtime::Sig::addr, 0, 0, 0, ".tls$"};
 constexpr runtime::Sig TETHER_GLOBAL_RESET{
-    "safety car tether global reset", "E9 FB 46 C0 0C 50 C4 03 20 5F 23 E9 8B", 0x360d350, runtime::Sig::addr, 0, 0, 0,
-    ".tls$"};
+    "safety car tether global reset", "E9 FB 46 C0 0C 50 C4 03 20 5F 23 E9 8B", 0x360d350, runtime::Sig::addr, 0, 0, 0, ".tls$"};
 constexpr uint32_t TETHER_GLOBAL = 0x6100680;
-constexpr runtime::Sig FORMATION_RESET{
-    "formation lap reset", "48 C7 81 00 02 00 00 00 00 00 00 48 8B 99 A0 00 00 00 4C 8B B1 A8 00 00", 0x361866f,
-    runtime::Sig::addr, 0, 0, 0, ".tls$"};
+constexpr runtime::Sig FORMATION_RESET{"formation lap reset",
+                                       "48 C7 81 00 02 00 00 00 00 00 00 48 8B 99 A0 00 00 00 4C 8B B1 A8 00 00",
+                                       0x361866f,
+                                       runtime::Sig::addr,
+                                       0,
+                                       0,
+                                       0,
+                                       ".tls$"};
 constexpr runtime::Sig FORMATION_THIS_RESET{
-    "formation lap protected reset", "E9 CB 62 C2 0C 75 8B 0F 83 AB 20 85 01", 0x36198a0, runtime::Sig::addr, 0, 0, 0,
-    ".tls$"};
+    "formation lap protected reset", "E9 CB 62 C2 0C 75 8B 0F 83 AB 20 85 01", 0x36198a0, runtime::Sig::addr, 0, 0, 0, ".tls$"};
 constexpr runtime::Sig FORMATION_GLOBAL_RESET{
-    "formation lap global reset", "E9 AB 23 C2 0C 6D 7E 60 B4 03 0F 8A 13", 0x3615de0, runtime::Sig::addr, 0, 0, 0,
-    ".tls$"};
+    "formation lap global reset", "E9 AB 23 C2 0C 6D 7E 60 B4 03 0F 8A 13", 0x3615de0, runtime::Sig::addr, 0, 0, 0, ".tls$"};
 constexpr uint32_t FORMATION_GLOBAL = 0x61008d0;
 
 std::atomic<bool> tether_seen{false}, tether_global_seen{false};
@@ -97,12 +99,10 @@ void clear_formation_this(safetyhook::Context &c)
 
 void clear_formation_global(safetyhook::Context &)
 {
-    cache_plan::clear(formation_plan, global(FORMATION_GLOBAL), formation_global_seen, "formation lap cache",
-                      "global reset");
+    cache_plan::clear(formation_plan, global(FORMATION_GLOBAL), formation_global_seen, "formation lap cache", "global reset");
 }
 
-constexpr cache_plan::Reset TETHER_RESETS[] = {{&TETHER_RESET, 5, clear_tether},
-                                               {&TETHER_GLOBAL_RESET, 5, clear_tether_global}};
+constexpr cache_plan::Reset TETHER_RESETS[] = {{&TETHER_RESET, 5, clear_tether}, {&TETHER_GLOBAL_RESET, 5, clear_tether_global}};
 constexpr cache_plan::Reset FORMATION_RESETS[] = {{&FORMATION_RESET, 11, clear_formation},
                                                   {&FORMATION_THIS_RESET, 5, clear_formation_this},
                                                   {&FORMATION_GLOBAL_RESET, 5, clear_formation_global}};

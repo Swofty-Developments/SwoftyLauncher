@@ -8,8 +8,17 @@ constexpr Rewrite HANDLER_MOVES[] = {{0x0a, int32_t(COUNT), NEW_COUNT}};
 constexpr cap::FnAt CLEAR_THUNK[] = {{Build::steam_1_0_145, 0x2f43660, "e9 1b 8e 42 0c"}};
 constexpr cap::FnAt HANDLER_THUNK[] = {{Build::steam_1_0_145, 0x2f438f0, "e9 0b 9e 42 0c"}};
 constexpr Port PORTS[] = {
-    {.site = "steering wheel record clear (slot 14)", .length = 0x282, .hash = 0x89e77770283699c7ull, .sites = {},
-     .rewrites = CLEAR_MOVES, .fn = {"<image>", CLEAR_THUNK}},
-    {.site = "steering wheel car message handler", .length = 0x22, .hash = 0xddea76e08cffeea4ull, .sites = {},
-     .rewrites = HANDLER_MOVES, .leaf = true, .fn = {"<image>", HANDLER_THUNK}},
+    {.site = "steering wheel record clear (slot 14)",
+     .length = 0x282,
+     .hash = 0x89e77770283699c7ull,
+     .sites = {},
+     .rewrites = CLEAR_MOVES,
+     .fn = {"<image>", CLEAR_THUNK}},
+    {.site = "steering wheel car message handler",
+     .length = 0x22,
+     .hash = 0xddea76e08cffeea4ull,
+     .sites = {},
+     .rewrites = HANDLER_MOVES,
+     .leaf = true,
+     .fn = {"<image>", HANDLER_THUNK}},
 };

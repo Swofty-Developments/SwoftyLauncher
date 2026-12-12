@@ -1255,8 +1255,8 @@ bool retarget_jumps(const Plan &p, std::span<const Retarget> jumps)
         int64_t d = int64_t(j.to) - int64_t(j.at + 5);
         if (!swofty::mem::readable(uintptr_t(j.at), 5) || *reinterpret_cast<const uint8_t *>(j.at) != 0xe9 || d < INT32_MIN ||
             d > INT32_MAX) {
-            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site,
-                        (unsigned long long)j.at, (unsigned long long)j.to);
+            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site, (unsigned long long)j.at,
+                        (unsigned long long)j.to);
             return false;
         }
         if (!claim_hook(p, j.site, j.at, 5))

@@ -50,11 +50,15 @@ constexpr auto ACCESSORS = cache_plan::join(ALLOC_SIZE, CACHE_SITES);
 // Both reset sites hold the helper in RCX. Use the ordinary jump into the protected primary reset at its entry.
 // The timing reset writes the last stock pointer immediately before it starts calling other systems.
 constexpr runtime::Sig PRIMARY_RESET{
-    "vehicle helper primary reset", "E9 8B 1B 39 0C 43 04 AD E9 98 EE 92 02", 0x2f29ee0,
-    runtime::Sig::addr, 0, 0, 0, ".tls$"};
-constexpr runtime::Sig TIMING_RESET{
-    "vehicle helper timing reset", "C5 F8 11 B1 40 01 00 00 C5 F8 11 B1 60 01 00 00 48 C7 81 70 01 00 00 00 00 00 00",
-    0x2f2be2f, runtime::Sig::addr, 0, 0x10, 0, ".tls$"};
+    "vehicle helper primary reset", "E9 8B 1B 39 0C 43 04 AD E9 98 EE 92 02", 0x2f29ee0, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+constexpr runtime::Sig TIMING_RESET{"vehicle helper timing reset",
+                                    "C5 F8 11 B1 40 01 00 00 C5 F8 11 B1 60 01 00 00 48 C7 81 70 01 00 00 00 00 00 00",
+                                    0x2f2be2f,
+                                    runtime::Sig::addr,
+                                    0,
+                                    0x10,
+                                    0,
+                                    ".tls$"};
 
 std::atomic<bool> ported{false};
 std::atomic<bool> primary_seen{false}, timing_seen{false};
@@ -74,8 +78,8 @@ constexpr cache_plan::Reset RESETS[] = {{&PRIMARY_RESET, 5, clear_primary}, {&TI
 bool prepare()
 {
     char value[2] = {};
-    return GetEnvironmentVariableA("SWOFTY_CAP_VEHICLE_HELPER", value, sizeof value) == 1 &&
-           value[0] == '1' && runtime::running_build() == STEAM;
+    return GetEnvironmentVariableA("SWOFTY_CAP_VEHICLE_HELPER", value, sizeof value) == 1 && value[0] == '1' &&
+           runtime::running_build() == STEAM;
 }
 
 bool finish(uint64_t, uint64_t)
