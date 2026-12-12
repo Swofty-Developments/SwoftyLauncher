@@ -22,7 +22,7 @@ use swofty_i18n::{tr, trf, trn};
 use crate::shell::{Page, Shell};
 use crate::ui::form::{SettingsSection, side_nav_item};
 use crate::ui::theme::Palette;
-use group::{Card, Group, Query};
+use group::{Card, Found, Group, Query};
 
 pub use usage::{GameCopy, clear_logs_at_start, low_space_warning};
 
@@ -444,16 +444,12 @@ impl Shell {
     }
 
     /// Every category that has rows matching `query`, in rail order, with those rows.
-    fn settings_search(
-        &mut self,
-        query: &Query,
-        cx: &mut Context<Self>,
-    ) -> Vec<(Category, Vec<(AnyElement, usize)>)> {
+    fn settings_search(&mut self, query: &Query, cx: &mut Context<Self>) -> Vec<(Category, Vec<Found>)> {
         let p = crate::ui::theme::palette(cx);
         Category::ALL
             .into_iter()
             .filter_map(|category| {
-                let rows: Vec<(AnyElement, usize)> = self
+                let rows: Vec<Found> = self
                     .settings_groups(category, p, cx)
                     .into_iter()
                     .flat_map(|g| g.matching(query, category.label()))
@@ -505,7 +501,7 @@ fn columns(weights: &[usize]) -> Vec<bool> {
 /// span both columns come first.
 fn lay_out(cards: Vec<Card>, two: bool) -> Div {
     let column = || v_flex().flex_1().min_w_0().gap(px(SECTION_GAP));
-    if !two {
+    if !two || cards.iter().filter(|c| !c.full).count() < 2 {
         return column().w_full().children(cards.into_iter().map(|c| c.section));
     }
     let (full, halves): (Vec<Card>, Vec<Card>) = cards.into_iter().partition(|c| c.full);
@@ -549,7 +545,7 @@ fn page_title(title: &str, description: &str, p: Palette) -> Div {
 }
 
 /// The search's answer: each matching category's rows in one card under its name.
-fn search_results(found: Vec<(Category, Vec<(AnyElement, usize)>)>, two: bool, p: Palette) -> AnyElement {
+fn search_results(found: Vec<(Category, Vec<Found>)>, two: bool, p: Palette) -> AnyElement {
     let total: usize = found.iter().map(|(_, rows)| rows.len()).sum();
     let description = if total == 0 {
         tr("No settings match. Try another word, or press Esc to go back.").to_owned()
@@ -562,9 +558,9 @@ fn search_results(found: Vec<(Category, Vec<(AnyElement, usize)>)>, two: bool, p
     let cards = found
         .into_iter()
         .map(|(category, rows)| Card {
-            weight: 1 + rows.iter().map(|(_, w)| w).sum::<usize>(),
-            full: false,
-            section: rows.into_iter().map(|(row, _)| row).fold(
+            weight: 1 + rows.iter().map(|f| f.weight).sum::<usize>(),
+            full: rows.iter().any(|f| f.full),
+            section: rows.into_iter().map(|f| f.row).fold(
                 SettingsSection::new(category.label()).action(
                     h_flex()
                         .gap(px(6.))

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{Hit, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
@@ -427,6 +427,7 @@ impl Shell {
                 friends = friends
                     .action(
                         Button::new("settings-privacy-retry")
+                            .tap_sm()
                             .outline()
                             .icon(IconName::RefreshCw)
                             .label(tr("Retry"))

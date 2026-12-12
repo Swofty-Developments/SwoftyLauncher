@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{Hit, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::slider::Slider;
@@ -310,6 +310,7 @@ impl Shell {
 
     fn storage_usage(&self, p: Palette, cx: &mut Context<Self>) -> Group {
         let refresh = Button::new("settings-refresh")
+            .tap_sm()
             .outline()
             .icon(IconName::RefreshCw)
             .label(tr("Refresh"))

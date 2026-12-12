@@ -131,7 +131,7 @@ impl Shell {
                     .child(label),
             );
         }
-        let mut lines = v_flex().min_w_0().gap(px(4.)).child(name_line);
+        let mut lines = v_flex().min_w(px(240.)).gap(px(4.)).child(name_line);
         if let Some(handle) = &handle {
             lines = lines.child(
                 div()
