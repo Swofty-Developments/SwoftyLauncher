@@ -509,7 +509,7 @@ impl Shell {
         let label = choice.label();
         let (_, mark) = token_search::matches(typed, &label)?;
         let hint = match &choice {
-            Choice::Sort(s) => Some(s.label().into()),
+            Choice::Sort(s) if s.label() != label => Some(s.label().into()),
             _ => None,
         };
         Some((

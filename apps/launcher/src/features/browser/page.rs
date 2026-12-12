@@ -1,6 +1,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
@@ -92,7 +92,8 @@ impl Shell {
     }
 
     /// Discover's title row: the title and count on the left, the search centred and Creators on the right, clear of
-    /// the sub-row above. On a narrow page the search takes its own row under them. Only All addons searches.
+    /// the sub-row above. On a narrow page the search and Creators take a row of their own under the title. Only All
+    /// addons searches.
     fn discover_header(
         &mut self,
         grid: bool,
@@ -113,9 +114,8 @@ impl Shell {
             .label(tr("Creators"))
             .on_click(cx.listener(|this, _, _, cx| this.browse_creators(cx)));
         let count = self.discover_count();
-        let header = self.header(tr("Discover"), count, creators, p);
         if !grid {
-            return header.into_any_element();
+            return self.header(tr("Discover"), count, creators, p).into_any_element();
         }
         let search = self.discover_search(p, cx);
         let top = if banded { 6. } else { SUB_ROW_OVERLAP };
@@ -124,18 +124,25 @@ impl Shell {
             return div()
                 .flex_shrink_0()
                 .pt(px(top + if banded { 0. } else { SUB_ROW_GAP }))
-                .child(header.middle(Some(div().w(px(width)).child(search))))
+                .child(
+                    self.header(tr("Discover"), count, creators, p)
+                        .middle(Some(div().w(px(width)).child(search))),
+                )
                 .into_any_element();
         }
         v_flex()
             .flex_shrink_0()
             .pt(px(top))
-            .child(header)
+            .child(self.header(tr("Discover"), count, div(), p))
             .child(
-                div()
+                h_flex()
                     .px(px(GUTTER))
                     .pb(px(4.))
-                    .child(div().w_full().max_w(px(SEARCH_MAX)).child(search)),
+                    .gap(px(16.))
+                    .items_center()
+                    .justify_between()
+                    .child(div().flex_1().child(search))
+                    .child(creators),
             )
             .into_any_element()
     }
