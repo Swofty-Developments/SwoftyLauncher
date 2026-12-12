@@ -58,7 +58,10 @@
 // slots where Game_PitLane_InitForSession zeroes the stock ones. Game_PitLane_ProjectBoxPose caches a zone key per seat
 // at +0x7f8 (24 seats); seats 24 and up have their slots in the box splines extension, which the pit box guard
 // (guards/garage/pit_box.cpp) hands the function through spline_slot instead of refusing those seats, and
-// Game_Pitlane_ApplyVehicleResetState's seat bound (0x17) goes to VEHICLES - 1.
+// Game_Pitlane_ApplyVehicleResetState's seat bound (0x17) goes to VEHICLES - 1. It also ports the two .data1 bodies of
+// Game_PitLane_SetInitialStatuses that give the safety car its status 4 only up to id 26, so the safety car gets it at
+// any id (at 28 cars it is id 28). That step is optional: when those two ports do not check out it is logged and the rest
+// of the plan stays.
 //
 // The manager plan also lets the Game_PitLane_* functions run for vehicles 27 and up: their `cmp id, 0x1a` (0x1b)
 // bounds go to VEHICLES - 1 (VEHICLES), UpdateMovement's three walks over the records step into the extension at the
@@ -369,12 +372,15 @@ bool finish_manager(uint64_t, uint64_t)
     for (auto &hook : hooks)
         if (!hook.enable())
             return false;
-    const PortSet sets[] = {{MANAGER_BOX_RECORDS_X, ports}};
-    if (!port::apply_ports(manager_plan, sets)) {
+    if (!port::apply_ports(manager_plan, MANAGER_BOX_RECORDS_X, ports)) {
         for (auto &hook : hooks)
             (void)hook.disable();
         return false;
     }
+    if (!port::apply_ports(manager_plan, MANAGER_RECORDS_X,
+                           kb ? std::span<const Port>(STATUS_PORTS_KB) : std::span<const Port>(STATUS_PORTS_STEAM)))
+        swofty::log("[cap] pit manager: the initial status ports did not apply, so a safety car past id 26 starts without "
+                    "status 4; the rest of the plan stays");
     static auto *installed = new decltype(hooks)(std::move(hooks));
     (void)installed;
     boxes_live.store(true, std::memory_order_release);
