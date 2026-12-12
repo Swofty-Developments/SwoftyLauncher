@@ -35,7 +35,7 @@ define(["require", "exports"], function (require, exports) {
             h("div", { className: "hello-weekend-row" },
                 h("span", null, SESSIONS[s.kind] || s.stageName || "Race weekend"),
                 h("span", { className: "hello-weekend-value" }, "Lap " + lapLabel(s))),
-            props.showFlag ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flag.name }, s.flag.name) : null);
+            std.option("show_flag", true) !== false ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flag.name }, s.flag.name) : null);
     }
 
     function FastestLapBanner(props) {
@@ -68,10 +68,21 @@ define(["require", "exports"], function (require, exports) {
     exports.FastestLapBanner = FastestLapBanner;
     exports.HelloPage = HelloPage;
 
+    function cornerOf(std) {
+        return CORNERS.indexOf(std.option("corner")) >= 0 ? std.option("corner") : "top-right";
+    }
+
     exports.load = function (std) {
-        const corner = CORNERS.indexOf(std.option("corner")) >= 0 ? std.option("corner") : "top-right";
+        let corner = cornerOf(std);
         std.css("main.css");
-        std.ui.mount("weekend." + corner, WeekendBox, { showFlag: std.option("show_flag", true) !== false });
+        let box = std.ui.mount("weekend." + corner, WeekendBox);
+        std.events.on("option", (e) => {
+            if (e.addon !== std.addon.id || e.key !== "corner" || cornerOf(std) === corner)
+                return;
+            corner = cornerOf(std);
+            box.remove();
+            box = std.ui.mount("weekend." + corner, WeekendBox);
+        });
         std.events.on("lap", () => { stats.laps++; });
         std.events.on("flag", (e) => {
             stats.lastFlag = e.name;
