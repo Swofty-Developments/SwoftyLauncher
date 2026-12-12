@@ -465,7 +465,7 @@ impl Shell {
         let popups: Vec<crate::shell::notices::Entry> = notices
             .popups(now)
             .into_iter()
-            .take(crate::shell::notices::POPUPS_SHOWN.saturating_sub(toasts.len()))
+            .take(crate::shell::notices::POPUPS_SHOWN)
             .cloned()
             .collect();
         if popups.is_empty() && toasts.is_empty() {
@@ -491,8 +491,27 @@ impl Shell {
             })
             .detach();
         }
-        let toast_cards: Vec<AnyElement> = toasts.iter().map(|t| self.toast_card(t, now, p, cx)).collect();
-        Some(
+        let toast_cards: Vec<AnyElement> = toasts
+            .iter()
+            .rev()
+            .map(|t| self.toast_card(t, now, p, cx))
+            .collect();
+        let beside_chat = if self.room_chat_beside() {
+            crate::features::social::room_chat::WIDTH
+        } else {
+            0.
+        };
+        let toast_stack = (!toast_cards.is_empty()).then(|| {
+            v_flex()
+                .id("toasts")
+                .absolute()
+                .bottom(px(crate::shell::play_bar::HEIGHT + 16.))
+                .right(px(16. + beside_chat))
+                .w(px(360.))
+                .gap(px(6.))
+                .children(toast_cards)
+        });
+        let notice_stack = (!popups.is_empty()).then(|| {
             v_flex()
                 .id("popups")
                 .absolute()
@@ -508,7 +527,6 @@ impl Shell {
                 .right(px(8.))
                 .w(px(360.))
                 .gap(px(6.))
-                .children(toast_cards)
                 .children(popups.iter().map(|e| {
                     let id = e.id;
                     div()
@@ -526,8 +544,21 @@ impl Shell {
                             cx.notify();
                         }))
                 }))
+        });
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .children(notice_stack)
+                .children(toast_stack)
                 .into_any_element(),
         )
+    }
+
+    /// Whether the room page is open with its chat on screen at the right, which the toasts keep clear of.
+    fn room_chat_beside(&self) -> bool {
+        let page = self.navigation.page;
+        matches!(page, Page::Multiplayer | Page::Coop) && self.room_on(page) && self.room_chat_visible()
     }
 
     /// A toast card: the sender's picture, title, two lines of body, its buttons, a close button and the line

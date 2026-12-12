@@ -270,7 +270,7 @@ impl Shell {
     }
 
     /// Whether the chat is on screen: the column while the room is wide, else the drawer.
-    fn room_chat_visible(&self) -> bool {
+    pub(crate) fn room_chat_visible(&self) -> bool {
         let chat = &self.social.room_chat;
         if fits_column(self.layout.content_width) {
             !chat.collapsed
