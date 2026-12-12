@@ -47,7 +47,7 @@ swofty games                                                     # every game, w
 
 **Play** builds the addons that are on, puts the build in the game folder and starts the game:
 
-1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Core, every UI addon's files and the merged database, plus each pak addon's own files.
+1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files.
 2. The files go in `F1Manager24/Content/Paks/~mods/` in the game folder. Only files that changed are written.
 3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
@@ -82,7 +82,7 @@ F1Manager24/Content/Paks/
 ├── …
 ├── SepangReplaceBahrain_P.pak                a mod you put there: the launcher leaves it alone
 └── ~mods/                                    only the launcher writes here
-    ├── zzzz_swofty_P.pak                     Swofty Core, the UI addons, swofty/registry.json
+    ├── zzzz_swofty_P.pak                     Swofty Std, the addons' interface files, swofty/registry.json
     ├── zzzz_swofty_P.utoc                    the merged database, when an addon changes it
     ├── zzzz_swofty_P.ucas
     └── zzzz_swofty_3_yourname-livery-pack_P.pak   a pak addon's own files
@@ -127,12 +127,12 @@ Turning every addon off does the same at the next apply. Restoring while the gam
 
 ## The SWOFTY menu
 
-With Swofty Core in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
+With Swofty Std in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
 
 - **Addons**: every addon that is on, with its version and author. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
-- **About**: Swofty Core's version and the launcher that built the session.
-- **Log**: Swofty Core's log.
+- **About**: Swofty Std's version and the launcher that built the session.
+- **Log**: Swofty Std's log.
 - A page for each addon that adds one.
 
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.

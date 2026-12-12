@@ -23,7 +23,7 @@ Follow the [installation guide](https://launcher.swofty.net/guide/installation).
 - Linux with Steam and Proton, including Steam Deck, NixOS and Flatpak Steam.
 - F1 25 on Steam, including the F1 2026 season content.
 - Overcooked 2 on Steam and the Epic Games Store.
-- F1 Manager 2024 on Steam and the Epic Games Store: UI addons on Swofty Core, database and track addons, and a DB Editor for career saves. See the [F1 Manager 2024 docs](https://launcher.swofty.net/f1-manager-2024/).
+- F1 Manager 2024 on Steam and the Epic Games Store: addons on Swofty Std (tracks, database changes and interface as records) and a DB Editor for career saves. See the [F1 Manager 2024 docs](https://launcher.swofty.net/f1-manager-2024/).
 
 ## Contributing
 
