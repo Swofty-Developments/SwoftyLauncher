@@ -25,6 +25,8 @@ enum class Field : uint8_t {
     rip,
     imm,
     imm_wide,
+    // A 32-bit operation on a per-vehicle bit mask, made a 64-bit one (wide_logic.hpp): old_value 32, no new value.
+    wide,
     // Extension table sites (extension_logic.hpp, lanes/COMMON.md item 11).
     ext_count,
     ext_index,
@@ -173,6 +175,19 @@ inline bool grows_tail(const Plan &p)
 
 inline bool needs_ready(const Plan &p) { return grows_tail(p) || !p.extensions.empty() || p.ready_zero.to != 0; }
 
+// A plan that changes code only: nothing moves or grows, and every accessor is a wide one or names its new value. Its
+// owner keeps its stock size.
+inline bool code_only(const Plan &p)
+{
+    if (!p.moves.empty() || !p.extensions.empty() || !p.scans.empty() || grows_tail(p) || p.ready_zero.to ||
+        p.accessors.empty())
+        return false;
+    for (const Accessor &a : p.accessors)
+        if (a.field != Field::wide && !((a.field == Field::imm || a.field == Field::disp) && a.value != DERIVE))
+            return false;
+    return true;
+}
+
 inline Layout layout(const Plan &p)
 {
     Layout l;
@@ -182,9 +197,11 @@ inline Layout layout(const Plan &p)
         std::snprintf(l.error, sizeof l.error, "growing a heap tail requires an allocator-ready site");
         return l;
     }
-    if ((p.moves.empty() && p.extensions.empty() && !grow) || p.moves.size() > MAX_MOVES ||
+    const bool code = code_only(p);
+    if ((p.moves.empty() && p.extensions.empty() && !grow && !code) || p.moves.size() > MAX_MOVES ||
         p.extensions.size() > MAX_EXTENSIONS) {
-        std::snprintf(l.error, sizeof l.error, "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions)",
+        std::snprintf(l.error, sizeof l.error,
+                      "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions, or code changes only)",
                       p.moves.size(), p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
         return l;
     }
@@ -194,6 +211,11 @@ inline Layout layout(const Plan &p)
     }
     if (!o.binding || !o.size) {
         std::snprintf(l.error, sizeof l.error, "the owner has no binding or size");
+        return l;
+    }
+    if (code) {
+        l.size = o.size;
+        l.ok = true;
         return l;
     }
     for (size_t i = 0; i < p.moves.size(); i++) {
@@ -314,6 +336,10 @@ struct Decoded {
     bool imm_relative = false;
     uint64_t imm = 0;
     uint16_t operand_width = 0;
+    // A wide accessor's in-place form (wide_logic.hpp flip): its REX byte's offset and the byte with W set.
+    bool widens_in_place = false;
+    uint8_t rex_offset = 0;
+    uint8_t rex_wide = 0;
 };
 
 struct Where {
@@ -487,6 +513,27 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
     }
     case Field::ext_end:
         return fail(out, "is an ext_end, which ext_scaled (lea) or ext_index (imul) covers");
+    case Field::wide: {
+        if (a.old_value != 32 || a.value != DERIVE)
+            return fail(out, "a wide accessor names old value 32 and no new value");
+        if (d.operand_width != 32)
+            return fail(out, "is not a 32-bit operation");
+        if (d.imm_relative)
+            return fail(out, "has a relative immediate");
+        if (d.rip_relative && !d.widens_in_place)
+            return fail(out, "is rip-relative and does not widen in place");
+        out.from = 32;
+        out.to = 64;
+        out.ok = true;
+        if (d.widens_in_place) {
+            out.offset = d.rex_offset;
+            out.size = 1;
+            out.bytes = d.rex_wide;
+            return out;
+        }
+        out.hooked = true;
+        return out;
+    }
     case Field::imm_wide:
     case Field::imm: {
         bool hooked = a.field == Field::imm_wide;
