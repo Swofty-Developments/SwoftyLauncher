@@ -143,6 +143,16 @@ pub fn date(day: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// A game day as the game's top bar writes it: `18 Feb, 2024`.
+pub fn shown(day: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let iso = date(day);
+    let n = |r: std::ops::Range<usize>| iso[r].parse::<usize>().unwrap_or(1);
+    format!("{} {}, {}", n(8..10), MONTHS[n(5..7).clamp(1, 12) - 1], &iso[..4])
+}
+
 /// The game day a `YYYY-MM-DD` date is.
 pub fn day(date: &str) -> Option<i64> {
     let mut parts = date.trim().splitn(3, '-');
@@ -214,6 +224,8 @@ mod tests {
     fn game_days_are_spreadsheet_days() {
         assert_eq!(date(45737), "2025-03-21");
         assert_eq!(date(31054), "1985-01-07");
+        assert_eq!(shown(day("2024-02-18").unwrap()), "18 Feb, 2024");
+        assert_eq!(shown(31054), "7 Jan, 1985");
         assert_eq!(day("2025-03-21"), Some(45737));
         assert_eq!(day("1985-01-07"), Some(31054));
         assert_eq!(day("2025-02-30"), None);
