@@ -1,6 +1,6 @@
 //! The current season's results and standings, and the drivers' career records. All read-only here.
 
-use super::{Builder, Domain, Kind, Section, Spec};
+use super::{Builder, Domain, Kind, Section, Spec, TEAM_NAME};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Db, sql};
 use crate::games::f1_manager_24::career::names;
@@ -32,9 +32,11 @@ fn results(db: &Db, _: &str) -> Result<Spec> {
         .show(
             "team",
             "Team",
-            Kind::Text,
-            "(SELECT t.TeamName FROM Races_Results x JOIN Teams t ON t.TeamID = x.TeamID \
-              WHERE x.DriverID = ds.DriverID AND x.Season = ds.SeasonID ORDER BY x.RaceID DESC LIMIT 1)",
+            Kind::Name,
+            &format!(
+                "(SELECT {TEAM_NAME} FROM Races_Results x JOIN Teams t ON t.TeamID = x.TeamID \
+                  WHERE x.DriverID = ds.DriverID AND x.Season = ds.SeasonID ORDER BY x.RaceID DESC LIMIT 1)"
+            ),
         )
         .show("points", "Points", Kind::Int, "ds.Points")
         .show(
@@ -71,7 +73,7 @@ fn results(db: &Db, _: &str) -> Result<Spec> {
 fn constructors(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "ts.TeamID",
-        row_label: "t.TeamName".into(),
+        row_label: TEAM_NAME.into(),
         locked: "1",
         from: "FROM Races_TeamStandings ts JOIN Teams t ON t.TeamID = ts.TeamID \
                WHERE ts.SeasonID = (SELECT CurrentSeason FROM Player_State) AND ts.RaceFormula = 1 \
