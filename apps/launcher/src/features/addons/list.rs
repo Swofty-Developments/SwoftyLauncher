@@ -1,6 +1,7 @@
 use super::SPLIT_AT;
 use super::drag::{Dragged, drop_mark};
-use super::model::{AddonListItem, anchor, row_of};
+use super::model::{AddonListItem, Sort, anchor, row_of, sort_key};
+use super::select::Ticks;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::{Page, Shell};
 use crate::ui::scale::{Hit, px};
@@ -8,7 +9,7 @@ use crate::ui::theme::{Palette, palette};
 use crate::ui::{badge, label};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -180,7 +181,31 @@ impl Shell {
                     children.push(AddonListItem::Detail(id.to_owned()));
                 }
             };
-        for (at, entry) in self.library.entries.iter().enumerate() {
+        let sort = self.addons.sort;
+        if sort != Sort::LoadOrder {
+            let mut flat: Vec<(&str, usize)> = Vec::new();
+            for (at, entry) in self.library.entries.iter().enumerate() {
+                match entry {
+                    Entry::Addon(id) => flat.push((id, at)),
+                    Entry::Folder(_, members) => flat.extend(members.iter().map(|id| (id.as_str(), at))),
+                }
+            }
+            flat.retain(|(id, _)| passes(id));
+            flat.sort_by_cached_key(|(id, _)| {
+                let m = listed[id];
+                sort_key(sort, &m.manifest.name, &m.manifest.author, self.addon_on(m))
+            });
+            for (id, at) in flat {
+                push(&mut children, id, at, None);
+            }
+        }
+        let in_order = self
+            .library
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|_| sort == Sort::LoadOrder);
+        for (at, entry) in in_order {
             match entry {
                 Entry::Addon(id) if passes(id) => push(&mut children, id, at, None),
                 Entry::Addon(_) => {}
@@ -211,7 +236,7 @@ impl Shell {
                 }
             }
         }
-        if !vanilla {
+        if !vanilla && sort == Sort::LoadOrder {
             children.push(AddonListItem::End);
         }
         let only_builtin = listed.values().all(|m| m.source == Source::Builtin);
@@ -383,7 +408,7 @@ impl Shell {
     ) -> AnyElement {
         let this = self;
         match this.addons.list_items.get(i).cloned() {
-            Some(AddonListItem::Heading) => this.list_heading(p),
+            Some(AddonListItem::Heading) => this.list_heading(p, cx),
             Some(AddonListItem::Folder {
                 key,
                 count,
@@ -513,4 +538,31 @@ fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
                 })),
         )
         .into_any_element()
+}
+
+/// The tick box of a row, a folder or the whole list: 16 px, rounded, filled with the accent
+/// when anything it stands for is ticked.
+pub(super) fn tick_box(ticks: Ticks, p: Palette) -> Div {
+    let mark = match ticks {
+        Ticks::None => None,
+        Ticks::Some => Some(IconName::Minus),
+        Ticks::All => Some(IconName::Check),
+    };
+    div()
+        .size(px(16.))
+        .flex_shrink_0()
+        .rounded(px(4.))
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|d| match mark {
+            Some(icon) => d
+                .bg(p.accent)
+                .border_color(p.accent)
+                .child(Icon::new(icon).size(px(12.)).text_color(p.on_accent)),
+            None => d
+                .border_color(p.text_placeholder)
+                .hover(move |s| s.border_color(p.accent)),
+        })
 }

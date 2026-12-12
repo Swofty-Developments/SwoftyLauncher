@@ -1,5 +1,5 @@
 use super::SPLIT_AT;
-use super::model::{Facet, Group, State, chosen, pick};
+use super::model::{Facet, Group, Sort, State, chosen, pick, shown_addons};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
 use crate::ui::label;
@@ -262,10 +262,14 @@ impl Shell {
             })
     }
 
-    pub(super) fn list_heading(&self, p: Palette) -> AnyElement {
+    pub(super) fn list_heading(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let vanilla = self.vanilla();
+        let sort = self.addons.sort;
         let title = match vanilla {
             true => tr("INSTALLED").to_owned(),
+            false if sort != Sort::LoadOrder => {
+                trf!("SORTED BY {sort}", sort = sort.label().to_uppercase())
+            }
             false if !self.prefs.use_profiles => tr("LOAD ORDER").to_owned(),
             false => trf!(
                 "LOAD ORDER IN {name}",
@@ -273,10 +277,27 @@ impl Shell {
             ),
         };
         let (matched, total) = self.addons.shown;
+        let shown: Vec<String> = shown_addons(&self.addons.list_items)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let ticks = self.addons.selection.ticks(&shown);
+        let select_all = (!vanilla && !shown.is_empty()).then(|| {
+            div()
+                .id("addons-tick-all")
+                .cursor_pointer()
+                .child(super::list::tick_box(ticks, p))
+                .tooltip(|window, cx| Tooltip::new(tr("Select all shown")).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.addons.selection.toggle_all(&shown);
+                    cx.notify();
+                }))
+        });
         h_flex()
             .h(px(34.))
             .px(px(12.))
             .gap(px(8.))
+            .children(select_all)
             .child(div().flex_1().min_w_0().child(label(title, p)))
             .when(matched != total, |d| {
                 d.child(
@@ -287,7 +308,7 @@ impl Shell {
                         .child(trf!("{matched} of {total}", matched = matched, total = total)),
                 )
             })
-            .when(!vanilla, |d| {
+            .when(!vanilla && sort == Sort::LoadOrder, |d| {
                 d.child(
                     h_flex()
                         .id("load-order-note")
