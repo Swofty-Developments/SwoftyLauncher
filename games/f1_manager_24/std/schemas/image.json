@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swofty.net/schemas/f1_manager_24/std/1/image.json",
+  "title": "image record data",
+  "description": "Replaces a game image by its image key (the record key, for example track.16.banner or team.3.logo). file is relative to the addon's folder ui/swofty/addons/<id>/.",
+  "type": "object",
+  "required": [
+    "file"
+  ],
+  "properties": {
+    "file": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]+\\.(png|svg|jpg|jpeg|webp)$",
+      "description": "PNG, SVG, JPG or WebP file in the addon's folder"
+    }
+  },
+  "additionalProperties": false
+}

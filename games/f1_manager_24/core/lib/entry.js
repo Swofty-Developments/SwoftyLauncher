@@ -30,17 +30,38 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         return null;
     }
 
-    function patchTranslate(Localisation) {
-        if (!Localisation || typeof Localisation.translate !== "function" || Localisation.translate.__swofty)
-            return;
-        const original = Localisation.translate;
-        const wrapped = function (str) {
-            if (str === LABEL_KEY)
-                return "SWOFTY";
-            return original.apply(this, arguments);
+    const extra = [];
+
+    function addEntry(entry, owner) {
+        const item = { label: String(entry.label || ""), icon: entry.icon || null, onSelect: entry.onSelect, owner: owner || "core", key: "swofty-entry-" + extra.length };
+        extra.push(item);
+        refreshMainMenu();
+        return {
+            remove() {
+                const i = extra.indexOf(item);
+                if (i >= 0) {
+                    extra.splice(i, 1);
+                    refreshMainMenu();
+                }
+            },
         };
-        wrapped.__swofty = true;
-        Localisation.translate = wrapped;
+    }
+
+    function removeOwner(owner) {
+        for (let i = extra.length - 1; i >= 0; --i) {
+            if (extra[i].owner === owner)
+                extra.splice(i, 1);
+        }
+        refreshMainMenu();
+    }
+
+    function select(item) {
+        try {
+            item.onSelect();
+        }
+        catch (e) {
+            log.scoped(item.owner).error("menu entry failed", e);
+        }
     }
 
     function inner(Wrapper) {
@@ -82,6 +103,16 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
                         outcome: "swoftyMenuButton",
                         modifiers: "smallIconAndText noIconBottomMargin swofty",
                     }));
+                    for (const item of extra) {
+                        row.children.push(deps.preact.h(MenuButton, {
+                            key: item.key,
+                            label: item.label,
+                            icon: item.icon || icon,
+                            onSelect: () => select(item),
+                            outcome: "swoftyMenuButton",
+                            modifiers: "smallIconAndText noIconBottomMargin swofty",
+                        }));
+                    }
                     if (!injected)
                         log.core.info("SWOFTY button added to the main menu");
                     injected = true;
@@ -134,7 +165,6 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         if (deps)
             return Promise.resolve();
         deps = { preact: modules.preact, menu, slots: null };
-        patchTranslate(modules.Localisation);
         return Promise.all([
             game.load("project/modules/frontend/components/MainMenu"),
             game.load("project/components/MenuButton"),
@@ -167,6 +197,9 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     }
 
     exports.prepare = prepare;
+    exports.addEntry = addEntry;
+    exports.removeOwner = removeOwner;
+    exports.LABEL_KEY = LABEL_KEY;
     exports.install = install;
     exports.setScreen = setScreen;
     exports.injected = () => injected;

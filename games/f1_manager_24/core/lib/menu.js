@@ -25,7 +25,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         if (typeof page.render !== "function" && typeof page.component !== "function")
             throw new TypeError("menu.addPage(" + page.id + "): the page needs render() or component");
         const id = (owner && owner !== "core" ? owner + ":" : "") + page.id;
-        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, owner: owner || "core", order: page.order || 0 };
+        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, owner: owner || "core", order: Number(page.order) || 0 };
         const existing = pages.findIndex((p) => p.id === id);
         if (existing >= 0)
             pages[existing] = entry;
@@ -59,7 +59,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
 
     function ordered() {
         const core = pages.filter((p) => p.owner === "core").sort((a, b) => a.order - b.order);
-        const added = pages.filter((p) => p.owner !== "core");
+        const added = pages.filter((p) => p.owner !== "core").map((p, i) => ({ p, i })).sort((a, b) => a.p.order - b.p.order || a.i - b.i).map((x) => x.p);
         const tail = core.filter((p) => p.order >= 100);
         return core.filter((p) => p.order < 100).concat(added, tail);
     }
@@ -219,7 +219,8 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         return h("div", { className: "swofty-about" },
             h("div", { className: "swofty-about-mark" }, "SWOFTY"),
             h("div", { className: "swofty-about-line" }, "Made with Swofty Launcher"),
-            h(Row, { title: "Swofty Core", subtitle: "the in-game core for F1 Manager 2024", right: "v" + info.version }),
+            h(Row, { title: "Swofty Std", subtitle: "the standard library for F1 Manager 2024 addons", right: "v" + info.std }),
+            h(Row, { title: "Swofty Core", subtitle: "its in-game loader", right: "v" + info.version }),
             info.launcher() ? h(Row, { title: "Swofty Launcher", subtitle: "built this game session", right: "v" + info.launcher() }) : null,
             h(Row, { title: "View", subtitle: info.view(), right: info.screen() }),
             h("div", { className: "swofty-about-url" }, "launcher.swofty.net"));
@@ -283,7 +284,7 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
                             h("div", { className: "swofty-close", onClick: close }, "✕")),
                         h("div", { className: "swofty-body", ref: (el) => { this.body = el; } }, page ? this.renderPage(page) : null),
                         h("div", { className: "swofty-footer" },
-                            h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  core v" + info.version),
+                            h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  std v" + info.std),
                             h("div", { className: "swofty-hints" },
                                 h("span", { className: "swofty-hint" }, "LB / RB  Pages"),
                                 h("span", { className: "swofty-hint", onClick: close }, "B / Esc  Back")))));
