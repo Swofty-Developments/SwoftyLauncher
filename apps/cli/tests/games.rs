@@ -125,7 +125,8 @@ fn games_json_lists_f1_25_not_found_and_overcooked_2_found_on_steam() {
                 "name": "Overcooked 2",
                 "support": "full",
                 "found": [{ "dir": oc2, "store": "steam", "build_id": 123 }]
-            }
+            },
+            { "id": "f1_manager_24", "name": "F1 Manager 2024", "support": "full", "found": [] }
         ])
     );
 }
@@ -145,14 +146,15 @@ fn games_finds_f1_25_where_swofty_game_list_does() {
 }
 
 #[test]
-fn games_says_both_games_are_supported() {
+fn games_says_every_game_is_supported() {
     let root = Root::new("text");
     let lib = root.library();
     let oc2 = root.app(&lib, 728_880, "Overcooked! 2", "123", "Overcooked2.exe");
     assert_eq!(
         root.games(&[]),
         format!(
-            "F1 25: supported\n  not found\nOvercooked 2: supported\n  Steam      {}\n",
+            "F1 25: supported\n  not found\nOvercooked 2: supported\n  Steam      {}\nF1 Manager 2024: supported\n  not \
+             found\n",
             oc2.display()
         )
     );

@@ -3,6 +3,7 @@
 
 pub mod detect;
 pub mod f1_25;
+pub mod f1_manager_24;
 pub mod overcooked_2;
 
 #[cfg(test)]
@@ -455,7 +456,7 @@ impl GameDef {
     }
 }
 
-pub static ALL: [&GameDef; 2] = [&f1_25::DEF, &overcooked_2::DEF];
+pub static ALL: [&GameDef; 3] = [&f1_25::DEF, &overcooked_2::DEF, &f1_manager_24::DEF];
 
 pub fn def(game: GameId) -> &'static GameDef {
     ALL.iter()

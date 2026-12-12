@@ -88,7 +88,7 @@ fn dispatch(store: &Store, cli: Cli) -> Result<ExitCode> {
         named_profile: cli.profile,
         game: swofty_core::games::def(cli.game),
     };
-    if invocation.game.addons.is_some() && !cli.command.for_every_game() {
+    if invocation.game.info.game != swofty_core::game::GameId::F1_25 && !cli.command.for_every_game() {
         anyhow::bail!(
             "this command is for F1 25; for {} use addons, levels, play, games or run (its Steam launch option)",
             invocation.game.info.name

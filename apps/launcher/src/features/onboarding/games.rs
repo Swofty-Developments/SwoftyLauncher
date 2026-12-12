@@ -99,6 +99,9 @@ fn adds(game: GameId) -> &'static str {
     match game {
         GameId::F1_25 => tr("Addons, mods and tracks, profiles, the DB Editor and online time trials."),
         GameId::Overcooked2 => tr("Addons, custom levels to play and share, and a level editor in the game."),
+        GameId::F1Manager24 => {
+            tr("Addons, custom tracks, the Career Mode Editor and a SWOFTY menu in the game.")
+        }
     }
 }
 

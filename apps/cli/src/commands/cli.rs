@@ -24,7 +24,7 @@ pub(crate) struct Cli {
         long,
         default_value = "f1_25",
         value_parser = parse_game,
-        help = "The game the command is for, before the command: f1_25 or overcooked_2 (see swofty games)"
+        help = "The game the command is for, before the command: f1_25, overcooked_2 or f1_manager_24 (see swofty games)"
     )]
     pub(crate) game: swofty_core::game::GameId,
     #[command(subcommand)]
