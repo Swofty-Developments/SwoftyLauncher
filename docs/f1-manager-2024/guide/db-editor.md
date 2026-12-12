@@ -34,7 +34,7 @@ The sidebar groups the sections:
   - **Career**, one sheet of fields: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
 - **PEOPLE**
   - **Drivers**: name, driver code, race number, nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
-  - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating.
+  - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating. The game shows a race engineer's stats with its own bonuses on top: a **Composure** of 90 here shows as 96 in the game.
 - **TEAMS**
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
@@ -49,6 +49,8 @@ The sidebar groups the sections:
   - **Career records**: each driver's championships, starts, wins, podiums, poles, points, fastest laps and sprint wins.
   - **Race results**, **Constructors** and **Career records** are read only.
   - **Regulations**: the current value of each rule, between its lowest and highest.
+- **STORIES**
+  - **Inbox and News desk**: the career's mail, and stories you write into it. See [Inbox and News desk](#inbox-and-news-desk).
 - **DATABASE**
   - **All tables**: every table of the career's database as the game keeps it. It warns: `Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.`
 
@@ -123,6 +125,56 @@ Race            Race °C            Sunday
 The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or **Heavy rain**. The game reads the weekend's weather when the weekend starts, for its forecast and the sessions. A weekend under way or run keeps its weather and can't be changed.
 
 <!-- TODO(docs): the Weather director is the editor-race lane's sections/race.rs (c685ef6e7, 73fcaa2a6), proven in run 20261212-142832-editor-race (Bahrain: Friday heavy rain, Saturday moderate rain, race 16.0 °C in the Strategy Prep mail). The docs-f shots were taken before it was offered and don't show it in the sidebar: add a shot of it. -->
+
+## Inbox and News desk
+
+**Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. **Search this section** filters it. Click a mail to read it with its cards and links.
+
+- **Mark read** and **Mark unread**, and **Delete**, on each mail. Mail the game still waits on, such as a question it waits for an answer to or a mail it waits for you to read, says **Waits for an answer** or **Waits to be read**, and can't be deleted: `The game still needs this mail`.
+- **Deleted (2)** lists the mail you deleted. **Restore** puts one back, also after a save.
+- **Clear read mail:** deletes the read mail of a category in one go, except mail the game waits on or keeps pinned.
+- **Deleted careers' texts** lists the careers whose saves are all gone but whose texts or deleted mail the launcher still keeps. **Move 2 careers aside** puts their files in a dated folder. Nothing is deleted.
+
+### Write a story
+
+**Write a story** opens the News desk:
+
+```text
+News article | Mail
+FROM          Swofty News · FIA · The board · a team
+OR A DRIVER   any of the 20 race drivers
+HEADLINE      Verstappen: we are ready for Bahrain
+STORY         The story. A blank line starts a new paragraph.
+PICTURE       No picture · Team principal · Starting grid · Headquarters · FIA logo · F1 logo
+              Add the sender's card
+              Important: the game waits until it's read
+```
+
+A driver's face or a team's logo shows on the mail in the game. **Add to the inbox** puts the story in the career, `Added to the inbox. Save to write it into the career.`, and **Save** writes it into the save.
+
+![The game's inbox with stories from Swofty News, the board, the FIA and Max Verstappen](/screenshots/f1-manager-2024/news-inbox.png)
+
+![Verstappen: we are ready for Bahrain, with a picture and his card](/screenshots/f1-manager-2024/news-article.png)
+
+The command line does the same:
+
+```sh
+swofty --game f1_manager_24 career news inbox save1                       # the mail, newest first
+swofty --game f1_manager_24 career news read save1 412
+swofty --game f1_manager_24 career news post save1 --from fia --subject "Technical directive for the 2024 season" --body "…"
+swofty --game f1_manager_24 career news post save1 --story story.json    # a whole story; `career news example` prints one
+swofty --game f1_manager_24 career news pictures                          # the pictures a story can show
+swofty --game f1_manager_24 career news mark save1 412 413 --unread
+swofty --game f1_manager_24 career news delete save1 412
+swofty --game f1_manager_24 career news bin save1
+swofty --game f1_manager_24 career news restore save1 412
+swofty --game f1_manager_24 career news clear save1 news                  # the read mail of a category
+swofty --game f1_manager_24 career news cleanup --yes                     # moves the texts of careers with no save left aside
+```
+
+`--from` takes `swofty`, `fia`, `board`, `team:<TeamID>`, `staff:<StaffID>` or `name:<any name>`. `--important` makes the game wait until it is read, and `--dry-run` shows the story and writes nothing.
+
+<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). A launcher shot of the Inbox and the News desk is still wanted. Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
 
 ## Change a value
 
@@ -207,7 +259,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1. Race adds and removes stay CLI-only (calendar rows_proven unset). Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1, the game's stat names and the engineers' note b4b222a85. Race adds and removes stay CLI-only (calendar rows_proven unset). Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `weather`, `results`, `constructors`, `records` and `regulations`.
 
