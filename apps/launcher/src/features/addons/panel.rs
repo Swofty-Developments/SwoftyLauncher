@@ -1,9 +1,9 @@
-use super::AddonsPage;
 use super::filters::counted;
 use super::model::Tab;
 use super::needs::NeedKind;
-use super::panel_fit::readable_req;
+use super::panel_fit::{panel_pick, readable_req};
 use super::row::fallback_icon;
+use super::{AddonsPage, SPLIT_AT};
 use crate::features::browser::View;
 use crate::services::library::{AddonItem, Source, Type};
 use crate::shell::Shell;
@@ -39,7 +39,7 @@ fn chip(icon: Option<IconName>, text: impl Into<SharedString>, tint: Option<Hsla
 }
 
 impl Shell {
-    /// The top of the side panel: icon, name, version and author, the switch, the menu and close.
+    /// The top of the side panel: icon, name, version and author, the switch and the menu.
     pub(super) fn detail_hero(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Div {
         let man = &m.manifest;
         let icon = match &m.icon {
@@ -118,16 +118,31 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(self.panel_switch(m, p, cx))
-                    .child(self.panel_menu(m, p, cx))
-                    .child(
-                        Button::new("detail-close")
-                            .ghost()
-                            .tap_xs()
-                            .icon(IconName::X)
-                            .tooltip(tr("Close"))
-                            .on_click(cx.listener(|this, _, _, cx| this.close_addon_panel(cx))),
-                    ),
+                    .child(self.panel_menu(m, p, cx)),
             )
+    }
+
+    /// On a wide page the side panel always shows an addon: the one open, else the one last picked,
+    /// else SwoftyMod, else the first the search and filters show.
+    pub(super) fn keep_panel_addon(&mut self, query: &str) {
+        if self.layout.content_width < SPLIT_AT {
+            return;
+        }
+        let shown: Vec<&str> = self
+            .library
+            .listed()
+            .filter(|a| self.passes(a, query, None))
+            .map(|a| a.manifest.id.as_str())
+            .collect();
+        let open = self.navigation.open_addon.as_deref();
+        let pick = panel_pick(open, self.addons.picked.as_deref(), &shown).map(str::to_owned);
+        if pick != self.navigation.open_addon {
+            self.addons.tab = Tab::Settings;
+            self.navigation.open_addon = pick.clone();
+        }
+        if pick.is_some() {
+            self.addons.picked = pick;
+        }
     }
 
     /// The addon's On/Off switch, a lock for one that is always on, or Open in Shaders for a shader pack.
@@ -245,18 +260,13 @@ impl Shell {
                 if removable {
                     let (shell, id, name) = (shell.clone(), id.clone(), name.clone());
                     menu = menu.separator().item(
-                        PopupMenuItem::element(move |_, _| {
-                            h_flex()
-                                .gap(px(8.))
-                                .text_color(p.error)
-                                .child(Icon::new(IconName::Trash).size(px(14.)))
-                                .child(tr("Uninstall"))
-                        })
-                        .on_click(move |_, window, cx| {
-                            shell
-                                .update(cx, |s, cx| s.remove_addon(&id, &name, window, cx))
-                                .ok();
-                        }),
+                        PopupMenuItem::element(move |_, _| div().text_color(p.error).child(tr("Uninstall")))
+                            .icon(Icon::new(IconName::Trash).text_color(p.error))
+                            .on_click(move |_, window, cx| {
+                                shell
+                                    .update(cx, |s, cx| s.remove_addon(&id, &name, window, cx))
+                                    .ok();
+                            }),
                     );
                 }
                 menu

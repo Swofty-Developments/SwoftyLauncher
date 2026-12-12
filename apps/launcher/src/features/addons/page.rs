@@ -171,6 +171,7 @@ impl Shell {
         let flagged = self.fix_bar(p, cx);
         let mut query = self.addons.search.read(cx).value().trim().to_lowercase();
         let highlight = self.sync_highlight(&mut query, cx);
+        self.keep_panel_addon(&query);
         let subtitle = self.addons_subtitle();
         let actions = self.header_actions(cx);
         let pending = self.pending_note(p);

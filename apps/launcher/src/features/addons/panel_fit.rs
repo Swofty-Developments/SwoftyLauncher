@@ -1,12 +1,32 @@
 use super::DETAIL_W;
+use swofty_core::addons::builtin::CORE_ID;
 
-/// The side panel's width on a page `content` wide: wider on big windows, where settings need the room.
+/// The widest the side panel gets.
+const PANEL_MAX: f32 = 760.;
+
+/// The share of the page the side panel takes.
+const PANEL_SHARE: f32 = 0.38;
+
+/// The panel width from which an addon's settings sit in two columns.
+pub(super) const TWO_COLUMNS: f32 = 560.;
+
+/// The side panel's width on a page `content` wide: a share of it, so big windows give settings the room.
 pub(super) fn panel_width(content: f32) -> f32 {
-    match content {
-        w if w >= 1550. => 480.,
-        w if w >= 1200. => 440.,
-        _ => DETAIL_W,
-    }
+    (content * PANEL_SHARE).clamp(DETAIL_W, PANEL_MAX)
+}
+
+/// The addon the side panel shows among those `shown`: the one open, else the one last picked, else
+/// SwoftyMod, else the first.
+pub(super) fn panel_pick<'a>(
+    open: Option<&'a str>,
+    picked: Option<&'a str>,
+    shown: &[&'a str],
+) -> Option<&'a str> {
+    [open, picked, Some(CORE_ID)]
+        .into_iter()
+        .flatten()
+        .find(|id| shown.contains(id))
+        .or_else(|| shown.first().copied())
 }
 
 /// Whether `text` runs past `lines` lines of body text `width` wide, by an average glyph width.
@@ -29,16 +49,29 @@ pub(super) fn readable_req(req: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{overflows, panel_width, readable_req};
+    use super::{overflows, panel_pick, panel_width, readable_req};
     use crate::features::addons::DETAIL_W;
+    use swofty_core::addons::builtin::CORE_ID;
 
     #[test]
-    fn the_panel_widens_on_big_windows() {
+    fn the_panel_takes_a_share_of_the_page_within_bounds() {
         assert_eq!(panel_width(1000.), DETAIL_W);
-        assert_eq!(panel_width(1199.), DETAIL_W);
-        assert_eq!(panel_width(1294.), 440.);
-        assert_eq!(panel_width(1496.), 440.);
-        assert_eq!(panel_width(1594.), 480.);
+        assert!((panel_width(1496.) - 568.48).abs() < 0.01);
+        assert!((panel_width(1796.) - 682.48).abs() < 0.01);
+        assert_eq!(panel_width(2600.), 760.);
+    }
+
+    #[test]
+    fn the_panel_keeps_the_open_addon_then_the_last_picked_then_swoftymod() {
+        let shown = ["a.one", CORE_ID, "a.two"];
+        assert_eq!(panel_pick(Some("a.two"), Some("a.one"), &shown), Some("a.two"));
+        assert_eq!(panel_pick(Some("a.gone"), Some("a.one"), &shown), Some("a.one"));
+        assert_eq!(panel_pick(None, None, &shown), Some(CORE_ID));
+        assert_eq!(
+            panel_pick(None, Some("a.gone"), &["a.two", "a.one"]),
+            Some("a.two")
+        );
+        assert_eq!(panel_pick(None, None, &[]), None);
     }
 
     #[test]

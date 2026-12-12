@@ -24,6 +24,6 @@ use std::time::Duration;
 pub(crate) use model::AddonsPage;
 
 const FADE: Duration = Duration::from_secs(4);
-pub(crate) const DETAIL_W: f32 = 380.;
+pub(crate) const DETAIL_W: f32 = 440.;
 pub(crate) const SPLIT_AT: f32 = 1000.;
 const ITEMS_SHOWN: usize = 10;

@@ -1,6 +1,6 @@
 use super::SPLIT_AT;
 use super::model::{Tab, back_offset, row_of};
-use super::panel_fit::{overflows, panel_width};
+use super::panel_fit::{TWO_COLUMNS, overflows, panel_width};
 use super::row::experimental_labels;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Changes, Source};
@@ -157,7 +157,7 @@ impl Shell {
         v_flex()
             .gap(px(18.))
             .children(self.description(m, Some(width), p, cx))
-            .child(self.options_panel(&m.manifest, p, cx))
+            .child(self.options_panel(&m.manifest, width >= TWO_COLUMNS, p, cx))
             .child(details)
             .into_any_element()
     }
@@ -262,9 +262,12 @@ impl Shell {
         back_row(self.page_back_button(cx), [name], p)
     }
 
-    /// Closes the open addon's panel. Open inline in the list, the list goes back to where it
-    /// was scrolled when the panel opened.
+    /// Closes the addon panel open inline in the list, and the list goes back to where it was scrolled
+    /// when the panel opened. The side panel of a wide page stays.
     pub(crate) fn close_addon_panel(&mut self, cx: &mut Context<Self>) {
+        if self.layout.content_width >= SPLIT_AT {
+            return;
+        }
         let Some(id) = self.navigation.open_addon.take() else {
             return;
         };
@@ -272,8 +275,7 @@ impl Shell {
         self.addons.more = None;
         let opened_from = self.addons.opened_from.take();
         let a = &self.addons;
-        if self.layout.content_width < SPLIT_AT
-            && let Some(row) = row_of(&a.list_items, &id)
+        if let Some(row) = row_of(&a.list_items, &id)
             && let Some(to) = back_offset(opened_from.as_ref(), &id, row, a.scroll.logical_scroll_top())
         {
             a.smooth.cancel();
@@ -358,14 +360,16 @@ impl Shell {
         ));
         let callout = match settings {
             true => callout.actions(
-                Button::new("detail-conflicts-show")
-                    .outline()
-                    .tap_sm()
-                    .label(tr("Show conflicts"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.addons.tab = Tab::Conflicts;
-                        cx.notify();
-                    })),
+                h_flex().child(
+                    Button::new("detail-conflicts-show")
+                        .outline()
+                        .tap_sm()
+                        .label(tr("Show conflicts"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.addons.tab = Tab::Conflicts;
+                            cx.notify();
+                        })),
+                ),
             ),
             false => callout,
         };

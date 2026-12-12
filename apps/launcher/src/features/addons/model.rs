@@ -229,6 +229,8 @@ pub(crate) struct AddonsPage {
     pub(super) tab: Tab,
     /// The addon whose whole description the panel shows.
     pub(super) more: Option<String>,
+    /// The addon last shown in the side panel, which it goes back to.
+    pub(super) picked: Option<String>,
     pub(super) animating: bool,
     pub(super) read_at: Option<Instant>,
     pub(super) open_pairs: HashSet<(String, String)>,
@@ -276,6 +278,7 @@ impl AddonsPage {
             opened_from: None,
             tab: Tab::Settings,
             more: None,
+            picked: None,
             animating: false,
             read_at: None,
             open_pairs: HashSet::new(),
