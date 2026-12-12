@@ -156,7 +156,7 @@ It opens the **SWOFTY** menu:
 
 ![The SWOFTY menu's About page: Swofty Std v1.0.0, Swofty Core v0.2.0, Swofty Launcher v1.11.4](/screenshots/f1-manager-2024/swofty-menu-about.png)
 
-**LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.
+**LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it. On the **Addons** page, up and down select an option, and left, right or **A** change it.
 
 <!-- TODO(docs): screenshots from proof/uicore/std-02 and std-05 (2026-12-12). The close button shows as a box there; retake once uicore's close-button fix (uncommitted lib/menu.js) is proven. -->
 

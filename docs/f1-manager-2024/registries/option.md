@@ -71,7 +71,7 @@ by Swofty · swofty.hello-weekend
   Opacity                                             <  85  >
 ```
 
-A click on a toggle switches it. `<` and `>` step a choice through its values and a slider by its `step`, between `min` and `max`. The change applies at once:
+A click on a toggle switches it. `<` and `>` step a choice through its values and a slider by its `step`, between `min` and `max`. With a controller or the keyboard, up and down select a row, and left and right step it. **A**, **Enter** and **Space** step it forward. See [the SWOFTY menu's keys](/f1-manager-2024/runtime/menu#the-menu). The change applies at once:
 
 - `std.option` and `std.options` return the new value.
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
