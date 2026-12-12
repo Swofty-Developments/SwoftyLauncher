@@ -122,6 +122,8 @@ Turning every addon off does the same at the next apply. Restoring while the gam
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
+<!-- TODO(docs): this is the game-folder case (PLACE = Mods today). If CONTRACT 2b moves the files to the Saved folder, launch's d4780e7a4 shows the row as **Addon files** ("Swofty Launcher keeps N addon files in F1 Manager 2024's Saved folder in your app data, where the game loads mods from ... The game folder itself is never changed."), the button **Remove addon files** and the dialog "Remove addon files?" with **Remove**; rename this section then. -->
+
 ## The SWOFTY menu
 
 With Swofty Std in the build, the game's main menu has a **SWOFTY** button in its row of small buttons, next to **Options** and **Credits**.
