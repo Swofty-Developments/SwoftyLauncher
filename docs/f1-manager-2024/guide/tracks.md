@@ -32,15 +32,15 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 ## Bahrain Reverse
 
-**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. Stock Bahrain stays on the calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
+**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. A new career races it in Bahrain's week; stock Bahrain stays in the game, out of the default calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
 
 <!-- TODO(docs): the track lane's Phase A (swofty.f1m-bahrain-reverse, local only) is in progress; check the name, the slot and what it changes when it lands, and whether it is offered in Discover. -->
 
 ## Racing a custom track
 
-A track addon can put its track in the calendar new careers start with, in the week of a stock race. A track in a free slot without one is in no new career's calendar. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
+A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track without a week is in the database and not in a new career's calendar. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
 
-<!-- TODO(docs): the calendar field is from the track lane's draft schema; confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
+<!-- TODO(docs): the calendar field is from the track lane's draft schema (uncommitted) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 

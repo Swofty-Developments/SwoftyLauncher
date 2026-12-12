@@ -23,6 +23,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
         "city": "Sakhir",
         "laps": 57,
         "length_km": 5.412,
+        "calendar": { "replaces": "bahrain" },
         "minimap": {
           "small_light": "art/minimap-small-light.svg",
           "small_dark": "art/minimap-small-dark.svg",
@@ -56,13 +57,13 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`race_name`**: the Grand Prix name (`RACE_NAME_<id>`), `<name> Grand Prix` unless given.
 - **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the slot's own show.
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
-- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. Without `calendar`, a free slot is in no new career's calendar, and a replaced stock track keeps its week.
+- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, the track gets a template that is turned off: it is in the database and not in the default calendar of new careers.
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
 - **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own.
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's draft schema (games/f1_manager_24/std/schemas/track.json) and tracks/, uncommitted (read 2026-12-12 ~22:40). The schema says art.loading is not applied yet (the Sochi slot shows the game's generic loading image). Check every field when committed, and the Bahrain Reverse values (laps, length, db) against the track lane's addon. notes/track.md says Bahrain Reverse writes a Races_Templates row; the schema says a free slot without calendar is in no new career's calendar: check which. -->
+<!-- TODO(docs): from the track lane's draft schema (games/f1_manager_24/std/schemas/track.json) and tracks/, uncommitted (read 2026-12-12 ~22:40). The schema says art.loading is not applied yet (the Sochi slot shows the game's generic loading image). Check every field when committed, and the Bahrain Reverse values (laps, length, db) against the track lane's addon. Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md); calendar.replaces takes that race's week and turns its template off; no calendar gives a template that is turned off. -->
 
 ## Slots
 
