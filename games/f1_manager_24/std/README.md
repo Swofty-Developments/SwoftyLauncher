@@ -27,14 +27,17 @@ A record file:
     { "registry": "image", "key": "track.16.minimap.medium", "data": { "file": "img/sepang.svg" } },
     { "registry": "ui.element", "key": "race.lap_counter", "data": { "mode": "replace", "component": "LapCounter" } },
     { "registry": "menu.page", "key": "hello", "data": { "title": "Hello", "component": "HelloPage" } },
-    { "registry": "menu.entry", "key": "hello", "data": { "label": "Hello", "opens": "hello" } }
+    { "registry": "menu.entry", "key": "hello", "data": { "label": "Hello", "opens": "hello" } },
+    { "registry": "option", "key": "big_tower", "data": { "type": "toggle", "label": "Big tower", "default": false } },
+    { "registry": "ui.element", "key": "race.timing_tower",
+      "data": { "mode": "replace", "component": "BigTower", "when": { "option": "big_tower", "is": true } } }
   ]
 }
 ```
 
 * A record's id is `<addon id>/<key>`. Files in `data` are relative to the addon's `ui/swofty/addons/<id>/` folder.
 * `component` names an export of the entry module.
-* Registries with one target per key (one `ui.element` replacer per element, one `track` per slot) resolve a clash
+* Registries with one target per key (one `ui.element` replace or overlay per element, one `track` per slot) resolve a clash
   by the player's pick in the launcher, else the higher `priority` (record field, default 0), else the later addon
   in load order. Every clash is shown in the launcher. Any number of addons can hide the same element.
 * A record for a registry the launcher doesn't know is a warning, not an error.
@@ -51,12 +54,42 @@ and loading art are documented with the build).
 | `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<language>": "..." }`, `en` required | Replaces the game's text for that key in every view. The player's language is used, else `en` |
 | `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP) | Replaces a game image |
 | `font` | a font family | `{ "file", "weight", "style" }` or `{ "files": [ ... ] }` | Registers the family for the addon's CSS |
-| `ui.element` | a stock element id (below) | `{ "mode": "replace", "component", "props", "live" }` or `{ "mode": "hide" }` | Draws the addon's component in place of a stock element, or hides it |
+| `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element, `overlay` draws it over the game in that element's area (below) with the stock element still there, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
-| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher; `std.option(key)` reads it. `options` in `swofty.json` stay valid and mean the same |
+| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
+| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker |
 
 A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any other label is shown as written.
+
+### Conditions
+
+Every runtime record (`string`, `image`, `font`, `ui.element`, `menu.page`, `menu.entry`) can carry a condition on
+one of the addon's options in its `data`:
+
+```json
+"when": { "option": "big_tower", "is": true }
+"when": { "option": "style", "not": "classic" }
+```
+
+The record applies only while the condition holds, and follows the option live: when the player changes it in the
+SWOFTY menu, the record comes and goes at once. A switched-off `ui.element` gives the game's own element back, and a
+switched-off `string`, `image` or `font` gives the game's text, picture or font back. A `when` written on the record
+itself, next to `key`, is moved into `data` by the build.
+
+### Options
+
+An option has one value per player, read with `std.option(key)` and `std.options`:
+
+* **In the launcher**, the player sets it on the addon's page. That change applies at the next start of the game,
+  because Play builds the values into the pak.
+* **In the game**, each addon's row on the SWOFTY menu's Addons page lists its options (not the `hidden` ones): a
+  toggle switches on a click, a choice or a slider steps with `<` and `>`. That change applies **live**:
+  `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
+  at once. The game keeps the change in every view and in later sessions, until the player changes that option in
+  the launcher, which always wins.
+
+`std.setOption(key, value)` makes the same live change from the addon's own code, such as its menu page.
 
 ### Stock elements
 
@@ -66,11 +99,15 @@ A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any oth
 | `race.lap_counter` | race weekend | LAP n / N above the timing tower in the race and the sprint, with the flag strip under it |
 | `race.session_timer` | race weekend | The time left above the timing tower in practice and qualifying (the same stock element as `race.lap_counter`, which it is in the race) |
 | `race.flag_banner` | race weekend | The safety car, virtual safety car and red flag pop-ups; `std.race.session.flag` says which flag it is |
+| `race.safety_car_banner` | race weekend | The safety car and virtual safety car pop-up alone (wins over `race.flag_banner`) |
+| `race.red_flag_banner` | race weekend | The red flag pop-up alone (wins over `race.flag_banner`) |
 | `race.drs_banner` | race weekend | The DRS enabled / disabled pop-up |
 | `race.track_banner` | race weekend | The track conditions pop-up |
 | `race.fastest_lap` | race weekend | The fastest lap pop-up |
 | `race.penalty_banner` | race weekend | The penalty pop-up |
 | `race.chequered_banner` | race weekend | The chequered flag pop-up |
+| `race.winner_banner` | race weekend | The pop-up for the winner as the session ends |
+| `race.last_lap_banner` | race weekend | The last lap pop-up |
 | `race.start_banner` | race weekend | The lights-out pop-up |
 | `race.pit_card` | race weekend | The pit stop time card in the left column |
 | `race.team_radio` | race weekend | The team radio message box (also on the strategy screens); dilemma choices stay with the game's own panel |
@@ -83,17 +120,24 @@ A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any oth
 | `race.sim_speed` | race weekend | The pause / speed indicator shown when the sim speed changes |
 | `menu.news` | main menu | The news / DLC carousel on the right of the main menu |
 
-A replacing component gets these props:
+A replacing or overlaying component gets these props:
 
 | Prop | What it is |
 |---|---|
 | `std` | The addon's `std` object |
 | `data` | The record's `props` (`{}` when there are none) |
 | `element` | The element id |
-| `stock` | The props the game passed to its own element (unsupported: they change between game versions) |
+| `stock` | The props the game passed to its own element (unsupported: they change between game versions); `null` for an overlay |
+| `tick` | A number that goes up at every redraw |
 
 With `live` (the default) the component redraws four times a second, so it can read `std.race` in `render`. A
-component that throws is logged and the game's own element is drawn instead.
+replacing component that throws is logged and the game's own element is drawn instead.
+
+An overlay is drawn in the area of the element's place: `race.timing_tower`, `race.pit_card` in `weekend.left`;
+`race.lap_counter`, `race.session_timer` in `weekend.top-left`; the pop-ups (`*_banner`, `race.fastest_lap`,
+`race.sim_speed`) in `weekend.top`; `race.team_radio` in `weekend.bottom`; `race.results`, `race.starting_grid` in
+`weekend.center`; `race.weather`, `race.track_conditions`, `race.minimap` in `weekend.right`; `menu.news` in
+`menu.right`. `std.game.elements()` lists every id with its place.
 
 ### Image keys
 
@@ -147,6 +191,12 @@ error is logged; it never freezes the view or touches other addons.
 variables (`--whiteColor`, `--f1Red`, `--accent`, `--team1` ... `--team10`). Build every element with `std.h`: the
 game's Preact has no error boundaries, and only components made with `std.h` are guarded.
 
+**Redraws.** The game's Preact skips redrawing a component whose props and state are unchanged (a shallow compare),
+unlike stock Preact. Function components made with `std.h` always redraw with their parent, as in stock Preact, so
+a component can read `std.race` in `render`. A class component keeps the game's rule unless it has its own
+`shouldComponentUpdate`; live mounts, live elements and menu pages pass it a changing `tick` prop, so it redraws
+with them.
+
 ## The std object
 
 Every handle a call returns has `remove()`; the std lib removes them all if the addon fails.
@@ -157,8 +207,9 @@ Every handle a call returns has `remove()`; the std lib removes them all if the 
 |---|---|
 | `std.version` | `"1.0.0"` |
 | `std.addon` | `{ id, name, version, author, base }`; `base` is the URL of the addon's folder |
-| `std.options` | The option values: the player's, else each option's `default` (frozen) |
-| `std.option(key, fallback)` | One option value, or `fallback` when unset |
+| `std.options` | A copy of the option values: the player's, else each option's `default` |
+| `std.option(key, fallback)` | One option value, or `fallback` when unset; it follows in-game changes live |
+| `std.setOption(key, value)` | Changes one of the addon's options live, as the SWOFTY menu does (above) |
 | `std.log.info/warn/error/debug(...)` | Log lines tagged with the addon id, shown on the SWOFTY menu's Log page and in the launcher's session log |
 
 ### Drawing
@@ -168,11 +219,13 @@ Every handle a call returns has `remove()`; the std lib removes them all if the 
 | `std.h`, `std.preact` | The game's Preact, guarded for this addon |
 | `std.css(path)` | Adds a stylesheet from the addon's folder (its `url()`s resolve next to it) |
 | `std.url(path)` | The absolute URL of a file in the addon's folder |
-| `std.ui.mount(area, Component, props, { live, every, keep })` | Draws a component in a named area above the game's UI, for things that are not a stock element. The component gets `props.std` and `props`. `live` (default true) redraws it four times a second, `every: ms` at that rate instead, `live: false` never. A mount is taken down while its area's screen is not showing, unless `keep: true` |
+| `std.ui.mount(area, Component, props, { live, every, keep })` | Draws a component in a named area above the game's UI, for things that are not a stock element. The component gets `props.std`, `props` and `props.tick`. `live` (default true) redraws it four times a second, `every: ms` at that rate instead, `live: false` never. A mount is taken down while its area's screen is not showing, unless `keep: true` |
 | `std.ui.areas` | The area names |
 
 Areas: `<screen>` or `<screen>.<corner>`, where `<screen>` is `screen` (every screen), `weekend` (the race weekend
-session view), `menu` (the main menu) or `hub` (team management), and `<corner>` is `top-left`, `top`, `top-right`,
+session view: the race or practice screen with the timing tower; a full-screen game page such as the strategy
+editor, the pit options or a cinematic covers it, see `std.screen.covered`), `menu` (the main menu) or `hub` (team
+management), and `<corner>` is `top-left`, `top`, `top-right`,
 `left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right`. Mounts in an area stack in a column from its
 corner. The layer lets the mouse through: give interactive elements `pointer-events: auto`.
 
@@ -183,12 +236,14 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | Member | What it is |
 |---|---|
 | `std.race.session` | The weekend and the session (below) |
-| `std.race.cars` | One car per entry, sorted by position (below) |
+| `std.race.cars` | One car per entry, sorted by position (below). After a session ends (chequered flag, results, the post-race screens) the cars stay as they finished until the next session starts or the weekend ends |
+| `std.race.carsFrom` | Which session `cars` is from: `{ stage, name, kind }`, or `null` outside a weekend |
 | `std.race.car(carId)`, `std.race.carOfDriver(driverId)`, `std.race.leader()` | One car, or `null` |
 | `std.race.drivers`, `std.race.teams` | The drivers and teams of the cars on track |
 | `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }` |
 | `std.race.team(id)` | `{ id, name, colour, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `className` the game's `team<id>` class, the logos follow the image registry |
 | `std.race.player` | The player's two cars: `{ index, position, lap, speed, gear, rpm, drs, ersMode, ersCharge, ersDeploy, battery, fuel, fuelLaps, distanceToPit, finalLap }` |
+| `std.race.follow(carId)` | Points the race camera at a car, as clicking it in the timing tower does; `true` when sent |
 
 `session`:
 
@@ -202,7 +257,7 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `lap`, `totalLaps`, `timeRemaining`, `paused` | The leader's lap, the race distance, the time left, whether the sim is paused |
 | `flag` | `{ type, name, sector }`; `name` is `none`, `yellow`, `yellow-ended`, `safety-car`, `safety-car-ending`, `safety-car-ended`, `vsc`, `vsc-ending`, `vsc-ended`, `red`, `red-ended`, `chequered`, `session-start` or `session-end` |
 | `safetyCar`, `vsc` | Whether the safety car or the virtual safety car is out |
-| `fastestLap` | `{ driverId, carId, time, lap }` |
+| `fastestLap` | `{ driverId, carId, time, lap }`, kept after the session like `cars` |
 | `focusedCar` | The car the camera follows |
 | `trackId`, `trackName`, `raceName`, `country` | The circuit |
 | `trackTemp`, `airTemp`, `wetness` | The conditions |
@@ -229,7 +284,8 @@ logged and never stops the others.
 | Event | Payload | When |
 |---|---|---|
 | `ready` | `{ loaded, failed }` | Every addon has loaded in this view |
-| `screen` | `{ id, previous, view }` | The screen changes: `weekend`, `mainmenu`, `hub` or `other` |
+| `screen` | `{ id, previous, view, weekend, previousWeekend, covered }` | The screen changes: `id` is `weekend`, `mainmenu`, `hub` or `other`; in the race weekend `weekend` is the game's screen name (`Race`, `Practice`, `PitOptions`, `DataView`, `StrategyViewEditor`, `PostRaceSummary`, ...) and `covered` says a full-screen page hides the session view; the event also fires when only `weekend` changes |
+| `option` | `{ addon, key, value }` | An option changed in the game (any addon's: compare `addon` with `std.addon.id`) |
 | `poll` | `{ time }` | Four times a second |
 | `frame` | `{ time, dt }` | Every animation frame (only while someone listens) |
 | `stage` | `{ stage, name, kind, previous, previousName }` | The weekend stage changes |
@@ -239,22 +295,24 @@ logged and never stops the others.
 | `flag` | `{ type, name, sector, previous }` | The flag changes |
 | `pit:in` | `{ carId, driverId, lap }` | A car enters the pit lane |
 | `pit:out` | `{ carId, driverId, lap, tyre, stops }` | A car leaves it |
+| `pit-time` | `{ carId, driverId, seconds, fastest }` | The game shows a pit stop time card; `fastest` is `true` (the game only reports the fastest stop so far) |
 | `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap |
 | `overtake` | `{ carId, driverId, position, passedCarId, passedDriverId }` | A car gains a place on track in the race or the sprint |
 | `retirement` | `{ carId, driverId, lap }` | A car retires |
-| `team-radio` | `{ staffId, type, dilemma, duration, voiced, paused }` | The game shows a team radio message |
+| `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, staffId, name, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
 
 ### Screen and menu
 
 | Member | What it is |
 |---|---|
 | `std.screen.current`, `std.screen.view`, `std.screen.is(id)` | The screen (`weekend`, `mainmenu`, `hub`, `other`) and the Gameface view (`Frontend`, `RaceWeekend`, `TeamManagement`) |
+| `std.screen.weekend`, `std.screen.covered` | In the race weekend, the game's screen name and whether a full-screen page covers the session view (as in the `screen` event) |
 | `std.menu.open(page)`, `std.menu.close()`, `std.menu.isOpen` | Opens the SWOFTY menu on one of the addon's pages (its key), another addon's (`<addon id>/<key>`) or the first page |
 | `std.every(ms, callback)`, `std.after(ms, callback)` | Timers removed with the addon |
 
 The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits. B or Esc closes it,
 LB/RB or left/right switch pages, up/down scroll; the mouse works too. It lists the addons (failed ones with their
-error), the custom tracks, the addons' pages, the std version and the log.
+error) with their options, the custom tracks, the addons' pages, the std version and the log.
 
 ### The escape hatch: `std.game`
 

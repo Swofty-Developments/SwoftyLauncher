@@ -29,6 +29,10 @@ swofty --game f1_manager_24 addons enable example.weekend-box
 The addon is listed in the game's SWOFTY menu, off the main menu, and its log lines go to the menu's Log page under
 its id.
 
+The `show_leader` option is on the addon's page in the launcher and on its row in the SWOFTY menu. A change in the
+launcher applies at the next start of the game. A change in the SWOFTY menu applies at once: `std.option` returns the
+new value, and records with a `"when": { "option": "show_leader", "is": true }` follow it live.
+
 ## Rules
 
 * Change the game's UI through records: `ui.element` replaces or hides a named stock element, `string` and `image`

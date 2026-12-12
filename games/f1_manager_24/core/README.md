@@ -80,8 +80,9 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   `UIGameface/` and must be under `swofty/`; `null` means no JavaScript. `options` are resolved values (the player's,
   else the defaults; `option` records land here). `errors` are build warnings shown on the addon's menu row.
 * `records` holds the resolved records of the runtime registries `string`, `image`, `font`, `ui.element`,
-  `menu.page`, `menu.entry` and `track` (the core lists tracks), conflicts already settled: for a single-target
-  registry only the winner is there. Files in `data` are written as `UIGameface` paths (`swofty/addons/<id>/...`);
+  `menu.page`, `menu.entry`, `option` (the SWOFTY menu's option controls) and `track` (the core lists tracks and
+  adds free-slot ones to Create a Season), conflicts already settled: for a single-target registry only the winner
+  is there. A record's condition is `data.when`. Files in `data` are written as `UIGameface` paths (`swofty/addons/<id>/...`);
   a relative path is read against the addon's folder.
 * `log` is optional: where the core POSTs its log lines when the launcher listens.
 * `schema: 1` registries (no `records`, `tracks: [{ addon, name, country, slot }]`) still load.
@@ -96,13 +97,31 @@ In each view:
    entry module is required.
 3. `ui.element` records for this view are applied: the modules of the catalogued elements load and `preact.h` is
    wrapped so a catalogued stock class renders the addon's component, or nothing.
-4. After `Engine.whenReady`: the DataStore and the rest load, race state and the game's `UpdateFlag` and
-   `ShowTeamComms` events start, the SWOFTY menu, `menu.page` records and (in `Frontend`) the main menu buttons are
-   set up.
+4. After `Engine.whenReady`: the DataStore and the rest load, race state and the game's `UpdateFlag`,
+   `ShowTeamComms` and `OnPitstopNotification` events start, the SWOFTY menu, `menu.page` records and (in
+   `Frontend`) the main menu buttons are set up. In `Frontend`, `track` records in a free slot are pushed onto
+   `CASRaceCalendarUtils.CAS_AVAILABLE_TRACKS`, which Create a Season reads when it opens.
 5. Polling starts (250 ms) and each addon's `load(std)` runs in load order, while the view renders for the first
    time; after that render the areas, controller input and the SWOFTY button go live.
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
+
+### Options and conditions
+
+Each addon's option values start from `addons[].options` in the registry (the launcher's values). A change in the
+SWOFTY menu or from `std.setOption` updates them at once, emits `option` and is stored in the view's
+`localStorage` under `swofty.f1m.options` as `{ <addon>: { <key>: { value, base } } }`, so every view and later
+sessions see it. A stored value is used only while the launcher's value still equals its `base`: a change in the
+launcher drops it. Records with `data.when` are applied through one binding that adds or removes them as the
+option changes; removing a `ui.element` record gives the game's element back on its next render.
+
+### Redraws
+
+The game's Preact is a fork that skips a component's render when its props, state and context are shallow-equal and
+it has no `shouldComponentUpdate`. Guarded function components (`std.h`) are wrapped in a class whose
+`shouldComponentUpdate` returns `true`, so they redraw with their parent like stock Preact. The live wrappers
+(`std.ui.mount`, `ui.element`, menu pages) also pass a `tick` prop that changes at every redraw, so class
+components redraw too.
 
 ### The element catalogue
 
@@ -116,4 +135,4 @@ README. Module ids are case-sensitive and must be spelt as the game's own module
 
 Every line goes to the Gameface console as `[swofty] LEVEL tag: message`, to the SWOFTY menu's **Log** page (the last
 500 lines) and, with `log.url`, to that URL as POSTed plain text. `window.swofty` holds
-`{ version, std, status, stdFor, open, close, log }` for debugging.
+`{ version, std, status, stdFor, setOption, open, close, log }` for debugging.
