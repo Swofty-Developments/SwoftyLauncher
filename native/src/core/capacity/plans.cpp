@@ -1,4 +1,5 @@
 #include "core/capacity/plans_ai_track_space.hpp"
+#include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/plans_vehicle_helper.hpp"
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/plans_pit_crew.hpp"
@@ -14,7 +15,7 @@ namespace {
 constexpr const Plan *PLANS[] = {
     &vehicle_table_plan,           &terminal_damage::plan, &pit::crew_plan,     &vehicle_system::plan,
     &vehicle_helper::channel_plan, &vehicle_helper::plan,  &pit::system_plan,   &pit::manager_plan,
-    &ai_track_space::plan};
+    &ai_track_space::plan,         &ers_use_data::plan};
 
 }
 
