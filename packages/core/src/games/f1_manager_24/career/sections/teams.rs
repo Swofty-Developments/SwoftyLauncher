@@ -26,15 +26,16 @@ const CREW_STATS: &str = "Staff_PitCrew_PerformanceStats";
 /// Moves a pit crew stat's value at the start of the month along with its value: the game's pit crew screens count
 /// from the month's start, so a new value alone still shows the old one there.
 fn month_start(w: &mut Writer) -> Result<()> {
-    let moved: Vec<(i64, Cell)> = w
+    let moved: Vec<(i64, Cell, String)> = w
         .changes()
         .iter()
         .filter(|c| {
             c.edit.table.eq_ignore_ascii_case(CREW_STATS) && c.edit.column.eq_ignore_ascii_case("Val")
         })
-        .map(|c| (c.edit.rowid, c.edit.value.clone()))
+        .map(|c| (c.edit.rowid, c.edit.value.clone(), c.label.clone()))
         .collect();
-    for (rowid, value) in moved {
+    for (rowid, value, label) in moved {
+        w.label(format!("{label} (month start)"));
         w.set(&Edit {
             table: CREW_STATS.into(),
             rowid,

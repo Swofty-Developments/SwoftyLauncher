@@ -82,6 +82,10 @@ fn equal_cars(w: &mut Writer) -> Result<()> {
         .map_err(sql)?;
     for (rowid, unit, value) in stats {
         for (column, v) in [("UnitValue", unit), ("Value", value)] {
+            let now = w.db().cell("Parts_Designs_StatValues", rowid, column)?.real();
+            if now.is_some_and(|n| (n - v).abs() <= 1e-3) {
+                continue;
+            }
             w.set(&Edit {
                 table: "Parts_Designs_StatValues".into(),
                 rowid,

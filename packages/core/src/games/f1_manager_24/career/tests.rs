@@ -489,13 +489,13 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
             .unwrap()
     };
     assert_eq!((standing(8), standing(3)), ((0, 5, 1), (26, 1, 1)));
-    assert!(
-        career
-            .changes()
-            .last()
-            .unwrap()
-            .label
+    assert!(career.changes().iter().any(|c| {
+        c.label
             .starts_with("Lewis Hamilton takes the seat of Lando Norris")
+    }));
+    assert_eq!(
+        career.changes().last().unwrap().label,
+        "Lewis Hamilton: a line in the standings"
     );
 
     career.swap_seats(5, 1).unwrap();
