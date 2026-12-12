@@ -1,6 +1,6 @@
 //! The game's name keys and days as a player reads them.
 
-use super::game_names::NAMES;
+use super::game_names::{NAMES, TEAMS};
 
 /// The day the game counts from, as days since the Unix epoch: day 25569 is 1 January 1970, the way spreadsheets
 /// count, so 45737 is 21 March 2025.
@@ -24,6 +24,11 @@ pub fn pretty(key: &str) -> String {
     let last = inner.rsplit('_').next().unwrap_or(inner);
     if inner.starts_with("DriverCode_") {
         return last.to_uppercase();
+    }
+    if inner.starts_with("TeamName_")
+        && let Ok(i) = TEAMS.binary_search_by(|(k, _)| (*k).cmp(inner))
+    {
+        return TEAMS[i].1.to_owned();
     }
     if !inner.starts_with("StaffName_") {
         return last.to_owned();
@@ -269,6 +274,11 @@ mod tests {
         assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Théo");
         assert_eq!(pretty("[StaffName_Forename_Male_Theo2]"), "Theo");
         assert!(NAMES.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(pretty("[TeamName_F1_AlphaTauri]"), "RB");
+        assert_eq!(pretty("[TeamName_F1_AlfaRomeoRacing]"), "Kick Sauber");
+        assert_eq!(pretty("[TeamName_F2_RodinCarlin]"), "Rodin Motorsport");
+        assert_eq!(pretty("[TeamName_F2_Unknown]"), "Unknown");
+        assert!(super::TEAMS.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(pretty("[StaffName_Surname_OWard]"), "O'Ward");
         assert_eq!(pretty("[StaffName_Forename_Male_Oliver]"), "Oliver");
         assert_eq!(pretty("Jacob"), "Jacob");

@@ -1,5 +1,6 @@
 //! Names the game spells differently from their key: the English text F1 Manager 2024 shows for a
-//! `StaffName_` key, wherever that isn't the key's own last part. Taken from the game's English string table.
+//! `StaffName_` key, wherever that isn't the key's own last part, and for every `TeamName_` key. Taken from the
+//! game's English string table.
 
 pub(super) const NAMES: [(&str, &str); 187] = [
     ("StaffName_Forename_Female_Amelia1", "Amélia"),
@@ -189,4 +190,41 @@ pub(super) const NAMES: [(&str, &str); 187] = [
     ("StaffName_Surname_vanHoepen", "van Hoepen"),
     ("StaffName_Surname_vanLeeuwen", "van Leeuwen"),
     ("StaffName_Surname_vanderEijk", "van der Eijk"),
+];
+
+/// The name the game shows for each team's `TeamName_` key, sorted by key: the 2024 names (RB, Kick Sauber, Rodin
+/// Motorsport) where the database still has older ones.
+pub(super) const TEAMS: [(&str, &str); 32] = [
+    ("TeamName_F1_AlfaRomeoRacing", "Kick Sauber"),
+    ("TeamName_F1_AlphaTauri", "RB"),
+    ("TeamName_F1_Alpine", "Alpine"),
+    ("TeamName_F1_AstonMartin", "Aston Martin"),
+    ("TeamName_F1_CustomTeam", "Frontier Racing"),
+    ("TeamName_F1_Ferrari", "Ferrari"),
+    ("TeamName_F1_HaasF1", "Haas"),
+    ("TeamName_F1_McLaren", "McLaren"),
+    ("TeamName_F1_MercedesAMGPetronasF1", "Mercedes"),
+    ("TeamName_F1_RedBullRacing", "Red Bull"),
+    ("TeamName_F1_WilliamsRacing", "Williams"),
+    ("TeamName_F2_ARTGrandPrix", "ART Grand Prix"),
+    ("TeamName_F2_CamposRacing", "Campos Racing"),
+    ("TeamName_F2_DAMS", "DAMS Lucas Oil"),
+    ("TeamName_F2_HitechPulseEight", "Hitech Pulse-Eight"),
+    ("TeamName_F2_InvictaVirtuosiRacing", "Invicta Racing"),
+    ("TeamName_F2_MPMotorsport", "MP Motorsport"),
+    ("TeamName_F2_PHMRacingByCharouz", "PHM AIX Racing"),
+    ("TeamName_F2_PremaRacing", "PREMA Racing"),
+    ("TeamName_F2_RodinCarlin", "Rodin Motorsport"),
+    ("TeamName_F2_Trident", "Trident"),
+    ("TeamName_F2_VanAmersfoortRacing", "Van Amersfoort Racing"),
+    ("TeamName_F3_ARTGrandPrix", "ART Grand Prix"),
+    ("TeamName_F3_CamposRacing", "Campos Racing"),
+    ("TeamName_F3_HitechPulseEight", "Hitech Pulse-Eight"),
+    ("TeamName_F3_JenzerMotorsport", "Jenzer Motorsport"),
+    ("TeamName_F3_MPMotorsport", "MP Motorsport"),
+    ("TeamName_F3_PHMRacingByCharouz", "PHM AIX Racing"),
+    ("TeamName_F3_PremaRacing", "PREMA Racing"),
+    ("TeamName_F3_RodinCarlin", "Rodin Motorsport"),
+    ("TeamName_F3_Trident", "Trident"),
+    ("TeamName_F3_VanAmersfoortRacing", "Van Amersfoort Racing"),
 ];
