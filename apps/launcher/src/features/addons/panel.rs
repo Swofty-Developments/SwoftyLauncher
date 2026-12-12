@@ -75,34 +75,31 @@ impl Shell {
                     .min_w_0()
                     .gap(px(3.))
                     .child(
+                        div()
+                            .min_w_0()
+                            .text_size(px(17.))
+                            .line_height(px(22.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(man.name.clone()),
+                    )
+                    .child(
                         h_flex()
-                            .gap(px(8.))
-                            .items_baseline()
-                            .flex_wrap()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_size(px(17.))
-                                    .line_height(px(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(man.name.clone()),
-                            )
+                            .gap(px(4.))
+                            .min_w_0()
+                            .text_size(px(13.))
+                            .text_color(p.text_muted)
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(12.))
                                     .text_color(p.text_placeholder)
                                     .child(man.version.to_string()),
-                            ),
+                            )
+                            .when_some(author, |d, a| {
+                                d.child(div().flex_shrink_0().text_color(p.text_placeholder).child("·"))
+                                    .child(div().flex_shrink_0().child(tr("by")))
+                                    .child(a)
+                            }),
                     )
-                    .children(author.map(|a| {
-                        h_flex()
-                            .gap(px(4.))
-                            .text_size(px(13.))
-                            .text_color(p.text_muted)
-                            .child(div().flex_shrink_0().child(tr("by")))
-                            .child(a)
-                    }))
                     .children(discover.map(|d| d.text_size(px(13.)))),
             )
             .child(
