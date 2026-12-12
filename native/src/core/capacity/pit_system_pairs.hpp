@@ -33,6 +33,44 @@ static_assert(sizeof(SystemPair) == PAIR && offsetof(SystemPair, state) == 8);
 static_assert(SYSTEM_PAIRS_OLD + STOCK_VEHICLES * PAIR == SYSTEM_GARAGE_OLD);
 static_assert(SYSTEM_PAIRS_END == 0x570 && SYSTEM_SIZE % alignof(SystemPair) == 0);
 
+// Why initialize_system_pairs or SystemPairLifetime::constructed made no states: the step that refused, the vehicle
+// it was at and the pointer it saw there.
+enum class PairFailure : uint8_t { none, not_ready, tail, occupied, allocation, overlap, unwritable };
+
+struct PairFault {
+    PairFailure what = PairFailure::none;
+    uint32_t id = 0;
+    const void *value = nullptr;
+};
+
+inline const char *failure_text(PairFailure f)
+{
+    switch (f) {
+    case PairFailure::none:
+        return "no failure";
+    case PairFailure::not_ready:
+        return "the system was not the one its allocation hook saw";
+    case PairFailure::tail:
+        return "the grown tail is not writable or the allocator is missing";
+    case PairFailure::occupied:
+        return "an extension pair was not empty";
+    case PairFailure::allocation:
+        return "the allocator returned no fresh 16-aligned state";
+    case PairFailure::overlap:
+        return "the allocator returned a state that overlaps another";
+    case PairFailure::unwritable:
+        return "a new state is not writable";
+    }
+    return "?";
+}
+
+inline bool pair_fail(PairFault *fault, PairFailure what, uint32_t id = 0, const void *value = nullptr)
+{
+    if (fault)
+        *fault = {what, id, value};
+    return false;
+}
+
 struct PairAllocator {
     void *instance = nullptr;
     void *(*allocate)(void *instance, size_t size, size_t alignment) = nullptr;
@@ -143,28 +181,29 @@ inline void release_new_states(const PairAllocator &allocator, std::span<void *c
         allocator.release(allocator.instance, *i);
 }
 
-inline bool initialize_system_pairs(std::span<std::byte> owner, const PairAllocator &allocator)
+inline bool initialize_system_pairs(std::span<std::byte> owner, const PairAllocator &allocator, PairFault *fault = nullptr)
 {
     if (!allocator.allocate || !system_tail(owner, allocator))
-        return false;
+        return pair_fail(fault, PairFailure::tail, 0, allocator.instance);
     for (uint32_t id = STOCK_VEHICLES; id < VEHICLES; ++id) {
         SystemPair pair = read_system_pair(owner, system_pair_offset(id));
         if (pair.allocator || pair.state)
-            return false;
+            return pair_fail(fault, PairFailure::occupied, id, pair.state ? pair.state : pair.allocator);
     }
     std::array<void *, EXTRA_PAIRS> allocated{};
     for (size_t i = 0; i < allocated.size(); ++i) {
         void *state = allocator.allocate(allocator.instance, STATE_SIZE, STATE_ALIGNMENT);
         const auto prior = std::span{allocated}.first(i);
+        const auto id = uint32_t(STOCK_VEHICLES + i);
         if (!new_state_address(owner, state) || overlaps_stock_state(owner, state) || overlaps_state(prior, state)) {
             // A malformed return may belong to stock or duplicate a prior acquisition. Free only proven new states.
             release_new_states(allocator, prior);
-            return false;
+            return pair_fail(fault, new_state_address(owner, state) ? PairFailure::overlap : PairFailure::allocation, id, state);
         }
         allocated[i] = state;
         if (!allocator.writable(state, STATE_SIZE)) {
             release_new_states(allocator, std::span{allocated}.first(i + 1));
-            return false;
+            return pair_fail(fault, PairFailure::unwritable, id, state);
         }
     }
     for (size_t i = 0; i < allocated.size(); ++i) {
@@ -232,12 +271,13 @@ public:
         return {this, owner.data(), generation_};
     }
 
-    bool constructed(const SystemPairOwnerProof &proof, const void *native_result, const PairAllocator &allocator)
+    bool constructed(const SystemPairOwnerProof &proof, const void *native_result, const PairAllocator &allocator,
+                     PairFault *fault = nullptr)
     {
         if (phase_ != Phase::ready || !matches(proof) || native_result != owner_.data())
-            return false;
+            return pair_fail(fault, PairFailure::not_ready, 0, native_result);
         phase_ = Phase::changing;
-        if (!initialize_system_pairs(owner_, allocator)) {
+        if (!initialize_system_pairs(owner_, allocator, fault)) {
             phase_ = Phase::ready;
             return false;
         }

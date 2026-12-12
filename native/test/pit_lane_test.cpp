@@ -89,12 +89,14 @@ void test_system_pair_lifetime()
            "append-only lookup maps exactly IDs 27..63");
     PairFixture fixture;
     auto allocator = fixture.allocator();
-    expect(!pit::initialize_system_pairs(std::span{fixture.owner}.first(pit::SYSTEM_SIZE), allocator) &&
-               fixture.attempts == 0 && fixture.stock_intact(),
+    pit::PairFault fault;
+    expect(!pit::initialize_system_pairs(std::span{fixture.owner}.first(pit::SYSTEM_SIZE), allocator, &fault) &&
+               fixture.attempts == 0 && fixture.stock_intact() && fault.what == pit::PairFailure::tail,
            "a stock-size owner is refused before the first allocation");
 
     fixture.owner.back() = std::byte{1};
-    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 0,
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator, &fault) && fixture.attempts == 0 &&
+               fault.what == pit::PairFailure::occupied && fault.id == 63,
            "a dirty appended pair refuses initialization before the first allocation");
     fixture.owner.back() = std::byte{};
     expect(pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS &&
@@ -145,7 +147,8 @@ void test_system_pair_lifetime()
 
     PairFixture failure;
     failure.limit = 3;
-    expect(!pit::initialize_system_pairs(failure.owner, failure.allocator()) && failure.attempts == 4 && failure.frees == 3 &&
+    expect(!pit::initialize_system_pairs(failure.owner, failure.allocator(), &fault) && failure.attempts == 4 &&
+               failure.frees == 3 && fault.what == pit::PairFailure::allocation && fault.id == 30 && !fault.value &&
                failure.freed[0] == failure.states[2].bytes.data() && failure.freed[1] == failure.states[1].bytes.data() &&
                failure.freed[2] == failure.states[0].bytes.data() && failure.stock_intact() && failure.tail_empty(),
            "allocation failure rolls back acquired states in reverse without publishing any pair");
@@ -163,7 +166,9 @@ void test_stock_state_alias()
     pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
     const auto snapshot = fixture.owner;
     const auto stock_before = stock.bytes;
-    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 3 && fixture.frees == 2 &&
+    pit::PairFault fault;
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator, &fault) && fixture.attempts == 3 && fixture.frees == 2 &&
+               fault.what == pit::PairFailure::overlap && fault.id == 29 && fault.value == fixture.stock_state &&
                fixture.freed[0] == fixture.states[1].bytes.data() && fixture.freed[1] == fixture.states[0].bytes.data() &&
                fixture.owner == snapshot && stock.bytes == stock_before,
            "allocation rejects aliasing a stock state without freeing or initializing it");
@@ -229,7 +234,9 @@ void test_system_pair_owner_proof()
     expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() &&
                !lifetime.ready(other.owner).owner && !lifetime.state(proof, 27),
            "ready records only one owner and offers no child before construction");
-    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator()) &&
+    pit::PairFault fault;
+    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator(), &fault) &&
+               fault.what == pit::PairFailure::not_ready && fault.value == other.owner.data() &&
                !lifetime.constructed(unrelated, first.owner.data(), first.allocator()) && first.attempts == 0,
            "an unrelated proof or constructor result cannot allocate any appended child");
     expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) &&
