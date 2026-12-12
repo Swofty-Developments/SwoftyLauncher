@@ -147,13 +147,13 @@ static void rows()
     std::memcpy(text.data() + 900, twice, sizeof twice);
     std::vector<Section> secs = {{".text", text.data(), text.size()}, {".data", data.data(), data.size()}};
     const SwoftyF1mSiteRow rs[] = {
-        {"a.once", "function", ".text", "48 8B 05 ?? ?? ?? ?? C3"},
-        {"a.twice", "function", ".text", "40 53 48 83 EC 20"},
-        {"a.none", "function", ".text", "DE AD BE EF"},
-        {"a.unfound", "function", ".text", nullptr},
-        {"a.nosection", "data", ".rdata", "48 8B"},
-        {"a.anywhere", "data", nullptr, "48 8B 05 11"},
-        {"a.broken", "function", ".text", "zz"},
+        {"a.once", "function", ".text", "48 8B 05 ?? ?? ?? ?? C3", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.twice", "function", ".text", "40 53 48 83 EC 20", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.none", "function", ".text", "DE AD BE EF", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.unfound", "function", ".text", nullptr, SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.nosection", "data", ".rdata", "48 8B", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.anywhere", "data", nullptr, "48 8B 05 11", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
+        {"a.broken", "function", ".text", "zz", SWOFTY_F1M_RESOLVE_ADDR, 0, 0, 0, nullptr, 0},
     };
     auto out = resolve_rows(rs, sizeof rs / sizeof *rs, secs);
     expect(out.size() == 7, "one result per row");
@@ -166,24 +166,24 @@ static void rows()
     expect(out[5].why.empty(), "a row with no section searches every section");
     expect(has(out[6].why, "parse"), "a pattern that is not hex does not parse");
     auto db = resolve_rows(secs);
-    bool all_unfound = !db.empty();
-    for (const auto &r : db)
-        all_unfound = all_unfound && has(r.why, "not found yet");
-    expect(all_unfound, "every row of the shipped database is not found yet (no signatures until RE proves them)");
+    bool none = db.size() == site_row_count();
+    for (size_t i = 0; i < db.size(); i++)
+        none = none && !db[i].why.empty() && (SWOFTY_F1M_SITE_ROWS[i].pattern || has(db[i].why, "not found yet"));
+    expect(none, "no row of the shipped database resolves in an image that is not the game's");
 }
 
 static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 6, "six capabilities in std-native 1.0");
+    expect(defs.size() == 7, "seven capabilities in std-native 1.0");
     auto *live = capability_def("career.live");
     expect(live && live->needs_grant("import") && live->needs_grant("load_slot") && !live->needs_grant("export"),
            "career.live: import and load_slot need the grant, export does not");
     auto *puppet = capability_def("race.puppet");
     expect(puppet && puppet->needs_grant("anything"), "race.puppet: every method needs the grant");
     auto *read = capability_def("race.read");
-    expect(read && !read->needs_grant("frame") && read->rows.size() == 6 && read->rows[0] == "ue.objects",
+    expect(read && !read->needs_grant("frame") && read->rows.size() == 11 && read->rows[0] == "ue.guobjectarray",
            "race.read: no grant, the game's rows then its own");
 
     std::string why;
@@ -204,9 +204,9 @@ static void table()
            "armed with every row resolved: ok");
     expect(has(t.status("race.puppet").reason, "not armed"), "a capability no addon asked for is not armed");
     expect(has(t.status("nope").reason, "unknown capability"), "an unknown name is unavailable");
-    in.row_missing = [](const std::string &row) { return row == "ue.objects" ? std::string() : std::string("x"); };
+    in.row_missing = [](const std::string &row) { return row == "ue.guobjectarray" ? std::string() : std::string("x"); };
     t.compute(in);
-    expect(t.status("race.read").reason == "ue.names", "the first row that does not resolve is the reason");
+    expect(t.status("race.read").reason == "ue.name_pool", "the first row that does not resolve is the reason");
 
     in.row_missing = [](const std::string &) { return std::string(); };
     in.arm = *parse_arm(arm_json("[\"career.live\", \"race.read\", \"race.puppet\"]",
@@ -444,20 +444,24 @@ static void core_start()
         check::write(session / "native.log", "the run before");
         Core c;
         c.start(g.env);
-        expect(c.status("race.read").reason == "ue.objects", "on Steam 1.11.0 with no signatures: unavailable: ue.objects");
+        expect(c.status("race.read").reason == "ue.guobjectarray",
+               "on Steam 1.11.0 with no image to scan: unavailable: ue.guobjectarray");
         expect(c.status("race.puppet").reason.find("not armed") != std::string::npos, "an unarmed capability says so");
         expect(c.grant() && c.grant()->covers("career.live"), "the session grant is read");
         expect(c.log_path() == session / "native.log", "with a session folder named, the log goes there");
         expect(check::read(session / "native.1.log") == "the run before", "the run before is kept as native.1.log");
         auto lines = check::read(session / "native.log");
-        expect(has(lines, "build: Steam 1.11.0") && has(lines, "rows: 0 of 17 resolve") && has(lines, "granted career.live"),
-               "the log has the build, the rows and the grant");
-        expect(has(lines, "game thread queue: unavailable: engine.tick"), "the log says the queue is off");
+        expect(has(lines, "build: Steam 1.11.0") &&
+                   has(lines, "rows: 0 of " + std::to_string(site_row_count()) + " resolve") &&
+                   has(lines, "ue.guobjectarray: the exe has no .udata section") && has(lines, "granted career.live"),
+               "the log has the build, the rows and why each does not resolve, and the grant");
+        expect(has(lines, "game thread queue: unavailable: ue.guobjectarray"), "the log says the queue is off and why");
 
         swofty::json::Error err;
         const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
         expect(err.ok() && hello["name"].as_string() == "swofty-std-native" && hello["build"].as_string() == "Steam 1.11.0" &&
-                   hello["api"].as_int() == SWOFTY_F1M_API_VERSION && hello["capabilities"]["race.read"].as_string() == "unavailable: ue.objects" &&
+                   hello["api"].as_int() == SWOFTY_F1M_API_VERSION &&
+                   hello["capabilities"]["race.read"].as_string() == "unavailable: ue.guobjectarray" &&
                    hello["session"]["state"].as_string() == "fresh" && hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
 
@@ -469,7 +473,8 @@ static void core_start()
         expect(a.status.code == Code::refused, "an unknown core method is refused");
         a = {};
         c.dispatch({3, "swofty.hud", "race.read", "frame", "null"}, catcher(a));
-        expect(a.status.code == Code::unavailable && a.status.reason == "ue.objects", "a call answers the capability's status first");
+        expect(a.status.code == Code::unavailable && a.status.reason == "ue.guobjectarray",
+               "a call answers the capability's status first");
         a = {};
         c.dispatch({4, "swofty.mp", "race.puppet", "begin", "null"}, catcher(a));
         expect(a.status.code == Code::unavailable, "an unarmed capability's call is unavailable");
@@ -537,7 +542,7 @@ static void abi_tables()
                career->size == sizeof(SwoftyF1mCareer) && bridge->size == sizeof(SwoftyF1mBridge),
            "every table has its size and version");
     auto s = game->capability("race.read");
-    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "ue.objects"), "capability answers the table's status");
+    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "ue.guobjectarray"), "capability answers the table's status");
     expect(!std::strcmp(game->build(), STEAM.c_str()), "build answers the exe's SHA-256");
     expect(!std::strcmp(game->session_nonce(), "") && !game->granted("race.puppet"), "without a session.json: no nonce, nothing granted");
     char buf[16] = "junk";
@@ -548,7 +553,8 @@ static void abi_tables()
     expect(career->import_live(nullptr, 0, SWOFTY_F1M_IMPORT_LIVE, nullptr, nullptr).code == SWOFTY_F1M_UNAVAILABLE,
            "an unarmed career.live is unavailable");
     s = game->post([](void *) {}, nullptr);
-    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "engine.tick"), "post answers unavailable: engine.tick");
+    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "ue.guobjectarray"),
+           "post answers the game capability's reason while the engine tick is not hooked");
     expect(game->post(nullptr, nullptr).code == SWOFTY_F1M_REFUSED, "post with no job is refused");
     expect(bridge->emit("x", "{}").code == SWOFTY_F1M_UNAVAILABLE && bridge->emit("", "{}").code == SWOFTY_F1M_REFUSED,
            "emit needs the bridge and a name");
