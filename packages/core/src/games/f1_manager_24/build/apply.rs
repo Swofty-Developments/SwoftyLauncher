@@ -18,6 +18,8 @@ pub struct Ctx<'a> {
     pub resolved: &'a Resolved,
     /// A folder of the build's own for files while they are made; kept between builds, cleared by nobody.
     pub work: &'a Path,
+    /// The culture the game's text shows in, when it isn't English.
+    pub culture: Option<&'a str>,
 }
 
 /// What appliers add to a build.

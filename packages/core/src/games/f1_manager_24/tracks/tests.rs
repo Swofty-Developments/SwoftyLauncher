@@ -9,7 +9,7 @@ use swofty_formats::unreal::zen::Package as Zen;
 use super::*;
 use crate::games::f1_manager_24::build::addons::Kind;
 use crate::games::f1_manager_24::build::records::Resolved;
-use crate::games::f1_manager_24::build::stock::{Paks, Stock};
+use crate::games::f1_manager_24::build::stock::{self, Paks, Stock};
 use crate::games::f1_manager_24::volta;
 
 struct Dir(PathBuf);
@@ -411,13 +411,12 @@ fn locres(entries: &[(&str, &str)]) -> Vec<u8> {
 }
 
 fn texts(files: &[(String, Vec<u8>)], culture: &str) -> LocRes {
-    let path = format!("{}/{culture}/Volta.locres", strings::TARGET);
-    let (_, bytes) = files.iter().find(|(p, _)| *p == path).unwrap();
+    let path = strings::path(culture);
+    let (_, bytes) = files.iter().find(|(p, _)| *p == path || p == culture).unwrap();
     LocRes::parse(bytes).unwrap()
 }
 
-#[test]
-fn the_names_go_into_every_culture_of_the_game_text() {
+fn game_text() -> Files {
     let mut stock = Files::default();
     let target = strings::TARGET;
     stock.0.insert(
@@ -461,18 +460,25 @@ fn the_names_go_into_every_culture_of_the_game_text() {
             ("TRACK_CITY_16", "俄罗斯"),
         ]),
     );
-    let track: Track = serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+    stock
+}
+
+fn reverse_with_french() -> Track {
+    serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
         "translations": { "fr": { "name": "Bahreïn Inversé", "race_name": "Grand Prix de Bahreïn Inversé" } } }))
-    .unwrap();
-    let files = strings::localized(&[(&track, 16, 2)], &stock).unwrap();
-    let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+    .unwrap()
+}
+
+#[test]
+fn the_names_go_into_every_culture_of_the_game_text() {
+    let dir = Dir::new("text-all");
+    let track = reverse_with_french();
+    let files = strings::localized(&[(&track, 16, 2)], &game_text(), strings::Cultures::All, &dir.0).unwrap();
+    let cultures: Vec<&str> = files.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(cultures, ["en", "fr", "zh-Hans"]);
     assert_eq!(
-        paths,
-        [
-            "F1Manager24/Content/Localization/Volta/en/Volta.locres",
-            "F1Manager24/Content/Localization/Volta/fr/Volta.locres",
-            "F1Manager24/Content/Localization/Volta/zh-Hans/Volta.locres",
-        ]
+        strings::path("zh-Hans"),
+        "F1Manager24/Content/Localization/Volta/zh-Hans/Volta.locres"
     );
     let text = |culture: &str, key: &str| texts(&files, culture).get("", key).map(|e| e.text.clone());
     for (key, en, fr, zh) in [
@@ -526,11 +532,104 @@ fn the_names_go_into_every_culture_of_the_game_text() {
 }
 
 #[test]
+fn a_build_derives_english_and_the_players_culture() {
+    let dir = Dir::new("text-player");
+    let track = reverse_with_french();
+    let stock = game_text();
+    let derived = |culture: Option<&str>| -> Vec<String> {
+        strings::localized(
+            &[(&track, 16, 2)],
+            &stock,
+            strings::Cultures::Player(culture),
+            &dir.0,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+    };
+    assert_eq!(derived(Some("fr")), ["en", "fr"]);
+    assert_eq!(derived(Some("zh-Hans")), ["en", "zh-Hans"]);
+    assert_eq!(derived(Some("ko")), ["en"]);
+    assert_eq!(derived(None), ["en"]);
+}
+
+#[test]
+fn derived_text_is_kept_until_what_it_comes_from_changes() {
+    let dir = Dir::new("text-cache");
+    let track = reverse_with_french();
+    let mut stock = game_text();
+    let fr = strings::Cultures::Player(Some("fr"));
+    let first = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    let cached = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let files = cached();
+    assert_eq!(files.len(), 2);
+    assert!(files[0].starts_with("en-") && files[1].starts_with("fr-"));
+    std::fs::write(dir.0.join(&files[1]), b"kept").unwrap();
+    let again = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(again[0], first[0]);
+    assert_eq!(again[1].1, b"kept");
+    stock.0.insert(
+        format!("{}/fr/Volta.locres", strings::TARGET),
+        locres(&[("TRACK_NAME_16", "AUTODROME DE SOTCHI")]),
+    );
+    let changed = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(
+        texts(&changed, "fr").get("", "TRACK_NAME_16").unwrap().text,
+        "Bahreïn Inversé"
+    );
+    let now = cached();
+    assert_eq!(now.len(), 2);
+    assert_eq!(now[0], files[0]);
+    assert_ne!(now[1], files[1]);
+    let other =
+        serde_json::from_value::<Track>(json!({ "slot": "sochi", "base": "bahrain", "name": "Sakhir Back" }))
+            .unwrap();
+    let renamed = strings::localized(&[(&other, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(
+        texts(&renamed, "en").get("", "TRACK_NAME_16").unwrap().text,
+        "Sakhir Back"
+    );
+}
+
+#[test]
 fn a_copy_without_the_game_text_is_an_error() {
+    let dir = Dir::new("text-none");
     let track: Track =
         serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse" }))
             .unwrap();
-    assert!(strings::localized(&[(&track, 16, 2)], &Files::default()).is_err());
+    let cultures = strings::Cultures::Player(None);
+    assert!(strings::localized(&[(&track, 16, 2)], &Files::default(), cultures, &dir.0).is_err());
+}
+
+#[test]
+fn the_games_culture_is_its_steam_language() {
+    let dir = Dir::new("culture");
+    let game = dir.0.join("steamapps/common/F1 Manager 2024");
+    std::fs::create_dir_all(&game).unwrap();
+    assert_eq!(stock::game_culture(&game), None);
+    let manifest = |language: &str| {
+        let acf = format!(
+            "\"AppState\"\n{{\n\t\"appid\"\t\t\"2591280\"\n\t\"UserConfig\"\n\t{{\n\t\t\"language\"\t\t\"{language}\"\n\t}}\n}}\n"
+        );
+        dir.file("steamapps/appmanifest_2591280.acf", acf.as_bytes());
+    };
+    manifest("french");
+    assert_eq!(stock::game_culture(&game), Some("fr"));
+    manifest("schinese");
+    assert_eq!(stock::game_culture(&game), Some("zh-Hans"));
+    manifest("latam");
+    assert_eq!(stock::game_culture(&game), Some("es-MX"));
+    manifest("korean");
+    assert_eq!(stock::game_culture(&game), None);
+    assert_eq!(stock::culture_of("Brazilian"), Some("pt"));
 }
 
 /// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder
@@ -556,11 +655,19 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         on: &on,
         resolved: &resolved,
         work: &dir.0,
+        culture: Some("zh-Hans"),
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
-    assert_eq!(out.files.len(), 14);
+    assert_eq!(out.files.len(), 2);
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.starts_with("track names in en, zh-Hans; ")),
+        "{:?}",
+        out.lines
+    );
     let stock_en = LocRes::parse(
         &paks
             .file(&format!("{}/en/Volta.locres", strings::TARGET))

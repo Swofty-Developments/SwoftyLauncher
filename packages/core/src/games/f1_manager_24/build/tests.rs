@@ -142,6 +142,7 @@ fn game(stamp: &str) -> Game {
     Game {
         stamp: stamp.into(),
         build: Some("17356935".into()),
+        culture: None,
     }
 }
 

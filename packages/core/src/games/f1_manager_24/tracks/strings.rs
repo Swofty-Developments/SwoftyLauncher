@@ -1,7 +1,10 @@
-//! A slot's names in the game's own text: every culture's `Volta.locres`, derived from the player's copy with the
-//! slot's keys set from its record. The game's C++ (inbox mails, keys nested in other keys) and screens drawn before
-//! the std's hooks read these, not the runtime `string` records.
+//! A slot's names in the game's own text: the `Volta.locres` of the cultures the player uses, derived from the
+//! player's copy with the slot's keys set from its record. The game's C++ (inbox mails, keys nested in other keys)
+//! and screens drawn before the std's hooks read these, not the runtime `string` records.
 
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
 use swofty_formats::unreal::locres::{Entry, LocMeta, LocRes};
 
 use super::super::build::stock::Stock;
@@ -14,20 +17,60 @@ pub const TARGET: &str = "F1Manager24/Content/Localization/Volta";
 /// The track's text, a slot id and its base's, for each track built.
 pub type Named<'a> = (&'a Track, u32, u32);
 
-/// Every culture's `Volta.locres` with the built slots' names, by path below the pak mount root. A culture the record
-/// has no text for takes its English; a country or city the record leaves out is the base track's in that culture.
-/// A culture without one of the keys gets it with the native culture's hashes.
-pub fn localized(tracks: &[Named], stock: &dyn Stock) -> Result<Vec<(String, Vec<u8>)>> {
+/// The cultures to derive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cultures<'a> {
+    /// The game's native culture (English) and the player's, when the game has text in it.
+    Player(Option<&'a str>),
+    /// Every culture the game has text in.
+    All,
+}
+
+/// A culture's `Volta.locres`, below the pak mount root.
+pub fn path(culture: &str) -> String {
+    format!("{TARGET}/{culture}/Volta.locres")
+}
+
+/// The `Volta.locres` of `cultures` with the built slots' names, by culture. A culture the record has no text for
+/// takes its English; a country or city the record leaves out is the base track's in that culture. A culture without
+/// one of the keys gets it with the native culture's hashes. Each derived file is kept in `cache` by what it was
+/// made from, so a build that changes nothing it reads takes it from there.
+pub fn localized(
+    tracks: &[Named],
+    stock: &dyn Stock,
+    cultures: Cultures,
+    cache: &Path,
+) -> Result<Vec<(String, Vec<u8>)>> {
     let meta = LocMeta::parse(&stock.file(&format!("{TARGET}/Volta.locmeta"))?)?;
-    let native = LocRes::parse(&stock.file(&format!("{TARGET}/{}", meta.native_locres))?)?;
+    let native_bytes = stock.file(&format!("{TARGET}/{}", meta.native_locres))?;
+    let mut native = None;
     let mut out = Vec::new();
     for culture in &meta.cultures {
-        let path = format!("{TARGET}/{culture}/Volta.locres");
-        let mut res = if *culture == meta.native_culture {
-            native.clone()
-        } else {
-            LocRes::parse(&stock.file(&path)?)?
+        let wanted = match cultures {
+            Cultures::All => true,
+            Cultures::Player(player) => *culture == meta.native_culture || player == Some(culture.as_str()),
         };
+        if !wanted {
+            continue;
+        }
+        let bytes = if *culture == meta.native_culture {
+            native_bytes.clone()
+        } else {
+            stock.file(&path(culture))?
+        };
+        let cached = cache.join(format!(
+            "{culture}-{}.locres",
+            key(culture, &bytes, &native_bytes, tracks)
+        ));
+        if let Ok(done) = std::fs::read(&cached) {
+            out.push((culture.clone(), done));
+            continue;
+        }
+        if native.is_none() {
+            native = Some(LocRes::parse(&native_bytes)?);
+        }
+        let Some(native) = &native else { continue };
+        let mut res = LocRes::parse(&bytes)?;
         for (track, slot, base) in tracks {
             for (prefix, text) in track.keyed(culture) {
                 let text = match text {
@@ -49,7 +92,42 @@ pub fn localized(tracks: &[Named], stock: &dyn Stock) -> Result<Vec<(String, Vec
                 }
             }
         }
-        out.push((path, res.to_bytes()?));
+        let done = res.to_bytes()?;
+        keep(cache, culture, &cached, &done);
+        out.push((culture.clone(), done));
     }
     Ok(out)
+}
+
+/// What a culture's derived file is made from: its stock file, the native one it falls back to, and the tracks' text.
+fn key(culture: &str, bytes: &[u8], native: &[u8], tracks: &[Named]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(format!("track text 1\n{culture}\n{}\n", bytes.len()));
+    hash.update(bytes);
+    hash.update(format!("\n{}\n", native.len()));
+    hash.update(native);
+    for (track, slot, base) in tracks {
+        hash.update(format!("\n{slot} {base} {:?}", track.keyed(culture)));
+    }
+    crate::game_folder::baseline::hex(&hash.finalize())
+}
+
+/// Saves `bytes` as `culture`'s derived file in place of any older one. A cache that can't be written only makes the
+/// next build slower.
+fn keep(cache: &Path, culture: &str, file: &Path, bytes: &[u8]) {
+    if let Ok(entries) = std::fs::read_dir(cache) {
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let older = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(culture)?.strip_prefix('-'))
+                .is_some_and(|rest| !rest.contains('-'));
+            if older {
+                std::fs::remove_file(e.path()).ok();
+            }
+        }
+    }
+    if std::fs::create_dir_all(cache).is_ok() {
+        std::fs::write(file, bytes).ok();
+    }
 }

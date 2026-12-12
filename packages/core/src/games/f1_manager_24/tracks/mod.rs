@@ -340,8 +340,17 @@ impl Applier for Tracks {
             }
         }
         let named: Vec<strings::Named> = built.iter().map(|p| (&p.track, p.slot.id, p.base.id)).collect();
-        match strings::localized(&named, cx.stock) {
-            Ok(files) => out.files.extend(files),
+        let cultures = strings::Cultures::Player(cx.culture);
+        match strings::localized(&named, cx.stock, cultures, &cx.work.join("game-text")) {
+            Ok(texts) => {
+                let names: Vec<&str> = texts.iter().map(|(c, _)| c.as_str()).collect();
+                out.lines.push(format!(
+                    "track names in {}; a language switch takes effect at the next Play",
+                    names.join(", ")
+                ));
+                out.files
+                    .extend(texts.into_iter().map(|(c, bytes)| (strings::path(&c), bytes)));
+            }
             Err(e) => out.warnings.push(format!(
                 "track names: the game's own text keeps its names, so its mails and some screens show the slots' \
                  stock names: {e}"

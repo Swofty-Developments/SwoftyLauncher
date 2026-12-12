@@ -73,11 +73,13 @@ pub fn build_dir(root: &Path) -> PathBuf {
     root.join(addons::GAME_DIR).join(BUILD_DIR)
 }
 
-/// The copy of the game a build is for: what tells its base files apart, and its Steam build when known.
+/// The copy of the game a build is for: what tells its base files apart, its Steam build when known, and the
+/// culture its text shows in when it isn't English.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Game {
     pub stamp: String,
     pub build: Option<String>,
+    pub culture: Option<&'static str>,
 }
 
 impl Game {
@@ -85,6 +87,7 @@ impl Game {
         Self {
             stamp: Paks::new(game_dir).stamp(),
             build: stock::game_build(game_dir),
+            culture: stock::game_culture(game_dir),
         }
     }
 }
@@ -150,7 +153,12 @@ pub fn build(
     let (on, left) = source.on();
     let picks = source.picks();
     let core = std_lib.core.as_ref();
-    let stamp = format!("{} build {}", game.stamp, game.build.as_deref().unwrap_or("-"));
+    let stamp = format!(
+        "{} build {} culture {}",
+        game.stamp,
+        game.build.as_deref().unwrap_or("-"),
+        game.culture.unwrap_or("-")
+    );
     let extra = format!(
         "{}\n{}",
         std_lib.schemas.fingerprint(),
@@ -220,6 +228,7 @@ pub fn build(
         on: &on,
         resolved: &resolved,
         work: &work,
+        culture: game.culture,
     };
     for applier in &std_lib.appliers {
         let records = resolved.of(applier.registry());

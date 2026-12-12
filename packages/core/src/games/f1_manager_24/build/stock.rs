@@ -8,6 +8,7 @@ use swofty_formats::unreal::AesKey;
 use swofty_formats::unreal::iostore::{self, Container, StoreEntry};
 use swofty_formats::unreal::pak::PakReader;
 
+use crate::platform::steam::vdf;
 use crate::{Error, Result, formats_at};
 
 /// The key of the game's base paks and containers (zero key GUID), AES-256 in file byte order. Public: the same
@@ -42,6 +43,41 @@ pub fn game_build(game_dir: &Path) -> Option<String> {
             (Some(k), Some(v)) if k.eq_ignore_ascii_case("buildid") => Some(v.to_owned()),
             _ => None,
         }
+    })
+}
+
+/// The culture the copy in `game_dir` shows its text in: the game language picked for it in Steam (its
+/// `appmanifest`'s `UserConfig.language`) as one of the game's culture codes. `None` when Steam doesn't say or the
+/// game has no text in that language.
+pub fn game_culture(game_dir: &Path) -> Option<&'static str> {
+    let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
+    let library = game_dir.parent()?.parent()?;
+    let text = std::fs::read_to_string(library.join(format!("appmanifest_{app}.acf"))).ok()?;
+    let manifest = vdf::parse(&text)?;
+    let language = ["UserConfig", "MountedConfig"]
+        .iter()
+        .find_map(|section| manifest.path(&["AppState", section, "language"])?.str())?;
+    culture_of(language)
+}
+
+/// The game's culture code for a Steam language name.
+pub fn culture_of(steam_language: &str) -> Option<&'static str> {
+    Some(match steam_language.to_ascii_lowercase().as_str() {
+        "english" => "en",
+        "german" => "de",
+        "spanish" => "es",
+        "latam" => "es-MX",
+        "french" => "fr",
+        "italian" => "it",
+        "japanese" => "ja",
+        "dutch" => "nl",
+        "polish" => "pl",
+        "portuguese" | "brazilian" => "pt",
+        "russian" => "ru",
+        "turkish" => "tr",
+        "schinese" => "zh-Hans",
+        "tchinese" => "zh-Hant",
+        _ => return None,
     })
 }
 
