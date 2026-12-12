@@ -22,16 +22,15 @@ A `track` record puts a custom track in a slot. The standard library builds ever
         "laps": 57,
         "length_km": 5.412,
         "minimap": {
-          "Small": "track/minimap-small.svg",
-          "SmallDark": "track/minimap-small-dark.svg",
-          "SmallLight": "track/minimap-small-light.svg",
-          "Medium": "track/minimap-medium.svg",
-          "Large": "track/minimap-large.svg",
-          "LargeDark": "track/minimap-large-dark.svg",
-          "Minimap": "track/minimap.svg",
-          "Sectors": "track/minimap-sectors.svg",
-          "Speed": "track/minimap-speed.svg",
-          "Background": "track/minimap-background.svg"
+          "small-light": "track/minimap-small-light.svg",
+          "small-dark": "track/minimap-small-dark.svg",
+          "medium": "track/minimap-medium.svg",
+          "large": "track/minimap-large.svg",
+          "large-dark": "track/minimap-large-dark.svg",
+          "minimap": "track/minimap.svg",
+          "sectors": "track/minimap-sectors.svg",
+          "speed": "track/minimap-speed.svg",
+          "background": "track/minimap-background.svg"
         },
         "art": {
           "thumbnail": "track/thumbnail.png",
@@ -50,11 +49,11 @@ A `track` record puts a custom track in a slot. The standard library builds ever
 - **`layout`**: the racing line. `"reverse"` drives the base the other way. A path names a race-sim file in the addon.
 - **`name`**, **`country`**: the track's name and country in the game and on the SWOFTY menu's **Tracks** page.
 - **`laps`**, **`length_km`**: the race distance and the lap length.
-- **`minimap`**: an SVG for each of the game's ten minimap variants.
+- **`minimap`**: an SVG for each of the game's minimap variants, the same as the [image keys](/f1-manager-2024/catalogues/images) `track.<track>.minimap.<variant>`.
 - **`art`**: PNGs for the track's thumbnail, its header and its loading screen.
 - **`db`**: more `Races_Tracks` fields of the slot's row, by column name.
 
-<!-- TODO(docs): every field is from STD.md's registry table; the slot and base ids (sochi, paul_ricard, bahrain), the minimap variant keys, the art keys, the race-sim file format for layout and the paths (relative to the addon folder here) come from the track lane's schema (games/f1_manager_24/std/schemas/track.json). Check all of them. -->
+<!-- TODO(docs): every field is from STD.md's registry table; the slot and base ids (sochi, paul_ricard, bahrain), the art keys (STD.md: thumbnail, header, loading; the image catalogue has banner and background), the race-sim file format for layout and the paths (relative to the addon folder here) come from the track lane's schema (games/f1_manager_24/std/schemas/track.json). Check all of them. -->
 
 ## Slots
 

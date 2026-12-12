@@ -7,11 +7,11 @@ description: Swofty Std for F1 Manager 2024 is built on records. An addon declar
 
 **Swofty Std for F1 Manager 2024** (`std 1.0.0`) is built on one idea: an addon **declares records in registries**, and the standard library applies them. A record is a piece of data with a key: a custom track, a change to the game's database, a string, an image, a stock element to hide or replace. The standard library knows how each registry reaches the game. An addon never touches selectors, the game's modules, its live data paths, its paks or its database tables by hand.
 
-<!-- TODO(docs): Swofty Std is the contract in /mnt/work/F1/f1m/STD.md; none of it is in code yet (uicore: games/f1_manager_24/std/, build: record collection and layers, track: the track registry). Check every name on these pages against the code and the schemas in games/f1_manager_24/std/schemas/ as they land. -->
+<!-- TODO(docs): Swofty Std is the contract in /mnt/work/F1/f1m/STD.md. In code: the runtime registries' schemas (uicore, committed) and the runtime (uicore core/std/, uncommitted). Not yet: record collection and layers (build), the db and track schemas (build, track). Check the names here as they land. -->
 
 ## The registry in one example
 
-Monaco Classic makes Monaco 100 laps for new careers, renames the race, gives the track a new thumbnail and hides the team radio in the race view. It is four records and no code.
+Monaco Classic makes Monaco 100 laps for new careers, renames the race, gives the track a new banner and hides the team radio in the race view. It is four records and no code.
 
 ```text
 yourname.monaco-classic/
@@ -48,8 +48,8 @@ yourname.monaco-classic/
     },
     {
       "registry": "image",
-      "key": "track.6.thumbnail",
-      "data": { "file": "ui/swofty/addons/yourname.monaco-classic/monaco.png" }
+      "key": "track.6.banner",
+      "data": { "file": "monaco.png" }
     },
     {
       "registry": "ui.element",
@@ -60,7 +60,7 @@ yourname.monaco-classic/
 }
 ```
 
-<!-- TODO(docs): the data shapes above follow STD.md's registry table; the field names "set" and "file" are this page's reading of it. Check them against the schemas. Also whether swofty.json keeps "kind". -->
+<!-- TODO(docs): the string, image and ui.element records follow the uicore lane's schemas; the db record's "set" is this page's reading of STD.md until the build lane's db schema exists. Also whether swofty.json keeps "kind". -->
 
 At **Play**, the launcher reads every addon's records, checks them, layers them and writes the result into the game. In game, Swofty Std applies the runtime ones.
 

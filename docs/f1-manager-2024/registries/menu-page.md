@@ -16,35 +16,33 @@ A `menu.page` record adds a page to the **SWOFTY** menu in game. A component the
 ```
 
 ```js [ui/swofty/addons/yourname.race-notes/main.js]
-define([], function () {
-    var std;
-    var notes = [];
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
-    return {
-        load: function (s) {
-            std = s;
-            std.events.on("flag", function (e) {
-                notes.push("Lap " + std.race.session.lap + ": " + e.name);
-            });
-        },
+    const notes = [];
 
-        NotesPage: function () {
-            var h = std.h;
-            if (!notes.length)
-                return h("div", { className: "notes-empty" }, "Nothing yet. Notes come in during a session.");
-            return h("div", { className: "notes" }, notes.map(function (n, i) {
-                return h("div", { key: i, className: "notes-row" }, n);
-            }));
-        },
+    function NotesPage(props) {
+        const h = props.std.h;
+        if (!notes.length)
+            return h("div", { className: "notes-empty" }, "Nothing yet. Notes come in during a session.");
+        return h("div", { className: "notes" }, notes.map((n, i) => h("div", { key: i, className: "notes-row" }, n)));
+    }
+
+    exports.NotesPage = NotesPage;
+
+    exports.load = function (std) {
+        std.events.on("flag", (e) => { notes.push("Lap " + std.race.session.lap + ": " + e.name); });
     };
 });
 ```
 
 - **`title`**: the page's name in the menu's list.
 - **`component`**: the name of a component the entry module exports.
+- **`order`**: an integer, `0` unless given. The addons' pages sort by `order`, then by load order.
 
-The menu lists the core's pages, **Addons** and **Tracks**, then each addon's pages in load order, then **About** and **Log**. [`std.menu.open("notes")`](/f1-manager-2024/runtime/menu) opens this page. A [`menu.entry`](./menu-entry) record puts a button for it in the game's main menu.
+The menu lists **Addons** and **Tracks**, then the addons' pages, then **About** and **Log**. [`std.menu.open("notes")`](/f1-manager-2024/runtime/menu) opens this page. A [`menu.entry`](./menu-entry) record puts a button for it in the game's main menu.
 
 A page that throws while drawing shows `This page failed to render. See the log.` in its place.
 
-<!-- TODO(docs): from STD.md and today's menu (lib/menu.js: Addons, Tracks, addon pages, About, Log; the failed-page text). Check the page id std.menu.open takes (the key, or <addon id>/<key>) and whether the core's own pages keep their names. -->
+<!-- TODO(docs): fields from the uicore lane's schema (std/schemas/menu.page.json, committed); the menu's pages and the failed-page text from core/lib/menu.js (uncommitted), which keeps the addons' pages in load order and doesn't sort them by order yet. Check it when committed. -->

@@ -34,15 +34,16 @@ yourname.broadcast-tower/
 ```json [registry/elements.json]
 {
   "records": [
-    { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": "TimingTower" } },
+    { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": "TimingTower", "props": { "rows": 20 } } },
     { "registry": "ui.element", "key": "race.team_radio", "data": { "mode": "hide" } }
   ]
 }
 ```
 
 ```js [ui/swofty/addons/yourname.broadcast-tower/main.js]
-define([], function () {
-    var std;
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
     function gapText(car) {
         if (car.position === 1)
@@ -50,25 +51,24 @@ define([], function () {
         return car.interval === null ? "" : "+" + car.interval.toFixed(1);
     }
 
-    return {
-        load: function (s) {
-            std = s;
-            std.css("main.css");
-        },
+    function TimingTower(props) {
+        const std = props.std;
+        const h = std.h;
+        const s = std.race.session;
+        const cars = std.race.cars.slice(0, props.data.rows);
+        return h("div", { className: "bt-tower" },
+            h("div", { className: "bt-lap" }, s.totalLaps ? "LAP " + s.lap + "/" + s.totalLaps : s.stageName),
+            cars.map((car) => h("div", { key: car.carId, className: "bt-row" + (car.inPit ? " bt-pit" : "") },
+                h("span", { className: "bt-pos" }, car.position),
+                h("span", { className: "bt-team", style: { backgroundColor: car.team ? car.team.colour : undefined } }),
+                h("span", { className: "bt-code" }, car.driver ? car.driver.code : ""),
+                h("span", { className: "bt-gap" }, car.inPit ? "PIT" : gapText(car)))));
+    }
 
-        TimingTower: function (props) {
-            var h = std.h;
-            var cars = std.race.cars.slice().sort(function (a, b) { return a.position - b.position; });
-            return h("div", { className: "bt-tower" },
-                h("div", { className: "bt-lap" }, "LAP " + std.race.session.lap + "/" + std.race.session.totalLaps),
-                cars.map(function (car) {
-                    return h("div", { key: car.driver.id, className: "bt-row" + (car.inPit ? " bt-pit" : "") },
-                        h("span", { className: "bt-pos" }, car.position),
-                        h("span", { className: "bt-team", style: { backgroundColor: car.team.colour } }),
-                        h("span", { className: "bt-code" }, car.driver.code),
-                        h("span", { className: "bt-gap" }, car.inPit ? "PIT" : gapText(car)));
-                }));
-        },
+    exports.TimingTower = TimingTower;
+
+    exports.load = function (std) {
+        std.css("main.css");
     };
 });
 ```
@@ -84,13 +84,17 @@ define([], function () {
 .bt-gap { font-size: 1.3vh; }
 ```
 
-<!-- TODO(docs): the record fields are from STD.md. The component's props (props.std, props.data), how often a replacement draws again, the std.race car fields used here (driver.id, driver.code, team.colour, interval) and where the replacement sits are the uicore lane's to settle; check them, and prove the example in game. -->
+<!-- TODO(docs): the component's props from the uicore lane's core/std/elements.js (uncommitted): { std, data, element, stock }. The committed schema (std/schemas/ui.element.json) says the record's props arrive as props.props; the code passes them as props.data. Check which one lands, and prove the example in game. -->
 
 ## Fields
 
 - **`mode`**: `"hide"` or `"replace"`.
-- **`component`**: with `replace`, the name of a component the addon's entry module exports. Swofty Std draws it where the stock element was, with `props.std` and `props.data`.
-- **`priority`**: on the record, for [conflicts](/f1-manager-2024/std/conflicts).
+- **`component`**: with `replace`, required: the name of a component the addon's entry module exports. Swofty Std draws it where the stock element was.
+- **`props`**: with `replace`, an object the component gets as `props.data`.
+- **`live`**: with `replace`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
+- **`priority`**: an integer, `0` unless given, for [conflicts](/f1-manager-2024/std/conflicts).
+
+The component gets `props.std`, `props.data`, `props.element`, the element's key, and `props.stock`, the props the game gave the stock element.
 
 One addon replaces an element: two replacements of one element are a [conflict](/f1-manager-2024/std/conflicts). Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
 

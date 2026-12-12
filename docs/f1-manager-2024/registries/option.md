@@ -41,15 +41,17 @@ An `option` record is a setting the player changes in the launcher. In game, the
 ```
 
 ```js
-std.options.corner      // "top-right", or the player's pick
-std.options.show_flag   // true
+std.options.corner                  // "top-right", or the player's pick
+std.option("opacity", 85)           // the value, or 85 when the addon has none
 ```
 
 - The key is the option's id.
 - **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
-- **`label`**, **`description`**: shown in the launcher.
-- **`default`**: the value until the player changes it.
+- **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
+- **`label`**, **`description`**: shown on the addon's page in the launcher.
+- **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
+- **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 
 The `options` list in `swofty.json` stays valid: each entry becomes an `option` record with its `id` as the key. A changed value applies from the next start of the game.
 
-<!-- TODO(docs): from STD.md and today's options (the hello-weekend example's swofty.json; F1 25's toggle/choice/slider). Check the slider fields (min, max, step) against the schema, and where the launcher shows F1 Manager 2024 options. -->
+<!-- TODO(docs): from the uicore lane's schema (std/schemas/option.json, committed). The schema also has hidden (boolean, default false) with no description; document it once its meaning is settled. Check where the launcher shows F1 Manager 2024 options. -->

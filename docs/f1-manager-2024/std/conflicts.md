@@ -15,12 +15,11 @@ Some registries have one target per key: one [`track`](/f1-manager-2024/registri
 {
   "registry": "ui.element",
   "key": "race.timing_tower",
-  "priority": 10,
-  "data": { "mode": "replace", "component": "TimingTower" }
+  "data": { "mode": "replace", "component": "TimingTower", "priority": 10 }
 }
 ```
 
-`priority` is a field of the record, next to `registry` and `key`. It is `0` unless given.
+`priority` is a field of the record's data. It is `0` unless given.
 
 Every conflict is in the build summary, and the launcher shows it on the addon that loses, with the record that won:
 
