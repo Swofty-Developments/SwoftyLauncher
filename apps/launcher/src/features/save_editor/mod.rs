@@ -3,6 +3,7 @@
 //! back over the save after a backup.
 
 mod car;
+mod desk;
 mod grid;
 mod jobs;
 mod page;
@@ -33,6 +34,7 @@ pub(crate) const PEOPLE: [&str; 5] = ["drivers", "chiefs", "engineers", "aero", 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     Section(&'static str),
+    Inbox,
     Tables,
     Table(String),
 }
@@ -92,6 +94,7 @@ pub(crate) struct Opened {
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
     pub(crate) pictures: Pictures,
+    pub(crate) inbox: desk::Inbox,
 }
 
 impl Opened {
@@ -116,6 +119,7 @@ impl Opened {
             car: Vec::new(),
             car_part: None,
             pictures: Pictures::default(),
+            inbox: desk::Inbox::default(),
         };
         open.reload("");
         open
@@ -142,6 +146,10 @@ impl Opened {
                 }
                 Err(e) => Err(e),
             },
+            Place::Inbox => {
+                self.inbox.stale = true;
+                Ok(())
+            }
             Place::Tables => match career.db().tables() {
                 Ok(t) => {
                     self.tables = t;
@@ -221,6 +229,7 @@ pub(crate) struct SaveEditor {
     pub(crate) grid_scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
+    pub(crate) desk: desk::Desk,
     _search: Subscription,
 }
 
@@ -247,6 +256,7 @@ impl SaveEditor {
             grid_scroll: ScrollHandle::new(),
             smooth: Default::default(),
             rows_motion: Default::default(),
+            desk: desk::Desk::new(window, cx),
             _search: changed,
         }
     }
