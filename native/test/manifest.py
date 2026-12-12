@@ -184,6 +184,7 @@ UNITS = [
     Unit('minimap_markers', 'Minimap car markers past 26 unit test'),
     Unit('broadcast_rundown_cards', 'Broadcast grid rundown cards past 26 unit test'),
     Unit('ruleset_entries', 'Ruleset per-vehicle entries past 26 unit test'),
+    Unit('replay_chunks', 'Replay chunks of states past the recorder limit unit test'),
     Unit('rip_scan', 'Capacity scanned accessor and vehicle table unit test',
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),
     Unit('session_loader', 'Load-stall report session loader section unit test'),

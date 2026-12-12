@@ -17,6 +17,7 @@
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
+#include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
@@ -1119,6 +1120,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/broadcast_rundown_clamp_attach.inc"
 #include "core/capacity/misconduct_pairs_clamp_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
+#include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
 #include "core/capacity/minimap_markers_attach.inc"
 #include "core/capacity/broadcast_rundown_cards_attach.inc"
@@ -1172,6 +1174,7 @@ void apply_all()
     broadcast_rundown_clamp_attach::install();
     misconduct_pairs_clamp_attach::install();
     strategy_replay_bound_attach::install();
+    replay_chunks_attach::install();
     result_rows_attach::install();
     minimap_markers_attach::install();
     broadcast_rundown_cards_attach::install();
