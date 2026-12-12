@@ -34,7 +34,7 @@ fn section_note(id: &str) -> Option<&'static str> {
             "Finished races can't be changed. Dates, tracks and formats are fixed once the season's first race starts; the weather can change for any race not run yet.",
         )),
         "car" => Some(tr(
-            "The bars compare every team's score out of 100 for each stat of a part. Rating is the figure the game shows; changing it moves the part's value with it.",
+            "The bars compare every team's score out of 100 for each stat of a part. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it.",
         )),
         "teams" => Some(tr(
             "Changing a customer team's engine fits that supplier's engine, ERS and gearbox to its car. Works teams keep their own.",
