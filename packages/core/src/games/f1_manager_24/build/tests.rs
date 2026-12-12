@@ -607,7 +607,9 @@ fn a_database_addon_changes_the_merged_volta_and_a_failing_one_is_only_a_warning
     );
     t.enable(&["a.rename", "b.bad"]);
 
-    let merged = database::merge(&stock, &Folder::new(&t.data()).on().0, &t.0.join("work"));
+    let (ops, warnings) = database::ops(&Folder::new(&t.data()).on().0);
+    assert!(warnings.is_empty());
+    let merged = database::merge(&stock, ops, &t.0.join("work"));
     assert_eq!(merged.lines, ["database: changed by a.rename"]);
     assert_eq!(merged.warnings.len(), 1);
     assert!(
@@ -677,4 +679,31 @@ fn the_real_stock_config_and_database_read_when_the_game_is_there() {
     );
     let db = volta::stock_db(&game).unwrap();
     assert!(db.starts_with(b"SQLite format 3\0"));
+}
+
+#[test]
+fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24");
+    let core = CoreDir(repo.join("core"));
+    assert!(CoreDir::holds_core(&core.0));
+    let t = Tree::new("repo");
+    for (rel, src) in ui::files_under(&repo.join("examples/hello-weekend")) {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/swofty.hello-weekend/{rel}"),
+            &std::fs::read(src).unwrap(),
+        );
+    }
+    t.enable(&["swofty.hello-weekend"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+
+    let pak = read_pak(&built.files[0].src);
+    assert!(pak.contains_key(&ui_path("swofty/core.js")));
+    assert!(!pak.contains_key(&ui_path("swofty/README.md")));
+    let loader = String::from_utf8(pak[&ui_path(hook::TARGET)].clone()).unwrap();
+    assert!(loader.contains("swofty/core"), "{loader}");
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let entry = registry.addons[0].entry.clone().unwrap();
+    assert!(pak.contains_key(&ui_path(&entry)), "{entry}");
+    assert_eq!(registry.addons[0].options["corner"], "top-right");
 }

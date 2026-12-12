@@ -1,8 +1,8 @@
 //! The build a Play places: ONE generated container set `zzzz_swofty_P.{pak,utoc,ucas}` in
 //! `<data>/games/f1_manager_24/build/` holding the in-game core with the loader that replaces the game's
-//! `RequireConfig.js`, every `ui` addon's files, `swofty/registry.json` and the merged game database; and each `pak` addon's own containers
-//! under names that keep the load order. Nothing here touches the game folder: Play places [`Built::files`] in
-//! `Content/Paks/~mods/`.
+//! `RequireConfig.js`, every `ui` addon's files, `swofty/registry.json` and the packages the build changes, such as
+//! the merged game database; and each `pak` addon's own containers under names that keep the load order. Nothing
+//! here touches the game folder: Play places [`Built::files`] in `Content/Paks/~mods/`.
 
 pub mod addons;
 pub mod cache;
@@ -162,9 +162,15 @@ pub fn build(
         tree.overrides()
     ));
 
-    let merged = database::merge(stock, &on, &dir.join("work"));
+    let (ops, warnings) = database::ops(&on);
+    built.warnings.extend(warnings);
+    let merged = database::merge(stock, ops, &dir.join("work"));
     built.lines.extend(merged.lines);
     built.warnings.extend(merged.warnings);
+    let mut packages = Vec::new();
+    if let Some(volta) = merged.package {
+        packages.push((crate::games::f1_manager_24::volta::PACKAGE.to_owned(), volta));
+    }
 
     clear(dir)?;
     let mut writer = PakWriter::new(MOUNT);
@@ -177,8 +183,7 @@ pub fn build(
         name: format!("{GENERATED}.pak"),
         src: pak,
     });
-    if let Some(volta) = merged.package {
-        let packages = vec![(crate::games::f1_manager_24::volta::PACKAGE.to_owned(), volta)];
+    if !packages.is_empty() {
         match container::write(&dir.join(GENERATED), &packages) {
             Ok(written) => built.files.extend(written.into_iter().map(|src| Placed {
                 name: src.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -186,7 +191,7 @@ pub fn build(
             })),
             Err(e) => built
                 .warnings
-                .push(format!("the merged database is left out: {e}")),
+                .push(format!("the changed packages are left out: {e}")),
         }
     }
 

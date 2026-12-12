@@ -217,6 +217,7 @@ pub fn apply(db: &[u8], ops: &[Ops], work: &Path) -> Result<Applied> {
         conn.close().map_err(|(_, e)| sql_err(&path)(e))?;
     }
     let db = std::fs::read(&path).map_err(io_err(&path))?;
+    std::fs::remove_file(&path).map_err(io_err(&path))?;
     Ok(Applied { db, applied, failed })
 }
 

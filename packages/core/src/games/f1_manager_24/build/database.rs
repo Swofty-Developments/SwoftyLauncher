@@ -35,10 +35,9 @@ pub fn ops(on: &[OnAddon]) -> (Vec<Ops>, Vec<String>) {
     (out, warnings)
 }
 
-pub fn merge(stock: &dyn Stock, on: &[OnAddon], work: &Path) -> Merged {
+/// The player's own Volta with `ops` run on it in order, packaged again when any of them changed it.
+pub fn merge(stock: &dyn Stock, ops: Vec<Ops>, work: &Path) -> Merged {
     let mut merged = Merged::default();
-    let (ops, warnings) = ops(on);
-    merged.warnings = warnings;
     if ops.is_empty() {
         return merged;
     }
