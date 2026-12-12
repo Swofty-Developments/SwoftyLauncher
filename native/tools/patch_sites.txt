@@ -56,6 +56,8 @@ helper core/telemetry/telemetry.cpp ^\s*hook\(h_
 helper core/capacity/placement_attach.inc \breplace\(p
 helper core/capacity/ruleset_entries_attach.inc \battach\(NAME,
 helper core/capacity/session_bounds_attach.inc \battach\(NAME,
+helper core/capacity/steering_wheel_clamp_attach.inc \battach\(NAME,
+helper core/capacity/ghost_list_clamp_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -101,6 +103,8 @@ core/capacity/vehicle_table.cpp: safetyhook::MidHook *place(uint64_t at, const c
 core/capacity/vehicle_table.cpp: runtime::loader::Installed r = runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/vehicle_table.cpp: add_hook = place(adder, ADD, on_add); => mid binding ADD
 core/capacity/vehicle_table.cpp: remove_hook = add_hook ? place(remover, REMOVE, on_remove) : nullptr; => mid binding REMOVE
+core/capacity/ers_use_clamp_attach.inc: void install() => none
+core/capacity/ers_use_clamp_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), chosen[i]->callback, => mid image-rows steam_1_0_145 SITES
 core/capacity/exact_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), hooks[i].callback, => via
 core/capacity/overtake_stats_attach.inc: void install() => none
 core/capacity/overtake_stats_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), SITES[i].callback, => mid image-rows steam_1_0_145 SITES
@@ -115,6 +119,10 @@ core/capacity/session_bounds_attach.inc: void install() => none
 core/capacity/session_bounds_attach.inc: void install() => none
 core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, hooks)) => mid image steam_1_0_145 LOOP
 core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, marks)) => mid image-rows steam_1_0_145 STORES
+core/capacity/steering_wheel_clamp_attach.inc: void install() => none
+core/capacity/steering_wheel_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, hooks)) => mid image steam_1_0_145 RVA
+core/capacity/ghost_list_clamp_attach.inc: void install() => none
+core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START

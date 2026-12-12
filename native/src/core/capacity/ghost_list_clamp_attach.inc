@@ -47,70 +47,15 @@ void push_second(safetyhook::Context &c)
     say(1);
 }
 
-struct Site {
-    uintptr_t rva;
-    std::span<const uint8_t> bytes;
-    safetyhook::MidHookFn callback;
-};
-
 void install()
 {
-    char enabled[2]{};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_GHOST_LIST_CLAMP", enabled, sizeof enabled) != 1 || enabled[0] != '1')
+    if (!exact_attach::switched_on("SWOFTY_CAP_GHOST_LIST_CLAMP"))
         return;
-    if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
-        swofty::log("[cap] %s refused: exact Steam image required", NAME);
+    const exact_attach::ExactBytes checks[] = {{AFTER_FIRST_RVA, AFTER_FIRST}, {AFTER_SECOND_RVA, AFTER_SECOND}};
+    const exact_attach::ExactHook hooks[] = {{{PUSH_FIRST_RVA, PUSH_FIRST}, push_first},
+                                             {{PUSH_SECOND_RVA, PUSH_SECOND}, push_second}};
+    if (!exact_attach::attach(NAME, checks, hooks))
         return;
-    }
-    const auto same = [](uintptr_t rva, std::span<const uint8_t> bytes) {
-        const uintptr_t at = image_base() + rva;
-        return swofty::mem::readable(at, bytes.size()) &&
-               !std::memcmp(reinterpret_cast<const void *>(at), bytes.data(), bytes.size());
-    };
-    if (!same(AFTER_FIRST_RVA, AFTER_FIRST) || !same(AFTER_SECOND_RVA, AFTER_SECOND)) {
-        swofty::log("[cap] %s refused: the code after the pushes differs", NAME);
-        return;
-    }
-    const std::array<Site, 2> sites{{{PUSH_FIRST_RVA, PUSH_FIRST, push_first}, {PUSH_SECOND_RVA, PUSH_SECOND, push_second}}};
-    std::array<cap::hooked::Extent, 2> extents{};
-    for (size_t i = 0; i < sites.size(); ++i) {
-        extents[i] = {image_base() + sites[i].rva, static_cast<uint32_t>(sites[i].bytes.size()), 0};
-        size_t a = 0, b = 0;
-        if (!same(sites[i].rva, sites[i].bytes) ||
-            cap::hooked::overlap(std::span(extents).subspan(i, 1), claims().extents, a, b)) {
-            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", NAME, (unsigned long long)extents[i].at);
-            return;
-        }
-    }
-    std::array<safetyhook::MidHook, 2> staged;
-    for (size_t i = 0; i < sites.size(); ++i) {
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), sites[i].callback,
-                                                safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != sites[i].bytes.size()) {
-            swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)extents[i].at);
-            return;
-        }
-        staged[i] = std::move(*hook);
-    }
-    bool enabled_all = true;
-    for (auto &hook : staged)
-        if (!hook.enable()) {
-            enabled_all = false;
-            break;
-        }
-    if (!enabled_all) {
-        for (auto &hook : staged)
-            (void)hook.disable();
-        // A worker can still be in a disabled hook's trampoline.
-        for (auto &hook : staged)
-            held_ready().push_back(std::move(hook));
-        swofty::log("[cap] %s refused: both hooks must enable", NAME);
-        return;
-    }
-    for (size_t i = 0; i < sites.size(); ++i) {
-        claims().add(NAME, "exact Steam vehicle ghost update list push", extents[i]);
-        held_ready().push_back(std::move(staged[i]));
-    }
     swofty::log("[cap] %s attached: the ghost update's two lists stop at %llu cars", NAME, (unsigned long long)ENTRIES);
 }
 

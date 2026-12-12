@@ -31,34 +31,11 @@ void clamp_walk(safetyhook::Context &c)
 
 void install()
 {
-    char enabled[2]{};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_STEERING_WHEEL_CLAMP", enabled, sizeof enabled) != 1 || enabled[0] != '1')
+    if (!exact_attach::switched_on("SWOFTY_CAP_STEERING_WHEEL_CLAMP"))
         return;
-    if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
-        swofty::log("[cap] %s refused: exact Steam image required", NAME);
+    const exact_attach::ExactHook hooks[] = {{{RVA, BYTES}, clamp_walk}};
+    if (!exact_attach::attach(NAME, {}, hooks))
         return;
-    }
-    const uintptr_t at = image_base() + RVA;
-    std::array<cap::hooked::Extent, 1> extent{{{at, static_cast<uint32_t>(sizeof BYTES), 0}}};
-    size_t a = 0, b = 0;
-    if (!swofty::mem::readable(at, sizeof BYTES) || std::memcmp(reinterpret_cast<const void *>(at), BYTES, sizeof BYTES) ||
-        cap::hooked::overlap(std::span(extent), claims().extents, a, b)) {
-        swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", NAME, (unsigned long long)at);
-        return;
-    }
-    auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), clamp_walk, safetyhook::MidHook::StartDisabled);
-    if (!hook || hook->original_bytes().size() != sizeof BYTES) {
-        swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)at);
-        return;
-    }
-    if (!hook->enable()) {
-        // A worker can still be in a disabled hook's trampoline.
-        held_ready().push_back(std::move(*hook));
-        swofty::log("[cap] %s refused: the hook must enable", NAME);
-        return;
-    }
-    claims().add(NAME, "exact Steam steering wheel shader builder loop bound", extent[0]);
-    held_ready().push_back(std::move(*hook));
     swofty::log("[cap] %s attached: the builder keeps the system at %u records", NAME, RECORDS);
 }
 
