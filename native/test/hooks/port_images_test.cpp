@@ -95,6 +95,31 @@ namespace {
 }
 }
 
+namespace swofty_core::capacity::engine_modes {
+namespace cap = swofty_core::capacity;
+namespace {
+using cap::Build;
+using port::Port;
+using port::PortImm;
+constexpr uint32_t RECORD = 0x20, STOCK_RECORDS = 26;
+constexpr uint32_t STOCK_BYTES = STOCK_RECORDS * RECORD, GROWN_BYTES = VEHICLES * RECORD;
+constexpr uint32_t WALK_START = 0x4c, WALK_STEP = 0x40;
+constexpr uint32_t WALK_END = WALK_START + STOCK_RECORDS / 2 * WALK_STEP, GROWN_WALK_END = WALK_START + VEHICLES / 2 * WALK_STEP;
+#include "core/capacity/ports_engine_modes.inc"
+}
+}
+
+namespace swofty_core::capacity::skidmark_records {
+namespace cap = swofty_core::capacity;
+namespace {
+using cap::Build;
+using port::Port;
+using port::PortImm;
+constexpr uint32_t STOCK_SIZE = 32 * 0xb10, GROWN_SIZE = VEHICLES * 0xb10;
+#include "core/capacity/ports_skidmark_records.inc"
+}
+}
+
 namespace {
 
 namespace cap = swofty_core::capacity;
@@ -124,6 +149,8 @@ const Group GROUPS[] = {
     {"steering wheel", {}, port::NO_EXTENSION, cap::steering_wheel::PORTS},
     {"ai masks", {}, port::NO_EXTENSION, cap::ai_masks::PORTS},
     {"ai neighbours", {}, port::NO_EXTENSION, cap::ai_neighbours::PORTS},
+    {"engine modes", {}, port::NO_EXTENSION, cap::engine_modes::PORTS},
+    {"skidmark records", {}, port::NO_EXTENSION, cap::skidmark_records::PORTS},
 };
 
 struct Image {
