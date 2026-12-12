@@ -28,6 +28,14 @@ static_assert(STUB >= extstub::MAX_STUB);
 // The absolute jump (`jmp [rip+0]` and its address) that ends the instructions a short site carries into its slot.
 inline constexpr size_t CARRY_JUMP = 14;
 
+// An instruction of a ported body whose displacement names an owner field the plan moves (Plan::moves): the copy holds
+// it with its 32-bit displacement `from` replaced by `to`.
+struct Rewrite {
+    uint16_t at = 0;
+    int32_t from = 0;
+    int32_t to = 0;
+};
+
 struct Port {
     const char *site = nullptr;
     // The body's .pdata length and FNV-1a 64 over its bytes, on the build of fn's row.
@@ -35,6 +43,8 @@ struct Port {
     uint64_t hash = 0;
     // The offsets of the extension table instructions inside the body.
     std::span<const uint16_t> sites;
+    // The instructions that address moved fields, in rising order, none of them a site.
+    std::span<const Rewrite> rewrites = {};
     // A leaf the image's .pdata does not cover (no frame, no saved registers, so no unwind info): `length` is then the
     // audited body up to and including its ret, and its copy gets no unwind entry either.
     bool leaf = false;
@@ -42,7 +52,10 @@ struct Port {
     FnSite fn;
 };
 
-// The ports whose sites index one extension of the plan (its index in Plan::extensions).
+// The ports whose sites index one extension of the plan (its index in Plan::extensions), or NO_EXTENSION for ports
+// that only rewrite moved fields.
+inline constexpr size_t NO_EXTENSION = SIZE_MAX;
+
 struct PortSet {
     size_t extension = 0;
     std::span<const Port> ports;
@@ -53,7 +66,7 @@ struct PortSet {
 constexpr bool ports_ok(std::span<const Port> ports)
 {
     for (const Port &p : ports) {
-        if (!p.site || !p.length || p.sites.empty() || !is_image(p.fn) || !fn_table_ok(p.fn.at))
+        if (!p.site || !p.length || (p.sites.empty() && p.rewrites.empty()) || !is_image(p.fn) || !fn_table_ok(p.fn.at))
             return false;
         for (const FnAt &a : p.fn.at) {
             Instruction i = parse_instruction(a.bytes);
@@ -63,6 +76,14 @@ constexpr bool ports_ok(std::span<const Port> ports)
         for (size_t k = 0; k < p.sites.size(); k++)
             if (p.sites[k] >= p.length || (k && p.sites[k] <= p.sites[k - 1]))
                 return false;
+        for (size_t k = 0; k < p.rewrites.size(); k++) {
+            const Rewrite &r = p.rewrites[k];
+            if (r.at >= p.length || r.from == r.to || (k && r.at <= p.rewrites[k - 1].at))
+                return false;
+            for (uint16_t s : p.sites)
+                if (s == r.at)
+                    return false;
+        }
     }
     return true;
 }
@@ -131,9 +152,11 @@ inline bool put_rel32(uint8_t *out, size_t at, uint64_t target, uint64_t next)
 // instruction of the body that ext_scaled takes. A site shorter than a jump carries the instructions after it into its
 // slot until the jump fits, as an inline hook would: the stub returns to them and they jump back past the last one.
 // Each carried instruction must be neither a branch nor relative, nor another site, nor a branch target of the body.
+// Each rewrite must start an instruction of the body that is not a site and addresses memory off a register with the
+// 32-bit displacement it names; the copy holds the new displacement.
 inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
                    std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
-                   uint64_t *stray = nullptr)
+                   uint64_t *stray = nullptr, std::span<const Rewrite> rewrites = {})
 {
     if (!length)
         return refuse(0, "is empty");
@@ -182,6 +205,25 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
     for (size_t t : targets)
         if (!start[t])
             return refuse(t, "is a branch target inside an instruction");
+    for (const Rewrite &r : rewrites) {
+        if (r.at >= length || !start[r.at])
+            return refuse(r.at, "is not an instruction of the body");
+        for (uint16_t s : sites)
+            if (s == r.at)
+                return refuse(r.at, "is both a site and a rewrite");
+        ZydisDecodedInstruction i;
+        ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+        hooked::decode(body + r.at, length - r.at, i, ops);
+        bool named = false;
+        for (int k = 0; k < i.operand_count_visible; k++) {
+            const ZydisDecodedOperand &o = ops[k];
+            named = named || (o.type == ZYDIS_OPERAND_TYPE_MEMORY && o.mem.base != ZYDIS_REGISTER_RIP &&
+                              o.mem.base != ZYDIS_REGISTER_NONE && o.mem.disp.value == r.from);
+        }
+        if (!named || i.raw.disp.size != 32)
+            return refuse(r.at, "has no 32-bit register displacement the rewrite names");
+        std::memcpy(out + r.at + i.raw.disp.offset, &r.to, sizeof r.to);
+    }
     for (size_t k = 0; k < sites.size(); k++) {
         size_t s = sites[k];
         for (size_t j = 0; j < k; j++)
