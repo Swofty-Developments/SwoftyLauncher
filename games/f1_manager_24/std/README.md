@@ -54,7 +54,7 @@ and loading art are documented with the build).
 | `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<culture>": "..." }`, `en` required | Replaces the game's text for that key in every view, also where the game nests it in another key (`[RACE_NAME_YEAR:Race=[RACE_NAME_16]:...]`). Texts are keyed by Unreal culture name (below); the player's culture is used, then its parent (`es-MX` -> `es`), then `en` |
 | `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP) | Replaces a game image |
 | `font` | a font family | `{ "file", "weight", "style" }` or `{ "files": [ ... ] }` | Registers the family for the addon's CSS |
-| `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element, `overlay` draws it over the game in that element's area (below) with the stock element still there, `hide` hides it |
+| `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element when the game draws it, `overlay` hides the stock element and keeps the component drawn in that element's area (below) for the whole view, also when the game wouldn't show the element, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
 | `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
@@ -106,7 +106,7 @@ An option has one value per player, read with `std.option(key)` and `std.options
 | `race.red_flag_banner` | race weekend | The red flag pop-up alone (wins over `race.flag_banner`) |
 | `race.drs_banner` | race weekend | The DRS enabled / disabled pop-up |
 | `race.track_banner` | race weekend | The track conditions pop-up |
-| `race.fastest_lap` | race weekend | The fastest lap pop-up |
+| `race.fastest_lap` | race weekend | The fastest lap pop-up, which the game shows only when one of the player's drivers sets the session's fastest lap; for every new fastest lap use `overlay` and the `fastest-lap` event |
 | `race.penalty_banner` | race weekend | The penalty pop-up |
 | `race.chequered_banner` | race weekend | The chequered flag pop-up |
 | `race.winner_banner` | race weekend | The pop-up for the winner as the session ends |
@@ -324,7 +324,7 @@ logged and never stops the others.
 | `pit:in` | `{ carId, driverId, lap }` | A car enters the pit lane |
 | `pit:out` | `{ carId, driverId, lap, tyre, stops }` | A car leaves it |
 | `pit-time` | `{ carId, driverId, seconds, fastest }` | The game shows a pit stop time card; `fastest` is `true` (the game only reports the fastest stop so far) |
-| `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap |
+| `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap of the session by any driver (not the session's first lap time) |
 | `overtake` | `{ carId, driverId, position, passedCarId, passedDriverId }` | A car gains a place on track in the race or the sprint |
 | `retirement` | `{ carId, driverId, lap }` | A car retires |
 | `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
