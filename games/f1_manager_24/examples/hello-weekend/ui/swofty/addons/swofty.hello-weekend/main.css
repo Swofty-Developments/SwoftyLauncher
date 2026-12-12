@@ -3,11 +3,29 @@
     flex-direction: column;
     min-width: 26vh;
     padding: 1.2vh 1.6vh;
-    margin-top: 8vh;
     background-color: rgba(14, 16, 24, 0.86);
     border-left: 0.4vh solid #e10600;
     font-family: F1Font, sans-serif;
     color: #f7f4f1;
+}
+
+.hello-weekend-top-left {
+    margin-top: 8vh;
+    margin-left: 33vh;
+}
+
+.hello-weekend-top-right {
+    margin-top: 8vh;
+    margin-right: 35vh;
+}
+
+.hello-weekend-bottom-left {
+    margin-left: 33vh;
+    margin-bottom: 23vh;
+}
+
+.hello-weekend-bottom-right {
+    margin-bottom: 23vh;
 }
 
 .hello-weekend-title {
