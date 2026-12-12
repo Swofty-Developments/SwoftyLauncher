@@ -1,7 +1,7 @@
 //! The JSON Schema subset the std lib's registry schemas are written in, checked at build time: `type`,
 //! `properties`, `required`, `additionalProperties`, `minProperties`, `items`, `enum`, `const`, `minimum`, `maximum`,
-//! `minLength`, `maxLength`, `minItems`, `maxItems`, `pattern`, `oneOf`, `anyOf`, `allOf` and `$ref` to the schema's
-//! own `#/$defs/<name>`. Other keywords (`title`, `description`, `default`, `examples`, `x-target`, ...) are not
+//! `minLength`, `maxLength`, `minItems`, `maxItems`, `pattern`, `oneOf`, `anyOf`, `allOf`, `not`,
+//! `if`/`then`/`else` and `$ref` to the schema's own `#/$defs/<name>`. Other keywords (`title`, `description`, `default`, `examples`, `x-target`, ...) are not
 //! checks.
 
 use serde_json::{Map, Value};
@@ -137,6 +137,24 @@ impl Checker<'_> {
         }
         if let Value::Object(fields) = v {
             self.object(s, fields, path)?;
+        }
+        if let Some(not) = s.get("not")
+            && self.node(not, v, path).is_ok()
+        {
+            return Err(format!(
+                "{} is {}, which this registry doesn't allow",
+                at(path),
+                shown(v)
+            ));
+        }
+        if let Some(cond) = s.get("if") {
+            let branch = match self.node(cond, v, path).is_ok() {
+                true => s.get("then"),
+                false => s.get("else"),
+            };
+            if let Some(branch) = branch {
+                self.node(branch, v, path)?;
+            }
         }
         if let Some(Value::Array(all)) = s.get("allOf") {
             for sub in all {

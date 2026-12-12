@@ -521,22 +521,37 @@ fn the_core_is_found_from_the_variable_the_bundle_or_a_checkout() {
         core_dir::find_for(None, Some(&exe)),
         Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
     );
-    assert_eq!(core_dir::schemas_for(None, Some(&exe)), None);
+    assert_eq!(core_dir::schemas_for(None, None, Some(&exe)), None);
     t.file("repo/games/f1_manager_24/std/schemas/db.json", b"{}");
     assert_eq!(
         core_dir::find_for(None, Some(&exe)),
         Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
     );
     assert_eq!(
-        core_dir::schemas_for(None, Some(&exe)),
+        core_dir::schemas_for(None, None, Some(&exe)),
         Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    let old_core = CoreDir(t.0.join("repo/games/f1_manager_24/core"));
+    let elsewhere = t.0.join("targets/debug/swofty-launcher");
+    assert_eq!(
+        core_dir::schemas_for(Some(&old_core), None, Some(&elsewhere)),
+        Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    t.file("bundle/cores/f1_manager_24/schemas/db.json", b"{}");
+    assert_eq!(
+        core_dir::schemas_for(Some(&CoreDir(t.0.join("bundle/cores/f1_manager_24"))), None, None),
+        Some(t.0.join("bundle/cores/f1_manager_24/schemas"))
     );
     t.file("repo/games/f1_manager_24/std/core.js", b"define([], 1);");
     let std_dir = core_dir::find_for(None, Some(&exe)).unwrap();
     assert_eq!(std_dir, CoreDir(t.0.join("repo/games/f1_manager_24/std")));
     assert_eq!(
-        core_dir::schemas_for(Some(&std_dir), None),
+        core_dir::schemas_for(Some(&std_dir), None, None),
         Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    assert_eq!(
+        core_dir::schemas_for(Some(&std_dir), Some(t.0.join("dev")), None),
+        Some(t.0.join("dev"))
     );
 }
 
@@ -640,7 +655,10 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
         );
     }
     t.enable(&["swofty.hello-weekend"]);
-    let built = run(&t, &FakeStock::pages(), Some(&core));
+    let std_lib = Std::at(Some(core.clone()));
+    assert!(std_lib.warnings.is_empty(), "{:?}", std_lib.warnings);
+    assert!(std_lib.schemas.get("menu.page").is_some());
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
 
     let pak = read_pak(&built.files[0].src);
@@ -652,6 +670,14 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
     let entry = registry.addons[0].entry.clone().unwrap();
     assert!(pak.contains_key(&ui_path(&entry)), "{entry}");
     assert_eq!(registry.addons[0].options["corner"], "top-right");
+    for (name, list) in &registry.records {
+        assert!(list.iter().all(|r| r.addon == "swofty.hello-weekend"), "{name}");
+    }
+    assert!(
+        registry.records.contains_key("menu.page"),
+        "{:?}",
+        registry.records.keys()
+    );
 }
 
 fn record_file(t: &Tree, addon: &str, name: &str, records: Value) {
@@ -743,6 +769,22 @@ fn the_schema_check_names_the_field_that_breaks_it() {
     ] {
         assert_eq!(schema::check(&s, &data), Err(want.to_owned()), "{data}");
     }
+
+    let cond = json!({
+        "type": "object",
+        "properties": { "file": { "type": "string", "not": { "pattern": "\\.\\." } } },
+        "if": { "properties": { "mode": { "const": "replace" } }, "required": ["mode"] },
+        "then": { "required": ["component"] }
+    });
+    assert_eq!(schema::check(&cond, &json!({ "mode": "hide" })), Ok(()));
+    assert_eq!(
+        schema::check(&cond, &json!({ "mode": "replace" })),
+        Err("component is missing".into())
+    );
+    assert_eq!(
+        schema::check(&cond, &json!({ "file": "../x.png" })),
+        Err("file is \"../x.png\", which this registry doesn't allow".into())
+    );
 }
 
 #[test]
@@ -1297,4 +1339,40 @@ fn an_applier_adds_database_changes_packages_ui_files_and_runtime_records() {
         json!({ "en": "Bahrain Reverse" })
     );
     assert_eq!(registry.records["track"][0].id, "swofty.reverse/reverse");
+}
+
+#[test]
+fn overlays_conflict_like_replacers_and_a_record_level_when_moves_into_data() {
+    let t = Tree::new("overlay");
+    for (id, mode) in [("a.one", "replace"), ("b.two", "overlay"), ("c.three", "hide")] {
+        t.addon(id, "ui".into(), Value::Null);
+        record_file(
+            &t,
+            id,
+            "r.json",
+            json!([{ "registry": "ui.element", "key": "race.lap_counter",
+                     "when": { "option": "on", "is": true }, "data": { "mode": mode, "component": "X" } }]),
+        );
+    }
+    t.enable(&["a.one", "b.two", "c.three"]);
+    let (on, _) = Folder::new(&t.data()).on();
+    let mut schemas = Schemas::built_in();
+    schemas.insert("ui.element", json!({ "type": "object", "required": ["mode"] }));
+    let resolved = records::resolve(&on, &schemas, &Default::default());
+    assert_eq!(
+        resolved.conflicts,
+        [Conflict {
+            registry: "ui.element".into(),
+            target: "race.lap_counter".into(),
+            addons: vec!["a.one".into(), "b.two".into()],
+            winner: "b.two".into(),
+            by: Won::LoadOrder,
+        }]
+    );
+    let kept: Vec<&str> = resolved.of("ui.element").iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(kept, ["b.two/race.lap_counter", "c.three/race.lap_counter"]);
+    assert_eq!(
+        resolved.of("ui.element")[1].data["when"],
+        json!({ "option": "on", "is": true })
+    );
 }

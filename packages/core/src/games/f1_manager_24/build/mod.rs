@@ -101,10 +101,11 @@ pub struct Std {
 }
 
 impl Std {
-    /// The std lib in `core` (when there is one) with its schemas, the checkout's `std/schemas` for want of its own.
+    /// The std lib in `core` (when there is one) with the schemas [`core_dir::schemas_for`] finds.
     pub fn at(core: Option<CoreDir>) -> Self {
         let exe = std::env::current_exe().ok();
-        let (schemas, warnings) = match core_dir::schemas_for(core.as_ref(), exe.as_deref()) {
+        let env = std::env::var_os(core_dir::SCHEMAS_ENV).map(PathBuf::from);
+        let (schemas, warnings) = match core_dir::schemas_for(core.as_ref(), env, exe.as_deref()) {
             Some(dir) => Schemas::built_in().with_dir(&dir),
             None => (Schemas::built_in(), Vec::new()),
         };
