@@ -916,6 +916,7 @@ fn apply(shown: &mut Profile, d: &Draft) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn checks_name_handle_bio_and_showcase() {

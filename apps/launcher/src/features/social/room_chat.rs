@@ -1041,6 +1041,7 @@ fn mock_feed(code: &str, n: usize, now: i64) -> Option<RoomMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     fn said(id: &str, from: &str, body: &str, at: i64, system: Option<&str>) -> RoomMessage {
         RoomMessage {
