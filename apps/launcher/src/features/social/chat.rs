@@ -441,7 +441,7 @@ impl Shell {
     }
 
     /// A message's text with its links underlined; a click on one asks before leaving the launcher.
-    fn message_body(
+    pub(super) fn message_body(
         &self,
         id: &str,
         body: &str,
