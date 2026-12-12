@@ -16,6 +16,9 @@ use gpui_kit::*;
 use swofty_core::manifest::Category;
 use swofty_i18n::{tr, trf};
 
+/// The height of the toolbar's controls, the same as the state segments.
+const CONTROL_H: f32 = 34.;
+
 pub(super) fn matches_query(m: &AddonItem, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -97,7 +100,7 @@ impl Shell {
         let items: Vec<&AddonItem> = self.library.listed().collect();
         let vanilla = self.vanilla();
         let search = div().w(px(280.)).flex_shrink_0().child(
-            Input::new(&self.addons.search).cleanable(true).prefix(
+            Styled::h(Input::new(&self.addons.search).cleanable(true), px(CONTROL_H)).prefix(
                 Icon::new(IconName::Search)
                     .size(px(14.))
                     .text_color(p.text_placeholder),
@@ -128,7 +131,7 @@ impl Shell {
         let clear = (!self.addons.facets.is_empty() || !query.is_empty()).then(|| {
             Button::new("filters-clear")
                 .ghost()
-                .tap_sm()
+                .h(px(CONTROL_H))
                 .label(tr("Clear"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.addons.facets.clear();
@@ -209,7 +212,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         Button::new(id)
             .outline()
-            .tap_sm()
+            .h(px(CONTROL_H))
             .selected(!current.is_empty())
             .label(select_label(all, &current))
             .dropdown_caret(true)
@@ -261,7 +264,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         Button::new("addons-more-filters")
             .outline()
-            .tap_sm()
+            .h(px(CONTROL_H))
             .selected(active > 0)
             .icon(IconName::SlidersHorizontal)
             .label(counted(tr("More filters"), active))
