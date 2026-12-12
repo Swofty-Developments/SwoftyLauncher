@@ -85,6 +85,11 @@ pub trait Source {
     fn picks(&self) -> super::records::Picks {
         super::records::Picks::default()
     }
+
+    /// Runtime records the launcher adds itself: the DB Editor's texts for careers' mail.
+    fn strings(&self) -> Vec<super::records::Record> {
+        Vec::new()
+    }
 }
 
 /// The fields of a `swofty.json` a build reads.
@@ -221,5 +226,9 @@ impl Source for Folder {
 
     fn picks(&self) -> super::records::Picks {
         crate::games::f1_manager_24::addons::Store::at(self.dir.clone()).picks()
+    }
+
+    fn strings(&self) -> Vec<super::records::Record> {
+        crate::games::f1_manager_24::career::strings::records(&self.dir)
     }
 }

@@ -378,6 +378,47 @@ fn the_same_inputs_reuse_the_build_and_any_change_builds_again_byte_for_byte() {
 }
 
 #[test]
+fn the_db_editors_career_texts_reach_the_registry_as_string_records() {
+    let t = Tree::new("career-strings");
+    let core = t.core();
+    t.enable(&[]);
+    let texts = |en: &str| {
+        json!({
+            "career": "6d4b21aa-90",
+            "texts": {
+                "SWOFTY_NEWS_6D4B21AA_7_0_0": { "en": en, "de": "Hallo" },
+                "SWOFTY_NEWS_6D4B21AA_7_0_1": { "de": "no English" },
+            }
+        })
+    };
+    let file = "data/games/f1_manager_24/career-strings/6D4B21AA90.json";
+    t.file(file, texts("<p>Big [news]</p>").to_string().as_bytes());
+    let stock = FakeStock::pages();
+    let first = run(&t, &stock, Some(&core));
+    let pak = read_pak(&first.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let strings = &registry.records["string"];
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].id, "swofty.db-editor/SWOFTY_NEWS_6D4B21AA_7_0_0");
+    assert_eq!(strings[0].addon, "swofty.db-editor");
+    assert_eq!(strings[0].key, "SWOFTY_NEWS_6D4B21AA_7_0_0");
+    assert_eq!(
+        strings[0].data,
+        json!({ "en": "<p>Big [news]</p>", "de": "Hallo" })
+    );
+
+    t.file(file, texts("<p>Changed</p>").to_string().as_bytes());
+    let changed = run(&t, &stock, Some(&core));
+    assert!(!changed.reused);
+    std::fs::remove_file(t.0.join(file)).unwrap();
+    let gone = run(&t, &stock, Some(&core));
+    assert!(!gone.reused);
+    let pak = read_pak(&gone.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert!(!registry.records.contains_key("string"));
+}
+
+#[test]
 fn the_folder_source_takes_enabled_addons_in_order_and_leaves_out_broken_ones() {
     let t = Tree::new("folder");
     t.addon(

@@ -125,6 +125,7 @@ impl Std {
 
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`.
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
+    super::career::strings::prune(root, super::saves::folder().as_deref());
     run_with(root, game_dir, &Folder::new(root), &Std::find())
 }
 
@@ -149,12 +150,14 @@ pub fn build(
 ) -> Result<Built> {
     let (on, left) = source.on();
     let picks = source.picks();
+    let strings = source.strings();
     let core = std_lib.core.as_ref();
     let stamp = format!("{} build {}", game.stamp, game.build.as_deref().unwrap_or("-"));
     let extra = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
-        serde_json::to_string(&picks).unwrap_or_default()
+        serde_json::to_string(&picks).unwrap_or_default(),
+        serde_json::to_string(&strings).unwrap_or_default()
     );
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
@@ -242,6 +245,10 @@ pub fn build(
         tree.put(&rel, bytes);
     }
 
+    if !strings.is_empty() {
+        built.lines.push(format!("db editor texts: {}", strings.len()));
+    }
+    out.records.extend(strings);
     let registry = registry::Registry::new(
         registry::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_owned(),
