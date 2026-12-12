@@ -24,7 +24,7 @@ const PANEL_W: f32 = 400.;
 const FIELD_W: f32 = 190.;
 
 /// The fields of a person's panel, by group; ratings follow.
-const PROFILE: [&str; 6] = ["first", "last", "code", "country", "born", "age"];
+const PROFILE: [&str; 7] = ["first", "last", "code", "number", "country", "born", "age"];
 const CONTRACT: [&str; 8] = [
     "team",
     "series",
@@ -291,7 +291,11 @@ impl Shell {
         let until = text_of(view, row, "until");
         let salary = text_of(view, row, "salary");
         let avg = average(view, row);
+        let number = text_of(view, row, "number");
         let mut facts: Vec<String> = Vec::new();
+        if !number.is_empty() {
+            facts.push(format!("#{number}"));
+        }
         if !age.is_empty() {
             facts.push(trf!("Age {age}", age = age));
         }
