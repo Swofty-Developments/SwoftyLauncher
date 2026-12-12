@@ -467,9 +467,14 @@ fn the_create_form_names_the_room_after_the_player() {
 }
 
 #[test]
-fn the_ad_banner_gives_way_to_the_create_form() {
-    assert!(shows_ad(false));
-    assert!(!shows_ad(true), "the form's players menu would open under the ad");
+fn the_ad_banner_gives_way_to_the_create_form_and_leave_screen() {
+    assert!(shows_ad(false, false));
+    assert!(
+        !shows_ad(true, false),
+        "the form's players menu would open under the ad"
+    );
+    assert!(!shows_ad(false, true), "the banner would cover the leave screen");
+    assert!(!shows_ad(true, true));
 }
 
 fn step(id: &str, state: &str) -> SessionStep {

@@ -308,6 +308,11 @@ impl Multiplayer {
         swofty_core::tools::online::Lobby::of(&state)
     }
 
+    /// The interstitial covers native ad slots until the player closes it, even after the countdown.
+    pub(crate) fn outro_open(&self) -> bool {
+        self.outro.is_some()
+    }
+
     /// Whether the page shows a room: one this launcher is in, or a previewed one.
     pub(crate) fn in_room(&self) -> bool {
         self.session.is_some() || self.preview.is_some()

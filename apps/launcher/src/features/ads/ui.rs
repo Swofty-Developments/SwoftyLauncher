@@ -48,6 +48,7 @@ impl Shell {
         gpui_kit::base::GlobalState::is_in_deferred_context(cx)
             || self.navigation.popover.is_some()
             || self.overlays.tasks.is_some()
+            || self.rooms.outro_open()
             || self.crashes.shown().is_some()
             || self.account.ban.is_some()
             || self.overlays.moving.is_some()
