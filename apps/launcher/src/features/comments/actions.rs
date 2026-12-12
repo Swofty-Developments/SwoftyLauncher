@@ -42,6 +42,7 @@ impl Comments {
     pub(crate) fn leave(&mut self) {
         self.highlight = None;
         self.scroll_to = false;
+        self.jump = false;
     }
 
     /// Whether the thread on show is `addon`'s.
@@ -80,10 +81,10 @@ impl Shell {
         self.account.session.as_ref().map(|s| s.token.clone())
     }
 
-    pub(super) fn run_comments<T: Send + 'static>(
+    pub(super) fn run_comments<T: Send + 'static, E: Send + 'static>(
         &mut self,
-        work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
-        done: impl FnOnce(&mut Shell, Result<T, ApiError>, &mut Context<Shell>) + 'static,
+        work: impl FnOnce() -> Result<T, E> + Send + 'static,
+        done: impl FnOnce(&mut Shell, Result<T, E>, &mut Context<Shell>) + 'static,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {

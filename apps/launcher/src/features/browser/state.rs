@@ -68,6 +68,8 @@ pub(crate) struct Browser {
     pub(super) filters_open: bool,
     /// The tab an addon's page shows.
     pub(crate) detail_tab: DetailTab,
+    /// Whether the addon page's long description is shown in full.
+    pub(super) about_open: bool,
     /// The Comments tab's thread.
     pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
@@ -163,6 +165,7 @@ impl Browser {
             activity_open: false,
             filters_open: false,
             detail_tab: DetailTab::Overview,
+            about_open: false,
             comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),

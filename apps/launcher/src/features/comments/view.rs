@@ -24,6 +24,10 @@ use crate::ui::{Callout, EmptyState, Segmented, format};
 const REPLY_INDENT: f32 = 44.;
 const AVATAR: f32 = 32.;
 const REPLY_AVATAR: f32 = 26.;
+/// How far below the page's top a marked comment lands.
+const COMMENT_MARGIN: f32 = 120.;
+/// How far below the page's top the comments land when the header's count is clicked.
+const SECTION_MARGIN: f32 = 12.;
 
 /// Who is looking at the thread, which decides each comment's actions.
 struct Viewer {
@@ -218,6 +222,8 @@ impl Shell {
             )
         });
         v_flex()
+            .id("comments")
+            .relative()
             .gap(px(16.))
             .p(px(20.))
             .rounded(px(10.))
@@ -229,6 +235,7 @@ impl Shell {
             .children(error)
             .child(body)
             .children(more)
+            .when(c.jump, |d| d.child(self.scroll_here(SECTION_MARGIN, cx)))
             .into_any_element()
     }
 
@@ -300,18 +307,15 @@ impl Shell {
                     .flex_1()
                     .text_size(px(13.))
                     .text_color(p.text_muted)
-                    .child(tr("Log in to join the conversation")),
+                    .child(tr("Join the conversation about this addon")),
             )
             .child(
                 Button::new("comments-log-in")
                     .primary()
                     .tap_sm()
                     .icon(IconName::LogIn)
-                    .label(tr("Log in"))
-                    .disabled(self.account.busy)
-                    .on_click(
-                        cx.listener(|this, _, _, cx| crate::shell::account::Account::sign_in(this, cx)),
-                    ),
+                    .label(tr("Log in to comment"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx))),
             )
     }
 
@@ -532,7 +536,7 @@ impl Shell {
             return div()
                 .relative()
                 .child(row)
-                .child(self.scroll_to_comment(cx))
+                .child(self.scroll_here(COMMENT_MARGIN, cx))
                 .into_any_element();
         }
         row.into_any_element()
@@ -654,21 +658,22 @@ impl Shell {
             .children(more)
     }
 
-    /// Scrolls the page to the marked comment once it has been laid out, then stops.
-    fn scroll_to_comment(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Scrolls the page so what this fills sits `margin` below the top, once it has been laid out, then stops.
+    fn scroll_here(&self, margin: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let handle = self.browser.scroll.clone();
         let view = cx.weak_entity();
         canvas(
             move |bounds, _, cx| {
                 let viewport = handle.bounds();
                 let offset = handle.offset();
-                let to = offset.y - (bounds.origin.y - viewport.origin.y) + gpui_kit::px(120.);
+                let to = offset.y - (bounds.origin.y - viewport.origin.y) + px(margin);
                 let max = handle.max_offset().y;
                 handle.set_offset(point(offset.x, to.min(gpui_kit::px(0.)).max(-max)));
                 let view = view.clone();
                 cx.defer(move |cx| {
                     view.update(cx, |s, cx| {
-                        s.browser.comments.scroll_to = false;
+                        let c = &mut s.browser.comments;
+                        (c.scroll_to, c.jump) = (false, false);
                         cx.notify();
                     })
                     .ok();

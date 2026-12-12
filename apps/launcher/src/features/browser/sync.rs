@@ -502,23 +502,28 @@ impl Shell {
         window.focus(&self.root_focus, cx);
         self.browser.detail_tab = DetailTab::Overview;
         self.browser.comments.leave();
+        self.browser.about_open = false;
         self.browse(View::Addon(id.to_owned()), cx);
     }
 
-    /// Opens Discover on an addon's page from a link: `<addon id>`, then optionally `:<tab>` and, for the
-    /// Comments tab, `:<comment id>` to scroll to.
+    /// Opens Discover on an addon's page from a link: `<addon id>`, then optionally `:versions`, or `:comments`
+    /// and a comment id to scroll to.
     pub(crate) fn open_addon_link(&mut self, link: &str, cx: &mut Context<Self>) {
         let mut parts = link.splitn(3, ':');
         let Some(id) = parts.next().filter(|id| !id.is_empty()) else {
             return;
         };
-        match (DetailTab::named(parts.next().unwrap_or_default()), parts.next()) {
-            (DetailTab::Comments, Some(comment)) => {
-                crate::features::comments::open_comment(self, id, comment, cx)
+        match (parts.next().unwrap_or_default(), parts.next()) {
+            ("comments", Some(comment)) => crate::features::comments::open_comment(self, id, comment, cx),
+            ("comments", None) => {
+                self.discover_addon(id, cx);
+                self.browser.comments.jump = true;
             }
             (tab, _) => {
                 self.discover_addon(id, cx);
-                self.browser.detail_tab = tab;
+                if tab == "versions" {
+                    self.browser.detail_tab = DetailTab::Versions;
+                }
             }
         }
     }
