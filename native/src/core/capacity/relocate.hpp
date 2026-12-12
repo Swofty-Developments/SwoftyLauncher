@@ -31,9 +31,15 @@ FnResolved running_fn_site(const FnSite &f);
 // another hook of its finish; the finish then takes its hook out and returns false, which undoes the plan.
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length);
 
+// True inside the plan's finish.
+bool in_finish(const Plan &p);
+
 // For a plan's finish: the gap of extension x (an id's slot past the capacity is the stock slot's address plus it) and
 // the counter its stubs bump for an id at or past VEHICLES. False outside the plan's finish.
 bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray);
+
+// For a plan's finish: true while the plan's finish runs, with its layout.
+bool finishing_layout(const Plan &p, Layout &layout);
 
 // Committed read-write memory within rip-relative reach of the whole image, 0 when there is none.
 uint64_t near_image(uint64_t size);
