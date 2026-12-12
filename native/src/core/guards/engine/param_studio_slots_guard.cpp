@@ -1,4 +1,9 @@
+#include "core/capacity/placement_requests.hpp"
+#include "core/capacity/relocate.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/guards/guard.hpp"
+#include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -25,10 +30,18 @@
 // game sends a car whose slot has no lights node. Such a car queues no light or flame records. A car whose id and
 // position are both under 32 runs the game's code unchanged.
 //
+// On the Steam image the parameter studio slots plan (core/capacity/param_studio_slots_attach.inc) grows the slots to
+// VEHICLES and takes the same site; once it attached the guard stands down. Without it, the guard arms on Steam only
+// for a process that can load more than 32 cars: the vehicle table plan applied and one of the big grid switches is
+// on (the offline Grand Prix entry past 26, the GT3 placement past 32 slots, or the slots plan's own switch when the
+// plan did not attach). The vehicle table plan applies by default, so stock Steam sessions (Time Trial, rooms, careers
+// and Grands Prix of 26 or fewer) keep the game's code without the guard's hook.
+//
 // SWOFTY_PARAM_STUDIO_SLOT_GUARD=0 turns it off.
 
 namespace {
 
+namespace cap = swofty_core::capacity;
 namespace guards = swofty_core::guards;
 namespace ps = runtime::param_studio_slots;
 
@@ -53,16 +66,46 @@ void slot_index(SwoftyContext *c)
                     id, (unsigned long long)position, ps::GAME_SLOTS, line.tail);
 }
 
-guards::SiteGuard guard{guards::CoreSetId::param_studio_slots,
-                        {
-                            .set = MIXIN,
-                            .name = "[vfx] parameter studio slot guard",
-                            .env = "SWOFTY_PARAM_STUDIO_SLOT_GUARD",
-                            .keeps = {{NEXT, &next_car}},
-                            .needs = {SITE, NEXT},
-                            .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&slot_index, nullptr}},
-                            .armed = "a car whose id or table position is 32 or more skips the parameter studio's "
-                                     "vehicle slots instead of reading and writing past them",
-                        }};
+class SlotGuard final : public guards::SiteGuard {
+public:
+    using guards::SiteGuard::SiteGuard;
+
+protected:
+    bool admit() override
+    {
+        if (ps::plan_attached.load(std::memory_order_acquire)) {
+            swofty::log("[vfx] parameter studio slot guard stands down: the parameter studio slots plan grows the studio to "
+                        "%u slots",
+                        ps::SLOTS);
+            return false;
+        }
+        if (runtime::build_exe_sha() != cap::placement::STEAM_SHA)
+            return true;
+        const char *why = nullptr;
+        if (!cap::applied(cap::vehicle_table_plan))
+            why = "the vehicle table plan did not apply";
+        else if (!runtime::env_switch::on("SWOFTY_CAP_OFFLINE_GP_COMPONENTS") && !cap::placement_requested() &&
+                 !runtime::env_switch::on("SWOFTY_CAP_PARAM_STUDIO_SLOTS"))
+            why = "SWOFTY_CAP_OFFLINE_GP_COMPONENTS, SWOFTY_CAP_GT3_PLACEMENT and SWOFTY_CAP_PARAM_STUDIO_SLOTS are off";
+        if (!why)
+            return true;
+        swofty::log("[vfx] parameter studio slot guard stands down: no car passes the game's %u slots on the Steam image "
+                    "(%s)",
+                    ps::GAME_SLOTS, why);
+        return false;
+    }
+};
+
+SlotGuard guard{guards::CoreSetId::param_studio_slots,
+                {
+                    .set = MIXIN,
+                    .name = "[vfx] parameter studio slot guard",
+                    .env = "SWOFTY_PARAM_STUDIO_SLOT_GUARD",
+                    .keeps = {{NEXT, &next_car}},
+                    .needs = {SITE, NEXT},
+                    .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&slot_index, nullptr}},
+                    .armed = "a car whose id or table position is 32 or more skips the parameter studio's "
+                             "vehicle slots instead of reading and writing past them",
+                }};
 
 }
