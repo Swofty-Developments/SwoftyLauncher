@@ -169,6 +169,7 @@ UNITS = [
     Unit('part_pool', 'Model part pool log unit test'),
     Unit('pit_probe', 'Pit probe unit test'),
     Unit('field_census', 'Field census unit test'),
+    Unit('reach_sample', 'Reach sampler unit test'),
     Unit('humans_first', 'Humans first participant order unit test'),
     Unit('relocate', 'Capacity relocation plan unit test'),
     Unit('extension', 'Capacity extension table unit test'),
