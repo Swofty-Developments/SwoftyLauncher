@@ -1,17 +1,18 @@
 //! What the Comments tab asks of the server, and what it does with the answers. Mocked comments change in place.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 use swofty_core::online::server::api::ApiError;
-use swofty_core::social::Comment;
 use swofty_core::social::comments::{self, MAX_BODY, Sort};
+use swofty_core::social::{Comment, Notification, NotificationKind};
 use swofty_i18n::tr;
 
 use super::thread::{Thread, postable};
-use super::{Comments, Load, mock, mocked};
+use super::{Comments, Load, mock, mocked, stale};
 use crate::shell::Shell;
 
 /// What the player is told when an action fails: the server's sentence, or that it couldn't be reached.
@@ -53,6 +54,21 @@ impl Comments {
         self.highlight = None;
         self.scroll_to = false;
         self.jump = false;
+        self.visit = None;
+    }
+
+    /// Notes that the page draws the thread in the page visit `visit`. True when it wasn't drawn in it yet.
+    fn opened(&mut self, visit: usize) -> bool {
+        self.visit.replace(visit) != Some(visit)
+    }
+
+    /// Whether the thread on show wants loading again at `now`: it is old, or the server didn't give it.
+    fn stale(&self, now: Instant) -> bool {
+        match self.load {
+            Load::Ready => stale(self.loaded_at, now),
+            Load::Unavailable => true,
+            Load::Idle | Load::Loading => false,
+        }
     }
 
     /// Whether the thread on show is `addon`'s.
@@ -108,13 +124,26 @@ impl Shell {
         .detach();
     }
 
+    /// Loads `addon`'s thread as its page draws it: the first time, and again when the page opens on a stale one.
+    pub(crate) fn show_comments(&mut self, addon: &str, cx: &mut Context<Self>) {
+        let visit = self.navigation.transition;
+        let c = &mut self.browser.comments;
+        let opened = c.opened(visit);
+        if !c.shows(addon) {
+            self.load_comments(addon, cx);
+        } else if opened && c.stale(Instant::now()) {
+            self.refresh_comments(cx);
+        }
+    }
+
     /// Loads the first page of `addon`'s thread in the sort chosen.
-    pub(crate) fn load_comments(&mut self, addon: &str, cx: &mut Context<Self>) {
+    pub(super) fn load_comments(&mut self, addon: &str, cx: &mut Context<Self>) {
         let ticket = self.browser.comments.begin(addon);
         if mocked() {
             let c = &mut self.browser.comments;
             c.thread = mock::thread(addon, c.sort);
             c.load = Load::Ready;
+            c.loaded_at = Some(Instant::now());
             return;
         }
         let (token, sort, id) = (self.comment_token(), self.browser.comments.sort, addon.to_owned());
@@ -129,6 +158,7 @@ impl Shell {
                     Ok(page) => {
                         c.thread = Thread::from_page(page);
                         c.load = Load::Ready;
+                        c.loaded_at = Some(Instant::now());
                         s.comment_avatars(cx);
                     }
                     Err(e) if comments::unavailable(&e) => c.load = Load::Unavailable,
@@ -140,6 +170,57 @@ impl Shell {
             },
             cx,
         );
+    }
+
+    /// Loads the thread on show again without leaving it, so the page keeps its place: the first page comes in
+    /// fresh and what the player loaded past it stays. A thread the server didn't give loads from the start.
+    pub(super) fn refresh_comments(&mut self, cx: &mut Context<Self>) {
+        let c = &mut self.browser.comments;
+        let Some(addon) = c.addon.clone() else {
+            return;
+        };
+        match c.load {
+            Load::Ready => {}
+            Load::Unavailable => return self.load_comments(&addon, cx),
+            Load::Idle | Load::Loading => return,
+        }
+        if mocked() {
+            c.loaded_at = Some(Instant::now());
+            return;
+        }
+        c.refreshes += 1;
+        let (ticket, refresh, sort) = (c.generation, c.refreshes, c.sort);
+        let token = self.comment_token();
+        self.run_comments(
+            move || comments::list(token.as_deref(), &addon, sort, None),
+            move |s, answer, cx| {
+                let c = &mut s.browser.comments;
+                if c.generation != ticket || c.refreshes != refresh {
+                    return;
+                }
+                if let Ok(page) = answer {
+                    c.thread.refresh(page);
+                    c.loaded_at = Some(Instant::now());
+                    s.comment_avatars(cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Loads the thread on show again when a notification says someone commented on its addon, replied in it or
+    /// pinned a comment there.
+    pub(crate) fn comment_notice(&mut self, n: &Notification, cx: &mut Context<Self>) {
+        let about = matches!(
+            n.kind,
+            NotificationKind::CommentOnAddon
+                | NotificationKind::CommentReply
+                | NotificationKind::CommentPinned
+        );
+        let addon = n.data.get("addon").and_then(serde_json::Value::as_str);
+        if about && addon.is_some_and(|a| self.browser.comments.shows(a)) {
+            self.refresh_comments(cx);
+        }
     }
 
     pub(super) fn sort_comments(&mut self, sort: Sort, cx: &mut Context<Self>) {
@@ -251,6 +332,7 @@ impl Shell {
             c.error = None;
             c.thread.posted(comment);
             clear(&input, window, cx);
+            s.refresh_comments(cx);
         };
         if mocked() {
             match mock::screened(&body) {

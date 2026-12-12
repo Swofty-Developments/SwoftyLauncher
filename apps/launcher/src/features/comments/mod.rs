@@ -11,6 +11,7 @@ mod thread;
 mod view;
 
 use std::collections::{BTreeSet, HashSet};
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
@@ -20,6 +21,9 @@ use swofty_i18n::tr;
 
 use crate::shell::Shell;
 use thread::Thread;
+
+/// How old the thread on show gets before opening its page again loads it afresh.
+const STALE: Duration = Duration::from_secs(30);
 
 /// Where the thread of the addon on show is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +43,12 @@ pub(crate) struct Comments {
     thread: Thread,
     /// Counts the loads, so an answer to an older one is dropped.
     generation: u64,
+    /// Counts the refreshes of the thread on show, so an answer to an older one is dropped.
+    refreshes: u64,
+    /// When the server last gave the thread on show.
+    loaded_at: Option<Instant>,
+    /// The page visit the thread was last drawn in, cleared when an addon's page opens.
+    visit: Option<usize>,
     more_loading: bool,
     replies_loading: BTreeSet<String>,
     composer: Entity<TextareaState>,
@@ -98,6 +108,9 @@ impl Comments {
             load: Load::Idle,
             thread: Thread::default(),
             generation: 0,
+            refreshes: 0,
+            loaded_at: None,
+            visit: None,
             more_loading: false,
             replies_loading: BTreeSet::new(),
             composer,
@@ -131,6 +144,11 @@ impl Comments {
 /// Whether the comments are made up, for screenshots and tests: `SWOFTY_SOCIAL_MOCK` in a debug build.
 fn mocked() -> bool {
     cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some_and(|v| !v.is_empty())
+}
+
+/// Whether a thread the server gave at `at` wants loading again at `now`: never given, or older than [`STALE`].
+fn stale(at: Option<Instant>, now: Instant) -> bool {
+    at.is_none_or(|at| now.saturating_duration_since(at) >= STALE)
 }
 
 /// Opens Discover on the addon `addon`'s page, scrolled to the comment `comment` and marking it, as a
