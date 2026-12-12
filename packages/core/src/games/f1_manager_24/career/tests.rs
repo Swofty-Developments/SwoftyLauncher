@@ -1120,7 +1120,7 @@ fn rows_go_on_and_off_a_list_under_a_row() {
         ("teams/colours/2", "Colours")
     );
     let labels: Vec<&str> = colours.rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels, ["Colour 1", "Colour 2"]);
+    assert_eq!(labels, ["McLaren colour 1", "McLaren colour 2"]);
     assert_eq!(
         colours.row_ops,
         RowOps {
@@ -1141,7 +1141,7 @@ fn rows_go_on_and_off_a_list_under_a_row() {
             .contains(&("Colour".to_owned(), Cell::Int(4_278_190_080)))
     );
     let (copy, made) = career.add_row("teams/colours/2", Some(1)).unwrap();
-    assert_eq!(made[0].label, "Colours: copy of Colour 1");
+    assert_eq!(made[0].label, "Colours: copy of McLaren colour 1");
     assert!(![1, 2, 3, fresh].contains(&copy));
     assert_eq!(
         career.db().cell("Teams_Colours", copy, "Colour").unwrap(),
@@ -1162,7 +1162,7 @@ fn rows_go_on_and_off_a_list_under_a_row() {
     let made = career.remove_row("teams/colours/2", 1).unwrap();
     assert_eq!(
         (made[0].did, made[0].label.as_str()),
-        (Did::Delete, "Colours: Colour 1 removed")
+        (Did::Delete, "Colours: McLaren colour 1 removed")
     );
     assert!(
         made[0]

@@ -126,9 +126,10 @@ fn team_list(_: &Db, _: &str) -> Result<Spec> {
 fn colours(_: &Db, _: i64) -> Result<Spec> {
     Ok(Spec {
         row_id: "c.ColourID",
-        row_label: "'Colour ' || (SELECT count(*) FROM Teams_Colours c2 WHERE c2.TeamID = c.TeamID \
-                    AND c2.ColourID <= c.ColourID)"
-            .into(),
+        row_label: format!(
+            "(SELECT {TEAM_NAME} FROM Teams t WHERE t.TeamID = c.TeamID) || char(31) || 'colour ' || \
+             (SELECT count(*) FROM Teams_Colours c2 WHERE c2.TeamID = c.TeamID AND c2.ColourID <= c.ColourID)"
+        ),
         from: "FROM Teams_Colours c WHERE c.TeamID = ?1 ORDER BY c.ColourID".into(),
         fields: Builder::new()
             .edit_with(
