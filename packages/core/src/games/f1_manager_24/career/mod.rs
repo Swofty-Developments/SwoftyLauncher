@@ -33,6 +33,7 @@ pub struct Career {
     db: Db,
     links: Vec<(String, i64, String)>,
     changes: Vec<Change>,
+    edits: usize,
     replaced: bool,
 }
 
@@ -50,6 +51,7 @@ impl Career {
             db,
             links,
             changes: Vec::new(),
+            edits: 0,
             replaced: false,
         })
     }
@@ -66,6 +68,12 @@ impl Career {
     /// The edits made since the save was opened or last written, oldest first.
     pub fn changes(&self) -> &[Change] {
         &self.changes
+    }
+
+    /// How many edits the player made since the save was opened or last written: one for each write that changed
+    /// anything, however many cells it moved.
+    pub fn edits(&self) -> usize {
+        self.edits
     }
 
     /// Whether there is anything [`Career::save`] would write.
@@ -100,6 +108,7 @@ impl Career {
             Ok(out)
         })?;
         self.changes.extend(made.iter().cloned());
+        self.edits += usize::from(!made.is_empty());
         Ok((out, made))
     }
 
@@ -250,6 +259,7 @@ impl Career {
     pub fn discard(&mut self) -> Result<()> {
         self.db = Db::open(&self.save.db)?;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = false;
         Ok(())
     }
@@ -281,6 +291,7 @@ impl Career {
         self.links = db.broken_links()?;
         self.db = db;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = true;
         Ok(())
     }
@@ -298,6 +309,7 @@ impl Career {
         let backup = saves::write(root, &self.path, &save)?;
         self.save = save;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = false;
         Ok(backup)
     }

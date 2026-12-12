@@ -126,7 +126,7 @@ impl Opened {
         let Some(career) = self.career.as_ref() else {
             return;
         };
-        self.changes = career.changes().len();
+        self.changes = career.edits();
         self.trouble = None;
         self.teams = career.teams().unwrap_or_default();
         let search = Some(search).filter(|s| !s.is_empty());
