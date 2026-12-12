@@ -316,10 +316,14 @@ fn entry(addon: &OnAddon, file: &str, item: &Value) -> Result<Entry, String> {
                     .as_i64()
                     .ok_or_else(|| format!("{registry} {key}: its priority is not a whole number"))?,
             };
+            let mut data = data.unwrap_or_else(|| json!({}));
+            if let (Some(when), Value::Object(fields)) = (item.get("when"), &mut data) {
+                fields.entry("when").or_insert_with(|| when.clone());
+            }
             Ok(Entry::Record {
                 registry,
                 key: key.to_owned(),
-                data: data.unwrap_or_else(|| json!({})),
+                data,
                 priority,
             })
         }
@@ -365,7 +369,9 @@ pub fn merge(base: &mut Value, top: &Value) {
 }
 
 /// What a record of a single-target registry wants: a schema's `x-target` (`"$key"` or a top-level field of the
-/// data, used only when the data matches `x-target-when`), else the 1.0 registries' own rule.
+/// data), used only when every field of `x-target-when` holds its value (or one of them, for a list); else the 1.0
+/// registries' own rule (`track` by `slot`; `ui.element` replacers and overlays by key; `string`, `image` and
+/// `font` by key).
 pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
     let (by, when) = match schema.and_then(|s| s.get("x-target")) {
         Some(t) => (
@@ -374,13 +380,17 @@ pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
         ),
         None => match r.registry.as_str() {
             "track" => ("slot".to_owned(), None),
-            "ui.element" => ("$key".to_owned(), Some(json!({ "mode": "replace" }))),
+            "ui.element" => ("$key".to_owned(), Some(json!({ "mode": ["replace", "overlay"] }))),
             "string" | "image" | "font" => ("$key".to_owned(), None),
             _ => return None,
         },
     };
+    let holds = |k: &String, want: &Value| match (r.data.get(k), want) {
+        (Some(have), Value::Array(any)) => any.contains(have),
+        (have, want) => have == Some(want),
+    };
     if let Some(Value::Object(when)) = &when
-        && when.iter().any(|(k, v)| r.data.get(k) != Some(v))
+        && !when.iter().all(|(k, v)| holds(k, v))
     {
         return None;
     }
