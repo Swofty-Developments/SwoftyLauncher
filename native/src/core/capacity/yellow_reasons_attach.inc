@@ -76,8 +76,11 @@ constexpr uint8_t PAIR_INNER_BYTES[] = {0x4d, 0x8b, 0x3c, 0x24, 0x31, 0xdb};
 constexpr uint8_t NEAR_OUTER_BYTES[] = {0x4c, 0x8b, 0x4e, 0x68, 0x41, 0x0f, 0xb6, 0x48, 0x38};
 // mov rdi, [r9]; movzx ebx, byte ptr [rdi + 0x38]: the nearby walk's inner car.
 constexpr uint8_t NEAR_INNER_BYTES[] = {0x49, 0x8b, 0x39, 0x0f, 0xb6, 0x5f, 0x38};
-// movzx eax, byte ptr [rdi + rbx*8 + 0x11]; mov eax, [rsi + rax*4 + 0x130]: a flag post's car and its reason.
-constexpr uint8_t POST_REASON_BYTES[] = {0x0f, 0xb6, 0x44, 0xdf, 0x11, 0x8b, 0x84, 0x86, 0x30, 0x01, 0x00, 0x00};
+// movzx eax, byte ptr [rdi + rbx*8 + 0x11]: a flag post's car. The hook moves only this instruction.
+constexpr uint8_t POST_REASON_BYTES[] = {0x0f, 0xb6, 0x44, 0xdf, 0x11};
+// mov eax, [rsi + rax*4 + 0x130]: the flag post's reason, which the skip passes over.
+constexpr uintptr_t POST_REASON_READ = 0x3571abf;
+constexpr uint8_t POST_REASON_READ_BYTES[] = {0x8b, 0x84, 0x86, 0x30, 0x01, 0x00, 0x00};
 // cmp dword ptr [rsi + rdi*4 + 0x130], 3: the per-index flag pass's reason, index rdi, read by sete r8b.
 constexpr uint8_t INDEX_REASON_BYTES[] = {0x83, 0xbc, 0xbe, 0x30, 0x01, 0x00, 0x00, 0x03};
 // mov r10, [rsi + 0x78]; movzx r9d, cl: ApplyVehicleYellow's index walk, index cl.
@@ -278,7 +281,7 @@ void install()
     if (!test_cap())
         return;
     checking = ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
-    const ea::ExactBytes checks[] = {{MATRIX_BASE_RVA, MATRIX_BASE}};
+    const ea::ExactBytes checks[] = {{MATRIX_BASE_RVA, MATRIX_BASE}, {POST_REASON_READ, POST_REASON_READ_BYTES}};
     std::array<ea::ExactHook, std::size(SITES)> hooks{};
     for (size_t i = 0; i < std::size(SITES); ++i)
         hooks[i] = {{SITES[i].rva, SITES[i].bytes}, SITES[i].fn};
