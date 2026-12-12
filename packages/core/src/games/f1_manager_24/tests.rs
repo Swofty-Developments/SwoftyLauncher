@@ -260,6 +260,10 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
+fn idle() -> Vec<play::Running> {
+    Vec::new()
+}
+
 fn game(t: &Tree) -> PathBuf {
     t.file("game/F1Manager24.exe", b"MZ root");
     t.file("game/F1Manager24/Binaries/Win64/F1Manager24.exe", b"MZ game");
@@ -524,8 +528,13 @@ impl play::Host for FakeHost {
         Ok(())
     }
 
-    fn applaunch(&mut self, install: &crate::platform::steam::GameInstall) -> crate::Result<()> {
-        self.asked.push(format!("applaunch {}", install.dir.display()));
+    fn applaunch(
+        &mut self,
+        install: &crate::platform::steam::GameInstall,
+        args: &[String],
+    ) -> crate::Result<()> {
+        self.asked
+            .push(format!("applaunch {} {}", install.dir.display(), args.join(" ")));
         self.running = std::mem::take(&mut self.starts);
         Ok(())
     }
@@ -588,7 +597,14 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
     .unwrap();
     assert_eq!(
         host.asked,
-        ["bring up".to_owned(), format!("applaunch {}", game.display())]
+        [
+            "bring up".to_owned(),
+            format!(
+                "applaunch {} {}",
+                game.display(),
+                play::steam_args(cfg!(target_os = "linux"), &[]).join(" ")
+            )
+        ]
     );
     assert_eq!(started.pid(), 42);
     assert_eq!(started.exe, game.join(play::INNER_EXE));
@@ -602,6 +618,19 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("already running (pid 41)"), "{e}");
+}
+
+#[test]
+fn play_asks_steam_for_d3d12_on_linux_unless_the_players_launch_options_choose() {
+    assert_eq!(play::steam_args(true, &[]), ["-dx12"]);
+    assert_eq!(
+        play::steam_args(true, &["gamemoderun %command%".into()]),
+        ["-dx12"]
+    );
+    assert!(play::steam_args(true, &["%command% -dx11".into()]).is_empty());
+    assert!(play::steam_args(true, &["PROTON_LOG=1 %command% -D3D12".into()]).is_empty());
+    assert!(play::steam_args(true, &["".into(), "%command% --vulkan".into()]).is_empty());
+    assert!(play::steam_args(false, &[]).is_empty());
 }
 
 #[test]
@@ -622,17 +651,18 @@ fn a_game_that_never_starts_gives_up_in_time() {
 }
 
 #[test]
-fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
+fn tidy_applies_when_the_addons_change_and_restores_when_nothing_is_on() {
     let t = Tree::new("tidy");
     let data = t.0.join("data");
     let game = game(&t);
     let store = addons::Store::new(&data);
-    assert!(play::tidy_with(&data, &[], Some(&game), Place::Mods).is_empty());
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
     assert!(applied::Applied::read(&store).is_none());
     store
         .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
         .unwrap();
-    play::tidy_with(&data, &[], Some(&game), Place::Mods);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let first = applied::Applied::read(&store).unwrap();
     assert_eq!(first.game_dir, game);
     assert!(!first.inputs.is_empty());
@@ -642,13 +672,79 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
         started: None,
     }];
     store.set_enabled("a.ui", false).unwrap();
-    play::tidy_with(&data, &busy, Some(&game), Place::Mods);
+    play::tidy_with(&data, &|| busy.to_vec(), Some(&game), Place::Mods);
     assert_eq!(applied::Applied::read(&store).unwrap(), first);
-    play::tidy_with(&data, &[], Some(&game), Place::Mods);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let after = applied::Applied::read(&store).unwrap();
     assert!(after.files.is_empty());
     assert_ne!(after.inputs, first.inputs);
-    assert!(play::tidy_with(&data, &[], Some(&game), Place::Mods).is_empty());
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+}
+
+#[test]
+fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off() {
+    let t = Tree::new("core-alone");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    assert!(store.on().is_empty() && addons::anything_on(&store));
+    let mods = applied::mods_dir(&game);
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("movie startup: the Swofty startup intro")),
+        "{lines:?}"
+    );
+    let placed = applied::Applied::read(&store).unwrap();
+    assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    assert!(!addons::anything_on(&store));
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(!dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    assert!(dry.iter().any(|l| l.starts_with("take out ")), "{dry:?}");
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+    assert_eq!(snapshot(&game), stock);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+}
+
+#[test]
+fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
+    use crate::games::Addons;
+    let t = Tree::new("core-options");
+    let data = t.0.join("data");
+    let intro = |data: &Path| {
+        SHELF
+            .core_options(data)
+            .into_iter()
+            .find(|o| o.id == movies::STARTUP_INTRO)
+            .unwrap()
+    };
+    let on = intro(&data);
+    assert_eq!(on.label, "Swofty startup intro");
+    assert_eq!((on.value, on.default), (true.into(), true.into()));
+    SHELF
+        .set_core_option(&data, movies::STARTUP_INTRO, false.into())
+        .unwrap();
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+    assert!(!addons::anything_on(&addons::Store::new(&data)));
+    let e = SHELF
+        .set_core_option(&data, "nope", true.into())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no option nope"), "{e}");
+    assert!(
+        SHELF
+            .set_core_option(&data, movies::STARTUP_INTRO, "off".into())
+            .is_err()
+    );
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
 }
 
 #[test]
@@ -846,6 +942,61 @@ fn the_kept_files_say_whether_they_are_outside_the_game_folder() {
 
 #[cfg(not(windows))]
 #[test]
+fn an_addon_turned_on_while_the_game_runs_writes_nothing_until_it_exits() {
+    use std::cell::Cell;
+    let t = Tree::new("waits-for-exit");
+    let data = t.0.join("data");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ root");
+    t.file(
+        "lib/steamapps/common/F1 Manager 2024/F1Manager24/Content/Paks/pakchunk0-Windows.pak",
+        b"stock pak",
+    );
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let saved = Place::SavedPaks.dir(&game).unwrap();
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    let game_up = || {
+        vec![play::Running {
+            pid: 7,
+            inner: true,
+            started: None,
+        }]
+    };
+    store
+        .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    assert!(play::tidy_with(&data, &game_up, Some(&game), Place::SavedPaks).is_empty());
+    assert!(applied::Applied::read(&store).is_none());
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+    assert!(play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
+    assert!(!play::waits_with(&data, &idle, Some(&game), Place::SavedPaks));
+
+    let asked = Cell::new(0);
+    let starts_during_the_build = || {
+        asked.set(asked.get() + 1);
+        if asked.get() == 1 { Vec::new() } else { game_up() }
+    };
+    let lines = play::tidy_with(&data, &starts_during_the_build, Some(&game), Place::SavedPaks);
+    assert_eq!(lines, [play::WAITS]);
+    assert_eq!(asked.get(), 2);
+    assert!(applied::Applied::read(&store).is_none());
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks);
+    let kept = applied::Applied::read(&store).unwrap();
+    assert!(!kept.files.is_empty(), "{lines:?}");
+    assert!(
+        kept.files.iter().all(|f| saved.join(&f.name).is_file()),
+        "{lines:?}"
+    );
+    assert_eq!(snapshot(&game), stock);
+    assert!(!play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
+}
+
+#[cfg(not(windows))]
+#[test]
 fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_tidy() {
     use crate::games::{Launch, Setup};
     let t = Tree::new("move-to-saved");
@@ -861,7 +1012,7 @@ fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_
     store
         .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
         .unwrap();
-    play::tidy_with(&data, &[], Some(&game), Place::Mods);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let mods = applied::mods_dir(&game);
     let kept: Vec<String> = applied::Applied::read(&store)
         .unwrap()
@@ -875,7 +1026,7 @@ fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_
         Some(Setup::KeptFiles { outside: false, .. })
     ));
 
-    let lines = play::tidy_with(&data, &[], Some(&game), Place::SavedPaks);
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks);
     let saved = Place::SavedPaks.dir(&game).unwrap();
     assert!(lines.iter().any(|l| l.contains("removed the empty")), "{lines:?}");
     assert!(kept.iter().all(|n| saved.join(n).is_file()), "{lines:?}");
@@ -884,5 +1035,5 @@ fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_
         Play.made_setup(&data, &game),
         Some(Setup::KeptFiles { outside: true, .. })
     ));
-    assert!(play::tidy_with(&data, &[], Some(&game), Place::SavedPaks).is_empty());
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks).is_empty());
 }

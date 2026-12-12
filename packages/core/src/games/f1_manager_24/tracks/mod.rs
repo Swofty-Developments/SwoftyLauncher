@@ -439,7 +439,7 @@ fn plan<'a>(r: &'a Record, cx: &'a Ctx) -> Result<Planned<'a>> {
 }
 
 /// A file of the addon, read by a path the record gives; never one outside the addon's folder.
-fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
+pub(crate) fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     let path = Path::new(rel);
     if path.components().any(|c| !matches!(c, PathPart::Normal(_))) {
         return Err(Error::Other(format!("{rel} is not a path inside the addon")));
