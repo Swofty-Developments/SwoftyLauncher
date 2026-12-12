@@ -128,7 +128,7 @@ The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or
 
 ## Inbox and News desk
 
-**Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. **Search this section** filters it. Click a mail to read it with its cards and links.
+**Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. The game's own mail is in the game's English, read from your copy of the game, and dates are as the header writes them, `18 Feb, 2024`. **Search this section** filters it. Click a mail to read it with its cards and links.
 
 - **Mark read** and **Mark unread**, and **Delete**, on each mail. Mail the game still waits on, such as a question it waits for an answer to or a mail it waits for you to read, says **Waits for an answer** or **Waits to be read**, and can't be deleted: `The game still needs this mail`.
 - **Deleted (2)** lists the mail you deleted. **Restore** puts one back, also after a save.
@@ -176,7 +176,7 @@ swofty --game f1_manager_24 career news cleanup --yes                     # move
 
 `--from` takes `swofty`, `fia`, `board`, `team:<TeamID>`, `staff:<StaffID>` or `name:<any name>`. `--important` makes the game wait until it is read, and `--dry-run` shows the story and writes nothing.
 
-<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). The News desk shot is preview d087deafb/d-04-composer (sample career, cropped above the mail list and bottom bar); the card checkbox shows only for a driver or a team (desk.rs card_label). A launcher shot of the Inbox waits on the mail subject fix (the sample career's welcome mail shows its raw key). Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
+<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). The News desk shot is preview d087deafb/d-04-composer (sample career, cropped above the mail list and bottom bar); the card checkbox shows only for a driver or a team (desk.rs card_label). The game's English for mail and the header's dates are editor-news 62f62be68 and 669872979 (in feat 2e5a4a206); without a copy of the game a mail shows its key's words ("Mail welcome to f1 subject"). A launcher shot of the Inbox is still wanted once the box is back. Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
 
 ## Change a value
 
