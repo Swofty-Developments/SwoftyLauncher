@@ -176,7 +176,7 @@ impl Shell {
         let pending = self.pending_note(p);
         let saves = self.saves_banner(false, p, cx);
         let tracks = self.tracks_note(p, cx);
-        let updates = self.updates_strip(p, cx);
+        let updates = self.updates_strip(p, cx).or_else(|| self.vanilla_note(p, cx));
         let toolbar = self.toolbar(&query, p, cx);
         let split = self.layout.content_width >= SPLIT_AT;
         let selected = self.navigation.open_addon.clone().filter(|id| {
@@ -423,6 +423,65 @@ impl Shell {
                 )
                 .children(show)
                 .children(update),
+        )
+    }
+}
+
+impl Shell {
+    /// The strip over the list in the vanilla profile: it plays without addons, and Switch to
+    /// the first profile that has them.
+    fn vanilla_note(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.vanilla() {
+            return None;
+        }
+        let other = self
+            .library
+            .profiles
+            .iter()
+            .find(|pr| !pr.vanilla())
+            .map(|pr| pr.name.clone());
+        let switch = other.map(|name| {
+            Button::new("vanilla-switch")
+                .outline()
+                .tap_sm()
+                .label(trf!("Switch to {name}", name = name))
+                .on_click(cx.listener(move |this, _, window, cx| this.switch_profile(&name, window, cx)))
+        });
+        Some(
+            h_flex()
+                .mx(px(GUTTER))
+                .mb(px(12.))
+                .px(px(14.))
+                .py(px(10.))
+                .gap(px(12.))
+                .flex_shrink_0()
+                .items_center()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.border)
+                .bg(p.surface)
+                .child(
+                    Icon::new(IconName::ShieldCheck)
+                        .size(px(18.))
+                        .flex_shrink_0()
+                        .text_color(p.text_muted),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(trf!("{vanilla} plays F1 25 without addons", vanilla = VANILLA)),
+                        )
+                        .child(div().text_size(px(13.)).text_color(p.text_muted).child(tr(
+                            "Your addons stay installed. Switch to a profile to turn them on and set their order.",
+                        ))),
+                )
+                .children(switch),
         )
     }
 }

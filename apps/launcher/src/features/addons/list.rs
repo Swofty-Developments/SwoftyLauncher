@@ -1,8 +1,8 @@
 use super::SPLIT_AT;
 use super::drag::{Dragged, drop_mark};
 use super::model::{AddonListItem, anchor, row_of};
-use crate::services::library::AddonItem;
-use crate::shell::Shell;
+use crate::services::library::{AddonItem, Source};
+use crate::shell::{Page, Shell};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette};
 use crate::ui::{badge, label};
@@ -207,6 +207,10 @@ impl Shell {
         }
         if !vanilla {
             children.push(AddonListItem::End);
+        }
+        let only_builtin = listed.values().all(|m| m.source == Source::Builtin);
+        if !vanilla && !filtering && only_builtin && self.library.broken.is_empty() {
+            children.push(AddonListItem::Empty);
         }
         let needle = query.trim().to_lowercase();
         let broken: Vec<usize> = (0..self.library.broken.len())
@@ -414,6 +418,7 @@ impl Shell {
                     d.child(tr("Drop here to move to the end"))
                 })
                 .into_any_element(),
+            Some(AddonListItem::Empty) => no_addons(p, cx),
             Some(AddonListItem::BrokenHeading) => v_flex()
                 .px(px(12.))
                 .pt(px(14.))
@@ -424,6 +429,45 @@ impl Shell {
             None => div().into_any_element(),
         }
     }
+}
+
+/// What the list says under Built In while no other addon is installed.
+fn no_addons(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
+    v_flex()
+        .items_center()
+        .gap(px(8.))
+        .py(px(48.))
+        .border_t_1()
+        .border_color(p.border_variant)
+        .child(badge(IconName::Package, 40., p))
+        .child(
+            div()
+                .pt(px(4.))
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr("No addons yet")),
+        )
+        .child(
+            div()
+                .max_w(px(380.))
+                .text_center()
+                .text_size(px(13.))
+                .line_height(px(19.))
+                .text_color(p.text_muted)
+                .child(tr(
+                    "Find seasons, tracks, cars and tools in Discover, or install an addon you downloaded with Install from computer.",
+                )),
+        )
+        .child(
+            Button::new("empty-discover")
+                .primary()
+                .tap_sm()
+                .mt(px(6.))
+                .icon(IconName::Compass)
+                .label(tr("Open Discover"))
+                .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Browser, cx))),
+        )
+        .into_any_element()
 }
 
 fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {

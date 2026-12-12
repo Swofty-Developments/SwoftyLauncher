@@ -130,6 +130,7 @@ pub(super) enum AddonListItem {
     },
     Detail(String),
     End,
+    Empty,
     BrokenHeading,
     Broken(usize),
 }
@@ -142,6 +143,7 @@ impl AddonListItem {
             Self::Addon { id, .. } => format!("addon:{id}"),
             Self::Detail(id) => format!("detail:{id}"),
             Self::End => "end".to_owned(),
+            Self::Empty => "empty".to_owned(),
             Self::BrokenHeading => "broken-heading".to_owned(),
             Self::Broken(i) => format!("broken:{i}"),
         }
