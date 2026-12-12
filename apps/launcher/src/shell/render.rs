@@ -115,6 +115,7 @@ impl Render for Shell {
             Page::Moderation => self.time_trial_page(p, window, cx),
             Page::Store => self.store_page(p, window, cx),
             Page::Settings => self.settings_page(p, cx),
+            Page::Profile => crate::features::social::profile_page(self, window, cx),
             Page::Section(i) => self.section_page(i, p, cx),
         };
         if self.overlays.dropping && !cx.has_active_drag() {
@@ -203,6 +204,8 @@ impl Render for Shell {
             .children(self.multiplayer_outro(p, cx).filter(|_| !own_store))
             .children(self.ban_overlay(p, cx))
             .children(self.email_login_overlay(p, cx))
+            .children(self.profile_editor(p, cx))
+            .children(self.report_dialog(p, cx))
             .children(self.data_move_overlay(p, cx))
             .children(self.found_data_overlay(p, cx))
             .when(self.overlays.dropping, |d| d.child(self.drop_overlay(p)))

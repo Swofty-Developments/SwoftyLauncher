@@ -92,6 +92,7 @@ pub struct Shell {
     pub(crate) tours: crate::features::tour::Tours,
     /// The stacked cards of the game picker in the bottom left.
     pub(crate) picker: crate::shell::play_bar::picker::Stack,
+    pub(crate) social: crate::features::social::Social,
 }
 
 pub struct SliderSlot {

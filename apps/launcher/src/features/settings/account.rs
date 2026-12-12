@@ -157,7 +157,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn pick_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.account.picture_busy {
             return;
         }

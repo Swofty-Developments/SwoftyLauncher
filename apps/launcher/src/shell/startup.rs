@@ -176,6 +176,7 @@ impl Shell {
             games,
             tours: crate::features::tour::Tours::new(&config, cx),
             picker: Default::default(),
+            social: Default::default(),
             navigation: crate::shell::nav::Navigation {
                 page: Page::News,
                 cursor: None,
@@ -211,6 +212,17 @@ impl Shell {
             }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
+            Ok("reports") => {
+                shell.tt.view = crate::features::time_trial::View::Reports;
+                shell.open_page(Page::Moderation, cx);
+            }
+            Ok("profile") => shell.open_profile(None, cx),
+            Ok(page) if page.starts_with("join:") => {
+                shell.join_from_invite(page.trim_start_matches("join:").to_owned(), false, window, cx);
+            }
+            Ok(page) if page.starts_with("profile:") => {
+                shell.open_profile(Some(page.trim_start_matches("profile:").to_owned()), cx);
+            }
             Ok(page) if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = shell

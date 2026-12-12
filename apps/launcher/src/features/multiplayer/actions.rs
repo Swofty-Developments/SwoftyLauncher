@@ -327,6 +327,11 @@ impl Shell {
         }
     }
 
+    /// Joins the room with `code` the way typing its code does.
+    pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.room_play(Start::Join(code), window, cx);
+    }
+
     pub(crate) fn room_leave(&mut self, cx: &mut Context<Self>) {
         if Multiplayer::leave_and_close(self, cx) {
             cx.notify();

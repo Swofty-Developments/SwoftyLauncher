@@ -21,6 +21,7 @@ pub enum Page {
     Moderation,
     Store,
     Settings,
+    Profile,
     Section(usize),
 }
 
@@ -44,6 +45,7 @@ impl Page {
             Self::Moderation => tr("Moderation"),
             Self::Store => tr("Donate"),
             Self::Settings => tr("Settings"),
+            Self::Profile => tr("Profile"),
             Self::Section(_) => "",
         }
     }
