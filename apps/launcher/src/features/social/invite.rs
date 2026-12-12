@@ -56,7 +56,7 @@ impl Invites {
         self.friends.iter().any(|f| f.user.id == user)
     }
 
-    fn invited(&self, user: &str, now: Instant) -> bool {
+    pub(crate) fn invited(&self, user: &str, now: Instant) -> bool {
         self.sent
             .get(user)
             .is_some_and(|at| now.duration_since(*at) < COOLDOWN)
