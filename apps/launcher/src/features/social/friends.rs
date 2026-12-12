@@ -378,28 +378,40 @@ impl Shell {
                             .bg(p.surface)
                             .border_1()
                             .border_color(p.border_variant)
-                            .children(
-                                self.social
-                                    .data
-                                    .me
-                                    .as_ref()
-                                    .map(|m| self.social_face(&m.user, 44., p)),
-                            )
                             .child(
-                                v_flex()
+                                h_flex()
+                                    .id("friends-own-card")
                                     .flex_1()
                                     .min_w_0()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(15.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(format!("@{handle}")),
+                                    .gap(px(14.))
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .children(
+                                        self.social
+                                            .data
+                                            .me
+                                            .as_ref()
+                                            .map(|m| self.social_face(&m.user, 44., p)),
                                     )
-                                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
-                                        "Friends can add you with @{handle}",
-                                        handle = handle.clone()
-                                    ))),
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(2.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(15.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(format!("@{handle}")),
+                                            )
+                                            .child(div().text_size(px(13.)).text_color(p.text_muted).child(
+                                                trf!(
+                                                    "Friends can add you with @{handle}",
+                                                    handle = handle.clone()
+                                                ),
+                                            )),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_profile(None, cx))),
                             )
                             .child(
                                 Button::new("friends-copy-handle")

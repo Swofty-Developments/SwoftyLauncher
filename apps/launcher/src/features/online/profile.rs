@@ -73,6 +73,11 @@ impl Shell {
         }
     }
 
+    /// The signed-in player's driver id on the boards, once the boards have said who they are.
+    pub(crate) fn tt_my_driver(&self) -> Option<String> {
+        self.online.me.as_ref().map(|m| m.driver.id.clone())
+    }
+
     pub(crate) fn tt_laps(&self, id: &str) -> TtLaps {
         TtLaps::of(self.online.profiles.get(id))
     }

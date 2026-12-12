@@ -26,12 +26,15 @@ use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{EmptyState, back_row, badge, label};
 
-const BANNER_H: f32 = 168.;
+/// The banner's height at its narrowest and widest; in between it follows the page's width.
+const BANNER_MIN: f32 = 168.;
+const BANNER_MAX: f32 = 220.;
 const AVATAR: f32 = 104.;
 const RING: f32 = 4.;
-const LEFT_W: f32 = 320.;
-/// The widest the page's content gets, so a wide window doesn't stretch it thin.
-const PAGE_W: f32 = 1440.;
+const LEFT_W: f32 = 340.;
+/// The Time Trial rail beside the overview on a page this wide or wider.
+const RAIL_FROM: f32 = 1700.;
+const RAIL_W: f32 = 460.;
 /// How many Co-op careers the overview lists before the Co-op tab takes over.
 const COOP_OVERVIEW: usize = 2;
 
@@ -110,6 +113,56 @@ pub(crate) fn shown_tab(tabs: &[ProfileTab], chosen: ProfileTab) -> ProfileTab {
     } else {
         ProfileTab::Overview
     }
+}
+
+/// The ids the signed-in player goes by on the paths to their profile: their account's, their social profile's id
+/// and handle, and their Time Trial driver's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Myself {
+    pub(crate) account: Option<String>,
+    pub(crate) social: Option<(String, String)>,
+    pub(crate) driver: Option<String>,
+}
+
+impl Myself {
+    /// Whether `target`, an id or a handle, names the signed-in player.
+    pub(crate) fn is(&self, target: &str) -> bool {
+        let target = target.trim_start_matches('@');
+        !target.is_empty()
+            && (self.account.as_deref() == Some(target)
+                || self.driver.as_deref() == Some(target)
+                || self
+                    .social
+                    .as_ref()
+                    .is_some_and(|(id, handle)| id == target || handle.eq_ignore_ascii_case(target)))
+    }
+
+    /// The profile to open for `target`: none, the player's own, whenever it names them.
+    pub(crate) fn target(&self, target: Option<String>) -> Option<String> {
+        target.filter(|t| !self.is(t))
+    }
+
+    /// The id the player's laps are under on the boards.
+    pub(crate) fn driver_id(&self) -> Option<&str> {
+        self.driver
+            .as_deref()
+            .or(self.account.as_deref())
+            .or(self.social.as_ref().map(|(id, _)| id.as_str()))
+    }
+}
+
+/// The id a profile's laps are under on the boards: the signed-in player's driver on their own profile, else the
+/// profile's account id.
+pub(crate) fn tt_id_of(profile: &Profile, me: &Myself) -> String {
+    match (profile.friendship, me.driver_id()) {
+        (Friendship::Me, Some(id)) => id.to_owned(),
+        _ => profile.user.id.clone(),
+    }
+}
+
+/// The banner's height on a page `width` wide.
+fn banner_height(width: f32) -> f32 {
+    (width * 0.116).clamp(BANNER_MIN, BANNER_MAX)
 }
 
 /// What a profile's banner is drawn from: their Discord banner over their banner colour, else their accent.
@@ -386,6 +439,23 @@ impl Shell {
         self.open_profile_at(Some(id), Some(driver), ProfileTab::TimeTrial, cx);
     }
 
+    /// The ids the signed-in player goes by, none while signed out.
+    pub(crate) fn myself(&self) -> Myself {
+        if !self.signed_in() {
+            return Myself::default();
+        }
+        Myself {
+            account: self.account.session.as_ref().and_then(|s| s.id.clone()),
+            social: self
+                .social
+                .data
+                .me
+                .as_ref()
+                .map(|m| (m.user.id.clone(), m.user.handle.clone())),
+            driver: self.tt_my_driver(),
+        }
+    }
+
     fn open_profile_at(
         &mut self,
         target: Option<String>,
@@ -393,6 +463,7 @@ impl Shell {
         tab: ProfileTab,
         cx: &mut Context<Self>,
     ) {
+        let target = self.myself().target(target);
         let mine = target.is_none();
         self.social.profile_target = target.clone();
         let view = &mut self.social.profile;
@@ -585,15 +656,18 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
     if own && std::mem::take(&mut shell.social.profile.edit_when_loaded) {
         shell.open_profile_editor(window, cx);
     }
+    let me = shell.myself();
     let view = &shell.social.profile;
-    let driver_id = view
-        .shown
-        .as_ref()
-        .map(|s| s.user.id.clone())
-        .or_else(|| view.driver.as_ref().map(|d| d.id.clone()));
-    if let Some(id) = driver_id {
+    let tt_id = match (&view.shown, &view.driver) {
+        (Some(s), _) => Some(tt_id_of(s, &me)),
+        (None, Some(d)) => Some(d.id.clone()),
+        (None, None) if shell.social.profile_target.is_none() => me.driver_id().map(str::to_owned),
+        (None, None) => None,
+    };
+    if let Some(id) = tt_id {
         shell.tt_ensure(&id, cx);
     }
+    let width = shell.layout.content_width - 2. * GUTTER;
     let back = shell.page_back_button(cx);
     let view = &shell.social.profile;
     let place = match (&view.shown, &view.driver) {
@@ -607,8 +681,8 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
         p,
     ));
     let body = match (&view.shown, &view.error, &view.driver) {
-        (Some(profile), _, _) => shell.profile_body(&profile.clone(), p, cx),
-        (None, Some(_), Some(driver)) => shell.driver_body(&driver.clone(), p, cx),
+        (Some(profile), _, _) => shell.profile_body(&profile.clone(), width, p, cx),
+        (None, Some(_), Some(driver)) => shell.driver_body(&driver.clone(), width, p, cx),
         (None, Some(error), None) => EmptyState::new(IconName::UserX, tr("Couldn't open this profile"))
             .body(error.clone())
             .into_any_element(),
@@ -628,20 +702,15 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
                 .min_h_0()
                 .scroll_y("profile-page")
                 .pb(px(32.))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .justify_center()
-                        .px(px(GUTTER))
-                        .child(v_flex().w_full().max_w(px(PAGE_W)).child(body)),
-                ),
+                .child(div().w_full().px(px(GUTTER)).child(body)),
         )
         .into_any_element()
 }
 
 impl Shell {
     /// A banner filling its box: the Discord banner cover-fit with a shade at the bottom, over the banner colour,
-    /// else the accent as a diagonal wash; the favourite team's colour stripe on the right when `stripe` is set.
+    /// else the accent as a diagonal wash; the favourite team's colour as a thin line along the bottom when `stripe`
+    /// is set.
     pub(crate) fn banner_fill(&self, banner: &Banner, stripe: Option<Hsla>, p: Palette) -> Div {
         let picture = banner.picture.as_deref().and_then(|u| self.fetched_image(u));
         let base = match banner.colour {
@@ -679,21 +748,12 @@ impl Shell {
                         linear_color_stop(black().opacity(0.55), 1.),
                     )))
             }))
-            .children(stripe.map(|c| {
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right_0()
-                    .gap(px(4.))
-                    .child(div().w(px(4.)).h_full().bg(c.opacity(0.55)))
-                    .child(div().w(px(12.)).h_full().bg(c))
-            }))
+            .children(stripe.map(|c| div().absolute().left_0().right_0().bottom_0().h(px(3.)).bg(c)))
     }
 
-    fn profile_banner(&self, banner: &Banner, stripe: Option<Hsla>, p: Palette) -> Div {
+    fn profile_banner(&self, banner: &Banner, stripe: Option<Hsla>, width: f32, p: Palette) -> Div {
         self.banner_fill(banner, stripe, p)
-            .h(px(BANNER_H))
+            .h(px(banner_height(width)))
             .flex_shrink_0()
             .rounded(px(10.))
             .border_1()
@@ -757,12 +817,22 @@ impl Shell {
             }))
     }
 
-    fn profile_body(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The signed-in account's picture, the one the top bar shows.
+    fn account_picture(&self) -> Option<&std::sync::Arc<Image>> {
+        self.account
+            .avatar
+            .as_ref()
+            .filter(|_| self.account.session.as_ref().is_some_and(|s| s.avatar.is_some()))
+    }
+
+    fn profile_body(&self, profile: &Profile, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let stripe = profile.team.as_deref().and_then(team).map(|(_, c)| c);
-        let banner = self.profile_banner(&Banner::of(&profile.user, p), stripe, p);
+        let banner = self.profile_banner(&Banner::of(&profile.user, p), stripe, width, p);
         let ring = AVATAR + 2. * RING;
-        let avatar = self.profile_avatar(
-            self.person_face(
+        let own = profile.friendship == Friendship::Me;
+        let face = match self.account_picture().filter(|_| own) {
+            Some(picture) => crate::ui::face(Some(picture), &profile.user.id, &profile.user.name, AVATAR, p),
+            None => self.person_face(
                 &profile.user.id,
                 &profile.user.name,
                 profile.user.avatar.as_deref(),
@@ -770,9 +840,9 @@ impl Shell {
                 AVATAR,
                 p,
             ),
-            profile.user.presence.as_ref(),
-            p,
-        );
+        };
+        let avatar = self.profile_avatar(face, profile.user.presence.as_ref(), p);
+        let tt_id = tt_id_of(profile, &self.myself());
         let activity = profile.user.presence.as_ref().map(|pr| {
             h_flex()
                 .gap(px(6.))
@@ -812,7 +882,7 @@ impl Shell {
                     .flex_wrap()
                     .items_center()
                     .children(badge_chips(&profile.user.badges, p))
-                    .children(self.rank_chip(&profile.user.id, p, cx))
+                    .children(self.rank_chip(&tt_id, p, cx))
                     .children(activity),
             );
         let overlap = ring * 0.45;
@@ -824,13 +894,16 @@ impl Shell {
             .child(avatar)
             .child(who.pt(px(overlap + 12.)))
             .child(self.profile_actions(profile, p, cx).pt(px(overlap + 10.)));
-        let tt = self.tt_laps(&profile.user.id);
+        let tt = self.tt_laps(&tt_id);
         let tabs = profile_tabs(&tt, self.social.profile.tab, profile.coop.len());
         let tab = shown_tab(&tabs, self.social.profile.tab);
+        let wide = width >= RAIL_FROM;
         let content = match tab {
-            ProfileTab::Overview => self.profile_overview(profile, &tabs, p, cx),
-            ProfileTab::TimeTrial => self.tt_full(&profile.user.id, p, cx),
-            ProfileTab::Coop => self.coop_cards(profile, &profile.coop, p, cx).into_any_element(),
+            ProfileTab::Overview => self.profile_overview(profile, &tt_id, &tabs, wide, p, cx),
+            ProfileTab::TimeTrial => self.tt_full(&tt_id, p, cx),
+            ProfileTab::Coop => self
+                .coop_cards(profile, &profile.coop, if wide { 3 } else { 2 }, p, cx)
+                .into_any_element(),
         };
         v_flex()
             .child(banner)
@@ -846,7 +919,7 @@ impl Shell {
 
     /// The page of a Time Trial driver with no launcher profile to show: their board name and picture, and their
     /// laps.
-    fn driver_body(&self, driver: &Driver, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn driver_body(&self, driver: &Driver, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let banner = Banner {
             picture: None,
             colour: None,
@@ -880,7 +953,7 @@ impl Shell {
                     .child(div().text_size(px(13.)).text_color(p.text_muted).child(hint)),
             );
         v_flex()
-            .child(self.profile_banner(&banner, None, p))
+            .child(self.profile_banner(&banner, None, width, p))
             .child(
                 h_flex()
                     .px(px(24.))
@@ -933,15 +1006,19 @@ impl Shell {
             }))
     }
 
+    /// The overview: who they are on the left, then their Time Trial, Co-op careers and showcase; on a wide page
+    /// the Time Trial card is a rail on the right.
     fn profile_overview(
         &self,
         profile: &Profile,
+        tt_id: &str,
         tabs: &[ProfileTab],
+        wide: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tt = self.tt_summary(
-            &profile.user.id,
+            tt_id,
             |this, cx| {
                 this.social.profile.tab = ProfileTab::TimeTrial;
                 cx.notify();
@@ -979,21 +1056,21 @@ impl Shell {
                             )
                         }),
                 )
-                .child(self.coop_grid(profile, shown, p, cx))
+                .child(self.coop_grid(profile, shown, 2, p, cx))
         });
-        let right = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(24.))
-            .children(tt)
-            .children(coop)
-            .child(self.profile_showcase(profile, p, cx));
-        h_flex()
+        let column = || v_flex().flex_1().min_w_0().gap(px(24.));
+        let showcase = self.profile_showcase(profile, p, cx);
+        let row = h_flex()
             .gap(px(24.))
             .items_start()
-            .child(self.profile_facts(profile, p))
-            .child(right)
-            .into_any_element()
+            .child(self.profile_facts(profile, p));
+        match tt {
+            Some(tt) if wide => row
+                .child(column().children(coop).child(showcase))
+                .child(div().w(px(RAIL_W)).flex_shrink_0().child(tt)),
+            tt => row.child(column().children(tt).children(coop).child(showcase)),
+        }
+        .into_any_element()
     }
 
     /// Every Co-op career of the profile, under its heading: the Co-op tab.
@@ -1001,19 +1078,21 @@ impl Shell {
         &self,
         profile: &Profile,
         careers: &[CoopCareer],
+        cols: u16,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
         v_flex()
             .gap(px(12.))
             .child(section_heading(coop_heading(profile), p))
-            .child(self.coop_grid(profile, careers, p, cx))
+            .child(self.coop_grid(profile, careers, cols, p, cx))
     }
 
     fn coop_grid(
         &self,
         profile: &Profile,
         careers: &[CoopCareer],
+        cols: u16,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -1021,7 +1100,7 @@ impl Shell {
         div()
             .w_full()
             .grid()
-            .grid_cols(2)
+            .grid_cols(cols)
             .gap(px(12.))
             .children(careers.iter().map(|c| self.coop_card(profile, c, now, p, cx)))
     }
@@ -1315,19 +1394,28 @@ impl Shell {
             .children(mutual)
     }
 
+    /// The addons they show off and the ones they published, those the catalog has.
     fn profile_showcase(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> Div {
         let heading = |title: String| section_heading(title, p);
+        let listed = |ids: &[String]| -> Vec<String> {
+            ids.iter()
+                .filter(|id| self.browser.find(id).is_some())
+                .cloned()
+                .collect()
+        };
+        let showcase = listed(&profile.showcase);
+        let published = listed(&profile.published);
         let cards = |ids: &[String], key: &'static str, cx: &mut Context<Self>| {
             div()
                 .w_full()
                 .grid()
                 .grid_cols(2)
                 .gap(px(12.))
-                .children(ids.iter().map(|id| self.showcase_card(id, key, p, cx)))
+                .children(ids.iter().filter_map(|id| self.showcase_card(id, key, p, cx)))
         };
         let mut col = v_flex().flex_1().min_w_0().gap(px(14.));
         col = col.child(heading(tr("Showcase").to_owned()));
-        col = if profile.showcase.is_empty() {
+        col = if showcase.is_empty() {
             col.child(div().text_size(px(14.)).text_color(p.text_placeholder).child(
                 if profile.friendship == Friendship::Me {
                     tr("Pick up to four addons to show here in Edit profile.")
@@ -1336,16 +1424,16 @@ impl Shell {
                 },
             ))
         } else {
-            col.child(cards(&profile.showcase, "showcase", cx))
+            col.child(cards(&showcase, "showcase", cx))
         };
-        if !profile.published.is_empty() {
+        if !published.is_empty() {
             col = col
                 .child(div().h(px(8.)))
                 .child(heading(trf!(
                     "Published addons · {count}",
-                    count = profile.published.len()
+                    count = published.len()
                 )))
-                .child(cards(&profile.published, "published", cx));
+                .child(cards(&published, "published", cx));
         }
         col.child(div().h(px(8.))).child(
             h_flex()
@@ -1365,73 +1453,79 @@ impl Shell {
         )
     }
 
-    fn showcase_card(&self, id: &str, key: &'static str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let addon = self.browser.find(id);
-        let name = addon.map_or_else(|| id.to_owned(), |a| a.name.clone());
-        let author = addon.map(|a| a.author.clone()).filter(|a| !a.is_empty());
-        let summary = addon.map(|a| a.summary.clone()).unwrap_or_default();
-        let downloads = addon.map(|a| a.downloads);
+    /// An addon's card on a profile, from its catalog entry; none for an addon the catalog doesn't list.
+    fn showcase_card(
+        &self,
+        id: &str,
+        key: &'static str,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let addon = self.browser.find(id)?;
+        let name = addon.name.clone();
+        let author = Some(addon.author.clone()).filter(|a| !a.is_empty());
+        let summary = addon.summary.clone();
+        let downloads = addon.downloads;
         let icon = self
             .catalog_icon_of(id, 44., p)
             .unwrap_or_else(|| badge(IconName::Package, 44., p));
         let open = id.to_owned();
-        v_flex()
-            .id(SharedString::from(format!("profile-{key}-{id}")))
-            .w_full()
-            .min_w_0()
-            .h(px(136.))
-            .p(px(14.))
-            .gap(px(10.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&open, cx)))
-            .child(
-                h_flex().gap(px(12.)).items_center().child(icon).child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(name),
-                        )
-                        .children(author.map(|a| {
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.text_muted)
-                                .truncate()
-                                .child(trf!("by {author}", author = a))
-                        })),
-                ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
-                    .h(px(34.))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .text_color(p.text_muted)
-                    .line_clamp(2)
-                    .child(summary),
-            )
-            .children(downloads.map(|n| {
-                h_flex()
-                    .mt_auto()
-                    .gap(px(4.))
-                    .text_size(px(11.))
-                    .text_color(p.text_placeholder)
-                    .child(Icon::new(IconName::Download).size(px(11.)))
-                    .child(crate::ui::format::compact(n))
-            }))
-            .into_any_element()
+        Some(
+            v_flex()
+                .id(SharedString::from(format!("profile-{key}-{id}")))
+                .w_full()
+                .min_w_0()
+                .p(px(14.))
+                .gap(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.border)
+                .bg(p.surface)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover))
+                .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&open, cx)))
+                .child(
+                    h_flex().gap(px(12.)).items_center().child(icon).child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(name),
+                            )
+                            .children(author.map(|a| {
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_muted)
+                                    .truncate()
+                                    .child(trf!("by {author}", author = a))
+                            })),
+                    ),
+                )
+                .when(!summary.trim().is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(p.text_muted)
+                            .line_clamp(2)
+                            .child(summary),
+                    )
+                })
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .text_size(px(11.))
+                        .text_color(p.text_placeholder)
+                        .child(Icon::new(IconName::Download).size(px(11.)))
+                        .child(crate::ui::format::compact(downloads)),
+                )
+                .into_any_element(),
+        )
     }
 }
 
@@ -1479,6 +1573,63 @@ mod tests {
             season,
             ..CoopCareer::default()
         }
+    }
+
+    #[test]
+    fn every_path_to_your_own_profile_gives_the_same_page() {
+        let account = "873815509097918504";
+        let me = Myself {
+            account: Some(account.into()),
+            social: Some((mock::ME.into(), "swofty".into())),
+            driver: None,
+        };
+        let own = Profile {
+            user: UserCard {
+                id: mock::ME.into(),
+                handle: "swofty".into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Me,
+            coop: vec![career("progressive", Some(2012)); 3],
+            ..Profile::default()
+        };
+        let menu = me.target(None);
+        let tt_id = tt_id_of(&own, &me);
+        let menu_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::Overview, own.coop.len());
+        for path in [account, mock::ME, "swofty", "@Swofty"] {
+            assert_eq!(me.target(Some(path.into())), menu, "{path}");
+            let board_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::TimeTrial, own.coop.len());
+            assert_eq!(board_tabs, menu_tabs, "{path}");
+        }
+        assert_eq!(
+            menu_tabs,
+            [ProfileTab::Overview, ProfileTab::TimeTrial, ProfileTab::Coop]
+        );
+        assert_eq!(tt_id, account);
+        let boards = Myself {
+            driver: Some("2137".into()),
+            ..me.clone()
+        };
+        assert_eq!(tt_id_of(&own, &boards), "2137");
+        assert!(boards.is("2137"));
+        assert_eq!(me.target(Some(mock::JORDI.into())).as_deref(), Some(mock::JORDI));
+        assert!(!Myself::default().is(mock::ME));
+        let friend = Profile {
+            user: UserCard {
+                id: mock::JORDI.into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Friends,
+            ..Profile::default()
+        };
+        assert_eq!(tt_id_of(&friend, &me), mock::JORDI);
+    }
+
+    #[test]
+    fn the_banner_grows_with_the_page_between_its_limits() {
+        assert_eq!(banner_height(1000.), BANNER_MIN);
+        assert!((200. ..=BANNER_MAX).contains(&banner_height(1852.)));
+        assert_eq!(banner_height(4000.), BANNER_MAX);
     }
 
     #[test]
