@@ -45,7 +45,7 @@ The sidebar groups the sections:
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
   - **Pit crew**: each team's pit crew: every rating.
-  - **Car performance**: each part on each team's car: the rating and value of every stat. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
+  - **Car performance**: each part on each team's car: the rating and value of every stat the game uses. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
   - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
