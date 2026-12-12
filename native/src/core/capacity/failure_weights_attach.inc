@@ -1,4 +1,4 @@
-// Included by relocate.cpp to share the code-first Steam image and existing relocation-claim ledger.
+// Included by relocate.cpp after exact_attach.inc, to share the code-first Steam image and existing relocation-claim ledger.
 //
 // The AI's failure planner, Ai_CannedEvents_ScheduleRace (KB 0x1409b9aa0, Steam 0x1409b9af0), draws the race's
 // retirements and faults from the car list [self+0xf0]+0x198 (16-byte entries, one per car). Each draw first stores a
@@ -140,15 +140,10 @@ void run(const Site &s, safetyhook::Context &c)
 
 template <size_t I> void at(safetyhook::Context &c) { run(SITES[I], c); }
 
-template <size_t... I> constexpr auto callbacks(std::index_sequence<I...>)
+template <size_t... I> constexpr auto exact_hooks(std::index_sequence<I...>)
 {
-    return std::array<safetyhook::MidHookFn, sizeof...(I)>{at<I>...};
-}
-
-bool requested(const char *name)
-{
-    char value[2]{};
-    return GetEnvironmentVariableA(name, value, sizeof value) == 1 && value[0] == '1';
+    return std::array<exact_attach::ExactHook, sizeof...(I)>{
+        exact_attach::ExactHook{{SITES[I].rva, SITES[I].bytes}, at<I>}...};
 }
 
 bool test_cap()
@@ -173,57 +168,14 @@ bool test_cap()
 
 void install()
 {
-    if (!requested("SWOFTY_CAP_AI_FAILURE_WEIGHTS"))
+    if (!exact_attach::switched_on("SWOFTY_CAP_AI_FAILURE_WEIGHTS"))
         return;
-    if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
-        swofty::log("[cap] %s refused: exact Steam image required", NAME);
-        return;
-    }
     if (!test_cap())
         return;
-    checking = requested("SWOFTY_CAP_AI_FAILURE_WEIGHTS_CHECK");
-    constexpr size_t N = std::size(SITES);
-    constexpr auto fns = callbacks(std::make_index_sequence<N>{});
-    std::array<cap::hooked::Extent, N> extents{};
-    for (size_t i = 0; i < N; ++i) {
-        const uintptr_t where = image_base() + SITES[i].rva;
-        extents[i] = {where, static_cast<uint32_t>(SITES[i].bytes.size()), 0};
-        size_t a = 0, b = 0;
-        if (!swofty::mem::readable(where, SITES[i].bytes.size()) ||
-            std::memcmp(reinterpret_cast<const void *>(where), SITES[i].bytes.data(), SITES[i].bytes.size()) ||
-            cap::hooked::overlap(std::span(extents).subspan(i, 1), claims().extents, a, b)) {
-            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", NAME, (unsigned long long)where);
-            return;
-        }
-    }
-    std::array<safetyhook::MidHook, N> staged;
-    for (size_t i = 0; i < N; ++i) {
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), fns[i],
-                                                safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != SITES[i].bytes.size()) {
-            swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)extents[i].at);
-            return;
-        }
-        staged[i] = std::move(*hook);
-    }
-    bool enabled_all = true;
-    for (auto &hook : staged)
-        if (!hook.enable()) {
-            enabled_all = false;
-            break;
-        }
-    if (!enabled_all) {
-        for (auto &hook : staged)
-            (void)hook.disable();
-        for (auto &hook : staged)
-            held_ready().push_back(std::move(hook));
-        swofty::log("[cap] %s refused: all %zu hooks must enable", NAME, N);
+    checking = exact_attach::switched_on("SWOFTY_CAP_AI_FAILURE_WEIGHTS_CHECK");
+    constexpr auto hooks = exact_hooks(std::make_index_sequence<std::size(SITES)>{});
+    if (!exact_attach::attach(NAME, {}, hooks, "exact Steam failure planner weight site"))
         return;
-    }
-    for (size_t i = 0; i < N; ++i) {
-        claims().add(NAME, "exact Steam failure planner weight site", extents[i]);
-        held_ready().push_back(std::move(staged[i]));
-    }
     swofty::log("[cap] %s attached: the failure planner's cars from %llu to %u keep their weights off its stack%s", NAME,
                 (unsigned long long)held, cap::VEHICLES - 1, checking ? "; check on" : "");
 }

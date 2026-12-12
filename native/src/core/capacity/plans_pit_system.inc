@@ -103,6 +103,8 @@ constexpr cap::FnAt AT_1434D1B74[] = {{cap::Build::kb, 0xc4, "488b440668"}, {cap
 static_assert(cap::fn_table_ok(AT_1434D1B74));
 constexpr cap::FnAt AT_1434D1E16[] = {{cap::Build::kb, 0x256, "488b4c0f68"}, {cap::Build::steam_1_0_145, 0x256, "488b4c0f68"}, {cap::Build::ea, 0x256, "488b4c0f68"}, {cap::Build::ea_1_0_145, 0x256, "488b4c0f68"}};
 static_assert(cap::fn_table_ok(AT_1434D1E16));
+constexpr cap::FnAt AT_1434CC784[] = {{cap::Build::kb, 0xd4, "4883c210"}, {cap::Build::steam_1_0_145, 0xd4, "4883c210"}, {cap::Build::ea, 0xd4, "4883c210"}, {cap::Build::ea_1_0_145, 0xd4, "4883c210"}};
+static_assert(cap::fn_table_ok(AT_1434CC784));
 
 constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {"site_Game_PitLane_SystemAllocSize", cap::Field::imm, 0x320},
@@ -157,4 +159,5 @@ constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {.site = "Game_Pitlane_Multiplayer_teleportToGarage+0x27", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_Pitlane_Multiplayer_teleportToGarage", AT_1434D1817}},
     {.site = "Game_Pitlane_Multiplayer_vehicleEnteringPitLane+0xc4", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_Pitlane_Multiplayer_vehicleEnteringPitLane", AT_1434D1B74}},
     {.site = "Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage+0x256", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage", AT_1434D1E16}},
+    {.site = "Game_PitLane_UpdateLimitZones+0xd4", .field = cap::Field::ext_step, .old_value = 0x10, .fn = {"Game_PitLane_UpdateLimitZones", AT_1434CC784}},
 };

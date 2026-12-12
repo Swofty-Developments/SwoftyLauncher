@@ -58,6 +58,9 @@ helper core/capacity/ruleset_entries_attach.inc \battach\(NAME,
 helper core/capacity/session_bounds_attach.inc \battach\(NAME,
 helper core/capacity/steering_wheel_clamp_attach.inc \battach\(NAME,
 helper core/capacity/ghost_list_clamp_attach.inc \battach\(NAME,
+helper core/capacity/ers_use_clamp_attach.inc \battach\(NAME,
+helper core/capacity/overtake_stats_attach.inc \battach\(NAME,
+helper core/capacity/failure_weights_attach.inc \battach\(NAME,
 helper core/capacity/grid_order_attach.inc \battach\(NAME,
 helper core/capacity/team_list_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
@@ -107,10 +110,10 @@ core/capacity/vehicle_table.cpp: runtime::loader::Installed r = runtime::loader:
 core/capacity/vehicle_table.cpp: add_hook = place(adder, ADD, on_add); => mid binding ADD
 core/capacity/vehicle_table.cpp: remove_hook = add_hook ? place(remover, REMOVE, on_remove) : nullptr; => mid binding REMOVE
 core/capacity/ers_use_clamp_attach.inc: void install() => none
-core/capacity/ers_use_clamp_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), chosen[i]->callback, => mid image-rows steam_1_0_145 SITES
+core/capacity/ers_use_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, std::span(hooks.data(), n), "exact Steam ERS use count store")) => mid image-rows steam_1_0_145 SITES
 core/capacity/exact_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), hooks[i].callback, => via
 core/capacity/overtake_stats_attach.inc: void install() => none
-core/capacity/overtake_stats_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), SITES[i].callback, => mid image-rows steam_1_0_145 SITES
+core/capacity/overtake_stats_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam overtake site")) => mid image-rows steam_1_0_145 SITES
 core/capacity/placement_attach.inc: if (!VirtualProtect(target, bytes.size(), PAGE_EXECUTE_READWRITE, &old)) => via
 core/capacity/placement_attach.inc: void install() => none
 core/capacity/placement_attach.inc: if (!replace(pending[written].at, pending[written].replacement)) => bytes=row image-rows steam_1_0_145 core/capacity/placement_sites.inc:GT3_PATCHES image steam_1_0_145 RELEASE_SITE:5
@@ -123,11 +126,11 @@ core/capacity/session_bounds_attach.inc: void install() => none
 core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, hooks)) => mid image steam_1_0_145 LOOP
 core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, marks)) => mid image-rows steam_1_0_145 STORES
 core/capacity/steering_wheel_clamp_attach.inc: void install() => none
-core/capacity/steering_wheel_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, hooks)) => mid image steam_1_0_145 RVA
+core/capacity/steering_wheel_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam steering wheel shader builder loop bound")) => mid image steam_1_0_145 RVA
 core/capacity/ghost_list_clamp_attach.inc: void install() => none
-core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
+core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam vehicle ghost update list push")) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
 core/capacity/failure_weights_attach.inc: void install() => none
-core/capacity/failure_weights_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), fns[i], => mid image-rows steam_1_0_145 SITES
+core/capacity/failure_weights_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam failure planner weight site")) => mid image-rows steam_1_0_145 SITES
 core/capacity/grid_order_attach.inc: void install() => none
 core/capacity/grid_order_attach.inc: if (!exact_attach::attach(NAME, {}, hooks)) => mid image steam_1_0_145 0x120a919 0x120a942 0x120a973 0x2761592 0x27615e1 0x2761615 0x2ceae95 0x2ceb097 0x2ceb1dc 0x2ceb210 0x2d48fee 0x2d49047 0x2d49079 0x2d490b3
 core/capacity/team_list_attach.inc: void install() => none

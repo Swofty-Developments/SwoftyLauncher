@@ -54,7 +54,7 @@ void install()
     const exact_attach::ExactBytes checks[] = {{AFTER_FIRST_RVA, AFTER_FIRST}, {AFTER_SECOND_RVA, AFTER_SECOND}};
     const exact_attach::ExactHook hooks[] = {{{PUSH_FIRST_RVA, PUSH_FIRST}, push_first},
                                              {{PUSH_SECOND_RVA, PUSH_SECOND}, push_second}};
-    if (!exact_attach::attach(NAME, checks, hooks))
+    if (!exact_attach::attach(NAME, checks, hooks, "exact Steam vehicle ghost update list push"))
         return;
     swofty::log("[cap] %s attached: the ghost update's two lists stop at %llu cars", NAME, (unsigned long long)ENTRIES);
 }

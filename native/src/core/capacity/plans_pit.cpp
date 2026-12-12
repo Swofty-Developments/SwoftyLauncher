@@ -1,5 +1,6 @@
 #include "core/capacity/plans_pit.hpp"
 
+#include "core/capacity/cache_plan.hpp"
 #include "core/capacity/pit_system_pairs.hpp"
 #include "core/runtime/build.hpp"
 
@@ -9,8 +10,11 @@
 //
 // The system plan keeps the 27 stock {allocator, car state} pairs at +0x60 where they are and puts the pairs of vehicles
 // 27 to VEHICLES - 1 past the system's stock 0x320 bytes (+0x320..+0x570, pit_system_pairs.hpp). Its rows come from
-// re/db/relocations/pit_system.tsv: the system's allocation size and the car state reads of the Game_PitLane_*
-// functions, [sys + (id << 4) + 0x68]. The ready hook follows the allocation in Game_GameConfig_AddAllSystems, checked
+// re/db/relocations/pit_system.tsv: the system's allocation size, the car state reads of the Game_PitLane_*
+// functions, [sys + (id << 4) + 0x68], and the step of the pit lane state count walk in Game_PitLane_UpdateLimitZones,
+// which runs over the whole vehicle list from the car state of pair 0 (Extension::step_at 8). The same walk in the
+// system's per-frame tick, Game_PitLaneSystem_VSlot31, has no function binding, so its step is an exact image row on
+// the two builds the plan applies to. The ready hook follows the allocation in Game_GameConfig_AddAllSystems, checked
 // against the call to Game_PitLane_Ctor after it, and zeroes the extension; the constructor hook (pit_lane.cpp) then
 // makes the car states of vehicles 27 and up through the allocator of the stock ones, and the release hook frees them.
 //
@@ -36,6 +40,16 @@ namespace cap = swofty_core::capacity;
 
 #include "core/capacity/plans_pit_manager.inc"
 
+constexpr cap::FnAt TICK_COUNT_STEP[] = {{cap::Build::kb, 0x34cd414, "48 83 c2 10"},
+                                         {cap::Build::steam_1_0_145, 0x34cf9a4, "48 83 c2 10"}};
+static_assert(cap::fn_table_ok(TICK_COUNT_STEP));
+
+constexpr cap::Accessor SYSTEM_IMAGE_ACCESSORS[] = {
+    {.site = "Game_PitLaneSystem_VSlot31+0x64", .field = cap::Field::ext_step, .old_value = PAIR, .fn = {"<image>", TICK_COUNT_STEP}},
+};
+
+constexpr auto SYSTEM_ALL_ACCESSORS = cap::cache_plan::join(SYSTEM_ACCESSORS, SYSTEM_IMAGE_ACCESSORS);
+
 namespace {
 
 bool switched_on(const char *name)
@@ -60,7 +74,7 @@ constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS};
 constexpr cap::Plan system_plan{.name = "pit system",
                                 .env = "SWOFTY_CAP_PIT_SYSTEM",
                                 .owner = cap::Owner::heap("site_Game_PitLane_SystemAllocSize", SYSTEM_SIZE),
-                                .accessors = SYSTEM_ACCESSORS,
+                                .accessors = SYSTEM_ALL_ACCESSORS,
                                 .extensions = SYSTEM_EXTENSIONS,
                                 .ready = "site_Game_PitLane_SystemAllocSize",
                                 .prepare = prepare_system,
