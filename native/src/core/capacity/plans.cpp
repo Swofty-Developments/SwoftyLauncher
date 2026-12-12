@@ -14,6 +14,7 @@
 #include "core/capacity/plans_pit_crew.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_terminal_damage.hpp"
+#include "core/capacity/plans_track_surface.hpp"
 #include "core/capacity/plans_vehicle_system.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/relocate.hpp"
@@ -45,7 +46,8 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ai_lateral_gaps::plan,
                                  &ai_overtake_sides::plan,
                                  &steering_wheel::plan,
-                                 &misconduct_pairs::plan};
+                                 &misconduct_pairs::plan,
+                                 &track_surface::plan};
 
 }
 

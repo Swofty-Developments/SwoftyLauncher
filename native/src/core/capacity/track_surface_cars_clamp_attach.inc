@@ -7,7 +7,8 @@
 // car 32's wheel records over the pointers. The hook on the loop's bound keeps the walk, and the pass after it that
 // takes the same count, at 32 cars, so the cars from 32 on get no wheel records until a plan grows the arrays.
 //
-// SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP=1 turns it on (off by default). When the track surface plan applied
+// (plans_track_surface.cpp, SWOFTY_CAP_TRACK_SURFACE=1) the arrays hold VEHICLES cars and the clamp stands down.
 namespace track_surface_cars_clamp_attach {
 
 constexpr const char *NAME = "track surface cars clamp";
@@ -42,6 +43,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP"))
         return;
+    if (cap::applied(cap::track_surface::plan)) {
+        swofty::log("[cap] %s stands down: the track surface plan holds %u cars", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {
         {CAR_READ_RVA, CAR_READ}, {SURFACE_READ_RVA, SURFACE_READ}, {WHEEL_STRIDE_RVA, WHEEL_STRIDE}, {WALK_DONE_RVA, WALK_DONE}};
     const exact_attach::ExactHook hooks[] = {{{WALK_BOUND_RVA, WALK_BOUND}, walk_bound}};

@@ -29,3 +29,5 @@ site_Sess_BlueFlagCheck_AllocSize	Author-verified prototype site. Dev bindings a
 site_Sess_BlueFlagCheck_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_MISCONDUCT_PAIRS=1 are required.
 site_Sess_Flags_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_YELLOW_FLAG_ARRAYS=1 are required.
 site_Sess_Flags_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_YELLOW_FLAG_ARRAYS=1 are required.
+site_Game_TrackInformationGameSystem_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TRACK_SURFACE=1 are required.
+site_Game_TrackInformationGameSystem_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TRACK_SURFACE=1 are required.

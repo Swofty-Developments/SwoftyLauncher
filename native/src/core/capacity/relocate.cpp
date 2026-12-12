@@ -18,6 +18,7 @@
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
+#include "core/capacity/plans_track_surface.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"
