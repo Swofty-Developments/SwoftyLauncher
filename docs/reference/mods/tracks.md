@@ -39,6 +39,10 @@ testring.zip
   },
   "career_only": false,                // true: no Grand Prix or Time Trial box offers the track
   "ers": { "HotLapDeployFactor": 0.7 }, // per-track ERS values written into every 2026 car handling file
+  "names": {                           // the track's own names in the menus; English where a language has none
+    "title": "Test Ring",
+    "gp_long_name": { "eng": "Test Ring Grand Prix", "ger": "Großer Preis von Testring" }
+  },
   "copy_directories": [                // source folders in the package and their destination in the game
     { "source": "mipmaps/", "destination": "asset_groups/environment_package/tracks/testring/mipmaps/" }
   ],
@@ -130,13 +134,29 @@ Menus read `TrackNameData_0.title` and the other `TrackNameData_0` fields on the
 { "path": "TrackNameData_0.title", "value": "lng_track_jpn_gp_title_short" }
 ```
 
-To give the track a name of its own, with new keys and strings, ship it in a data addon with `track.add`, `lang.set` and `db.set` ([A track with its own name](/reference/data/track-names)).
+To give the track names of its own, list them under `names` in the manifest. Each key is a `TrackNameData_0` field: `title`, `country_name`, `circuit`, `city_name`, `city_name_short`, `gp_long_name`, `gp_long_name_multiline`, `gp_long_name_multiline_previous`, `gp_short_name` or `acronym_name`. Its value is one text for every language, or an object of texts by language code that holds `eng`:
+
+```json
+"names": {
+  "title": "Test Ring",
+  "country_name": { "eng": "Germany", "ger": "Deutschland", "fre": "Allemagne" }
+}
+```
+
+- Each field gets a language key of the track's own, `lng_swofty_track_<code>_<field>` (`lng_swofty_track_testring_title`), and the cloned `TrackData` row in every dataset points that field at it, over an `activation.overrides` entry for the same field. Fields `names` leaves out keep the base track's names, or your overrides.
+- The key gets a string in each of the game's languages (`bra`, `dut`, `eng`, `fre`, `ger`, `ita`, `jap`, `mex`, `pol`, `spa`, `zhs`) and in any other code you name. A language without a text of its own gets the English one.
+- The strings are `lang.default`s: an addon's `lang.set` for the same key and language wins, whatever the load order.
+- The build prints `testring: 2 own name(s) from its manifest in 22 language string(s)`.
+- A field that is no `TrackNameData_0` field, a name without an English text, or a language code with anything but lowercase letters makes the manifest invalid, and the build leaves the track out.
+- Without the in-game loader the strings can't reach the game: the build warns, and the track shows its base track's names.
+
+A data addon with `track.add`, `lang.set` and `db.set` can still name the track itself ([A track with its own name](/reference/data/track-names)).
 
 ## Using the package elsewhere
 
 The package is the EGO GameDatabases Editor format, so the same zip also installs with the editor. `copy_slot` needs editor 1.6.1 or later. Neither way replaces a stock track: `copy_slot` adds a new track id, and a package with the track code `bahrain24` fills the game's empty `bahrain24` slot.
 
-The editor adds no text, so a new language key such as `lng_my_track_title` shows no name there. For a package that shows a name in both, set `TrackNameData_0.title` to a stock key, such as the base track's own.
+The editor adds no text, so a new language key such as `lng_my_track_title` shows no name there. For a package that shows a name in both, set `TrackNameData_0.title` to a stock key, such as the base track's own, in `activation.overrides`, and the track's own name in `names`: the editor reads the override, and Swofty's `names` wins over it.
 
 ## Racing line and other binary XML
 
