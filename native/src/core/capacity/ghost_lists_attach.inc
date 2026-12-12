@@ -14,7 +14,9 @@
 // The update's own guard (a car index past 26 skips its 27-slot tables and goes in both lists) stays.
 //
 // SWOFTY_CAP_GHOST_LISTS=1 turns it on (off by default), on the exact Steam 1.0.145 image. With it attached the ghost
-// list clamp (SWOFTY_CAP_GHOST_LIST_CLAMP) stands down.
+// list clamp (SWOFTY_CAP_GHOST_LIST_CLAMP) stands down. SWOFTY_CAP_GHOST_LISTS_CHECK=1 (diagnostics) also lets each push
+// below the frame's 27 slots store on the stack, and compares the core list with the stack list at every hand-over
+// of 27 cars or fewer.
 namespace ghost_lists_attach {
 
 constexpr const char *NAME = "vehicle ghost lists";
@@ -27,6 +29,8 @@ struct List {
 thread_local std::array<List, 2> lists{};
 std::atomic<bool> active{false};
 std::array<std::atomic<uint64_t>, 2> logged{};
+bool checking = false;
+std::atomic<uint64_t> compared{}, differed{};
 
 constexpr uint8_t PUSH_A[] = {0x4c, 0x89, 0x74, 0xfc, 0x20};
 constexpr uint8_t PUSH_B[] = {0x4c, 0x89, 0xb4, 0xdc, 0x00, 0x01, 0x00, 0x00};
@@ -37,6 +41,7 @@ constexpr uintptr_t PUSH_A_RVA = 0x2f201b7, PUSH_B_RVA = 0x2f201d8;
 constexpr uintptr_t SORT_B_RVA = 0x2f2020f, SORT_A_RVA = 0x2f2022a;
 constexpr uintptr_t READ_COUNT_RVA = 0x2f202c4;
 constexpr size_t A = 0, B = 1;
+constexpr uint64_t FRAME_SLOTS = 27;
 
 void store(List &l, uint64_t at, uintptr_t vehicle)
 {
@@ -47,13 +52,31 @@ void store(List &l, uint64_t at, uintptr_t vehicle)
 void push_a(safetyhook::Context &c)
 {
     store(lists[A], c.rdi, c.r14);
-    c.rip = image_base() + PUSH_A_RVA + sizeof PUSH_A;
+    if (!checking || c.rdi >= FRAME_SLOTS)
+        c.rip = image_base() + PUSH_A_RVA + sizeof PUSH_A;
 }
 
 void push_b(safetyhook::Context &c)
 {
     store(lists[B], c.rbx, c.r14);
-    c.rip = image_base() + PUSH_B_RVA + sizeof PUSH_B;
+    if (!checking || c.rbx >= FRAME_SLOTS)
+        c.rip = image_base() + PUSH_B_RVA + sizeof PUSH_B;
+}
+
+void check(size_t which, const List &l, uintptr_t stack)
+{
+    const auto *entries = reinterpret_cast<const uintptr_t *>(stack);
+    uint64_t bad = 0;
+    for (uint64_t i = 0; i < l.count; i++)
+        if (entries[i] != l.entries[i] && differed.fetch_add(1, std::memory_order_relaxed) < 4 && !bad++)
+            swofty::log("[cap] %s check: list %zu entry %llu of %llu differs: stack 0x%llx, core 0x%llx", NAME, which,
+                        (unsigned long long)i, (unsigned long long)l.count, (unsigned long long)entries[i],
+                        (unsigned long long)l.entries[i]);
+    uint64_t n = compared.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n == 1 || n == 100 || n == 10000 || n == 1000000)
+        swofty::log("[cap] %s check: %llu hand-overs compared (list %zu holds %llu cars), %llu entries differ", NAME,
+                    (unsigned long long)n, which, (unsigned long long)l.count,
+                    (unsigned long long)differed.load(std::memory_order_relaxed));
 }
 
 // Before `mov rcx, list; mov r8, count; mov r9, rsi; call sort`: the list register (kept for 0x142f20260 after the sort)
@@ -63,6 +86,8 @@ void hand_over(safetyhook::Context &c, size_t which, uintptr_t &list, uintptr_t 
     List &l = lists[which];
     l.count = count < cap::VEHICLES ? count : cap::VEHICLES;
     count = l.count;
+    if (checking && l.count <= FRAME_SLOTS)
+        check(which, l, list);
     list = reinterpret_cast<uintptr_t>(l.entries.data());
     c.rdx = reinterpret_cast<uintptr_t>(l.entries.data() + l.count);
     if (logged[which].exchange(l.count + 1) != l.count + 1 && l.count > 26)
@@ -92,10 +117,12 @@ void install()
                                              {{SORT_B_RVA, SORT_B}, sort_b},
                                              {{SORT_A_RVA, SORT_A}, sort_a},
                                              {{READ_COUNT_RVA, READ_COUNT}, read_count}};
+    checking = exact_attach::switched_on("SWOFTY_CAP_GHOST_LISTS_CHECK");
     if (!exact_attach::attach(NAME, {}, hooks, "exact Steam vehicle ghost update lists"))
         return;
     active.store(true, std::memory_order_release);
-    swofty::log("[cap] %s attached: the ghost update's two lists hold up to %u cars each", NAME, cap::VEHICLES);
+    swofty::log("[cap] %s attached: the ghost update's two lists hold up to %u cars each%s", NAME, cap::VEHICLES,
+                checking ? "; check on" : "");
 }
 
 } // namespace ghost_lists_attach
