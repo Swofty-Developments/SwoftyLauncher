@@ -7,7 +7,7 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): retake the saves, take-seat, teams and news-desk shots, and their alt texts, once the box is back. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
 
 ## Pick a save
 
