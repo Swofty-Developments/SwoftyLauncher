@@ -217,7 +217,7 @@
       }
     },
     "translations": {
-      "description": "The names in other languages, by the game's culture code (`de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans`, `zh-Hant`). A language or a name left out shows the English one.",
+      "description": "The names in other languages, keyed by the UE culture names the game's `Volta.locmeta` lists, exactly (`de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans`, `zh-Hant`; `zh` or `pt-BR` never show, and a build warns about them). A language or a name left out shows the English one.",
       "type": "object",
       "additionalProperties": {
         "type": "object",

@@ -476,6 +476,7 @@ fn the_names_go_into_every_culture_of_the_game_text() {
     let files = strings::localized(&[(&track, 16, 2)], &game_text(), strings::Cultures::All, &dir.0).unwrap();
     let cultures: Vec<&str> = files.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(cultures, ["en", "fr", "zh-Hans"]);
+    assert_eq!(strings::cultures(&game_text()).unwrap(), cultures);
     assert_eq!(
         strings::path("zh-Hans"),
         "F1Manager24/Content/Localization/Volta/zh-Hans/Volta.locres"
@@ -529,6 +530,31 @@ fn the_names_go_into_every_culture_of_the_game_text() {
         }
     );
     assert_eq!(zh.entries.len(), 7);
+}
+
+#[test]
+fn a_culture_without_text_takes_its_parents_then_the_english() {
+    let track: Track = serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "translations": { "es": { "name": "Baréin Inverso" }, "es-MX": { "race_name": "Gran Premio de Baréin Inverso" } } }))
+    .unwrap();
+    let text = |culture: &str, key: &str| {
+        track
+            .keyed(culture)
+            .into_iter()
+            .find(|(prefix, _)| *prefix == key)
+            .and_then(|(_, text)| text)
+    };
+    assert_eq!(text("es-MX", "TRACK_NAME").as_deref(), Some("Baréin Inverso"));
+    assert_eq!(
+        text("es-MX", "RACE_NAME").as_deref(),
+        Some("Gran Premio de Baréin Inverso")
+    );
+    assert_eq!(
+        text("es", "RACE_NAME").as_deref(),
+        Some("Bahrain Reverse Grand Prix")
+    );
+    assert_eq!(text("de", "TRACK_NAME").as_deref(), Some("Bahrain Reverse"));
+    assert_eq!(text("es-MX", "TRACK_COUNTRY"), None);
 }
 
 #[test]
@@ -664,7 +690,8 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     let r = record(
         &on[0],
         json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse",
-        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" } }),
+        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" },
+        "translations": { "zh-Hans": { "name": "巴林反向" }, "zh": { "name": "巴林反向" } } }),
     );
     let resolved = Resolved::default();
     let cx = Ctx {
@@ -676,7 +703,18 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
-    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(
+        out.warnings[0].contains("no text in \"zh\"") && out.warnings[0].contains("zh-Hans, zh-Hant"),
+        "{:?}",
+        out.warnings
+    );
+    let name = out.records.iter().find(|r| r.key == "TRACK_NAME_16").unwrap();
+    assert_eq!(
+        name.data,
+        json!({ "en": "Bahrain Reverse", "zh-Hans": "巴林反向" })
+    );
+    assert!(!out.records.iter().any(|r| r.key == "TRACK_COUNTRY_16"));
     assert_eq!(out.files.len(), 2);
     assert!(
         out.lines
@@ -707,6 +745,13 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         zh.get("", "RACE_NAME_16").unwrap().key_hash,
         stock_en.get("", "RACE_NAME_16").unwrap().key_hash
     );
+    assert_eq!(zh.get("", "TRACK_NAME_16").unwrap().text, "巴林反向");
+    let stock_zh = LocRes::parse(&paks.file(&strings::path("zh-Hans")).unwrap()).unwrap();
+    let base_country = stock_zh
+        .get("", "TRACK_COUNTRY_2")
+        .or_else(|| stock_en.get("", "TRACK_COUNTRY_2"))
+        .unwrap();
+    assert_eq!(zh.get("", "TRACK_COUNTRY_16").unwrap().text, base_country.text);
     let paths: Vec<&str> = out.packages.iter().map(|p| p.path.as_str()).collect();
     assert_eq!(
         paths,

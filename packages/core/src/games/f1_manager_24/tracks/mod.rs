@@ -256,16 +256,22 @@ impl Track {
         }
     }
 
-    /// Each text key's prefix and the record's text for it in `culture`, the English when it has none there, `None`
-    /// for a country or city it leaves out.
+    /// Each text key's prefix and the record's text for it in `culture`, or else in its parent cultures (`es` for
+    /// `es-MX`) as the runtime falls back, or else the English; `None` for a country or city it leaves out.
     pub fn keyed(&self, culture: &str) -> Keyed {
         let en = self.names();
-        let local = self.translations.get(culture);
+        let mut chain = Vec::new();
+        let mut name = culture;
+        loop {
+            chain.extend(self.translations.get(name));
+            match name.rsplit_once('-') {
+                Some((parent, _)) => name = parent,
+                None => break,
+            }
+        }
+        chain.push(&en);
         KEYS.iter()
-            .map(|(prefix, field)| {
-                let text = local.and_then(field).or_else(|| field(&en)).cloned();
-                (*prefix, text)
-            })
+            .map(|(prefix, field)| (*prefix, chain.iter().find_map(|names| field(names)).cloned()))
             .collect()
     }
 
@@ -337,6 +343,22 @@ impl Applier for Tracks {
                 out.packages
                     .retain(|pkg| !built.iter().any(|p| pkg.path == p.slot.level()));
                 return;
+            }
+        }
+        if let Ok(known) = strings::cultures(cx.stock) {
+            for p in &mut built {
+                let id = &p.record.id;
+                p.track.translations.retain(|culture, _| {
+                    let shows = known.contains(culture);
+                    if !shows {
+                        out.warnings.push(format!(
+                            "track {id}: the game has no text in \"{culture}\", so those translations are left out; \
+                             the game's cultures are {}",
+                            known.join(", ")
+                        ));
+                    }
+                    shows
+                });
             }
         }
         let named: Vec<strings::Named> = built.iter().map(|p| (&p.track, p.slot.id, p.base.id)).collect();

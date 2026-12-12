@@ -27,6 +27,11 @@ pub enum Cultures<'a> {
     All,
 }
 
+/// The cultures the game has text in, as its `Volta.locmeta` names them: what a track's `translations` are keyed by.
+pub fn cultures(stock: &dyn Stock) -> Result<Vec<String>> {
+    Ok(LocMeta::parse(&stock.file(&format!("{TARGET}/Volta.locmeta"))?)?.cultures)
+}
+
 /// A culture's `Volta.locres`, below the pak mount root.
 pub fn path(culture: &str) -> String {
     format!("{TARGET}/{culture}/Volta.locres")
