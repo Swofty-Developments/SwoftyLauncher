@@ -2,8 +2,11 @@
 
 use std::time::Duration;
 
-use swofty_core::social::{ActivityKind, ActivityReport, Status};
+use swofty_core::game::GameId;
+use swofty_core::social::{Activity, ActivityKind, ActivityReport, Status, UserCard};
 use swofty_i18n::{tr, trf};
+
+use super::state::shows_online;
 
 /// No input for this long, with the game closed, marks the player away.
 pub(crate) const AWAY_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -19,16 +22,34 @@ pub(crate) struct RoomNow {
     pub(crate) seats: u32,
 }
 
-/// What the launcher is doing: in a room or a career, playing, or just open.
-pub(crate) fn activity(running: bool, time_trial: bool, room: Option<&RoomNow>) -> ActivityReport {
-    let report = |kind, text: String, room: Option<&RoomNow>| ActivityReport {
+/// What the launcher is doing: in a room or a career, playing `playing` (F1 25 or another game), or just open
+/// on the game `shown`. Rooms are F1 25's, so a room names F1 25 whatever else runs.
+pub(crate) fn activity(
+    playing: Option<GameId>,
+    time_trial: bool,
+    room: Option<&RoomNow>,
+    shown: GameId,
+) -> ActivityReport {
+    let report = |kind, text: String, room: Option<&RoomNow>, game: GameId| ActivityReport {
         kind,
         text,
         room_code: room.map(|r| r.code.clone()),
+        game: Some(game.id().to_owned()),
     };
-    match (running, room) {
-        (true, Some(r)) if r.coop => report(ActivityKind::Coop, tr("In a Co-op career").to_owned(), room),
-        (false, Some(r)) if r.coop => report(ActivityKind::Coop, tr("In a Co-op room").to_owned(), room),
+    let f1 = playing == Some(GameId::F1_25);
+    match (playing, room) {
+        (_, Some(r)) if r.coop && f1 => report(
+            ActivityKind::Coop,
+            tr("In a Co-op career").to_owned(),
+            room,
+            GameId::F1_25,
+        ),
+        (_, Some(r)) if r.coop => report(
+            ActivityKind::Coop,
+            tr("In a Co-op room").to_owned(),
+            room,
+            GameId::F1_25,
+        ),
         (_, Some(r)) => report(
             ActivityKind::Room,
             trf!(
@@ -37,15 +58,60 @@ pub(crate) fn activity(running: bool, time_trial: bool, room: Option<&RoomNow>) 
                 seats = r.seats
             ),
             room,
+            GameId::F1_25,
         ),
-        (true, None) if time_trial => report(
+        (Some(GameId::F1_25), None) if time_trial => report(
             ActivityKind::TimeTrial,
             tr("In F1 25 · Time Trial").to_owned(),
             None,
+            GameId::F1_25,
         ),
-        (true, None) => report(ActivityKind::Playing, tr("In F1 25").to_owned(), None),
-        (false, None) => report(ActivityKind::Launcher, tr("In the launcher").to_owned(), None),
+        (Some(GameId::F1_25), None) => report(
+            ActivityKind::Playing,
+            tr("In F1 25").to_owned(),
+            None,
+            GameId::F1_25,
+        ),
+        (Some(game), None) => report(
+            ActivityKind::Playing,
+            trf!("In {game}", game = game.info().name),
+            None,
+            game,
+        ),
+        (None, None) => report(
+            ActivityKind::Launcher,
+            tr("In the launcher").to_owned(),
+            None,
+            shown,
+        ),
     }
+}
+
+/// Whether an activity is in a game rather than only in the launcher: playing, a room, Co-op or Time Trial.
+pub(crate) fn in_game(kind: ActivityKind) -> bool {
+    matches!(
+        kind,
+        ActivityKind::Playing | ActivityKind::Room | ActivityKind::Coop | ActivityKind::TimeTrial
+    )
+}
+
+/// The game a friend's activity is in: the one it names, or F1 25 for an in-game activity from a launcher too old
+/// to name it.
+pub(crate) fn activity_game(activity: &Activity) -> Option<GameId> {
+    match &activity.game {
+        Some(id) => GameId::parse(id),
+        None => in_game(activity.kind).then_some(GameId::F1_25),
+    }
+}
+
+/// Whether `user` is playing `game` now: online, away or busy, and in that game rather than only its launcher.
+pub(crate) fn playing(user: &UserCard, game: GameId) -> bool {
+    shows_online(user)
+        && user
+            .presence
+            .as_ref()
+            .and_then(|p| p.activity.as_ref())
+            .is_some_and(|a| in_game(a.kind) && activity_game(a) == Some(game))
 }
 
 /// A status the launcher sets on its own.

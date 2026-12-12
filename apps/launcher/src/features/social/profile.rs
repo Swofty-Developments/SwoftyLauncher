@@ -8,6 +8,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
+use swofty_core::games::overcooked_2::levels::api::Level;
 use swofty_core::online::multiplayer::types::CareerKind;
 use swofty_core::social::client::{Client, Requested, SocialError, Target};
 use swofty_core::social::{
@@ -37,6 +39,8 @@ const RAIL_FROM: f32 = 1700.;
 const RAIL_W: f32 = 460.;
 /// How many Co-op careers the overview lists before the Co-op tab takes over.
 const COOP_OVERVIEW: usize = 2;
+/// How many levels the overview shows before the Levels tab takes over.
+const LEVELS_OVERVIEW: usize = 3;
 
 /// The ten 2025 teams a player can pick as their favourite: key, name and colour.
 pub(crate) const TEAMS: &[(&str, &str, u32)] = &[
@@ -80,6 +84,7 @@ pub(crate) enum ProfileTab {
     Overview,
     TimeTrial,
     Coop,
+    Levels,
 }
 
 impl ProfileTab {
@@ -88,21 +93,34 @@ impl ProfileTab {
             Self::Overview => tr("Overview"),
             Self::TimeTrial => tr("Time Trial"),
             Self::Coop => tr("Co-op"),
+            Self::Levels => tr("Levels"),
         }
     }
 }
 
-/// The tabs a profile has: Overview, Time Trial once the boards have laps (or while it loads for a page opened
-/// on it), and Co-op when there are more careers than the overview lists.
-pub(crate) fn profile_tabs(tt: &TtLaps, chosen: ProfileTab, careers: usize) -> Vec<ProfileTab> {
-    let tt = match tt {
-        TtLaps::Laps => true,
-        TtLaps::Loading | TtLaps::Failed(_) => chosen == ProfileTab::TimeTrial,
-        TtLaps::Nothing => false,
-    };
+/// The tabs a profile has in `game`. In F1 25: Overview, Time Trial once the boards have laps (or while it loads
+/// for a page opened on it), and Co-op when there are more careers than the overview lists. In Overcooked 2:
+/// Overview, and Levels when there are more levels than the overview shows.
+pub(crate) fn profile_tabs(
+    game: GameId,
+    tt: &TtLaps,
+    chosen: ProfileTab,
+    careers: usize,
+    levels: usize,
+) -> Vec<ProfileTab> {
     let mut tabs = vec![ProfileTab::Overview];
-    tabs.extend(tt.then_some(ProfileTab::TimeTrial));
-    tabs.extend((careers > COOP_OVERVIEW).then_some(ProfileTab::Coop));
+    match game {
+        GameId::F1_25 => {
+            let tt = match tt {
+                TtLaps::Laps => true,
+                TtLaps::Loading | TtLaps::Failed(_) => chosen == ProfileTab::TimeTrial,
+                TtLaps::Nothing => false,
+            };
+            tabs.extend(tt.then_some(ProfileTab::TimeTrial));
+            tabs.extend((careers > COOP_OVERVIEW).then_some(ProfileTab::Coop));
+        }
+        GameId::Overcooked2 => tabs.extend((levels > LEVELS_OVERVIEW).then_some(ProfileTab::Levels)),
+    }
     tabs
 }
 
@@ -158,6 +176,57 @@ pub(crate) fn tt_id_of(profile: &Profile, me: &Myself) -> String {
         (Friendship::Me, Some(id)) => id.to_owned(),
         _ => profile.user.id.clone(),
     }
+}
+
+/// The account ids a profile's levels are uploaded under: the profile's, and on your own profile your signed-in
+/// account's too.
+fn uploader_ids<'a>(profile: &'a Profile, me: &'a Myself) -> Vec<&'a str> {
+    let mut ids = vec![profile.user.id.as_str()];
+    if profile.friendship == Friendship::Me {
+        ids.extend(me.account.as_deref());
+    }
+    ids.retain(|id| !id.is_empty());
+    ids
+}
+
+/// The levels of `online` uploaded under one of `ids`, newest first as the Levels page sorts them.
+fn uploaded_by<'a>(online: &'a [Level], ids: &[&str]) -> Vec<&'a Level> {
+    let mut theirs: Vec<&Level> = online
+        .iter()
+        .filter(|l| ids.contains(&l.uploader.id.as_str()))
+        .collect();
+    theirs.sort_by(|a, b| {
+        b.updated.cmp(&a.updated).then_with(|| {
+            a.envelope
+                .name
+                .to_lowercase()
+                .cmp(&b.envelope.name.to_lowercase())
+        })
+    });
+    theirs
+}
+
+/// What a player's levels add up to: how many, and their plays and stars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LevelTotals {
+    levels: usize,
+    plays: u64,
+    stars: u64,
+}
+
+impl LevelTotals {
+    fn of(levels: &[&Level]) -> Self {
+        Self {
+            levels: levels.len(),
+            plays: levels.iter().map(|l| l.plays).sum(),
+            stars: levels.iter().map(|l| l.stars).sum(),
+        }
+    }
+}
+
+/// The addons of `ids` the shown game's store lists, in order: a profile shows each game's addons in that game.
+fn in_store(ids: &[String], listed: impl Fn(&str) -> bool) -> Vec<String> {
+    ids.iter().filter(|id| listed(id)).cloned().collect()
 }
 
 /// The banner's height on a page `width` wide.
@@ -596,16 +665,21 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
     if own && std::mem::take(&mut shell.social.profile.edit_when_loaded) {
         shell.open_profile_editor(window, cx);
     }
-    let me = shell.myself();
-    let view = &shell.social.profile;
-    let tt_id = match (&view.shown, &view.driver) {
-        (Some(s), _) => Some(tt_id_of(s, &me)),
-        (None, Some(d)) => Some(d.id.clone()),
-        (None, None) if shell.social.profile_target.is_none() => me.driver_id().map(str::to_owned),
-        (None, None) => None,
-    };
-    if let Some(id) = tt_id {
-        shell.tt_ensure(&id, cx);
+    match shell.games.active {
+        GameId::F1_25 => {
+            let me = shell.myself();
+            let view = &shell.social.profile;
+            let tt_id = match (&view.shown, &view.driver) {
+                (Some(s), _) => Some(tt_id_of(s, &me)),
+                (None, Some(d)) => Some(d.id.clone()),
+                (None, None) if shell.social.profile_target.is_none() => me.driver_id().map(str::to_owned),
+                (None, None) => None,
+            };
+            if let Some(id) = tt_id {
+                shell.tt_ensure(&id, cx);
+            }
+        }
+        GameId::Overcooked2 => shell.want_levels(cx),
     }
     let width = shell.layout.content_width - 2. * GUTTER;
     let back = shell.page_back_button(cx);
@@ -766,7 +840,14 @@ impl Shell {
     }
 
     fn profile_body(&self, profile: &Profile, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let stripe = profile.team.as_deref().and_then(team).map(|(_, c)| c);
+        let game = self.games.active;
+        let f1 = game == GameId::F1_25;
+        let stripe = profile
+            .team
+            .as_deref()
+            .and_then(team)
+            .map(|(_, c)| c)
+            .filter(|_| f1);
         let banner = self.profile_banner(&Banner::of(&profile.user, p), stripe, width, p);
         let ring = AVATAR + 2. * RING;
         let own = profile.friendship == Friendship::Me;
@@ -815,7 +896,7 @@ impl Shell {
                     .flex_wrap()
                     .items_center()
                     .children(badge_chips(&profile.user.badges, p))
-                    .children(self.rank_chip(&tt_id, p, cx))
+                    .children(f1.then(|| self.rank_chip(&tt_id, p, cx)).flatten())
                     .children(activity),
             );
         let overlap = ring * 0.45;
@@ -828,14 +909,28 @@ impl Shell {
             .child(who.pt(px(overlap + 12.)))
             .child(self.profile_actions(profile, p, cx).pt(px(overlap + 10.)));
         let tt = self.tt_laps(&tt_id);
-        let tabs = profile_tabs(&tt, self.social.profile.tab, profile.coop.len());
+        let theirs = match game {
+            GameId::F1_25 => Vec::new(),
+            GameId::Overcooked2 => uploaded_by(&self.levels.online, &uploader_ids(profile, &self.myself())),
+        };
+        let tabs = profile_tabs(
+            game,
+            &tt,
+            self.social.profile.tab,
+            profile.coop.len(),
+            theirs.len(),
+        );
         let tab = shown_tab(&tabs, self.social.profile.tab);
         let wide = width >= RAIL_FROM;
         let content = match tab {
-            ProfileTab::Overview => self.profile_overview(profile, &tt_id, &tabs, wide, p, cx),
+            ProfileTab::Overview if f1 => self.profile_overview(profile, &tt_id, &tabs, wide, p, cx),
+            ProfileTab::Overview => self.side_overview(profile, &theirs, p, cx),
             ProfileTab::TimeTrial => self.tt_full(&tt_id, p, cx),
             ProfileTab::Coop => self
                 .coop_cards(profile, &profile.coop, if wide { 3 } else { 2 }, p, cx)
+                .into_any_element(),
+            ProfileTab::Levels => self
+                .profile_levels(profile, &theirs, self.layout.content_width, false, p, cx)
                 .into_any_element(),
         };
         v_flex()
@@ -853,6 +948,7 @@ impl Shell {
     /// The page of a Time Trial driver with no launcher profile to show: their board name and picture, and their
     /// laps.
     fn driver_body(&self, driver: &Driver, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let f1 = self.games.active == GameId::F1_25;
         let banner = Banner {
             picture: None,
             colour: None,
@@ -882,7 +978,7 @@ impl Shell {
                     .gap(px(8.))
                     .flex_wrap()
                     .items_center()
-                    .children(self.rank_chip(&driver.id, p, cx))
+                    .children(f1.then(|| self.rank_chip(&driver.id, p, cx)).flatten())
                     .child(div().text_size(px(13.)).text_color(p.text_muted).child(hint)),
             );
         v_flex()
@@ -896,7 +992,9 @@ impl Shell {
                     .child(self.profile_avatar(self.tt_driver_face(driver, AVATAR, p), None, p))
                     .child(who.pt(px(ring * 0.45 + 12.))),
             )
-            .child(div().mt(px(24.)).child(self.tt_full(&driver.id, p, cx)))
+            .when(f1, |d| {
+                d.child(div().mt(px(24.)).child(self.tt_full(&driver.id, p, cx)))
+            })
             .into_any_element()
     }
 
@@ -996,7 +1094,7 @@ impl Shell {
         let row = h_flex()
             .gap(px(24.))
             .items_start()
-            .child(self.profile_facts(profile, p));
+            .child(self.profile_facts(profile, None, p));
         match tt {
             Some(tt) if wide => row
                 .child(column().children(coop).child(showcase))
@@ -1004,6 +1102,108 @@ impl Shell {
             tt => row.child(column().children(tt).children(coop).child(showcase)),
         }
         .into_any_element()
+    }
+
+    /// The overview in Overcooked 2: who they are and what their levels add up to on the left, then their newest
+    /// levels and the game's addons they show off.
+    fn side_overview(
+        &self,
+        profile: &Profile,
+        theirs: &[&Level],
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let column = self.layout.content_width - LEFT_W - 24.;
+        h_flex()
+            .gap(px(24.))
+            .items_start()
+            .child(self.profile_facts(profile, Some(LevelTotals::of(theirs)), p))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(24.))
+                    .child(self.profile_levels(profile, theirs, column, true, p, cx))
+                    .child(self.profile_showcase(profile, p, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// The levels a profile's player uploaded under their heading, or what is said when there are none. The
+    /// overview shows the newest few, with a link to the Levels tab when there are more.
+    fn profile_levels(
+        &self,
+        profile: &Profile,
+        theirs: &[&Level],
+        width: f32,
+        overview: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let count = theirs.len();
+        let most = if overview { LEVELS_OVERVIEW } else { count };
+        let title = match count {
+            0 => tr("Levels").to_owned(),
+            n => trf!("Levels \u{b7} {count}", count = n),
+        };
+        let heading = h_flex()
+            .gap(px(10.))
+            .items_center()
+            .child(section_heading(title, p))
+            .child(div().flex_1())
+            .when(count > most, |d| {
+                d.child(
+                    h_flex()
+                        .id("profile-levels-all")
+                        .gap(px(4.))
+                        .items_center()
+                        .text_size(px(13.))
+                        .text_color(p.accent_hover)
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(p.text))
+                        .child(trf!("All {count} levels", count = count))
+                        .child(Icon::new(IconName::ChevronRight).size(px(14.)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.social.profile.tab = ProfileTab::Levels;
+                            cx.notify();
+                        })),
+                )
+            });
+        let quiet = |text: &str| {
+            div()
+                .text_size(px(14.))
+                .text_color(p.text_placeholder)
+                .child(text.to_owned())
+        };
+        let listing = &self.levels;
+        let body = if count > 0 {
+            let shown: Vec<String> = theirs.iter().take(most).map(|l| l.id().to_owned()).collect();
+            let columns = if overview { LEVELS_OVERVIEW } else { usize::MAX };
+            let rows = self.level_rows(&shown, width, columns, p, cx);
+            v_flex().gap(px(14.)).children(rows)
+        } else if listing.online.is_empty() && listing.fetching {
+            v_flex().child(quiet(tr("Checking the levels server…")))
+        } else if listing.online.is_empty() && listing.trouble.is_some() {
+            v_flex().child(quiet(tr("Couldn't reach the levels server.")))
+        } else if profile.friendship == Friendship::Me {
+            v_flex().child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(quiet(tr("Levels you upload show here")))
+                    .child(
+                        Button::new("profile-levels-open")
+                            .outline()
+                            .small()
+                            .icon(IconName::ChefHat)
+                            .label(tr("Open Levels"))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Levels, cx))),
+                    ),
+            )
+        } else {
+            v_flex().child(quiet(tr("No levels yet")))
+        };
+        v_flex().gap(px(12.)).child(heading).child(body)
     }
 
     /// Every Co-op career of the profile, under its heading: the Co-op tab.
@@ -1237,7 +1437,9 @@ impl Shell {
         )
     }
 
-    fn profile_facts(&self, profile: &Profile, p: Palette) -> Div {
+    /// Who they are: about, country, member since and friends; in F1 25 their favourite team, and in a game with
+    /// levels what their `levels` add up to.
+    fn profile_facts(&self, profile: &Profile, levels: Option<LevelTotals>, p: Palette) -> Div {
         let block = |title: &str, value: AnyElement| {
             v_flex()
                 .gap(px(6.))
@@ -1257,15 +1459,30 @@ impl Shell {
         } else {
             text(profile.bio.clone(), false)
         };
-        let team = match profile.team.as_deref().and_then(team) {
-            Some((name, colour)) => h_flex()
-                .gap(px(8.))
-                .items_center()
-                .child(div().w(px(6.)).h(px(18.)).rounded(px(2.)).bg(colour))
-                .child(div().text_size(px(14.)).child(name))
-                .into_any_element(),
-            None => text(tr("Not picked").to_owned(), true),
-        };
+        let team = levels
+            .is_none()
+            .then(|| match profile.team.as_deref().and_then(team) {
+                Some((name, colour)) => h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(div().w(px(6.)).h(px(18.)).rounded(px(2.)).bg(colour))
+                    .child(div().text_size(px(14.)).child(name))
+                    .into_any_element(),
+                None => text(tr("Not picked").to_owned(), true),
+            });
+        let made = levels.map(|t| {
+            h_flex()
+                .gap(px(24.))
+                .child(block(tr("Levels"), text(t.levels.to_string(), false)))
+                .child(block(
+                    tr("Plays"),
+                    text(crate::ui::format::compact(t.plays), false),
+                ))
+                .child(block(
+                    tr("Stars"),
+                    text(crate::ui::format::compact(t.stars), false),
+                ))
+        });
         let country = match profile.country.as_deref() {
             Some(code) => h_flex()
                 .gap(px(8.))
@@ -1311,7 +1528,7 @@ impl Shell {
             .border_color(p.border_variant)
             .bg(p.surface)
             .child(block(tr("About"), about))
-            .child(block(tr("Favourite team"), team))
+            .children(team.map(|t| block(tr("Favourite team"), t)))
             .child(block(tr("Country"), country))
             .child(
                 h_flex()
@@ -1325,20 +1542,18 @@ impl Shell {
                         text(profile.stats.friends.to_string(), false),
                     )),
             )
+            .children(made)
             .children(mutual)
     }
 
-    /// The addons they show off and the ones they published, those the catalog has.
+    /// The addons they show off and the ones they published, those the shown game's catalog has, and how many addon
+    /// comments they left. Someone else's empty showcase is left out; your own says how to fill it.
     fn profile_showcase(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> Div {
         let heading = |title: String| section_heading(title, p);
-        let listed = |ids: &[String]| -> Vec<String> {
-            ids.iter()
-                .filter(|id| self.browser.find(id).is_some())
-                .cloned()
-                .collect()
-        };
+        let listed = |ids: &[String]| in_store(ids, |id| self.browser.has(id));
         let showcase = listed(&profile.showcase);
         let published = listed(&profile.published);
+        let own = profile.friendship == Friendship::Me;
         let cards = |ids: &[String], key: &'static str, cx: &mut Context<Self>| {
             div()
                 .w_full()
@@ -1347,29 +1562,39 @@ impl Shell {
                 .gap(px(12.))
                 .children(ids.iter().filter_map(|id| self.showcase_card(id, key, p, cx)))
         };
-        let mut col = v_flex().flex_1().min_w_0().gap(px(14.));
-        col = col.child(heading(tr("Showcase").to_owned()));
-        col = if showcase.is_empty() {
-            col.child(div().text_size(px(14.)).text_color(p.text_placeholder).child(
-                if profile.friendship == Friendship::Me {
-                    tr("Pick up to four addons to show here in Edit profile.")
-                } else {
-                    tr("Nothing in the showcase yet.")
-                },
-            ))
-        } else {
-            col.child(cards(&showcase, "showcase", cx))
-        };
-        if !published.is_empty() {
-            col = col
-                .child(div().h(px(8.)))
-                .child(heading(trf!(
-                    "Published addons · {count}",
-                    count = published.len()
-                )))
-                .child(cards(&published, "published", cx));
+        let mut sections: Vec<Div> = Vec::new();
+        if !showcase.is_empty() {
+            sections.push(
+                v_flex()
+                    .gap(px(14.))
+                    .child(heading(tr("Showcase").to_owned()))
+                    .child(cards(&showcase, "showcase", cx)),
+            );
+        } else if own {
+            sections.push(
+                v_flex()
+                    .gap(px(14.))
+                    .child(heading(tr("Showcase").to_owned()))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(p.text_placeholder)
+                            .child(tr("Pick up to four addons to show here in Edit profile.")),
+                    ),
+            );
         }
-        col.child(div().h(px(8.))).child(
+        if !published.is_empty() {
+            sections.push(
+                v_flex()
+                    .gap(px(14.))
+                    .child(heading(trf!(
+                        "Published addons · {count}",
+                        count = published.len()
+                    )))
+                    .child(cards(&published, "published", cx)),
+            );
+        }
+        v_flex().flex_1().min_w_0().gap(px(36.)).children(sections).child(
             h_flex()
                 .gap(px(8.))
                 .items_center()
@@ -1530,16 +1755,32 @@ mod tests {
         };
         let menu = me.target(None);
         let tt_id = tt_id_of(&own, &me);
-        let menu_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::Overview, own.coop.len());
+        let menu_tabs = profile_tabs(
+            GameId::F1_25,
+            &TtLaps::Laps,
+            ProfileTab::Overview,
+            own.coop.len(),
+            0,
+        );
         for path in [account, mock::ME, "swofty", "@Swofty"] {
             assert_eq!(me.target(Some(path.into())), menu, "{path}");
-            let board_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::TimeTrial, own.coop.len());
+            let board_tabs = profile_tabs(
+                GameId::F1_25,
+                &TtLaps::Laps,
+                ProfileTab::TimeTrial,
+                own.coop.len(),
+                0,
+            );
             assert_eq!(board_tabs, menu_tabs, "{path}");
         }
         assert_eq!(
             menu_tabs,
             [ProfileTab::Overview, ProfileTab::TimeTrial, ProfileTab::Coop]
         );
+        let oc2_menu = profile_tabs(GameId::Overcooked2, &TtLaps::Laps, ProfileTab::Overview, 3, 5);
+        let oc2_board = profile_tabs(GameId::Overcooked2, &TtLaps::Laps, ProfileTab::TimeTrial, 3, 5);
+        assert_eq!(oc2_menu, oc2_board);
+        assert_eq!(oc2_menu, [ProfileTab::Overview, ProfileTab::Levels]);
         assert_eq!(tt_id, account);
         let boards = Myself {
             driver: Some("2137".into()),
@@ -1560,6 +1801,126 @@ mod tests {
         assert_eq!(tt_id_of(&friend, &me), mock::JORDI);
     }
 
+    fn level(id: &str, name: &str, uploader: &str, plays: u64, stars: u64, updated: &str) -> Level {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "name": name,
+            "uploader": {"id": uploader, "name": "chef"},
+            "plays": plays,
+            "stars": stars,
+            "updated": updated,
+        }))
+        .expect("a level")
+    }
+
+    #[test]
+    fn tabs_follow_the_game_shown() {
+        use ProfileTab::*;
+        let f1 =
+            |tt: &TtLaps, chosen, careers, levels| profile_tabs(GameId::F1_25, tt, chosen, careers, levels);
+        let oc2 = |tt: &TtLaps, chosen, careers, levels| {
+            profile_tabs(GameId::Overcooked2, tt, chosen, careers, levels)
+        };
+        assert_eq!(f1(&TtLaps::Laps, Overview, 3, 9), [Overview, TimeTrial, Coop]);
+        assert_eq!(oc2(&TtLaps::Laps, TimeTrial, 3, 0), [Overview]);
+        assert_eq!(oc2(&TtLaps::Nothing, Overview, 0, LEVELS_OVERVIEW), [Overview]);
+        assert_eq!(
+            oc2(&TtLaps::Nothing, Overview, 0, LEVELS_OVERVIEW + 1),
+            [Overview, Levels]
+        );
+        let switched = oc2(&TtLaps::Laps, TimeTrial, 3, 5);
+        assert_eq!(shown_tab(&switched, TimeTrial), Overview);
+        assert_eq!(shown_tab(&switched, Coop), Overview);
+        assert_eq!(shown_tab(&switched, Levels), Levels);
+        let back = f1(&TtLaps::Laps, Levels, 3, 5);
+        assert_eq!(shown_tab(&back, Levels), Overview);
+        assert_eq!(shown_tab(&back, TimeTrial), TimeTrial);
+    }
+
+    #[test]
+    fn a_profile_shows_the_levels_its_player_uploaded_newest_first_and_what_they_add_up_to() {
+        let online = vec![
+            level(
+                "aaaaaaaaaaaa",
+                "Rush Hour",
+                mock::JORDI,
+                40,
+                3,
+                "2026-11-29T01:00:00Z",
+            ),
+            level("bbbbbbbbbbbb", "Hatch", mock::ME, 9, 1, "2026-11-30T01:00:00Z"),
+            level("cccccccccccc", "Draft", mock::JORDI, 2, 0, "2026-12-02T01:00:00Z"),
+            level("dddddddddddd", "Another", "", 100, 50, "2026-12-03T01:00:00Z"),
+        ];
+        let ids = |levels: &[&Level]| levels.iter().map(|l| l.id().to_owned()).collect::<Vec<_>>();
+        let jordi = uploaded_by(&online, &[mock::JORDI]);
+        assert_eq!(ids(&jordi), ["cccccccccccc", "aaaaaaaaaaaa"]);
+        assert_eq!(
+            LevelTotals::of(&jordi),
+            LevelTotals {
+                levels: 2,
+                plays: 42,
+                stars: 3
+            }
+        );
+        assert_eq!(LevelTotals::of(&[]), LevelTotals::default());
+        assert!(uploaded_by(&online, &[mock::STRANGER]).is_empty());
+        let account = "873815509097918504";
+        let me = Myself {
+            account: Some(account.into()),
+            social: Some((mock::ME.into(), "swofty".into())),
+            driver: None,
+        };
+        let own = Profile {
+            user: UserCard {
+                id: mock::ME.into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Me,
+            ..Profile::default()
+        };
+        assert_eq!(uploader_ids(&own, &me), [mock::ME, account]);
+        let friend = Profile {
+            user: UserCard {
+                id: mock::JORDI.into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Friends,
+            ..Profile::default()
+        };
+        assert_eq!(uploader_ids(&friend, &me), [mock::JORDI]);
+        assert_eq!(uploader_ids(&Profile::default(), &me), Vec::<&str>::new());
+        let both = [
+            level(
+                "eeeeeeeeeeee",
+                "Old account",
+                account,
+                5,
+                0,
+                "2026-12-01T00:00:00Z",
+            ),
+            online[1].clone(),
+        ];
+        let mine = uploaded_by(&both, &uploader_ids(&own, &me));
+        assert_eq!(ids(&mine), ["eeeeeeeeeeee", "bbbbbbbbbbbb"]);
+    }
+
+    #[test]
+    fn showcase_and_published_addons_show_in_their_own_game() {
+        let f1 = ["swofty.f1-1990", "swofty.career-editor"];
+        let oc2 = ["swofty.hello-kitchen", "swofty.sky-works"];
+        let showcase: Vec<String> = ["swofty.f1-1990", "swofty.hello-kitchen", "swofty.career-editor"]
+            .map(String::from)
+            .to_vec();
+        let published = vec!["swofty.sky-works".to_owned()];
+        let in_f1 = |ids: &[String]| in_store(ids, |id| f1.contains(&id));
+        let in_oc2 = |ids: &[String]| in_store(ids, |id| oc2.contains(&id));
+        assert_eq!(in_f1(&showcase), ["swofty.f1-1990", "swofty.career-editor"]);
+        assert_eq!(in_oc2(&showcase), ["swofty.hello-kitchen"]);
+        assert!(in_f1(&published).is_empty());
+        assert_eq!(in_oc2(&published), ["swofty.sky-works"]);
+    }
+
     #[test]
     fn the_banner_grows_with_the_page_between_its_limits() {
         assert_eq!(banner_height(1000.), BANNER_MIN);
@@ -1570,20 +1931,35 @@ mod tests {
     #[test]
     fn tabs_follow_what_the_profile_has() {
         use ProfileTab::*;
-        assert_eq!(profile_tabs(&TtLaps::Nothing, Overview, 0), [Overview]);
-        assert_eq!(profile_tabs(&TtLaps::Laps, Overview, 2), [Overview, TimeTrial]);
         assert_eq!(
-            profile_tabs(&TtLaps::Laps, Overview, 3),
+            profile_tabs(GameId::F1_25, &TtLaps::Nothing, Overview, 0, 0),
+            [Overview]
+        );
+        assert_eq!(
+            profile_tabs(GameId::F1_25, &TtLaps::Laps, Overview, 2, 0),
+            [Overview, TimeTrial]
+        );
+        assert_eq!(
+            profile_tabs(GameId::F1_25, &TtLaps::Laps, Overview, 3, 0),
             [Overview, TimeTrial, Coop]
         );
-        assert_eq!(profile_tabs(&TtLaps::Loading, Overview, 0), [Overview]);
         assert_eq!(
-            profile_tabs(&TtLaps::Loading, TimeTrial, 0),
+            profile_tabs(GameId::F1_25, &TtLaps::Loading, Overview, 0, 0),
+            [Overview]
+        );
+        assert_eq!(
+            profile_tabs(GameId::F1_25, &TtLaps::Loading, TimeTrial, 0, 0),
             [Overview, TimeTrial]
         );
         let down = TtLaps::Failed("offline".into());
-        assert_eq!(profile_tabs(&down, TimeTrial, 0), [Overview, TimeTrial]);
-        assert_eq!(profile_tabs(&TtLaps::Nothing, TimeTrial, 0), [Overview]);
+        assert_eq!(
+            profile_tabs(GameId::F1_25, &down, TimeTrial, 0, 0),
+            [Overview, TimeTrial]
+        );
+        assert_eq!(
+            profile_tabs(GameId::F1_25, &TtLaps::Nothing, TimeTrial, 0, 0),
+            [Overview]
+        );
         assert_eq!(shown_tab(&[Overview], TimeTrial), Overview);
         assert_eq!(shown_tab(&[Overview, Coop], Coop), Coop);
     }
@@ -1651,6 +2027,7 @@ mod tests {
                 kind: swofty_core::social::ActivityKind::Playing,
                 text: "In F1 25".into(),
                 room: None,
+                game: None,
             }),
             since: 0,
         };

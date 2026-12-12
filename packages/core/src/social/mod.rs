@@ -80,6 +80,10 @@ pub struct Activity {
     pub text: String,
     #[serde(default)]
     pub room: Option<RoomRef>,
+    /// The game it is in, such as `overcooked_2`: the one being played, or the launcher's open game. An older
+    /// launcher sends none, which means F1 25 while playing.
+    #[serde(default)]
+    pub game: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +122,8 @@ pub struct ActivityReport {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -387,6 +393,8 @@ pub enum NotificationKind {
     FriendRequest,
     FriendAccepted,
     RoomInvite,
+    /// A friend asks you to play a game with them; `data.game` names it.
+    GameInvite,
     CommentOnAddon,
     CommentReply,
     CommentPinned,

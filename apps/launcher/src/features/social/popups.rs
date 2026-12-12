@@ -1,6 +1,6 @@
-//! Which social events pop up a card, and posting it: new messages, friend requests and acceptances, room
-//! invites, comments and friends coming online, each behind its Settings › Notifications switch, all held back
-//! while the player is busy.
+//! Which social events pop up a card, and posting it: new messages, friend requests and acceptances, room and
+//! game invites, comments and friends coming online, each behind its Settings › Notifications switch, all held
+//! back while the player is busy.
 
 use gpui_kit::*;
 use swofty_core::session::SocialPopups;
@@ -8,6 +8,7 @@ use swofty_core::social::{NotificationKind, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::Social;
+use super::invite::invited_game;
 use super::state::Arrived;
 use crate::shell::Shell;
 use crate::shell::notices::{Toast, ToastKind, post_toast};
@@ -23,6 +24,8 @@ pub(crate) enum Act {
     Request(String),
     /// Join and Decline on this room invite.
     Invite(swofty_core::social::Notification),
+    /// Play and Decline on this game invite.
+    Play(swofty_core::social::Notification),
     /// View: opens the comment.
     Comment(swofty_core::social::Notification),
     None,
@@ -131,6 +134,12 @@ pub(crate) fn popup_for(
                     trf!("Pinned your comment on {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
+                NotificationKind::GameInvite => (
+                    prefs.invites,
+                    ToastKind::GameInvite,
+                    trf!("Asked you to play {game}", game = invited_game(n)?.info().name),
+                    Act::Play(n.clone()),
+                ),
                 NotificationKind::System | NotificationKind::Other => return None,
             };
             on.then(|| Popup {
@@ -203,6 +212,19 @@ pub(crate) fn post(popup: Popup, cx: &mut Context<Shell>) {
                 .action(tr("Join"), move |window, cx| {
                     join.update(cx, |s, cx| Social::join_invite(s, &n, window, cx))
                         .ok();
+                })
+                .action(tr("Decline"), move |_, cx| {
+                    decline
+                        .update(cx, |s, cx| s.social.decline_invite(&other, cx))
+                        .ok();
+                })
+        }
+        Act::Play(n) => {
+            let (play, decline) = (shell.clone(), shell);
+            let other = n.clone();
+            toast
+                .action(tr("Play"), move |window, cx| {
+                    play.update(cx, |s, cx| s.play_from_invite(&n, window, cx)).ok();
                 })
                 .action(tr("Decline"), move |_, cx| {
                     decline

@@ -7,11 +7,13 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::social::clock;
-use swofty_core::social::{Friend, Message, Status, UserCard};
+use swofty_core::social::{Friend, Message, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::format::{self, Line, Part};
+use super::invite::{InviteTo, game_invite_sent, invite_for};
 use super::session::now_ms;
 use super::state::{Conversation, Pending};
 use crate::shell::Shell;
@@ -59,6 +61,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let now = super::session::now_secs();
+        let shown = self.games.active;
         let join = user
             .presence
             .as_ref()
@@ -66,8 +69,19 @@ impl Shell {
             .and_then(|a| a.room.as_ref())
             .filter(|r| r.joinable)
             .and_then(|r| r.code.clone())
-            .filter(|_| !self.rooms.in_room());
-        let invite = self.invite_target(user);
+            .filter(|_| shown == GameId::F1_25 && !self.rooms.in_room());
+        let room = self
+            .rooms
+            .room_state()
+            .and_then(|state| state.room.as_ref())
+            .map(|r| r.code.clone());
+        let invite = invite_for(shown, room.as_deref(), user).map(|to| {
+            let sent = self
+                .social
+                .invites
+                .invited(&user.id, &to, std::time::Instant::now());
+            (to, sent)
+        });
         let id = user.id.clone();
         let menu_open = self.social.ui.menu;
         h_flex()
@@ -120,15 +134,23 @@ impl Shell {
                         this.social_join_room(code.clone(), window, cx);
                     }))
             }))
-            .children(invite.map(|(code, sent)| {
-                let to = id.clone();
+            .children(invite.map(|(to, sent)| {
+                let friend = id.clone();
+                let (label, tip) = match &to {
+                    InviteTo::Room(_) => (tr("Invite to room"), None),
+                    InviteTo::Game(game) => (tr("Invite to play"), Some(game_invite_sent(*game))),
+                };
                 Button::new("chat-invite")
                     .outline()
                     .tap_sm()
                     .icon(if sent { IconName::Check } else { IconName::Send })
-                    .label(if sent { tr("Invited") } else { tr("Invite to room") })
+                    .label(if sent { tr("Invited") } else { label })
                     .disabled(sent)
-                    .on_click(cx.listener(move |this, _, _, cx| this.invite(to.clone(), code.clone(), cx)))
+                    .when_some(tip.filter(|_| sent), |b, tip| b.tooltip(tip))
+                    .on_click(cx.listener(move |this, _, _, cx| match to.clone() {
+                        InviteTo::Room(code) => this.invite(friend.clone(), code, cx),
+                        InviteTo::Game(game) => this.invite_to_game(friend.clone(), game, cx),
+                    }))
             }))
             .child(
                 Button::new("chat-profile")
@@ -156,23 +178,6 @@ impl Shell {
                     )
                     .when(menu_open, |d| d.child(self.friend_menu(user, p, cx))),
             )
-    }
-
-    /// The room code to invite `user` to and whether they were just invited: only while this launcher is in a
-    /// room they aren't in, and they show as online, away or busy.
-    fn invite_target(&self, user: &UserCard) -> Option<(String, bool)> {
-        let code = self.rooms.room_state()?.room.as_ref()?.code.clone();
-        let presence = user.presence.as_ref()?;
-        let theirs = presence
-            .activity
-            .as_ref()
-            .and_then(|a| a.room.as_ref())
-            .and_then(|r| r.code.as_deref());
-        let reachable = matches!(presence.status, Status::Online | Status::Away | Status::Dnd);
-        (reachable && theirs != Some(code.as_str())).then(|| {
-            let sent = self.social.invites.invited(&user.id, std::time::Instant::now());
-            (code, sent)
-        })
     }
 
     fn friend_menu(&self, user: &UserCard, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -4,14 +4,16 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::online::server::sign_in::Ban;
 use swofty_core::social::{Badge, Friend, FriendRequest, UserCard, clock};
 use swofty_i18n::{tr, trf};
 
 use super::format;
+use super::invite::{InviteTo, game_invite_sent};
 use super::session::now_secs;
 use super::state::Load;
 use crate::shell::Shell;
@@ -130,13 +132,12 @@ impl Shell {
     fn friends_rail(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let query = self.social.ui.search.read(cx).value().trim().to_lowercase();
         let d = &self.social.data;
+        let shown = self.games.active;
         let incoming: Vec<&FriendRequest> = d.incoming.iter().filter(|r| matches(&r.user, &query)).collect();
         let outgoing: Vec<&FriendRequest> = d.outgoing.iter().filter(|r| matches(&r.user, &query)).collect();
-        let online: Vec<&Friend> = d
-            .online()
-            .into_iter()
-            .filter(|f| matches(&f.user, &query))
-            .collect();
+        let (playing, online) = d.by_game(shown);
+        let playing: Vec<&Friend> = playing.into_iter().filter(|f| matches(&f.user, &query)).collect();
+        let online: Vec<&Friend> = online.into_iter().filter(|f| matches(&f.user, &query)).collect();
         let offline: Vec<&Friend> = d
             .offline()
             .into_iter()
@@ -151,6 +152,14 @@ impl Shell {
                 l.child(section_head(tr("Requests"), requests, p))
                     .children(incoming.iter().map(|r| self.request_row(r, true, now, p, cx)))
                     .children(outgoing.iter().map(|r| self.request_row(r, false, now, p, cx)))
+            })
+            .when(!playing.is_empty(), |l| {
+                l.child(section_head(
+                    &trf!("Playing {game}", game = shown.info().name),
+                    playing.len(),
+                    p,
+                ))
+                .children(playing.iter().map(|f| self.friend_row(f, false, now, p, cx)))
             })
             .when(!online.is_empty(), |l| {
                 l.child(section_head(tr("Online"), online.len(), p))
@@ -192,10 +201,12 @@ impl Shell {
             .child(match nobody {
                 true => v_flex()
                     .flex_1()
-                    .child(
-                        EmptyState::new(IconName::Users, tr("No friends yet"))
-                            .body(tr("Add friends by their username to chat and race together.")),
-                    )
+                    .child(EmptyState::new(IconName::Users, tr("No friends yet")).body(
+                        match self.games.active {
+                            GameId::F1_25 => tr("Add friends by their username to chat and race together."),
+                            _ => tr("Add friends by their username to chat and play together."),
+                        },
+                    ))
                     .into_any_element(),
                 false => div()
                     .id("friends-rail")
@@ -344,6 +355,7 @@ impl Shell {
     }
 
     fn friends_landing(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.games.active;
         let handle = self
             .social
             .data
@@ -379,12 +391,10 @@ impl Shell {
                                     .font_weight(FontWeight::BOLD)
                                     .child(tr("Your friends")),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(p.text_muted)
-                                    .child(tr("Pick a friend on the left to chat, or add someone new.")),
-                            ),
+                            .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
+                                "Everyone you added, in every game. Friends playing {game} show first.",
+                                game = shown.info().name
+                            ))),
                     )
                     .child(
                         h_flex()
@@ -439,8 +449,81 @@ impl Shell {
                                     .on_click(cx.listener(|this, _, _, cx| this.social_copy_handle(cx))),
                             ),
                     )
-                    .child(self.recent_section("landing-recent", 8, p, cx)),
+                    .child(match shown {
+                        GameId::F1_25 => self.recent_section("landing-recent", 8, p, cx),
+                        game => self.play_together(game, p, cx),
+                    }),
             )
+            .into_any_element()
+    }
+
+    /// "Play <game> together": the friends online now, those in the game first, each with Invite, or the line
+    /// saying nobody is.
+    fn play_together(&self, game: GameId, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (playing, rest) = self.social.data.by_game(game);
+        let friends: Vec<&Friend> = playing.into_iter().chain(rest).collect();
+        let now = now_secs();
+        let at = std::time::Instant::now();
+        let to = InviteTo::Game(game);
+        let rows: Vec<AnyElement> = friends
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let u = &f.user;
+                let sent = self.social.invites.invited(&u.id, &to, at);
+                let (friend, open) = (u.id.clone(), u.id.clone());
+                h_flex()
+                    .id(SharedString::from(format!("play-together-{}", u.id)))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .gap(px(12.))
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.hover))
+                    .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
+                    .on_click(cx.listener(move |this, _, window, cx| this.social_select(&open, window, cx)))
+                    .child(self.social_face_dot(u, 32., p.surface, p))
+                    .child(name_lines(&display_name(u), &format::status_line(u, now), p))
+                    .child(
+                        Button::new(SharedString::from(format!("play-invite-{}", u.id)))
+                            .when_else(sent, |b| b.ghost().icon(IconName::Check), |b| b.primary())
+                            .tap_sm()
+                            .label(if sent { tr("Invited") } else { tr("Invite") })
+                            .disabled(sent)
+                            .when(sent, |b| b.tooltip(game_invite_sent(game)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.invite_to_game(friend.clone(), game, cx);
+                            })),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        v_flex()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_placeholder)
+                    .child(trf!("Play {game} together", game = game.info().name).to_uppercase()),
+            )
+            .child(match rows.is_empty() {
+                true => div()
+                    .py(px(6.))
+                    .text_size(px(13.))
+                    .text_color(p.text_muted)
+                    .child(tr("None of your friends are online right now."))
+                    .into_any_element(),
+                false => v_flex()
+                    .rounded(px(10.))
+                    .bg(p.surface)
+                    .border_1()
+                    .border_color(p.border_variant)
+                    .overflow_hidden()
+                    .children(rows)
+                    .into_any_element(),
+            })
             .into_any_element()
     }
 
@@ -516,9 +599,12 @@ impl Shell {
                     .when_some(profile.filter(|pr| !pr.bio.is_empty()), |d, pr| {
                         d.child(fact(tr("About"), pr.bio.clone()))
                     })
-                    .when_some(profile.and_then(|pr| pr.team.clone()), |d, team| {
-                        d.child(fact(tr("Favourite team"), team_name(&team)))
-                    })
+                    .when_some(
+                        profile
+                            .and_then(|pr| pr.team.clone())
+                            .filter(|_| self.games.active == GameId::F1_25),
+                        |d, team| d.child(fact(tr("Favourite team"), team_name(&team))),
+                    )
                     .when_some(profile.filter(|pr| pr.mutual > 0), |d, pr| {
                         d.child(fact(
                             tr("Mutual friends"),

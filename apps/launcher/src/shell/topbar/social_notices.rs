@@ -6,6 +6,7 @@ use swofty_core::social::{Notification, NotificationKind};
 use swofty_i18n::{tr, trf};
 
 use crate::features::social::Social;
+use crate::features::social::invite::invited_game;
 use crate::shell::Shell;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
@@ -33,6 +34,7 @@ pub(super) enum Act {
     Accept,
     Decline,
     Join,
+    Play,
     DeclineInvite,
     Message,
     View,
@@ -44,21 +46,28 @@ impl Act {
             Self::Accept => tr("Accept"),
             Self::Decline | Self::DeclineInvite => tr("Decline"),
             Self::Join => tr("Join"),
+            Self::Play => tr("Play"),
             Self::Message => tr("Message"),
             Self::View => tr("View"),
         }
     }
 
     fn primary(self) -> bool {
-        matches!(self, Self::Accept | Self::Join | Self::Message | Self::View)
+        matches!(
+            self,
+            Self::Accept | Self::Join | Self::Play | Self::Message | Self::View
+        )
     }
 }
 
 pub(super) use swofty_core::time::now_secs;
 
-/// Whether a room invite ran out at `now`.
+/// Whether a room or game invite ran out at `now`.
 pub(super) fn expired(n: &Notification, now: i64) -> bool {
-    n.kind == NotificationKind::RoomInvite && n.data["expires_at"].as_i64().is_some_and(|at| at <= now)
+    matches!(
+        n.kind,
+        NotificationKind::RoomInvite | NotificationKind::GameInvite
+    ) && n.data["expires_at"].as_i64().is_some_and(|at| at <= now)
 }
 
 /// The words of a social notification, or none for a kind this launcher doesn't know.
@@ -128,6 +137,17 @@ pub(super) fn words(n: &Notification) -> Option<Words> {
                 detail: body,
             });
         }
+        NotificationKind::GameInvite => {
+            let game = invited_game(n)?;
+            (
+                trf!(
+                    "{name} asked you to play {game}",
+                    name = actor,
+                    game = game.info().name
+                ),
+                None,
+            )
+        }
         NotificationKind::Other => return None,
     };
     Some(Words {
@@ -142,6 +162,7 @@ pub(super) fn acts(kind: NotificationKind) -> &'static [Act] {
     match kind {
         NotificationKind::FriendRequest => &[Act::Accept, Act::Decline],
         NotificationKind::RoomInvite => &[Act::Join, Act::DeclineInvite],
+        NotificationKind::GameInvite => &[Act::Play, Act::DeclineInvite],
         NotificationKind::FriendAccepted => &[Act::Message],
         NotificationKind::CommentOnAddon
         | NotificationKind::CommentReply
@@ -190,7 +211,7 @@ impl Shell {
                     button.outline().border_color(p.border)
                 };
                 button
-                    .disabled(gone && matches!(act, Act::Join | Act::DeclineInvite))
+                    .disabled(gone && matches!(act, Act::Join | Act::Play | Act::DeclineInvite))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.notice_act(act, &note, window, cx);
                     }))
@@ -265,6 +286,10 @@ impl Shell {
             Act::Join => {
                 self.navigation.popover = None;
                 Social::join_invite(self, n, window, cx);
+            }
+            Act::Play => {
+                self.navigation.popover = None;
+                self.play_from_invite(n, window, cx);
             }
             Act::Message => {
                 self.navigation.popover = None;
@@ -367,7 +392,35 @@ mod tests {
         ] {
             assert_eq!(acts(kind), &[Act::View]);
         }
+        assert_eq!(
+            acts(NotificationKind::GameInvite),
+            &[Act::Play, Act::DeclineInvite]
+        );
         assert!(acts(NotificationKind::System).is_empty());
+    }
+
+    #[test]
+    fn a_game_invite_names_the_game_and_runs_out_like_a_room_invite() {
+        let invite = note(
+            NotificationKind::GameInvite,
+            serde_json::json!({"invite_id": "i_1", "game": "overcooked_2", "expires_at": 500}),
+        );
+        let w = words(&invite).unwrap();
+        assert_eq!(
+            (w.sentence.as_str(), w.detail),
+            ("Jordi asked you to play Overcooked 2", None)
+        );
+        assert!(!expired(&invite, 499));
+        assert!(expired(&invite, 500));
+        assert!(
+            words(&note(
+                NotificationKind::GameInvite,
+                serde_json::json!({"game": "minecraft"})
+            ))
+            .is_none(),
+            "a game this launcher doesn't know is left out"
+        );
+        assert!(Act::Play.primary());
     }
 
     #[test]
