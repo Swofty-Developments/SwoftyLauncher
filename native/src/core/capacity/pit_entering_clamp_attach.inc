@@ -41,8 +41,7 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_PIT_ENTERING_CLAMP"))
         return;
-    const exact_attach::ExactBytes checks[] = {
-        {TYPE_CHECK_RVA, TYPE_CHECK}, {ROW_READ_RVA, ROW_READ}, {DONE_RVA, DONE}};
+    const exact_attach::ExactBytes checks[] = {{TYPE_CHECK_RVA, TYPE_CHECK}, {ROW_READ_RVA, ROW_READ}, {DONE_RVA, DONE}};
     const exact_attach::ExactHook hooks[] = {{{VEHICLE_READ_RVA, VEHICLE_READ}, vehicle_read}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane entering message"))
         return;
