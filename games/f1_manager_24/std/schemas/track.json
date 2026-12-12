@@ -207,7 +207,7 @@
       }
     },
     "levels": {
-      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels and full-screen map stay unless `keep` says otherwise; every other base level goes. Left out, the base track's scenery stays as it is.",
+      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels stay unless `keep` says otherwise; every other base level goes, its full-screen map too. Left out, or when an added level is in no container of the addon's `paks/`, the base track's scenery stays as it is.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -215,16 +215,16 @@
       ],
       "properties": {
         "add": {
-          "description": "The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez` (no dots: Unreal package names cannot hold one).",
+          "description": "The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez`: `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes (Unreal package names cannot hold a dot).",
           "type": "array",
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^/Game/[A-Za-z0-9_/-]+$"
+            "pattern": "^/Game(/[A-Za-z0-9_-]+)+$"
           }
         },
         "keep": {
-          "description": "The base track's levels to keep, each by a part of its package name (`Lighting_High`, `/FullScreenMap/`). Defaults to `[\"Lighting_High\", \"Lighting_Mobile\", \"/FullScreenMap/\"]`; `[]` drops them all.",
+          "description": "The base track's levels to keep, each by a part of its package name (`Lighting_High`, `/FullScreenMap/`). Defaults to `[\"Lighting_High\", \"Lighting_Mobile\"]`; `[]` drops them all.",
           "type": "array",
           "items": {
             "type": "string",

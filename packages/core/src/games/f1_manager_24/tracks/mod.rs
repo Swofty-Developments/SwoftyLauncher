@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use swofty_formats::unreal::zen::Package as Zen;
 
-use super::build::addons::OnAddon;
+use super::build::addons::{Kind, OnAddon};
 use super::build::apply::{Applier, Ctx, Out};
 use super::build::container::Package;
 use super::build::records::Record;
@@ -339,14 +339,13 @@ impl Applier for Tracks {
             }
         }
         let mut built = Vec::new();
-        for p in planned {
-            if let Some(levels) = &p.track.levels {
-                for missing in tiles::missing_in(&p.addon.dir, &levels.add) {
-                    out.warnings.push(format!(
-                        "{}: {}: track {}: no container in the addon's paks/ holds the level {missing}",
-                        p.record.addon, p.record.file, p.record.key
-                    ));
-                }
+        for mut p in planned {
+            if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
+                out.warnings.push(format!(
+                    "{}: {}: track {}: {why}; its levels are left out and the {} scenery stays",
+                    p.record.addon, p.record.file, p.record.key, p.base.key
+                ));
+                p.track.levels = None;
             }
             match level(&p, cx) {
                 Ok(package) => {
@@ -446,6 +445,19 @@ impl Applier for Tracks {
             }
         }
     }
+}
+
+/// Why a track's `levels` can't stream: a name that isn't a package name, an addon that places no `paks/`, or an
+/// added level no container of its `paks/` holds. Then the base's scenery stays as it is.
+fn levels_problem(addon: &OnAddon, levels: &Levels) -> Option<String> {
+    if let Some(bad) = levels.add.iter().find(|a| !tiles::level_name_ok(a)) {
+        return Some(format!("levels.add {bad:?} is not {}", tiles::LEVEL_NAME));
+    }
+    if !addon.carries(Kind::Pak) {
+        return Some("the addon places no paks/ (its kind needs \"track\" or \"pak\")".to_owned());
+    }
+    let missing = tiles::missing_in(&addon.dir, &levels.add);
+    (!missing.is_empty()).then(|| format!("no container in the addon's paks/ holds {}", missing.join(", ")))
 }
 
 fn left_out(r: &Record, e: &Error) -> String {

@@ -16,8 +16,8 @@ pub const ALWAYS_LOADED: &str = "Always_Loaded";
 /// What the stock always-loaded tiles stream within, in centimetres.
 pub const ALWAYS_DISTANCE: i32 = 1_000_000;
 /// The base tiles a track with its own scenery keeps unless it says otherwise: the lighting levels (the sky, sun,
-/// fog and post-process) and the race view's full-screen map.
-pub const DEFAULT_KEEP: [&str; 3] = ["Lighting_High", "Lighting_Mobile", "/FullScreenMap/"];
+/// fog and post-process). Not the full-screen map, which draws the base track's outline.
+pub const DEFAULT_KEEP: [&str; 2] = ["Lighting_High", "Lighting_Mobile"];
 
 /// A name as an export stores it: its index in the package's name map and its number (0 for none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,10 +339,8 @@ pub fn restream_level(level: &[u8], keep: &[String], add: &[String]) -> Result<V
     let mut names = zen.names.clone();
     let mut added = Vec::with_capacity(add.len());
     for a in add {
-        if !a.starts_with("/Game/") || !a.is_ascii() || a.contains(['.', ' ', '\\']) {
-            return Err(Error::Other(format!(
-                "levels.add: {a:?} is not a package name under /Game/"
-            )));
+        if !level_name_ok(a) {
+            return Err(Error::Other(format!("levels.add: {a:?} is not {LEVEL_NAME}")));
         }
         let (base, number) = split_number(a);
         let index = match names.iter().position(|n| n == base) {
@@ -378,6 +376,21 @@ pub fn restream_level(level: &[u8], keep: &[String], add: &[String]) -> Result<V
         }
     });
     Ok(zen.replace_export(at, &composition.to_bytes())?)
+}
+
+/// What a cooked level's package name must be, for messages.
+pub const LEVEL_NAME: &str = "/Game followed by segments of A-Z, a-z, 0-9, _ and - joined by single slashes";
+
+/// Whether `name` is a package name a track can stream: `/Game`, then one or more `/segment`s of `[A-Za-z0-9_-]+`.
+pub fn level_name_ok(name: &str) -> bool {
+    name.strip_prefix("/Game/").is_some_and(|rest| {
+        rest.split('/').all(|seg| {
+            !seg.is_empty()
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+    })
 }
 
 /// The levels of `add` that no container in the addon's `paks/` folder holds.
@@ -459,12 +472,11 @@ mod tests {
             kept,
             [
                 "/Game/Circuits/Bahrain/Levels/Lvl_Lighting_High",
-                "/Game/Circuits/Bahrain/FullScreenMap/Lvl_Bahrain_FullScreenMap",
                 "/Game/SwoftyTracks/Test/Lvl_Test",
             ]
         );
-        assert_eq!(c.tiles[2], Tile::always_loaded(name(5)));
-        assert_eq!(c.streaming, vec![0; 3]);
+        assert_eq!(c.tiles[1], Tile::always_loaded(name(5)));
+        assert_eq!(c.streaming, vec![0; 2]);
         assert_eq!(Composition::parse(&c.to_bytes()).unwrap(), c);
     }
 
@@ -482,6 +494,28 @@ mod tests {
         assert_eq!(split_number("/Game/T/Lvl_Track_02"), ("/Game/T/Lvl_Track_02", 0));
         assert_eq!(split_number("/Game/T/Lvl_Track"), ("/Game/T/Lvl_Track", 0));
         assert_eq!(split_number("/Game/T/Lvl_"), ("/Game/T/Lvl_", 0));
+    }
+
+    #[test]
+    fn level_names_are_game_paths_of_plain_segments() {
+        for ok in ["/Game/SwoftyTracks/Jerez/Lvl_Jerez", "/Game/Lvl", "/Game/A-b_9/C"] {
+            assert!(level_name_ok(ok), "{ok}");
+        }
+        for bad in [
+            "/Game/",
+            "/Game",
+            "/Game//Lvl",
+            "/Game/T/",
+            "/Game/T//Lvl",
+            "/Game/Swofty.Tracks/Lvl",
+            "/Game/T/Lvl Jerez",
+            "/Game\\T\\Lvl",
+            "/Engine/Lvl",
+            "Game/T/Lvl",
+            "/Game/T/Lv\u{e9}l",
+        ] {
+            assert!(!level_name_ok(bad), "{bad}");
+        }
     }
 
     #[test]
