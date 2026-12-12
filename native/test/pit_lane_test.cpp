@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <vector>
 
 namespace pl = swofty_core::capacity::pit_lane;
 namespace pit = swofty_core::capacity::pit;
@@ -244,6 +245,25 @@ void test_system_pair_owner_proof()
            "a car state read [sys + (id << 4) + 0x68] reads 26 in place and 27..63 in the extension, past the garage "
            "states");
     expect(pit::SYSTEM_GARAGE_END_OLD <= extension.start, "the garage states stay below the extension");
+
+    uint64_t need = extension.end;
+    cap::tag_place(pit::SYSTEM_PAIR_EXTENSION, cursor, extension, need);
+    constexpr uint64_t key = 0x8000'0000'5175'7a11ull, sys = 0x10000;
+    const uint64_t tag = cap::step_tag(pit::SYSTEM_PAIR_EXTENSION, sys, key);
+    uint64_t walked = sys + 0x68;
+    for (int i = 0; i < 28; i++) {
+        walked += pit::PAIR;
+        const uint64_t read_at = walked + uint64_t(extension.tag_delta);
+        walked = cap::stepped(extension, walked, read_at == sys + extension.tag ? tag : 0, key);
+        expect(walked == (i < 26 ? sys + 0x68 + (i + 1) * pit::PAIR : sys + 0x328 + (i - 26) * pit::PAIR),
+               "the state count walk (lea p, [sys + 0x68]; add p, 0x10) reads each pair's car state in turn");
+    }
+    expect(extension.tag >= extension.end && need > pit::SYSTEM_PAIRS_END, "the step tag sits past the pairs");
+    std::vector<std::byte> grown(need + alignof(pit::SystemPair));
+    const size_t skew = reinterpret_cast<uintptr_t>(grown.data()) % alignof(pit::SystemPair);
+    auto grown_owner = std::span{grown}.subspan(skew ? alignof(pit::SystemPair) - skew : 0).first(need);
+    expect(pit::system_owner_extent(grown_owner) && !pit::system_owner_extent(grown_owner.first(0x560)),
+           "an owner grown past the pairs by the step tag still holds the appended pairs");
 
     PairFixture first, other;
     pit::SystemPairLifetime lifetime, separate;
