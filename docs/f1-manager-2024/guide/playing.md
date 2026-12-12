@@ -60,7 +60,17 @@ swofty games                                                     # every game, w
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
 3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
-Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. Steam runs the game's install script the first time, and Play gives up after 180 seconds with `F1 Manager 2024 didn't start within 180 s; check Steam for an update or a message waiting, then press Play again`.
+Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. A first start can take minutes: Steam's install script, Proton setting up its prefix, the game's activation and its shader compiles. Play waits 300 seconds, and up to 900 while Steam is still starting the game:
+
+```text
+Steam is still starting F1 Manager 2024 after 300 s; waiting for it up to 900 s
+```
+
+Then it gives up with `F1 Manager 2024 didn't start within 900 s; if it starts later the launcher follows it, otherwise check Steam for an update or a message waiting, then press Play again`. A game that starts within 30 minutes after that shows as running, and the error goes away:
+
+```text
+play: F1 Manager 2024 started after Play gave up, pid 41234, session …/games/f1_manager_24/sessions/20261213-011500; following it
+```
 
 While the game runs, the play bar shows **Running · 2 addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
 
@@ -166,7 +176,7 @@ With nothing placed, it says `restored: nothing of the launcher's is left in …
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The dry-run's `-dx12` and the `game arguments:` line are from launch 8b691cf57 (D3D12 under Proton), after that run: replace with a fresh Linux run's lines. Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The dry-run's `-dx12` and the `game arguments:` line are from launch 8b691cf57 (D3D12 under Proton), after that run: replace with a fresh Linux run's lines. Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
 
 ## The SWOFTY menu
 
