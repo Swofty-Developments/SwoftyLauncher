@@ -16,7 +16,7 @@
       "not": {
         "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)"
       },
-      "description": "The movie for Windows: an MP4 in the addon (path from the addon's folder), H.264 (High or Main, 8-bit 4:2:0), 1920x1080, with an AAC track for its sound. The game moves on when it ends."
+      "description": "The movie for Windows: an MP4 in the addon (path from the addon's folder), H.264 (High or Main, 8-bit 4:2:0), 1920x1080. The game shows its picture and moves on when it ends; it doesn't play the file's own sound, and its front-end music plays under the startup movie."
     },
     "webm": {
       "type": "string",
@@ -25,7 +25,7 @@
       "not": {
         "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)"
       },
-      "description": "The same movie for Linux, where the game runs under Proton: a WebM in the addon (path from the addon's folder), VP9 (or VP8), 1920x1080, 8-bit 4:2:0, with an Opus track for its sound. Without it the record is left out on Linux."
+      "description": "The same movie for Linux, where the game runs under Proton: a WebM in the addon (path from the addon's folder), VP9 (or VP8), 1920x1080, 8-bit 4:2:0. Without it the record is left out on Linux."
     },
     "when": {
       "type": "object",
