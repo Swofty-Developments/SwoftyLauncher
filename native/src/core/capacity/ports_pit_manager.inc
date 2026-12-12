@@ -4,12 +4,6 @@
 // caches its spline handle. Their record sites index the box record extension, their handle sites the box handle
 // extension, and their safety car box compares and loads change from 12 to SAFETY_CAR_BOX. Read on the KB build and
 // Steam 1.0.145, whose bodies differ in length and offsets.
-//
-// Game_PitLane_SetInitialStatuses' two .data1 bodies, OnTrack (thunk KB 0x1434cf430, Steam 0x1434d19c0) and InGarage
-// (thunk KB 0x1434cf540, Steam 0x1434d1ad0): after the session start status of every car in the vehicle list they give
-// status 4 to the car whose record has garage index 99, the safety car, walking the records only up to id 26. Their
-// record reads index the vehicle record extension and the bound is VEHICLES - 1, so a safety car past id 26 (28 cars
-// and up) gets its status too.
 
 constexpr FnAt WRITER_THUNK_KB[] = {{Build::kb, 0x34c6900, "e9 cb 5f f4 0c"}};
 constexpr FnAt POSE_THUNK_KB[] = {{Build::kb, 0x34c6ba0, "e9 7b b1 f4 0c"}};
@@ -62,46 +56,3 @@ constexpr Port BOX_PORTS_STEAM[] = {
      .fn = {"<image>", POSE_THUNK_STEAM}},
 };
 static_assert(port::ports_ok(BOX_PORTS_KB) && port::ports_ok(BOX_PORTS_STEAM));
-
-constexpr FnAt ON_TRACK_THUNK_KB[] = {{Build::kb, 0x34cf430, "e9 3b a2 f7 0c"}};
-constexpr FnAt IN_GARAGE_THUNK_KB[] = {{Build::kb, 0x34cf540, "e9 7b f9 f7 0c"}};
-constexpr FnAt ON_TRACK_THUNK_STEAM[] = {{Build::steam_1_0_145, 0x34d19c0, "e9 3b f2 a1 0c"}};
-constexpr FnAt IN_GARAGE_THUNK_STEAM[] = {{Build::steam_1_0_145, 0x34d1ad0, "e9 6b f3 a1 0c"}};
-
-constexpr uint32_t LAST_RECORD = VEHICLES - 1;
-static_assert(LAST_RECORD <= 0x7f, "the bound is a sign-extended 8-bit immediate");
-
-constexpr uint16_t STATUS_SITES[] = {0xd9};
-constexpr PortImm STATUS_IMMS[] = {{0xca, 0x1a, LAST_RECORD}};
-constexpr uint16_t IN_GARAGE_SITES_STEAM[] = {0xe9};
-constexpr PortImm IN_GARAGE_IMMS_STEAM[] = {{0xda, 0x1a, LAST_RECORD}};
-
-constexpr Port STATUS_PORTS_KB[] = {
-    {.site = "initial statuses on track",
-     .length = 0x110,
-     .hash = 0x4574fc3c5f938d47ull,
-     .sites = STATUS_SITES,
-     .imms = STATUS_IMMS,
-     .fn = {"<image>", ON_TRACK_THUNK_KB}},
-    {.site = "initial statuses in garage",
-     .length = 0x110,
-     .hash = 0x80e7046632fb0180ull,
-     .sites = STATUS_SITES,
-     .imms = STATUS_IMMS,
-     .fn = {"<image>", IN_GARAGE_THUNK_KB}},
-};
-constexpr Port STATUS_PORTS_STEAM[] = {
-    {.site = "initial statuses on track",
-     .length = 0x110,
-     .hash = 0xf4ff7a69c005bb4aull,
-     .sites = STATUS_SITES,
-     .imms = STATUS_IMMS,
-     .fn = {"<image>", ON_TRACK_THUNK_STEAM}},
-    {.site = "initial statuses in garage",
-     .length = 0x120,
-     .hash = 0x00b6ce491045d7ecull,
-     .sites = IN_GARAGE_SITES_STEAM,
-     .imms = IN_GARAGE_IMMS_STEAM,
-     .fn = {"<image>", IN_GARAGE_THUNK_STEAM}},
-};
-static_assert(port::ports_ok(STATUS_PORTS_KB) && port::ports_ok(STATUS_PORTS_STEAM));
