@@ -30,9 +30,11 @@
 // the two builds the plan applies to. The ready hook follows the allocation in Game_GameConfig_AddAllSystems, checked
 // against the call to Game_PitLane_Ctor after it, and zeroes the extension; the constructor hook (pit_lane.cpp) then
 // makes the car states of vehicles 27 and up through the allocator of the stock ones, and the release hook frees them.
-// Its finish ports the body of Game_PitLane_IsBoxSafeToCross (ports_pit_system.inc), the check of the box next to a car
-// leaving its own, which stock looks only at boxes up to 11 and cars up to id 26: the port checks every team box and
-// reads the cars' states from the pair extension.
+// Its finish ports three .data1 bodies that read car states from the pairs (ports_pit_system.inc): the check of the box
+// next to a car leaving its own, Game_PitLane_IsBoxSafeToCross, which stock looks only at boxes up to 11 and cars up to
+// id 26 and the port lets check every team box; the pit lane's message 0x26 handler, which reads the car state of any
+// vehicle the manager plan's raised bounds pass it; and the garage crew event poster's logged car state. Their pair
+// reads index the pair extension.
 //
 // The manager plan keeps the 27 stock {allocator, vehicle record} pairs at +0x930 where they are and puts the pairs of
 // vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
@@ -389,17 +391,17 @@ bool finish_system(uint64_t, uint64_t)
 {
     const Build running = runtime::running_build();
     if (running != Build::kb && running != Build::steam_1_0_145) {
-        swofty::log("[cap] pit system: no port of Game_PitLane_IsBoxSafeToCross for this build, so a car leaving its box "
+        swofty::log("[cap] pit system: no ports of the pit lane's car state bodies for this build, so a car leaving its box "
                     "checks the box next to it only up to box 11 and that box's cars only up to id 26");
         return true;
     }
-    const PortSet sets[] = {
-        {SYSTEM_PAIRS_X, running == Build::kb ? std::span<const Port>(SAFE_PORTS_KB) : std::span<const Port>(SAFE_PORTS_STEAM)}};
+    const PortSet sets[] = {{SYSTEM_PAIRS_X, running == Build::kb ? std::span<const Port>(SYSTEM_PORTS_KB)
+                                                                  : std::span<const Port>(SYSTEM_PORTS_STEAM)}};
     if (!port::apply_ports(system_plan, sets))
         return false;
-    swofty::log("[cap] pit system: a car leaving its box checks the box next to it up to box %u and that box's cars up to "
-                "id %u (Game_PitLane_IsBoxSafeToCross ported)",
-                LAST_TEAM_BOX, LAST_ID);
+    swofty::log("[cap] pit system: %zu car state bodies ported; a car leaving its box checks the box next to it up to box "
+                "%u and that box's cars up to id %u, and the message 0x26 handler reads every vehicle's car state",
+                std::size(SYSTEM_PORTS_KB), LAST_TEAM_BOX, LAST_ID);
     return true;
 }
 
