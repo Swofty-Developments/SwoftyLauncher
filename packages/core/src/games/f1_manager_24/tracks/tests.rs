@@ -842,3 +842,56 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         }
     }
 }
+
+#[test]
+fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("line");
+    dir.file(
+        "short.line.json",
+        br#"{ "cuts": [{ "from": [-11858, -54254], "via": [[-11438, -53467], [-11233, -51704], [-11959, -49133],
+            [-12799, -47554], [-14367, -44625], [-15594, -41896]], "to": [-16133, -40500] }] }"#,
+    );
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "bahrain", "base": "bahrain", "layout": "short.line.json", "name": "Bahrain Short",
+        "laps": 81, "length_km": 3.79 }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.contains("the line in short.line.json")),
+        "{:?}",
+        out.lines
+    );
+    let level = out
+        .packages
+        .iter()
+        .find(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    let zen = Zen::parse(&level.data).unwrap();
+    assert_eq!(zen.name, "/Game/Circuits/Bahrain/Lvl_Bahrain");
+    let at = zen
+        .exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .unwrap();
+    let line = component::Component::parse(zen.export_data(at).unwrap()).unwrap();
+    assert!(line.track_nodes < 100, "{}", line.track_nodes);
+    assert_eq!(line.pit_nodes, 17);
+}

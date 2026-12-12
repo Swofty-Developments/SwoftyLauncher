@@ -240,6 +240,9 @@ pub enum Layout {
     Reverse,
     /// A file in the addon holding a `RaceSimTrackComponent`'s bytes.
     File(String),
+    /// A JSON file in the addon describing the line ([`generate::Source`]), worked out at build time from the base
+    /// track's own line.
+    Line(String),
 }
 
 impl Track {
@@ -280,6 +283,7 @@ impl Track {
         match self.layout.as_deref() {
             None | Some("base") => Layout::Base,
             Some("reverse") => Layout::Reverse,
+            Some(file) if file.to_ascii_lowercase().ends_with(".json") => Layout::Line(file.to_owned()),
             Some(file) => Layout::File(file.to_owned()),
         }
     }
@@ -391,7 +395,7 @@ impl Applier for Tracks {
                 match p.track.layout() {
                     Layout::Base => "its own line".to_owned(),
                     Layout::Reverse => "driven the other way".to_owned(),
-                    Layout::File(f) => format!("the line in {f}"),
+                    Layout::File(f) | Layout::Line(f) => format!("the line in {f}"),
                 }
             ));
             if p.track.art.contains_key("loading") {
@@ -475,6 +479,14 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
                     let line = addon_file(&p.addon.dir, file)?;
                     component::Component::parse(&line).map_err(|e| Error::Other(format!("{file}: {e}")))?;
                     line
+                }
+                Layout::Line(file) => {
+                    let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
+                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
+                    let base = component::Component::parse(zen.export_data(at)?)?;
+                    generate::build(&source, &base)
+                        .map_err(|e| Error::Other(format!("{file}: {e}")))?
+                        .to_bytes()
                 }
                 Layout::Base => unreachable!("the base layout keeps the level"),
             };
@@ -656,7 +668,7 @@ fn names(p: &Planned, out: &mut Out) {
 /// keeps the base's shape, the base track's own pictures for the variants it leaves out.
 fn pictures(p: &Planned, out: &mut Out) {
     let id = p.slot.id;
-    let keeps_shape = p.slot != p.base && !matches!(p.track.layout(), Layout::File(_));
+    let keeps_shape = p.slot != p.base && matches!(p.track.layout(), Layout::Base | Layout::Reverse);
     let mut images = Vec::new();
     for (field, key, suffix) in MINIMAPS {
         let file = match p.track.minimap.get(field) {
