@@ -1121,6 +1121,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/result_rows_attach.inc"
 #include "core/capacity/minimap_markers_attach.inc"
 #include "core/capacity/broadcast_rundown_cards_attach.inc"
+#include "core/capacity/auto_reset_clamp_attach.inc"
 
 void apply_all()
 {
@@ -1173,6 +1174,7 @@ void apply_all()
     result_rows_attach::install();
     minimap_markers_attach::install();
     broadcast_rundown_cards_attach::install();
+    auto_reset_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
