@@ -227,7 +227,7 @@ impl Shell {
 
     /// The page's ad banner, `width` wide, while ads are on and it fits.
     pub(crate) fn page_ad(&self, form_open: bool, width: f32, p: Palette) -> Option<AnyElement> {
-        shows_ad(form_open)
+        shows_ad(form_open, self.rooms.outro_open())
             .then(|| self.ad_banner(Unit::Online, width, p))
             .flatten()
     }

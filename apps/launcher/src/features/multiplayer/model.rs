@@ -680,11 +680,9 @@ pub(crate) fn joined(state: &SessionState) -> usize {
         .count()
 }
 
-/// Whether a page of the online rooms shows its ad, a banner in the page's content: not while one of the room
-/// popups is open, as the ad's webview would draw over it. The header has no place for it, as the Online
-/// tab's links sit over the middle of the header.
-pub(crate) fn shows_ad(form_open: bool) -> bool {
-    !form_open
+/// A room form or the leave screen covers the page. Leave the banner out until both close.
+pub(crate) fn shows_ad(form_open: bool, outro_open: bool) -> bool {
+    !form_open && !outro_open
 }
 
 /// What the Multiplayer page shows: the room this launcher is in, or the list of open rooms.
