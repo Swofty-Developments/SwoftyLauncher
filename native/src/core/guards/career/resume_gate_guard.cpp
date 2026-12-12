@@ -446,7 +446,7 @@ void refuse(Handle *orig, void *vm, const rl::Facts &f, const std::string &why)
         if (!career::wizard::fire_route(vm, "back_1"))
             go_back(orig, vm);
         runtime::popup_show(rl::REFUSE_TITLE,
-                            "Choose the original season for this save and select Resume Career. Do not create a new save.",
+                            "Choose the career type and original season, then select the same save again. Do not create a new save.",
                             "swofty_core");
         return;
     }
