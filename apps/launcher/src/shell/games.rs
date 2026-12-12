@@ -88,6 +88,8 @@ pub(crate) struct Side {
     pub(crate) made_setup: Option<Setup>,
     /// An addon change waits for the game to close before the game's files follow it; set off the UI thread.
     pub(crate) waits: bool,
+    /// The options of the game's own core, which its Swofty card lists.
+    pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
 }
 
 impl Side {
@@ -108,6 +110,7 @@ impl Side {
             ended: None,
             made_setup: None,
             waits: false,
+            core_options: Vec::new(),
         };
         side.reload(root);
         side
@@ -120,6 +123,7 @@ impl Side {
     /// Reads the installed addons again.
     pub(crate) fn reload(&mut self, root: &Path) {
         self.listing = self.shelf.list(root);
+        self.core_options = self.shelf.core_options(root);
         let items = self
             .listing
             .addons
@@ -892,6 +896,29 @@ impl Shell {
         };
         if let Err(e) = side.shelf.set_enabled(&root, id, on) {
             window.notify(Notification::error(e.to_string()), cx);
+        }
+        self.reload_side(cx);
+        self.tidy_or_check_games(false, cx);
+    }
+
+    /// Sets one of the side game's core options; the game's files follow at the next tidy, once the game is closed.
+    pub(crate) fn set_side_core_option(
+        &mut self,
+        id: &str,
+        value: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.store.root.clone();
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        match side.shelf.set_core_option(&root, id, value.clone()) {
+            Ok(()) => crate::app::app_log::note(&format!(
+                "games: {}: core option {id} = {value}",
+                side.def.info.name
+            )),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);

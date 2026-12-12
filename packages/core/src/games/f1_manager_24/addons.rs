@@ -11,8 +11,8 @@ use super::build;
 use super::manifest::Manifest;
 use super::movies;
 use crate::Result;
-use crate::games::Conflict;
 use crate::games::store::{self, Shelved};
+use crate::games::{Conflict, CoreOption};
 use crate::manifest::AddonManifest;
 
 pub use super::build::addons::{GAME_DIR, OPTIONS_FILE};
@@ -55,6 +55,30 @@ impl Shelved for Manifest {
 
     fn conflicts(dir: &Path) -> Vec<Conflict> {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
+    }
+
+    fn core_options(root: &Path) -> Vec<CoreOption> {
+        let values = core_options(&Store::new(root));
+        movies::core_options()
+            .iter()
+            .filter_map(|o| {
+                let id = o.get("id").and_then(Value::as_str);
+                CoreOption::from_manifest(o, id.and_then(|id| values.get(id)))
+            })
+            .collect()
+    }
+
+    fn set_core_option(root: &Path, id: &str, value: Value) -> Result<()> {
+        let Some(option) = <Self as Shelved>::core_options(root)
+            .into_iter()
+            .find(|o| o.id == id)
+        else {
+            return Err(crate::Error::Other(format!(
+                "F1 Manager 2024's core has no option {id}"
+            )));
+        };
+        option.check(&value)?;
+        set_core_option(&Store::new(root), id, value)
     }
 }
 

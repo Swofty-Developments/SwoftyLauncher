@@ -690,6 +690,39 @@ fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off()
 }
 
 #[test]
+fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
+    use crate::games::Addons;
+    let t = Tree::new("core-options");
+    let data = t.0.join("data");
+    let intro = |data: &Path| {
+        SHELF
+            .core_options(data)
+            .into_iter()
+            .find(|o| o.id == movies::STARTUP_INTRO)
+            .unwrap()
+    };
+    let on = intro(&data);
+    assert_eq!(on.label, "Swofty startup intro");
+    assert_eq!((on.value, on.default), (true.into(), true.into()));
+    SHELF
+        .set_core_option(&data, movies::STARTUP_INTRO, false.into())
+        .unwrap();
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+    assert!(!addons::anything_on(&addons::Store::new(&data)));
+    let e = SHELF
+        .set_core_option(&data, "nope", true.into())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no option nope"), "{e}");
+    assert!(
+        SHELF
+            .set_core_option(&data, movies::STARTUP_INTRO, "off".into())
+            .is_err()
+    );
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+}
+
+#[test]
 fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_inputs() {
     use crate::games::{Addons, Conflict, Won};
     let t = Tree::new("conflicts");

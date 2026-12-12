@@ -13,7 +13,8 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::{Conflict, Installed, Won};
+use swofty_core::games::{Conflict, CoreOption, Installed, Won};
+use swofty_core::manifest::OptionType;
 use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
@@ -54,6 +55,7 @@ impl Shell {
         let folder = side.shelf.addons_dir(&root);
         let listing = side.listing.clone();
         let on = side.on();
+        let core = self.side_core_card(name, &side.core_options, p, cx);
         let waits = side.waits.then(|| {
             div().px(px(GUTTER)).pb(px(8.)).child(
                 Callout::info(trf!(
@@ -101,6 +103,7 @@ impl Shell {
                 .size_full()
                 .child(header)
                 .children(waits)
+                .children(core.map(|card| div().px(px(GUTTER)).pb(px(8.)).child(card)))
                 .child(
                     EmptyState::new(IconName::Puzzle, trf!("No {game} addons yet", game = name))
                         .body(trf!(
@@ -117,6 +120,9 @@ impl Shell {
                 .into_any_element();
         }
         let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(card) = core {
+            rows.push(div().pb(px(12.)).child(card).into_any_element());
+        }
         for (i, a) in listing.addons.iter().enumerate() {
             rows.push(self.side_addon_row(i == 0, a, p, cx));
         }
@@ -158,6 +164,149 @@ impl Shell {
                     .text_color(p.text_placeholder)
                     .child(trf!("Installed in {folder}", folder = folder.display())),
             )
+            .into_any_element()
+    }
+
+    /// The Swofty card: the game's own core options, each with its control and description, and Reset to defaults
+    /// once one differs from its default; none for a game whose core has no options.
+    fn side_core_card(
+        &self,
+        game: &str,
+        options: &[CoreOption],
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if options.is_empty() {
+            return None;
+        }
+        let customised: Vec<(String, serde_json::Value)> = options
+            .iter()
+            .filter(|o| o.value != o.default)
+            .map(|o| (o.id.clone(), o.default.clone()))
+            .collect();
+        let reset = (!customised.is_empty()).then(|| {
+            div()
+                .id("side-core-reset")
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(p.text_muted)
+                .hover(move |s| s.text_color(p.text))
+                .child(tr("Reset to defaults"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    for (id, default) in &customised {
+                        this.set_side_core_option(id, default.clone(), window, cx);
+                    }
+                }))
+        });
+        let rows = options.iter().enumerate().map(|(i, o)| {
+            let control = match o.kind {
+                OptionType::Toggle => {
+                    let id = o.id.clone();
+                    Toggle::new(format!("side-core-{}", o.id), o.value == true)
+                        .on_change(cx.listener(move |this, on: &bool, window, cx| {
+                            this.set_side_core_option(&id, (*on).into(), window, cx)
+                        }))
+                        .into_any_element()
+                }
+                OptionType::Choice | OptionType::Slider => self.side_core_choice(o, cx),
+            };
+            v_flex()
+                .px(px(12.))
+                .py(px(10.))
+                .gap(px(6.))
+                .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
+                .child(
+                    h_flex()
+                        .gap(px(12.))
+                        .items_start()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(o.label.clone()),
+                        )
+                        .child(div().flex_shrink_0().child(control)),
+                )
+                .when_some(o.description.clone(), |d, t| {
+                    d.child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(18.))
+                            .text_color(p.text_muted)
+                            .child(t),
+                    )
+                })
+        });
+        Some(
+            v_flex()
+                .gap(px(8.))
+                .child(
+                    h_flex()
+                        .gap(px(12.))
+                        .items_end()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(tr("Swofty")),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(p.text_placeholder)
+                                        .child(trf!(
+                                            "Settings of the Swofty Core that loads your {game} addons",
+                                            game = game
+                                        )),
+                                ),
+                        )
+                        .children(reset),
+                )
+                .child(
+                    v_flex()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.border_variant)
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn side_core_choice(&self, o: &CoreOption, cx: &mut Context<Self>) -> AnyElement {
+        let states = o.states();
+        let shell = cx.entity().downgrade();
+        let id = o.id.clone();
+        let current = o.value.clone();
+        Button::new(SharedString::from(format!("side-core-{}", o.id)))
+            .outline()
+            .small()
+            .min_w(px(168.))
+            .label(o.text(&o.value))
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                for s in &states {
+                    let (shell, id, value) = (shell.clone(), id.clone(), s.value.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(s.text.clone())
+                            .checked(s.value == current)
+                            .on_click(move |_, window, cx| {
+                                let value = value.clone();
+                                shell
+                                    .update(cx, |this, cx| this.set_side_core_option(&id, value, window, cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                menu
+            })
             .into_any_element()
     }
 
