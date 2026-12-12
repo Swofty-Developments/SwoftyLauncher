@@ -38,7 +38,7 @@ define(["require", "exports"], function (require, exports) {
 
 `mount` gives a handle: `update(props)` merges new props and draws the component again, `remove()` takes it out.
 
-The component gets `props.std` with the props given. It draws again four times a second.
+The component gets `props.std` with the props given, and `props.tick`, a number that goes up at every redraw. It draws again four times a second.
 
 ```js
 std.ui.mount("weekend.top", Banner, { text: "BOX" }, { live: false });   // draws once, then on update()
@@ -47,7 +47,7 @@ std.ui.mount("screen.bottom", Clock, {}, { keep: true });                // stay
 std.ui.areas                                                             // every area name
 ```
 
-<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (1730cfa83). Prove keep in game. -->
+<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (1730cfa83); tick and redraws from core.js and lib/guard.js (02398c97b, 6dd5c3ece). Prove keep in game. -->
 
 ## Areas
 
@@ -66,6 +66,10 @@ screen.<area>         every screen
 - Several components in one area stack in a column from its corner, in load order.
 - A component is taken out while its screen isn't showing, and drawn again when it shows.
 - Each mount has its own Preact root: an error in one never breaks another.
+
+## Redraws
+
+The game's Preact skips a component whose props and state haven't changed. A function component made with `std.h` always redraws with its parent, so it can read `std.race` while it draws. A class component keeps the game's rule unless it has its own `shouldComponentUpdate`; the changing `props.tick` from a live mount, a live [`ui.element`](/f1-manager-2024/registries/ui-element) or a menu page redraws it with them.
 
 ## Styles
 
