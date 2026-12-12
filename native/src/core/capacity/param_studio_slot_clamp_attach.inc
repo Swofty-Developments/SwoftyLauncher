@@ -6,7 +6,8 @@
 // its sites resolve only on the builds its bindings name, so on the Steam image the guard is off ("this build does not
 // resolve") and with 32 cars the safety car (id 32) reads its lights node from +0x52a0 and faults (run
 // 20261212-223301-f1, +0x239). The hook on the slot multiply sends a car whose id or position is 32 or more to the
-// loop's next car, as the guard does, so those cars queue no light or flame records until a plan grows the slots.
+// loop's next car, as the guard does, so those cars queue no light or flame records until a plan grows the slots. It
+// stands down when the parameter studio slots plan (param_studio_slots_attach.inc) attached.
 //
 // SWOFTY_CAP_PARAM_STUDIO_SLOT_CLAMP=1 turns it on (off by default).
 namespace param_studio_slot_clamp_attach {
@@ -41,6 +42,11 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_PARAM_STUDIO_SLOT_CLAMP"))
         return;
+    if (runtime::param_studio_slots::plan_attached.load(std::memory_order_acquire)) {
+        swofty::log("[cap] %s stands down: the parameter studio slots plan grows the studio to %u slots", NAME,
+                    runtime::param_studio_slots::SLOTS);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{LOOP_NEXT_RVA, LOOP_NEXT}, {ID_READ_RVA, ID_READ}, {SLOT_TEST_RVA, SLOT_TEST}};
     const exact_attach::ExactHook hooks[] = {{{SLOT_INDEX_RVA, SLOT_INDEX}, slot_index}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam parameter studio vehicle loop"))

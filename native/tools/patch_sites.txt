@@ -73,6 +73,7 @@ helper core/capacity/pit_entering_clamp_attach.inc \battach\(NAME,
 helper core/capacity/pit_follow_clamp_attach.inc \battach\(NAME,
 helper core/capacity/car_physics_slot_clamp_attach.inc \battach\(NAME,
 helper core/capacity/session_flag_slots_clamp_attach.inc \battach\(NAME,
+helper core/capacity/param_studio_slots_attach.inc \battach\(NAME,
 helper core/capacity/param_studio_slot_clamp_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
@@ -176,6 +177,9 @@ core/capacity/car_physics_slot_clamp_attach.inc: void install() => none
 core/capacity/car_physics_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics frame update")) => mid image steam_1_0_145 FRAME_ENTRY_RVA
 core/capacity/session_flag_slots_clamp_attach.inc: void install() => none
 core/capacity/session_flag_slots_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session flag record loops")) => mid image steam_1_0_145 CLEAR_BOUND_RVA SET_BOUND_RVA
+core/capacity/param_studio_slots_attach.inc: void install() => none
+core/capacity/param_studio_slots_attach.inc: if (!exact_attach::attach(NAME, checks, SITES, "exact Steam parameter studio slots")) { => mid image-rows steam_1_0_145 SITES
+core/capacity/param_studio_slots_attach.inc: auto hook = safetyhook::InlineHook::create(reinterpret_cast<void *>(extent.at), reinterpret_cast<void *>(t.detour), => inline image-rows steam_1_0_145 TWINS
 core/capacity/param_studio_slot_clamp_attach.inc: void install() => none
 core/capacity/param_studio_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam parameter studio vehicle loop")) => mid image steam_1_0_145 SLOT_INDEX_RVA
 core/capacity/result_rows_attach.inc: void install() => none
