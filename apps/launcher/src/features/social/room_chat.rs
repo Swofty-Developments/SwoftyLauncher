@@ -10,9 +10,10 @@ use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::MemberState;
-use swofty_core::social::{Badge, Event, RoomMessage, RoomUser, UserCard, mock};
+use swofty_core::social::{Badge, Event, RoomMessage, RoomUser, mock};
 use swofty_i18n::{tr, trf};
 
+use super::people::Person;
 use super::profile::accent_colour;
 use super::report::ReportTarget;
 use crate::shell::Shell;
@@ -492,20 +493,6 @@ impl Shell {
     }
 
     /// Someone the launcher knows more about than the chat says: a friend, or a debug build's made-up person.
-    fn known_card(&self, id: &str) -> Option<UserCard> {
-        let data = &self.social.data;
-        data.friend(id)
-            .map(|f| f.user.clone())
-            .or_else(|| data.profiles.get(id).map(|p| p.user.clone()))
-            .or_else(|| {
-                data.me
-                    .as_ref()
-                    .filter(|p| p.user.id == id)
-                    .map(|p| p.user.clone())
-            })
-            .or_else(|| super::mock().then(|| mock::card(id)).flatten())
-    }
-
     /// The room chat panel: its header, its lines and the composer. `drawer` closes it instead of folding it.
     pub(crate) fn room_chat_panel(
         &self,
@@ -793,7 +780,11 @@ impl Shell {
             None => crate::ui::face_color(&from.id, p),
         };
         let time = super::format::clock_time(m.at);
-        let open = from.id.clone();
+        let who = Person {
+            me: place.mine,
+            ..Person::from(&from)
+        };
+        let key = format!("room-chat-{}", m.id);
         let report = ReportTarget::room_message(&m.id, &from.name);
         let gutter = if place.follows {
             div()
@@ -811,24 +802,7 @@ impl Shell {
                 .w(px(GUTTER))
                 .flex_shrink_0()
                 .pt(px(2.))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("room-chat-face-{}", m.id)))
-                        .size(px(FACE))
-                        .cursor_pointer()
-                        .child(self.person_face(
-                            &from.id,
-                            &from.name,
-                            from.avatar.as_deref(),
-                            accent.as_deref(),
-                            FACE,
-                            p,
-                        ))
-                        .on_click(cx.listener({
-                            let open = open.clone();
-                            move |this, _, _, cx| this.open_profile(Some(open.clone()), cx)
-                        })),
-                )
+                .child(self.person_avatar(&key, &who, FACE, p, cx))
                 .into_any_element()
         };
         let chip = |text: &'static str, icon: IconName, colour: Hsla| {
@@ -851,17 +825,8 @@ impl Shell {
             .items_center()
             .min_w_0()
             .child(
-                div()
-                    .id(SharedString::from(format!("room-chat-name-{}", m.id)))
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(name_colour)
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
-                    .child(from.name.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_profile(Some(open.clone()), cx))),
+                self.person_name(&key, &who, (13., name_colour), p, cx)
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .when(place.hosting, |d| {
                 d.child(chip(tr("Host"), IconName::Crown, p.warning))

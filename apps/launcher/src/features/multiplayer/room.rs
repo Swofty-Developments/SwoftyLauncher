@@ -10,6 +10,7 @@ use swofty_i18n::{tr, trf};
 
 use super::career::{career_member_word, is_career};
 use super::model::*;
+use crate::features::social::people::Person;
 use crate::shell::{Page, Shell};
 use crate::ui::tag;
 use crate::ui::theme::{Palette, ScrollArea};
@@ -451,8 +452,9 @@ impl Shell {
             let career = career.and_then(|created| career_member_word(m, created));
             (career.unwrap_or(word), tone)
         });
-        let open = m.id.clone();
-        let add = (!m.me && !self.is_friend(&m.id)).then(|| {
+        let who = Person::from(m);
+        let open = (!m.me).then(|| m.id.clone());
+        let add = (!m.me && !self.person_friend(&who)).then(|| {
             let user = m.id.clone();
             let requested = self.social.invites.requested(&m.id);
             div()
@@ -492,20 +494,17 @@ impl Shell {
             .gap(px(12.))
             .cursor_pointer()
             .hover(|s| s.bg(p.hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.open_profile(Some(open.clone()), cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_profile(open.clone(), cx)))
             .when(!first, |d| d.border_t_1().border_color(p.border_variant))
-            .child(self.face(&m.name, m.avatar.as_deref(), 32., p))
+            .child(self.person_avatar("mp-member", &who, 32., p, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .gap(px(8.))
                     .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate()
-                            .child(m.name.clone()),
+                        self.person_name("mp-member", &who, (14., p.text), p, cx)
+                            .font_weight(FontWeight::MEDIUM),
                     )
                     .when(m.host, |d| d.child(tag("Host", p)))
                     .when(m.me, |d| d.child(tag("You", p))),
