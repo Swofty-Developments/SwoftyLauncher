@@ -444,12 +444,16 @@ impl Shell {
     }
 
     /// Every category that has rows matching `query`, in rail order, with those rows.
-    fn settings_search(&mut self, query: &Query, cx: &mut Context<Self>) -> Vec<(Category, Vec<AnyElement>)> {
+    fn settings_search(
+        &mut self,
+        query: &Query,
+        cx: &mut Context<Self>,
+    ) -> Vec<(Category, Vec<(AnyElement, usize)>)> {
         let p = crate::ui::theme::palette(cx);
         Category::ALL
             .into_iter()
             .filter_map(|category| {
-                let rows: Vec<AnyElement> = self
+                let rows: Vec<(AnyElement, usize)> = self
                     .settings_groups(category, p, cx)
                     .into_iter()
                     .flat_map(|g| g.matching(query, category.label()))
@@ -545,7 +549,7 @@ fn page_title(title: &str, description: &str, p: Palette) -> Div {
 }
 
 /// The search's answer: each matching category's rows in one card under its name.
-fn search_results(found: Vec<(Category, Vec<AnyElement>)>, two: bool, p: Palette) -> AnyElement {
+fn search_results(found: Vec<(Category, Vec<(AnyElement, usize)>)>, two: bool, p: Palette) -> AnyElement {
     let total: usize = found.iter().map(|(_, rows)| rows.len()).sum();
     let description = if total == 0 {
         tr("No settings match. Try another word, or press Esc to go back.").to_owned()
@@ -558,9 +562,9 @@ fn search_results(found: Vec<(Category, Vec<AnyElement>)>, two: bool, p: Palette
     let cards = found
         .into_iter()
         .map(|(category, rows)| Card {
-            weight: rows.len() + 1,
+            weight: 1 + rows.iter().map(|(_, w)| w).sum::<usize>(),
             full: false,
-            section: rows.into_iter().fold(
+            section: rows.into_iter().map(|(row, _)| row).fold(
                 SettingsSection::new(category.label()).action(
                     h_flex()
                         .gap(px(6.))
