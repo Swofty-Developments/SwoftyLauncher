@@ -1,6 +1,7 @@
 //! Every game the launcher knows, as a [`GameDef`]: its identity from `swofty_addon::game` and the
 //! services it has. A game has a capability when it has the service behind it.
 
+pub mod core_dir;
 pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;

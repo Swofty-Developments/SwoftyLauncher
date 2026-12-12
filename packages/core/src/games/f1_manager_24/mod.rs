@@ -5,8 +5,11 @@
 pub mod addons;
 pub mod applied;
 pub mod build;
+pub mod career;
 pub mod manifest;
 pub mod play;
+pub mod saves;
+pub mod volta;
 
 #[cfg(test)]
 mod tests;
