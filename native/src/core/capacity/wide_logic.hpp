@@ -22,8 +22,12 @@
 // half is kept) and by a `mov` of all ones (every vehicle). Shift counts and bit indexes stay as they are. A listed
 // instruction that already runs on 64 bits is copied as it is: it starts the run of a 32-bit one after it that has no
 // room for a hook of its own (a `bt` right before its `jb`). A run may also cover a direct jump, which its stub re-encodes
-// as an absolute one to the same target (run() below). No Windows calls, so the host unit test builds and runs the
-// stubs.
+// as an absolute one to the same target (run() below). Two kinds of listed instruction change more than their width.
+// One that addresses a 32-bit frame local whose next 4 bytes hold another local names a Slot (Field::wide_slot): its
+// widened form addresses 8 bytes at another offset from rsp, a part of the frame the function leaves unused on every
+// path. A `mov r64, imm64` whose upper dword is 32 loads a {mask, 32} pair that a qword store writes over a mask and the
+// dword after it; once that dword is the mask's upper half its 32 would set id 37's bit, so the stub loads the lower
+// dword alone. No Windows calls, so the host unit test builds and runs the stubs.
 namespace swofty_core::capacity::wide {
 
 struct Flip {
@@ -32,6 +36,25 @@ struct Flip {
     uint8_t offset = 0;
     uint8_t rex = 0;
 };
+
+// A listed instruction on a moved frame local (Field::wide_slot): the one at `at` addresses [rsp + from], and its
+// widened form the 8 bytes at [rsp + to].
+struct Slot {
+    uint64_t at = 0;
+    int32_t from = 0;
+    int32_t to = 0;
+};
+
+inline const Slot *slot_at(std::span<const Slot> slots, uint64_t at)
+{
+    for (const Slot &s : slots)
+        if (s.at == at)
+            return &s;
+    return nullptr;
+}
+
+// The count a {mask, count} pair constant carries in its upper dword (each mask's constructor stores 32 after it).
+inline constexpr uint64_t PAIR_COUNT = 32;
 
 inline bool gpr32(ZydisRegister r) { return ZydisRegisterGetClass(r) == ZYDIS_REGCLASS_GPR32; }
 
@@ -94,9 +117,10 @@ inline const char *refused(const ZydisDecodedInstruction &i, const ZydisDecodedO
 }
 
 // True when w is a's operation on 64 bits: same mnemonic and operand kinds, each 32-bit general register its 64-bit
-// register, each memory operand the same address with a 32-bit access now 64-bit, each immediate its widened value.
+// register, each memory operand the same address (the slot's new offset from rsp for a moved local) with a 32-bit access
+// now 64-bit, each immediate its widened value.
 inline bool is_widened(const ZydisDecodedInstruction &a, const ZydisDecodedOperand *ao, const ZydisDecodedInstruction &w,
-                       const ZydisDecodedOperand *wo)
+                       const ZydisDecodedOperand *wo, const Slot *slot = nullptr)
 {
     if (a.mnemonic != w.mnemonic || a.operand_count_visible != w.operand_count_visible || a.operand_width != 32 ||
         w.operand_width != 64)
@@ -110,11 +134,13 @@ inline bool is_widened(const ZydisDecodedInstruction &a, const ZydisDecodedOpera
             if (y.reg.value != to64(x.reg.value))
                 return false;
             break;
-        case ZYDIS_OPERAND_TYPE_MEMORY:
+        case ZYDIS_OPERAND_TYPE_MEMORY: {
+            const int64_t disp = slot ? slot->to : x.mem.disp.value;
             if (x.mem.base != y.mem.base || x.mem.index != y.mem.index || x.mem.scale != y.mem.scale ||
-                x.mem.segment != y.mem.segment || x.mem.disp.value != y.mem.disp.value || y.size != (x.size == 32 ? 64 : x.size))
+                x.mem.segment != y.mem.segment || y.mem.disp.value != disp || y.size != (x.size == 32 ? 64 : x.size))
                 return false;
             break;
+        }
         case ZYDIS_OPERAND_TYPE_IMMEDIATE: {
             uint64_t want = 0;
             if (!widened_immediate(a, x, want) || y.imm.is_relative || y.imm.value.u != want)
@@ -154,8 +180,45 @@ inline Flip flip(const uint8_t *code, size_t avail)
     return out;
 }
 
-// The instruction at code re-encoded on 64 bits, or copied when it already runs on 64 bits.
-inline hooked::Encoded widen(const uint8_t *code, size_t avail)
+// A `mov r64, imm64` of a {mask, 32} pair: the `mov r32, imm32` of its lower dword, which zeroes the upper one.
+inline hooked::Encoded pair_mask(const ZydisDecodedInstruction &i, const ZydisDecodedOperand *ops)
+{
+    hooked::Encoded out;
+    out.original = i.length;
+    const uint32_t mask = uint32_t(ops[1].imm.value.u);
+    ZydisEncoderRequest req;
+    std::memset(&req, 0, sizeof req);
+    req.machine_mode = ZYDIS_MACHINE_MODE_LONG_64;
+    req.mnemonic = ZYDIS_MNEMONIC_MOV;
+    req.operand_count = 2;
+    req.operands[0].type = ZYDIS_OPERAND_TYPE_REGISTER;
+    req.operands[0].reg.value = ZydisRegisterEncode(ZYDIS_REGCLASS_GPR32, ZyanU8(ZydisRegisterGetId(ops[0].reg.value)));
+    req.operands[1].type = ZYDIS_OPERAND_TYPE_IMMEDIATE;
+    req.operands[1].imm.u = mask;
+    ZyanUSize n = sizeof out.bytes;
+    if (!ZYAN_SUCCESS(ZydisEncoderEncodeInstruction(&req, out.bytes, &n)))
+        return hooked::failed(out, "its pair's mask does not encode");
+    ZydisDecodedInstruction w;
+    ZydisDecodedOperand wo[ZYDIS_MAX_OPERAND_COUNT];
+    if (!hooked::decode(out.bytes, n, w, wo) || w.length != n || w.mnemonic != ZYDIS_MNEMONIC_MOV || w.operand_width != 32 ||
+        wo[0].type != ZYDIS_OPERAND_TYPE_REGISTER || to64(wo[0].reg.value) != ops[0].reg.value ||
+        wo[1].type != ZYDIS_OPERAND_TYPE_IMMEDIATE || uint32_t(wo[1].imm.value.u) != mask)
+        return hooked::failed(out, "its pair's mask re-encodes as another operation");
+    out.length = uint8_t(n);
+    out.ok = true;
+    return out;
+}
+
+inline bool is_pair(const ZydisDecodedInstruction &i, const ZydisDecodedOperand *ops)
+{
+    return i.mnemonic == ZYDIS_MNEMONIC_MOV && i.operand_width == 64 && i.raw.imm[0].size == 64 &&
+           ops[0].type == ZYDIS_OPERAND_TYPE_REGISTER && ops[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+           (ops[1].imm.value.u >> 32) == PAIR_COUNT;
+}
+
+// The instruction at code re-encoded on 64 bits (at the slot's offset for a moved frame local), a pair constant's
+// mask, or a copy when it already runs on 64 bits.
+inline hooked::Encoded widen(const uint8_t *code, size_t avail, const Slot *slot = nullptr)
 {
     hooked::Encoded out;
     ZydisDecodedInstruction i;
@@ -164,8 +227,12 @@ inline hooked::Encoded widen(const uint8_t *code, size_t avail)
         return hooked::failed(out, "does not decode");
     out.original = i.length;
     if (i.operand_width == 64 && !hooked::branches(i)) {
+        if (slot)
+            return hooked::failed(out, "a moved frame local's instruction already runs on 64 bits");
         if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE)
             return hooked::failed(out, "is rip-relative, which a stub cannot hold");
+        if (is_pair(i, ops))
+            return pair_mask(i, ops);
         std::memcpy(out.bytes, code, i.length);
         out.length = i.length;
         out.ok = true;
@@ -175,6 +242,15 @@ inline hooked::Encoded widen(const uint8_t *code, size_t avail)
         return hooked::failed(out, why);
     if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE)
         return hooked::failed(out, "is rip-relative, which a stub cannot hold");
+    int local = -1;
+    if (slot) {
+        for (int k = 0; k < i.operand_count_visible; k++)
+            if (ops[k].type == ZYDIS_OPERAND_TYPE_MEMORY)
+                local = k;
+        if (local < 0 || ops[local].mem.base != ZYDIS_REGISTER_RSP || ops[local].mem.index != ZYDIS_REGISTER_NONE ||
+            ops[local].mem.disp.value != slot->from || ops[local].size != 32)
+            return hooked::failed(out, "does not address the 32-bit frame local its slot names");
+    }
     ZydisEncoderRequest req;
     if (!ZYAN_SUCCESS(ZydisEncoderDecodedInstructionToEncoderRequest(&i, ops, i.operand_count_visible, &req)))
         return hooked::failed(out, "cannot be turned into an encoder request");
@@ -184,6 +260,8 @@ inline hooked::Encoded widen(const uint8_t *code, size_t avail)
             req.operands[k].reg.value = to64(ops[k].reg.value);
         else if (ops[k].type == ZYDIS_OPERAND_TYPE_MEMORY && ops[k].size == 32)
             req.operands[k].mem.size = 8;
+        if (k == local)
+            req.operands[k].mem.displacement = slot->to;
         else if (ops[k].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
             uint64_t want = 0;
             widened_immediate(i, ops[k], want);
@@ -195,7 +273,7 @@ inline hooked::Encoded widen(const uint8_t *code, size_t avail)
         return hooked::failed(out, "does not encode on 64 bits");
     ZydisDecodedInstruction w;
     ZydisDecodedOperand wo[ZYDIS_MAX_OPERAND_COUNT];
-    if (!hooked::decode(out.bytes, n, w, wo) || w.length != n || !is_widened(i, ops, w, wo))
+    if (!hooked::decode(out.bytes, n, w, wo) || w.length != n || !is_widened(i, ops, w, wo, slot))
         return hooked::failed(out, "re-encodes as another operation");
     out.length = uint8_t(n);
     out.ok = true;
@@ -225,8 +303,9 @@ constexpr size_t run_bytes(size_t span) { return span + (MAX_BEYOND + 1) * hooke
 // span (a `bt` or `test` and its `jcc` under one hook) becomes the inverted short jump over an absolute jump to its
 // target, and a direct jmp ending the span an absolute jump; a span with one is taken whole, so the jump back goes to the
 // game's bytes past it, and a run ends at a jmp. The instruction at `at` must be listed; a listed address inside the run
-// must start an instruction; a copied one may not be rip-relative.
-inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t span, std::span<const uint64_t> wide)
+// must start an instruction; a copied one may not be rip-relative. A listed one that `slots` names moves its frame local.
+inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t span, std::span<const uint64_t> wide,
+                         std::span<const Slot> slots = {})
 {
     extstub::Stub out;
     if (!listed(wide, at))
@@ -273,7 +352,7 @@ inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t 
                 e.to(target);
             }
         } else if (listed(wide, at + k)) {
-            hooked::Encoded w = widen(code + k, avail - k);
+            hooked::Encoded w = widen(code + k, avail - k, slot_at(slots, at + k));
             if (!w.ok) {
                 std::snprintf(out.error, sizeof out.error, "+0x%zx %s", k, w.error);
                 return out;
