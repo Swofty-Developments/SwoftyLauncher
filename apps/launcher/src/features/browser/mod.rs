@@ -6,7 +6,9 @@ mod card;
 mod detail;
 mod detail_cards;
 mod downloads;
+mod filter_row;
 mod filters;
+mod finder;
 mod gallery;
 mod grid;
 mod jobs;
@@ -42,8 +44,10 @@ use jobs::*;
 use model::*;
 use sidebar::*;
 
-const STALE: Duration = Duration::from_secs(30 * 60);
-const TICK: Duration = Duration::from_secs(5 * 60);
+/// How old the catalog and the stars get before they are fetched and synced again, by themselves.
+const STALE: Duration = Duration::from_secs(5 * 60);
+/// How often the browser checks whether they have got that old.
+const TICK: Duration = Duration::from_secs(30);
 const STAR_DELAY: Duration = Duration::from_secs(1);
 const ACTIVITY_KEPT: usize = 50;
 const ICONS_DIR: &str = "icons";
@@ -51,7 +55,6 @@ const AVATARS_DIR: &str = "avatars";
 const CARD_W: f32 = 300.;
 const GAP: f32 = 14.;
 const SIDE_W: f32 = 340.;
-const AUTHORS_SHOWN: usize = 8;
 const HELMET: &[u8] = include_bytes!("../../../assets/helmet.svg");
 const VERIFYING: u8 = 1;
 const INSTALLING: u8 = 2;

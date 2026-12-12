@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use crate::shell::notices::Notification;
-use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::catalog::publishers::{self, Creator, Profile};
 use swofty_core::catalog::stars::Stars;
@@ -32,7 +31,7 @@ pub(crate) struct Browser {
     pub(crate) withdrawn: catalog::withdrawn::Checks,
     pub(crate) toasts: Vec<Notification>,
     pub(super) icons: HashMap<String, Arc<Image>>,
-    pub(super) search: Entity<InputState>,
+    pub(super) finder: crate::ui::token_search::TokenSearch,
     pub(crate) window: AnyWindowHandle,
     pub(super) trail: Trail,
     pub(crate) scroll: ScrollHandle,
@@ -64,8 +63,8 @@ pub(crate) struct Browser {
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,
-    /// Whether the Filters popover under Discover's header is open.
-    pub(super) filters_open: bool,
+    /// The category chips under Discover's header, which scroll sideways.
+    pub(super) chips_scroll: ScrollHandle,
     /// The tab an addon's page shows.
     pub(crate) detail_tab: DetailTab,
     /// The Comments tab's thread.
@@ -78,7 +77,7 @@ pub(crate) struct Browser {
     pub(crate) avatars: HashMap<String, Arc<Image>>,
     pub(super) media: HashMap<String, Arc<Image>>,
     pub(super) media_pick: HashMap<String, usize>,
-    pub(super) _search: Subscription,
+    pub(super) _focus: Subscription,
     pub(super) feed: Feed,
     pub(super) rooms: Rooms,
 }
@@ -100,12 +99,10 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr("Search names, authors, author: or category:"))
-        });
-        let changed = cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
-                cx.notify();
+        let finder = super::finder::new_search(window, cx);
+        let focus = cx.observe_window_activation(window, |shell: &mut Shell, window, cx| {
+            if window.is_window_active() {
+                Browser::refresh_if_stale(shell, cx);
             }
         });
         let source = match swofty_core::games::def(game).addons {
@@ -126,7 +123,7 @@ impl Browser {
             withdrawn: catalog::withdrawn::Checks::load(root),
             toasts: Vec::new(),
             icons: HashMap::new(),
-            search,
+            finder,
             window: window.window_handle(),
             trail: Trail::default(),
             scroll: ScrollHandle::new(),
@@ -161,7 +158,7 @@ impl Browser {
             facets: BTreeSet::new(),
             hide_code: false,
             activity_open: false,
-            filters_open: false,
+            chips_scroll: ScrollHandle::new(),
             detail_tab: DetailTab::Overview,
             comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
@@ -172,7 +169,7 @@ impl Browser {
             avatars: HashMap::new(),
             media: HashMap::new(),
             media_pick: HashMap::new(),
-            _search: changed,
+            _focus: focus,
             feed,
             rooms: Rooms::default(),
         }
@@ -227,7 +224,9 @@ impl Browser {
         !self.feed.fetching && self.feed.checked.is_none_or(|t| t.elapsed() >= STALE)
     }
 
-    pub(super) fn subtitle(&self) -> String {
+    /// The count line under Discover's title: how many addons the registry lists, or how many of them the filters
+    /// show. A refresh that fails says nothing while there is a catalog to show.
+    pub(super) fn subtitle(&self, shown: Option<usize>) -> String {
         let base = catalog::base_url();
         let host = host(&base);
         let count = self.addons.len();
@@ -235,27 +234,13 @@ impl Browser {
         if self.feed.fetching && self.feed.fetched_at.is_none() {
             return trf!("Checking {host}…", host = host);
         }
-        let mut text = match (&self.feed.trouble, self.feed.saved) {
-            (None, _) => trf!("{addons} from {host}", addons = addons, host = host),
-            (Some(_), true) if !self.feed.live => trn(
-                count,
-                "Offline · showing the {count} addon saved last time",
-                "Offline · showing the {count} addons saved last time",
-            ),
-            (Some(_), true) => trf!(
-                "Offline · showing {addons} from {host}",
-                addons = addons,
-                host = host
-            ),
-            (Some(_), false) => tr("Offline · no addons saved yet").to_owned(),
-        };
-        if let Some(age) = self.feed.fetched_at.map(since_time).filter(|_| self.feed.saved) {
-            text.push_str(&format!(" · {}", trf!("updated {when}", when = age)));
+        if count == 0 && self.feed.trouble.is_some() && !self.feed.saved {
+            return tr("Offline · no addons saved yet").to_owned();
         }
-        if self.feed.fetching {
-            text.push_str(&format!(" · {}", tr("checking…")));
+        match shown {
+            Some(n) => trf!("{shown} of {addons}", shown = n, addons = addons),
+            None => trf!("{addons} from {host}", addons = addons, host = host),
         }
-        text
     }
 
     pub(crate) fn has(&self, id: &str) -> bool {
@@ -358,7 +343,7 @@ impl Browser {
     }
 
     pub(super) fn clear_search(&self, cx: &mut App) {
-        let (input, window) = (self.search.clone(), self.window);
+        let (input, window) = (self.finder.input.clone(), self.window);
         cx.defer(move |cx| {
             window
                 .update(cx, |_, window, cx| {

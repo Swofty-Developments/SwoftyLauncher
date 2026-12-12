@@ -4,12 +4,9 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
-use swofty_core::catalog::publishers::{self};
 use swofty_core::catalog::search::Query;
-use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
 use super::tiles::landing_rows;
@@ -42,8 +39,6 @@ pub(super) struct GridCache {
     pub(super) scores: Vec<Option<u32>>,
     pub(super) shown: Arc<[usize]>,
     pub(super) types: Vec<Facet>,
-    pub(super) authors: Vec<Facet>,
-    pub(super) natives: usize,
     pub(super) categories: Vec<usize>,
 }
 
@@ -88,25 +83,6 @@ impl Shell {
                     || self.browser.addons.iter().any(|a| self.catalog_facet(a, f))
             })
             .collect();
-        let authors = publishers::by_publisher(&self.browser.addons)
-            .into_iter()
-            .map(|(pb, _)| Facet::Author {
-                id: pb.id,
-                name: pb.name,
-            })
-            .enumerate()
-            .filter(|(i, f)| *i < AUTHORS_SHOWN || self.browser.facets.contains(f))
-            .map(|(_, f)| f)
-            .collect();
-        let natives = self
-            .browser
-            .addons
-            .iter()
-            .zip(&scores)
-            .filter(|(a, score)| {
-                a.native(&current_version()) && self.catalog_passes(a, score.is_some(), Some(Group::Code))
-            })
-            .count();
         let categories = [None]
             .into_iter()
             .chain(shelves())
@@ -128,15 +104,13 @@ impl Shell {
             scores,
             shown: shown.into(),
             types,
-            authors,
-            natives,
             categories,
         });
         self.browser.facet_counts.borrow_mut().clear();
     }
 
     pub(super) fn browser_grid(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let text = self.browser.search.read(cx).value().trim().to_owned();
+        let text = self.browser.finder.text(cx).trim().to_owned();
         if text.is_empty() {
             self.browser.search_sort = None;
         }
@@ -145,7 +119,10 @@ impl Shell {
             .grid_cache
             .as_ref()
             .filter(|cache| cache.key.0 == text)
-            .map_or_else(|| Arc::new(Query::parse(&text)), |cache| cache.query.clone());
+            .map_or_else(
+                || Arc::new(super::finder::search_query(&text)),
+                |cache| cache.query.clone(),
+            );
         let sort = self.sort_now(&query);
         let key = (
             text.clone(),
@@ -177,10 +154,9 @@ impl Shell {
         let width = self.layout.content_width;
         let landing = !self.browser.addons.is_empty() && self.browser.on_landing(!query.is_empty());
         if landing {
-            let body = self.virtual_cards(shown, query, width, true, count, sort, p, cx);
+            let body = self.virtual_cards(shown, query, width, true, count, p, cx);
             return discover_body(div(), body);
         }
-        let bar = self.grid_bar(&count, sort, !query.is_empty(), p, cx);
         let found = shown
             .is_empty()
             .then(|| self.creators_found(&query, p, cx))
@@ -207,37 +183,9 @@ impl Shell {
         } else if shown.is_empty() {
             self.grid_empty(p, cx)
         } else {
-            self.virtual_cards(shown, query, width, false, count, sort, p, cx)
+            self.virtual_cards(shown, query, width, false, count, p, cx)
         };
-        discover_body(bar, body)
-    }
-
-    fn grid_bar(&self, count: &str, sort: Sort, searching: bool, p: Palette, cx: &mut Context<Self>) -> Div {
-        h_flex()
-            .pb(px(14.))
-            .gap(px(12.))
-            .flex_shrink_0()
-            .items_start()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(self.browser.typed(), |d| d.child(self.category_bar(p, cx))),
-            )
-            .child(
-                h_flex()
-                    .gap(px(10.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .h(px(28.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(p.text_placeholder)
-                            .child(count.to_owned()),
-                    )
-                    .child(self.sort_button(sort, searching, cx)),
-            )
+        discover_body(div(), body)
     }
 
     fn grid_empty(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -388,7 +336,6 @@ impl Shell {
         width: f32,
         landing: bool,
         count: String,
-        sort: Sort,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -412,7 +359,7 @@ impl Shell {
                 if row < header_rows {
                     return if landing {
                         if row + 1 == header_rows {
-                            this.all_heading(count.clone(), sort, width, p, cx)
+                            this.all_heading(count.clone(), width, p)
                                 .pb(px(GAP))
                                 .into_any_element()
                         } else {
@@ -446,7 +393,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn all_heading(&self, count: String, sort: Sort, width: f32, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn all_heading(&self, count: String, width: f32, p: Palette) -> Div {
         h_flex()
             .w(px(width - 1.))
             .pt(px(10.))
@@ -467,7 +414,6 @@ impl Shell {
                     .text_color(p.text_placeholder)
                     .child(count),
             )
-            .child(self.sort_button(sort, false, cx))
     }
 
     pub(super) fn scroll_area(&self, body: Stateful<Div>, cx: &Context<Self>) -> Div {
