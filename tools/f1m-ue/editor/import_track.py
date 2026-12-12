@@ -86,6 +86,8 @@ def import_files(files, dest):
     out = []
     for t in tasks:
         out += [str(p) for p in t.get_editor_property('imported_object_paths')]
+    if not out:
+        out = [str(p) for p in unreal.EditorAssetLibrary.list_assets(dest, recursive=True)]
     return out
 
 
@@ -191,7 +193,7 @@ class Textures:
             t.set_editor_property('srgb', False)
             t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_NORMALMAP)
             t.set_editor_property('flip_green_channel', True)
-        elif use in ('orm', 'occlusion'):
+        elif use == 'orm':
             t.set_editor_property('srgb', False)
             t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_MASKS)
         unreal.EditorAssetLibrary.save_loaded_asset(t)
@@ -256,7 +258,7 @@ class Materials:
             (pbr.get('baseColorTexture'), 'color', ('basecolortexture', 'basecolormap', 'basecolor')),
             (pbr.get('metallicRoughnessTexture'), 'orm', ('metallicroughnesstexture', 'metallicroughness')),
             (m.get('normalTexture'), 'normal', ('normaltexture', 'normalmap', 'normal')),
-            (m.get('occlusionTexture'), 'occlusion', ('occlusiontexture', 'occlusion')),
+            (m.get('occlusionTexture'), 'orm', ('occlusiontexture', 'occlusion')),
             (m.get('emissiveTexture'), 'color', ('emissivetexture', 'emissive')),
         ]
         for ref, use, wanted in slots:

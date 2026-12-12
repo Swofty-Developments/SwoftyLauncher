@@ -32,7 +32,8 @@ GAME_MODULES = ['Audio', 'GameDatabase', 'GUI', 'Rendering', 'RaceGame', 'GameLo
 ENGINE_SECTIONS = ['/Script/HardwareTargeting.HardwareTargetingSettings', '/Script/Engine.RendererSettings',
                    '/Script/WindowsTargetPlatform.WindowsTargetSettings', '/Script/Engine.VirtualTexturePoolConfig',
                    'ConsoleVariables', 'DevOptions.Shaders']
-PLUGINS = [('PythonScriptPlugin', True), ('EditorScriptingUtilities', True), ('SequencerScripting', True)]
+PLUGINS = [('PythonScriptPlugin', True), ('EditorScriptingUtilities', True), ('SequencerScripting', True),
+           ('Interchange', True), ('InterchangeEditor', True)]
 
 ENGINE_STRUCTS = {
     'Vector': 'FVector', 'Vector2D': 'FVector2D', 'Vector4': 'FVector4', 'Rotator': 'FRotator', 'Quat': 'FQuat',
@@ -118,7 +119,12 @@ def engine_ini(game_config):
     missing = [s for s in ENGINE_SECTIONS[:3] if s not in game]
     if missing:
         raise SystemExit(f'{game_config}/DefaultEngine.ini lacks {missing}: is it the game\'s?')
-    sections = [(s, game[s]) for s in ENGINE_SECTIONS if s in game]
+    sections = [(s, list(game[s])) for s in ENGINE_SECTIONS if s in game]
+    cvars = next((lines for name, lines in sections if name == 'ConsoleVariables'), None)
+    if cvars is None:
+        cvars = []
+        sections.append(('ConsoleVariables', cvars))
+    cvars.append('Interchange.FeatureFlags.Import.GLTF=True')
     sections += [
         ('/Script/EngineSettings.GameMapsSettings', ['GameDefaultMap=', 'EditorStartupMap=']),
         ('/Script/UnrealEd.CookerSettings', ['bEnableBuildDDCInBackground=False']),
