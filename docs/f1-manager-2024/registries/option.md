@@ -49,7 +49,7 @@ std.setOption("corner", "top-left")  // changes it at once, as the SWOFTY menu d
 - The key is the option's id.
 - **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
 - **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
-- **`label`**, **`description`**: shown on the addon's page in the launcher and on its row in the **SWOFTY** menu.
+- **`label`**, **`description`**: shown in the addon's panel in the Library and on its row in the **SWOFTY** menu.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 - An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
@@ -59,7 +59,7 @@ The `options` list in `swofty.json` stays valid: each entry becomes an `option` 
 
 ## Changing an option
 
-An option changed in the launcher reaches the game at its next start: the value goes into the build.
+An option changed in the addon's panel in the Library reaches the game at its next start: the value goes into the build. See [Library](/f1-manager-2024/guide/playing#library).
 
 In game, the **SWOFTY** menu's **Addons** page lists each addon's options under its row:
 
@@ -86,4 +86,4 @@ Changes here apply in this screen; set them in Swofty Launcher to apply everywhe
 
 The next start uses the launcher's value again: to keep a value, set it in the launcher.
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box) and stay in their screen: Gameface gives each view its own in-memory localStorage (uicore, seen in game 2026-12-13), so f86f8946b's sharing doesn't reach other views. The note is 8033993a1. The core side of the launcher's options bridge is f779c76c2 (core/lib/bridge.js, registry `bridge.options`); the launcher side (the launch lane's bridge.rs, uncommitted at 02:09) isn't in feat. Once it is, in-game changes reach every screen and the launcher saves them in addon-data/<id>/options.json: rewrite this section, the playing.md Addons bullet and the internals.md options bullet. The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box) and stay in their screen: Gameface gives each view its own in-memory localStorage (uicore, seen in game 2026-12-13), so f86f8946b's sharing doesn't reach other views. The note is 8033993a1. The core side of the launcher's options bridge is f779c76c2 (core/lib/bridge.js, registry `bridge.options`); the launcher side (the launch lane's bridge.rs, uncommitted at 02:09) isn't in feat. Once it is, in-game changes reach every screen and the launcher saves them in addon-data/<id>/options.json: rewrite this section, the playing.md Addons bullet and the internals.md options bullet. The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. The Library panel is the polish lane's 061519a73 with launch's c40e71a7c (manifest options and option records, addon-data/<id>/options.json). -->

@@ -36,13 +36,15 @@ swofty --game f1_manager_24 addons install games/f1_manager_24/examples/hello-we
 swofty --game f1_manager_24 play
 ```
 
-**Play** in the launcher, with F1 Manager 2024 picked, does the same. Start a race weekend: the box sits in the top-right corner of the race view.
+**Play** in the launcher, with F1 Manager 2024 picked, does the same. Start a race weekend: the box sits in the top-right corner of the race view, clear of the game's panels.
 
 ```text
 HELLO WEEKEND
 Race                 Lap 12 / 57
-yellow
+Yellow flag
 ```
+
+The last line shows while a flag or a safety car is out: `Yellow flag`, `Safety car`, `Safety car in this lap`, `Virtual safety car`, `VSC ending`, `Red flag` or `Chequered flag`.
 
 A new fastest lap shows the addon's banner, with the driver and the time, where the game's was.
 
@@ -50,7 +52,7 @@ The **SWOFTY** menu has the **Hello** page. With **Main menu button** on, **HELL
 
 ```text
 Hello from Hello Weekend 0.2.0
-Box corner: top-right, flag shown.
+Box: Top right, flag shown.
 0 laps completed by all cars since the view loaded; last flag none.
 ```
 
