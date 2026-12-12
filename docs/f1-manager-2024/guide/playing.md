@@ -15,7 +15,18 @@ Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STE
 
 ## Library
 
-**Library** lists the addons installed for F1 Manager 2024, in the order they load.
+**Library** lists the addons installed for F1 Manager 2024, in the order they load. The **Swofty** card above them holds the settings of Swofty Std itself:
+
+```text
+Swofty
+Settings of the Swofty Core that loads your F1 Manager 2024 addons
+
+Swofty startup intro                                                        On
+Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game starts.
+Another addon that replaces the startup movie takes its place. Applies the next time you press Play.
+```
+
+**Reset to defaults** shows once a setting is changed.
 
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
@@ -45,7 +56,7 @@ swofty games                                                     # every game, w
 
 **Play** builds the addons that are on, puts the build where the game loads mods from and starts the game:
 
-1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files.
+1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro).
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
 3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
@@ -102,7 +113,18 @@ Saved/Paks/                                   the launcher's files
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
 
-The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away.
+The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away. A change made while the game runs waits for it to close, and the **Library** says so:
+
+```text
+Applies when the game closes
+F1 Manager 2024 is running. The addon changes you made apply when it closes.
+```
+
+When the game starts during a build, its files stay as they were:
+
+```text
+F1 Manager 2024 started while the addons were being built; they apply when it closes
+```
 
 - It never writes, moves or deletes a file of the game's own, or a file it didn't place.
 - It writes each file under a temporary name ending in `.swofty-part`, then renames it.
@@ -134,7 +156,7 @@ restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pa
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
-With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
+With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply, once the Swofty startup intro is off too. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
