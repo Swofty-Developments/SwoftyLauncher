@@ -105,6 +105,8 @@ constexpr cap::FnAt AT_1434D1E16[] = {{cap::Build::kb, 0x256, "488b4c0f68"}, {ca
 static_assert(cap::fn_table_ok(AT_1434D1E16));
 constexpr cap::FnAt AT_1434CC784[] = {{cap::Build::kb, 0xd4, "4883c210"}, {cap::Build::steam_1_0_145, 0xd4, "4883c210"}, {cap::Build::ea, 0xd4, "4883c210"}, {cap::Build::ea_1_0_145, 0xd4, "4883c210"}};
 static_assert(cap::fn_table_ok(AT_1434CC784));
+constexpr cap::FnAt AT_1434BD623[] = {{cap::Build::kb, 0x173, "4883c710"}, {cap::Build::steam_1_0_145, 0x173, "4883c710"}, {cap::Build::ea, 0x173, "4883c710"}, {cap::Build::ea_1_0_145, 0x173, "4883c710"}};
+static_assert(cap::fn_table_ok(AT_1434BD623));
 constexpr cap::FnAt AT_1434BC5D3[] = {{cap::Build::kb, 0x93, "4e8d2c26"}, {cap::Build::steam_1_0_145, 0x93, "4e8d2c26"}, {cap::Build::ea, 0x93, "4e8d2c26"}, {cap::Build::ea_1_0_145, 0x93, "4e8d2c26"}};
 static_assert(cap::fn_table_ok(AT_1434BC5D3));
 constexpr cap::FnAt AT_1434BFB37[] = {{cap::Build::kb, 0x1b7, "4a8d0436"}, {cap::Build::steam_1_0_145, 0x1b7, "4a8d0436"}, {cap::Build::ea, 0x1b7, "4a8d0436"}, {cap::Build::ea_1_0_145, 0x1b7, "4a8d0436"}};
@@ -186,6 +188,7 @@ constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {.site = "Game_Pitlane_Multiplayer_vehicleEnteringPitLane+0xc4", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_Pitlane_Multiplayer_vehicleEnteringPitLane", AT_1434D1B74}},
     {.site = "Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage+0x256", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage", AT_1434D1E16}},
     {.site = "Game_PitLane_UpdateLimitZones+0xd4", .field = cap::Field::ext_step, .old_value = 0x10, .fn = {"Game_PitLane_UpdateLimitZones", AT_1434CC784}},
+    {.site = "Game_PitLane_UpdateVehicleFollowLimit+0x173", .field = cap::Field::ext_step, .old_value = 0x10, .fn = {"Game_PitLane_UpdateVehicleFollowLimit", AT_1434BD623}},
     {.site = "Game_Pitlane_SetVehicleStatus+0x93", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_Pitlane_SetVehicleStatus", AT_1434BC5D3}},
     {.site = "Game_PitLane_VehicleExiting+0x1b7", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_VehicleExiting", AT_1434BFB37}},
     {.site = "Game_PitLane_ExitControlRelease+0x168", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x0, .fn = {"Game_PitLane_ExitControlRelease", AT_1434CBE28}},
