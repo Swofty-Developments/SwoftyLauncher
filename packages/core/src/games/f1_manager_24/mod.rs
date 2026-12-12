@@ -53,6 +53,54 @@ pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
     )
 }
 
+/// The `Paks` folder in the game's own `Saved` folder, which the game mounts like `Content/Paks/`.
+pub const SAVED_PAKS: &str = "Paks";
+
+/// Where Play keeps the addon files of a copy between sessions. Both are folders the game loads `_P` paks from
+/// over its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// `Content/Paks/~mods/` in the game folder.
+    Mods,
+    /// `Paks/` in the game's own `Saved` folder ([`saved_dir`]), outside the game folder, so Steam's file check
+    /// never sees it, and outside `SaveGames/`, so Steam Cloud doesn't sync it.
+    SavedPaks,
+}
+
+/// Where Play keeps the addon files.
+pub const PLACE: Place = Place::Mods;
+
+/// `mods` or `saved` puts the addon files in that [`Place`] in place of [`PLACE`], to try the other one.
+pub const PLACE_ENV: &str = "SWOFTY_F1M_PLACE";
+
+impl Place {
+    /// [`PLACE`], or the place [`PLACE_ENV`] names.
+    pub fn current() -> Place {
+        match std::env::var(PLACE_ENV).as_deref() {
+            Ok("mods") => Place::Mods,
+            Ok("saved") => Place::SavedPaks,
+            _ => PLACE,
+        }
+    }
+
+    /// The folder this place is for the copy in `game_dir`.
+    pub fn dir(self, game_dir: &Path) -> crate::Result<PathBuf> {
+        match self {
+            Place::Mods => Ok(applied::mods_dir(game_dir)),
+            Place::SavedPaks => saved_dir(game_dir).map(|d| d.join(SAVED_PAKS)).ok_or_else(|| {
+                crate::Error::Other(
+                    "can't find F1 Manager 2024's Saved folder: %LOCALAPPDATA% isn't set".into(),
+                )
+            }),
+        }
+    }
+}
+
+/// The folder Play keeps the addon files in for the copy in `game_dir`.
+pub fn files_dir(game_dir: &Path) -> crate::Result<PathBuf> {
+    Place::current().dir(game_dir)
+}
+
 /// The F1 Manager 2024 addon store as the games seam offers it.
 pub static SHELF: Shelf<manifest::Manifest> = Shelf::new();
 
