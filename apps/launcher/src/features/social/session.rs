@@ -199,6 +199,7 @@ impl Shell {
         if self.social.mock {
             if self.social.load == Load::Off {
                 self.social_fill_mock();
+                self.social_load_faces(cx);
                 self.social_mock_arrivals(cx);
                 cx.notify();
             }
