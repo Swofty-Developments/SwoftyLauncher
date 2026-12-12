@@ -11,21 +11,24 @@ The **SWOFTY** menu is Swofty Std's own menu in game. The **SWOFTY** button in t
 std.menu.open("notes");     // opens the menu on the addon's notes page
 std.menu.open();            // opens it on the page it showed last
 std.menu.close();
+std.menu.isOpen             // true while the menu shows
 ```
 
+`std.menu.open` takes a page key of the addon's own, or another addon's page as `<addon id>/<key>`.
+
 ```js [ui/swofty/addons/yourname.race-notes/main.js]
-define([], function () {
-    var std;
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
-    return {
-        load: function (s) {
-            std = s;
-            std.events.on("weekend:end", function () { std.menu.open("notes"); });
-        },
+    function NotesPage(props) {
+        return props.std.h("div", null, "Weekend over.");
+    }
 
-        NotesPage: function () {
-            return std.h("div", null, "Weekend over.");
-        },
+    exports.NotesPage = NotesPage;
+
+    exports.load = function (std) {
+        std.events.on("weekend:end", () => std.menu.open("notes"));
     };
 });
 ```
@@ -48,4 +51,4 @@ B, Esc, Backspace          close
 
 When the main menu's row of buttons can't be found, the **SWOFTY** button sits in the main menu's bottom-right corner instead.
 
-<!-- TODO(docs): from today's menu (lib/menu.js) and STD.md (std.menu.open(page), std.menu.close()); check the page id open() takes, the page names under std, and the controls against the uicore lane. Add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/. -->
+<!-- TODO(docs): from the uicore lane's core/lib/menu.js and core/core.js (uncommitted, read 2026-12-12 ~23:10). Add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/. -->

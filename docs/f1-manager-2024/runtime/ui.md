@@ -5,27 +5,27 @@ description: std.ui.mount draws a component of the addon in one of Swofty Std's 
 
 # std.ui
 
-`std.ui.mount(area, Component, props)` draws a component in a named area of a screen. It is for interface that replaces nothing, such as a new panel. To replace or hide a stock element, use a [`ui.element`](/f1-manager-2024/registries/ui-element) record.
+`std.ui.mount(area, Component, props, options)` draws a component in a named area of a screen. It is for interface that replaces nothing, such as a new panel. To replace or hide a stock element, use a [`ui.element`](/f1-manager-2024/registries/ui-element) record.
 
 ```js [ui/swofty/addons/yourname.weather-strip/main.js]
-define([], function () {
-    var std;
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
     function Strip(props) {
-        var h = std.h;
-        var s = std.race.session;
+        const std = props.std;
+        const h = std.h;
+        const s = std.race.session;
         return h("div", { className: "weather-strip" + (props.compact ? " compact" : "") },
             h("img", { src: std.url("img/clock.svg") }),
-            h("span", null, s.timeRemaining === null ? "" : Math.ceil(s.timeRemaining / 60) + " min"));
+            h("span", null, s.timeRemaining === null ? "" : Math.ceil(s.timeRemaining / 60) + " min"),
+            h("span", null, s.airTemp === null ? "" : Math.round(s.airTemp) + "°C"));
     }
 
-    return {
-        load: function (s) {
-            std = s;
-            std.css("main.css");
-            var strip = std.ui.mount("race.top-right", Strip, { compact: false });
-            std.events.on("session:end", function () { strip.update({ compact: true }); });
-        },
+    exports.load = function (std) {
+        std.css("main.css");
+        const strip = std.ui.mount("weekend.top-right", Strip, { compact: false });
+        std.events.on("session:end", () => strip.update({ compact: true }));
     };
 });
 ```
@@ -36,19 +36,30 @@ define([], function () {
 .weather-strip.compact { padding: 0.2vh 0.6vh; }
 ```
 
-`mount` gives a handle: `update(props)` draws the component again with new props, `remove()` takes it out.
+`mount` gives a handle: `update(props)` merges new props and draws the component again, `remove()` takes it out.
 
-<!-- TODO(docs): the area names are today's slot names renamed for std (core: weekend.top-right etc. -> race.*?); check them, the handle and the screen names against the uicore lane's std. -->
+The component gets `props.std` with the props given. It draws again four times a second.
+
+```js
+std.ui.mount("weekend.top", Banner, { text: "BOX" }, { live: false });   // draws once, then on update()
+std.ui.mount("weekend.left", Board, {}, { every: 1000 });                // draws again every second
+std.ui.mount("screen.bottom", Clock, {}, { keep: true });                // stays drawn on every screen change
+std.ui.areas                                                             // every area name
+```
+
+<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (uncommitted, read 2026-12-12 ~23:00). Check keep's meaning against the code when committed. -->
 
 ## Areas
 
 ```text
-race.top-left      race.top       race.top-right
-race.left          race.center    race.right
-race.bottom-left   race.bottom    race.bottom-right
+weekend.top-left      weekend.top       weekend.top-right
+weekend.left          weekend.center    weekend.right
+weekend.bottom-left   weekend.bottom    weekend.bottom-right
+weekend               the whole screen
 
-menu.<area>        the main menu, with the same nine areas
-hub.<area>         the team hub
+menu.<area>           the main menu, with the same areas
+hub.<area>            the team hub
+screen.<area>         every screen
 ```
 
 - An area draws over the stock interface. It ignores the mouse: give an element `pointer-events: auto` to click it.

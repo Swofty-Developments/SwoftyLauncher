@@ -8,93 +8,117 @@ description: std.race is the live race in typed fields - the session, every car 
 `std.race` is the live race weekend in plain fields: the session, the cars, the drivers and the teams. Swofty Std reads them from the game. An addon never reads the game's data paths.
 
 ```js [ui/swofty/addons/yourname.gap-board/main.js]
-define([], function () {
-    var std;
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
 
-    function Board() {
-        var h = std.h;
-        var s = std.race.session;
-        if (!s.kind)
+    function GapBoard(props) {
+        const std = props.std;
+        const h = std.h;
+        const s = std.race.session;
+        if (!s.inSession)
             return null;
-        var top = std.race.cars.slice().sort(function (a, b) { return a.position - b.position; }).slice(0, 5);
         return h("div", { className: "gap-board" },
-            h("div", { className: "gap-board-head" }, s.stage + (s.totalLaps ? "  L" + s.lap + "/" + s.totalLaps : "")),
-            top.map(function (car) {
-                return h("div", { key: car.driver.id, className: "gap-board-row" },
-                    h("span", null, car.position + " " + car.driver.code),
-                    h("span", null, car.tyre + " " + car.tyreAge + "L"),
-                    h("span", null, car.position === 1 ? "" : "+" + car.gap.toFixed(1)));
-            }),
+            h("div", { className: "gap-board-head" }, s.stageName + (s.totalLaps ? "  L" + s.lap + "/" + s.totalLaps : "")),
+            std.race.cars.slice(0, 5).map((car) => h("div", { key: car.carId, className: "gap-board-row" },
+                h("span", { className: "gap-board-team", style: { backgroundColor: car.team ? car.team.colour : undefined } }),
+                h("span", null, car.position + " " + (car.driver ? car.driver.code : "")),
+                h("span", null, car.tyre),
+                h("span", null, car.interval === null ? "" : "+" + car.interval.toFixed(1)))),
             s.safetyCar ? h("div", { className: "gap-board-sc" }, "SAFETY CAR") : null);
     }
 
-    return {
-        load: function (s) {
-            std = s;
-            std.css("main.css");
-            std.ui.mount("race.left", Board);
-        },
+    exports.load = function (std) {
+        std.css("main.css");
+        std.ui.mount("weekend.left", GapBoard);
     };
 });
 ```
 
-<!-- TODO(docs): every field on this page is from STD.md; the names inside cars, drivers and teams (driver.id, driver.code, tyre values, gap in seconds, sector times), their types and when they update are the uicore lane's (from notes/DATASTORE.md). Check them all, and prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js, uncommitted (read 2026-12-12 ~22:40). Check every name again when it is committed, and prove the example in game. -->
 
 ## The session
 
 ```js
-std.race.session.stage          // "P1", "Q2", "Race", "SprintDayIntro", …
+std.race.session.stage          // the weekend's stage, a number
+std.race.session.stageName      // "P1", "Q2", "Race", "SprintDayIntro", …
 std.race.session.kind           // "practice", "qualifying", "sprint-qualifying", "sprint", "race" or null
-std.race.session.lap            // the leader's lap
+std.race.session.state          // "inactive", "active", "waiting-for-lights", "chequered", "finishing", "finished"
+std.race.session.inWeekend      // in a race weekend at all
+std.race.session.inSession      // in a practice, qualifying, sprint or race session
+std.race.session.weekendType    // "normal", "sprint" or "rqf"
+std.race.session.lap            // the session's lap
 std.race.session.totalLaps      // the race distance, in laps
-std.race.session.timeRemaining  // seconds left in a timed session
-std.race.session.flag           // "YellowFlag", "SafetyCarStart", … or "None"
+std.race.session.timeRemaining  // time left in a timed session
+std.race.session.paused         // the race is paused
+std.race.session.flag           // { type, name, sector }: the last flag notice
 std.race.session.safetyCar      // the safety car is out
 std.race.session.vsc            // the virtual safety car is on
-std.race.session.paused         // the race is paused
+std.race.session.fastestLap     // { driverId, carId, time, lap }, or null
+std.race.session.focusedCar     // the car the camera follows
+std.race.session.trackId        // the TrackID, 1 to 26
+std.race.session.trackName, raceName, country
+std.race.session.trackTemp, airTemp, wetness
+std.race.session.playerTeamId
 ```
 
-`kind` is `null` outside a session: the weekend's intro screens, the hub and the menus.
+`std.race.session` is a copy, read every 250 ms. A field the game doesn't have yet is `null`.
 
-Stages: `WeekendIntro`, `P1`, `P2`, `SaturdayIntro`, `P3`, `Q1`, `Q2`, `Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SprintShootoutsIntro`, `SQ1`, `SQ2`, `SQ3`.
+Stage names: `WeekendIntro`, `P1`, `P2`, `SaturdayIntro`, `P3`, `Q1`, `Q2`, `Q3`, `SundayIntro`, `Race`, `PostRace`, `Exit`, `Sprint`, `SprintDayIntro`, `SQ1`, `SQ2`, `SQ3`, `SprintShootoutsIntro`.
 
-Flags: `None`, `SessionStart`, `SessionEnd`, `ChequeredFlag`, `RedFlag`, `RedFlagEnded`, `SafetyCarStart`, `SafetyCarEndingSoon`, `SafetyCarEnded`, `VirtualSafetyCarStart`, `VirtualSafetyCarEndingSoon`, `VirtualSafetyCarEnded`, `YellowFlag`, `YellowFlagEnded`. A flag is a notice: `YellowFlag` is followed by `YellowFlagEnded`, `SafetyCarStart` by `SafetyCarEnded`. `safetyCar` and `vsc` say what is out now.
+Flag names: `none`, `session-start`, `session-end`, `chequered`, `red`, `red-ended`, `yellow`, `yellow-ended`, `safety-car`, `safety-car-ending`, `safety-car-ended`, `vsc`, `vsc-ending`, `vsc-ended`. A flag is a notice: `yellow` is followed by `yellow-ended`, `safety-car` by `safety-car-ended`. `safetyCar` and `vsc` say what is out now.
 
 ## The cars
 
 ```js
-std.race.cars                   // one entry per car
+std.race.cars                   // every car, in position order
+std.race.car(carId)             // one car, or null
+std.race.carOfDriver(driverId)
+std.race.leader()               // the car in first place
+```
+
+```js
 {
-    position,                   // 1 is the leader
-    driver,                     // the driver, as in std.race.drivers
-    team,                       // the team, as in std.race.teams
-    tyre,                       // "Soft", "Medium", "Hard", "Inter" or "Wet"
-    tyreAge,                    // laps on this set
-    stops,                      // pit stops made
-    gap,                        // seconds behind the leader
-    interval,                   // seconds behind the car ahead
-    lastLap, bestLap,           // lap times, in seconds
-    sectors,                    // this lap's sector times
-    inPit,                      // in the pit lane or the garage
+    carId, driverId, teamId,
+    driver,                     // the driver: see below
+    team,                       // the team: see below
+    position, startPosition,
+    lap, lapsBehind,
+    gap,                        // behind the leader
+    interval,                   // behind the car ahead, on the same lap; else null
+    lastLap, bestLap,           // lap times; null before the first
+    sectors,                    // [s1, s2, s3] of this lap
+    sectorStates,               // "open", "done", "session-best", "personal-best", "pit-out", "pit-in", …
+    tyre,                       // "soft", "medium", "hard", "inter" or "wet"
+    tyreWear, stops, penalty,
+    inPit, inGarage,
+    finished,
+    status,                     // "running", "finished", "lapped" or "dnf"
+    isPlayer,
 }
 ```
 
 ## Drivers and teams
 
 ```js
-std.race.drivers                // every driver in the session, with their name and code
-std.race.teams                  // every team in the session, with its name, colours and logo
+std.race.driver(driverId)       // { id, firstName, lastName, fullName, code, number, teamId, staffId }
+std.race.team(teamId)           // { id, name, colour, className, formula, driverIds, logo, logoSmall, logoLarge }
 ```
 
-A team's logo is an [image key](/f1-manager-2024/catalogues/images): an addon that replaces it with an [`image`](/f1-manager-2024/registries/image) record changes it here too.
+- `colour` is the team's colour as a CSS value, such as `var(--team3)`, and `className` the game's class for it, `team3`.
+- `logo`, `logoSmall` and `logoLarge` are the team's [image keys](/f1-manager-2024/catalogues/images) `team.<id>.logo`, `logo-small` and `logo-large`, as replaced by any [`image`](/f1-manager-2024/registries/image) record, or `null` for the game's own.
 
 ## The player's cars
 
 ```js
 std.race.player                 // the player's two cars
-// each: speed, gear, rpm, drs
+{
+    index, position, lap,
+    speed, gear, rpm, drs,
+    ersMode, ersCharge, ersDeploy, battery,
+    fuel, fuelLaps,
+    distanceToPit, finalLap,
+}
 ```
 
 The game has telemetry for the player's two cars only.
-
-<!-- TODO(docs): std.race.player's shape and names (STD.md: speed, gear, RPM, DRS) come from the uicore lane. -->

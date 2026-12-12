@@ -5,7 +5,7 @@ description: An addon that draws interface or reacts to the race has an entry mo
 
 # load(std)
 
-An addon that draws its own interface or reacts to the race has an **entry module**: an AMD module under `ui/swofty/addons/<id>/` that exports `load(std)` and the components its records name. `swofty.json`'s `entry` points at it. Swofty Std calls `load` once in each of the game's views, after the game's interface is ready and before it first draws.
+An addon that draws its own interface or reacts to the race has an **entry module**: an AMD module under `ui/swofty/addons/<id>/` that exports `load(std)` and the components its records name. `swofty.json`'s `entry` points at it. Swofty Std calls `load` once in each of the game's views: the main menu, the team hub and the race weekend are separate pages. Every component gets the same `std` as `props.std`.
 
 ```text
 yourname.lap-alerts/
@@ -39,60 +39,68 @@ yourname.lap-alerts/
 ```
 
 ```js [ui/swofty/addons/yourname.lap-alerts/main.js]
-define([], function () {
-    var std;
-    var alerts = [];
+define(["require", "exports"], function (require, exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+
+    const alerts = [];
 
     function Banner(props) {
-        return std.h("div", { className: "la-banner la-" + props.name }, props.text);
+        return props.std.h("div", { className: "la-banner la-" + props.name }, props.text);
     }
 
-    function show(name, text) {
-        alerts.push({ lap: std.race.session.lap, text: text });
-        var banner = std.ui.mount("race.top", Banner, { name: name, text: text });
-        std.after(std.options.seconds * 1000, function () { banner.remove(); });
+    function AlertsPage(props) {
+        const h = props.std.h;
+        return h("div", { className: "la-page" }, alerts.map((a, i) => h("div", { key: i }, "Lap " + a.lap + "  " + a.text)));
     }
 
-    return {
-        load: function (s) {
-            std = s;
-            std.css("main.css");
-            std.events.on("flag", function (e) { show(e.name, e.name.replace(/([a-z])([A-Z])/g, "$1 $2").toUpperCase()); });
-            std.events.on("fastest-lap", function (e) { show("FastestLap", "FASTEST LAP " + e.driver.code); });
-            std.log.info("lap alerts ready");
-        },
+    exports.AlertsPage = AlertsPage;
 
-        AlertsPage: function () {
-            var h = std.h;
-            return h("div", { className: "la-page" }, alerts.map(function (a, i) {
-                return h("div", { key: i }, "Lap " + a.lap + "  " + a.text);
-            }));
-        },
+    exports.load = function (std) {
+        const show = (name, text) => {
+            alerts.push({ lap: std.race.session.lap, text });
+            const banner = std.ui.mount("weekend.top", Banner, { name, text }, { live: false });
+            std.after(std.option("seconds", 4) * 1000, () => banner.remove());
+        };
+        std.css("main.css");
+        std.events.on("flag", (e) => show(e.name, e.name.replace(/-/g, " ").toUpperCase()));
+        std.events.on("fastest-lap", (e) => {
+            const driver = std.race.driver(e.driverId);
+            show("fastest-lap", "FASTEST LAP " + (driver ? driver.code : ""));
+        });
+        std.log.info("lap alerts ready");
     };
 });
 ```
 
-<!-- TODO(docs): written from STD.md before the std runtime exists (uicore: games/f1_manager_24/std/). Check the module shape (define([], ...) returning load and components), std.after, the area name race.top, the fastest-lap event's fields and the banner, and prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's core/core.js std object (uncommitted, read 2026-12-12 ~23:00). Prove the example in game. -->
 
 ## The std object
 
 ```js
-std.addon        // { id, name, version, author }
-std.options      // the option values: the player's, else each option's default
-std.log          // info, warn, error, debug
-std.h            // the game's Preact h, with render guards
-std.preact       // the game's Preact
-std.css(path)    // adds a stylesheet from the addon's folder
-std.url(path)    // the absolute URL of a file in the addon's folder
-std.race         // the live race: see std.race
-std.events       // what happens in the game: see std.events
-std.ui           // interface that replaces nothing: see std.ui
-std.menu         // the SWOFTY menu: see std.menu
-std.game         // the escape hatch, unsupported: see below
+std.version                 // Swofty Std's version, "1.0.0"
+std.addon                   // { id, name, version, author, base }: base is the URL of the addon's folder
+std.options                 // the option values: the player's, else each option's default
+std.option(key, fallback)   // one option's value, or fallback when it has none
+std.log                     // info, warn, error, debug
+std.h                       // the game's Preact h, with render guards
+std.preact                  // the game's Preact
+std.css(path)               // adds a stylesheet from the addon's folder
+std.url(path)               // the absolute URL of a file in the addon's folder
+std.race                    // the live race: see std.race
+std.events                  // what happens in the game: see std.events
+std.ui                      // interface that replaces nothing: see std.ui
+std.menu                    // the SWOFTY menu: see std.menu
+std.screen                  // { current, view, is(id) }: the screen showing and the game's view
+std.every(ms, callback)     // calls callback every ms
+std.after(ms, callback)     // calls callback once, after ms
+std.game                    // the escape hatch, unsupported: see below
 ```
 
 - [`std.race`](./race): the session, the cars, the drivers and the teams.
 - [`std.events`](./events): flags, laps, pit stops, screens.
+
+`std.css`, `std.every`, `std.after`, `std.events.on` and `std.ui.mount` give a handle with `remove()`. Swofty Std removes them all when the addon fails. `std.screen.current` is `weekend`, `mainmenu`, `hub` or `other`.
 - [`std.ui`](./ui): components in named areas.
 - [`std.menu`](./menu): open and close the SWOFTY menu.
 
@@ -117,4 +125,16 @@ Each line carries the addon's id and goes to the SWOFTY menu's **Log** page and 
 
 `std.game` loads the game's own modules and sends and receives its engine events. It is unsupported: what it reaches can change with any game update, and nothing in it is checked or isolated. Anything an addon needs from it twice becomes a standard library feature instead: ask for it.
 
-<!-- TODO(docs): std.game's members (today's api.game.require/peek/modules and api.engine.on/send) once the uicore lane settles them. -->
+```js
+std.game.require(path)      // loads one of the game's modules
+std.game.peek(path)         // a game module already loaded, or null
+std.game.modules()          // the game modules Swofty Std holds
+std.game.engine             // the engine's events
+std.game.data               // get, getMany, children, watch, watchChildren: the game's data store
+std.game.hide(selector)     // hides stock interface by CSS selector
+std.game.cssText(text)      // adds CSS text
+std.game.elements()         // which stock elements are hidden or replaced, and by whom
+std.game.registry()         // a copy of the session's registry
+```
+
+<!-- TODO(docs): std.game's members from the uicore lane's core/core.js (uncommitted). Check them when committed. -->
