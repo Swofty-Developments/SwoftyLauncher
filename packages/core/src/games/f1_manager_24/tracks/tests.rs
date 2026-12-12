@@ -44,6 +44,7 @@ fn addon(dir: &Path) -> OnAddon {
         option_list: Vec::new(),
         saved: Default::default(),
         dir: dir.to_path_buf(),
+        native: Vec::new(),
     }
 }
 

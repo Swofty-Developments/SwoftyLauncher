@@ -54,6 +54,10 @@ impl Shelved for Manifest {
     fn conflicts(dir: &Path) -> Vec<Conflict> {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }
+
+    fn native(&self) -> Vec<String> {
+        self.native.clone()
+    }
 }
 
 /// The conflicts the build summary at `built` reports: between records, and between `ui` addons with a file at the

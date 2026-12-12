@@ -64,6 +64,9 @@ pub struct Built {
     /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Each addon on that asks for Swofty Std native capabilities, with the names it gave, in load order.
+    #[serde(default)]
+    pub native: Vec<(String, Vec<String>)>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -123,9 +126,17 @@ impl Std {
     }
 }
 
-/// The build for the copy in `game_dir` with the addons on in the data folder `root`.
+/// The build for the copy in `game_dir` with the addons on in the data folder `root`, with the Swofty Std native
+/// files when an addon on asks for native capabilities ([`super::native::arm`]).
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    run_with(root, game_dir, &Folder::new(root), &Std::find())
+    let mut built = run_with(root, game_dir, &Folder::new(root), &Std::find())?;
+    super::native::arm(
+        &build_dir(root),
+        game_dir,
+        super::native::find_dist().as_deref(),
+        &mut built,
+    )?;
+    Ok(built)
 }
 
 /// [`run`] with where the addons and the std lib come from.
@@ -165,6 +176,11 @@ pub fn build(
     let mut built = Built {
         hash,
         warnings: left,
+        native: on
+            .iter()
+            .filter(|a| !a.native.is_empty())
+            .map(|a| (a.id.clone(), a.native.clone()))
+            .collect(),
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
