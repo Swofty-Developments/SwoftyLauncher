@@ -28,17 +28,28 @@ enum class Reg : uint8_t { none, rax, rbx, rdx, rsi, rdi, r8, r9, r12, r14, r15 
 uintptr_t &reg(safetyhook::Context &c, Reg r)
 {
     switch (r) {
-    case Reg::rax: return c.rax;
-    case Reg::rbx: return c.rbx;
-    case Reg::rdx: return c.rdx;
-    case Reg::rsi: return c.rsi;
-    case Reg::rdi: return c.rdi;
-    case Reg::r8: return c.r8;
-    case Reg::r9: return c.r9;
-    case Reg::r12: return c.r12;
-    case Reg::r14: return c.r14;
-    case Reg::r15: return c.r15;
-    case Reg::none: break;
+    case Reg::rax:
+        return c.rax;
+    case Reg::rbx:
+        return c.rbx;
+    case Reg::rdx:
+        return c.rdx;
+    case Reg::rsi:
+        return c.rsi;
+    case Reg::rdi:
+        return c.rdi;
+    case Reg::r8:
+        return c.r8;
+    case Reg::r9:
+        return c.r9;
+    case Reg::r12:
+        return c.r12;
+    case Reg::r14:
+        return c.r14;
+    case Reg::r15:
+        return c.r15;
+    case Reg::none:
+        break;
     }
     return c.rax;
 }
@@ -73,16 +84,46 @@ constexpr uint8_t SHUFFLED_REST_APPEND[] = {0x89, 0x94, 0x84, 0xc0, 0x00, 0x00, 
 constexpr uint8_t SHUFFLED_POST[] = {0x48, 0x8b, 0x96, 0xd0, 0x02, 0x00, 0x00};
 
 constexpr Writer WRITERS[] = {
-    {"standings order (0x14120a6f0)", 0x40, {{{0x120a919, A_APPEND, Reg::rbx, Reg::r9}}}, 1, 0x120a942, Reg::rbx,
-     0x120a973, A_POST, Reg::r15, Reg::rsi},
-    {"per-car delay order", 0x2e0, {{{0x2761592, DELAY_APPEND, Reg::rsi, Reg::rdx}}}, 1, 0x27615e1, Reg::rsi, 0x2761615,
-     DELAY_POST, Reg::r15, Reg::rdi},
-    {"custom grid order", 0xe0,
-     {{{0x2ceae95, CUSTOM_APPEND, Reg::rbx, Reg::rax}, {0x2ceb097, CUSTOM_APPEND, Reg::rbx, Reg::rax}}}, 2, 0x2ceb1dc,
-     Reg::rbx, 0x2ceb210, CUSTOM_POST, Reg::r14, Reg::rsi},
-    {"shuffled grid order", 0xc0,
-     {{{0x2d48fee, SHUFFLED_FIRST_APPEND, Reg::rdx, Reg::r9}, {0x2d49047, SHUFFLED_REST_APPEND, Reg::rax, Reg::rdx}}}, 2,
-     0x2d49079, Reg::none, 0x2d490b3, SHUFFLED_POST, Reg::r12, Reg::rsi},
+    {"standings order (0x14120a6f0)",
+     0x40,
+     {{{0x120a919, A_APPEND, Reg::rbx, Reg::r9}}},
+     1,
+     0x120a942,
+     Reg::rbx,
+     0x120a973,
+     A_POST,
+     Reg::r15,
+     Reg::rsi},
+    {"per-car delay order",
+     0x2e0,
+     {{{0x2761592, DELAY_APPEND, Reg::rsi, Reg::rdx}}},
+     1,
+     0x27615e1,
+     Reg::rsi,
+     0x2761615,
+     DELAY_POST,
+     Reg::r15,
+     Reg::rdi},
+    {"custom grid order",
+     0xe0,
+     {{{0x2ceae95, CUSTOM_APPEND, Reg::rbx, Reg::rax}, {0x2ceb097, CUSTOM_APPEND, Reg::rbx, Reg::rax}}},
+     2,
+     0x2ceb1dc,
+     Reg::rbx,
+     0x2ceb210,
+     CUSTOM_POST,
+     Reg::r14,
+     Reg::rsi},
+    {"shuffled grid order",
+     0xc0,
+     {{{0x2d48fee, SHUFFLED_FIRST_APPEND, Reg::rdx, Reg::r9}, {0x2d49047, SHUFFLED_REST_APPEND, Reg::rax, Reg::rdx}}},
+     2,
+     0x2d49079,
+     Reg::none,
+     0x2d490b3,
+     SHUFFLED_POST,
+     Reg::r12,
+     Reg::rsi},
 };
 constexpr size_t COUNT = std::size(WRITERS);
 

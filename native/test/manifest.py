@@ -526,5 +526,7 @@ SCRIPTS = [
            ['python3', '-I', 'native/tools/patch_sites.py', '--check']),
     Script('patch_sites_tool', 'Patch site list and patches.json on a fixture tree and a synthetic exe',
            ['python3', '-I', 'native/test/patch_sites_test.py']),
+    Script('hook_windows', 'Every exact-site hook window is the span safetyhook relocates (capstone, else skipped)',
+           ['python3', '-I', 'native/test/hook_windows_test.py']),
 ]
 
