@@ -1,15 +1,24 @@
 #include "core/capacity/plans_ers_use_data.hpp"
 
 #include "core/capacity/port.hpp"
+#include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
 
 #include <swofty/mixin.hpp>
 
+#include <safetyhook.hpp>
+
 #include <windows.h>
 
+#include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
+#include <optional>
+#include <span>
 
 // The ERS use data owner (lanes/COMMON.md item 11): Game_GameConfig_AddAllSystems allocates it at 0xce0 bytes
 // (site_Game_ErsUseData_AllocSize) and its constructor builds four children inside it. Two keep a slot per vehicle and
@@ -32,13 +41,17 @@
 // ext_step row, whose tag names the stock end plus the walk's 0x24 (Extension::step_at); AddWatch's 14 reads are
 // ext_scaled rows. The ready hook (site_Game_ErsUseData_Allocated) zeroes each new owner's extensions and writes the tag
 // before the constructor runs. The builders fill every slot below the count, the extension's included, before anything
-// reads it. The other two children keep 9 timers each, not per vehicle, and no code outside these vtable slots reaches
-// the per-vehicle entries. The ports and rows are read on Steam 1.0.145, so the plan applies there alone.
+// reads it. No code outside these vtable slots reaches the per-vehicle entries. The ports and rows are read on Steam
+// 1.0.145, so the plan applies there alone.
+//
+// The other two children, the event monitors at +0xe8 and +0x2e8, keep 27 entries of 0x10 bytes each and share their
+// code, so their extensions are reached from core hooks that tell the children apart by vtable (ers_event_monitors.inc).
 //
 // SWOFTY_CAP_ERS_USE_DATA=1 turns it on (off by default while it is a prototype).
-// SWOFTY_CAP_ERS_USE_DATA_TEST_CAP=n (tests only, 1 to 26) lowers both tables' capacity to n, so a stock field runs ids
-// n and up through the extensions. Every reader and writer of the slots is a row or a port site, so the lowered cap
-// changes nothing the game computes.
+// SWOFTY_CAP_ERS_USE_DATA_TEST_CAP=n (tests only, 1 to 26) lowers every table's capacity to n, so a stock field runs
+// ids n and up through the extensions. Every reader and writer of the slots is a row, a port site or a core hook, so
+// the lowered cap changes nothing the game computes. SWOFTY_CAP_ERS_USE_DATA_CHECK=1 compares the event monitors' core
+// builder and countdown with the game's (ers_event_monitors.inc).
 
 namespace swofty_core::capacity::ers_use_data {
 
@@ -51,6 +64,9 @@ using port::PortSet;
 
 constexpr const char *ENV = "SWOFTY_CAP_ERS_USE_DATA";
 constexpr const char *TEST_CAP_ENV = "SWOFTY_CAP_ERS_USE_DATA_TEST_CAP";
+constexpr const char *CHECK_ENV = "SWOFTY_CAP_ERS_USE_DATA_CHECK";
+static_assert(runtime::env_switch::reaches_game(ENV) && runtime::env_switch::reaches_game(TEST_CAP_ENV) &&
+              runtime::env_switch::reaches_game(CHECK_ENV));
 constexpr Build STEAM = Build::steam_1_0_145;
 
 constexpr uint32_t OWNER_SIZE = 0xce0;
@@ -64,7 +80,7 @@ static_assert(MONITOR_ENTRIES + MONITOR_SLOTS * MONITOR_STRIDE == MONITOR_COUNT)
 static_assert(TRACKER_ENTRIES + TRACKER_SLOTS * TRACKER_STRIDE == TRACKER_COUNT);
 static_assert(TRACKER_COUNT + 8 <= OWNER_SIZE);
 
-constexpr size_t MONITOR_EXTENSION = 0, TRACKER_EXTENSION = 1;
+constexpr size_t MONITOR_EXTENSION = 0, TRACKER_EXTENSION = 1, SCENERY_EXTENSION = 2, PAIRS_EXTENSION = 3;
 constinit Extension EXTENSIONS[] = {
     {.name = "stuck monitor",
      .base = MONITOR_ENTRIES,
@@ -72,7 +88,11 @@ constinit Extension EXTENSIONS[] = {
      .cap = MONITOR_SLOTS,
      .step_at = MONITOR_WALK},
     {.name = "overtake tracker", .base = TRACKER_ENTRIES, .stride = TRACKER_STRIDE, .cap = TRACKER_SLOTS},
+    {.name = "scenery event monitor", .base = 0xe8 + 0x28, .stride = 0x10, .cap = 27},
+    {.name = "vehicle event monitor", .base = 0x2e8 + 0x28, .stride = 0x10, .cap = 27},
 };
+
+#include "core/capacity/ers_event_monitors.inc"
 
 constexpr cap::FnAt WALK_STEP[] = {{Build::steam_1_0_145, 0x25231c7, "48 83 c3 30"}};
 constexpr cap::FnAt AW_8D[] = {{Build::steam_1_0_145, 0x25236dd, "48 8b 4c ce 30"}};
@@ -127,10 +147,20 @@ constexpr PortSet PORTS[] = {{MONITOR_EXTENSION, MONITOR_PORTS}, {TRACKER_EXTENS
 
 bool prepare()
 {
-    char value[16] = {};
-    DWORD n = GetEnvironmentVariableA(ENV, value, sizeof value);
-    if (n != 1 || value[0] != '1' || runtime::running_build() != STEAM)
+    char value[runtime::env_switch::VALUE];
+    if (!runtime::env_switch::read(ENV, value)) {
+        swofty::log("[cap] ers use data: %s is %s, not 1, so the plan is refused", ENV, value);
         return false;
+    }
+    if (runtime::running_build() != STEAM) {
+        swofty::log("[cap] ers use data: Steam 1.0.145 only, so the plan is refused");
+        return false;
+    }
+    checking = runtime::env_switch::on(CHECK_ENV);
+    DWORD n = 0;
+    if (checking)
+        swofty::log("[cap] ers use data: %s=1 compares the event monitors' core builder and countdown with the game's",
+                    CHECK_ENV);
     n = GetEnvironmentVariableA(TEST_CAP_ENV, value, sizeof value);
     if (!n)
         return true;
@@ -144,18 +174,23 @@ bool prepare()
         x.cap = held;
         x.note = "TEST ONLY, SWOFTY_CAP_ERS_USE_DATA_TEST_CAP";
     }
-    swofty::log("[cap] ers use data: TEST ONLY: %s=%u puts ids from %u on in the extensions, where the game holds %u and "
-                "%u; never set it outside a test",
-                TEST_CAP_ENV, held, held, MONITOR_SLOTS, TRACKER_SLOTS);
+    swofty::log("[cap] ers use data: TEST ONLY: %s=%u puts ids from %u on in the extensions, where the game holds %u, %u "
+                "and %u; never set it outside a test",
+                TEST_CAP_ENV, held, held, MONITOR_SLOTS, TRACKER_SLOTS, EVENT_SLOTS);
     return true;
 }
 
 bool finish(uint64_t, uint64_t)
 {
-    if (!port::apply_ports(plan, PORTS))
+    if (!event_hooks_made() || !event_hooks_enabled())
         return false;
-    swofty::log("[cap] ers use data: %zu stuck monitor and %zu overtake tracker builders ported, %zu rows",
-                std::size(MONITOR_PORTS), std::size(TRACKER_PORTS), std::size(ACCESSORS));
+    if (!port::apply_ports(plan, PORTS)) {
+        event_hooks_disabled();
+        return false;
+    }
+    swofty::log("[cap] ers use data: %zu stuck monitor and %zu overtake tracker builders ported, %zu rows, %zu event monitor "
+                "hooks",
+                std::size(MONITOR_PORTS), std::size(TRACKER_PORTS), std::size(ACCESSORS), std::size(SITES));
     return true;
 }
 

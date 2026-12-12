@@ -23,11 +23,7 @@ int64_t extended_gp_entrants()
     return swofty_core::apply::moments::session_mode_track().first == "grand_prix" ? entrants : 0;
 }
 
-bool switched_on(const char *env)
-{
-    char enabled[2]{};
-    return GetEnvironmentVariableA(env, enabled, sizeof enabled) == 1 && enabled[0] == '1';
-}
+bool switched_on(const char *env) { return runtime::env_switch::on(env); }
 
 bool matches(const ExactBytes &b)
 {

@@ -1,6 +1,7 @@
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
 #include <swofty/mixin.hpp>
 #include <windows.h>
 #include <cstdint>
@@ -35,6 +36,7 @@ namespace cap = swofty_core::capacity;
 using cap::Build;
 
 constexpr const char *ENV = "SWOFTY_CAP_MARSHAL_ZONE";
+static_assert(runtime::env_switch::reaches_game(ENV));
 constexpr Build STEAM = Build::steam_1_0_145;
 
 constexpr uint32_t OWNER_SIZE = 0x11d0;
@@ -79,9 +81,11 @@ constexpr Accessor ACCESSORS[] = {
 
 bool prepare()
 {
-    char value[2] = {};
-    if (GetEnvironmentVariableA(ENV, value, sizeof value) != 1 || value[0] != '1')
+    char value[runtime::env_switch::VALUE];
+    if (!runtime::env_switch::read(ENV, value)) {
+        swofty::log("[cap] marshal zone: %s is %s, not 1, so the plan is refused", ENV, value);
         return false;
+    }
     if (runtime::running_build() != STEAM) {
         swofty::log("[cap] marshal zone: Steam 1.0.145 only, so the plan is refused");
         return false;
