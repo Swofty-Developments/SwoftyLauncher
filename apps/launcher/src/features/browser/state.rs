@@ -70,6 +70,14 @@ pub(crate) struct Browser {
     pub(crate) detail_tab: DetailTab,
     /// Whether the addon page's long description is shown in full.
     pub(super) about_open: bool,
+    /// Which of the Featured carousel's addons shows, before wrapping around.
+    pub(super) featured_pick: usize,
+    /// Whether the pointer is over the Featured carousel, which holds it still.
+    pub(super) featured_hover: bool,
+    /// Whether the Featured carousel has loaded its pictures and started turning.
+    pub(super) featured_started: bool,
+    /// The scroll of each of the landing's sideways rows.
+    pub(super) strips: [ScrollHandle; 3],
     /// The Comments tab's thread.
     pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
@@ -166,6 +174,10 @@ impl Browser {
             filters_open: false,
             detail_tab: DetailTab::Overview,
             about_open: false,
+            featured_pick: 0,
+            featured_hover: false,
+            featured_started: false,
+            strips: Default::default(),
             comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),
