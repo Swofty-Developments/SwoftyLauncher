@@ -12,6 +12,7 @@ mod calendar;
 mod car;
 mod career;
 mod people;
+mod race;
 mod regulations;
 mod results;
 mod teams;
@@ -39,6 +40,7 @@ const DOMAINS: &[Domain] = &[
     calendar::DOMAIN,
     results::DOMAIN,
     regulations::DOMAIN,
+    race::DOMAIN,
 ];
 
 /// The game's present day, for ages.

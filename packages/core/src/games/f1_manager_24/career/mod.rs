@@ -6,11 +6,15 @@ pub mod art;
 pub mod calendar;
 pub mod db;
 pub mod edit;
+pub mod history;
 pub mod names;
+#[cfg(test)]
+mod race_tests;
 pub mod sections;
 #[cfg(test)]
 mod tests;
 mod transfer;
+pub mod weather;
 
 use std::path::{Path, PathBuf};
 
