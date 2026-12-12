@@ -378,6 +378,9 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 watch(context, prop, callback, opts) {
                     return own(owner, data.watch(context, prop, callback, opts));
                 },
+                watchChildren(context, callback, opts) {
+                    return own(owner, data.watchChildren(context, callback, opts));
+                },
             }),
             on(name, callback) {
                 return own(owner, bus.on(name, callback, owner));

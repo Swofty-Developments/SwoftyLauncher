@@ -52,11 +52,73 @@ define(["require", "exports", "./log"], function (require, exports, log) {
         return out;
     }
 
-    function children(context, probe) {
+    const tracked = new Map();
+    const MAX_TRACKED = 64;
+
+    function keyOf(context) {
+        if (Array.isArray(context))
+            return context.length ? String(context[context.length - 1]) : null;
+        return context === undefined || context === null ? null : String(context);
+    }
+
+    function contexts(arg) {
+        if (!Array.isArray(arg))
+            return [];
+        if (arg.every(Array.isArray))
+            return arg;
+        return [arg];
+    }
+
+    function applyChildren(keys, kind, arg) {
+        const changed = contexts(arg).map(keyOf).filter((k) => k !== null);
+        if (kind === "Added")
+            return keys.concat(changed.filter((k) => keys.indexOf(k) < 0));
+        if (kind === "Removed")
+            return keys.filter((k) => changed.indexOf(k) < 0);
+        return changed;
+    }
+
+    function listenChildren(parent, sort, onKeys) {
+        if (!DS || typeof DS.getContextChildrenListener !== "function")
+            return null;
+        let keys = [];
+        try {
+            return DS.getContextChildrenListener(parent.slice(), (kind, arg) => {
+                try {
+                    keys = applyChildren(keys, kind, arg);
+                    onKeys(keys.slice());
+                }
+                catch (e) {
+                    log.core.error("data children callback failed", e);
+                }
+            }, sort || "", 0);
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    function track(parent, sort) {
+        const id = parent.join("\u0001") + "\u0002" + (sort || "");
+        let entry = tracked.get(id);
+        if (entry)
+            return entry;
+        entry = { keys: null };
+        if (tracked.size < MAX_TRACKED) {
+            tracked.set(id, entry);
+            listenChildren(parent, sort, (keys) => { entry.keys = keys; });
+        }
+        return entry;
+    }
+
+    function children(context, opts) {
         const parent = path(context);
+        const entry = track(parent, opts && opts.sort);
+        if (entry.keys)
+            return entry.keys.slice();
         const out = [];
-        const limit = probe && probe.limit || 32;
-        const prop = probe && probe.prop;
+        const limit = opts && opts.limit || 32;
+        const prop = opts && opts.prop;
         if (!prop)
             return out;
         for (let i = 0; i < limit; ++i) {
@@ -64,6 +126,27 @@ define(["require", "exports", "./log"], function (require, exports, log) {
                 out.push(String(i));
         }
         return out;
+    }
+
+    function watchChildren(context, callback, opts) {
+        const parent = path(context);
+        let removed = false;
+        const id = listenChildren(parent, opts && opts.sort, (keys) => {
+            if (!removed)
+                safe(callback, keys);
+        });
+        return {
+            remove() {
+                if (removed)
+                    return;
+                removed = true;
+                try {
+                    if (id !== null && id !== undefined)
+                        DS.releaseListener(id);
+                }
+                catch (e) { }
+            },
+        };
     }
 
     function same(a, b) {
@@ -133,6 +216,7 @@ define(["require", "exports", "./log"], function (require, exports, log) {
     exports.get = get;
     exports.getMany = getMany;
     exports.children = children;
+    exports.watchChildren = watchChildren;
     exports.watch = watch;
     exports.poll = poll;
     exports.path = path;

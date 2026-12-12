@@ -200,7 +200,8 @@ The DataStore is the game's live data: `RaceSim`, `RaceSim.RaceStandings.<carInd
 |---|---|
 | `api.data.get(path, prop, fallback)` | One value, or `fallback` when missing; never throws |
 | `api.data.getMany(path, props)` | `{ prop: value }` for a list of props |
-| `api.data.children(path, { prop, limit })` | The numeric child keys `0..limit-1` (default 32) of a context that have `prop`, for example `api.data.children("RaceSim.RaceStandings", { prop: "carID" })` |
+| `api.data.children(path, { prop, limit, sort })` | The child keys of a list context (strings: list children are keyed by id, for example `RaceSim.RaceStandings.<carID>`). The first call starts a DataStore children listener for that context, which fills in within a frame or two; until then it probes keys `0..limit-1` (default 32) for `prop` |
+| `api.data.watchChildren(path, callback, { sort })` | Calls `callback(keys)` with the child keys whenever children are added or removed (the game's children listener) |
 | `api.data.watch(path, prop, callback, { immediate, poll })` | Calls `callback(value)` when the value changes (and once now unless `immediate: false`). Uses the game's DataStore listeners, or polling every 250 ms |
 | `api.data.available()` | Whether the DataStore loaded |
 | `api.data.raw()` | The game's DataStore module, for anything else |
