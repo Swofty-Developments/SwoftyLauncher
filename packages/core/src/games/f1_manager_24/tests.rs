@@ -289,7 +289,7 @@ fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
         wanted(&t, "zzzz_swofty_P.pak", b"pak one"),
         wanted(&t, "zzzz_swofty_P.utoc", b"toc one"),
     ];
-    let lines = applied::apply(&store, &game, &first, "inputs one").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &first, "inputs one").unwrap();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(), b"pak one");
     assert!(!store.dir.join(applied::APPLYING_FILE).exists());
@@ -298,13 +298,13 @@ fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
     assert_eq!(record.files.len(), 2);
 
     assert!(
-        applied::apply(&store, &game, &first, "inputs one")
+        applied::apply(&store, &game, &mods, &first, "inputs one")
             .unwrap()
             .is_empty()
     );
 
     let second = vec![wanted(&t, "zzzz_swofty_P.pak", b"pak two")];
-    let lines = applied::apply(&store, &game, &second, "inputs two").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &second, "inputs two").unwrap();
     assert!(lines.iter().any(|l| l.starts_with("replaced")), "{lines:?}");
     assert!(
         lines.iter().any(|l| l.starts_with("took") && l.contains("utoc")),
@@ -338,9 +338,15 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
         "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak",
         b"someone else's",
     );
-    let e = applied::apply(&store, &game, &[wanted(&t, "zzzz_swofty_P.pak", b"ours")], "i")
-        .unwrap_err()
-        .to_string();
+    let e = applied::apply(
+        &store,
+        &game,
+        &mods,
+        &[wanted(&t, "zzzz_swofty_P.pak", b"ours")],
+        "i",
+    )
+    .unwrap_err()
+    .to_string();
     assert!(e.contains("isn't a file the launcher placed"), "{e}");
     assert_eq!(
         std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(),
@@ -348,7 +354,14 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
     );
     std::fs::remove_file(mods.join("zzzz_swofty_P.pak")).unwrap();
 
-    applied::apply(&store, &game, &[wanted(&t, "zzzz_swofty_P.pak", b"ours")], "i").unwrap();
+    applied::apply(
+        &store,
+        &game,
+        &mods,
+        &[wanted(&t, "zzzz_swofty_P.pak", b"ours")],
+        "i",
+    )
+    .unwrap();
     std::fs::write(mods.join("zzzz_swofty_P.pak"), b"the player's now").unwrap();
     let lines = applied::restore(&store, "i").unwrap();
     assert!(
@@ -374,7 +387,7 @@ fn an_apply_cut_short_is_settled_and_finished_by_the_next_one() {
     let game = game(&t);
     let mods = applied::mods_dir(&game);
     let one = wanted(&t, "zzzz_swofty_P.pak", b"pak one");
-    applied::apply(&store, &game, std::slice::from_ref(&one), "one").unwrap();
+    applied::apply(&store, &game, &mods, std::slice::from_ref(&one), "one").unwrap();
     let sha = |b: &[u8]| crate::game_folder::baseline::sha256_bytes(b);
     t.file(
         "data/games/f1_manager_24/applying.json",
@@ -410,6 +423,7 @@ fn an_apply_cut_short_is_settled_and_finished_by_the_next_one() {
     applied::apply(
         &store,
         &game,
+        &mods,
         &[wanted(&t, "zzzz_swofty_P.pak", b"pak two")],
         "two",
     )
@@ -425,8 +439,9 @@ fn files_placed_in_another_copy_come_out_of_it_when_play_moves_to_a_new_one() {
     let old = game(&t);
     let new = t.0.join("other");
     t.file("other/F1Manager24/Content/Paks/global.utoc", b"stock toc");
-    applied::apply(&store, &old, &[wanted(&t, "zzzz_swofty_P.pak", b"p")], "a").unwrap();
-    applied::apply(&store, &new, &[wanted(&t, "zzzz_swofty_P.pak", b"p")], "b").unwrap();
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &old, &applied::mods_dir(&old), &p, "a").unwrap();
+    applied::apply(&store, &new, &applied::mods_dir(&new), &p, "b").unwrap();
     assert!(!applied::mods_dir(&old).exists());
     assert!(applied::mods_dir(&new).join("zzzz_swofty_P.pak").is_file());
 }
@@ -439,12 +454,17 @@ fn the_players_own_paks_are_listed_apart_from_the_games_and_the_launchers() {
     t.file("game/F1Manager24/Content/Paks/~mods/community_P.pak", b"theirs");
     t.file("game/F1Manager24/Content/Paks/SepangReplaceBahrain_P.utoc", b"x");
     t.file("game/F1Manager24/Content/Paks/mods/broadcast_P.pak", b"x");
-    let ours = [applied::File {
-        name: "zzzz_swofty_P.pak".into(),
-        sha256: "ab".into(),
-    }];
+    let ours = applied::Applied {
+        game_dir: game.clone(),
+        dir: applied::mods_dir(&game),
+        files: vec![applied::File {
+            name: "zzzz_swofty_P.pak".into(),
+            sha256: "ab".into(),
+        }],
+        inputs: String::new(),
+    };
     assert_eq!(
-        applied::players_paks(&game, &ours),
+        applied::players_paks(&game, Some(&ours)),
         [
             "SepangReplaceBahrain_P.utoc",
             "mods/broadcast_P.pak",
@@ -695,4 +715,94 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
     assert!(e.contains("no addon named c.gone"), "{e}");
     SHELF.pick(&data, "track/sochi", None).unwrap();
     assert!(store.picks().is_empty());
+}
+
+#[test]
+fn moving_play_to_another_folder_takes_the_files_out_of_mods_and_leaves_the_game_folder_as_it_was() {
+    let t = Tree::new("saved-paks");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let mods = applied::mods_dir(&game);
+    let saved = t.0.join("saved/Paks");
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &game, &mods, &p, "a").unwrap();
+    assert!(mods.join("zzzz_swofty_P.pak").is_file());
+
+    let lines = applied::apply(&store, &game, &saved, &p, "b").unwrap();
+    assert!(lines.iter().any(|l| l.starts_with("took")), "{lines:?}");
+    assert_eq!(snapshot(&game), stock);
+    assert_eq!(std::fs::read(saved.join("zzzz_swofty_P.pak")).unwrap(), b"p");
+    assert_eq!(applied::Applied::read(&store).unwrap().files_dir(), saved);
+
+    let lines = applied::restore(&store, "b").unwrap();
+    assert!(lines.iter().any(|l| l.contains("removed the empty")), "{lines:?}");
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+}
+
+#[test]
+fn a_record_from_before_the_folder_was_written_down_is_for_mods() {
+    let t = Tree::new("old-record");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    t.file("game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak", b"p");
+    t.file(
+        "data/games/f1_manager_24/applied.json",
+        serde_json::json!({
+            "game_dir": game,
+            "files": [{
+                "name": "zzzz_swofty_P.pak",
+                "sha256": crate::game_folder::baseline::sha256_bytes(b"p"),
+            }],
+            "inputs": "a",
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let record = applied::Applied::read(&store).unwrap();
+    assert_eq!(record.files_dir(), applied::mods_dir(&game));
+    applied::restore(&store, "a").unwrap();
+    assert!(!applied::mods_dir(&game).exists());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_saved_paks_place_is_in_the_proton_prefix_of_the_copys_library() {
+    let game = Path::new("/lib/steamapps/common/F1 Manager 2024");
+    assert_eq!(
+        Place::Mods.dir(game).unwrap(),
+        game.join("F1Manager24/Content/Paks/~mods")
+    );
+    assert_eq!(
+        Place::SavedPaks.dir(game).unwrap(),
+        Path::new(
+            "/lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Paks"
+        )
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_players_own_paks_in_the_saved_folder_are_listed_too() {
+    let t = Tree::new("saved-own-paks");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ");
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let paks = Place::SavedPaks.dir(&game).unwrap();
+    std::fs::create_dir_all(&paks).unwrap();
+    std::fs::write(paks.join("zzzz_swofty_P.pak"), b"ours").unwrap();
+    std::fs::write(paks.join("theirs_P.pak"), b"theirs").unwrap();
+    let ours = applied::Applied {
+        game_dir: game.clone(),
+        dir: paks,
+        files: vec![applied::File {
+            name: "zzzz_swofty_P.pak".into(),
+            sha256: "ab".into(),
+        }],
+        inputs: String::new(),
+    };
+    assert_eq!(
+        applied::players_paks(&game, Some(&ours)),
+        ["Saved/Paks/theirs_P.pak"]
+    );
 }

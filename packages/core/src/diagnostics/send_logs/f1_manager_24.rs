@@ -188,7 +188,7 @@ impl F1Manager24 {
                 format!(
                     "{} in {} (applied.json): {}",
                     a.files.len(),
-                    applied::MODS_DIR,
+                    kept_in(&a),
                     names.join(", ")
                 )
             }
@@ -203,13 +203,11 @@ impl F1Manager24 {
             );
         }
         if let Some(dir) = self.game_dir() {
-            let ours = applied::Applied::read(&self.store)
-                .map(|a| a.files)
-                .unwrap_or_default();
+            let ours = applied::Applied::read(&self.store);
             at(
                 &mut out,
                 "Player's paks",
-                &listed(&applied::players_paks(&dir, &ours)),
+                &listed(&applied::players_paks(&dir, ours.as_ref())),
             );
         }
         self.store_lines(&mut out);
@@ -329,6 +327,18 @@ fn modified(path: &Path) -> SystemTime {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Where the files of `a` are, short: `F1Manager24/Content/Paks/~mods` or `Saved/Paks` for the places Play uses.
+fn kept_in(a: &applied::Applied) -> String {
+    let dir = a.files_dir();
+    if dir == applied::mods_dir(&a.game_dir) {
+        applied::MODS_DIR.to_owned()
+    } else if game::saved_dir(&a.game_dir).is_some_and(|s| s.join(game::SAVED_PAKS) == dir) {
+        "Saved/Paks".to_owned()
+    } else {
+        dir.display().to_string()
+    }
 }
 
 fn listed(items: &[String]) -> String {

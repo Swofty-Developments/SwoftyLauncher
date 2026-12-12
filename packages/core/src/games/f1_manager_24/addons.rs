@@ -119,6 +119,10 @@ pub fn inputs(store: &Store, game_dir: &Path, launcher: &str) -> String {
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
         format!("picks {}", changed(&store.picks_path())),
+        format!(
+            "into {}",
+            super::files_dir(game_dir).map_or_else(|e| e.to_string(), |d| d.display().to_string())
+        ),
     ];
     for a in store.on() {
         let id = &a.manifest.id;
