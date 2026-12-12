@@ -88,7 +88,7 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
-        about = "Swap two drivers' race seats (by the row ids `show --section drivers` prints): teams, seats, car numbers and race engineers"
+        about = "Swap the seats of two people of one kind (by the row ids `show` prints): teams, seats, car numbers and race engineers; a free agent takes the other's seat"
     )]
     Swap {
         save: String,
@@ -232,7 +232,7 @@ impl Execute for CareerCommand {
             Self::Swap { save, a, b, dir } => {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
-                let made = career.swap_drivers(a, b)?;
+                let made = career.swap_seats(a, b)?;
                 write(root, &mut career, &made)?;
             }
             Self::Edit {

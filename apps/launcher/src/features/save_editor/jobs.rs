@@ -264,7 +264,7 @@ impl Shell {
         let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
             return;
         };
-        match career.swap_drivers(a, b) {
+        match career.swap_seats(a, b) {
             Ok(made) => {
                 if let Some(first) = made.first() {
                     let what = first.label.split(" (").next().unwrap_or_default().to_owned();

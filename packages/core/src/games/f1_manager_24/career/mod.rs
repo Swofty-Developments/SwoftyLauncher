@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod db;
 pub mod edit;
 pub mod names;
+mod person;
 pub mod sections;
 #[cfg(test)]
 mod tests;
@@ -146,15 +147,11 @@ impl Career {
         self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
     }
 
-    /// Swaps the race seats of drivers `a` and `b`, of one series: each takes the other's team, seat, car number and
-    /// race engineer.
-    pub fn swap_drivers(&mut self, a: i64, b: i64) -> Result<Vec<Change>> {
-        let edits = transfer::swap(&self.db, a, b)?;
-        let label = format!(
-            "{} and {} swap seats",
-            transfer::name(&self.db, a),
-            transfer::name(&self.db, b)
-        );
+    /// Swaps the seats of `a` and `b`, two people of one kind and one series: each takes the other's team, seat, car
+    /// number and race engineer pairing. When one of them has no seat, they take the other's, who becomes a free
+    /// agent.
+    pub fn swap_seats(&mut self, a: i64, b: i64) -> Result<Vec<Change>> {
+        let (label, edits) = transfer::swap(&self.db, a, b)?;
         self.write(|w| {
             for e in &edits {
                 w.label(format!("{label} ({}.{})", e.table, e.column));

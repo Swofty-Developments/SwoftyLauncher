@@ -1,9 +1,10 @@
 //! Drivers and the four kinds of staff: who they are, their contracts now and next, and their ratings.
 
-use super::{Builder, COUNTRIES, Domain, Kind, SERIES, Section, Spec, TEAMS};
+use super::{Adds, Builder, COUNTRIES, Domain, Kind, New, Removes, SERIES, Section, Spec, TEAMS};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Db, sql};
-use crate::games::f1_manager_24::career::names;
+use crate::games::f1_manager_24::career::edit::Writer;
+use crate::games::f1_manager_24::career::{names, person};
 
 pub(super) const DOMAIN: Domain = Domain {
     sections: &[
@@ -25,6 +26,15 @@ const STAFF: &[(&str, i64)] = &[
     ("directors", 4),
 ];
 
+fn staff_type(section: &str) -> i64 {
+    STAFF.iter().find(|(s, _)| *s == section).map_or(0, |&(_, t)| t)
+}
+
+/// A new person of the section's kind, a free agent: a copy of the row `from`, or from scratch.
+fn new_person(w: &mut Writer, new: &New) -> Result<i64> {
+    person::create(w, staff_type(&new.section), new.from)
+}
+
 fn stat_names(db: &Db, staff_type: i64) -> Result<Vec<(i64, String)>> {
     db.conn
         .prepare(
@@ -41,7 +51,7 @@ fn stat_names(db: &Db, staff_type: i64) -> Result<Vec<(i64, String)>> {
 }
 
 fn staff(db: &Db, id: &str) -> Result<Spec> {
-    let staff_type = STAFF.iter().find(|(s, _)| *s == id).map_or(0, |&(_, t)| t);
+    let staff_type = staff_type(id);
     let stats = stat_names(db, staff_type)?;
     let mut b = Builder::new()
         .proven()
@@ -196,6 +206,8 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
              ORDER BY t.Formula IS NULL, t.Formula, c.TeamID, c.PosInTeam, b.StaffID"
         ),
         fields: b.fields,
+        adds: Some(Adds::With(new_person)),
+        removes: Some(Removes::With(person::remove)),
         ..Spec::default()
     })
 }
