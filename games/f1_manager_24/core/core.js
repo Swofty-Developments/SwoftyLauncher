@@ -33,7 +33,12 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     };
     const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track"];
     const OPTIONS_STORE = "swofty.f1m.options";
-    const TRACK_SLOTS = { sochi: 16, paul_ricard: 8 };
+    const TRACK_IDS = {
+        albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
+        red_bull_ring: 9, silverstone: 10, jeddah: 11, hungaroring: 12, spa_francorchamps: 13, monza: 14,
+        marina_bay: 15, sochi: 16, suzuka: 17, hermanos_rodriguez: 18, circuit_of_the_americas: 19, interlagos: 20,
+        yas_marina: 21, miami: 22, zandvoort: 23, imola: 24, vegas: 25, qatar: 26,
+    };
     const CAS_MODULE = "project/utils/CASRaceCalendarUtils";
 
     const bus = events.bus;
@@ -48,6 +53,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     let screen = null;
     let pollTimer = 0;
     let frameRequested = false;
+    let earlyDone = null;
+    const early = new Promise((resolve) => { earlyDone = resolve; });
     let lastFrame = 0;
 
     function viewName() {
@@ -594,13 +601,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }));
     }
 
+    function slotId(name) {
+        if (typeof name === "number")
+            return name > 0 ? name : null;
+        const slot = String(name || "").toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(TRACK_IDS, slot))
+            return TRACK_IDS[slot];
+        return /^[1-9][0-9]*$/.test(slot) ? parseInt(slot, 10) : null;
+    }
+
     function trackIdOf(d) {
         if (typeof d.track_id === "number" && d.track_id > 0)
             return d.track_id;
-        const slot = String(d.slot || "").toLowerCase();
-        if (Object.prototype.hasOwnProperty.call(TRACK_SLOTS, slot))
-            return TRACK_SLOTS[slot];
-        return /^[1-9][0-9]*$/.test(slot) ? parseInt(slot, 10) : null;
+        return slotId(d.slot);
+    }
+
+    function flagSourceOf(d, id) {
+        const byCountry = images.trackForCountry(d.country);
+        if (byCountry !== null && byCountry !== id)
+            return byCountry;
+        const base = slotId(d.base);
+        return base !== null && base !== id ? base : null;
     }
 
     function applyTrackRecords() {
@@ -687,7 +708,15 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         images.installTeams(modules.TeamLogoConfig);
         for (const rec of r.image)
             own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
+        for (const rec of r.track) {
+            const d = rec.data || {};
+            const id = trackIdOf(d);
+            const source = id === null ? null : flagSourceOf(d, id);
+            if (source !== null)
+                own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));
+        }
         race.setTeamImage((id) => teamLogos(id));
+        race.setText(strings.display);
         for (const rec of r.font) {
             const d = rec.data;
             const files = (Array.isArray(d.files) ? d.files : [d]).map((f) => ({ url: fileUrl(rec.addon, f.file), weight: f.weight, style: f.style }));
@@ -838,26 +867,19 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return out;
     }
 
-    function translate(text) {
-        const L = modules.Localisation;
-        try {
-            return L && typeof L.translate === "function" ? L.translate(text) : text;
-        }
-        catch (e) {
-            return text;
-        }
-    }
-
     function radioPage(context) {
         const v = data.getMany(context, ["staffID", "text", "duration", "isVoiced", "sortField"]);
         if (typeof v.text !== "string" || v.text === "[STRING_LITERAL:Value=||]")
             return null;
         const staffId = typeof v.staffID === "number" ? v.staffID : null;
         const d = typeof v.duration === "number" ? v.duration : 3000;
+        const nameKey = staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null);
         return {
-            text: translate(v.text),
+            text: strings.display(v.text).value,
+            textKey: v.text,
             staffId,
-            name: staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null),
+            name: strings.display(nameKey).value,
+            nameKey: typeof nameKey === "string" ? nameKey : null,
             driver: staffId !== null && data.get(["Staff", String(staffId)], "staffType", null) === 0,
             seconds: d > 100 ? d / 1000 : d,
             voiced: !!v.isVoiced,
@@ -890,7 +912,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                     carId,
                     driverId: data.get(["RaceSim", "RaceStandings", String(carId)], "driverID", null),
                     needsAnswer: !!paused && dilemma !== 0,
-                    lines: lines.map((l) => ({ text: l.text, staffId: l.staffId, name: l.name, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
+                    lines: lines.map((l) => ({ text: l.text, textKey: l.textKey, staffId: l.staffId, name: l.name, nameKey: l.nameKey, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
                     type: typeof v.type === "number" ? v.type : null,
                     dilemma,
                     paused: !!paused,
@@ -1108,6 +1130,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             catch (e) {
                 log.core.error("applying strings, images and fonts failed", e);
             }
+            earlyDone();
             return requireEntries();
         }).then(() => applyElementRecords().catch((e) => log.core.error("applying ui.element records failed", e))).then(() => {
             const Engine = modules.Engine;
@@ -1164,6 +1187,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             log.core.info("ready: " + status.loaded.length + " loaded, " + status.failed.length + " failed");
             bus.emit("ready", { loaded: status.loaded.slice(), failed: status.failed.slice() });
         }).catch((error) => {
+            earlyDone();
             log.core.error("boot failed", error);
         });
     }
@@ -1173,6 +1197,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     exports.status = status;
     exports.stdFor = stdFor;
     exports.setOption = setOption;
+    exports.early = early;
     exports.ready = new Promise((resolve) => setTimeout(() => boot().then(resolve, resolve), 0));
     try {
         window.swofty = { version: VERSION, std: STD_VERSION, status, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };

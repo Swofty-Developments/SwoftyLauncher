@@ -7,6 +7,7 @@ pub mod applied;
 pub mod build;
 pub mod career;
 pub mod manifest;
+pub mod movies;
 pub mod play;
 pub mod saves;
 pub mod tracks;
@@ -154,6 +155,10 @@ impl Launch for Play {
 
     fn tidy(&self, root: &Path) -> Vec<String> {
         play::tidy(root)
+    }
+
+    fn waits_for_exit(&self, root: &Path) -> bool {
+        play::waits(root)
     }
 
     fn restore(&self, root: &Path) -> Result<Vec<String>> {

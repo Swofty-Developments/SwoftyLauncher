@@ -69,6 +69,20 @@ impl Shell {
             true => trn(total, "{count} row", "{count} rows"),
             false => trf!("{shown} of {total}", shown = shown, total = total),
         };
+        let ops = open.view.as_ref().map(|v| v.row_ops).unwrap_or_default();
+        let add = (ops.add && ops.proven).then(|| {
+            let label = match open.people() {
+                true => tr("New person"),
+                false => tr("Add row"),
+            };
+            Button::new("career-add-row")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Plus)
+                .label(label)
+                .disabled(!self.save_editor.editable())
+                .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(id, None, cx)))
+        });
         let toggle = open.people().then(|| {
             let shell = cx.entity().downgrade();
             let cards = shell.clone();
@@ -106,6 +120,7 @@ impl Shell {
                             .text_color(p.text_placeholder)
                             .child(count),
                     )
+                    .children(add)
                     .children(toggle),
             )
             .children(section_note(id).map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
@@ -488,7 +503,17 @@ impl Shell {
             )
             .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr(
                 "Every table of the career's database as the game keeps it. Keys other rows point at stay as they are.",
-            )));
+            )))
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(p.warning)
+                    .child(Icon::new(IconName::TriangleAlert).size(px(13.)))
+                    .child(tr(
+                        "Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.",
+                    )),
+            );
         let tables = Rc::new(tables);
         let list_rows = tables.clone();
         let list = uniform_list(

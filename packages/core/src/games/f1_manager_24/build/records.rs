@@ -19,13 +19,19 @@ pub const DIR: &str = "registry";
 pub const MANIFEST: &str = "swofty.json";
 
 /// The schemas of the registries the launcher applies itself, so a build checks them without the std lib's folder.
-const BUILT_IN: &[(&str, &str)] = &[(
-    "db",
-    include_str!("../../../../../../games/f1_manager_24/std/schemas/db.json"),
-)];
+const BUILT_IN: &[(&str, &str)] = &[
+    (
+        "db",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/db.json"),
+    ),
+    (
+        "movie",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/movie.json"),
+    ),
+];
 
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
-pub const BUILD_ONLY: &[&str] = &["db"];
+pub const BUILD_ONLY: &[&str] = &["db", "movie"];
 
 /// One record: `<addon>/<key>` in a registry, its data after every layer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

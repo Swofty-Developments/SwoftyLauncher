@@ -332,6 +332,12 @@ impl Db {
             })
     }
 
+    /// Whether `table` exists and has `column`, matched without regard to case.
+    pub(crate) fn has_column(&self, table: &str, column: &str) -> bool {
+        self.columns(table)
+            .is_ok_and(|cols| cols.iter().any(|c| c.name.eq_ignore_ascii_case(column)))
+    }
+
     /// Every column of the row `rowid` of `table`, by name.
     pub(crate) fn row(&self, table: &str, rowid: i64) -> Result<Vec<(String, Cell)>> {
         let mut stmt = self

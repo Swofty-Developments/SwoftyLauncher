@@ -34,6 +34,8 @@ CREATE TABLE Staff_RaceEngineerDriverAssignments (RaceEngineerID INTEGER NOT NUL
   DaysTogether INTEGER NOT NULL DEFAULT 0, RelationshipLevel decimal (8, 3) NOT NULL DEFAULT 0.0,
   IsCurrentAssignment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (DriverID, RaceEngineerID),
   FOREIGN KEY (DriverID) REFERENCES Staff_DriverData (StaffID), FOREIGN KEY (RaceEngineerID) REFERENCES Staff_GameData (StaffID));
+CREATE TABLE Staff_DriverNumbers (Number INTEGER PRIMARY KEY NOT NULL, CurrentHolder INTEGER DEFAULT NULL,
+  FOREIGN KEY (CurrentHolder) REFERENCES Staff_DriverData (StaffID) ON DELETE SET NULL);
 CREATE TABLE Staff_State (StaffID INTEGER PRIMARY KEY NOT NULL REFERENCES Staff_GameData (StaffID),
   Mentality INTEGER NOT NULL DEFAULT 50);
 CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0,
@@ -142,6 +144,7 @@ INSERT INTO Staff_GameData VALUES (1, 0, 42, 0), (2, 0, 35, 0), (3, 0, 36, 0), (
 INSERT INTO Staff_DriverData VALUES (1, 5, 55, '[DriverCode_Ham]', 97, 1, 2), (2, 45, 32, '[DriverCode_Lec]', 93, 1, 1),
   (3, 40, 50, '[DriverCode_Nor]', 90, 1, 1), (4, 60, 40, '[DriverCode_Pia]', 85, 1, 2),
   (5, 50, 50, '[DriverCode_Age]', 10, 0, NULL);
+INSERT INTO Staff_DriverNumbers VALUES (0, NULL), (1, NULL), (4, 3), (7, NULL), (9, NULL), (16, 2), (44, 1), (81, 4);
 INSERT INTO Staff_RaceEngineerDriverAssignments VALUES (6, 3, 300, 80, 1), (6, 1, 20, 10, 0);
 INSERT INTO Staff_State VALUES (1, 40), (2, 62), (3, 50), (4, 50), (5, 50), (6, 50);
 INSERT INTO Staff_Contracts VALUES (1, 0, 1, 2, 2026, 50000000), (2, 0, 1, 1, 2026, 19500000),
@@ -183,7 +186,7 @@ INSERT INTO Parts_Enum_EngineManufacturers VALUES (1, 'Ferrari', 1, 1, 6, 7), (2
 INSERT INTO Parts_TeamHistory VALUES (2025, 1, 1), (2025, 2, 2), (2024, 2, 2);
 INSERT INTO Parts_EnginePurchase_MonthlyPayments VALUES (1, 1, 4), (2, 2, 4);
 INSERT INTO Finance_Transactions VALUES (1, 45700, -1000000, 1, NULL, 1), (1, 45710, -500000, 1, NULL, 1),
-  (1, 45710, 999, 2, NULL, 0), (2, 45720, -2000000, 1, NULL, 1), (2, 45000, -7, 1, NULL, 1);
+  (1, 45710, 999, 2, NULL, 0), (1, 45711, 5750000, 0, 1, 1), (2, 45720, -2000000, 1, NULL, 1), (2, 45000, -7, 1, NULL, 1);
 INSERT INTO Seasons_Deadlines VALUES (2025, 1, 45658), (2025, 2, 46022);
 INSERT INTO Staff_PitCrew_PerformanceStats VALUES (1, 32, 72.5, 72.5), (1, 35, 60, 60), (2, 32, 80, 80), (2, 35, 70, 70);
 INSERT INTO Races_Results VALUES (2025, 1, 1, 3, 2, 26, 0, 1), (2025, 1, 2, 2, 1, 18, 0, 2), (2025, 1, 3, 1, 1, 15, 0, 3),
@@ -332,7 +335,7 @@ fn every_section_reads_the_fixture() {
 fn two_drivers_swap_seats_with_their_car_numbers_and_engineers() {
     let (_, path) = fixture("swap");
     let mut career = Career::open(&path).unwrap();
-    career.swap_drivers(1, 3).unwrap();
+    career.swap_seats(1, 3).unwrap();
     let drivers = career.view("drivers").unwrap();
     assert_eq!(cell(&drivers, 1, "team").text, "McLaren");
     assert_eq!(cell(&drivers, 1, "seat").value, Cell::Int(1));
@@ -361,8 +364,8 @@ fn two_drivers_swap_seats_with_their_car_numbers_and_engineers() {
             .label
             .starts_with("Lewis Hamilton and Lando Norris swap seats")
     );
-    let err = career.swap_drivers(1, 5).unwrap_err().to_string();
-    assert!(err.contains("no race seat"), "{err}");
+    let err = career.swap_seats(1, 6).unwrap_err().to_string();
+    assert!(err.contains("different jobs"), "{err}");
     let made = career.changes().len();
     let err = career
         .set_field("drivers", 4, "team", "Ferrari")
@@ -370,6 +373,124 @@ fn two_drivers_swap_seats_with_their_car_numbers_and_engineers() {
         .to_string();
     assert!(err.contains("two drivers have seat 2"), "{err}");
     assert_eq!(career.changes().len(), made);
+}
+
+fn rows_of(career: &Career, table: &str, staff: i64) -> i64 {
+    career
+        .db()
+        .conn
+        .query_row(
+            &format!("SELECT count(*) FROM {table} WHERE StaffID = ?1"),
+            [staff],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
+    let (_, path) = fixture("people");
+    let mut career = Career::open(&path).unwrap();
+    let (scratch, _) = career.add_row("drivers", None).unwrap();
+    let (copy, _) = career.add_row("drivers", Some(1)).unwrap();
+    assert_eq!((scratch, copy), (7, 8));
+    let drivers = career.view("drivers").unwrap();
+    assert_eq!(cell(&drivers, 7, "first").text, "New");
+    assert_eq!(cell(&drivers, 7, "last").text, "Driver");
+    assert_eq!(cell(&drivers, 7, "stat2").value, Cell::Int(50));
+    assert_eq!(cell(&drivers, 7, "team").value, Cell::Null);
+    assert_eq!(cell(&drivers, 8, "last").text, "Hamilton");
+    assert_eq!(cell(&drivers, 8, "stat3").value, Cell::Int(95));
+    assert_eq!(cell(&drivers, 8, "mentality").value, Cell::Int(40));
+    assert_eq!(cell(&drivers, 1, "number").value, Cell::Int(44));
+    assert_eq!(cell(&drivers, 8, "number").value, Cell::Null);
+    assert_eq!(
+        career
+            .db()
+            .cell("Staff_DriverData", 8, "AssignedCarNumber")
+            .unwrap(),
+        Cell::Null
+    );
+    for table in ["Staff_GameData", "Staff_DriverData", "Staff_State"] {
+        assert_eq!(rows_of(&career, table, 8), 1, "{table}");
+    }
+    assert_eq!(rows_of(&career, "Staff_PerformanceStats", 8), 2);
+    assert!(drivers.row_ops.add && drivers.row_ops.remove && !drivers.row_ops.proven);
+
+    let err = career.add_row("drivers", Some(6)).unwrap_err().to_string();
+    assert!(err.contains("no row 6"), "{err}");
+    let (engineer, _) = career.add_row("engineers", None).unwrap();
+    let engineers = career.view("engineers").unwrap();
+    assert_eq!(cell(&engineers, engineer, "last").text, "Engineer");
+    assert_eq!(cell(&engineers, engineer, "stat25").value, Cell::Int(50));
+
+    career.swap_seats(8, 3).unwrap();
+    let drivers = career.view("drivers").unwrap();
+    assert_eq!(cell(&drivers, 8, "team").text, "McLaren");
+    assert_eq!(cell(&drivers, 8, "seat").value, Cell::Int(1));
+    assert_eq!(cell(&drivers, 3, "team").value, Cell::Null);
+    assert_eq!(cell(&drivers, 8, "number").value, Cell::Int(7));
+    assert_eq!(cell(&drivers, 3, "number").value, Cell::Int(4));
+    let db = career.db();
+    assert_eq!(
+        db.cell("Staff_DriverData", 8, "AssignedCarNumber").unwrap(),
+        Cell::Int(1)
+    );
+    assert_eq!(
+        db.cell("Staff_DriverData", 3, "AssignedCarNumber").unwrap(),
+        Cell::Null
+    );
+    let engineer_of = |driver: i64| -> i64 {
+        db.conn
+            .query_row(
+                "SELECT count(*) FROM Staff_RaceEngineerDriverAssignments \
+                 WHERE RaceEngineerID = 6 AND DriverID = ?1 AND IsCurrentAssignment = 1",
+                [driver],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!((engineer_of(8), engineer_of(3)), (1, 0));
+    assert!(
+        career
+            .changes()
+            .last()
+            .unwrap()
+            .label
+            .starts_with("Lewis Hamilton takes the seat of Lando Norris")
+    );
+
+    career.swap_seats(5, 1).unwrap();
+    assert_eq!(
+        cell(&career.view("drivers").unwrap(), 5, "number").value,
+        Cell::Int(9)
+    );
+    assert_eq!(
+        career
+            .db()
+            .cell("Staff_DriverData", 5, "HasSuperLicense")
+            .unwrap(),
+        Cell::Int(1)
+    );
+    let err = career.swap_seats(3, 1).unwrap_err().to_string();
+    assert!(err.contains("neither"), "{err}");
+    let made = career.changes().len();
+    let err = career.remove_row("drivers", 8).unwrap_err().to_string();
+    assert!(err.contains("has a contract"), "{err}");
+    let err = career.remove_row("drivers", 1).unwrap_err().to_string();
+    assert!(err.contains("Staff_RaceEngineerDriverAssignments"), "{err}");
+    assert_eq!(career.changes().len(), made);
+    career.remove_row("drivers", 7).unwrap();
+    for table in [
+        "Staff_BasicData",
+        "Staff_GameData",
+        "Staff_DriverData",
+        "Staff_State",
+        "Staff_PerformanceStats",
+    ] {
+        assert_eq!(rows_of(&career, table, 7), 0, "{table}");
+    }
+    assert!(career.view("drivers").unwrap().rows.iter().all(|r| r.id != 7));
 }
 
 #[test]
@@ -890,6 +1011,17 @@ fn real_saves_open_in_every_section_and_save_back() {
         career.set_field("drivers", first, "first", "Swofty").unwrap();
         let team = career.view("teams").unwrap().rows[0].id;
         career.set_field("teams", team, "balance", "123456789").unwrap();
+        let seat = cell(&drivers, first, "team").value.clone();
+        let (fresh, _) = career.add_row("drivers", None).unwrap();
+        let (twin, _) = career.add_row("drivers", Some(first)).unwrap();
+        career.swap_seats(fresh, first).unwrap();
+        career.remove_row("drivers", twin).unwrap();
+        for kind in ["chiefs", "engineers", "aero", "directors"] {
+            let (id, _) = career
+                .add_row(kind, None)
+                .unwrap_or_else(|e| panic!("{}: new {kind}: {e}", listed.name));
+            career.remove_row(kind, id).unwrap();
+        }
         let meta = career.meta().unwrap();
         career.save(&t.join("data")).unwrap();
         let again = Career::open(&path).unwrap();
@@ -901,6 +1033,17 @@ fn real_saves_open_in_every_section_and_save_back() {
             cell(&again.view("teams").unwrap(), team, "balance").value,
             Cell::Int(123_456_789)
         );
+        assert_eq!(cell(&again.view("drivers").unwrap(), fresh, "team").value, seat);
+        let numbered: bool = again
+            .db()
+            .conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM Staff_DriverNumbers WHERE CurrentHolder = ?1)",
+                [fresh],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(numbered, "{}: the new F1 driver has no number", listed.name);
         let after = again.meta().unwrap();
         assert_eq!(
             (

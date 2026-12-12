@@ -51,14 +51,14 @@ and loading art are documented with the build).
 
 | Registry | Key | `data` | What it does |
 |---|---|---|---|
-| `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<language>": "..." }`, `en` required | Replaces the game's text for that key in every view. The player's language is used, else `en` |
+| `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<culture>": "..." }`, `en` required | Replaces the game's text for that key in every view, also where the game nests it in another key (`[RACE_NAME_YEAR:Race=[RACE_NAME_16]:...]`). Texts are keyed by Unreal culture name (below); the player's culture is used, then its parent (`es-MX` -> `es`), then `en` |
 | `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP) | Replaces a game image |
 | `font` | a font family | `{ "file", "weight", "style" }` or `{ "files": [ ... ] }` | Registers the family for the addon's CSS |
 | `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element, `overlay` draws it over the game in that element's area (below) with the stock element still there, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
 | `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
-| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker |
+| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track |
 
 A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any other label is shown as written.
 
@@ -84,7 +84,8 @@ An option has one value per player, read with `std.option(key)` and `std.options
 * **In the launcher**, the player sets it on the addon's page. That change applies at the next start of the game,
   because Play builds the values into the pak.
 * **In the game**, each addon's row on the SWOFTY menu's Addons page lists its options (not the `hidden` ones): a
-  toggle switches on a click, a choice or a slider steps with `<` and `>`. That change applies **live**:
+  toggle switches on a click, a choice or a slider steps with `<` and `>`; with a controller, up/down select an
+  option and left/right or A change it. That change applies **live**:
   `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
   at once. The change holds in that view while the game runs. Gameface writes nothing to disk, so the next start
   uses the launcher's value again: to keep a value, set it in the launcher.
@@ -138,6 +139,17 @@ An overlay is drawn in the area of the element's place: `race.timing_tower`, `ra
 `race.sim_speed`) in `weekend.top`; `race.team_radio` in `weekend.bottom`; `race.results`, `race.starting_grid` in
 `weekend.center`; `race.weather`, `race.track_conditions`, `race.minimap` in `weekend.right`; `menu.news` in
 `menu.right`. `std.game.elements()` lists every id with its place.
+
+### String languages
+
+A `string` record keys its texts by Unreal culture name, the names of the game's `Localization/Volta/<culture>`
+folders: `en`, `de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans` and `zh-Hant` have
+game text, and `ko`, `fi`, `sv`, `nb`, `da`, `th`, `hu` and `cs` are the game's other menu languages. The std lib
+reads the player's language from the game (`System.getLanguage()`, which tells Simplified from Traditional Chinese;
+the game's own short codes, `cz` for Czech and `zh` for both Chinese, are not used) and looks for that culture, then
+its parent (`es-MX` -> `es`), then `en`. The game reports Latin American Spanish as Spanish, so `es-MX` is picked
+when the game's locale is a Latin American country (the game's locale list has Mexico, Argentina, Chile and
+Colombia; any other Spanish-speaking Latin American country is matched too if the game ever reports one).
 
 ### Image keys
 
@@ -242,16 +254,22 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `std.race.carsFrom` | Which session `cars` is from: `{ stage, name, kind }`, or `null` outside a weekend |
 | `std.race.car(carId)`, `std.race.carOfDriver(driverId)`, `std.race.leader()` | One car, or `null` |
 | `std.race.drivers`, `std.race.teams` | The drivers and teams of the cars on track |
-| `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }` |
-| `std.race.team(id)` | `{ id, name, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `colourHex` the same colour as `#RRGGBB` (`null` when the game has none for the team), `className` the game's `team<id>` class, the logos follow the image registry |
+| `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }`, plus `firstNameKey`, `lastNameKey`, `fullNameKey`, `codeKey` |
+| `std.race.team(id)` | `{ id, name, nameKey, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `colourHex` the same colour as `#RRGGBB` (`null` when the game has none for the team), `className` the game's `team<id>` class, the logos follow the image registry |
 | `std.race.player` | The player's two cars: `{ index, position, lap, speed, gear, rpm, drs, ersMode, ersCharge, ersDeploy, battery, fuel, fuelLaps, distanceToPit, finalLap }` |
 | `std.race.follow(carId)` | Points the race camera at a car, as clicking it in the timing tower does; `true` when sent |
+
+Names and other text (drivers, teams, the circuit, the stage, team radio lines) come as the game shows them: the
+game's data holds loc expressions such as `[STRING_LITERAL:Value=|LEC|]` or `[TRACK_NAME_2]`, and the std lib runs
+them through the game's own `translate`, `string` records included. The raw value is on the field of the same name
+ending in `Key` (`codeKey`, `nameKey`, ...).
 
 `session`:
 
 | Field | What it is |
 |---|---|
-| `stage`, `stageName` | The weekend stage and its name (`WeekendIntro`, `P1`-`P3`, `SaturdayIntro`, `Q1`-`Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SQ1`-`SQ3`, ...) |
+| `stage`, `stageName` | The weekend stage and its id (`WeekendIntro`, `P1`-`P3`, `SaturdayIntro`, `Q1`-`Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SQ1`-`SQ3`, ...) |
+| `label`, `acronym` | The stage's name and short name as the game shows them (`labelKey`, `acronymKey`: `[WEEKEND_STAGE_<stage>]`, `[WEEKEND_STAGE_<stage>_ACRONYM]`) |
 | `kind` | `"practice"`, `"qualifying"`, `"sprint-qualifying"`, `"sprint"`, `"race"` or `null` |
 | `inWeekend`, `inSession` | In a race weekend at all; in one of those sessions |
 | `state` | `"inactive"`, `"active"`, `"waiting-for-lights"`, `"chequered"`, `"finishing"`, `"finished"` |
@@ -265,7 +283,7 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `safetyCar`, `vsc` | Whether the safety car or the virtual safety car is out |
 | `fastestLap` | `{ driverId, carId, time, lap }`, kept after the session like `cars` |
 | `focusedCar` | The car the camera follows |
-| `trackId`, `trackName`, `raceName`, `country` | The circuit |
+| `trackId`, `trackName`, `raceName`, `country` | The circuit (`trackNameKey`, `raceNameKey`, `countryKey`) |
 | `trackTemp`, `airTemp`, `wetness` | The conditions |
 | `playerTeamId` | The player's team |
 
@@ -307,7 +325,7 @@ logged and never stops the others.
 | `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap |
 | `overtake` | `{ carId, driverId, position, passedCarId, passedDriverId }` | A car gains a place on track in the race or the sprint |
 | `retirement` | `{ carId, driverId, lap }` | A car retires |
-| `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, staffId, name, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
+| `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
 
 ### Screen and menu
 
@@ -318,8 +336,10 @@ logged and never stops the others.
 | `std.menu.open(page)`, `std.menu.close()`, `std.menu.isOpen` | Opens the SWOFTY menu on one of the addon's pages (its key), another addon's (`<addon id>/<key>`) or the first page |
 | `std.every(ms, callback)`, `std.after(ms, callback)` | Timers removed with the addon |
 
-The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits. B or Esc closes it,
-LB/RB or left/right switch pages, up/down scroll; the mouse works too. It lists the addons (failed ones with their
+The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits, or from an addon's
+`std.menu.open()` in any view. B or Esc closes it and LB/RB (Q/E) switch pages. On the Addons page up/down select an
+option and left/right or A (Enter) change it; elsewhere left/right switch pages and up/down scroll. The mouse works
+too. It lists the addons (failed ones with their
 error) with their options, the custom tracks, the addons' pages, the std version and the log.
 
 ### The escape hatch: `std.game`
@@ -346,6 +366,11 @@ props, would stay as it first drew. The std lib makes `std.h` function component
 prop that changes at every redraw. A component made without `std.h`, such as one from `std.game.require` or a
 class with no `shouldComponentUpdate`, still follows the game's rule. Give it a changing prop or call its
 `forceUpdate()`. [`../core/README.md`](../core/README.md) has the loader's side.
+
+**Each view's app waits for the records.** Some stock components work out a value once and keep it in their state,
+such as the hub's status bar with the next race's flag and city, which is set when `Races.nextRaceID` changes. So
+the core holds back each view's app module until `string`, `image` and `font` records are in place (4 s at most),
+and those values come from the records from the first render.
 
 ## Files
 
