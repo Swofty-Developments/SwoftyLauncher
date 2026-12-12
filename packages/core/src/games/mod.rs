@@ -5,6 +5,7 @@ pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;
 pub mod overcooked_2;
+pub mod store;
 
 #[cfg(test)]
 mod tests;
