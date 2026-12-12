@@ -8,6 +8,7 @@
 #include "core/diagnostics/field_census.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
