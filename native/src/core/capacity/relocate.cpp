@@ -449,7 +449,8 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
     }
     x.begin = begin;
     x.end = end;
-    x.span = cap::hooked::span(reinterpret_cast<const uint8_t *>(begin), begin, end, x.at);
+    x.span = cap::hooked::span(reinterpret_cast<const uint8_t *>(begin), begin, end, x.at, cap::hooked::JUMP,
+                               x.accessor.field == cap::Field::wide);
     if (!x.span.ok) {
         std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.span.error);
         return false;
@@ -565,7 +566,9 @@ const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, 
 }
 
 // Creates x's inline hook disabled and fills its stub: the re-encoded instruction (or the extension stub), then a jump
-// into the trampoline past its copy of the site's instruction. Null on success, else why.
+// into the trampoline past its copy of the site's instruction, or, for a wide run that takes every byte the hook
+// writes, to the game's bytes past the run (the trampoline then never runs, so a jump it relocated does not matter).
+// Null on success, else why.
 const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhook::InlineHook> &out)
 {
     auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(x.at), stub, safetyhook::InlineHook::StartDisabled);
@@ -573,9 +576,9 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
         return "the inline hook could not be created";
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
-    const bool past = x.accessor.field == cap::Field::wide && x.encoded.original > orig.size();
-    const size_t copied = past ? orig.size() : x.encoded.original;
-    if (!tramp || orig.size() < copied || std::memcmp(tramp, orig.data(), copied) != 0)
+    const bool past = x.accessor.field == cap::Field::wide && x.encoded.original >= orig.size();
+    if (!tramp || (!past && (orig.size() < x.encoded.original ||
+                             std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
         return "the trampoline does not start with the site's instruction";
     uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
     if (built_stub(x.accessor.field)) {

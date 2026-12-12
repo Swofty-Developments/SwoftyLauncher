@@ -21,7 +21,8 @@
 // is sign-extended from 32 bits, so one with bit 31 set is taken only by `and` (a cleared bit stays cleared and the upper
 // half is kept) and by a `mov` of all ones (every vehicle). Shift counts and bit indexes stay as they are. A listed
 // instruction that already runs on 64 bits is copied as it is: it starts the run of a 32-bit one after it that has no
-// room for a hook of its own (a `bt` right before its `jb`). No Windows calls, so the host unit test builds and runs the
+// room for a hook of its own (a `bt` right before its `jb`). A run may also cover a direct jump, which its stub re-encodes
+// as an absolute one to the same target (run() below). No Windows calls, so the host unit test builds and runs the
 // stubs.
 namespace swofty_core::capacity::wide {
 
@@ -221,14 +222,18 @@ constexpr size_t run_bytes(size_t span) { return span + (MAX_BEYOND + 1) * hooke
 // copied, then the jump back (its address goes at `back`; `original` is the bytes the stub replaces). When the
 // instruction right after the span is listed too, the stub takes the whole span and up to MAX_BEYOND listed instructions
 // that follow it with no gap (a `bt` before its `jae`, which no hook can cover), and `original` passes the span: the
-// jump back then goes to the game's own bytes there, which the hook leaves as they are. The instruction at `at` must be
-// listed; a listed address inside the run must start an instruction; a copied one may not be rip-relative.
+// jump back then goes to the game's own bytes there, which the hook leaves as they are. A direct conditional jump in the
+// span (a `bt` or `test` and its `jcc` under one hook) becomes the inverted short jump over an absolute jump to its
+// target, and a direct jmp ending the span an absolute jump; a span with one is taken whole, so the jump back goes to the
+// game's bytes past it, and a run ends at a jmp. The instruction at `at` must be listed; a listed address inside the run
+// must start an instruction; a copied one may not be rip-relative.
 inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t span, std::span<const uint64_t> wide)
 {
     extstub::Stub out;
     if (!listed(wide, at))
         return hooked::failed(out, "its site is not one of the plan's wide accessors");
     size_t consumed = 0, off = 0;
+    bool jumps = false;
     for (size_t beyond = 0; off < span || (listed(wide, at + off) && beyond++ < MAX_BEYOND);) {
         ZydisDecodedInstruction i;
         ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
@@ -237,16 +242,38 @@ inline extstub::Stub run(const uint8_t *code, size_t avail, uint64_t at, size_t 
         for (uint64_t w : wide)
             if (w > at + off && w < at + off + i.length)
                 return hooked::failed(out, "a wide accessor of the plan is not the start of a covered instruction");
+        if (hooked::branches(i)) {
+            const bool last = off + i.length >= span;
+            if (off >= span || !(hooked::jcc_condition(i) >= 0 || (hooked::direct_jmp(i) && last)))
+                return hooked::failed(out, "covers a branch it cannot re-encode");
+            jumps = true;
+        }
         if (listed(wide, at + off))
             consumed = off + i.length;
         off += i.length;
+        if (hooked::direct_jmp(i))
+            break;
     }
+    if (jumps && consumed < span)
+        consumed = span;
     extstub::Emit e(out);
     for (size_t k = 0; k < consumed;) {
         ZydisDecodedInstruction i;
         ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
         hooked::decode(code + k, avail - k, i, ops);
-        if (listed(wide, at + k)) {
+        if (hooked::branches(i)) {
+            ZyanU64 target = 0;
+            if (!ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&i, &ops[0], at + k, &target)))
+                return hooked::failed(out, "a covered jump has no target");
+            const int cc = hooked::jcc_condition(i);
+            if (cc >= 0) {
+                size_t skip = e.jump(uint8_t(0x70 | (cc ^ 1)));
+                e.to(target);
+                e.land(skip);
+            } else {
+                e.to(target);
+            }
+        } else if (listed(wide, at + k)) {
             hooked::Encoded w = widen(code + k, avail - k);
             if (!w.ok) {
                 std::snprintf(out.error, sizeof out.error, "+0x%zx %s", k, w.error);
