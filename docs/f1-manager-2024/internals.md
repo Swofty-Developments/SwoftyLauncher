@@ -120,12 +120,12 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       "kind": ["ui"],
       "order": 0,
       "entry": "swofty/addons/swofty.hello-weekend/main.js",
-      "options": { "corner": "top-right", "show_flag": true }
+      "options": { "corner": "top-right", "show_flag": true, "menu_button": false }
     }
   ],
   "records": {
     "menu.entry": [
-      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "label": "Hello", "opens": "hello" } }
+      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "label": "Hello", "opens": "hello", "when": { "option": "menu_button", "is": true } } }
     ],
     "menu.page": [
       { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "title": "Hello", "component": "HelloPage" } }
@@ -145,6 +145,10 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       {
         "id": "swofty.hello-weekend/show_flag", "addon": "swofty.hello-weekend", "key": "show_flag",
         "data": { "type": "toggle", "label": "Show the flag", "description": "Show the current flag under the lap.", "default": true }
+      },
+      {
+        "id": "swofty.hello-weekend/menu_button", "addon": "swofty.hello-weekend", "key": "menu_button",
+        "data": { "type": "toggle", "label": "Main menu button", "description": "Add a Hello button to the main menu. The page is always in the SWOFTY menu.", "default": false }
       }
     ],
     "ui.element": [
@@ -156,7 +160,7 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
 
 - **`std`** and **`core`** come from the core's `core.json`. **`game_build`** is the Steam build of the copy, when known.
 - **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all. **`entry`** is `null` for an addon with no JavaScript.
-- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`. Gameface keeps `localStorage` in memory: nothing reaches the disk, and a new game start begins from the launcher's values.
+- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`. Gameface gives each view its own `localStorage`, so the change stays in its view. Gameface keeps `localStorage` in memory: nothing reaches the disk, and a new game start begins from the launcher's values.
 - **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
 - An addon's `options` in `swofty.json` are `option` records here.
 - Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.

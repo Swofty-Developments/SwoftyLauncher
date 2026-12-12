@@ -65,9 +65,10 @@ In game, the **SWOFTY** menu's **Addons** page lists each addon's options under 
 
 ```text
 Hello Weekend                                                v0.2.0
-by Swofty · swofty.hello-weekend
+by Swofty
   Corner                                           <  Top right  >
   Show the flag                                               On
+  Main menu button                                           Off
   Opacity                                             <  85  >
 ```
 
@@ -77,6 +78,12 @@ A click on a toggle switches it. `<` and `>` step a choice through its values an
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
 - Every record with a [`when`](/f1-manager-2024/std/#conditions) on the option follows it.
 
-An in-game change holds in that view while the game runs. The next start uses the launcher's value again: to keep a value, set it in the launcher.
+An in-game change applies in the screen where it was made: the main menu, team management and the race weekend each keep their own values. It lasts until the game closes. Under the options, the **Addons** page says:
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box). The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
+```text
+Changes here apply in this screen; set them in Swofty Launcher to apply everywhere.
+```
+
+The next start uses the launcher's value again: to keep a value, set it in the launcher.
+
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box) and stay in their screen: Gameface gives each view its own in-memory localStorage (uicore, seen in game 2026-12-13), so f86f8946b's sharing doesn't reach other views. The note is 8033993a1. The core side of the launcher's options bridge is f779c76c2 (core/lib/bridge.js, registry `bridge.options`); the launcher side (the launch lane's bridge.rs, uncommitted at 02:09) isn't in feat. Once it is, in-game changes reach every screen and the launcher saves them in addon-data/<id>/options.json: rewrite this section, the playing.md Addons bullet and the internals.md options bullet. The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
