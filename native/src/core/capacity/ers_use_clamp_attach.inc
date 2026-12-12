@@ -1,4 +1,4 @@
-// Included by relocate.cpp to share the code-first Steam image and existing relocation-claim ledger.
+// Included by relocate.cpp after exact_attach.inc, to share the code-first Steam image and existing relocation-claim ledger.
 //
 // The ERS use data system keeps two per-car tables inline in its children: 0x30-byte entries from +0x30 with the count
 // at +0x540 (vtable 0x1457931e0, builders in slots 8 and 10), and 0x10-byte entries from +0x28 with the count at +0x1d8.
@@ -49,62 +49,16 @@ constexpr std::array<Site, 3> SITES{{
 
 void install()
 {
-    char enabled[2]{};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_ERS_USE_CLAMP", enabled, sizeof enabled) != 1 || enabled[0] != '1')
+    if (!exact_attach::switched_on("SWOFTY_CAP_ERS_USE_CLAMP"))
         return;
-    if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
-        swofty::log("[cap] %s refused: exact Steam image required", NAME);
-        return;
-    }
     const bool grown = cap::applied(cap::ers_use_data::plan);
-    std::array<const Site *, SITES.size()> chosen{};
+    std::array<exact_attach::ExactHook, SITES.size()> hooks{};
     size_t n = 0;
     for (const Site &site : SITES)
         if (!grown || !site.grown_by_plan)
-            chosen[n++] = &site;
-    std::array<cap::hooked::Extent, SITES.size()> extents{};
-    for (size_t i = 0; i < n; ++i) {
-        const auto &site = *chosen[i];
-        const uintptr_t at = image_base() + site.rva;
-        extents[i] = {at, static_cast<uint32_t>(site.bytes.size()), 0};
-        size_t a = 0, b = 0;
-        if (!swofty::mem::readable(at, site.bytes.size()) ||
-            std::memcmp(reinterpret_cast<const void *>(at), site.bytes.data(), site.bytes.size()) ||
-            cap::hooked::overlap(std::span(extents).subspan(i, 1), claims().extents, a, b)) {
-            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", NAME, (unsigned long long)at);
-            return;
-        }
-    }
-
-    std::array<safetyhook::MidHook, SITES.size()> staged;
-    for (size_t i = 0; i < n; ++i) {
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), chosen[i]->callback,
-                                                safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != chosen[i]->bytes.size()) {
-            swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)extents[i].at);
-            return;
-        }
-        staged[i] = std::move(*hook);
-    }
-    bool enabled_all = true;
-    for (size_t i = 0; i < n; ++i)
-        if (!staged[i].enable()) {
-            enabled_all = false;
-            break;
-        }
-    if (!enabled_all) {
-        for (size_t i = 0; i < n; ++i)
-            (void)staged[i].disable();
-        // A worker can still be in a disabled hook's trampoline.
-        for (size_t i = 0; i < n; ++i)
-            held_ready().push_back(std::move(staged[i]));
-        swofty::log("[cap] %s refused: all %zu hooks must enable", NAME, n);
+            hooks[n++] = {{site.rva, site.bytes}, site.callback};
+    if (!exact_attach::attach(NAME, {}, std::span(hooks.data(), n), "exact Steam ERS use count store"))
         return;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        claims().add(NAME, "exact Steam ERS use count store", extents[i]);
-        held_ready().push_back(std::move(staged[i]));
-    }
     if (grown)
         swofty::log("[cap] %s attached: the ERS use data plan extends the 0x30-byte tables, so only the 0x10-byte "
                     "table's builder keeps its fill at 26 and its append at 27",

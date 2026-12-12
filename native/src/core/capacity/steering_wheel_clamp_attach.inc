@@ -34,7 +34,7 @@ void install()
     if (!exact_attach::switched_on("SWOFTY_CAP_STEERING_WHEEL_CLAMP"))
         return;
     const exact_attach::ExactHook hooks[] = {{{RVA, BYTES}, clamp_walk}};
-    if (!exact_attach::attach(NAME, {}, hooks))
+    if (!exact_attach::attach(NAME, {}, hooks, "exact Steam steering wheel shader builder loop bound"))
         return;
     swofty::log("[cap] %s attached: the builder keeps the system at %u records", NAME, RECORDS);
 }

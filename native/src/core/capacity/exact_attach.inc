@@ -1,6 +1,6 @@
-// Included by relocate.cpp ahead of the guards that patch fixed sites of the exact Steam image (ruleset_entries_attach.inc,
-// session_bounds_attach.inc): their site checks, the shared install of a set of mid hooks against the relocation claim
-// ledger, their switches and the extended offline Grand Prix test.
+// Included by relocate.cpp ahead of the guards that patch fixed sites of the exact Steam image with mid hooks (every
+// *_attach.inc but placement_attach.inc): their site checks, the shared install of a set of mid hooks against the
+// relocation claim ledger, their switches and the extended offline Grand Prix test. `what` labels the hooks' claims.
 namespace exact_attach {
 
 namespace sb = cap::session_bounds;
@@ -36,7 +36,8 @@ bool matches(const ExactBytes &b)
            !std::memcmp(reinterpret_cast<const void *>(at), b.bytes.data(), b.bytes.size());
 }
 
-bool attach(const char *name, std::span<const ExactBytes> checks, std::span<const ExactHook> hooks)
+bool attach(const char *name, std::span<const ExactBytes> checks, std::span<const ExactHook> hooks,
+            const char *what = "exact Steam site")
 {
     if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
         swofty::log("[cap] %s refused: exact Steam image required", name);
@@ -83,7 +84,7 @@ bool attach(const char *name, std::span<const ExactBytes> checks, std::span<cons
         return false;
     }
     for (size_t i = 0; i < staged.size(); ++i) {
-        claims().add(name, "exact Steam site", extents[i]);
+        claims().add(name, what, extents[i]);
         held_ready().push_back(std::move(staged[i]));
     }
     return true;

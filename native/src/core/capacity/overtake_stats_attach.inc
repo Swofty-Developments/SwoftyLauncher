@@ -1,4 +1,4 @@
-// Included by relocate.cpp to share the code-first Steam image and existing relocation-claim ledger.
+// Included by relocate.cpp after exact_attach.inc, to share the code-first Steam image and existing relocation-claim ledger.
 namespace overtake_stats_attach {
 
 namespace stats = cap::overtake_stats;
@@ -73,56 +73,13 @@ constexpr std::array<Site, 4> SITES{{
 
 void install()
 {
-    char enabled[2]{};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_GT3_OVERTAKE_GUARD", enabled, sizeof enabled) != 1 || enabled[0] != '1')
+    if (!exact_attach::switched_on("SWOFTY_CAP_GT3_OVERTAKE_GUARD"))
         return;
-    if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
-        swofty::log("[cap] %s refused: exact Steam image required", NAME);
+    std::array<exact_attach::ExactHook, SITES.size()> hooks{};
+    for (size_t i = 0; i < SITES.size(); ++i)
+        hooks[i] = {{SITES[i].rva, SITES[i].bytes}, SITES[i].callback};
+    if (!exact_attach::attach(NAME, {}, hooks, "exact Steam overtake site"))
         return;
-    }
-    std::array<cap::hooked::Extent, SITES.size()> extents{};
-    for (size_t i = 0; i < SITES.size(); ++i) {
-        const auto &site = SITES[i];
-        const uintptr_t at = image_base() + site.rva;
-        extents[i] = {at, static_cast<uint32_t>(site.bytes.size()), 0};
-        size_t a = 0, b = 0;
-        if (!swofty::mem::readable(at, site.bytes.size()) ||
-            std::memcmp(reinterpret_cast<const void *>(at), site.bytes.data(), site.bytes.size()) ||
-            cap::hooked::overlap(std::span(extents).subspan(i, 1), claims().extents, a, b)) {
-            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", NAME, (unsigned long long)at);
-            return;
-        }
-    }
-
-    std::array<safetyhook::MidHook, SITES.size()> staged;
-    for (size_t i = 0; i < SITES.size(); ++i) {
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), SITES[i].callback,
-                                                safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != SITES[i].bytes.size()) {
-            swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)extents[i].at);
-            return;
-        }
-        staged[i] = std::move(*hook);
-    }
-    bool enabled_all = true;
-    for (auto &hook : staged)
-        if (!hook.enable()) {
-            enabled_all = false;
-            break;
-        }
-    if (!enabled_all) {
-        for (auto &hook : staged)
-            (void)hook.disable();
-        // A worker can still be in a disabled hook's trampoline.
-        for (auto &hook : staged)
-            held_ready().push_back(std::move(hook));
-        swofty::log("[cap] %s refused: all four hooks must enable", NAME);
-        return;
-    }
-    for (size_t i = 0; i < SITES.size(); ++i) {
-        claims().add(NAME, "exact Steam overtake site", extents[i]);
-        held_ready().push_back(std::move(staged[i]));
-    }
     live.store(true, std::memory_order_release);
     swofty::log("[cap] %s attached: both live lookup paths checked and live scanner guarded", NAME);
 }

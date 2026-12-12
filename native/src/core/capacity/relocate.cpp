@@ -995,10 +995,10 @@ bool apply(const cap::Plan &p)
     return true;
 }
 
+#include "core/capacity/exact_attach.inc"
 #include "core/capacity/placement_attach.inc"
 #include "core/capacity/overtake_stats_attach.inc"
 #include "core/capacity/ers_use_clamp_attach.inc"
-#include "core/capacity/exact_attach.inc"
 #include "core/capacity/ruleset_entries_attach.inc"
 #include "core/capacity/session_bounds_attach.inc"
 #include "core/capacity/steering_wheel_clamp_attach.inc"
