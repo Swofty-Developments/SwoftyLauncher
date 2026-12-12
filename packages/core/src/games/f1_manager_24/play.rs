@@ -185,8 +185,8 @@ fn launcher() -> String {
 }
 
 /// Builds the addons on in `root` and applies the build to the copy in `game_dir`, in the folder Play keeps the
-/// files in; with no addon on, takes every file the launcher placed back out. Gives a line for what it built and
-/// each change.
+/// files in; with nothing on, no addon and none of the core's own things such as its startup intro, takes every
+/// file the launcher placed back out. Gives a line for what it built and each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
     apply_into(root, game_dir, &super::files_dir(game_dir)?)
 }
@@ -205,7 +205,7 @@ fn apply_unless(
 ) -> Result<Option<Vec<String>>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
-    if store.on().is_empty() {
+    if !addons::anything_on(&store) {
         return match Applied::read(&store) {
             Some(_) if busy() => Ok(None),
             Some(_) => applied::restore(&store, &inputs).map(Some),
@@ -346,9 +346,10 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 
 /// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs and no other apply of this
 /// launcher is going on: settles an apply that was cut short, then applies again when the addons, their options,
-/// the player's picks or the copy changed since the last apply (and takes everything out when no addon is on). Gives
-/// a line for each thing done. While the game runs it changes nothing, and asks again right before it writes, after
-/// the build; the launcher calls it again later, so a change waits for the game to close.
+/// the player's picks, the core's options or the copy changed since the last apply (and takes everything out when
+/// nothing is on, see [`apply_now`]). Gives a line for each thing done. While the game runs it changes nothing, and
+/// asks again right before it writes, after the build; the launcher calls it again later, so a change waits for the
+/// game to close.
 pub fn tidy(root: &Path) -> Vec<String> {
     tidy_with(
         root,
@@ -396,10 +397,10 @@ pub fn tidy_with(
 }
 
 /// The folder `place` keeps the files of `copy` in when what Play would place there differs from what it placed last,
-/// `None` when nothing changed or nothing was ever placed and no addon is on.
+/// `None` when nothing changed or nothing was ever placed and nothing is on.
 fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
     let before = Applied::read(store);
-    if before.is_none() && store.on().is_empty() {
+    if before.is_none() && !addons::anything_on(store) {
         return Ok(None);
     }
     let dir = place.dir(copy)?;
@@ -460,7 +461,7 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
-    let on = !store.on().is_empty();
+    let on = addons::anything_on(&store);
     for p in built.files.iter().filter(|_| on) {
         let path = mods.join(&p.name);
         let kept = before.as_ref().is_some_and(|b| {

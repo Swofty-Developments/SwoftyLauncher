@@ -1,5 +1,6 @@
 //! The F1 Manager 2024 addon store: `<data>/games/f1_manager_24/addons/<id>/`, the ones on in `enabled.json`, each
-//! addon's option values in `addon-data/<id>/options.json`, through the games' shared [`crate::games::store`].
+//! addon's option values in `addon-data/<id>/options.json` and the core's in `addon-data/swofty.core/options.json`,
+//! through the games' shared [`crate::games::store`].
 
 use std::path::Path;
 
@@ -8,6 +9,7 @@ use swofty_addon::game::{F1_MANAGER_24, GameInfo};
 
 use super::build;
 use super::manifest::Manifest;
+use super::movies;
 use crate::Result;
 use crate::games::Conflict;
 use crate::games::store::{self, Shelved};
@@ -84,10 +86,47 @@ pub fn options(store: &Store, a: &Stored) -> Map<String, Value> {
     values
 }
 
+/// Where the core's option values the player set are kept.
+pub fn core_options_path(store: &Store) -> std::path::PathBuf {
+    store.addon_data_dir(movies::CORE_ID).join(OPTIONS_FILE)
+}
+
+/// Every core option's value: the player's where set, the option's default otherwise.
+pub fn core_options(store: &Store) -> Map<String, Value> {
+    let mut values: Map<String, Value> = movies::core_options()
+        .iter()
+        .filter_map(|o| Some((o.get("id")?.as_str()?.to_owned(), o.get("default")?.clone())))
+        .collect();
+    if let Ok(Value::Object(player)) = crate::read_json::<Value>(&core_options_path(store)) {
+        values.extend(player);
+    }
+    values
+}
+
+/// Sets one of the core's options from the next build on.
+pub fn set_core_option(store: &Store, key: &str, value: Value) -> Result<()> {
+    let path = core_options_path(store);
+    let mut set = match crate::read_json::<Value>(&path) {
+        Ok(Value::Object(values)) => values,
+        _ => Map::new(),
+    };
+    set.insert(key.to_owned(), value);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
+    }
+    crate::write_json(&path, &Value::Object(set))
+}
+
+/// Whether Play has anything to place: an addon is on, or something of the core's own is, such as its startup
+/// intro.
+pub fn anything_on(store: &Store) -> bool {
+    !store.on().is_empty() || movies::intro_on(&core_options(store))
+}
+
 /// What the files Play places are made from, as one line: the copy and the folder `dir` they go in, the player's
-/// picks, the addons on in load order with their versions, the time their manifests and option values last changed,
-/// and the launcher. Apply compares it with the
-/// one it last applied to see whether the addons changed.
+/// picks and core options, the addons on in load order with their versions, the time their manifests and option
+/// values last changed, and the launcher. Apply compares it with the one it last applied to see whether the addons
+/// changed.
 pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> String {
     let changed = |p: &Path| {
         std::fs::metadata(p)
@@ -100,6 +139,7 @@ pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> Str
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
         format!("picks {}", changed(&store.picks_path())),
+        format!("core {}", changed(&core_options_path(store))),
         format!("into {}", dir.display()),
     ];
     for a in store.on() {

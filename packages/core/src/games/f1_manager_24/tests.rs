@@ -626,11 +626,12 @@ fn a_game_that_never_starts_gives_up_in_time() {
 }
 
 #[test]
-fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
+fn tidy_applies_when_the_addons_change_and_restores_when_nothing_is_on() {
     let t = Tree::new("tidy");
     let data = t.0.join("data");
     let game = game(&t);
     let store = addons::Store::new(&data);
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
     assert!(applied::Applied::read(&store).is_none());
     store
@@ -652,6 +653,39 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
     let after = applied::Applied::read(&store).unwrap();
     assert!(after.files.is_empty());
     assert_ne!(after.inputs, first.inputs);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+}
+
+#[test]
+fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off() {
+    let t = Tree::new("core-alone");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    assert!(store.on().is_empty() && addons::anything_on(&store));
+    let mods = applied::mods_dir(&game);
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("movie startup: the Swofty startup intro")),
+        "{lines:?}"
+    );
+    let placed = applied::Applied::read(&store).unwrap();
+    assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    assert!(!addons::anything_on(&store));
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(!dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    assert!(dry.iter().any(|l| l.starts_with("take out ")), "{dry:?}");
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+    assert_eq!(snapshot(&game), stock);
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 }
 

@@ -7,6 +7,7 @@ pub mod applied;
 pub mod build;
 pub mod career;
 pub mod manifest;
+pub mod movies;
 pub mod play;
 pub mod saves;
 pub mod tracks;
