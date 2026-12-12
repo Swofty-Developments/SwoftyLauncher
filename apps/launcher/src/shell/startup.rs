@@ -219,8 +219,8 @@ impl Shell {
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
             Ok("reports") => {
-                shell.tt.view = crate::features::time_trial::View::Reports;
                 shell.open_page(Page::Moderation, cx);
+                shell.tt.view = crate::features::time_trial::View::Reports;
             }
             Ok("profile") => shell.open_profile(None, cx),
             Ok(page) if page.starts_with("join:") => {
