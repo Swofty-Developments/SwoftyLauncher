@@ -13,9 +13,8 @@
 // the teams in order while the index is below both the team count and the count of its 26-slot pick list, then places
 // every other car. Its walk stops at 26, so the hook keeps the first 26 sorted teams. It then writes every entrant's id
 // into a second 26-slot block on its stack (rsp+0xc0, count at +0x128) and copies that into a 0x70-byte order block on
-// its grid system (+0x2d0): from 27 entrants both overflow, so past 26 entrants the hook returns as the function does
-// for a session it does not apply to, and the order block keeps its last contents. Building that order past 26 entrants
-// belongs to a growth of the grid system's order block and its other writers.
+// its grid system (+0x2d0). From 27 entrants both overflow unless the grid order hooks (grid_order_attach.inc) are on;
+// without them, past 26 entrants the hook returns as the function does for a session it does not apply to.
 //
 // A mid hook on the builder's append keeps any other caller at 26 teams.
 //
@@ -134,7 +133,7 @@ void grid_build(safetyhook::Context &c)
 {
     Race r;
     collect(c.rcx, r);
-    if (r.entrants > tl::STOCK_SLOTS) {
+    if (r.entrants > tl::STOCK_SLOTS && !grid_order_attach::active.load(std::memory_order_acquire)) {
         log_count(grid_logged, "shuffled grid order", r, "more entrants than the 26 slots of its order, not built");
         c.rip = image_base() + GRID_NOT_BUILT_RVA;
         return;
