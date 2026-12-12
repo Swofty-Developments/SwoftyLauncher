@@ -13,8 +13,8 @@
 
 // What the plans that widen 32-bit vehicle masks to 64 bits share (plans_ai_masks.cpp, plans_ai_yellow.cpp,
 // plans_ai_neighbours.cpp, plans_ai_obstruction.cpp, plans_ai_divebomb.cpp, plans_ai_nearby_cars.cpp,
-// plans_illegal_overtake.cpp): the shape of their rows, their switch, the mid hooks that zero a new owner's upper halves,
-// and the line that logs it once.
+// plans_ai_safe_to_pull.cpp, plans_illegal_overtake.cpp): the shape of their rows, their switch, the mid hooks that zero
+// or fill a new or reset owner's upper halves, and the line that logs it once.
 
 namespace swofty_core::capacity::wide_plan {
 
@@ -42,8 +42,12 @@ std::optional<safetyhook::MidHook> mid(const Plan &p, const runtime::Sig &sig, s
 // Enables the hooks and keeps them for the life of the process; false when one does not enable.
 bool keep(std::span<safetyhook::MidHook> hooks);
 
-// Zeroes the dword at each offset of `owner` (the upper halves its constructor or reset leaves at 32 or stale) and,
-// the first time, logs that it did for the plan's `what`.
+// Sets the dword at each offset of `owner` (the upper halves its constructor or reset leaves at 32 or stale) to
+// `value` and, the first time, logs that it did for the plan's `what`. Nothing when `owner` is 0.
+void fill_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, uint32_t value, std::atomic<bool> &seen,
+                const char *what);
+
+// fill_upper with 0.
 void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std::atomic<bool> &seen, const char *what);
 
 }

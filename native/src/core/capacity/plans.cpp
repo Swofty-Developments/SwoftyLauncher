@@ -1,5 +1,6 @@
 #include "core/capacity/plans_ai_divebomb.hpp"
 #include "core/capacity/plans_ai_nearby_cars.hpp"
+#include "core/capacity/plans_ai_safe_to_pull.hpp"
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 #include "core/capacity/plans_ai_masks.hpp"
 #include "core/capacity/plans_ai_neighbours.hpp"
@@ -36,6 +37,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ai_neighbours::plan,
                                  &ai_divebomb::plan,
                                  &ai_nearby_cars::plan,
+                                 &ai_safe_to_pull::plan,
                                  &ai_obstruction::plan,
                                  &vehicle_helper::channel_plan,
                                  &vehicle_helper::plan,
