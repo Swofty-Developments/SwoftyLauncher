@@ -1,0 +1,66 @@
+{
+ "schema": 1,
+ "name": "Ai_BehaviourTestSpaceSeeking_Evaluate",
+ "table": "functions",
+ "author": "sim",
+ "row": {
+  "addr": "0x140655890",
+  "level": "L2",
+  "subsystem": "ai",
+  "proto": "uint64_t Ai_BehaviourTestSpaceSeeking_Evaluate(void *self, float dt, void *sys)",
+  "evidence": "decomp:re/decomp/140655890.c;xref:0x145637490",
+  "notes": "Slot 4 of the BehaviourTestSpaceSeeking vtable 0x145637470 (class literal at 0x145637450); was Ai_Unk_140655890. Per-car records (0x508 stride, this+0x1d own car) give free lateral space (+0x930/+0x92c minus +0x30) against opponents in the 32-bit neighbour masks +0x50/+0x58 (bt reg, id: ids from 32 alias); reads the AvailableTrackSpace test's floats +0x50/+0xbc by opponent id; sets seek flags this+0x5c/+0x5d and timers +0x50/+0x54/+0x58."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_space_seeking_evaluate",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 89 C1 B0 01 20 C8 48 83 C4 38 5B 5D 5F 5E 41 5C 41 5D 41 5E 41 5F C3 CC CC CC CC CC 41 57 41 56 41 55",
+  "match": "0x14065586f",
+  "anchor": "0x21",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x140655890",
+  "kind": "func_start",
+  "names": [
+   "Ai_BehaviourTestSpaceSeeking_Evaluate"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_track_space.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1406558af",
+  "made_on_target": "0x1406558d0",
+  "twin": "made on steam-26566308; the target 0x1406558d0 is KB 0x140655890: Ai_BehaviourTestSpaceSeeking_Ctor (0x6555c0) and Ai_Build_DriverProfiles (0x658b00) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1406558af",
+    "target": "0x1406558d0"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5150ebf99bae680aa3cc31a5a4746d3a0205b1490ad33e7f8da2f80c96abb80d"
+  }
+ ]
+}
