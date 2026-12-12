@@ -1,15 +1,18 @@
 #include "core/capacity/plans_pit.hpp"
 
+#include "core/capacity/pit_system_pairs.hpp"
 #include "core/runtime/build.hpp"
 
 #include <windows.h>
 
 // The pit lane's capacity plans (plans_pit.hpp).
 //
-// The system plan (not listed yet, plans.cpp) moves the car state pairs and the garage states; its rows come from
-// re/db/relocations/pit_system.tsv through relocations.py emit. The replay recordable stream pair (Serialize and
-// Deserialize) runs on the system's base at +0x20, so its garage state rows read this+0x1f0 for sys+0x210 and take
-// SYS_GARAGE - 0x20; the stream keeps its stock 13 words.
+// The system plan keeps the 27 stock {allocator, car state} pairs at +0x60 where they are and puts the pairs of vehicles
+// 27 to VEHICLES - 1 past the system's stock 0x320 bytes (+0x320..+0x570, pit_system_pairs.hpp). Its rows come from
+// re/db/relocations/pit_system.tsv: the system's allocation size and the car state reads of the Game_PitLane_*
+// functions, [sys + (id << 4) + 0x68]. The ready hook follows the allocation in Game_GameConfig_AddAllSystems, checked
+// against the call to Game_PitLane_Ctor after it, and zeroes the extension; the constructor hook (pit_lane.cpp) then
+// makes the car states of vehicles 27 and up through the allocator of the stock ones, and the release hook frees them.
 //
 // The manager plan keeps the 27 stock {allocator, vehicle record} pairs at +0x930 where they are and puts the pairs of
 // vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
@@ -19,8 +22,9 @@
 // makes a record for every vehicle id (pit_lane.cpp frees the extension's records at release). The ready hook follows
 // the allocation in Game_PitLane_Ctor (the manager is built inline there) and zeroes the extension.
 //
-// SWOFTY_CAP_PIT_SYSTEM=0 turns the system plan off. The manager plan applies only with SWOFTY_CAP_PIT_MANAGER=1, on the
-// Steam 1.0.145 build and the KB build its rows were checked on.
+// Readers that bound the id at 26 keep skipping vehicles 27 and up until their bounds are raised. Each plan applies only
+// when its switch is 1 (SWOFTY_CAP_PIT_SYSTEM, SWOFTY_CAP_PIT_MANAGER), on the Steam 1.0.145 build and the KB build its
+// rows were checked on, and once its hooks went on.
 
 namespace swofty_core::capacity::pit {
 
@@ -32,31 +36,34 @@ namespace cap = swofty_core::capacity;
 
 namespace {
 
-bool prepare_manager()
+bool switched_on(const char *name)
 {
     char value[2] = {};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_PIT_MANAGER", value, sizeof value) != 1 || value[0] != '1')
+    if (GetEnvironmentVariableA(name, value, sizeof value) != 1 || value[0] != '1')
         return false;
     runtime::build_proof::Build b = runtime::running_build();
-    return (b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb) &&
-           manager_hooks_ready();
+    return b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb;
 }
+
+bool prepare_system() { return switched_on("SWOFTY_CAP_PIT_SYSTEM") && system_hooks_ready(); }
+
+bool prepare_manager() { return switched_on("SWOFTY_CAP_PIT_MANAGER") && manager_hooks_ready(); }
 
 }
 
-// The garage states keep one word past the last box, as the stock 0x38 bytes hold 14 words for 13 boxes.
-constexpr cap::Move SYSTEM_MOVES[] = {
-    {.from = SYSTEM_PAIRS_OLD, .to = SYSTEM_GARAGE_OLD, .size = VEHICLES * PAIR},
-    {.from = SYSTEM_GARAGE_OLD, .to = SYSTEM_GARAGE_END_OLD, .size = (BOXES + 1) * 4},
-};
+constexpr cap::Extension SYSTEM_EXTENSIONS[] = {SYSTEM_PAIR_EXTENSION};
 
 constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS};
 
 constexpr cap::Plan system_plan{.name = "pit system",
                                 .env = "SWOFTY_CAP_PIT_SYSTEM",
                                 .owner = cap::Owner::heap("site_Game_PitLane_SystemAllocSize", SYSTEM_SIZE),
-                                .moves = SYSTEM_MOVES,
-                                .accessors = SYSTEM_ACCESSORS};
+                                .accessors = SYSTEM_ACCESSORS,
+                                .extensions = SYSTEM_EXTENSIONS,
+                                .ready = "site_Game_PitLane_SystemAllocSize",
+                                .prepare = prepare_system,
+                                .ready_handoff = {SYSTEM_ALLOCATOR_CALL, SYSTEM_CONSTRUCTOR_CALL, "Game_PitLane_Ctor"},
+                                .owner_ready = system_owner_ready};
 
 constexpr cap::Plan manager_plan{.name = "pit manager",
                                  .env = "SWOFTY_CAP_PIT_MANAGER",

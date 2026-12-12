@@ -211,6 +211,14 @@ void test_system_pair_owner_proof()
                cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 27) == 0x320 &&
                cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 63) == 0x560,
            "the shared extension layout agrees with the stock and appended pair addresses");
+    expect(cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 26 << 4, 1) + (26 << 4) + 0x68 == 0x10208 &&
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 27 << 4, 1) + (27 << 4) + 0x68 ==
+                   0x10328 &&
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 63 << 4, 1) + (63 << 4) + 0x68 ==
+                   0x10568,
+           "a car state read [sys + (id << 4) + 0x68] reads 26 in place and 27..63 in the extension, past the garage "
+           "states");
+    expect(pit::SYSTEM_GARAGE_END_OLD <= extension.start, "the garage states stay below the extension");
 
     PairFixture first, other;
     pit::SystemPairLifetime lifetime, separate;
@@ -267,22 +275,6 @@ int main()
         expect(s.garage && s.slot == 13, "slot 13 is the last stock garage state word");
         s = pl::crew_ready_slot(stock, pl::crew_ready_record(stock, 3), 28);
         expect(!s.garage, "slot 14 is past the stock garage states");
-    }
-    {
-        pl::CrewReadyShape grown;
-        grown.records = cap::VEHICLES;
-        grown.record_offset = pit::MGR_PAIRS + 8;
-        grown.garage_offset = pit::SYS_GARAGE;
-        grown.garage_words = pit::BOXES + 1;
-        grown.safety_car_slot = pit::SAFETY_CAR_BOX;
-        pl::CrewReadyStep s = pl::crew_ready_record(grown, 63);
-        expect(s.record && s.record_at == 0x2258 + 63 * 0x10, "the grown shape reads record 63 in the moved pairs");
-        expect(!pl::crew_ready_record(grown, 64).record, "vehicle 64 has no record");
-        s = pl::crew_ready_slot(grown, s, 59);
-        expect(s.garage && s.slot == 29, "garage 59 writes the 30th team's slot");
-        s = pl::crew_ready_slot(grown, s, 99);
-        expect(s.garage && s.slot == 32, "the safety car writes its own slot past the teams");
-        expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
     expect(pit::stock_manager_header_alias(26) == 0, "the last stock record is not a header alias");
     expect(pit::stock_manager_header_alias(27) == pit::MANAGER_SYSTEM, "stock ID 27 aliases the manager's system link");

@@ -19,9 +19,8 @@
 // site_Game_PitLane_SerializeStateToStream) and Game_PitLane_Deserialize_StateFromStream (slot 5), which run on the
 // system's base at +0x20. Each call path (the return addresses above the call) is logged the first time it is seen,
 // with the stream object's first words and the bytes the call moved its cursor (+8) by, then its count at powers of
-// two. A read also logs the 13 garage words the stream holds, the garage words the game uses (the grown ones once the
-// system plan applied) before and after, and the crew ready flags (record +0x104) of the 27 stock records before and
-// after. Each write logs the field when it changes: the vehicle list's count, the safety car's vehicle id (its record
+// two. A read also logs the 13 garage words the stream holds, the garage words the game uses before and after, and the
+// crew ready flags (record +0x104) of the 27 stock records before and after. Each write logs the field when it changes: the vehicle list's count, the safety car's vehicle id (its record
 // has garage index 99) and every record's garage index. The hooks change nothing; they go on at commit, after the
 // relocation plans wrote their bytes. With SWOFTY_FIELD_CENSUS set as well, each write publishes the system's
 // VehicleHelperSystem (+0x298) under the census key `vhs`, so `vhs:@vhs:0x178:0x410` watches the range lane pit's
@@ -189,8 +188,7 @@ uint64_t read_entry(void *self, void *stream)
     if (!self || !stream)
         return h_read.call<uint64_t>(self, stream);
     uint8_t *sys = bytes(self) - BASE_OFFSET;
-    bool grown = cap::applied(pit::system_plan);
-    uint32_t garage = grown ? cap::offset_of(pit::system_plan, pit::SYSTEM_GARAGE_OLD) : pit::SYSTEM_GARAGE_OLD;
+    uint32_t garage = pit::SYSTEM_GARAGE_OLD;
     uintptr_t before = cursor(stream);
     uint32_t held[WORDS], was[WORDS], now[WORDS];
     std::memcpy(held, reinterpret_cast<const void *>(before), sizeof held);

@@ -10,11 +10,9 @@ namespace swofty_core::capacity {
 
 namespace {
 
-// The pit system plan (plans_pit.cpp) is not listed: code outside the pit lane reads the car state pairs it moves, so
-// it waits for an append-only extension of those pairs. The pit manager plan appends its vehicle record pairs.
 constexpr const Plan *PLANS[] = {
-    &vehicle_table_plan,           &terminal_damage::plan, &pit::crew_plan,        &vehicle_system::plan,
-    &vehicle_helper::channel_plan, &vehicle_helper::plan,  &pit::pair_owner_probe, &pit::manager_plan};
+    &vehicle_table_plan,           &terminal_damage::plan, &pit::crew_plan,     &vehicle_system::plan,
+    &vehicle_helper::channel_plan, &vehicle_helper::plan,  &pit::system_plan, &pit::manager_plan};
 
 }
 

@@ -20,23 +20,22 @@
 #include <mutex>
 #include <span>
 
-// The hooks the pit lane plans need besides their accessors (plans_pit.hpp; lanes/pit.md "Raise design" in the GT3
-// repo). They go on before the plans apply, so a build where one cannot go on never applies the plans, and each one
-// runs the stock code until its plan has applied.
+// The hooks the pit lane plans need besides their accessors (plans_pit.hpp). They go on before the plans apply, so a
+// build where one cannot go on never applies its plan, and each one runs the stock code until its plan has applied.
 //
-// Game_PitLane_Ctor: with the system plan, the grown system's new bytes are zeroed before the constructor runs (its
-// car state loop, moved by the plan, frees whatever pointer it finds there), and afterwards the stock car state pairs
-// 0..26 are made a copy of the grown ones, for the .data1 bodies that read them there (all bounded at 26).
+// Game_PitLane_Ctor: with the system plan, after the constructor has made the 27 stock car states, the hook makes the
+// car states of vehicles 27 and up in the extension the ready hook zeroed (pit_system_pairs.hpp): through the allocator
+// the stock pairs share, with the constructor's initial values. A system whose allocation the ready hook did not see,
+// or whose stock pairs disagree, gets none, and its readers of vehicles 27 and up read null.
 //
-// Game_PitLaneSystem_Release: the stock destructor body frees the car states through the stock pairs, so 0..26 once
-// through the copy; the hook frees the grown pairs 27 and up first (the car state holds no allocation of its own).
+// Game_PitLaneSystem_Release: the stock body frees the 27 stock car states; the hook frees the extension's first.
 //
-// Game_PitLane_SetPitCrewReady: the 'pitstop_crewready' handler is a jmp into a .data1 body that writes the garage
-// state at the stock offset, which the system plan leaves dead. The hook does what the body does on the grown arrays:
-// record +0x104 = 1 and the garage state of its slot = 2. It leaves out the body's channel log lines and its protector
-// store, writes nothing when the record is null (as the body does), and skips a vehicle past the records and a slot
-// past the garage states (the stock body reads and writes past both). Without the plans a vehicle past the 27 stock records is skipped too, and every other
-// one runs the stock body.
+// Game_PitLane_SetPitCrewReady: the 'pitstop_crewready' handler is a jmp into a .data1 body that reads the vehicle's
+// record from the stock pairs with no bound, so for vehicle 27 and up it would write through the manager's own members.
+// The hook runs the stock body for vehicles 0..26. For vehicles 27 and up it does what the body does through the
+// manager plan's extension (record +0x104 = 1, and garage state 2 for the record's garage slot when the slot is one of
+// the 14 stock words); it leaves out the body's channel log lines and its protector store, and without the manager
+// plan it leaves the vehicle alone.
 //
 // Game_PitLane_UnsubscribeAndFreeCrewData: the stock body frees the manager's vehicle records through the 27 stock
 // pairs. With the manager plan, Game_PitLane_AssignGarageIndices makes a record for every vehicle id, so the hook first
@@ -44,7 +43,7 @@
 // then the record, each through its own allocator's slot 7) and clears those pairs. It only touches a manager the
 // plan's ready hook saw allocated.
 //
-// SWOFTY_CAP_PIT_SYSTEM=0 turns the system plan's hooks off (relocate.cpp); the manager's hook goes on only with
+// SWOFTY_CAP_PIT_SYSTEM=0 turns the system hooks off (and both plans with them); the manager's hook goes on only with
 // SWOFTY_CAP_PIT_MANAGER=1, which its plan needs.
 
 namespace {
@@ -58,20 +57,16 @@ constexpr const char *CREW_READY = "Game_PitLane_SetPitCrewReady";
 constexpr const char *RELEASE = "Game_PitLaneSystem_Release";
 constexpr const char *UNSUBSCRIBE = "Game_PitLane_UnsubscribeAndFreeCrewData";
 constexpr size_t FREE_SLOT = 7;
-constexpr char ALLOC_SIZE[] = "site_Game_PitLane_SystemAllocSize";
-constexpr char PAIR_PROBE[] = "SWOFTY_QA_PIT_SYSTEM_PAIRS";
 
 safetyhook::InlineHook h_ctor;
 safetyhook::InlineHook h_crew;
 safetyhook::InlineHook h_release;
 safetyhook::InlineHook h_unsubscribe;
-pl::CrewReadyShape shape;
-bool shaped = false;
 std::atomic<bool> said_vehicle{false};
 std::atomic<bool> said_slot{false};
 
-// Keep one proof per simultaneously live owner. A refused release leaves its slot quarantined because the
-// native destructor still runs and the object address may be reused. The probe never admits high native IDs.
+// One proof per live system. A refused release leaves its slot quarantined, because the native destructor still runs
+// and the address may come back for a later system.
 struct PairOwner {
     pit::SystemPairLifetime lifetime;
     pit::SystemPairOwnerProof proof;
@@ -81,24 +76,12 @@ struct PairOwner {
 std::array<PairOwner, 4> pair_owners;
 std::mutex pair_owner_mutex;
 
-bool prepare_pair_probe()
-{
-    char setting[2]{};
-    if (GetEnvironmentVariableA(PAIR_PROBE, setting, sizeof setting) != 1 || setting[0] != '1')
-        return false;
-    if (runtime::running_build() != runtime::build_proof::Build::steam_1_0_145 || !h_ctor || !h_release) {
-        swofty::log("[pit] pair owner probe needs the Steam 26566308 build and native constructor and release hooks");
-        return false;
-    }
-    return true;
-}
-
 void pair_owner_ready(void *owner, uint32_t size)
 {
     std::scoped_lock lock(pair_owner_mutex);
     for (const auto &slot : pair_owners)
         if (slot.proof.owner == owner) {
-            swofty::log("[pit] pair owner probe: duplicate allocation witness for %p", owner);
+            swofty::log("[pit] capacity: the system %p was allocated twice without a release", owner);
             return;
         }
     for (auto &slot : pair_owners) {
@@ -109,7 +92,7 @@ void pair_owner_ready(void *owner, uint32_t size)
             slot.size = size;
         return;
     }
-    swofty::log("[pit] pair owner probe: no lifetime slot for %p", owner);
+    swofty::log("[pit] capacity: no car state slot for the system %p; its vehicles 27 and up get no car state", owner);
 }
 
 void *allocate_pair(void *allocator, size_t size, size_t alignment)
@@ -137,14 +120,17 @@ void pair_owner_constructed(void *owner, void *made)
         const bool live = allocator && slot.lifetime.constructed(slot.proof, made,
                                                                 {allocator, allocate_pair, release_pair, pair_writable});
         if (live)
-            swofty::log("[pit] pair owner probe: constructed %zu appended states for %p (generation %llu)", pit::EXTRA_PAIRS,
-                        owner, (unsigned long long)slot.proof.generation);
+            swofty::log("[pit] capacity: made %zu car states for vehicles 27 and up in the system %p", pit::EXTRA_PAIRS,
+                        owner);
         else
-            swofty::log("[pit] pair owner probe: refused appended states for %p (native result %p, allocator %p)", owner,
-                        made, allocator);
+            swofty::log("[pit] capacity: no car states for vehicles 27 and up in the system %p (constructor result %p, "
+                        "allocator %p)",
+                        owner, made, allocator);
         return;
     }
-    swofty::log("[pit] pair owner probe: no matching allocation at constructor of %p", owner);
+    swofty::log("[pit] capacity: the system %p was constructed without its allocation seen; vehicles 27 and up get no "
+                "car state",
+                owner);
 }
 
 void pair_owner_release(void *owner)
@@ -154,8 +140,10 @@ void pair_owner_release(void *owner)
         if (slot.proof.owner != owner)
             continue;
         const bool released = slot.lifetime.release(slot.proof);
-        swofty::log("[pit] pair owner probe: %s %p (generation %llu)", released ? "released" : "release refused for",
-                    owner, (unsigned long long)slot.proof.generation);
+        if (!released)
+            swofty::log("[pit] capacity: the car states of vehicles 27 and up in the system %p did not match at release; "
+                        "left allocated",
+                        owner);
         slot.quarantined = !released;
         slot.proof = {};
         slot.size = 0;
@@ -174,29 +162,11 @@ template <class T> T read(void *base, uint32_t offset)
 
 template <class T> void write(void *base, uint32_t offset, T v) { std::memcpy(bytes(base) + offset, &v, sizeof v); }
 
-const pl::CrewReadyShape &crew_shape()
-{
-    if (shaped)
-        return shape;
-    shape.garage_offset = cap::offset_of(pit::system_plan, pit::SYSTEM_GARAGE_OLD);
-    shape.garage_words = pit::BOXES + 1;
-    shaped = true;
-    return shape;
-}
-
 void *ctor_entry(void *self, void *alloc)
 {
-    if (!self || !cap::applied(pit::system_plan)) {
-        void *made = h_ctor.call<void *>(self, alloc);
-        if (self && cap::applied(pit::pair_owner_probe))
-            pair_owner_constructed(self, made);
-        return made;
-    }
-    uint32_t grown = cap::layout(pit::system_plan).size;
-    std::memset(bytes(self) + pit::SYSTEM_SIZE, 0, grown - pit::SYSTEM_SIZE);
     void *made = h_ctor.call<void *>(self, alloc);
-    std::memcpy(bytes(self) + pit::SYSTEM_PAIRS_OLD, bytes(self) + cap::offset_of(pit::system_plan, pit::SYSTEM_PAIRS_OLD),
-                pl::STOCK_RECORDS * pit::PAIR);
+    if (self && cap::applied(pit::system_plan))
+        pair_owner_constructed(self, made);
     return made;
 }
 
@@ -209,20 +179,8 @@ void free_with(void *alloc, void *p)
 
 void release_entry(void *sys)
 {
-    if (sys && cap::applied(pit::pair_owner_probe))
+    if (sys && cap::applied(pit::system_plan))
         pair_owner_release(sys);
-    if (sys && cap::applied(pit::system_plan)) {
-        uint32_t pairs = cap::offset_of(pit::system_plan, pit::SYSTEM_PAIRS_OLD);
-        for (uint32_t v = pl::STOCK_RECORDS; v < cap::VEHICLES; v++) {
-            uint32_t at = pairs + v * pit::PAIR;
-            void *alloc = read<void *>(sys, at);
-            void *state = read<void *>(sys, at + 8);
-            if (alloc && state)
-                free_with(alloc, state);
-            write<void *>(sys, at, nullptr);
-            write<void *>(sys, at + 8, nullptr);
-        }
-    }
     h_release.call<void>(sys);
 }
 
@@ -298,33 +256,33 @@ uint64_t crew_ready_entry(void *mgr, const void *msg)
 {
     if (!mgr || !msg)
         return h_crew.call<uint64_t>(mgr, msg);
-    bool grown = cap::applied(pit::system_plan);
     const pl::CrewReadyShape stock{};
-    const pl::CrewReadyShape &s = grown ? crew_shape() : stock;
     uint8_t vehicle = static_cast<const uint8_t *>(msg)[0x10];
-    pl::CrewReadyStep step = pl::crew_ready_record(s, vehicle);
-    if (!step.record) {
+    if (pl::crew_ready_record(stock, vehicle).record)
+        return h_crew.call<uint64_t>(mgr, msg);
+    void *pair = cap::applied(pit::manager_plan)
+                     ? cap::ext::slot(pit::manager_plan, 0, reinterpret_cast<uint64_t>(mgr), vehicle)
+                     : nullptr;
+    if (!pair) {
         if (!said_vehicle.exchange(true))
-            swofty::log("[pit] capacity: crew ready for vehicle %u, past the %u pit lane records; left as it is", vehicle,
-                        s.records);
+            swofty::log("[pit] capacity: crew ready for vehicle %u, past the %u stock pit lane records; left as it is",
+                        vehicle, stock.records);
         return 0;
     }
-    if (!grown)
-        return h_crew.call<uint64_t>(mgr, msg);
-    void *record = read<void *>(mgr, step.record_at);
+    void *record = read<void *>(pair, 8);
     if (!record)
         return 0;
     write<uint8_t>(record, 0x104, 1);
-    step = pl::crew_ready_slot(s, step, read<uint32_t>(record, 0xe0));
+    pl::CrewReadyStep step = pl::crew_ready_slot(stock, {.record = true}, read<uint32_t>(record, 0xe0));
     void *sys = read<void *>(mgr, pit::MANAGER_SYSTEM);
     if (!step.garage || !sys) {
         if (!step.garage && !said_slot.exchange(true))
             swofty::log("[pit] capacity: crew ready for vehicle %u, whose garage slot %u is past the %u garage states; its "
                         "garage state is left as it is",
-                        vehicle, step.slot, s.garage_words);
+                        vehicle, step.slot, stock.garage_words);
         return 0;
     }
-    write<uint32_t>(sys, s.garage_offset + step.slot * 4, 2);
+    write<uint32_t>(sys, stock.garage_offset + step.slot * 4, 2);
     return 0;
 }
 
@@ -349,11 +307,10 @@ bool place(safetyhook::InlineHook &h, const char *what, void *detour)
 }
 
 namespace swofty_core::capacity::pit {
-namespace {
 
-constexpr Accessor PAIR_PROBE_ACCESSORS[] = {{ALLOC_SIZE, Field::imm, SYSTEM_SIZE}};
+bool system_hooks_ready() { return h_ctor && h_crew && h_release; }
 
-}
+void system_owner_ready(void *owner, uint32_t size) { pair_owner_ready(owner, size); }
 
 bool manager_hooks_ready() { return bool(h_unsubscribe); }
 
@@ -366,20 +323,6 @@ void manager_owner_ready(void *owner, uint32_t)
     }
     grown_managers[grown_next.fetch_add(1) % grown_managers.size()].store(owner);
 }
-
-const Plan pair_owner_probe{
-    .name = "pit system pair owner probe",
-    .env = PAIR_PROBE,
-    .owner = Owner::heap(ALLOC_SIZE, SYSTEM_SIZE, SYSTEM_PAIRS_END),
-    .moves = {},
-    .accessors = PAIR_PROBE_ACCESSORS,
-    .ready = ALLOC_SIZE,
-    .prepare = prepare_pair_probe,
-    // V240007: relative to the resolved size instruction, allocate through [rax+0x18] at +0x0b, then call
-    // Game_PitLane_Ctor with the returned object at +0x1c. The relocation transaction checks the Steam code.
-    .ready_handoff = {0x0b, 0x1c, CTOR},
-    .owner_ready = pair_owner_ready,
-};
 
 }
 
