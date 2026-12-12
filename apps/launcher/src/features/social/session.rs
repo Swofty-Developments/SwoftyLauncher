@@ -22,11 +22,7 @@ use crate::shell::{Page, PlayState, Shell};
 /// How many messages a conversation page asks for.
 const PAGE: u32 = 50;
 
-pub(crate) fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub(crate) use swofty_core::time::now_secs;
 
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
@@ -195,10 +191,7 @@ impl Social {
 
     /// The speaking ban that keeps the composer shut now: one with a known end that hasn't come yet.
     pub(crate) fn muted_now(&self) -> Option<&Muted> {
-        self.ui
-            .muted
-            .as_ref()
-            .filter(|m| m.until != Ends::Unsaid && !m.until.passed(now_secs()))
+        self.ui.muted.as_ref().filter(|m| m.lasts(now_secs()))
     }
 }
 
@@ -312,9 +305,16 @@ impl Shell {
     }
 
     fn social_fetched(&mut self, fetched: Fetched, cx: &mut Context<Self>) {
+        let start = presence::start_status(self.store.config().social_status);
         let s = &mut self.social;
         match fetched.me {
-            Ok(me) => s.data.took_me(me),
+            Ok(me) => {
+                s.data.took_me(me);
+                s.set_away = false;
+                if s.data.me.as_ref().and_then(|p| p.status) != Some(start) {
+                    s.set_status(start, cx);
+                }
+            }
             Err(SocialError::Banned(ban)) => {
                 s.load = Load::Banned(ban);
                 cx.notify();
@@ -853,6 +853,17 @@ impl Shell {
     pub(crate) fn social_view_profile(&mut self, id: &str, cx: &mut Context<Self>) {
         self.social.ui.menu = false;
         self.open_profile(Some(id.to_owned()), cx);
+    }
+
+    /// Picks a status in the status menu and keeps the pick in the launcher's settings, so a restart puts it back
+    /// and an away the launcher set on its own doesn't.
+    pub(crate) fn social_pick_status(&mut self, status: Status, cx: &mut Context<Self>) {
+        self.social.set_status(status, cx);
+        let mut config = self.store.config();
+        config.social_status = presence::pick(status);
+        if let Err(e) = self.store.save_config(&config) {
+            crate::app::app_log::action("save settings").failed(&e);
+        }
     }
 
     /// Any input from the player: ends the away the launcher set.

@@ -57,6 +57,17 @@ pub(crate) enum AutoStatus {
     Back,
 }
 
+/// The status the launcher puts on when a session starts: the one the player picked, or online. An away the server
+/// kept from an idle launcher is not a pick, so it doesn't come back.
+pub(crate) fn start_status(picked: Option<Status>) -> Status {
+    picked.filter(|s| *s != Status::Offline).unwrap_or(Status::Online)
+}
+
+/// What to save for a status picked in the menu: nothing for online, which is what an unset pick means.
+pub(crate) fn pick(status: Status) -> Option<Status> {
+    (!matches!(status, Status::Online | Status::Offline)).then_some(status)
+}
+
 /// Whether to change the status on the player's behalf: away once idle with the game closed while online, back
 /// once they return or start the game, and never over a status they picked themselves.
 pub(crate) fn auto_status(

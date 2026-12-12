@@ -153,7 +153,7 @@ impl Shell {
                     )
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.social.set_status(choice, cx);
+                    this.social_pick_status(choice, cx);
                 }))
         });
         let game_busy = self.game_busy();

@@ -14,6 +14,7 @@ pub mod profile;
 pub mod session;
 pub mod social;
 pub mod store;
+pub mod time;
 pub mod tls;
 pub mod tools;
 pub mod updates;

@@ -7,9 +7,10 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 use swofty_core::online::server::api::ApiError;
+use swofty_core::social::client::SocialError;
 use swofty_core::social::comments::{self, MAX_BODY, Sort};
-use swofty_core::social::{Comment, Notification, NotificationKind};
-use swofty_i18n::tr;
+use swofty_core::social::{Comment, Notification, NotificationKind, clock};
+use swofty_i18n::{tr, trf};
 
 use super::thread::{Thread, postable};
 use super::{Comments, Load, mock, mocked, stale};
@@ -40,14 +41,28 @@ impl Comments {
     }
 
     /// Leaves the thread's marked comment behind, as opening another addon's page does.
-    /// Shows why sending the text in the box `input` failed: under the box when the screening refused it, which
-    /// keeps the text there, else above the thread.
-    fn refuse(&mut self, input: EntityId, e: &ApiError) {
-        if comments::blocked(e) {
-            self.refused = Some((input, e.message.clone()));
-        } else {
-            self.error = Some(failure(e));
+    /// Shows why sending the text in the box `input` failed, keeping the text there: under the box when the
+    /// screening refused it or a speaking ban met it with no end said, the boxes shut while a ban with an end
+    /// lasts, else above the thread.
+    fn refuse(&mut self, input: EntityId, e: SocialError) {
+        match e {
+            SocialError::Blocked(message) => self.refused = Some((input, message)),
+            SocialError::Muted(m) if m.lasts(swofty_core::time::now_secs()) => self.muted = Some(m),
+            SocialError::Muted(m) => self.refused = Some((input, m.message)),
+            SocialError::Api(e) => self.error = Some(failure(&e)),
+            e => self.error = Some(e.to_string()),
         }
+    }
+
+    /// What the shut boxes say while a speaking ban lasts.
+    pub(super) fn muted_line(&self) -> Option<String> {
+        let now = swofty_core::time::now_secs();
+        let m = self.muted.as_ref().filter(|m| m.lasts(now))?;
+        let ends = crate::features::social::format::ends(m.until, now, clock::offset(now))?;
+        Some(trf!(
+            "You're muted {ends}, so you can't post comments.",
+            ends = ends
+        ))
     }
 
     pub(crate) fn leave(&mut self) {
@@ -319,7 +334,7 @@ impl Shell {
         let Some(addon) = c
             .addon
             .clone()
-            .filter(|_| postable(&body, MAX_BODY) && !c.sending)
+            .filter(|_| postable(&body, MAX_BODY) && !c.sending && c.muted_line().is_none())
         else {
             return;
         };
@@ -340,7 +355,7 @@ impl Shell {
                     let comment = mock::posted(&addon, self.comment_me().as_deref(), &body, parent);
                     posted(self, comment, cx);
                 }
-                Err(e) => self.browser.comments.refuse(box_id, &e),
+                Err(e) => self.browser.comments.refuse(box_id, e),
             }
             return;
         }
@@ -356,7 +371,7 @@ impl Shell {
                 Ok(_) => s.browser.comments.sending = false,
                 Err(e) => {
                     s.browser.comments.sending = false;
-                    s.browser.comments.refuse(box_id, &e);
+                    s.browser.comments.refuse(box_id, e);
                 }
             },
             cx,
@@ -385,7 +400,7 @@ impl Shell {
         let Some(id) = c
             .editing
             .clone()
-            .filter(|_| postable(&body, MAX_BODY) && !c.sending)
+            .filter(|_| postable(&body, MAX_BODY) && !c.sending && c.muted_line().is_none())
         else {
             return;
         };
@@ -393,7 +408,7 @@ impl Shell {
         if mocked() {
             let c = &mut self.browser.comments;
             if let Err(e) = mock::screened(&body) {
-                c.refuse(box_id, &e);
+                c.refuse(box_id, e);
                 return;
             }
             let edited = Comment {
@@ -420,7 +435,7 @@ impl Shell {
                         c.thread.edited(&comment);
                         c.editing = None;
                     }
-                    Err(e) => c.refuse(box_id, &e),
+                    Err(e) => c.refuse(box_id, e),
                 }
             },
             cx,

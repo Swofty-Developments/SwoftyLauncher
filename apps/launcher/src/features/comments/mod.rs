@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
+use swofty_core::social::client::Muted;
 use swofty_core::social::comments::Sort;
 use swofty_i18n::tr;
 
@@ -70,6 +71,8 @@ pub(crate) struct Comments {
     pub(crate) jump: bool,
     /// The box whose text the content screening refused, and what the server said, until that text changes.
     refused: Option<(EntityId, String)>,
+    /// The speaking ban the last post, reply or edit met, which keeps the boxes shut until it ends.
+    muted: Option<Muted>,
     avatars_asked: HashSet<String>,
     _inputs: Vec<Subscription>,
 }
@@ -124,6 +127,7 @@ impl Comments {
             scroll_to: false,
             jump: false,
             refused: None,
+            muted: None,
             avatars_asked: HashSet::new(),
             _inputs: inputs,
         }

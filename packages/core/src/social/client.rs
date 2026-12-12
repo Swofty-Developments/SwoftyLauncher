@@ -42,6 +42,14 @@ pub struct Muted {
     pub until: Ends,
 }
 
+impl Muted {
+    /// Whether the ban keeps the player quiet at `now` (unix seconds): it has an end that hasn't come, or none.
+    /// One whose end the server didn't say is shown as its sentence instead, so it never keeps a box shut.
+    pub fn lasts(&self, now: i64) -> bool {
+        self.until != Ends::Unsaid && !self.until.passed(now)
+    }
+}
+
 impl fmt::Display for SocialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -388,18 +396,7 @@ impl Client {
     }
 
     fn call<T: DeserializeOwned>(&self, method: &str, path: &str, body: Option<&Value>) -> Result<T> {
-        let (status, retry_after, text) = self.api.call_raw(method, path, body)?;
-        if !(200..300).contains(&status) {
-            return Err(SocialError::refused(status, retry_after, &text));
-        }
-        let text = if text.trim().is_empty() { "null" } else { &text };
-        serde_json::from_str(text).map_err(|e| {
-            SocialError::Api(ApiError {
-                status,
-                message: format!("the server's answer to {method} {path} is not valid: {e}"),
-                retry_after: None,
-            })
-        })
+        answer(&self.api, method, path, body)
     }
 
     fn delete(&self, path: &str) -> Result<()> {
@@ -408,6 +405,27 @@ impl Client {
             .map(drop)
             .map_err(SocialError::from)
     }
+}
+
+/// A social call whose refusals come back typed: a mute or a ban with its end, a screening block, or any other.
+pub(crate) fn answer<T: DeserializeOwned>(
+    api: &Api,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<T> {
+    let (status, retry_after, text) = api.call_raw(method, path, body)?;
+    if !(200..300).contains(&status) {
+        return Err(SocialError::refused(status, retry_after, &text));
+    }
+    let text = if text.trim().is_empty() { "null" } else { &text };
+    serde_json::from_str(text).map_err(|e| {
+        SocialError::Api(ApiError {
+            status,
+            message: format!("the server's answer to {method} {path} is not valid: {e}"),
+            retry_after: None,
+        })
+    })
 }
 
 fn percent(text: &str) -> String {

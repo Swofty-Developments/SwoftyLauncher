@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::client::{self, SocialError};
 use super::{Comment, Comments};
 use crate::online::server::api::{Api, ApiError};
 use crate::online::server::http;
@@ -50,11 +51,6 @@ struct Posted {
 /// Whether `e` means the server has no comments to give: it is unreachable, or too old to have them.
 pub fn unavailable(e: &ApiError) -> bool {
     e.status == 0 || e.status == 404
-}
-
-/// Whether `e` is the content screening refusing the text: a slur or a threat, so nothing was stored.
-pub fn blocked(e: &ApiError) -> bool {
-    e.status == 422
 }
 
 /// The path of a page of `addon`'s comments, sorted by `sort`, after `cursor`.
@@ -123,20 +119,18 @@ fn read<T: serde::de::DeserializeOwned>(token: Option<&str>, path: &str) -> Resu
     })
 }
 
-/// Posts `body` on `addon`, as a reply to `parent` when there is one.
-pub fn post(token: &str, addon: &str, body: &str, parent: Option<&str>) -> Result<Comment, ApiError> {
+/// Posts `body` on `addon`, as a reply to `parent` when there is one. The screening and a speaking ban come back
+/// as their own errors.
+pub fn post(token: &str, addon: &str, body: &str, parent: Option<&str>) -> Result<Comment, SocialError> {
     let sent = json!({ "body": body, "parent": parent });
     let path = format!("/v1/addons/{}/comments", encode(addon));
-    Api::new(token)
-        .call_json::<Posted>("POST", &path, Some(&sent))
-        .map(|p| p.comment)
+    client::answer::<Posted>(&Api::new(token), "POST", &path, Some(&sent)).map(|p| p.comment)
 }
 
-/// Changes the text of the player's own comment `id`.
-pub fn edit(token: &str, id: &str, body: &str) -> Result<Comment, ApiError> {
-    Api::new(token)
-        .call_json::<Posted>("PATCH", &comment_path(id), Some(&json!({ "body": body })))
-        .map(|p| p.comment)
+/// Changes the text of the player's own comment `id`, refused the same ways as [`post`].
+pub fn edit(token: &str, id: &str, body: &str) -> Result<Comment, SocialError> {
+    let sent = json!({ "body": body });
+    client::answer::<Posted>(&Api::new(token), "PATCH", &comment_path(id), Some(&sent)).map(|p| p.comment)
 }
 
 /// Deletes the comment `id`: the player's own, or any on an addon they publish, or any for staff.
@@ -190,21 +184,6 @@ mod tests {
             r#"{"error":"muted","message":"You are muted."}"#
         )));
         assert!(!unavailable(&ApiError::from_body(500, "")));
-    }
-
-    #[test]
-    fn a_screened_comment_says_why() {
-        let e = ApiError::from_body(
-            422,
-            r#"{"error":"blocked","reason":"threat","message":"This breaks the community rules (slurs or threats), so it wasn't sent."}"#,
-        );
-        assert!(blocked(&e));
-        assert_eq!(
-            e.message,
-            "This breaks the community rules (slurs or threats), so it wasn't sent."
-        );
-        assert!(!blocked(&ApiError::from_body(403, r#"{"error":"muted"}"#)));
-        assert!(!blocked(&ApiError::network("offline")));
     }
 
     #[test]

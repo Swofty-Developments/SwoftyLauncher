@@ -689,11 +689,7 @@ pub fn fetch_bytes_as(url: &str, token: Option<&str>, limit: u64) -> std::result
         .map_err(|e| Trouble::Failed(format!("{url}: {e}")))
 }
 
-pub fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub use crate::time::now_secs;
 
 /// `secs` since the Unix epoch as `2026-10-23T01:02:03Z`.
 pub fn iso(secs: i64) -> String {

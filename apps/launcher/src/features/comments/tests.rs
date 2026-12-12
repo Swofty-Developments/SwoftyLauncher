@@ -348,7 +348,12 @@ fn the_mock_thread_has_a_pin_replies_and_the_players_comments() {
 #[test]
 fn the_mock_screening_refuses_only_the_marked_text() {
     assert!(mock::screened("Great update!").is_ok());
-    let e = mock::screened("you BLOCKME").unwrap_err();
-    assert!(swofty_core::social::comments::blocked(&e));
-    assert!(e.message.contains("community rules"));
+    assert!(matches!(
+        mock::screened("you BLOCKME"),
+        Err(swofty_core::social::client::SocialError::Blocked(m)) if m.contains("community rules")
+    ));
+    assert!(matches!(
+        mock::screened("MUTEME"),
+        Err(swofty_core::social::client::SocialError::Muted(m)) if m.lasts(mock::now())
+    ));
 }

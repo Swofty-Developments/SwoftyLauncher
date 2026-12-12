@@ -21,7 +21,7 @@ impl Shell {
         let who = ban.by.as_ref().map(|by| trf!("Banned by {name}", name = by));
         let when = ban.at.map(format_when);
         let details = [who, when].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let now = swofty_core::catalog::now_secs();
+        let now = swofty_core::time::now_secs();
         let ends =
             format::ends(ban.until, now, clock::offset(now)).map(|ends| trf!("Banned {ends}", ends = ends));
         let card = v_flex()
