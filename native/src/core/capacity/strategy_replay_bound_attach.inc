@@ -13,7 +13,9 @@
 // car states and a mask it reads the shared block and every car state up to the core's vehicle capacity the way the
 // body does, then hands the body the fields behind a mask of 0 (the 4 bytes before them hold 0 for the call and get
 // their value back after it), so the body reads only the fields. 32 car states or fewer go to the body untouched.
-// SWOFTY_CAP_STRATEGY_REPLAY_BOUND_CHECK=1 logs the first read past 32 and every refusal.
+// SWOFTY_CAP_STRATEGY_REPLAY_BOUND_CHECK=1 logs the first read past 32 and every refusal. SWOFTY_CAP_REPLAY_CHUNKS=1
+// installs the detour as well: the chunks' reader (replay_chunks_attach.inc) sees the state first through
+// chunk_filter and hands the assembled state to read_states.
 namespace strategy_replay_bound_attach {
 
 namespace ea = exact_attach;
@@ -21,6 +23,7 @@ namespace ea = exact_attach;
 constexpr const char *NAME = "strategy replay bound";
 constexpr const char *ENV = "SWOFTY_CAP_STRATEGY_REPLAY_BOUND";
 constexpr const char *CHECK_ENV = "SWOFTY_CAP_STRATEGY_REPLAY_BOUND_CHECK";
+constexpr const char *CHUNKS_ENV = "SWOFTY_CAP_REPLAY_CHUNKS";
 constexpr size_t STOCK = 32;
 constexpr uintptr_t STATES_BEGIN = 0x18;
 constexpr uintptr_t STATES_END = 0x20;
@@ -50,9 +53,11 @@ constexpr uint8_t WRITER_STATES[] = {0x4c, 0x8b, 0x76, 0x18, 0x4c, 0x8b, 0x7e, 0
 
 using ReadFn = uint64_t (*)(uintptr_t self, uintptr_t ctx, double t);
 using StateFn = uint64_t (*)(uintptr_t state, uintptr_t ctx, double t);
+using ChunkFilter = bool (*)(uintptr_t self, uintptr_t ctx, double t);
 
 safetyhook::InlineHook *read_hook = nullptr;
 std::atomic<bool> checking = false, said = false, said_odd = false;
+std::atomic<ChunkFilter> chunk_filter = nullptr;
 
 uint64_t original(uintptr_t self, uintptr_t ctx, double t) { return read_hook->call<uint64_t>(self, ctx, t); }
 
@@ -70,7 +75,7 @@ void odd(const char *why)
         swofty::log("[cap] %s: left a read to the game: %s (logged once)", NAME, why);
 }
 
-uint64_t on_read(uintptr_t self, uintptr_t ctx, double t)
+uint64_t read_states(uintptr_t self, uintptr_t ctx, double t)
 {
     const uintptr_t begin = *reinterpret_cast<const uintptr_t *>(self + STATES_BEGIN);
     const uintptr_t end = *reinterpret_cast<const uintptr_t *>(self + STATES_END);
@@ -115,9 +120,17 @@ uint64_t on_read(uintptr_t self, uintptr_t ctx, double t)
     return r;
 }
 
+uint64_t on_read(uintptr_t self, uintptr_t ctx, double t)
+{
+    const ChunkFilter filter = chunk_filter.load(std::memory_order_acquire);
+    if (filter && filter(self, ctx, t))
+        return 0;
+    return read_states(self, ctx, t);
+}
+
 void install()
 {
-    if (!ea::switched_on(ENV))
+    if (!ea::switched_on(ENV) && !ea::switched_on(CHUNKS_ENV))
         return;
     checking.store(ea::switched_on(CHECK_ENV), std::memory_order_relaxed);
     if (runtime::build_exe_sha() != cap::placement::STEAM_SHA) {
@@ -147,8 +160,9 @@ void install()
     read_hook = new safetyhook::InlineHook(std::move(*hook));
     claims().add(NAME, "exact Steam strategy replay read thunk", extent);
     swofty::log("[cap] %s attached: the strategy system's replay read takes up to %u car states (the game's stops at "
-                "%zu)%s",
-                NAME, cap::VEHICLES, STOCK, checking.load() ? ", checking" : "");
+                "%zu)%s%s",
+                NAME, cap::VEHICLES, STOCK, ea::switched_on(ENV) ? "" : ", for the replay chunks",
+                checking.load() ? ", checking" : "");
 }
 
 } // namespace strategy_replay_bound_attach

@@ -8,8 +8,10 @@
 // Game_PitLane_SetInitialStatuses' two .data1 bodies, OnTrack (thunk KB 0x1434cf430, Steam 0x1434d19c0) and InGarage
 // (thunk KB 0x1434cf540, Steam 0x1434d1ad0): after the session start status of every car in the vehicle list they give
 // status 4 to the car whose record has garage index 99, the safety car, walking the records only up to id 26. Their
-// record reads index the vehicle record extension and the bound is VEHICLES - 1, so a safety car past id 26 (28 cars
-// and up) gets its status too.
+// record reads index the vehicle record extension and the bound (`cmp dil, 0x1a`, named by the offset of the
+// instruction) is VEHICLES - 1, so a safety car past id 26 (28 cars and up) gets its status too. The finish ports them
+// after the box bodies as a step of their own: when they do not check out, the plan stays and the safety car past id 26
+// starts without status 4.
 
 constexpr FnAt WRITER_THUNK_KB[] = {{Build::kb, 0x34c6900, "e9 cb 5f f4 0c"}};
 constexpr FnAt POSE_THUNK_KB[] = {{Build::kb, 0x34c6ba0, "e9 7b b1 f4 0c"}};
@@ -72,9 +74,9 @@ constexpr uint32_t LAST_RECORD = VEHICLES - 1;
 static_assert(LAST_RECORD <= 0x7f, "the bound is a sign-extended 8-bit immediate");
 
 constexpr uint16_t STATUS_SITES[] = {0xd9};
-constexpr PortImm STATUS_IMMS[] = {{0xca, 0x1a, LAST_RECORD}};
+constexpr PortImm STATUS_IMMS[] = {{0xc7, 0x1a, LAST_RECORD}};
 constexpr uint16_t IN_GARAGE_SITES_STEAM[] = {0xe9};
-constexpr PortImm IN_GARAGE_IMMS_STEAM[] = {{0xda, 0x1a, LAST_RECORD}};
+constexpr PortImm IN_GARAGE_IMMS_STEAM[] = {{0xd7, 0x1a, LAST_RECORD}};
 
 constexpr Port STATUS_PORTS_KB[] = {
     {.site = "initial statuses on track",

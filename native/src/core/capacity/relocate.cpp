@@ -18,10 +18,13 @@
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_car_physics_slots.hpp"
+#include "core/capacity/plans_engine_modes.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
+#include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/diagnostics/field_census.hpp"
@@ -1124,7 +1127,13 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/pit_entering_clamp_attach.inc"
 #include "core/capacity/pit_follow_clamp_attach.inc"
 #include "core/capacity/car_physics_slot_clamp_attach.inc"
+#include "core/capacity/session_flag_slots_clamp_attach.inc"
+#include "core/capacity/param_studio_slot_clamp_attach.inc"
+#include "core/capacity/track_info_cars_clamp_attach.inc"
+#include "core/capacity/track_surface_cars_clamp_attach.inc"
+#include "core/capacity/skidmark_records_clamp_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
+#include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
 #include "core/capacity/minimap_markers_attach.inc"
 #include "core/capacity/broadcast_rundown_cards_attach.inc"
@@ -1183,7 +1192,13 @@ void apply_all()
     pit_entering_clamp_attach::install();
     pit_follow_clamp_attach::install();
     car_physics_slot_clamp_attach::install();
+    session_flag_slots_clamp_attach::install();
+    param_studio_slot_clamp_attach::install();
+    track_info_cars_clamp_attach::install();
+    track_surface_cars_clamp_attach::install();
+    skidmark_records_clamp_attach::install();
     strategy_replay_bound_attach::install();
+    replay_chunks_attach::install();
     result_rows_attach::install();
     minimap_markers_attach::install();
     broadcast_rundown_cards_attach::install();

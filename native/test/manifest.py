@@ -187,6 +187,7 @@ UNITS = [
     Unit('renderer_car_slots', 'Renderer car effects slots past 27 unit test'),
     Unit('virtual_entrant_pit', 'Virtual session entrant pit steps past 26 unit test'),
     Unit('ruleset_entries', 'Ruleset per-vehicle entries past 26 unit test'),
+    Unit('replay_chunks', 'Replay chunks of states past the recorder limit unit test'),
     Unit('rip_scan', 'Capacity scanned accessor and vehicle table unit test',
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),
     Unit('session_loader', 'Load-stall report session loader section unit test'),
