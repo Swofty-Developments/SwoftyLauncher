@@ -4,7 +4,8 @@
 // The three tables are the KB build's: the VehicleTerminalDamageSystem's records (0xfa0-byte owner, 27 records of 0x70
 // at +0x50, count at +0xc20; allocation `mov edx, 0xfa0` at 0x1407f2393), the VehicleHelperSystem's per-car cache
 // (0x7b8-byte owner, 27 pointers at +0xa0) and the ParameterStudioSystem's slots (0x52b0-byte owner, 32 slots of 0x290
-// at +0xa0). The decoded fields stand for `cmp qword ptr [rcx+0xc20], rbx` (0x142f164a7) and its disp8 form.
+// at +0xa0), and the AI's nearby gap contributor (0x78-byte owner, 27 floats at +8, with a pass buffer of 63 floats
+// kept right after the stock bytes; allocation `mov edx, 0x78` at 0x1405f192b). The decoded fields stand for `cmp qword ptr [rcx+0xc20], rbx` (0x142f164a7) and its disp8 form.
 
 #include "core/capacity/relocate_logic.hpp"
 
@@ -27,6 +28,7 @@ static void expect(bool ok, const char *what)
 constexpr cap::Extension RECORDS[] = {{.name = "records", .base = 0x50, .stride = 0x70, .cap = 27, .count = 0xc20}};
 constexpr cap::Extension CACHE[] = {{.name = "cache", .base = 0xa0, .stride = 8, .cap = 27}};
 constexpr cap::Extension SLOTS[] = {{.name = "slots", .base = 0xa0, .stride = 0x290, .cap = 32, .start = 0x52b0}};
+constexpr cap::Extension GAPS[] = {{.name = "nearby gap", .base = 8, .stride = 4, .cap = 27}};
 constexpr cap::Accessor NONE[] = {{"site_none", cap::Field::ext_count, 0xc20}};
 
 constexpr cap::Plan with(const char *name, cap::Owner owner, std::span<const cap::Extension> x,
@@ -37,6 +39,7 @@ constexpr cap::Plan with(const char *name, cap::Owner owner, std::span<const cap
 
 constexpr cap::Plan DAMAGE = with("terminal damage records", cap::Owner::heap("site_td_size", 0xfa0), RECORDS);
 constexpr cap::Plan HELPER = with("vehicle helper cache", cap::Owner::heap("site_vh_size", 0x7b8), CACHE);
+constexpr cap::Plan NEARBY = with("ai lateral gaps", cap::Owner::heap("site_lg_size", 0x78, 0x78 + 63 * 4), GAPS);
 constexpr cap::Plan STUDIO = with("parameter studio slots", cap::Owner::heap("site_pss_size", 0x52b0), SLOTS);
 
 static cap::Decoded disp(int64_t value, uint8_t size)
@@ -64,6 +67,13 @@ static void layouts()
     expect(l.ok && l.ext[0].start == 0x52b0 && l.ext[0].gap == 0x10,
            "the studio's slot 32 starts at 0x52b0, 0x10 past its stock place");
     expect(l.size == 0x52b0 + 32 * 0x290, "the studio's owner grows by 32 slots");
+    l = cap::layout(NEARBY);
+    expect(l.ok && !cap::grows_tail(NEARBY), "an owner that keeps a tail and has an extension lays out, not as a tail growth");
+    expect(l.ext[0].start == 0x184 && l.ext[0].gap == 0x110,
+           "the gaps' slot 27 follows the kept tail [0x78, 0x174) at 0x184, with the stock slots' alignment");
+    expect(cap::slot_offset(GAPS[0], l.ext[0], 26) == 0x70 && cap::slot_offset(GAPS[0], l.ext[0], 63) == 0x214 &&
+               l.size == 0x220,
+           "the gaps keep ids below 27 in place, id 63 at 0x214, and the owner grows to 0x220");
 }
 
 static void refusals()
@@ -167,6 +177,50 @@ static void steps()
            "a zeroed word or a pointer is no tag");
 }
 
+// A walk whose pointer sits inside its slot (step_at): the tag names the stock end plus that offset, so the stepped
+// pointer still lands at the same offset inside the first extension slot. The second table has no step site.
+static void inner_steps()
+{
+    constexpr cap::Extension TABLES[] = {{.name = "monitor", .base = 0x520, .stride = 0x30, .cap = 27, .step_at = 0x24},
+                                         {.name = "results", .base = 0xa80, .stride = 8, .cap = 32}};
+    constexpr cap::Accessor STEP[] = {{"site_step", cap::Field::ext_step, 0x30}};
+    const cap::Plan WALKED = {.name = "inner walk",
+                              .env = "SWOFTY_TEST",
+                              .owner = cap::Owner::heap("site_size", 0xce0),
+                              .accessors = STEP,
+                              .extensions = TABLES};
+    cap::Layout l = cap::layout(WALKED);
+    const cap::ExtLayout &e = l.ext[0], &r = l.ext[1];
+    expect(l.ok && e.tag && !r.tag && e.start % 16 == 0xa30 % 16 && r.start >= e.end,
+           "only the stepped table gets a tag, and its slots keep their alignment");
+    const uint64_t key = 0xc3a5c85c97cb3127ull | (uint64_t(1) << 63);
+    const cap::Extension &x = TABLES[0];
+    uint64_t owners[] = {0x7f0000200000ull, 0x7f0000204000ull, 0x7f0000208000ull};
+    auto word = [&](uint64_t at) -> uint64_t {
+        for (uint64_t o : owners)
+            if (at == o + e.tag)
+                return cap::step_tag(x, o, key);
+        return 0;
+    };
+    bool walks = true, reads = true;
+    for (uint64_t o : owners) {
+        uint64_t p = o + x.base + x.step_at;
+        for (uint32_t id = 1; id < cap::VEHICLES; id++) {
+            p += x.stride;
+            uint64_t at = p + uint64_t(e.tag_delta);
+            reads = reads && at >= o + r.end && at + 8 <= o + l.size && (word(at) == 0 || at == o + e.tag);
+            p = cap::stepped(e, p, word(at), key);
+            walks = walks && p == o + uint64_t(cap::slot_offset(x, e, id)) + x.step_at;
+        }
+    }
+    expect(walks, "a walk 0x24 into each slot reaches every slot of its own owner, the extension's from id 27");
+    expect(reads, "every word it reads is its own tag or a grown byte past both extensions, inside the owner");
+    expect(cap::stepped(e, owners[0] + 0xa30, cap::step_tag(x, owners[0], key), key) == owners[0] + 0xa30,
+           "a pointer at the slot's start is not the walk the tag names");
+    constexpr cap::Extension outside[] = {{.name = "outside", .base = 0x520, .stride = 0x30, .cap = 27, .step_at = 0x30}};
+    expect(!cap::layout(with("x", cap::Owner::heap("s", 0xce0), outside)).ok, "a step offset outside the slot is refused");
+}
+
 static void counts()
 {
     cap::Layout l = cap::layout(DAMAGE);
@@ -210,6 +264,7 @@ int main()
 {
     layouts();
     steps();
+    inner_steps();
     refusals();
     slots();
     counts();

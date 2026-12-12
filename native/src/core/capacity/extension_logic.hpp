@@ -31,6 +31,8 @@ struct Extension {
     uint32_t start = 0;
     // Set only by a plan's prepare for a test knob (Plan::prepare): the plan's applied line carries it.
     const char *note = nullptr;
+    // The offset inside a slot of the pointer its ext_step walks step (`lea p, [table + 0x24]`, then `add p, stride`).
+    uint32_t step_at = 0;
 };
 
 struct ExtLayout {
@@ -57,6 +59,11 @@ inline bool extension_place(const Extension &x, uint32_t size, uint64_t &cursor,
     if (!x.name || !x.stride || !x.cap || x.cap >= VEHICLES) {
         std::snprintf(error, n, "extension %s needs a name, a stride and a capacity from 1 to %u", x.name ? x.name : "?",
                       VEHICLES - 1);
+        return false;
+    }
+    if (x.step_at >= x.stride) {
+        std::snprintf(error, n, "extension %s: its step offset 0x%x is not inside a 0x%x-byte slot", x.name, x.step_at,
+                      x.stride);
         return false;
     }
     uint64_t end = uint64_t(x.base) + uint64_t(x.cap) * x.stride;
@@ -128,14 +135,18 @@ inline uint64_t scaled_base(const Extension &x, const ExtLayout &l, uint64_t r, 
 }
 
 // ext_step. A step stub cannot tell which owner a walk is in, so each owner carries a tag per stepped table, written by
-// the ready hook: its stock end xor the plan's key. After the step the stub reads the word at p + tag_delta and moves p
-// to the extension only when that word is the tag of an owner whose stock end is p, the walk's own owner, so there is
-// no table of owners to fill up or go stale. The key has its top bit set, so a zeroed word or a canonical pointer never
-// reads as a tag. tag_place puts the tag where every read of a walk lands in bytes the game never writes: a stock walk
-// (p from base + stride to the stock end) reads from past every extension up to the tag, an extension walk (p past
-// start) past the tag, inside the grown owner (`need`). A new owner's ready hook zeroes those bytes, so a tag left by
-// a freed owner whose memory it reuses is gone before it is walked.
-inline uint64_t step_tag(const Extension &x, uint64_t owner, uint64_t key) { return (owner + stock_end(x)) ^ key; }
+// the ready hook: its stock end (plus step_at, where the walk's pointer sits in a slot) xor the plan's key. After the
+// step the stub reads the word at p + tag_delta and moves p to the extension only when that word is the tag of an owner
+// whose stock end is p, the walk's own owner, so there is no table of owners to fill up or go stale. The key has its
+// top bit set, so a zeroed word or a canonical pointer never reads as a tag. tag_place puts the tag where every read of
+// a walk lands in bytes the game never writes: a stock walk (p from base + step_at + stride to the stock end) reads
+// from past every extension up to the tag, an extension walk (p past start) past the tag, inside the grown owner
+// (`need`). A new owner's ready hook zeroes those bytes, so a tag left by a freed owner whose memory it reuses is gone
+// before it is walked.
+inline uint64_t step_tag(const Extension &x, uint64_t owner, uint64_t key)
+{
+    return (owner + stock_end(x) + x.step_at) ^ key;
+}
 
 // The stub's result for a stepped pointer p, given the word it reads at p + tag_delta.
 inline uint64_t stepped(const ExtLayout &l, uint64_t p, uint64_t word, uint64_t key)
@@ -149,9 +160,9 @@ inline void tag_place(const Extension &x, uint64_t &cursor, ExtLayout &l, uint64
 {
     uint64_t at = (cursor + uint64_t(x.cap - 1) * x.stride + 7) & ~uint64_t(7);
     l.tag = uint32_t(at);
-    l.tag_delta = int64_t(at) - int64_t(stock_end(x));
+    l.tag_delta = int64_t(at) - int64_t(stock_end(x)) - int64_t(x.step_at);
     cursor = at + 8;
-    uint64_t reads = uint64_t(int64_t(l.end) + l.tag_delta) + 8;
+    uint64_t reads = uint64_t(int64_t(l.end) + int64_t(x.step_at) + l.tag_delta) + 8;
     need = need > reads ? need : reads;
 }
 

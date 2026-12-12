@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_ErsUseData_AllocSize",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1407f0517",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:re/decomp/1407e5420.c;xref:0x1407f0522,0x1407f0533",
+  "notes": "Game_GameConfig_AddAllSystems loads the 0xce0 ERS use data owner's allocation size into EDX before the allocator call [rax+0x18]; the constructor (0x14c9a2610 via the thunk 0x14251fc50 on Steam) builds the stuck monitor at +0x4f0 (27 entries of 0x30 at +0x520, count +0xa30) and the session entry monitor at +0xa50 (32 pointers at +0xa80, count +0xb80)."
+ },
+ "signature": {
+  "id": "game.ers_use_data_alloc_size",
+  "section": ".xtls",
+  "pattern": "BA E0 0C 00 00 41 B8 10 00 00 00 FF 50 18 48 89 C3",
+  "match": "0x1407f0517",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407f0517",
+  "kind": "mid",
+  "expect": "BA E0 0C 00 00",
+  "names": [
+   "site_Game_ErsUseData_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ers_use_data.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0517",
+    "target": "0x1407f0517"
+   },
+   "sigcheck": "passed",
+   "digest": "66da1acd6a876eb71e9e29478a9c34145f5388affa8170c5f716a097f9376e7c"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0562",
+    "target": "0x1407f0562"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "4e1c04d1a4e504c4f4f51ea45042b71c242344cd65eccc1e2c5fcf260f69bccd"
+  }
+ ]
+}

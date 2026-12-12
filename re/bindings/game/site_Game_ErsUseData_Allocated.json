@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_ErsUseData_Allocated",
+ "table": "globals",
+ "author": "sim",
+ "row": {
+  "addr": "0x1407f0525",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:re/decomp/1407e5420.c;xref:0x1407f0522,0x1407f0533",
+  "notes": "Game_GameConfig_AddAllSystems, the instruction after the ERS use data owner's allocator call: RAX is the new 0xce0-byte owner (null skips the constructor call)."
+ },
+ "signature": {
+  "id": "game.ers_use_data_allocated",
+  "section": ".xtls",
+  "pattern": "BA E0 0C 00 00 41 B8 10 00 00 00 FF 50 18 48 89 C3 48 85 C0",
+  "match": "0x1407f0517",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407f0525",
+  "kind": "mid",
+  "expect": "48 89 C3 48 85 C0",
+  "names": [
+   "site_Game_ErsUseData_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "sim",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ers_use_data.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0517",
+    "target": "0x1407f0525"
+   },
+   "sigcheck": "passed",
+   "digest": "18e351fa94a9bda8995adccdeae17416954c75584a8ba501a6bd5296cba3af2c"
+  },
+  {
+   "by": "sim",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0562",
+    "target": "0x1407f0570"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "3740aa59e6349c877f1f17a7ba6f2364cfe45cb97c4d2a09b501e7bd032d4d3d"
+  }
+ ]
+}

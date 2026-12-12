@@ -6,6 +6,10 @@
 // rip-relative read of data outside the body) is copied, its relative operands retargeted and both cache instructions
 // put on extension stubs. On x86-64 Linux the original and the copy both run over an owner buffer: the copy keeps the
 // stock slots for ids below 27 and uses the extension past them, where the original would write the service fields.
+//
+// A second body in the shape of the stuck monitor builders (`lea rdx, [rdi+rsi]`, a site shorter than a jump, then
+// `add rdx, 0x30` and the store through rdx) checks that a short site carries the instructions after it into its slot,
+// and the refusals of a carry that a branch lands in, that branches, that reaches the body's end or another site.
 
 #include "core/capacity/port_logic.hpp"
 
@@ -151,7 +155,100 @@ static void refusals()
     expect(refused(cut, {}, base + COPY, "does not decode"), "a body cut inside an instruction is refused");
 }
 
+constexpr cap::Extension MONITOR{.name = "monitor", .base = 0x30, .stride = 0x30, .cap = 27};
+constexpr int64_t MONITOR_GAP = 0x800;
+constexpr uint16_t SHORT_SITE[] = {0x03};
+
+static const std::vector<uint8_t> SHORT_BODY = {
+    0x48, 0x89, 0xd0,       // 00 mov rax, rdx
+    0x48, 0x8d, 0x14, 0x37, // 03 lea rdx, [rdi+rsi]
+    0x48, 0x83, 0xc2, 0x30, // 07 add rdx, 0x30
+    0x48, 0x89, 0x02,       // 0b mov [rdx], rax
+    0xc3,                   // 0e ret
+};
+
+static void carries()
+{
+    const uint64_t base = 0x140000000;
+    std::vector<uint8_t> out(SHORT_BODY.size()), stubs(port::STUB, 0xcc);
+    port::Built r = port::clone(SHORT_BODY.data(), SHORT_BODY.size(), base + BODY, out.data(), base + COPY, SHORT_SITE,
+                                MONITOR, MONITOR_GAP, stubs.data(), base + STUBS);
+    expect(r.ok, "a site shorter than a jump copies by carrying the instruction after it");
+    expect(out[0x03] == 0xe9 && base + COPY + 0x08 + rel_at(&out[0x04]) == base + STUBS && out[0x08] == 0xcc &&
+               out[0x0a] == 0xcc && out[0x0b] == 0x48,
+           "the jump covers the site and the carried add, the store after them stays");
+    size_t carry = 0;
+    for (size_t k = 0; k + 4 <= port::STUB && !carry; k++)
+        if (std::memcmp(&stubs[k], &SHORT_BODY[0x07], 4) == 0 && k + 4 + port::CARRY_JUMP <= port::STUB &&
+            stubs[k + 4] == 0xff && stubs[k + 5] == 0x25)
+            carry = k;
+    uint64_t resume = 0, back = 0;
+    if (carry)
+        std::memcpy(&resume, &stubs[carry + 10], sizeof resume);
+    for (size_t k = 0; k + 8 <= carry; k++) {
+        uint64_t v;
+        std::memcpy(&v, &stubs[k], sizeof v);
+        back = v == base + STUBS + carry ? v : back;
+    }
+    expect(carry && resume == base + COPY + 0x0b, "the slot holds the carried add and a jump back to the store");
+    expect(back == base + STUBS + carry, "the stub returns to the carried add");
+
+    std::vector<uint8_t> o(0x40), st(4 * port::STUB);
+    auto refused = [&](const std::vector<uint8_t> &code, std::span<const uint16_t> sites, const char *why) {
+        port::Built b = port::clone(code.data(), code.size(), base + BODY, o.data(), base + COPY, sites, MONITOR,
+                                    MONITOR_GAP, st.data(), base + STUBS);
+        return !b.ok && std::strstr(b.error, why) != nullptr;
+    };
+    const uint16_t first[] = {0x00};
+    const std::vector<uint8_t> landed = {0x48, 0x8d, 0x14, 0x37, 0x48, 0x83, 0xc2, 0x30, 0x48, 0x89, 0x02, 0x75, 0xf7, 0xc3};
+    expect(refused(landed, first, "a branch lands on the instruction after it"),
+           "a carry whose instruction a branch of the body lands on is refused");
+    const std::vector<uint8_t> branching = {0x48, 0x8d, 0x14, 0x37, 0x74, 0x00, 0xc3};
+    expect(refused(branching, first, "branches or is relative"), "a carry of a branch is refused");
+    const std::vector<uint8_t> ending = {0x48, 0x8d, 0x14, 0x37};
+    expect(refused(ending, first, "ends the body"), "a short site at the body's end is refused");
+    const uint16_t both[] = {0x00, 0x04};
+    const std::vector<uint8_t> sited = {0x48, 0x8d, 0x14, 0x37, 0x48, 0x8b, 0x04, 0x37, 0xc3};
+    expect(refused(sited, both, "is another site"), "a carry of another site is refused");
+}
+
 #if defined(__x86_64__) && defined(__linux__)
+static void carry_runs()
+{
+    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (mem == MAP_FAILED) {
+        expect(false, "an executable page for the carried copy");
+        return;
+    }
+    std::memset(mem, 0xcc, SIZE);
+    const uint64_t base = reinterpret_cast<uint64_t>(mem);
+    std::memcpy(mem + BODY, SHORT_BODY.data(), SHORT_BODY.size());
+    port::Built r = port::clone(mem + BODY, SHORT_BODY.size(), base + BODY, mem + COPY, base + COPY, SHORT_SITE, MONITOR,
+                                MONITOR_GAP, mem + STUBS, base + STUBS);
+    expect(r.ok, "the short-site body copies in place");
+    __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
+    using Fn = void (*)(uint8_t *, uint64_t, uint64_t);
+    auto original = reinterpret_cast<Fn>(mem + BODY), copy = reinterpret_cast<Fn>(mem + COPY);
+    std::vector<uint8_t> stock(0x1800), ported(0x1800);
+    for (uint64_t id = 0; id < 27; id++) {
+        original(stock.data(), id * 0x30, 0x1000 + id);
+        copy(ported.data(), id * 0x30, 0x1000 + id);
+    }
+    expect(stock == ported, "below 27 the copy stores where the original does");
+    bool ext = true, untouched = true;
+    for (uint64_t id = 27; id < cap::VEHICLES; id++) {
+        copy(ported.data(), id * 0x30, 0x1000 + id);
+        uint64_t v = 0, w = 0;
+        std::memcpy(&v, &ported[0x30 + id * 0x30 + MONITOR_GAP], sizeof v);
+        std::memcpy(&w, &ported[0x30 + id * 0x30], sizeof w);
+        ext = ext && v == 0x1000 + id;
+        untouched = untouched && w == 0;
+    }
+    expect(ext, "from 27 to 63 the copy stores in the extension through the carried add");
+    expect(untouched, "and leaves the stock bytes past the table alone");
+    munmap(mem, SIZE);
+}
+
 static void runs()
 {
     auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
@@ -206,8 +303,10 @@ int main()
     tables();
     copies();
     refusals();
+    carries();
 #if defined(__x86_64__) && defined(__linux__)
     runs();
+    carry_runs();
 #endif
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

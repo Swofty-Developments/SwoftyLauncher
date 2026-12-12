@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Ai_LateralNearbyGaps_Allocated",
+ "table": "globals",
+ "author": "ai",
+ "row": {
+  "addr": "0x1405f193c",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ai",
+  "evidence": "decomp:re/decomp/1405f11b0.c;xref:0x1405f1939,0x1405f1944",
+  "notes": "Ai_Build_BehaviourSystem, the instruction after the nearby gap contributor allocator call: RAX is the new 0x78-byte object (null skips the inline constructor)."
+ },
+ "signature": {
+  "id": "ai.lateral_nearby_gaps_allocated",
+  "section": ".xtls",
+  "pattern": "49 89 C7 48 85 C0 74 42 48 8D 05 ?? ?? ?? ?? 49 89 07 C5 F8 57 C0",
+  "match": "0x1405f193c",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1405f193c",
+  "kind": "mid",
+  "expect": "49 89 C7 48 85 C0",
+  "names": [
+   "site_Ai_LateralNearbyGaps_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_lateral_gaps.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1405f197c",
+  "made_on_target": "0x1405f197c",
+  "twin": "made on steam-26566308; the target 0x1405f197c is KB 0x1405f193c: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f197c",
+    "target": "0x1405f197c"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "06ff326537a5c23f26f80d8d4cf92f2602bbda3f7735d0b332d98e0fe91061b9"
+  }
+ ]
+}

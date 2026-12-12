@@ -25,6 +25,9 @@ namespace swofty_core::capacity::port {
 inline constexpr size_t STUB = 128;
 static_assert(STUB >= extstub::MAX_STUB);
 
+// The absolute jump (`jmp [rip+0]` and its address) that ends the instructions a short site carries into its slot.
+inline constexpr size_t CARRY_JUMP = 14;
+
 struct Port {
     const char *site = nullptr;
     // The body's .pdata length and FNV-1a 64 over its bytes, on the build of fn's row.
@@ -32,8 +35,17 @@ struct Port {
     uint64_t hash = 0;
     // The offsets of the extension table instructions inside the body.
     std::span<const uint16_t> sites;
+    // A leaf the image's .pdata does not cover (no frame, no saved registers, so no unwind info): `length` is then the
+    // audited body up to and including its ret, and its copy gets no unwind entry either.
+    bool leaf = false;
     // The ordinary thunk, a `jmp rel32` to the body: an image row whose bytes hold that jump.
     FnSite fn;
+};
+
+// The ports whose sites index one extension of the plan (its index in Plan::extensions).
+struct PortSet {
+    size_t extension = 0;
+    std::span<const Port> ports;
 };
 
 // True when every port names its thunk by one image row per build whose bytes are a `jmp rel32`, and lists its sites
@@ -116,7 +128,9 @@ inline bool put_rel32(uint8_t *out, size_t at, uint64_t target, uint64_t next)
 // of STUB bytes for sites[k]), which run at `stubs_at`. Refused when the body does not decode to its end, when a branch
 // of the body lands inside an instruction, when a branch out of it is short (rel8), when it jumps through a register (a
 // switch table would land in the original), when it addresses its own bytes rip-relatively, or when a site is not an
-// instruction of the body that ext_scaled takes.
+// instruction of the body that ext_scaled takes. A site shorter than a jump carries the instructions after it into its
+// slot until the jump fits, as an inline hook would: the stub returns to them and they jump back past the last one.
+// Each carried instruction must be neither a branch nor relative, nor another site, nor a branch target of the body.
 inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
                    std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
                    uint64_t *stray = nullptr)
@@ -178,18 +192,45 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
         extstub::Stub st = extstub::scaled(body + s, length - s, x, gap, stray);
         if (!st.ok)
             return refuse(s, st.error);
-        if (st.original < hooked::JUMP)
-            return refuse(s, "is shorter than a jump");
+        size_t covered = st.original;
+        while (covered < hooked::JUMP) {
+            const size_t next = s + covered;
+            ZydisDecodedInstruction n;
+            ZydisDecodedOperand nops[ZYDIS_MAX_OPERAND_COUNT];
+            if (next >= length || !hooked::decode(body + next, length - next, n, nops))
+                return refuse(s, "is shorter than a jump and ends the body");
+            if (hooked::branches(n) || (n.attributes & ZYDIS_ATTRIB_IS_RELATIVE))
+                return refuse(s, "is shorter than a jump and the instruction after it branches or is relative");
+            for (size_t t : targets)
+                if (t == next)
+                    return refuse(s, "is shorter than a jump and a branch lands on the instruction after it");
+            for (size_t j = 0; j < sites.size(); j++)
+                if (sites[j] == next)
+                    return refuse(s, "is shorter than a jump and the instruction after it is another site");
+            covered += n.length;
+        }
+        const size_t carried = covered - st.original;
+        if (st.length + (carried ? carried + CARRY_JUMP : 0) > STUB)
+            return refuse(s, "its stub and the instructions it carries do not fit a slot");
         uint8_t *slot = stubs + k * STUB;
         std::memcpy(slot, st.bytes, st.length);
         uint64_t back = to + s + st.original;
+        if (carried) {
+            uint8_t *carry = slot + st.length;
+            std::memcpy(carry, body + s + st.original, carried);
+            static constexpr uint8_t JUMP_ABS[6] = {0xff, 0x25, 0, 0, 0, 0};
+            std::memcpy(carry + carried, JUMP_ABS, sizeof JUMP_ABS);
+            const uint64_t resume = to + s + covered;
+            std::memcpy(carry + carried + sizeof JUMP_ABS, &resume, sizeof resume);
+            back = stubs_at + k * STUB + st.length;
+        }
         std::memcpy(slot + st.back, &back, sizeof back);
         int32_t rel;
         if (!jump_rel(to + s, stubs_at + k * STUB, rel))
             return refuse(s, "its stub is out of reach");
         out[s] = 0xe9;
         std::memcpy(out + s + 1, &rel, sizeof rel);
-        std::memset(out + s + hooked::JUMP, 0xcc, st.original - hooked::JUMP);
+        std::memset(out + s + hooked::JUMP, 0xcc, covered - hooked::JUMP);
     }
     b.ok = true;
     return b;
