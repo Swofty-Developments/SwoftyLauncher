@@ -675,10 +675,11 @@ fn show(kind: Kind, value: &Cell, today: i64, choices: Option<&[(i64, String)]>)
     }
 }
 
-/// A measure with one decimal, or two below 10, where the second still tells values apart: `19.3`, `24.0`, `3.85`.
+/// A measure with one decimal, or two below 10 when the second tells values apart: `19.3`, `24.0`, `3.85`, `0.0`.
 fn decimal(r: f64) -> String {
-    match r.abs() < 10.0 {
-        true => format!("{r:.2}"),
+    let two = format!("{r:.2}");
+    match r.abs() < 10.0 && !two.ends_with('0') {
+        true => two,
         false => format!("{r:.1}"),
     }
 }
