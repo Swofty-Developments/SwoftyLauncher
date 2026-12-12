@@ -68,7 +68,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the Steam language only). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the player's language: Steam's, else GameUserSettings.ini [Internationalization] Culture or Language, bff17586d). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
 
 ## At Play
 
@@ -80,7 +80,7 @@ track: swofty.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi
 files: F1Manager24/Content/Localization/Volta/en/Volta.locres
 ```
 
-The names go into the game's own text in English and in the game's language in Steam. The inbox, the calendar and the screens drawn before Swofty Std starts read that text. After a language change in Steam, press **Play** again. When the game's text can't be changed, the build warns, and those places show the slot's stock names:
+The names go into the game's own text in English and in the game's language: the one picked for it in Steam, else the one in the game's own settings. The inbox, the calendar and the screens drawn before Swofty Std starts read that text. After a language change, press **Play** again. When the game's text can't be changed, the build warns, and those places show the slot's stock names:
 
 ```text
 track names: the game's own text keeps its names, so its mails and some screens show the slots' stock names: <error>
