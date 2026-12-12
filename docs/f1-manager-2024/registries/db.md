@@ -31,10 +31,13 @@ A `db` record changes the game's own database, `Volta`: drivers, teams, tracks, 
       "data": {
         "insert": {
           "table": "Races_Templates",
-          "values": {
-            "TrackID": 16, "RainMin": 0.05, "RainMax": 0.3, "TemperatureMin": 16, "TemperatureMax": 24,
-            "WeekOfYear": 38, "TemperatureSkew": 0, "WeekendType": 0, "StartingWeekDay": 4, "Disabled": 0
-          }
+          "rows": [
+            {
+              "TrackID": 16, "RainMin": 0.05, "RainMax": 0.3, "TemperatureMin": 16, "TemperatureMax": 24,
+              "WeekOfYear": 38, "TemperatureSkew": 0, "WeekendType": 0, "StartingWeekDay": 4, "Disabled": 0
+            }
+          ],
+          "or": "replace"
         }
       }
     },
@@ -51,32 +54,50 @@ A `db` record changes the game's own database, `Volta`: drivers, teams, tracks, 
 UPDATE Staff_BasicData SET FirstName = '[STRING_LITERAL:Value=|Lando|]', LastName = '[STRING_LITERAL:Value=|Norris Jr|]' WHERE StaffID = 12;
 ```
 
+A record has exactly one of `set`, `sql` and `insert`.
+
 - **`set`**: `table`, `where` (the columns and values that pick the rows) and `values` (what to set). Every row that matches changes. A `set` that matches no row fails.
-- **`sql`**: a list of statements, or the path of a `.sql` file in the addon. The statements run in order.
-- **`insert`**: `table` and `values`, one new row.
+- **`sql`**: a list of SQL texts, or the path of a `.sql` file from the addon's folder. Every statement runs in turn.
+- **`insert`**: `table` and `rows`, a list of new rows. `or` is `replace` or `ignore` for a row whose key is taken; without it, such a row fails the record.
 
 A JSON `true` or `false` is `1` or `0`. Names in the game's tables are localisation keys, such as `[StaffName_Surname_Norris]`. A name of your own is `[STRING_LITERAL:Value=|Text|]`, as the game writes the names of drivers you create.
 
-<!-- TODO(docs): set/sql/insert are from STD.md; their exact shape (wrapped in data as here, or with an "op" field), the insert of several rows and whether insert replaces an existing key come from the build lane's schema (games/f1_manager_24/std/schemas/db.json). The build today reads database/*.sql and database/*.json (op db.set) per addon instead; drop that once records replace it. -->
+An addon's `database/*.sql` files and the `db.set` changes in its `database/*.json` files are `db` records too, keyed `database/<file>`.
+
+<!-- TODO(docs): from the build lane's schema (games/f1_manager_24/std/schemas/db.json) and build/database.rs, volta.rs (cdd295669). -->
 
 ## When a record fails
 
-Each record runs on its own. A record that fails is left out with a warning, and every other record still applies:
+Each record runs on its own, in a savepoint. A record that fails is undone and left out with a warning, and every other record still applies:
 
 ```text
-warning: yourname.wet-monaco: db wet-monaco: statement 2: no such column: TemperatureMaximum
-warning: yourname.wet-monaco: db monaco-laps: set on Races_Tracks matches no row where {"TrackID":60}
+yourname.monaco-tweaks/wet-monaco: its database change is left out: registry/db.json: sql[1]: statement 1: no such column: TemperatureMaximum
+yourname.monaco-tweaks/monaco-laps: its database change is left out: registry/db.json: the set on Races_Tracks matches no row where {"TrackID":60}
 ```
 
-<!-- TODO(docs): replace both warnings with real ones from a build on the box. -->
+The build's summary counts the rest: `database: 3 change(s) from yourname.monaco-tweaks`.
+
+<!-- TODO(docs): the warning text is built from build/database.rs and volta.rs; replace both lines with real ones from a build on the box. -->
 
 Records run in load order, and within an addon in the order of its record files and records. Two records that change the same value both run, and the later value stays.
 
+## What SQL may do
+
+SQL from an addon reads and changes the database's tables, nothing else. The launcher refuses:
+
+- `ATTACH`, `DETACH` and `VACUUM INTO`;
+- `BEGIN`, `COMMIT`, `SAVEPOINT` and the like: each record already has its own;
+- every pragma but the ones that describe the schema, such as `table_info`, `index_list` and `foreign_key_check`;
+- virtual tables;
+- any function that isn't SQLite's own.
+
+A refused statement fails its record.
+
 ## Size
 
-The changed database must be no larger than the game's own: the build then warns `the changed database is … bytes, more than the … the game's own holds` and leaves the database changes out. The launcher runs `VACUUM` after the records.
+A record can add rows freely. The launcher runs `VACUUM` after the records, and writes the changed database into the game's package at any size.
 
-<!-- TODO(docs): must not ship. The formats lane's zen writer (swofty_formats::unreal::zen, replace_byte_array resizes the export) is written; once the build lane's volta.rs uses it and its tests pass on the box, drop this section and say a record can add rows freely. -->
+<!-- TODO(docs): volta.rs grows the package with the formats lane's zen writer (cdd295669). The lead: drop this TODO once the build lane's tests prove it on the box. Until then the old limit ("the changed database is … bytes, more than the … the game's own holds") still shows when the package doesn't read as a zen package. -->
 
 ## Finding tables
 

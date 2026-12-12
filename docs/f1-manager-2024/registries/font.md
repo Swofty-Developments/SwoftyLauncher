@@ -37,4 +37,4 @@ A `font` record registers font files from the addon. Its key is the family name 
 - The key, the family name, takes letters, digits, spaces, `-` and `_`.
 - Pick a family name no other addon uses: start it with your addon's name. The game's own fonts are `F1Font`, `DisplayFont` and `ParagraphFont`. A record with one of their names replaces the game's font.
 
-<!-- TODO(docs): from the uicore lane's schema (std/schemas/font.json, committed) and games/f1_manager_24/core/std/fonts.js (uncommitted). A game font name logs "font F1Font from <id> replaces the game's own F1Font". -->
+<!-- TODO(docs): from the uicore lane's schema (std/schemas/font.json, committed) and games/f1_manager_24/core/std/fonts.js (51356a712). A game font name logs "font F1Font from <id> replaces the game's own F1Font". -->

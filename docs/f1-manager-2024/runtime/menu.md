@@ -38,7 +38,7 @@ define(["require", "exports"], function (require, exports) {
 - **Addons**: every addon that is on: its name, author, id and version. A failed addon shows `failed:` and its error. With no addon on: `No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.`
 - **Tracks**: every custom track, its country, the slot it takes and its addon. See [Custom tracks](/f1-manager-2024/guide/tracks).
 - each addon's pages, in load order.
-- **About**: Swofty Std's version, the launcher that built the session, the view and the screen.
+- **About**: the versions of Swofty Std, Swofty Core and the launcher that built the session, the view and the screen.
 - **Log**: the last 200 lines of Swofty Std's log.
 
 The menu works with the mouse, the keyboard and a controller:
@@ -51,4 +51,6 @@ B, Esc, Backspace          close
 
 When the main menu's row of buttons can't be found, the **SWOFTY** button sits in the main menu's bottom-right corner instead.
 
-<!-- TODO(docs): from the uicore lane's core/lib/menu.js and core/core.js (uncommitted, read 2026-12-12 ~23:10). Add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/. -->
+![The SWOFTY menu's About page in the main menu](/screenshots/f1-manager-2024/swofty-menu-about.png)
+
+<!-- TODO(docs): from the uicore lane's core/lib/menu.js, lib/entry.js and core/core.js (1730cfa83); screenshot proof/uicore/std-05. Retake once the close-button fix is proven. -->

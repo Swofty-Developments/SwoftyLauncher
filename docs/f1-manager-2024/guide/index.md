@@ -1,11 +1,11 @@
 ---
 title: Introduction
-description: What Swofty Launcher does for F1 Manager 2024. Play builds your addons into the game's ~mods folder and starts the game with Swofty Std, which adds the SWOFTY menu. The DB Editor edits career saves, and track addons add custom tracks.
+description: What Swofty Launcher does for F1 Manager 2024. Play builds your addons into the game and starts it with Swofty Std, which adds the SWOFTY menu. The DB Editor edits career saves, and track addons add custom tracks.
 ---
 
 # Swofty Launcher
 
-Swofty Launcher runs [F1 Manager 2024](https://store.steampowered.com/app/2591280/) with addons. **Play** builds the addons that are on into one pak set, puts it in the game's `F1Manager24/Content/Paks/~mods/` folder and starts the game. The files stay there between sessions, and the game has your addons however it starts, from the launcher or from Steam's library. **Restore game files** takes them back out.
+Swofty Launcher runs [F1 Manager 2024](https://store.steampowered.com/app/2591280/) with addons. **Play** builds the addons that are on into one pak set, puts it where the game loads mods from and starts the game. The files stay between sessions, and the game has your addons however it starts, from the launcher or from Steam's library. **Restore game files** takes them back out.
 
 In the game, **Swofty Std**, the standard library, applies the addons and adds a **SWOFTY** button to the main menu. It opens the **SWOFTY** menu: the addons that are on, the custom tracks and the log.
 

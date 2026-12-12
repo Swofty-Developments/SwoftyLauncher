@@ -143,7 +143,7 @@ featureGames:
         link: /f1-manager-2024/registries/db
       - icon: layers
         title: Kept in the game
-        details: Addons stay in the game's <em>~mods</em> folder, and Steam's own Play loads them too. <em>Restore game files</em> takes them out.
+        details: Addons stay in place between sessions, and Steam's own Play loads them too. <em>Restore game files</em> takes them out.
         link: /f1-manager-2024/guide/playing#the-files-stay
 
 developers:

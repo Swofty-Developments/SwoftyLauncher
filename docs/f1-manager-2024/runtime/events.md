@@ -28,7 +28,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js, uncommitted (read 2026-12-12 ~23:10). Check them when committed. -->
+<!-- TODO(docs): from the uicore lane's core/std/race.js and core/core.js (51356a712, 1730cfa83). Prove them in game. -->
 
 ## Events
 
