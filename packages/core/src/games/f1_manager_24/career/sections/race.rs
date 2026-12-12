@@ -33,7 +33,8 @@ fn weather(_: &Db, _: &str) -> Result<Spec> {
             "Chance of rain",
             Kind::Percent,
             "(SELECT (t.RainMin + t.RainMax) / 2.0 FROM Races_Templates t WHERE t.TrackID = r.TrackID)",
-        );
+        )
+        .proven();
     for (day, label) in [
         ("Practice", "Practice"),
         ("Qualifying", "Qualifying"),
