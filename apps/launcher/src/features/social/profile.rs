@@ -180,7 +180,7 @@ pub(crate) fn tt_id_of(profile: &Profile, me: &Myself) -> String {
 
 /// The account ids a profile's levels are uploaded under: the profile's, and on your own profile your signed-in
 /// account's too.
-pub(crate) fn uploader_ids<'a>(profile: &'a Profile, me: &'a Myself) -> Vec<&'a str> {
+fn uploader_ids<'a>(profile: &'a Profile, me: &'a Myself) -> Vec<&'a str> {
     let mut ids = vec![profile.user.id.as_str()];
     if profile.friendship == Friendship::Me {
         ids.extend(me.account.as_deref());
@@ -190,7 +190,7 @@ pub(crate) fn uploader_ids<'a>(profile: &'a Profile, me: &'a Myself) -> Vec<&'a 
 }
 
 /// The levels of `online` uploaded under one of `ids`, newest first as the Levels page sorts them.
-pub(crate) fn uploaded_by<'a>(online: &'a [Level], ids: &[&str]) -> Vec<&'a Level> {
+fn uploaded_by<'a>(online: &'a [Level], ids: &[&str]) -> Vec<&'a Level> {
     let mut theirs: Vec<&Level> = online
         .iter()
         .filter(|l| ids.contains(&l.uploader.id.as_str()))
@@ -208,14 +208,14 @@ pub(crate) fn uploaded_by<'a>(online: &'a [Level], ids: &[&str]) -> Vec<&'a Leve
 
 /// What a player's levels add up to: how many, and their plays and stars.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LevelTotals {
-    pub(crate) levels: usize,
-    pub(crate) plays: u64,
-    pub(crate) stars: u64,
+struct LevelTotals {
+    levels: usize,
+    plays: u64,
+    stars: u64,
 }
 
 impl LevelTotals {
-    pub(crate) fn of(levels: &[&Level]) -> Self {
+    fn of(levels: &[&Level]) -> Self {
         Self {
             levels: levels.len(),
             plays: levels.iter().map(|l| l.plays).sum(),
@@ -225,7 +225,7 @@ impl LevelTotals {
 }
 
 /// The addons of `ids` the shown game's store lists, in order: a profile shows each game's addons in that game.
-pub(crate) fn in_store(ids: &[String], listed: impl Fn(&str) -> bool) -> Vec<String> {
+fn in_store(ids: &[String], listed: impl Fn(&str) -> bool) -> Vec<String> {
     ids.iter().filter(|id| listed(id)).cloned().collect()
 }
 
@@ -1175,15 +1175,15 @@ impl Shell {
                 .text_color(p.text_placeholder)
                 .child(text.to_owned())
         };
-        let l = &self.levels;
+        let listing = &self.levels;
         let body = if count > 0 {
             let shown: Vec<String> = theirs.iter().take(most).map(|l| l.id().to_owned()).collect();
             let columns = if overview { LEVELS_OVERVIEW } else { usize::MAX };
             let rows = self.level_rows(&shown, width, columns, p, cx);
             v_flex().gap(px(14.)).children(rows)
-        } else if l.online.is_empty() && l.fetching {
+        } else if listing.online.is_empty() && listing.fetching {
             v_flex().child(quiet(tr("Checking the levels server…")))
-        } else if l.online.is_empty() && l.trouble.is_some() {
+        } else if listing.online.is_empty() && listing.trouble.is_some() {
             v_flex().child(quiet(tr("Couldn't reach the levels server.")))
         } else if profile.friendship == Friendship::Me {
             v_flex().child(
