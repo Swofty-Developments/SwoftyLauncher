@@ -7,13 +7,13 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): the news-desk, inbox and pit-crew shots are retaken on feat adb9919be (proof/preview/adb9919be/a-03, a-04, a-05; the pit crew table without the duplicate column); retake the saves, take-seat and teams shots, and their alt texts, once the box is back. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): the news-desk, inbox and pit-crew shots are retaken on feat adb9919be (proof/preview/adb9919be/a-03, a-04, a-05; the pit crew table without the duplicate column), and the saves, teams and take-seat shots too (b-01, b-03, b-10). Other docs-f shots may still show an old team name. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
 
 ## Pick a save
 
 **CAREER SAVES** lists the career saves in the game's saves folder, newest first. **Open** opens one.
 
-![CAREER SAVES with one card: Team Principal, Red Bull Racing, 18 Feb, 2024, Race 1 of 24, autosave.sav](/screenshots/f1-manager-2024/db-editor-saves.png)
+![CAREER SAVES with one card: Team Principal, Red Bull, 18 Feb, 2024, Race 1 of 24, autosave.sav](/screenshots/f1-manager-2024/db-editor-saves.png)
 
 Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
 
@@ -56,7 +56,7 @@ The sidebar groups the sections:
 
 ![The Career section as one sheet of fields](/screenshots/f1-manager-2024/db-editor-career.png)
 
-![Teams: each team's balance, drivers and salaries](/screenshots/f1-manager-2024/db-editor-teams.png)
+![Teams: each team's balance, engine, cost cap, drivers and salaries, with the game's names such as RB and Kick Sauber](/screenshots/f1-manager-2024/db-editor-teams.png)
 
 ![Facilities: each building's level, condition and state](/screenshots/f1-manager-2024/db-editor-facilities.png)
 
@@ -102,7 +102,7 @@ With a person without a team and one with a seat in **Compare**, **Take the seat
 
 ![Side by side: New Driver and Sergio Pérez, with Take the seat](/screenshots/f1-manager-2024/db-editor-compare.png)
 
-![New Driver in Red Bull Racing's seat 2 with number 9, Sergio Pérez without a team](/screenshots/f1-manager-2024/db-editor-take-seat.png)
+![New Driver in Red Bull's seat 2 with number 8, Sergio Pérez without a team, Save 2 changes](/screenshots/f1-manager-2024/db-editor-take-seat.png)
 
 A driver's **Number** takes 1 to 99. The number they had goes free. Number 1 is the champion's and stays theirs beside their own:
 
