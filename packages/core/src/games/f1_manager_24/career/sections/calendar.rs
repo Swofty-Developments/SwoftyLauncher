@@ -22,7 +22,7 @@ const TRACKS: Choices = Choices::of(
      OR EXISTS (SELECT 1 FROM Races r WHERE r.TrackID = t.TrackID) ORDER BY t.Name",
     Label::Spaced,
 );
-const WEEKENDS: Choices = Choices::of(
+pub(super) const WEEKENDS: Choices = Choices::of(
     "SELECT Type, Name FROM Races_Enum_WeekendType ORDER BY Type",
     Label::Spaced,
 );
@@ -31,7 +31,7 @@ const RACE_STATES: Choices = Choices::of(
     Label::Spaced,
 );
 /// The weather states the game rolls for a session, as the flags it stores.
-const WEATHER: Choices = Choices::of(
+pub(super) const WEATHER: Choices = Choices::of(
     "SELECT 1, 'Sunny' UNION ALL SELECT 2, 'Partly cloudy' UNION ALL SELECT 4, 'Cloudy' \
      UNION ALL SELECT 8, 'Light rain' UNION ALL SELECT 16, 'Rain' UNION ALL SELECT 32, 'Heavy rain'",
     Label::Plain,
