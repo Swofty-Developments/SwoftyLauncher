@@ -41,6 +41,7 @@ typedef struct SwoftyF1mStatus {
 
 #define SWOFTY_F1M_CAP_GAME "game"
 #define SWOFTY_F1M_CAP_CAREER_LIVE "career.live"
+#define SWOFTY_F1M_CAP_CAREER_HUMANS "career.humans"
 #define SWOFTY_F1M_CAP_CAREER_FLOW "career.flow"
 #define SWOFTY_F1M_CAP_RACE_READ "race.read"
 #define SWOFTY_F1M_CAP_RACE_CONTROL "race.control"
@@ -55,6 +56,7 @@ typedef struct SwoftyF1mStatus {
 #define SWOFTY_F1M_EVENT_SESSION_ENDED "session_ended"
 #define SWOFTY_F1M_EVENT_CONTINUE_PRESSED "continue_pressed"
 #define SWOFTY_F1M_EVENT_ADVANCED "advanced"
+#define SWOFTY_F1M_EVENT_DEADLINE_HANDLED "deadline_handled"
 #define SWOFTY_F1M_EVENT_RACE_TICK "race.tick"
 #define SWOFTY_F1M_EVENT_RACE_POSE "race.pose"
 #define SWOFTY_F1M_EVENT_RACE_LOCAL_COMMAND "race.local_command"
@@ -107,8 +109,11 @@ typedef struct SwoftyF1mGame {
    flow_hold / flow_release: keeps the player's Continue (reported as SWOFTY_F1M_EVENT_CONTINUE_PRESSED) instead of
    advancing, showing reason on the SWOFTY menu.
    flow_advance_to: runs days until `day` or until the game stops by itself (SWOFTY_F1M_EVENT_ADVANCED).
-   flow_close_blockers: clears the known stall causes through the game's own paths. */
-#define SWOFTY_F1M_CAREER_VERSION 1
+   flow_close_blockers: clears the known stall causes through the game's own paths.
+   Version 2 (career.humans, session grant):
+   set_human_teams: [team_id, ...] the game's AI stops managing, from the next career load.
+   human_teams: the team ids in effect now, as JSON into json (cap bytes); *len gets the length it needs. */
+#define SWOFTY_F1M_CAREER_VERSION 2
 typedef struct SwoftyF1mCareer {
     uint32_t size;
     uint32_t version;
@@ -120,12 +125,15 @@ typedef struct SwoftyF1mCareer {
     SwoftyF1mStatus (*flow_release)(void);
     SwoftyF1mStatus (*flow_advance_to)(int64_t day, SwoftyF1mDoneFn done, void *user);
     SwoftyF1mStatus (*flow_close_blockers)(SwoftyF1mDoneFn done, void *user);
+    SwoftyF1mStatus (*set_human_teams)(const char *json);
+    SwoftyF1mStatus (*human_teams)(char *json, size_t cap, size_t *len);
 } SwoftyF1mCareer;
 
 /* The race (race.read, race.control and race.puppet). Table version 1. JSON in and out, in the shapes of
    STD-native.md.
    frame: one race.read snapshot into json (cap bytes); *len gets the length it needs.
-   set_controllers: { "<car index>": "player" | "ai" | "remote" }, applied at the next career load (busy after).
+   set_controllers: { "<car index>": "player" | "ai" | "remote" }, applied as the sim sets up its cars at each
+   session load (a call during a running session applies from the next session).
    command: a team order to any car through the game's own handlers, queued.
    no_pause_layers: [layers] whose modal screens stop pausing the sim while set.
    puppet_*: race.puppet; every one needs the session grant. set_controllers and command need it for race.control. */
