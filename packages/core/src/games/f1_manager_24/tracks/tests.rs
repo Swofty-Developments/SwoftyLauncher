@@ -154,7 +154,10 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
          INSERT INTO Races_Strategies VALUES (1, 7, 1, 2, 20), (2, 7, 2, 2, 57), (3, 7, 1, 16, 53);
          CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, TrackID INTEGER,
             FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
-         INSERT INTO Races VALUES (27, 2021, 2);
+         INSERT INTO Races VALUES (27, 2021, 2), (18, 2021, 16), (40, 2019, 16);
+         CREATE TABLE Races_Results (RaceID INTEGER, FinishingPos INTEGER, DriverID INTEGER,
+            FOREIGN KEY (RaceID) REFERENCES Races (RaceID));
+         INSERT INTO Races_Results VALUES (27, 1, 7), (40, 1, 7);
          CREATE TABLE Player_Record (FirstWinTrackID INTEGER, FOREIGN KEY (FirstWinTrackID) REFERENCES Races_Tracks (TrackID));
          INSERT INTO Player_Record VALUES (2);",
     )
@@ -224,10 +227,14 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         strategies,
         vec![(1, 1, 2, 20), (2, 2, 2, 57), (4, 1, 16, 20), (5, 2, 16, 57)]
     );
-    let races: i64 = c
-        .query_row("SELECT count(*) FROM Races WHERE TrackID = 16", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(races, 0);
+    let races: Vec<i64> = c
+        .prepare("SELECT RaceID FROM Races ORDER BY RaceID")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(races, vec![27, 40]);
 }
 
 #[test]
@@ -429,6 +436,14 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         };
         assert_eq!(rows(16), rows(2), "{table}");
     }
+    let empty: i64 = c
+        .query_row(
+            "SELECT count(*) FROM Races WHERE TrackID = 16 AND RaceID NOT IN (SELECT RaceID FROM Races_Results)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(empty, 0);
     if let Some(reference) = std::env::var_os("F1M_TRACK_REFERENCE").map(PathBuf::from) {
         let want = std::fs::read(reference.join("Lvl_Sochi.umap")).unwrap();
         let want = Zen::parse(&want).unwrap();

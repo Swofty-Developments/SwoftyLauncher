@@ -449,6 +449,15 @@ fn database(p: &Planned, tables: &[tables::Table]) -> Vec<Named> {
         for t in tables {
             out.push(named(p, &t.name, Change::Sql(vec![t.mirror(slot, base)])));
         }
+        // A new career reads the winner of each calendar track's last race, and a past race with no results (the
+        // stock Sochi 2021 race) crashes it, so the slot's past races without results go.
+        out.push(named(
+            p,
+            "past_races",
+            Change::Sql(vec![format!(
+                "DELETE FROM Races WHERE TrackID = {slot} AND RaceID NOT IN (SELECT RaceID FROM Races_Results)"
+            )]),
+        ));
     }
     let mut values = p.track.db.clone();
     if let Some(laps) = p.track.laps {
