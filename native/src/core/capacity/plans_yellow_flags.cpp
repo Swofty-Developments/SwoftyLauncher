@@ -44,7 +44,8 @@
 //
 // The stack masks of UpdateYellowReasons (int[27] at rsp+0xe4, ApplyVehicleYellow's +0xb0) and the 27 rows of 33
 // columns at +0xdf8 stay 27 cars wide: the yellow reasons guard (SWOFTY_CAP_YELLOW_REASONS=1, which the plan requires)
-// keeps its mask walk and ApplyVehicleYellow skips for cars past 26.
+// keeps its mask walk and ApplyVehicleYellow skips for cars past 26, and makes the mask walk's controller stores for
+// them itself (it resets their yellow mask each update, as the game does below 27).
 //
 // SWOFTY_CAP_YELLOW_FLAGS=1 turns it on (off by default while it is a prototype), on Steam 1.0.145 only.
 namespace swofty_core::capacity::yellow_flags {

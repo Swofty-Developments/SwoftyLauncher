@@ -22,6 +22,13 @@
 // Once the yellow flags plan grew the flags and the pair matrix to 64 cars (plans_yellow_flags.cpp, which requires this
 // switch), only the mask walk and ApplyVehicleYellow keep their skips: their stack masks and the 33-column rows stay 27
 // cars wide. The other sites are the plan's (its accessors patch several of them), and the check does not run.
+//
+// The mask walk's skip still makes the walk's stores for the car (0x143570d96 to 0x143570efb), so the car's
+// VehicleController ([[this+0x68]+0x70][id]) is reset each update as the game resets every car below 27: bits 8, 16,
+// 19 and 21 of +0x17c from the walk's network masks (eax, ecx, r8d, r9d: one bit per car below 32, from the 33-column
+// rows), the yellow mask +0x168 from its stack mask (int[27] at rsp+0xe4; 0 past it, and both halves once the ai
+// yellow plan widened the mask), and below 27 bit 12 of the car's +0x40 and +0x44 in the table at [this+0xd8] (from ecx
+// and edx). Without it a car's yellow mask kept every bit the nearby walk ORs into it once the plan holds 64 cars.
 namespace yellow_reasons_attach {
 
 namespace ea = exact_attach;
@@ -163,11 +170,59 @@ void index_pass(safetyhook::Context &c)
         leave(c, INDEX_NEXT, c.rdx, "reason pass by index", 2);
 }
 
+constexpr uint64_t AI_SYSTEM = 0x68;
+constexpr uint64_t CONTROLLERS = 0x70;
+constexpr uint64_t CONTROLLERS_END = 0x78;
+constexpr uint64_t CONTROLLER_FLAGS = 0x17c;
+constexpr uint64_t YELLOW_MASK = 0x168;
+constexpr uint64_t STACK_MASKS = 0xe4;
+constexpr uint64_t CAR_TABLE = 0xd8;
+constexpr uint64_t CAR_TABLE_ROWS = 0x40;
+constexpr uint32_t NETWORK_BIT = 12;
+constexpr uint64_t MASK_BITS = 32;
+bool wide_yellow_mask = false;
+
+bool named(uint64_t mask, uint64_t id) { return id < MASK_BITS && ((uint32_t(mask) >> id) & 1u); }
+
+void put_bit(uint32_t &word, uint32_t bit, bool on) { word = (word & ~(1u << bit)) | (uint32_t(on) << bit); }
+
+void mask_stores(const safetyhook::Context &c, uint64_t id)
+{
+    const uintptr_t ai = pointer_at(c.rsi + AI_SYSTEM);
+    const uintptr_t begin = pointer_at(ai + CONTROLLERS);
+    const uintptr_t end = pointer_at(ai + CONTROLLERS_END);
+    if (end < begin || id >= (end - begin) / sizeof(uintptr_t))
+        return;
+    const uintptr_t controller = pointer_at(begin + id * sizeof(uintptr_t));
+    if (!controller)
+        return;
+    auto *flags = reinterpret_cast<uint32_t *>(controller + CONTROLLER_FLAGS);
+    uint32_t f = *flags;
+    put_bit(f, 8, named(c.rax, id));
+    put_bit(f, 16, named(c.rcx, id));
+    put_bit(f, 19, named(c.r8, id));
+    put_bit(f, 21, named(c.r9, id));
+    *flags = f;
+    const uint32_t mask = id < STOCK ? *reinterpret_cast<const uint32_t *>(c.rsp + STACK_MASKS + id * sizeof(uint32_t)) : 0;
+    if (wide_yellow_mask)
+        *reinterpret_cast<uint64_t *>(controller + YELLOW_MASK) = mask;
+    else
+        *reinterpret_cast<uint32_t *>(controller + YELLOW_MASK) = mask;
+    const uintptr_t table = pointer_at(c.rsi + CAR_TABLE);
+    if (id >= STOCK || !table)
+        return;
+    auto *row = reinterpret_cast<uint32_t *>(table + CAR_TABLE_ROWS + id * 2 * sizeof(uint32_t));
+    put_bit(row[0], NETWORK_BIT, named(c.rcx, id));
+    put_bit(row[1], NETWORK_BIT, named(c.rdx, id));
+}
+
 void mask_walk(safetyhook::Context &c)
 {
     const uint64_t id = id_of(c.rbx);
+    if (id >= held && id != NO_VEHICLE)
+        mask_stores(c, id);
     if (id >= held)
-        leave(c, MASK_NEXT, id, "mask walk", 3);
+        leave(c, MASK_NEXT, id, "mask walk, its controller stores made in core", 3);
 }
 
 void pair_outer(safetyhook::Context &c)
@@ -286,6 +341,7 @@ void install()
     if (!test_cap())
         return;
     const bool grown = swofty_core::capacity::yellow_flags::grown();
+    wide_yellow_mask = swofty_core::capacity::applied(swofty_core::capacity::ai_yellow::plan);
     checking = !grown && ea::switched_on("SWOFTY_CAP_YELLOW_REASONS_CHECK");
     const ea::ExactBytes checks[] = {{MATRIX_BASE_RVA, MATRIX_BASE}, {POST_REASON_READ, POST_REASON_READ_BYTES}};
     const std::span<const Site> sites = grown ? std::span<const Site>(GROWN_SITES) : std::span<const Site>(SITES);
@@ -296,8 +352,9 @@ void install()
     const auto hooked = std::span<const ea::ExactHook>(hooks).first(sites.size());
     if (!ea::attach(NAME, checked, hooked, "exact Steam yellow flag walk"))
         return;
-    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s%s", NAME, sites.size(),
-                (unsigned long long)held, grown ? " (the yellow flags plan holds the rest)" : "", checking ? "; check on" : "");
+    swofty::log("[cap] %s attached: %zu walk sites take the cars from %llu on out of the yellow flags%s%s%s", NAME, sites.size(),
+                (unsigned long long)held, grown ? " (the yellow flags plan holds the rest)" : "",
+                wide_yellow_mask ? "; the yellow mask reset is 64-bit" : "", checking ? "; check on" : "");
 }
 
 } // namespace yellow_reasons_attach
