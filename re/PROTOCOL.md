@@ -213,6 +213,7 @@ Rules:
 - `bindverify.py --compare <KB exe>` flags bindings whose match surroundings or callee differ from the KB build's, which catches a pattern that matches once on the wrong code.
 - `native/build.sh` runs bindverify on the emitted sets when `SWOFTY_STEAM_EXE` or `SWOFTY_EA_DUMP` is set.
 - `re/tools/py re/tools/bindgen.py --exe <KB exe>` runs sigcheck on every exported binding and drops any that fails.
+- `re/tools/symmap.py --port <exe> --build <name> --ref <KB exe>` (build box) maps the KB function names onto a port build and writes `re/db/symmaps/<name>.tsv`; bindgen then writes a block of `symbols.tsv` for that build, so crash frames on it get names.
 
 ## 11. Binding records
 
