@@ -27,6 +27,16 @@ use super::saves::gvas::{Text, Value};
 use super::saves::{self, Meta, Save};
 use crate::{Error, Result, io_err};
 
+/// A place a search found: a section's row, or a table of the database when `row` is None (`section` is then the
+/// table's name).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Hit {
+    pub section: String,
+    pub title: String,
+    pub row: Option<i64>,
+    pub label: String,
+}
+
 /// A career save open in the editor.
 pub struct Career {
     pub path: PathBuf,
@@ -111,6 +121,41 @@ impl Career {
         self.changes.extend(made.iter().cloned());
         self.edits += usize::from(!made.is_empty());
         Ok((out, made))
+    }
+
+    /// Every row of every section whose label holds all the words of `text`, and every table whose name does, in
+    /// the editor's order; accents and case don't count. Stops at `limit` hits.
+    pub fn search(&self, text: &str, limit: usize) -> Result<Vec<Hit>> {
+        let terms: Vec<String> = names::folded(text)
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let found = |label: &str| {
+            let label = names::folded(label);
+            !terms.is_empty() && terms.iter().all(|t| label.contains(t.as_str()))
+        };
+        let mut hits = Vec::new();
+        for s in sections::list() {
+            let view = self.view(s.id)?;
+            for r in view.rows.iter().filter(|r| found(&r.label)) {
+                hits.push(Hit {
+                    section: s.id.into(),
+                    title: view.title.clone(),
+                    row: Some(r.id),
+                    label: r.label.clone(),
+                });
+            }
+        }
+        for t in self.db.tables()?.into_iter().filter(|t| found(&t.name)) {
+            hits.push(Hit {
+                section: t.name.clone(),
+                title: "All tables".into(),
+                row: None,
+                label: t.name,
+            });
+        }
+        hits.truncate(limit);
+        Ok(hits)
     }
 
     /// Makes the preset `id` (see [`presets`]) as one write; gives the changes.

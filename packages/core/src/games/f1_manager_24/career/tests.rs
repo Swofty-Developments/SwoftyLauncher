@@ -682,6 +682,30 @@ fn equal_cars_gives_every_f1_car_the_grids_average() {
 }
 
 #[test]
+fn a_search_finds_rows_in_every_section_and_tables_by_name() {
+    let (_, path) = fixture("search");
+    let career = Career::open(&path).unwrap();
+    let hits = career.search("  LECLERC ", 50).unwrap();
+    assert_eq!(hits[0].section, "drivers");
+    assert_eq!(
+        (hits[0].row, hits[0].label.as_str()),
+        (Some(2), "Charles Leclerc")
+    );
+    let ferrari = career.search("ferrari", 100).unwrap();
+    assert!(ferrari.iter().any(|h| h.section == "teams" && h.row == Some(1)));
+    assert!(ferrari.iter().any(|h| h.section == "history" && h.row == Some(1)));
+    assert!(ferrari.iter().all(|h| h.label.to_lowercase().contains("ferrari")));
+    let tables = career.search("priority list", 50).unwrap();
+    assert!(
+        tables
+            .iter()
+            .any(|h| h.row.is_none() && h.section == "Teams_PriorityList")
+    );
+    assert_eq!(career.search("ferrari", 2).unwrap().len(), 2);
+    assert!(career.search("   ", 50).unwrap().is_empty());
+}
+
+#[test]
 fn a_pit_crew_stat_moves_its_month_start_with_it() {
     let (_, path) = fixture("pit-crew");
     let mut career = Career::open(&path).unwrap();

@@ -87,6 +87,16 @@ pub(crate) enum CareerCommand {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    #[command(about = "Find rows in every section by their label, and tables by name")]
+    Search {
+        save: String,
+        #[arg(required = true, num_args = 1..)]
+        text: Vec<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     #[command(
         about = "Make a preset across the whole save (max-facilities, equal-cars) and write the save back after a backup"
     )]
@@ -286,6 +296,21 @@ impl Execute for CareerCommand {
                 let mut career = Career::open(&path)?;
                 let made = career.remove_row(&section, row)?;
                 write(root, &mut career, &made)?;
+            }
+            Self::Search {
+                save,
+                text,
+                limit,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let career = Career::open(&path)?;
+                for hit in career.search(&text.join(" "), limit)? {
+                    match hit.row {
+                        Some(row) => println!("{}\t{row}\t{}", hit.section, hit.label),
+                        None => println!("table\t{}", hit.label),
+                    }
+                }
             }
             Self::Preset { save, id, dir } => {
                 let path = locate(&save, dir)?;
