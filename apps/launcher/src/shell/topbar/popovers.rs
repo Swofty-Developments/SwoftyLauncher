@@ -577,12 +577,13 @@ impl Shell {
             .map(|(i, (label, run))| {
                 let run = run.clone();
                 let button = Button::new(SharedString::from(format!("toast-{id}-{i}")))
-                    .tap_sm()
+                    .h(px(28.))
+                    .px(px(12.))
                     .label(label.clone());
                 let button = if i == 0 {
                     button.primary()
                 } else {
-                    button.outline()
+                    button.outline().border_color(p.border)
                 };
                 button
                     .on_click(move |_, window, cx| {

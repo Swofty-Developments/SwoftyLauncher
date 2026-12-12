@@ -548,6 +548,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tabs = self.game_tabs();
+        let split = group_split(tabs);
         let shown = focus
             .filter(|i| *i < tabs.len())
             .map(|i| tabs[i])
@@ -561,7 +562,10 @@ impl Shell {
             .dropdown_caret(true)
             .when(focus.is_some(), |b| b.border_color(p.accent))
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                for tab in tabs.iter().copied() {
+                for (i, tab) in tabs.iter().copied().enumerate() {
+                    if Some(i) == split {
+                        menu = menu.separator();
+                    }
                     let shell = shell.clone();
                     menu = menu.item(
                         PopupMenuItem::new(tab.label())
@@ -780,7 +784,7 @@ fn locked_tab(tab: Tab, frost: bool, lock: bool, p: Palette) -> AnyElement {
             .children(
                 SMEAR
                     .iter()
-                    .map(|(x, y)| face().absolute().left(fixed(*x)).top(fixed(*y)).opacity(0.14)),
+                    .map(|(x, y)| face().absolute().left(fixed(*x)).top(fixed(*y)).opacity(0.2)),
             )
             .into_any_element()
     } else {

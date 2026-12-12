@@ -7,7 +7,7 @@ use swofty_i18n::{tr, trf};
 
 use crate::features::social::Social;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
 /// Which notifications the panel lists.
@@ -187,11 +187,11 @@ impl Shell {
                 let act = *act;
                 let note = n.clone();
                 let id = SharedString::from(format!("notice-{}-{act:?}", n.id));
-                let button = Button::new(id).tap_sm().label(act.label());
+                let button = Button::new(id).h(px(28.)).px(px(12.)).label(act.label());
                 let button = if act.primary() {
                     button.primary()
                 } else {
-                    button.outline()
+                    button.outline().border_color(p.border)
                 };
                 button
                     .disabled(gone && matches!(act, Act::Join | Act::DeclineInvite))
@@ -285,8 +285,8 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use swofty_core::social::UserCard;
+    use super::{Act, acts, expired, words};
+    use swofty_core::social::{Notification, NotificationKind, UserCard};
 
     fn note(kind: NotificationKind, data: serde_json::Value) -> Notification {
         Notification {
