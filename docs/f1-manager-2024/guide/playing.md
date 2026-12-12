@@ -58,7 +58,7 @@ swofty games                                                     # every game, w
 
 1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro).
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
-3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
+3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
 Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. Steam runs the game's install script the first time, and Play gives up after 180 seconds with `F1 Manager 2024 didn't start within 180 s; check Steam for an update or a message waiting, then press Play again`.
 
@@ -79,6 +79,12 @@ F1 Manager 2024 started (pid 998724) after 7.1 s
 
 The addons' database changes and interface files go in `zzzz_swofty_P`; with a database change, it has a `.utoc` and a `.ucas` too. At the next Play, files already in place are kept and not written again. A mod of your own in the game's pak folders gets a line: `the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak`.
 
+On Linux the log also has:
+
+```text
+game arguments: -dx12 (on Linux F1 Manager 2024 runs on D3D12 through vkd3d-proton: its default D3D11 through DXVK crashes loading a race weekend)
+```
+
 `play --dry-run` shows the plan without changing anything:
 
 ```text
@@ -89,7 +95,7 @@ ui: 23 files, 1 over the game's own
 swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
 keep …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (placed before)
 keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed before)
-start steam -applaunch 2591280 (…/.steam/steam)
+start steam -applaunch 2591280 -dx12 (…/.steam/steam)
 ```
 
 On Linux, F1 Manager 2024 only starts through Steam: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`.
@@ -160,7 +166,7 @@ With nothing placed, it says `restored: nothing of the launcher's is left in …
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The dry-run's `-dx12` and the `game arguments:` line are from launch 8b691cf57 (D3D12 under Proton), after that run: replace with a fresh Linux run's lines. Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
 
 ## The SWOFTY menu
 
