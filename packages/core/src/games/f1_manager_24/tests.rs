@@ -871,6 +871,93 @@ fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
 }
 
 #[test]
+fn an_addons_options_come_from_its_manifest_and_its_option_records_and_set_where_the_build_reads_them() {
+    use crate::games::Addons;
+    let t = Tree::new("addon-options");
+    let data = t.0.join("data");
+    let src = ui_addon(&t, "src/o", "a.opts", "f1_manager_24");
+    t.file(
+        "src/o/registry/options.json",
+        serde_json::json!({ "records": [
+            { "registry": "option", "key": "tower", "data": {
+                "type": "toggle", "label": "Timing Tower", "description": "The tower.", "default": true } },
+            { "registry": "option", "key": "corner", "data": {
+                "type": "choice", "label": "Corner", "default": "left",
+                "values": [{ "value": "left", "label": "Left" }, "right"] } },
+            { "registry": "option", "key": "size", "data": { "type": "toggle", "default": false } },
+            { "registry": "option", "layer": "b.other/size", "data": { "default": 9 } },
+            { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "hide" } }
+        ] })
+        .to_string()
+        .as_bytes(),
+    );
+    let store = addons::Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    let listed = |data: &Path| -> Vec<(String, serde_json::Value)> {
+        SHELF
+            .addon_options(data, "a.opts")
+            .into_iter()
+            .map(|o| (o.id, o.value))
+            .collect()
+    };
+    assert_eq!(
+        listed(&data),
+        [
+            ("size".to_owned(), 2.into()),
+            ("tower".to_owned(), true.into()),
+            ("corner".to_owned(), "left".into())
+        ]
+    );
+    let tower = SHELF
+        .addon_options(&data, "a.opts")
+        .into_iter()
+        .find(|o| o.id == "tower")
+        .unwrap();
+    assert_eq!(
+        (tower.label.as_str(), tower.description.as_deref()),
+        ("Timing Tower", Some("The tower."))
+    );
+
+    SHELF
+        .set_addon_option(&data, "a.opts", "tower", false.into())
+        .unwrap();
+    SHELF
+        .set_addon_option(&data, "a.opts", "corner", "right".into())
+        .unwrap();
+    assert_eq!(
+        listed(&data)[1..],
+        [
+            ("tower".to_owned(), false.into()),
+            ("corner".to_owned(), "right".into())
+        ]
+    );
+    let a = store.on().remove(0);
+    let values = addons::options(&store, &a);
+    assert_eq!(
+        (&values["tower"], &values["corner"], &values["size"]),
+        (&false.into(), &"right".into(), &2.into())
+    );
+
+    assert!(
+        SHELF
+            .set_addon_option(&data, "a.opts", "corner", "middle".into())
+            .is_err()
+    );
+    assert!(
+        SHELF
+            .set_addon_option(&data, "a.opts", "tower", "off".into())
+            .is_err()
+    );
+    let e = SHELF
+        .set_addon_option(&data, "a.opts", "nope", true.into())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("a.opts has no option nope"), "{e}");
+    assert!(SHELF.addon_options(&data, "b.missing").is_empty());
+    assert_eq!(listed(&data)[2], ("corner".to_owned(), "right".into()));
+}
+
+#[test]
 fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_inputs() {
     use crate::games::{Addons, Conflict, Won};
     let t = Tree::new("conflicts");
