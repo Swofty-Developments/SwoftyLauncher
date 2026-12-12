@@ -356,6 +356,7 @@ impl Pipeline<'_, '_> {
         worlds: &[LayerWorld],
         ai_teams: &[AiTeam],
         grid: u32,
+        lengths: &BTreeMap<String, f32>,
     ) -> Result<()> {
         let (run, planner, built, caches) = (self.run, &mut self.planner, &mut self.built, &mut self.caches);
         let (store, game) = (run.store, run.game);
@@ -453,6 +454,13 @@ impl Pipeline<'_, '_> {
             built
                 .warnings
                 .extend(placement.notes.iter().map(|n| format!("{}: {n}", pkg.track_code)));
+            if let Some(lap) = placement.lap_metres {
+                built.warnings.extend(
+                    crate::activation::limits::manifest_hints(pkg, lap, lengths)
+                        .into_iter()
+                        .map(|n| format!("{}: {n}", pkg.track_code)),
+                );
+            }
             let (left, replaced): (Vec<_>, Vec<_>) = placement
                 .replaced
                 .into_iter()

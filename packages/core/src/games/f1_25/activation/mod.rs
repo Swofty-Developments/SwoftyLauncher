@@ -5,6 +5,7 @@ pub mod ers;
 pub mod facts;
 pub mod grid;
 pub mod handling;
+pub mod limits;
 pub mod place;
 pub mod ui;
 pub mod wheel_check;
