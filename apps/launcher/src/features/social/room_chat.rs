@@ -520,6 +520,7 @@ pub(crate) fn mock_lines() -> Vec<RoomMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn merge_skips_repeats_and_keeps_order() {

@@ -922,6 +922,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test;
 
     #[test]
     fn month_year_reads_a_unix_time() {
