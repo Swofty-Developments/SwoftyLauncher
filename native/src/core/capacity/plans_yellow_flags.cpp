@@ -2,6 +2,7 @@
 
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -48,7 +49,7 @@
 // keeps its mask walk and ApplyVehicleYellow skips for cars past 26, and makes the mask walk's controller stores for
 // them itself (it resets their yellow mask each update, as the game does below 27).
 //
-// SWOFTY_CAP_YELLOW_FLAGS=1 turns it on (off by default while it is a prototype), on Steam 1.0.145 only.
+// SWOFTY_CAP_YELLOW_FLAG_ARRAYS=1 turns it on (off by default while it is a prototype), on Steam 1.0.145 only.
 namespace swofty_core::capacity::yellow_flags {
 
 namespace {
@@ -56,7 +57,8 @@ namespace {
 namespace cap = swofty_core::capacity;
 using cap::Build;
 
-constexpr const char *ENV = "SWOFTY_CAP_YELLOW_FLAGS";
+constexpr const char *ENV = "SWOFTY_CAP_YELLOW_FLAG_ARRAYS";
+static_assert(runtime::env_switch::reaches_game(ENV));
 constexpr const char *GUARD_ENV = "SWOFTY_CAP_YELLOW_REASONS";
 constexpr Build STEAM = Build::steam_1_0_145;
 
@@ -569,24 +571,21 @@ bool matches(uintptr_t rva, std::span<const uint8_t> bytes)
     return !std::memcmp(reinterpret_cast<const void *>(image(rva)), bytes.data(), bytes.size());
 }
 
-bool switched_on(const char *env)
-{
-    char value[16] = {};
-    return GetEnvironmentVariableA(env, value, sizeof value) == 1 && value[0] == '1';
-}
-
 bool prepare()
 {
-    if (!switched_on(ENV))
+    char value[runtime::env_switch::VALUE];
+    if (!runtime::env_switch::read(ENV, value)) {
+        swofty::log("[cap] yellow flags: %s is %s, not 1, so the plan is refused", ENV, value);
         return false;
+    }
     if (runtime::running_build() != STEAM) {
         swofty::log("[cap] yellow flags: Steam 1.0.145 only, so the plan is refused");
         return false;
     }
-    if (!switched_on(GUARD_ENV)) {
-        swofty::log("[cap] yellow flags: %s=1 is required (its mask walk keeps the cars past 26 out of the stack masks), "
-                    "so the plan is refused",
-                    GUARD_ENV);
+    if (!runtime::env_switch::read(GUARD_ENV, value)) {
+        swofty::log("[cap] yellow flags: %s is %s; 1 is required (its mask walk keeps the cars past 26 out of the stack "
+                    "masks), so the plan is refused",
+                    GUARD_ENV, value);
         return false;
     }
     const Layout l = layout(plan);
