@@ -9,6 +9,7 @@ use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::art::Art;
+use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::loc;
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
@@ -489,6 +490,95 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Makes the preset `id` across the career, as one change.
+    pub(crate) fn career_preset(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+            return;
+        };
+        match career.preset(id) {
+            Ok(made) if made.is_empty() => {
+                post(Notification::info(tr("The preset had nothing to change.")), cx)
+            }
+            Ok(_) => {}
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
+    /// Writes who holds every seat, with contracts and race numbers, to a JSON file the player picks.
+    pub(crate) fn career_grid_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return;
+        };
+        let file = format!("{}-grid.json", open.name);
+        let rx = cx.prompt_for_new_path(&dirs_start(), Some(&file));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let Some(career) = this.save_editor.open.as_ref().and_then(|o| o.career.as_ref()) else {
+                    return;
+                };
+                let written = career
+                    .grid()
+                    .and_then(|g| g.to_json())
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()));
+                match written {
+                    Ok(()) => post(
+                        Notification::success(trf!("Grid written to {path}", path = path.display())),
+                        cx,
+                    ),
+                    Err(e) => post(Notification::error(e), cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Puts a grid from a JSON file the player picks into the career, as one change, and says who it left out.
+    pub(crate) fn career_grid_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let Some(career) = this.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+                    return;
+                };
+                let imported = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| Grid::from_json(&text).map_err(|e| e.to_string()))
+                    .and_then(|grid| career.import_grid(&grid).map_err(|e| e.to_string()));
+                match imported {
+                    Ok((notes, _)) if notes.is_empty() => {}
+                    Ok((notes, _)) => post(Notification::info(notes.join("\n")), cx),
+                    Err(e) => post(Notification::warning(e), cx),
+                }
+                this.career_reload(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn career_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {

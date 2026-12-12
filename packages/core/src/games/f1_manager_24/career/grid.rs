@@ -14,6 +14,9 @@ use crate::{Error, Result};
 
 pub const GAME: &str = "f1_manager_24";
 
+/// Whether a box run has shown the game takes an imported grid; the launcher offers grids only then.
+pub const PROVEN: bool = false;
+
 /// The contract terms a grid carries, where the save's `Staff_Contracts` has them.
 const TERMS: [&str; 6] = [
     "EndSeason",

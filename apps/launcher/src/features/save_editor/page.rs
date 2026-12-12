@@ -4,10 +4,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::{names, sections};
+use swofty_core::games::f1_manager_24::career::{grid, names, presets, sections};
 use swofty_core::games::f1_manager_24::saves::{self, Listed};
 use swofty_i18n::{tr, trf, trn};
 
@@ -416,6 +417,9 @@ impl Shell {
             0 => tr("Save").to_owned(),
             n => trn(n, "Save {count} change", "Save {count} changes"),
         };
+        let presets: Vec<&'static presets::Preset> = presets::PRESETS.iter().filter(|p| p.proven).collect();
+        let tools = !presets.is_empty() || grid::PROVEN;
+        let shell = cx.entity().downgrade();
         let actions = h_flex()
             .gap(px(8.))
             .child(
@@ -427,6 +431,51 @@ impl Shell {
                     .disabled(e.saving)
                     .on_click(cx.listener(|this, _, _, cx| this.close_career(cx))),
             )
+            .when(tools, |a| {
+                a.child(
+                    Button::new("career-tools")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::Sparkles)
+                        .label(tr("Tools"))
+                        .dropdown_caret(true)
+                        .disabled(!editable)
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                            for preset in &presets {
+                                let shell = shell.clone();
+                                let id = preset.id;
+                                menu = menu.item(PopupMenuItem::new(tr(preset.title)).on_click(
+                                    move |_, _, cx| {
+                                        shell.update(cx, |this, cx| this.career_preset(id, cx)).ok();
+                                    },
+                                ));
+                            }
+                            if grid::PROVEN {
+                                if !presets.is_empty() {
+                                    menu = menu.separator();
+                                }
+                                let export = shell.clone();
+                                let import = shell.clone();
+                                menu = menu
+                                    .item(PopupMenuItem::new(tr("Export grid…")).on_click(
+                                        move |_, window, cx| {
+                                            export
+                                                .update(cx, |this, cx| this.career_grid_export(window, cx))
+                                                .ok();
+                                        },
+                                    ))
+                                    .item(PopupMenuItem::new(tr("Import grid…")).on_click(
+                                        move |_, window, cx| {
+                                            import
+                                                .update(cx, |this, cx| this.career_grid_import(window, cx))
+                                                .ok();
+                                        },
+                                    ));
+                            }
+                            menu
+                        }),
+                )
+            })
             .child(
                 Button::new("career-export")
                     .ghost()
