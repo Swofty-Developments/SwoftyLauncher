@@ -1136,6 +1136,15 @@ bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray
     return true;
 }
 
+bool finishing_layout(const Plan &p, Layout &layout)
+{
+    const Finishing &f = finishing();
+    if (f.plan != &p)
+        return false;
+    layout = f.layout;
+    return true;
+}
+
 uint64_t near_image(uint64_t size) { return allocate_near(size); }
 
 uint64_t game_image() { return image_base(); }
