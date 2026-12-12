@@ -18,6 +18,8 @@ pub struct Ctx<'a> {
     pub resolved: &'a Resolved,
     /// A folder of the build's own for files while they are made; kept between builds, cleared by nobody.
     pub work: &'a Path,
+    /// The culture the game's text shows in, when it isn't English.
+    pub culture: Option<&'a str>,
 }
 
 /// What appliers add to a build.
@@ -28,6 +30,9 @@ pub struct Out {
     pub packages: Vec<Package>,
     /// Files for the generated pak, by path under `/Game/UIGameface/`.
     pub ui: Vec<(String, Vec<u8>)>,
+    /// Other files for the generated pak, by path below its mount root (`F1Manager24/Content/...`), each over the
+    /// game's own file at that path.
+    pub files: Vec<(String, Vec<u8>)>,
     /// Runtime records for `swofty/registry.json`, after the addons' own.
     pub records: Vec<Record>,
     pub lines: Vec<String>,

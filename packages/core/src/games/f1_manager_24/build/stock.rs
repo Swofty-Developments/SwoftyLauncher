@@ -8,6 +8,7 @@ use swofty_formats::unreal::AesKey;
 use swofty_formats::unreal::iostore::{self, Container, StoreEntry};
 use swofty_formats::unreal::pak::PakReader;
 
+use crate::platform::steam::vdf;
 use crate::{Error, Result, formats_at};
 
 /// The key of the game's base paks and containers (zero key GUID), AES-256 in file byte order. Public: the same
@@ -45,6 +46,71 @@ pub fn game_build(game_dir: &Path) -> Option<String> {
     })
 }
 
+/// The culture the copy in `game_dir` shows its text in: the game language picked for it in Steam, or else the one
+/// set in its own `GameUserSettings.ini`.
+pub fn game_culture(game_dir: &Path) -> Option<String> {
+    steam_culture(game_dir)
+        .map(str::to_owned)
+        .or_else(|| config_culture(&super::super::saved_dir(game_dir)?))
+}
+
+/// The game language picked for the copy in `game_dir` in Steam (its `appmanifest`'s `UserConfig.language`) as one
+/// of the game's culture codes. `None` when Steam doesn't say or the game has no text in that language.
+pub fn steam_culture(game_dir: &Path) -> Option<&'static str> {
+    let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
+    let library = game_dir.parent()?.parent()?;
+    let text = std::fs::read_to_string(library.join(format!("appmanifest_{app}.acf"))).ok()?;
+    let manifest = vdf::parse(&text)?;
+    let language = ["UserConfig", "MountedConfig"]
+        .iter()
+        .find_map(|section| manifest.path(&["AppState", section, "language"])?.str())?;
+    culture_of(language)
+}
+
+/// The culture set in the `GameUserSettings.ini` of the game's `Saved` folder `saved`: `[Internationalization]`
+/// `Culture`, or else its `Language`.
+pub fn config_culture(saved: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(saved.join("Config/Windows/GameUserSettings.ini")).ok()?;
+    let mut section = "";
+    let (mut culture, mut language) = (None, None);
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        } else if section.eq_ignore_ascii_case("Internationalization")
+            && let Some((key, value)) = line.split_once('=')
+        {
+            let value = Some(value.trim().to_owned()).filter(|v| !v.is_empty());
+            match key.trim() {
+                k if k.eq_ignore_ascii_case("Culture") => culture = value,
+                k if k.eq_ignore_ascii_case("Language") => language = value,
+                _ => {}
+            }
+        }
+    }
+    culture.or(language)
+}
+
+/// The game's culture code for a Steam language name.
+pub fn culture_of(steam_language: &str) -> Option<&'static str> {
+    Some(match steam_language.to_ascii_lowercase().as_str() {
+        "english" => "en",
+        "german" => "de",
+        "spanish" => "es",
+        "latam" => "es-MX",
+        "french" => "fr",
+        "italian" => "it",
+        "japanese" => "ja",
+        "dutch" => "nl",
+        "polish" => "pl",
+        "portuguese" | "brazilian" => "pt",
+        "russian" => "ru",
+        "turkish" => "tr",
+        "schinese" => "zh-Hans",
+        "tchinese" => "zh-Hant",
+        _ => return None,
+    })
+}
+
 pub fn paks_dir(game_dir: &Path) -> PathBuf {
     PAKS_DIR
         .split('/')
@@ -56,6 +122,8 @@ pub fn paks_dir(game_dir: &Path) -> PathBuf {
 pub trait Stock {
     /// The size of the stock file at `rel`, from the pak index alone.
     fn size(&self, rel: &str) -> Result<u64>;
+    /// The stock file at `rel` in the base paks.
+    fn file(&self, rel: &str) -> Result<Vec<u8>>;
     /// The stock package at `rel`.
     fn package(&self, rel: &str) -> Result<Vec<u8>>;
     /// The stock package's store entry: the export counts and imported packages the loader reads from its
@@ -127,19 +195,30 @@ impl Paks {
     }
 }
 
-impl Stock for Paks {
-    fn size(&self, rel: &str) -> Result<u64> {
+impl Paks {
+    fn pak_of(&self, rel: &str) -> Result<PakReader> {
         let key = key();
         for pak in self.containers("pak") {
             let reader = PakReader::open(&pak, Some(&key)).map_err(formats_at(&pak))?;
-            if let Some(e) = reader.entry(rel) {
-                return Ok(e.uncompressed_size);
+            if reader.entry(rel).is_some() {
+                return Ok(reader);
             }
         }
         Err(Error::Other(format!(
             "{rel} is in none of the game's paks in {}",
             self.dir.display()
         )))
+    }
+}
+
+impl Stock for Paks {
+    fn size(&self, rel: &str) -> Result<u64> {
+        let reader = self.pak_of(rel)?;
+        Ok(reader.entry(rel).map_or(0, |e| e.uncompressed_size))
+    }
+
+    fn file(&self, rel: &str) -> Result<Vec<u8>> {
+        Ok(self.pak_of(rel)?.read(rel)?)
     }
 
     fn package(&self, rel: &str) -> Result<Vec<u8>> {
