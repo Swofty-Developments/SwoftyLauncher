@@ -16,11 +16,23 @@ use super::tiles::landing_rows;
 use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
-use crate::ui::facet::FILTERS_W;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tile;
 use crate::ui::tokens::space::GUTTER;
+
+/// All addons under Discover's header: `bar` over `body`, which runs to the page's right edge.
+fn discover_body(bar: Div, body: impl IntoElement) -> AnyElement {
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .pl(px(GUTTER))
+        .pt(px(10.))
+        .pb(px(20.))
+        .child(bar.pr(px(GUTTER)))
+        .child(body)
+        .into_any_element()
+}
 
 pub(super) type GridKey = (String, Sort, Tab, BTreeSet<Facet>, bool, u64);
 
@@ -162,18 +174,13 @@ impl Shell {
         } else {
             trn(shown.len(), "{count} addon", "{count} addons")
         };
-        let width = self.layout.content_width - FILTERS_W - 20.;
-        let ad = (!self.ad_header_room(crate::features::ads::Unit::Discover))
-            .then(|| self.ad_banner(crate::features::ads::Unit::Discover, width - GUTTER, p))
-            .flatten();
+        let width = self.layout.content_width;
         let landing = !self.browser.addons.is_empty() && self.browser.on_landing(!query.is_empty());
         if landing {
-            let filters = self.filter_column(p, cx);
             let body = self.virtual_cards(shown, query, width, true, count, sort, p, cx);
-            return self.browser_columns(filters, div(), ad, body);
+            return discover_body(div(), body);
         }
         let bar = self.grid_bar(&count, sort, !query.is_empty(), p, cx);
-        let filters = self.filter_column(p, cx);
         let found = shown
             .is_empty()
             .then(|| self.creators_found(&query, p, cx))
@@ -202,7 +209,7 @@ impl Shell {
         } else {
             self.virtual_cards(shown, query, width, false, count, sort, p, cx)
         };
-        self.browser_columns(filters, bar, ad, body)
+        discover_body(bar, body)
     }
 
     fn grid_bar(&self, count: &str, sort: Sort, searching: bool, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -285,6 +292,7 @@ impl Shell {
         self.empty(IconName::PackageSearch, title, body, action, p)
     }
 
+    /// A page of filters on the left and `bar`, `ad` and `body` beside them, as the Levels page lays out.
     pub(crate) fn browser_columns(
         &self,
         filters: Div,

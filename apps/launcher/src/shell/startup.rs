@@ -211,6 +211,7 @@ impl Shell {
             }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
+            Ok(page) if page.starts_with("addon:") => shell.open_addon_link(&page["addon:".len()..], cx),
             Ok(page) if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = shell

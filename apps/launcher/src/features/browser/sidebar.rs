@@ -1,19 +1,23 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
-use swofty_i18n::tr;
+use swofty_i18n::{tr, trf};
 
 use super::*;
 use crate::shell::Shell;
-use crate::ui::facet::{FILTERS_W, facet_row};
+use crate::ui::facet::facet_row;
 use crate::ui::scale::{Hit, px};
-use crate::ui::theme::{Palette, SCROLLBAR_GAP, ScrollArea};
+use crate::ui::theme::Palette;
+use crate::ui::tokens::space::GUTTER;
 use crate::ui::{TRACK, label};
+
+/// How far below the top of Discover's header the Filters popover opens.
+const POPOVER_TOP: f32 = 50.;
+const POPOVER_W: f32 = 300.;
 
 pub(super) fn shelf_tint(tab: Tab, p: Palette) -> Hsla {
     let hue = match tab {
@@ -114,7 +118,134 @@ impl Shell {
             .into_any_element()
     }
 
-    fn filters_header(&self, active: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// How many filters are on: the facets and hiding the addons that run code.
+    pub(super) fn active_filter_count(&self) -> usize {
+        self.browser.facets.len() + usize::from(self.browser.hide_code)
+    }
+
+    /// The Filters button in Discover's header, with a badge counting the filters that are on.
+    pub(super) fn filters_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let n = self.active_filter_count();
+        let open = self.browser.filters_open;
+        h_flex()
+            .id("browser-filters")
+            .h(px(28.))
+            .px(px(10.))
+            .gap(px(6.))
+            .flex_shrink_0()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if open || n > 0 {
+                p.accent.opacity(0.6)
+            } else {
+                p.border
+            })
+            .when(open, |d| d.bg(p.selected))
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.hover))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.text)
+            .child(Icon::new(IconName::Funnel).size(px(14.)))
+            .child(tr("Filters"))
+            .when(n > 0, |d| {
+                d.child(
+                    div()
+                        .h(px(18.))
+                        .min_w(px(18.))
+                        .px(px(5.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(p.accent)
+                        .text_color(p.on_accent)
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(n.to_string()),
+                )
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.browser.filters_open = !this.browser.filters_open;
+                cx.notify();
+            }))
+    }
+
+    /// The filters that are on, as chips that turn one off, and Clear all. None while none are on.
+    pub(super) fn active_filters(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.active_filter_count() == 0 {
+            return None;
+        }
+        let chip = |id: SharedString, text: String| {
+            h_flex()
+                .id(id)
+                .h(px(26.))
+                .pl(px(10.))
+                .pr(px(6.))
+                .gap(px(4.))
+                .flex_shrink_0()
+                .items_center()
+                .rounded(px(13.))
+                .border_1()
+                .border_color(p.accent.opacity(0.5))
+                .bg(p.accent.opacity(0.1))
+                .text_size(px(12.))
+                .text_color(p.text)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.accent.opacity(0.18)))
+                .child(text)
+                .child(Icon::new(IconName::X).size(px(12.)).text_color(p.text_muted))
+        };
+        let facets = self.browser.facets.iter().cloned().map(|f| {
+            let text = match &f {
+                Facet::Author { name, .. } => trf!("by {name}", name = name),
+                f => f.label(),
+            };
+            chip(SharedString::from(format!("browser-chip-{f:?}")), text)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.browser.facets.remove(&f);
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
+        let code = self.browser.hide_code.then(|| {
+            chip(
+                "browser-chip-code".into(),
+                tr("Hides addons that run code").to_owned(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.browser.hide_code = false;
+                cx.notify();
+            }))
+        });
+        Some(
+            h_flex()
+                .px(px(GUTTER))
+                .pb(px(12.))
+                .gap(px(6.))
+                .flex_wrap()
+                .flex_shrink_0()
+                .items_center()
+                .children(facets)
+                .children(code)
+                .child(
+                    div()
+                        .id("browser-chips-clear")
+                        .ml(px(4.))
+                        .text_size(px(12.))
+                        .text_color(p.accent)
+                        .cursor_pointer()
+                        .hover(move |s| s.text_color(p.accent_hover).underline())
+                        .child(tr("Clear all"))
+                        .on_click(cx.listener(|this, _, _, cx| this.clear_facets(cx))),
+                ),
+        )
+    }
+
+    /// The Filters popover under Discover's header, closed by a click anywhere else.
+    pub(super) fn filters_popover(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let active = self.active_filter_count() > 0;
         let clear = active.then(|| {
             div()
                 .id("browser-filters-clear")
@@ -122,41 +253,81 @@ impl Shell {
                 .text_color(p.accent)
                 .cursor_pointer()
                 .hover(move |s| s.text_color(p.accent_hover))
-                .child(tr("Clear filters"))
-                .on_click(cx.listener(|this, _, _, cx| this.clear_filters(cx)))
+                .child(tr("Clear all"))
+                .on_click(cx.listener(|this, _, _, cx| this.clear_facets(cx)))
         });
-        h_flex()
-            .pb(px(8.))
-            .mb(px(-6.))
-            .border_b_1()
-            .border_color(p.border_variant)
-            .justify_between()
+        let panel = v_flex()
+            .id("browser-filters-panel")
+            .absolute()
+            .top(px(POPOVER_TOP))
+            .right(px(GUTTER))
+            .w(px(POPOVER_W))
+            .max_h(px(480.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.elevated)
+            .shadow_lg()
+            .occlude()
             .child(
                 h_flex()
-                    .gap(px(6.))
-                    .text_color(p.text_muted)
-                    .child(Icon::new(IconName::Funnel).size(px(13.)))
+                    .px(px(14.))
+                    .h(px(42.))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(p.border_variant)
                     .child(
                         div()
                             .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(tr("Filters")),
+                    )
+                    .children(clear),
+            )
+            .child(
+                v_flex()
+                    .id("browser-filters-groups")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(14.))
+                    .pt(px(12.))
+                    .pb(px(14.))
+                    .child(self.filter_groups(p, cx)),
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id("browser-filters-away")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.browser.filters_open = false;
+                            cx.notify();
+                        }),
                     ),
             )
-            .children(clear)
+            .child(panel)
     }
 
-    pub(super) fn filter_column(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// Every filter group: Co-op, Type, State, Platform, Runs code and Author.
+    fn filter_groups(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let b = &self.browser;
-        let query = b.search.read(cx).value().trim().to_owned();
-        let active = !b.facets.is_empty() || b.hide_code || !query.is_empty();
         let group = |title: &'static str, rows: Vec<AnyElement>| {
             v_flex()
                 .gap(px(1.))
                 .child(div().pb(px(4.)).child(label(title, p)))
                 .children(rows)
         };
-        let cache = b.grid_cache.as_ref().unwrap();
+        let Some(cache) = b.grid_cache.as_ref() else {
+            return v_flex();
+        };
         let types = cache
             .types
             .iter()
@@ -198,35 +369,15 @@ impl Shell {
             .coop_shown()
             .then(|| vec![self.facet_filter_row(Facet::Coop, p, cx)]);
         v_flex()
-            .w(px(FILTERS_W))
-            .flex_shrink_0()
-            .h_full()
-            .gap(px(14.))
-            .child(
-                Input::new(&b.search).cleanable(true).prefix(
-                    Icon::new(IconName::Search)
-                        .size(px(14.))
-                        .text_color(p.text_placeholder),
-                ),
-            )
-            .child(self.filters_header(active, p, cx))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .scroll_y("browser-filters")
-                    .gap(px(16.))
-                    .pr(px(SCROLLBAR_GAP))
-                    .pb(px(8.))
-                    .when_some(coop, |d, rows| d.child(group(tr("CO-OP"), rows)))
-                    .when(typed, |d| d.child(group(tr("TYPE"), types)))
-                    .child(group(tr("STATE"), states))
-                    .when(typed, |d| {
-                        d.child(group(tr("PLATFORM"), platforms))
-                            .child(group(tr("RUNS CODE IN THE GAME"), vec![code]))
-                    })
-                    .when(!authors.is_empty(), |d| d.child(group(tr("AUTHOR"), authors))),
-            )
+            .gap(px(16.))
+            .when_some(coop, |d, rows| d.child(group(tr("CO-OP"), rows)))
+            .when(typed, |d| d.child(group(tr("TYPE"), types)))
+            .child(group(tr("STATE"), states))
+            .when(typed, |d| {
+                d.child(group(tr("PLATFORM"), platforms))
+                    .child(group(tr("RUNS CODE IN THE GAME"), vec![code]))
+            })
+            .when(!authors.is_empty(), |d| d.child(group(tr("AUTHOR"), authors)))
     }
 
     pub(super) fn sort_button(

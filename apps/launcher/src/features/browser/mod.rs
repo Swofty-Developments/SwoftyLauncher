@@ -23,8 +23,9 @@ mod tiles;
 mod tracks;
 mod updates;
 
+pub(crate) use model::DetailTab;
 pub(crate) use state::Browser;
-pub(crate) use sync::avatar_dir;
+pub(crate) use sync::{avatar_dir, images};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -39,7 +40,6 @@ use grid::*;
 use jobs::*;
 use model::*;
 use sidebar::*;
-use sync::*;
 
 const STALE: Duration = Duration::from_secs(30 * 60);
 const TICK: Duration = Duration::from_secs(5 * 60);

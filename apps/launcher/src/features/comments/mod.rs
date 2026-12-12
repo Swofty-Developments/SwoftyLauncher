@@ -1,0 +1,137 @@
+//! Addon comments: the Comments tab of an addon's page in Discover. It loads the thread when the tab opens,
+//! sorts it Top or Newest with the pinned comment first, and lets a signed-in player post, reply, like, edit and
+//! delete their own comments, and report other people's; an addon's publishers and staff also pin and delete.
+//! `SWOFTY_SOCIAL_MOCK=1` (debug builds) serves a made-up thread without the network.
+
+mod actions;
+mod mock;
+mod report;
+#[cfg(test)]
+mod tests;
+mod thread;
+mod view;
+
+use std::collections::{BTreeSet, HashSet};
+
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use gpui_kit::*;
+use swofty_core::catalog::Addon;
+use swofty_core::social::comments::Sort;
+use swofty_i18n::tr;
+
+use crate::features::browser::DetailTab;
+use crate::shell::Shell;
+use thread::Thread;
+
+/// Where the thread of the addon on show is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Load {
+    Idle,
+    Loading,
+    Ready,
+    /// The server has no comments to give: offline, or too old to have them.
+    Unavailable,
+}
+
+/// The Comments tab's state: the thread of one addon and what the player is doing to it.
+pub(crate) struct Comments {
+    addon: Option<String>,
+    sort: Sort,
+    load: Load,
+    thread: Thread,
+    /// Counts the loads, so an answer to an older one is dropped.
+    generation: u64,
+    more_loading: bool,
+    replies_loading: BTreeSet<String>,
+    composer: Entity<TextareaState>,
+    reply: Entity<TextareaState>,
+    edit: Entity<TextareaState>,
+    /// The comment whose reply box is open.
+    replying: Option<String>,
+    /// The comment being edited in place.
+    editing: Option<String>,
+    /// A post, reply or edit is on its way.
+    sending: bool,
+    /// What went wrong with the player's last action, shown over the thread.
+    error: Option<String>,
+    /// The comment a notification opened the tab on, marked until another addon opens.
+    highlight: Option<String>,
+    /// Whether the page still has to scroll to [`Comments::highlight`].
+    scroll_to: bool,
+    avatars_asked: HashSet<String>,
+    _inputs: Vec<Subscription>,
+}
+
+impl Comments {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(tr("Write a comment…"))
+                .auto_grow(2, 10)
+        });
+        let reply = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(tr("Write a reply…"))
+                .auto_grow(1, 8)
+        });
+        let edit = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10));
+        let notify = |_: &mut Shell, _: Entity<TextareaState>, e: &InputEvent, cx: &mut Context<Shell>| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify();
+            }
+        };
+        let inputs = vec![
+            cx.subscribe(&composer, notify),
+            cx.subscribe(&reply, notify),
+            cx.subscribe(&edit, notify),
+        ];
+        Self {
+            addon: None,
+            sort: Sort::Top,
+            load: Load::Idle,
+            thread: Thread::default(),
+            generation: 0,
+            more_loading: false,
+            replies_loading: BTreeSet::new(),
+            composer,
+            reply,
+            edit,
+            replying: None,
+            editing: None,
+            sending: false,
+            error: None,
+            highlight: None,
+            scroll_to: false,
+            avatars_asked: HashSet::new(),
+            _inputs: inputs,
+        }
+    }
+
+    /// How many comments `a` has: the loaded thread's count once it is in, else the catalog's.
+    pub(crate) fn count_for(&self, a: &Addon) -> u32 {
+        if self.addon.as_deref() == Some(a.id.as_str()) && self.load == Load::Ready {
+            self.thread.count
+        } else {
+            a.comments
+        }
+    }
+}
+
+/// Whether the comments are made up, for screenshots and tests: `SWOFTY_SOCIAL_MOCK` in a debug build.
+fn mocked() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some_and(|v| !v.is_empty())
+}
+
+/// Opens Discover on the addon `addon`'s Comments tab, scrolled to the comment `comment` and marking it, as a
+/// notification about it asks.
+pub(crate) fn open_comment(shell: &mut Shell, addon: &str, comment: &str, cx: &mut Context<Shell>) {
+    shell.discover_addon(addon, cx);
+    shell.browser.detail_tab = DetailTab::Comments;
+    let c = &mut shell.browser.comments;
+    if c.addon.as_deref() == Some(addon) {
+        c.addon = None;
+    }
+    c.highlight = Some(comment.to_owned());
+    c.scroll_to = true;
+    cx.notify();
+}

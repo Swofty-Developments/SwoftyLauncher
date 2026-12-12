@@ -127,7 +127,7 @@ impl Shell {
         }
     }
 
-    pub(super) fn browse_creators(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::features::browser) fn browse_creators(&mut self, cx: &mut Context<Self>) {
         let scrolled = self.browser.scroll.offset();
         if let Some(landing) = self.browser.trail.creators(scrolled) {
             self.land(landing, cx);
@@ -142,6 +142,8 @@ impl Shell {
 
     /// Discover on the page of the addon `id`.
     pub(crate) fn discover_addon(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
         let scrolled = self.browser.scroll.offset();
         let landing = self
             .browser
@@ -149,6 +151,11 @@ impl Shell {
             .open_afresh(View::Addon(id.to_owned()), scrolled);
         self.land(landing, cx);
         self.go(Page::Browser, cx);
+    }
+
+    /// The page of the comment author `id`, who publishes a listed addon.
+    pub(crate) fn open_comment_author(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.browse(View::Author(id.to_owned()), cx);
     }
 
     pub(crate) fn browse_from_addons(&mut self, id: &str, to: View, cx: &mut Context<Self>) {
