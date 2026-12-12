@@ -507,15 +507,26 @@ fn the_game_play_follows_is_its_own_exe_started_since_the_request() {
     assert_eq!(started_game(&running[..2], since), None);
 }
 
+#[derive(Default)]
 struct FakeHost {
     asked: Vec<String>,
     running: Vec<play::Running>,
     starts: Vec<play::Running>,
+    shows_after: std::time::Duration,
+    launching: bool,
+    launched: Option<std::time::Instant>,
 }
 
 impl play::Host for FakeHost {
     fn running(&mut self) -> Vec<play::Running> {
-        self.running.clone()
+        match self.launched {
+            Some(at) if at.elapsed() < self.shows_after => Vec::new(),
+            _ => self.running.clone(),
+        }
+    }
+
+    fn launching(&mut self) -> bool {
+        self.launching
     }
 
     fn bring_up(
@@ -536,6 +547,7 @@ impl play::Host for FakeHost {
         self.asked
             .push(format!("applaunch {} {}", install.dir.display(), args.join(" ")));
         self.running = std::mem::take(&mut self.starts);
+        self.launched = Some(std::time::Instant::now());
         Ok(())
     }
 
@@ -584,6 +596,7 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
                 started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
             },
         ],
+        ..FakeHost::default()
     };
     let mut notes = Vec::new();
     let started = play::start_with(
@@ -642,12 +655,119 @@ fn a_game_that_never_starts_gives_up_in_time() {
         asked: Vec::new(),
         running: Vec::new(),
         starts: Vec::new(),
+        ..FakeHost::default()
     };
     let e = play::start_with(&data, &game, &play::Route::Direct, true, &mut host, &mut |_| {})
         .unwrap_err()
         .to_string();
     assert!(e.contains("didn't start within"), "{e}");
     assert_eq!(host.asked, [format!("spawn {}", game.display())]);
+}
+
+fn steam_install(t: &Tree, game: &Path) -> crate::platform::steam::GameInstall {
+    crate::platform::steam::GameInstall {
+        steam_root: t.0.join("steam"),
+        library: t.0.join("steam"),
+        dir: game.to_path_buf(),
+        build_id: Some(17_356_935),
+        compatdata: None,
+    }
+}
+
+fn late_game(shows_after_ms: u64, launching: bool) -> FakeHost {
+    FakeHost {
+        starts: vec![play::Running {
+            pid: 42,
+            inner: true,
+            started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+        }],
+        shows_after: std::time::Duration::from_millis(shows_after_ms),
+        launching,
+        ..FakeHost::default()
+    }
+}
+
+#[test]
+fn play_keeps_waiting_while_steam_is_still_starting_the_game_up_to_three_times_as_long() {
+    let t = Tree::new("launching");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let route = play::Route::Steam(steam_install(&t, &game));
+    let mut notes = Vec::new();
+    let mut host = late_game(500, true);
+    let started = play::start_with(&data, &game, &route, true, &mut host, &mut |n| {
+        notes.push(format!("{n:?}"))
+    })
+    .unwrap();
+    assert_eq!(started.pid(), 42);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Steam is still starting F1 Manager 2024")),
+        "{notes:?}"
+    );
+
+    let mut host = late_game(500, false);
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("didn't start within 0 s; if it starts later the launcher follows it"),
+        "{e}"
+    );
+
+    let asked = std::time::Instant::now();
+    let mut host = late_game(60_000, true);
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("didn't start within"), "{e}");
+    assert!(
+        asked.elapsed() >= std::time::Duration::from_millis(900),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[test]
+fn a_game_that_starts_after_play_gave_up_is_followed_with_that_plays_session() {
+    let t = Tree::new("follow");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let pressed = std::time::SystemTime::now();
+    let mut host = late_game(60_000, false);
+    play::start_with(
+        &data,
+        &game,
+        &play::Route::Steam(steam_install(&t, &game)),
+        true,
+        &mut host,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let late = [
+        play::Running {
+            pid: 41,
+            inner: false,
+            started: Some(std::time::SystemTime::now()),
+        },
+        play::Running {
+            pid: 42,
+            inner: true,
+            started: Some(std::time::SystemTime::now()),
+        },
+    ];
+    assert!(play::follow_with(&data, &game, pressed, &late[..1]).is_none());
+    let followed = play::follow_with(&data, &game, pressed, &late).unwrap();
+    assert_eq!(followed.pid(), 42);
+    assert_eq!(followed.exe, game.join(play::INNER_EXE));
+    assert!(followed.placed.is_empty() && followed.record.is_none());
+    let session: play::Session = crate::read_json(&followed.session.join(play::SESSION_FILE)).unwrap();
+    assert_eq!(session.game_dir, game);
+
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+    assert!(play::follow_with(&data, &game, later, &late).is_none());
+    assert!(play::follow_with(&data, &t.0.join("other"), pressed, &late).is_none());
 }
 
 #[test]

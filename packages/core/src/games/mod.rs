@@ -174,6 +174,12 @@ pub trait Launch: Sync {
         false
     }
 
+    /// The game a Play pressed at `since` gave up waiting for that started after all, to follow as if
+    /// [`Launch::start`] had found it.
+    fn follow(&self, _root: &Path, _game_dir: &Path, _since: std::time::SystemTime) -> Option<Started> {
+        None
+    }
+
     /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
     /// there; they go back in at the next Play. Gives a line for each thing done or left.
     fn restore(&self, _root: &Path) -> crate::Result<Vec<String>> {
