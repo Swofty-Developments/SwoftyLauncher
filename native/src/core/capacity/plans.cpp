@@ -1,4 +1,5 @@
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
+#include "core/capacity/plans_ai_masks.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
@@ -26,7 +27,8 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ers_use_data::plan,
                                  &vehicle_caches::tether_plan,
                                  &vehicle_caches::formation_plan,
-                                 &ai_lateral_gaps::plan};
+                                 &ai_lateral_gaps::plan,
+                                 &ai_masks::plan};
 
 }
 
