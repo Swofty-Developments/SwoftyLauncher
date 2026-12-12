@@ -425,6 +425,23 @@ impl Shell {
         self.career_reload(cx);
     }
 
+    /// Takes back the last edit.
+    pub(crate) fn career_undo(&mut self, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
+            return;
+        };
+        match career.undo() {
+            Ok(Some(label)) => post(Notification::success(trf!("Undone: {what}", what = label)), cx),
+            Ok(None) => return,
+            Err(e) => post(Notification::error(e.to_string()), cx),
+        }
+        self.save_editor.cell = None;
+        self.career_reload(cx);
+    }
+
     /// Writes the save back in the background, after copying the file it replaces into the backups.
     pub(crate) fn career_save(&mut self, cx: &mut Context<Self>) {
         if !self.save_editor.editable() {

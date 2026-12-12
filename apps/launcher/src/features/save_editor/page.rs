@@ -413,6 +413,7 @@ impl Shell {
         };
         let dirty = open.dirty();
         let editable = e.editable();
+        let undoable = open.career.as_ref().and_then(|c| c.undoable()).map(str::to_owned);
         let save_label = match open.changes {
             0 => tr("Save").to_owned(),
             n => trn(n, "Save {count} change", "Save {count} changes"),
@@ -495,10 +496,22 @@ impl Shell {
                     .on_click(cx.listener(|this, _, window, cx| this.career_import(window, cx))),
             )
             .child(
+                Button::new("career-undo")
+                    .ghost()
+                    .tap_sm()
+                    .icon(IconName::Undo2)
+                    .label(tr("Undo"))
+                    .when_some(undoable.clone(), |b, what| {
+                        b.tooltip(trf!("Undo {what}", what = what))
+                    })
+                    .disabled(!editable || undoable.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.career_undo(cx))),
+            )
+            .child(
                 Button::new("career-discard")
                     .outline()
                     .tap_sm()
-                    .icon(IconName::Undo2)
+                    .icon(IconName::RotateCcw)
                     .label(tr("Discard"))
                     .disabled(!editable || !dirty)
                     .on_click(cx.listener(|this, _, _, cx| this.career_discard(cx))),
