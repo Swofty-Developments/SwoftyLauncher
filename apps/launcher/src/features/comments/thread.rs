@@ -20,6 +20,8 @@ pub(crate) struct Thread {
     pub(crate) next: Option<String>,
     pub(crate) count: u32,
     pub(crate) more: HashMap<String, Replies>,
+    /// How many pages of top-level comments are loaded.
+    pub(crate) pages: u32,
 }
 
 /// The replies to one comment loaded past its first three, and the cursor for the rest.
@@ -37,7 +39,46 @@ impl Thread {
             next: page.next,
             count: page.count,
             more: HashMap::new(),
+            pages: 1,
         }
+    }
+
+    /// Takes a fresh first page in place of the one shown. The pages "Show more" loaded past it stay, and so do
+    /// the replies loaded past a comment's first ones, with a cursor to the replies posted since.
+    pub(crate) fn refresh(&mut self, page: Comments) {
+        let mut fresh = Self::from_page(page);
+        if self.pages > 1 {
+            let older: Vec<Comment> = std::mem::take(&mut self.items)
+                .into_iter()
+                .filter(|c| !fresh.items.iter().any(|f| f.id == c.id))
+                .collect();
+            fresh.items.extend(older);
+            fresh.next = self.next.take();
+            fresh.pages = self.pages;
+        }
+        let more: HashMap<String, Replies> = std::mem::take(&mut self.more)
+            .into_iter()
+            .filter(|(parent, _)| fresh.find(parent).is_some())
+            .collect();
+        fresh.more = more;
+        let cursors: Vec<(String, String)> = fresh
+            .more
+            .iter()
+            .filter(|(_, r)| r.next.is_none())
+            .filter_map(|(id, _)| {
+                let parent = fresh.find(id)?;
+                if fresh.hidden_replies(parent) == 0 {
+                    return None;
+                }
+                Some((id.clone(), fresh.replies_of(parent).last()?.id.clone()))
+            })
+            .collect();
+        for (id, cursor) in cursors {
+            if let Some(r) = fresh.more.get_mut(&id) {
+                r.next = Some(cursor);
+            }
+        }
+        *self = fresh;
     }
 
     /// Adds the next page of top-level comments, leaving out any already shown.
@@ -49,6 +90,7 @@ impl Thread {
         }
         self.next = page.next;
         self.count = page.count.max(self.count);
+        self.pages += 1;
     }
 
     /// The top-level comments in the order they show: the pinned one first.
@@ -170,7 +212,15 @@ impl Thread {
             }
         });
         if !first {
-            self.more.entry(parent).or_default().comments.push(c);
+            let next = self.find(&parent).and_then(|p| self.replies_cursor(p));
+            self.more
+                .entry(parent)
+                .or_insert_with(|| Replies {
+                    comments: Vec::new(),
+                    next,
+                })
+                .comments
+                .push(c);
         }
     }
 

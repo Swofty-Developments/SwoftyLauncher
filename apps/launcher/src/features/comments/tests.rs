@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use swofty_core::catalog::Publisher;
 use swofty_core::social::comments::Sort;
 use swofty_core::social::{Comment, Comments, UserCard};
@@ -129,6 +131,92 @@ fn a_new_comment_goes_first_and_a_reply_after_the_others() {
     assert_eq!(busy.replies, 6);
     assert_eq!(busy.first_replies.len(), 3, "the first three stay as they were");
     assert!(t.replies_of(&busy).iter().any(|c| c.id == "k_busy_r"));
+}
+
+#[test]
+fn a_reply_posted_past_the_first_three_still_loads_the_hidden_ones() {
+    let mut t = thread();
+    t.posted(reply("k_busy_r", "k_busy"));
+    let busy = t.find("k_busy").unwrap().clone();
+    assert_eq!(t.hidden_replies(&busy), 2);
+    assert_eq!(t.replies_cursor(&busy).as_deref(), Some("k_r3"));
+}
+
+fn busier(replies: u32) -> Comment {
+    Comment {
+        replies,
+        ..thread().find("k_busy").unwrap().clone()
+    }
+}
+
+#[test]
+fn a_refresh_takes_the_fresh_first_page() {
+    let mut t = thread();
+    t.refresh(Comments {
+        comments: vec![comment("k_new", "x", 0), busier(5)],
+        next: None,
+        count: 7,
+        pinned: None,
+    });
+    assert_eq!(ids(&t.top()), ["k_new", "k_busy"]);
+    assert_eq!((t.count, t.next.clone(), t.pages), (7, None, 1));
+}
+
+#[test]
+fn a_refresh_keeps_what_was_loaded_past_the_first_page() {
+    let mut t = thread();
+    t.append(Comments {
+        comments: vec![comment("k_old", "x", 0)],
+        next: Some("k_old".into()),
+        count: 9,
+        pinned: None,
+    });
+    t.add_replies(
+        "k_busy",
+        Comments {
+            comments: vec![reply("k_r4", "k_busy"), reply("k_r5", "k_busy")],
+            next: None,
+            ..Comments::default()
+        },
+    );
+    t.add_replies(
+        "k_gone",
+        Comments {
+            comments: vec![reply("k_g1", "k_gone")],
+            ..Comments::default()
+        },
+    );
+    let pinned = t.pinned.clone();
+    t.refresh(Comments {
+        comments: vec![
+            comment("k_new", "x", 0),
+            pinned.clone().unwrap(),
+            busier(6),
+            comment("k_lone", "me", 1),
+        ],
+        next: Some("k_lone".into()),
+        count: 11,
+        pinned,
+    });
+    assert_eq!(ids(&t.top()), ["k_pin", "k_new", "k_busy", "k_lone", "k_old"]);
+    assert_eq!((t.count, t.next.as_deref(), t.pages), (11, Some("k_old"), 2));
+    let busy = t.find("k_busy").unwrap().clone();
+    assert_eq!(
+        ids(&t.replies_of(&busy)),
+        ["k_r1", "k_r2", "k_r3", "k_r4", "k_r5"]
+    );
+    assert_eq!(t.hidden_replies(&busy), 1, "the reply posted since shows as more");
+    assert_eq!(t.replies_cursor(&busy).as_deref(), Some("k_r5"));
+    assert!(!t.more.contains_key("k_gone"));
+}
+
+#[test]
+fn a_thread_gets_stale_after_half_a_minute() {
+    let now = Instant::now();
+    assert!(super::stale(None, now));
+    assert!(!super::stale(Some(now), now));
+    assert!(!super::stale(Some(now), now + Duration::from_secs(29)));
+    assert!(super::stale(Some(now), now + super::STALE));
 }
 
 #[test]

@@ -448,6 +448,9 @@ impl Shell {
     }
 
     fn social_arrived(&mut self, arrived: super::state::Arrived, cx: &mut Context<Self>) {
+        if let super::state::Arrived::Notification(n) = &arrived {
+            self.comment_notice(n, cx);
+        }
         let prefs = self.store.config().social_popups;
         let quiet = self.social.my_status() == Status::Dnd
             || (prefs.mute_in_game && matches!(self.play_state(), PlayState::Running));

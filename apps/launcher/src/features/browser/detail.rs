@@ -233,9 +233,7 @@ impl Shell {
     }
 
     pub(super) fn browser_detail(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        if !self.browser.comments.shows(id) {
-            self.load_comments(id, cx);
-        }
+        self.show_comments(id, cx);
         let Some(listed) = self.browser.find(id) else {
             return div().into_any_element();
         };
