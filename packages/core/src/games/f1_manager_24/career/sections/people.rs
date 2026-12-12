@@ -274,6 +274,7 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
         fields: b.fields,
         adds: Some(Adds::With(new_person)),
         removes: Some(Removes::With(person::remove)),
+        rows_proven: true,
         ..Spec::default()
     })
 }

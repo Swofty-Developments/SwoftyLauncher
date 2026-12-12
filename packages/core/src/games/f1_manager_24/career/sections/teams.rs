@@ -194,7 +194,9 @@ fn pit_crew(db: &Db, _: &str) -> Result<Spec> {
                 .collect()
         })
         .map_err(sql)?;
-    let mut b = Builder::new().show("team", "Team", Kind::Text, "t.TeamName");
+    let mut b = Builder::new()
+        .proven()
+        .show("team", "Team", Kind::Text, "t.TeamName");
     let mut joins = String::new();
     for (stat, name) in &stats {
         let alias = format!("p{stat}");
