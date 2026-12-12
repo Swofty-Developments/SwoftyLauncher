@@ -243,16 +243,22 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `std.race.carsFrom` | Which session `cars` is from: `{ stage, name, kind }`, or `null` outside a weekend |
 | `std.race.car(carId)`, `std.race.carOfDriver(driverId)`, `std.race.leader()` | One car, or `null` |
 | `std.race.drivers`, `std.race.teams` | The drivers and teams of the cars on track |
-| `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }` |
-| `std.race.team(id)` | `{ id, name, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `colourHex` the same colour as `#RRGGBB` (`null` when the game has none for the team), `className` the game's `team<id>` class, the logos follow the image registry |
+| `std.race.driver(id)` | `{ id, firstName, lastName, fullName, code, number, teamId, staffId }`, plus `firstNameKey`, `lastNameKey`, `fullNameKey`, `codeKey` |
+| `std.race.team(id)` | `{ id, name, nameKey, colour, colourHex, className, formula, driverIds, logo, logoSmall, logoLarge }`; `colour` is the CSS value `var(--team<id>)`, `colourHex` the same colour as `#RRGGBB` (`null` when the game has none for the team), `className` the game's `team<id>` class, the logos follow the image registry |
 | `std.race.player` | The player's two cars: `{ index, position, lap, speed, gear, rpm, drs, ersMode, ersCharge, ersDeploy, battery, fuel, fuelLaps, distanceToPit, finalLap }` |
 | `std.race.follow(carId)` | Points the race camera at a car, as clicking it in the timing tower does; `true` when sent |
+
+Names and other text (drivers, teams, the circuit, the stage, team radio lines) come as the game shows them: the
+game's data holds loc expressions such as `[STRING_LITERAL:Value=|LEC|]` or `[TRACK_NAME_2]`, and the std lib runs
+them through the game's own `translate`, `string` records included. The raw value is on the field of the same name
+ending in `Key` (`codeKey`, `nameKey`, ...).
 
 `session`:
 
 | Field | What it is |
 |---|---|
-| `stage`, `stageName` | The weekend stage and its name (`WeekendIntro`, `P1`-`P3`, `SaturdayIntro`, `Q1`-`Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SQ1`-`SQ3`, ...) |
+| `stage`, `stageName` | The weekend stage and its id (`WeekendIntro`, `P1`-`P3`, `SaturdayIntro`, `Q1`-`Q3`, `SundayIntro`, `Race`, `PostRace`, `Sprint`, `SprintDayIntro`, `SQ1`-`SQ3`, ...) |
+| `label`, `acronym` | The stage's name and short name as the game shows them (`labelKey`, `acronymKey`: `[WEEKEND_STAGE_<stage>]`, `[WEEKEND_STAGE_<stage>_ACRONYM]`) |
 | `kind` | `"practice"`, `"qualifying"`, `"sprint-qualifying"`, `"sprint"`, `"race"` or `null` |
 | `inWeekend`, `inSession` | In a race weekend at all; in one of those sessions |
 | `state` | `"inactive"`, `"active"`, `"waiting-for-lights"`, `"chequered"`, `"finishing"`, `"finished"` |
@@ -266,7 +272,7 @@ Live and read-only, updated four times a second. Missing values are `null`. Time
 | `safetyCar`, `vsc` | Whether the safety car or the virtual safety car is out |
 | `fastestLap` | `{ driverId, carId, time, lap }`, kept after the session like `cars` |
 | `focusedCar` | The car the camera follows |
-| `trackId`, `trackName`, `raceName`, `country` | The circuit |
+| `trackId`, `trackName`, `raceName`, `country` | The circuit (`trackNameKey`, `raceNameKey`, `countryKey`) |
 | `trackTemp`, `airTemp`, `wetness` | The conditions |
 | `playerTeamId` | The player's team |
 
@@ -308,7 +314,7 @@ logged and never stops the others.
 | `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap |
 | `overtake` | `{ carId, driverId, position, passedCarId, passedDriverId }` | A car gains a place on track in the race or the sprint |
 | `retirement` | `{ carId, driverId, lap }` | A car retires |
-| `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, staffId, name, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
+| `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
 
 ### Screen and menu
 
