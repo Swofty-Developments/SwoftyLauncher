@@ -13,6 +13,7 @@
 #include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/plans_terminal_damage.hpp"
 #include "core/capacity/plans_vehicle_system.hpp"
+#include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/vehicle_table.hpp"
 
@@ -34,6 +35,7 @@ constexpr const Plan *PLANS[] = {&vehicle_table_plan,
                                  &ai_track_space::plan,
                                  &ers_use_data::plan,
                                  &marshal_zone::plan,
+                                 &yellow_flags::plan,
                                  &vehicle_caches::tether_plan,
                                  &vehicle_caches::formation_plan,
                                  &ai_lateral_gaps::plan,
