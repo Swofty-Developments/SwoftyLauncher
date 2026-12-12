@@ -804,7 +804,9 @@ fn rows_go_on_and_off_a_list_under_a_row() {
             title: "Colours".into()
         }]
     );
-    assert!(teams.fields.iter().all(|f| f.proven));
+    assert!(teams.fields.iter().all(|f| f.proven || f.key == "name"));
+    let name = &teams.fields[teams.field("name").unwrap()];
+    assert!(name.editable && !name.proven);
     assert_eq!(teams.row_ops, RowOps::default());
     let colours = career.view("teams/colours/2").unwrap();
     assert_eq!(
@@ -841,8 +843,15 @@ fn rows_go_on_and_off_a_list_under_a_row() {
     );
     assert_eq!(career.view("teams/colours/2").unwrap().rows.len(), 4);
     career
-        .set_field("teams/colours/2", copy, "colour", "4278190335")
+        .set_field("teams/colours/2", copy, "colour", "#0000ff")
         .unwrap();
+    assert_eq!(
+        career.db().cell("Teams_Colours", copy, "Colour").unwrap(),
+        Cell::Int(4_278_190_335)
+    );
+    let colours = career.view("teams/colours/2").unwrap();
+    assert_eq!(cell(&colours, copy, "colour").text, "#0000FF");
+    assert!(refused(career.set_field("teams/colours/2", copy, "colour", "blue")).contains("#RRGGBB"));
 
     let made = career.remove_row("teams/colours/2", 1).unwrap();
     assert_eq!(

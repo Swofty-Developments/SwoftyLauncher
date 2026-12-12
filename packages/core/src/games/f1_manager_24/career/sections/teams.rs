@@ -4,10 +4,10 @@
 use serde::Serialize;
 
 use super::{Adds, After, Builder, Child, Choices, Domain, Kind, Label, Removes, Section, Spec};
-use crate::Result;
 use crate::games::f1_manager_24::career::db::{Cell, Db, sql};
 use crate::games::f1_manager_24::career::edit::{Edit, Writer};
 use crate::games::f1_manager_24::career::names;
+use crate::{Error, Result};
 
 pub(super) const DOMAIN: Domain = Domain {
     sections: &[
@@ -87,6 +87,7 @@ fn team_list(_: &Db, _: &str) -> Result<Spec> {
                ORDER BY t.TeamID"
             .into(),
         fields: Builder::new()
+            .edit("name", "Name", Kind::Text, "t", "Teams", "TeamName")
             .proven()
             .edit("balance", "Balance", Kind::Money, "f", "Finance_TeamBalance", "Balance")
             .edit("engine", "Engine", Kind::Choice, "th", "Parts_TeamHistory", "EngineManufacturer")
@@ -129,7 +130,14 @@ fn colours(_: &Db, _: i64) -> Result<Spec> {
             .into(),
         from: "FROM Teams_Colours c WHERE c.TeamID = ?1 ORDER BY c.ColourID".into(),
         fields: Builder::new()
-            .edit("colour", "Colour", Kind::Int, "c", "Teams_Colours", "Colour")
+            .edit_with(
+                "colour",
+                "Colour",
+                Kind::Text,
+                "printf('#%06X', c.Colour & 16777215)",
+                COLOURS,
+                set_colour,
+            )
             .fields,
         adds: Some(Adds::Row {
             table: "Teams_Colours",
@@ -140,6 +148,35 @@ fn colours(_: &Db, _: i64) -> Result<Spec> {
             table: "Teams_Colours",
         }),
         ..Spec::default()
+    })
+}
+
+const COLOURS: &str = "Teams_Colours";
+
+/// A colour typed as `#RRGGBB`, as its red, green and blue.
+fn rgb(text: &str) -> Result<i64> {
+    let hex = text.trim().trim_start_matches('#');
+    match hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        true => i64::from_str_radix(hex, 16).map_err(|e| Error::Other(e.to_string())),
+        false => Err(Error::Other(format!(
+            "{text} isn't a colour: write it as #RRGGBB, like #E8002D"
+        ))),
+    }
+}
+
+/// Sets the team colour `rowid` from `#RRGGBB`, keeping it opaque as the game's are.
+fn set_colour(w: &mut Writer, rowid: i64, text: &str) -> Result<()> {
+    let rgb = rgb(text)?;
+    let old = w.db().cell(COLOURS, rowid, "Colour")?.int().unwrap_or_default();
+    let alpha = match old & 0xFF00_0000 {
+        0 => 0xFF00_0000,
+        a => a,
+    };
+    w.set(&Edit {
+        table: COLOURS.into(),
+        rowid,
+        column: "Colour".into(),
+        value: Cell::Int(alpha | rgb),
     })
 }
 
