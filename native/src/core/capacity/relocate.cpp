@@ -168,6 +168,8 @@ struct Finishing {
     const cap::Plan *plan = nullptr;
     std::vector<cap::hooked::Extent> extents;
     Claims hooks;
+    cap::Layout layout;
+    uint64_t *strays = nullptr;
 };
 
 Finishing &finishing()
@@ -875,6 +877,8 @@ bool apply(const cap::Plan &p)
     } ops{pending, made, hook_of, p, l, owner, block, instance, image, threads, ready};
     finishing().plan = &p;
     finishing().extents = extents;
+    finishing().layout = l;
+    finishing().strays = &strays[slot];
     if (ready_bytes.length)
         finishing().extents.push_back(ready_bytes);
     cap::Committed done = cap::commit(ops, std::span<const bool>(kinds.get(), pending.size()));
@@ -1088,6 +1092,57 @@ bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
     }
     f.hooks.add(p.name, site, e);
     return true;
+}
+
+bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
+{
+    const Finishing &f = finishing();
+    if (f.plan != &p || x >= p.extensions.size())
+        return false;
+    gap = f.layout.ext[x].gap;
+    stray = f.strays;
+    return true;
+}
+
+uint64_t near_image(uint64_t size) { return allocate_near(size); }
+
+uint64_t game_image() { return image_base(); }
+
+bool retarget_jumps(const Plan &p, std::span<const Retarget> jumps)
+{
+    for (const Retarget &j : jumps) {
+        int64_t d = int64_t(j.to) - int64_t(j.at + 5);
+        if (!swofty::mem::readable(uintptr_t(j.at), 5) || *reinterpret_cast<const uint8_t *>(j.at) != 0xe9 || d < INT32_MIN ||
+            d > INT32_MAX) {
+            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site,
+                        (unsigned long long)j.at, (unsigned long long)j.to);
+            return false;
+        }
+        if (!claim_hook(p, j.site, j.at, 5))
+            return false;
+    }
+    std::vector<uint32_t> old(jumps.size());
+    if (!freeze()) {
+        thaw();
+        swofty::log("[cap] %s: a game thread could not be held to retarget its jumps", p.name);
+        return false;
+    }
+    size_t done = 0;
+    for (; done < jumps.size(); done++) {
+        const Retarget &j = jumps[done];
+        std::memcpy(&old[done], reinterpret_cast<const void *>(j.at + 1), sizeof old[done]);
+        uint32_t rel = uint32_t(int32_t(int64_t(j.to) - int64_t(j.at + 5)));
+        if (!write_code(j.at + 1, rel, sizeof rel))
+            break;
+    }
+    bool ok = done == jumps.size();
+    for (size_t i = done; !ok && i-- > 0;)
+        (void)write_code(jumps[i].at + 1, old[i], sizeof old[i]);
+    thaw();
+    if (!ok)
+        swofty::log("[cap] %s: %s at 0x%llx: its jump could not be written; every jump undone", p.name, jumps[done].site,
+                    (unsigned long long)jumps[done].at);
+    return ok;
 }
 
 bool decode(uint64_t at, Decoded &d) { return decode_insn(at, d); }

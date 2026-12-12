@@ -24,6 +24,28 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
 // another hook of its finish; the finish then takes its hook out and returns false, which undoes the plan.
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length);
 
+// For a plan's finish: the gap of extension x (an id's slot past the capacity is the stock slot's address plus it) and
+// the counter its stubs bump for an id at or past VEHICLES. False outside the plan's finish.
+bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray);
+
+// Committed read-write memory within rip-relative reach of the whole image, 0 when there is none.
+uint64_t near_image(uint64_t size);
+
+// The game image's base.
+uint64_t game_image();
+
+// A `jmp rel32` at `at` to point at `to` instead.
+struct Retarget {
+    const char *site = nullptr;
+    uint64_t at = 0;
+    uint64_t to = 0;
+};
+
+// For a plan's finish: claims each jump's five bytes (claim_hook), then rewrites every rel32 with the other threads
+// held. All or none: false, logged, when a jump is not a jmp rel32 that reaches its target, its bytes are claimed, or a
+// write fails (the jumps written before it are put back).
+bool retarget_jumps(const Plan &p, std::span<const Retarget> jumps);
+
 // Where the owner byte at old_offset lives: its new offset when the plan was applied and moved it, else old_offset.
 uint32_t offset_of(const Plan &p, uint32_t old_offset);
 
