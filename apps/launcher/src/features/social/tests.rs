@@ -268,6 +268,7 @@ fn presence_reports_rooms_careers_the_game_and_the_launcher() {
     let room = RoomNow {
         code: "F1-ABC123".into(),
         coop: false,
+        shared_career: false,
         members: 6,
         seats: 10,
     };
@@ -284,6 +285,79 @@ fn presence_reports_rooms_careers_the_game_and_the_launcher() {
     assert_eq!(presence::activity(true, true, None).kind, ActivityKind::TimeTrial);
     assert_eq!(presence::activity(true, false, None).text, "In F1 25");
     assert_eq!(presence::activity(false, false, None).text, "In the launcher");
+}
+
+#[test]
+fn an_f1_manager_room_is_a_shared_career_wherever_it_shows_and_f1_25_stays_as_it_was() {
+    use swofty_core::social::RoomRef;
+    let f1m = RoomNow {
+        code: "F1-MGR001".into(),
+        coop: false,
+        shared_career: true,
+        members: 3,
+        seats: 10,
+    };
+    for running in [false, true] {
+        let r = presence::activity(running, false, Some(&f1m));
+        assert_eq!(
+            (r.kind, r.text.as_str(), r.room_code.as_deref()),
+            (
+                ActivityKind::Room,
+                "F1 Manager 2024 · shared career",
+                Some("F1-MGR001")
+            )
+        );
+    }
+
+    let room = |mode: &str, game: Option<&str>| RoomRef {
+        code: Some("F1-MGR001".into()),
+        mode: mode.into(),
+        game: game.map(str::to_owned),
+        joinable: true,
+        ..RoomRef::default()
+    };
+    let mut user = UserCard {
+        presence: Some(Presence {
+            status: Status::Online,
+            activity: Some(Activity {
+                kind: ActivityKind::Room,
+                text: "In a race room · 3/10".into(),
+                room: Some(room("shared_career", Some("f1_manager_24"))),
+            }),
+            since: NOW,
+        }),
+        ..UserCard::default()
+    };
+    assert_eq!(format::status_line(&user, NOW), "F1 Manager 2024 · shared career");
+    user.presence.as_mut().unwrap().activity.as_mut().unwrap().room = Some(room("race", None));
+    assert_eq!(format::status_line(&user, NOW), "In a race room · 3/10");
+
+    let prefs = SocialPopups::default();
+    let mut invite = mock::notifications(NOW).items.remove(0);
+    invite.data["room"] =
+        serde_json::json!({ "code": "F1-MGR001", "mode": "shared_career", "game": "f1_manager_24" });
+    let shown = popup_for(&Arrived::Notification(invite), &prefs, false, None).unwrap();
+    assert_eq!(shown.body, "Invited you to F1 Manager 2024 · shared career");
+
+    let now = NOW * 1000;
+    let mut p = played("a", now - 30 * 1000, "Paddock");
+    p.kind = PlayedKind::SharedCareer;
+    p.game = Some("f1_manager_24".into());
+    assert_eq!(
+        recent::played_line(&p, now, 12 * 3600),
+        "F1 Manager 2024 · shared career in Paddock · just now"
+    );
+    p.room_name.clear();
+    assert_eq!(
+        recent::played_line(&p, now, 12 * 3600),
+        "F1 Manager 2024 · shared career · just now"
+    );
+    p.kind = PlayedKind::Race;
+    p.game = None;
+    assert_eq!(
+        recent::played_line(&p, now, 12 * 3600),
+        "Raced together · just now"
+    );
 }
 
 #[test]

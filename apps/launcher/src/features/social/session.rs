@@ -895,6 +895,7 @@ impl Shell {
             Some(RoomNow {
                 code: info.code.clone(),
                 coop: self.rooms.coop_room(),
+                shared_career: false,
                 members: state.members.len(),
                 seats: info.max_members,
             })
@@ -984,6 +985,7 @@ impl Shell {
                 room_name: room_name.clone(),
                 kind,
                 friendship: Friendship::None,
+                game: None,
             };
             match self.social.raced_with.iter_mut().find(|p| p.user.id == m.id) {
                 Some(known) => *known = seen,

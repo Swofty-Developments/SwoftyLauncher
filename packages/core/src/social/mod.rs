@@ -109,7 +109,20 @@ pub struct RoomRef {
     pub seats: u32,
     #[serde(default)]
     pub joinable: bool,
+    /// The room's game, such as `f1_manager_24`; servers before it said leave it out, which is F1 25.
+    #[serde(default)]
+    pub game: Option<String>,
 }
+
+impl RoomRef {
+    /// Whether the room plays an F1 Manager 2024 career shared by its players.
+    pub fn shared_career(&self) -> bool {
+        self.mode == "shared_career" || self.game.as_deref() == Some(MANAGER_GAME)
+    }
+}
+
+/// The server's id for F1 Manager 2024, whose rooms play a shared career.
+pub const MANAGER_GAME: &str = "f1_manager_24";
 
 /// What the launcher tells the server it is doing (`PUT /v1/social/presence`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +310,8 @@ pub struct Friend {
 #[serde(rename_all = "snake_case")]
 pub enum PlayedKind {
     Coop,
+    /// An F1 Manager 2024 career shared by the room's players.
+    SharedCareer,
     #[default]
     #[serde(other)]
     Race,
@@ -316,6 +331,16 @@ pub struct RecentPlayer {
     pub kind: PlayedKind,
     #[serde(default)]
     pub friendship: Friendship,
+    /// The room's game; servers before it said leave it out, which is F1 25.
+    #[serde(default)]
+    pub game: Option<String>,
+}
+
+impl RecentPlayer {
+    /// Whether you played an F1 Manager 2024 shared career together.
+    pub fn shared_career(&self) -> bool {
+        self.kind == PlayedKind::SharedCareer || self.game.as_deref() == Some(MANAGER_GAME)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

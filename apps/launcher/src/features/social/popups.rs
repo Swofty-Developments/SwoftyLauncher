@@ -148,6 +148,12 @@ pub(crate) fn popup_for(
 fn invite_line(n: &swofty_core::social::Notification) -> String {
     let room = n.data.get("room");
     let field = |key: &str| room.and_then(|r| r.get(key));
+    let shared = room
+        .and_then(|r| serde_json::from_value::<swofty_core::social::RoomRef>(r.clone()).ok())
+        .is_some_and(|r| r.shared_career());
+    if shared {
+        return trf!("Invited you to {kind}", kind = super::format::shared_career());
+    }
     if field("mode").and_then(serde_json::Value::as_str) == Some("coop") {
         return tr("Invited you to their Co-op career").to_owned();
     }

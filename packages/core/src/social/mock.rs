@@ -127,6 +127,7 @@ fn race_room(code: &str, members: u32, seats: u32) -> RoomRef {
         members,
         seats,
         joinable: true,
+        game: None,
     }
 }
 
@@ -535,6 +536,7 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
                 room_name: room.into(),
                 kind,
                 friendship,
+                game: None,
             })
         })
         .collect()

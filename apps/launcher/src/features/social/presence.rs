@@ -15,6 +15,8 @@ pub(crate) const SETTLE: Duration = Duration::from_secs(2);
 pub(crate) struct RoomNow {
     pub(crate) code: String,
     pub(crate) coop: bool,
+    /// An F1 Manager 2024 room, which plays a career its players share.
+    pub(crate) shared_career: bool,
     pub(crate) members: usize,
     pub(crate) seats: u32,
 }
@@ -27,6 +29,11 @@ pub(crate) fn activity(running: bool, time_trial: bool, room: Option<&RoomNow>) 
         room_code: room.map(|r| r.code.clone()),
     };
     match (running, room) {
+        (_, Some(r)) if r.shared_career => report(
+            ActivityKind::Room,
+            super::format::shared_career().to_owned(),
+            room,
+        ),
         (true, Some(r)) if r.coop => report(ActivityKind::Coop, tr("In a Co-op career").to_owned(), room),
         (false, Some(r)) if r.coop => report(ActivityKind::Coop, tr("In a Co-op room").to_owned(), room),
         (_, Some(r)) => report(
