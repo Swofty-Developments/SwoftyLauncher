@@ -13,8 +13,13 @@ namespace swofty_core::capacity::pit {
 
 // Lifetime of the appended system pairs. The caller must establish the grown owner extent at its allocator return
 // and use the allocator recorded on the stock states after the native constructor.
+// Game_PitLane_Ctor asks the pit lane's allocator (vtable +0x18) for 0x28 bytes aligned to 0x10, but the allocator does
+// not keep the alignment: two calls in a row returned a 16-aligned state and then one 8 bytes past a 16-byte line (0x28
+// bytes on). The states hold only scalar fields (the ctor's stores, default_car_state), so a state needs 8-byte alignment;
+// a return below that is refused.
 inline constexpr size_t STATE_SIZE = 0x28;
 inline constexpr size_t STATE_ALIGNMENT = 0x10;
+inline constexpr size_t STATE_MIN_ALIGNMENT = alignof(uint64_t);
 inline constexpr size_t EXTRA_PAIRS = VEHICLES - STOCK_VEHICLES;
 inline constexpr size_t SYSTEM_PAIRS_END = SYSTEM_SIZE + EXTRA_PAIRS * PAIR;
 inline constexpr Extension SYSTEM_PAIR_EXTENSION{
@@ -55,7 +60,7 @@ inline const char *failure_text(PairFailure f)
     case PairFailure::occupied:
         return "an extension pair was not empty";
     case PairFailure::allocation:
-        return "the allocator returned no fresh 16-aligned state";
+        return "the allocator returned no fresh 8-aligned state";
     case PairFailure::overlap:
         return "the allocator returned a state that overlaps another";
     case PairFailure::unwritable:
@@ -144,9 +149,27 @@ inline bool new_state_address(std::span<const std::byte> owner, void *state)
 {
     const auto start = reinterpret_cast<uintptr_t>(owner.data());
     const auto address = reinterpret_cast<uintptr_t>(state);
-    if (!address || address % STATE_ALIGNMENT != 0 || address > UINTPTR_MAX - STATE_SIZE || start > UINTPTR_MAX - owner.size())
+    if (!address || address % STATE_MIN_ALIGNMENT != 0 || address > UINTPTR_MAX - STATE_SIZE ||
+        start > UINTPTR_MAX - owner.size())
         return false;
     return address + STATE_SIZE <= start || address >= start + owner.size();
+}
+
+inline bool disjoint_return(std::span<const std::byte> owner, void *state)
+{
+    const auto start = reinterpret_cast<uintptr_t>(owner.data());
+    const auto address = reinterpret_cast<uintptr_t>(state);
+    if (!address || address > UINTPTR_MAX - STATE_SIZE || start > UINTPTR_MAX - owner.size())
+        return false;
+    return address + STATE_SIZE <= start || address >= start + owner.size();
+}
+
+inline size_t stock_states_aligned(std::span<const std::byte> owner, size_t alignment)
+{
+    size_t n = 0;
+    for (size_t id = 0; id < STOCK_VEHICLES; ++id)
+        n += reinterpret_cast<uintptr_t>(read_system_pair(owner, SYSTEM_PAIRS_OLD + id * PAIR).state) % alignment == 0;
+    return n;
 }
 
 inline bool states_overlap(const void *first, const void *second)
@@ -196,7 +219,10 @@ inline bool initialize_system_pairs(std::span<std::byte> owner, const PairAlloca
         const auto prior = std::span{allocated}.first(i);
         const auto id = uint32_t(STOCK_VEHICLES + i);
         if (!new_state_address(owner, state) || overlaps_stock_state(owner, state) || overlaps_state(prior, state)) {
-            // A malformed return may belong to stock or duplicate a prior acquisition. Free only proven new states.
+            // A malformed return may belong to stock or duplicate a prior acquisition. Free only proven new states, and a
+            // misaligned return only when it lies clear of the owner, the stock states and the states made before it.
+            if (disjoint_return(owner, state) && !overlaps_stock_state(owner, state) && !overlaps_state(prior, state))
+                allocator.release(allocator.instance, state);
             release_new_states(allocator, prior);
             return pair_fail(fault, new_state_address(owner, state) ? PairFailure::overlap : PairFailure::allocation, id, state);
         }
