@@ -304,6 +304,7 @@ fn every_section_reads_the_fixture() {
         "Front and Rear Jacks"
     );
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
+    assert!(!crew.fields[crew.field("stat32").unwrap()].proven);
     let results = career.view("results").unwrap();
     assert_eq!(results.rows[0].label, "Lando Norris");
     assert_eq!(results.fields[results.field("race1").unwrap()].label, "1 Bahrain");
@@ -501,6 +502,23 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         assert_eq!(rows_of(&career, table, 7), 0, "{table}");
     }
     assert!(career.view("drivers").unwrap().rows.iter().all(|r| r.id != 7));
+}
+
+#[test]
+fn a_pit_crew_stat_moves_its_month_start_with_it() {
+    let (_, path) = fixture("pit-crew");
+    let mut career = Career::open(&path).unwrap();
+    career.set_field("pitcrew", 1, "stat32", "90").unwrap();
+    let stat: (f64, f64) = career
+        .db()
+        .conn
+        .query_row(
+            "SELECT Val, MonthStartVal FROM Staff_PitCrew_PerformanceStats WHERE TeamID = 1 AND StatID = 32",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(stat, (90.0, 90.0));
 }
 
 #[test]
