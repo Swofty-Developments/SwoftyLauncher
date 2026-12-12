@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, race, strings, images, fonts, elements) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./lib/bridge", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge, race, strings, images, fonts, elements) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -347,6 +347,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     const optionValues = new Map();
+    let bridgeOptions = null;
     let storeText = null;
     let storeCheckedAt = 0;
 
@@ -395,6 +396,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function syncOptions(force) {
+        if (bridge.connected())
+            return 0;
         const now = Date.now();
         if (!force && now - storeCheckedAt < OPTIONS_SYNC_MS)
             return 0;
@@ -432,7 +435,10 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     function optionsOf(id) {
         if (!optionValues.has(id)) {
             syncOptions(true);
-            optionValues.set(id, storedValues(id, parseStore(storeText)));
+            const values = storedValues(id, parseStore(storeText));
+            if (bridgeOptions && bridgeOptions[id] && typeof bridgeOptions[id] === "object")
+                Object.assign(values, bridgeOptions[id]);
+            optionValues.set(id, values);
         }
         return optionValues.get(id);
     }
@@ -452,8 +458,57 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             mine[key] = { value, base: base === undefined ? null : base };
         store[id] = mine;
         writeStore(store);
+        bridge.set(id, key, value);
         bus.emit("option", { addon: id, key, value });
         menu.refresh();
+    }
+
+    function applyBridge(options) {
+        bridgeOptions = options;
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const remote = options[id];
+            if (!remote || typeof remote !== "object")
+                return;
+            for (const key of Object.keys(remote)) {
+                if (JSON.stringify(values[key]) === JSON.stringify(remote[key]))
+                    continue;
+                values[key] = remote[key];
+                changes.push({ addon: id, key, value: remote[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+    }
+
+    function startBridge() {
+        const address = registry.bridge && registry.bridge.options;
+        if (!address)
+            return;
+        const started = bridge.start(address, {
+            state: (options) => {
+                try {
+                    applyBridge(options);
+                }
+                catch (e) {
+                    log.core.error("applying the launcher's option values failed", e);
+                }
+            },
+            refused: (addon, key, err) => {
+                log.scoped(addon).warn("the launcher refused " + key + " (" + err.message + "): it stays as it is in the launcher");
+            },
+            status: (up, err) => {
+                if (up)
+                    log.core.info("options bridge connected: menu changes reach every screen and the launcher");
+                else
+                    log.core.warn("options bridge unreachable (" + (err && err.message) + "): menu changes apply in this screen only");
+                menu.refresh();
+            },
+        });
+        if (!started)
+            log.core.warn("ignoring the registry's options bridge address: it must be http://127.0.0.1:<port>/...");
     }
 
     function optionsForMenu(id) {
@@ -1132,6 +1187,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             screen: () => screen || "other",
             options: optionsForMenu,
             setOption,
+            bridged: () => bridge.connected(),
         };
     }
 
@@ -1206,6 +1262,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             registry = results[0];
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
+            startBridge();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             try {

@@ -85,6 +85,7 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   is there. A record's condition is `data.when`. Files in `data` are written as `UIGameface` paths (`swofty/addons/<id>/...`);
   a relative path is read against the addon's folder.
 * `log` is optional: where the core POSTs its log lines when the launcher listens.
+* `bridge` is optional: `bridge.options` is the launcher's options bridge while Play runs (see Options and conditions).
 * `schema: 1` registries (no `records`, `tracks: [{ addon, name, country, slot }]`) still load.
 
 ## Boot
@@ -127,14 +128,26 @@ slot, it gives the stock flag of the record's `country` when a stock track has t
 ### Options and conditions
 
 Each addon's option values start from `addons[].options` in the registry (the launcher's values). A change in the
-SWOFTY menu or from `std.setOption` updates them at once, emits `option` and is stored in
-`localStorage` under `swofty.f1m.options` as `{ <addon>: { <key>: { value, base } } }`. A stored value is used only
-while the launcher's value still equals its `base`, so a change in the launcher drops it. Each view keeps its values
-in memory and re-reads the store every second from its poll, on `storage`, on window `focus` and when the document
-becomes visible; a key that differs is updated in place and emits `option` there too, so a change made in one view
-reaches the others (and every `when` binding in them) within a second. Gameface keeps
-`localStorage` in memory: in game nothing reaches the disk (checked on the box, 2026-12-12), so a new game start
-begins from the launcher's values. Records with `data.when` are applied through one binding that adds or removes them as the
+SWOFTY menu or from `std.setOption` updates them at once in that view and emits `option`.
+
+Gameface gives every view (Frontend, TeamManagement, RaceWeekend) its own `localStorage`, kept in memory only (seen
+in game on the box, 2026-12-13), so the views share option changes through the launcher's options bridge
+(`lib/bridge.js`). When the registry has `bridge.options` (`http://127.0.0.1:<port>/swofty/f1m/<secret>/options`,
+written by the build while Play runs the bridge):
+
+- `setOption` POSTs `{ addon, key, value }` (text/plain). The launcher checks it against the addon's `option` record,
+  writes `addon-data/<id>/options.json` and replies with every addon's current values. A 4xx reply is logged as a
+  warning on the addon; the next poll puts the launcher's value back.
+- Every view GETs `{ options: { <addon>: { <key>: value } } }` once a second, one request at a time, and applies any
+  key that differs in place with an `option` event, so every `when` binding follows. A reply to a request that
+  started before a newer local change is dropped. Core options use the addon id `swofty.core`.
+- If the bridge stops answering, the core logs it once, retries with backoff up to 10 s, and the menu's Addons page
+  shows "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere." until it answers again.
+
+Without a bridge, a change is also stored in the view's `localStorage` under `swofty.f1m.options` as
+`{ <addon>: { <key>: { value, base } } }` and used only while the launcher's value still equals its `base`. Each view
+re-reads that store every second and on `storage`, `focus` and `visibilitychange`, which shares changes wherever the
+host gives views one store (the browser harness), not in game. Records with `data.when` are applied through one binding that adds or removes them as the
 option changes; removing a `ui.element` record gives the game's element back on its next render.
 
 ### Redraws
