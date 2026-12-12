@@ -28,6 +28,22 @@ define([], function () {
         return parts[parts.length - 1] || "its slot";
     }
 
+    function linkText(link) {
+        if (!link)
+            return "";
+        switch (link.state) {
+            case "live": return "Connected to the room";
+            case "connecting": return "Connecting to the room...";
+            case "down": return "Reconnecting to the room: " + link.why;
+            case "closed": return "The room is gone: " + link.why + ". Open or join it again in the launcher.";
+            default: return "";
+        }
+    }
+
+    function atMenu(std) {
+        return !!(std.screen && std.screen.is && std.screen.is("mainmenu"));
+    }
+
     function build(std) {
         var h = std.h;
         var Component = std.preact.Component;
@@ -42,7 +58,7 @@ define([], function () {
         MultiplayerPage.prototype = Object.create(Component.prototype);
         MultiplayerPage.prototype.constructor = MultiplayerPage;
 
-        MultiplayerPage.prototype.request = function (method, path) {
+        MultiplayerPage.prototype.request = function (method, path, body) {
             var self = this;
             if (self.inFlight || !bridge)
                 return;
@@ -70,7 +86,7 @@ define([], function () {
             };
             xhr.onerror = function () { done(null, "The launcher isn't answering. Keep it open while you play in a room."); };
             xhr.ontimeout = xhr.onerror;
-            xhr.send(method === "POST" ? "{}" : null);
+            xhr.send(method === "POST" ? JSON.stringify(body || {}) : null);
         };
 
         MultiplayerPage.prototype.componentDidMount = function () {
@@ -88,7 +104,7 @@ define([], function () {
             if (this.inFlight)
                 return;
             this.setState({ busy: true });
-            this.request("POST", "/sync");
+            this.request("POST", "/sync", { screen: std.screen ? std.screen.current : null });
         };
 
         MultiplayerPage.prototype.render = function (props, state) {
@@ -110,6 +126,10 @@ define([], function () {
                     s.waiting ? h("span", { className: "f1m-mp-badge f1m-mp-badge-wait" }, "CHANGES WAITING") : null);
             });
             var busy = state.busy || doc.busy;
+            var menu = atMenu(std);
+            var why = doc.in_game || (menu ? null :
+                "Sync here from the main menu, with no career loaded. While you play, the launcher sends what you save by itself.");
+            var blocked = busy || !!why;
             return h("div", { className: "f1m-mp" },
                 h("div", { className: "f1m-mp-code-label" }, "ROOM CODE"),
                 h("div", { className: "f1m-mp-code" }, room.code),
@@ -119,18 +139,22 @@ define([], function () {
                 h("div", { className: "f1m-mp-seats" }, seats.length ? seats : h("div", { className: "f1m-mp-note" }, "No players yet.")),
                 h("div", { className: "f1m-mp-status" },
                     room.status ? room.status + (room.at ? " (" + ago(room.at) + ")" : "") : "Not synced yet."),
+                h("div", { className: "f1m-mp-note" }, linkText(doc.link)),
                 state.error ? h("div", { className: "f1m-mp-error" }, state.error) : null,
                 h("button", {
-                    className: "f1m-mp-sync" + (busy ? " f1m-mp-sync-busy" : ""),
-                    disabled: busy,
-                    onClick: function () { self.sync(); },
+                    className: "f1m-mp-sync" + (blocked ? " f1m-mp-sync-busy" : ""),
+                    disabled: blocked,
+                    onClick: function () { if (!blocked) self.sync(); },
                 }, busy ? "SYNCING..." : "SYNC NOW"),
+                why ? h("div", { className: "f1m-mp-note" }, why) : null,
                 h("div", { className: "f1m-mp-note" },
-                    "Sync sends the career you saved in " + slotName(room) + ". A new version from " +
-                    (room.host ? "the players" : "the host") + " is taken in only while the game is closed: " +
-                    "close the game, let the launcher sync, then load " + slotName(room) + " from Load Game."),
+                    "Save in game before you quit: what you managed since the game's last save is lost. The launcher " +
+                    "sends what you saved, and a new version from " + (room.host ? "the players" : "the host") +
+                    " goes into " + slotName(room) + ": load it from Load Career. The list shows the old details " +
+                    "until you restart the game."),
                 h("div", { className: "f1m-mp-note" },
-                    "Steam Cloud keeps " + slotName(room) + " like your other saves."));
+                    "Steam Cloud uploads " + slotName(room) + " when the game exits, and may ask about a conflict " +
+                    "if another computer changed it."));
         };
 
         return MultiplayerPage;
