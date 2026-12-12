@@ -10,6 +10,7 @@ mod addons;
 pub mod automatic;
 mod collect;
 mod crashes;
+mod f1_manager_24;
 mod files;
 mod overcooked_2;
 pub mod perf;
@@ -21,6 +22,7 @@ pub mod upload;
 pub use automatic::{Automatic, Outcome, RoomRun};
 pub use collect::newest_sessions;
 pub use crashes::{Crash, newest_crash, recent_crashes, summarise_crash};
+pub use f1_manager_24::f1_manager_24_copy;
 use files::{file_name, modified};
 pub use overcooked_2::overcooked_2_copy;
 pub use redact::{redact_env, redact_json, redact_page_tokens, secret_name};
@@ -138,12 +140,13 @@ pub fn check_message(raw: &str) -> std::result::Result<String, String> {
     }
 }
 
-/// Whether the data folder holds a launch log or a game session of F1 25 or
-/// Overcooked 2, the logs that show what happened when the game ran.
+/// Whether the data folder holds a launch log or a game session of F1 25, Overcooked 2 or F1 Manager 2024, the
+/// logs that show what happened when the game ran.
 pub fn has_session(store: &Store) -> bool {
     LAUNCH_LOGS.iter().any(|l| store.root.join(l).is_file())
         || !newest_sessions(store, 1).is_empty()
         || !overcooked_2::newest_sessions(&store.root, 1).is_empty()
+        || !f1_manager_24::newest_sessions(&store.root, 1).is_empty()
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -192,6 +195,8 @@ pub struct Report {
     pub automatic: Option<Automatic>,
     /// The Overcooked 2 copy Play uses, from [`overcooked_2_copy`].
     pub overcooked_2: Option<crate::games::Found>,
+    /// The F1 Manager 2024 copy Play uses, from [`f1_manager_24_copy`].
+    pub f1_manager_24: Option<crate::games::Found>,
 }
 
 impl Report {
@@ -204,6 +209,7 @@ impl Report {
             room,
             automatic: Some(automatic),
             overcooked_2: None,
+            f1_manager_24: None,
         }
     }
 }
