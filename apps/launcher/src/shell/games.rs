@@ -493,7 +493,8 @@ impl Shell {
 
     /// Tidies every side game not running or starting now, off the UI thread: takes out of the game folders what
     /// sessions left there when the launcher or a game died, and brings the addon files a game keeps in its folder
-    /// up to date with its addons; then reads again what Play keeps changed on this computer for a game it changed.
+    /// up to date with its addons; then, for a game it changed, reads again what Play keeps changed on this computer
+    /// and the addons with the conflicts the new build found.
     fn tidy_games(&mut self, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
         let idle: Vec<(
@@ -535,11 +536,11 @@ impl Shell {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                let root = this.store.root.clone();
                 for (game, made) in made {
-                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game)
-                        && side.made_setup != made
-                    {
+                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.made_setup = made;
+                        side.reload(&root);
                         cx.notify();
                     }
                 }
@@ -847,6 +848,31 @@ impl Shell {
             window.notify(Notification::error(e.to_string()), cx);
         }
         self.reload_side(cx);
+    }
+
+    /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the
+    /// game folder up to date with it.
+    pub(crate) fn pick_side_conflict(
+        &mut self,
+        key: &str,
+        addon: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.store.root.clone();
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        match side.shelf.pick(&root, key, addon) {
+            Ok(()) => crate::app::app_log::note(&format!(
+                "games: {}: pick {key} = {}",
+                side.def.info.name,
+                addon.unwrap_or("(none)")
+            )),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        self.reload_side(cx);
+        self.tidy_games(cx);
     }
 
     pub(crate) fn uninstall_side_addon(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
