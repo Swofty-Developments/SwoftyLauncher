@@ -45,7 +45,7 @@ ffmpeg -i in.mov -c:v libx264 -profile:v high -crf 16 -pix_fmt yuv420p -c:a aac 
 
 ## The Swofty startup intro
 
-Swofty Std plays a 6 second Swofty logo intro as the `startup` movie. Its option, **Swofty startup intro** (`startup_intro`), is on by default and applies at the next **Play**. An addon's `startup` record takes its place, without a conflict. With every addon off, **Play** still places Swofty Std's pak for the intro.
+Swofty Std plays a 6 second Swofty logo intro as the `startup` movie. Its setting, **Swofty startup intro** (`startup_intro`) in the Library's [**Swofty** card](/f1-manager-2024/guide/playing#library), is on by default and applies at the next **Play**. An addon's `startup` record takes its place, without a conflict. With every addon off, **Play** still places Swofty Std's pak for the intro.
 
 The video and its generator are vmknolle's work. The generator writes the F1 Manager 2024 file with `--format f1m`:
 
@@ -75,4 +75,4 @@ yourname.my-intro: registry/movies.json: movie title is left out: the movies are
 yourname.my-intro: registry/movies.json: movie startup is left out: movies/intro.mp4 is not an MP4 file
 ```
 
-<!-- TODO(docs): from the intro lane's movie schema (games/f1_manager_24/std/schemas/movie.json) and movies.rs (1cd0edcac), the no-addon placing (5a404e24b), make_intro.py --format f1m (8abd0afb8) and notes/intro.md. Not proven in game yet (intro lane step 4). The launcher has no switch for startup_intro yet (addons::set_core_option has no caller; the value is in addon-data/swofty.core/options.json): say where it shows once it does. The build lines are from the code: replace them with a box build's. -->
+<!-- TODO(docs): from the intro lane's movie schema (games/f1_manager_24/std/schemas/movie.json) and movies.rs (1cd0edcac), the no-addon placing (5a404e24b), make_intro.py --format f1m (8abd0afb8) and notes/intro.md. Not proven in game yet (intro lane step 4). The Swofty card is the launch lane's 637b4c09d (game_addons.rs side_core_card, games/core_options.rs); the value is kept in addon-data/swofty.core/options.json. Add a screenshot of the card. The build lines are from the code: replace them with a box build's. -->

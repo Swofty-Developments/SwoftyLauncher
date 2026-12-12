@@ -15,7 +15,18 @@ Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STE
 
 ## Library
 
-**Library** lists the addons installed for F1 Manager 2024, in the order they load.
+**Library** lists the addons installed for F1 Manager 2024, in the order they load. The **Swofty** card above them holds the settings of Swofty Std itself:
+
+```text
+Swofty
+Settings of the Swofty Core that loads your F1 Manager 2024 addons
+
+Swofty startup intro                                                        On
+Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game starts.
+Another addon that replaces the startup movie takes its place. Applies the next time you press Play.
+```
+
+**Reset to defaults** shows once a setting is changed.
 
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
