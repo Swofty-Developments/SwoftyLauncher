@@ -196,6 +196,31 @@ INSERT INTO Races_TeamStandings VALUES (2025, 1, 33, 1, 1), (2025, 2, 26, 2, 1);
 INSERT INTO Staff_Driver_RaceRecordBeforeGameStart VALUES (1, 1, 2007, 311, 103, 197, 103, 4406, 61, 0, 1, 7);
 INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 1, 2024, 36, 0, 6, 1, 259, 1, 0, 7, 0),
   (3, 1, 2019, 100, 5, 20, 3, 1000, 6, 1, 2, 0);
+CREATE TABLE Teams_RaceRecordBeforeGameStart (TeamID INTEGER PRIMARY KEY NOT NULL, FirstRace INTEGER, FirstWin INTEGER,
+  LastWin INTEGER, TotalDriverPoles INTEGER, TotalDriverWins INTEGER, TotalDriverPodiums INTEGER,
+  TotalDriverPoints INTEGER, TotalDriverFastestLaps INTEGER, TotalDriverStarts INTEGER,
+  TotalDriverChampionshipWins INTEGER, TotalConstructorChampionshipWins INTEGER);
+CREATE TABLE Teams_RaceRecordSinceGameStart (TeamID INTEGER PRIMARY KEY NOT NULL, TotalDriverWins INTEGER,
+  TotalConstructorChampionshipWins INTEGER);
+INSERT INTO Teams_RaceRecordBeforeGameStart VALUES (1, 1950, 1951, 2019, 230, 238, 773, 9305, 254, 1032, 15, 16),
+  (2, 1966, 1968, 2021, 156, 183, 495, 6000, 160, 900, 12, 8);
+INSERT INTO Teams_RaceRecordSinceGameStart VALUES (1, 2, 1);
+CREATE TABLE Parts_Enum_DevSpeeds (Value INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
+INSERT INTO Parts_Enum_DevSpeeds VALUES (0, 'Normal'), (1, 'Rushed');
+CREATE TABLE Teams_PriorityList_Setting_DevelopCarPartData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  AverageValue INTEGER NOT NULL, Speed INTEGER NOT NULL);
+CREATE TABLE Teams_PriorityList_Setting_DevelopBuildingData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  BuildingType INTEGER NOT NULL, Level INTEGER NOT NULL, DegrationThreshold decimal(3,2) DEFAULT NULL);
+CREATE TABLE Teams_PriorityList_Setting_DevelopStaffData (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  StaffType INTEGER NOT NULL, MinAverage INTEGER NOT NULL);
+CREATE TABLE Teams_PriorityList (Value INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, FeatureTypes INTEGER NOT NULL,
+  NodeExecutionBehaviour INTEGER NOT NULL, DevelopCarPartSettingsID INTEGER DEFAULT NULL,
+  DevelopBuildingSettingsID INTEGER DEFAULT NULL, DevelopStaffSettingsID INTEGER DEFAULT NULL);
+INSERT INTO Teams_PriorityList_Setting_DevelopCarPartData VALUES (1, 500, 0);
+INSERT INTO Teams_PriorityList_Setting_DevelopBuildingData VALUES (1, 2, 5, 0.2);
+INSERT INTO Teams_PriorityList_Setting_DevelopStaffData VALUES (1, 0, 50);
+INSERT INTO Teams_PriorityList VALUES (1, 4, 1, NULL, NULL, 1), (2, 3, 1, NULL, 1, NULL), (3, 5, 2, NULL, NULL, NULL),
+  (4, 1, 1, 1, NULL, NULL);
 ";
 
 fn fixture_db() -> Vec<u8> {
@@ -503,6 +528,87 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         assert_eq!(rows_of(&career, table, 7), 0, "{table}");
     }
     assert!(career.view("drivers").unwrap().rows.iter().all(|r| r.id != 7));
+}
+
+#[test]
+fn a_team_history_counts_what_came_before_the_career() {
+    let (_, path) = fixture("history");
+    let mut career = Career::open(&path).unwrap();
+    let history = career.view("history").unwrap();
+    assert_eq!(history.rows.len(), 2);
+    assert_eq!(cell(&history, 1, "constructors").text, "16");
+    assert_eq!(cell(&history, 1, "career_titles").text, "1");
+    assert_eq!(cell(&history, 2, "career_wins").text, "0");
+    assert!(history.fields.iter().all(|f| !f.proven));
+    career.set_field("history", 2, "constructors", "10").unwrap();
+    assert_eq!(
+        career
+            .db()
+            .cell(
+                "Teams_RaceRecordBeforeGameStart",
+                2,
+                "TotalConstructorChampionshipWins"
+            )
+            .unwrap(),
+        Cell::Int(10)
+    );
+}
+
+#[test]
+fn the_ai_works_down_one_list_of_steps() {
+    let (_, path) = fixture("ai");
+    let mut career = Career::open(&path).unwrap();
+    let ai = career.view("ai").unwrap();
+    let texts = |id: i64| -> Vec<String> {
+        [
+            "task",
+            "then",
+            "role",
+            "staff_goal",
+            "building",
+            "level",
+            "refurbish",
+            "part_goal",
+            "speed",
+        ]
+        .iter()
+        .map(|k| cell(&ai, id, k).text.clone())
+        .collect()
+    };
+    assert_eq!(
+        texts(1),
+        ["Hire staff", "Moves on", "Driver", "50", "", "", "", "", ""]
+    );
+    assert_eq!(
+        texts(2),
+        [
+            "Refurbish a building",
+            "Moves on",
+            "",
+            "",
+            "Design Centre",
+            "5",
+            "20.0%",
+            "",
+            ""
+        ]
+    );
+    assert_eq!(texts(3)[..2], ["Wait for the steps above", "Waits until done"]);
+    assert_eq!(texts(4)[7..], ["500", "Normal"]);
+    assert!(cell(&ai, 1, "part_goal").target.is_none());
+    career.set_field("ai", 4, "part_goal", "900").unwrap();
+    career.set_field("ai", 1, "staff_goal", "70").unwrap();
+    let db = career.db();
+    assert_eq!(
+        db.cell("Teams_PriorityList_Setting_DevelopCarPartData", 1, "AverageValue")
+            .unwrap(),
+        Cell::Int(900)
+    );
+    assert_eq!(
+        db.cell("Teams_PriorityList_Setting_DevelopStaffData", 1, "MinAverage")
+            .unwrap(),
+        Cell::Int(70)
+    );
 }
 
 #[test]

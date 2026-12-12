@@ -8,9 +8,11 @@
 //! in the launcher only once a box run has shown the game takes it: fields are unproven until a [`Builder`] marks
 //! them [`Builder::proven`], and added and removed rows until the spec sets `rows_proven`.
 
+mod ai;
 mod calendar;
 mod car;
 mod career;
+mod history;
 mod people;
 mod regulations;
 mod results;
@@ -35,6 +37,8 @@ const DOMAINS: &[Domain] = &[
     career::DOMAIN,
     people::DOMAIN,
     teams::DOMAIN,
+    history::DOMAIN,
+    ai::DOMAIN,
     car::DOMAIN,
     calendar::DOMAIN,
     results::DOMAIN,
