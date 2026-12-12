@@ -3,6 +3,7 @@
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
+#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <safetyhook.hpp>
@@ -44,7 +45,8 @@
 //
 // The stack masks of UpdateYellowReasons (int[27] at rsp+0xe4, ApplyVehicleYellow's +0xb0) and the 27 rows of 33
 // columns at +0xdf8 stay 27 cars wide: the yellow reasons guard (SWOFTY_CAP_YELLOW_REASONS=1, which the plan requires)
-// keeps its mask walk and ApplyVehicleYellow skips for cars past 26.
+// keeps its mask walk and ApplyVehicleYellow skips for cars past 26, and makes the mask walk's controller stores for
+// them itself (it resets their yellow mask each update, as the game does below 27).
 //
 // SWOFTY_CAP_YELLOW_FLAGS=1 turns it on (off by default while it is a prototype), on Steam 1.0.145 only.
 namespace swofty_core::capacity::yellow_flags {
@@ -371,7 +373,7 @@ constexpr uintptr_t STREAM_READ_TWIN_RET = 0x35845cd;
 constexpr uint8_t STREAM_READ_BYTES[] = {0x56, 0x48, 0x8b, 0x42, 0x08};
 constexpr uint8_t RET[] = {0xc3};
 
-std::atomic<bool> said_table{}, said_bit{}, said_stream{}, said_other{};
+std::atomic<bool> said_table{}, said_bit{}, said_write{}, said_read{}, said_other{};
 
 uint64_t image(uintptr_t rva) { return cap::game_image() + rva; }
 
@@ -381,8 +383,35 @@ void left_out(std::atomic<bool> &said, const char *what, uint64_t id)
         swofty::log("[cap] yellow flags: %s of vehicle %llu reads as unset (logged once)", what, (unsigned long long)id);
 }
 
+// The per-car table at [this + 0xd8] (from Sess_RuleManager_ResolveSubsystems: [[this + 0x78] + 0x3a8]) and the pair
+// walk's car-mask object at [this + 0xc8] ([[this + 0x78] + 0x488]) have no proven owner yet: name their vtables once.
+std::atomic<bool> said_owners{};
+
+uint64_t vtable_rva(uintptr_t object)
+{
+    if (!object || !swofty::mem::readable(object, sizeof(uintptr_t)))
+        return 0;
+    const uintptr_t vt = *reinterpret_cast<const uintptr_t *>(object);
+    return vt > cap::game_image() ? vt - cap::game_image() : 0;
+}
+
+void owners_said(const safetyhook::Context &c, uintptr_t table)
+{
+    if (said_owners.exchange(true))
+        return;
+    uintptr_t sub[0x100 / sizeof(uintptr_t)]{};
+    if (swofty::mem::readable(c.rsi, sizeof sub))
+        std::memcpy(sub, reinterpret_cast<const void *>(c.rsi), sizeof sub);
+    swofty::log("[cap] yellow flags: the per-car table is 0x%llx (vtable rva 0x%llx, this+0xd8 %s), the pair walk's car "
+                "masks 0x%llx (vtable rva 0x%llx), the helper 0x%llx (vtable rva 0x%llx)",
+                (unsigned long long)table, (unsigned long long)vtable_rva(table), sub[0xd8 / 8] == table ? "agrees" : "differs",
+                (unsigned long long)sub[0xc8 / 8], (unsigned long long)vtable_rva(sub[0xc8 / 8]),
+                (unsigned long long)sub[0x78 / 8], (unsigned long long)vtable_rva(sub[0x78 / 8]));
+}
+
 void on_type1_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rdx);
     if (c.rax < STOCK_SLOTS)
         return;
     c.rflags |= ZF;
@@ -400,6 +429,7 @@ void on_incident_bit(safetyhook::Context &c)
 
 void on_diagonal_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rdx);
     if (c.rcx < STOCK_SLOTS)
         return;
     const uint64_t id = c.rcx;
@@ -411,6 +441,7 @@ void on_diagonal_table(safetyhook::Context &c)
 
 void on_near_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rcx);
     if (c.r14 < STOCK_SLOTS)
         return;
     c.rflags |= ZF;
@@ -438,10 +469,35 @@ uint8_t *grown_matrix(uint64_t self)
     return nullptr;
 }
 
-void stream_said(const char *what, uint32_t rows)
+void stream_said(std::atomic<bool> &said, const char *what, uint32_t rows)
 {
-    if (!said_stream.exchange(true))
+    if (!said.exchange(true))
         swofty::log("[cap] yellow flags: the replay %s %u rows of the pair matrix (logged once)", what, rows);
+}
+
+// The network flag rows (27 rows of 33 dwords at this + 0xdb8, written by Game_NetworkFlagManager_StartReceivingId and
+// OR-reduced by UpdateYellowReasons for the cars it does not simulate): how full they are at the 1st, 1000th and
+// 100000th replay write, so a run shows whether an offline race uses them.
+constexpr uint64_t NETWORK_ROWS = 0xdb8;
+constexpr uint32_t NETWORK_COLUMNS = 33;
+std::atomic<uint64_t> writes{};
+
+void network_rows_said(uint64_t self)
+{
+    const uint64_t n = writes.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n != 1 && n != 1000 && n != 100000)
+        return;
+    const auto *rows = reinterpret_cast<const uint32_t *>(self + NETWORK_ROWS);
+    uint32_t nonzero = 0, used = 0;
+    for (uint32_t r = 0; r < STOCK_SLOTS; r++) {
+        uint32_t here = 0;
+        for (uint32_t k = 0; k < NETWORK_COLUMNS; k++)
+            here += rows[r * NETWORK_COLUMNS + k] != 0;
+        nonzero += here;
+        used += here != 0;
+    }
+    swofty::log("[cap] yellow flags: replay write %llu: the network flag rows hold %u nonzero dwords in %u of %u rows",
+                (unsigned long long)n, nonzero, used, STOCK_SLOTS);
 }
 
 void on_stream_write(safetyhook::Context &c)
@@ -458,7 +514,8 @@ void on_stream_write(safetyhook::Context &c)
         *cursor += STOCK_ROW;
     }
     c.rip = image(STREAM_WRITE_RET);
-    stream_said("writer wrote", rows);
+    stream_said(said_write, "writer wrote", rows);
+    network_rows_said(c.rcx);
 }
 
 void read_rows(safetyhook::Context &c, uintptr_t ret)
@@ -480,7 +537,7 @@ void read_rows(safetyhook::Context &c, uintptr_t ret)
     for (uint32_t r = std::max(rows, STOCK_SLOTS); r < VEHICLES; r++)
         std::memset(matrix + r * GROWN_ROW, 0, GROWN_ROW);
     c.rip = image(ret);
-    stream_said("reader read", rows);
+    stream_said(said_read, "reader read", rows);
 }
 
 void on_stream_read(safetyhook::Context &c) { read_rows(c, STREAM_READ_RET); }

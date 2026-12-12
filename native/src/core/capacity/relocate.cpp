@@ -10,6 +10,7 @@
 #include "core/capacity/wide_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_ai_yellow.hpp"
 #include "core/capacity/plans_marshal_zone.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
