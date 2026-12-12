@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::component::{Component, Edge, Node, PitMapping, Position};
+use super::generate::{mapping_end, pit_point};
 
 const FLAT_OUT: f64 = 400.0;
 const NEAR: f64 = 1e-4;
@@ -108,6 +109,7 @@ impl Line {
 struct Reverser<'a> {
     old: &'a Component,
     line: Line,
+    new_pos: Vec<[f64; 3]>,
     new_line: Line,
     t: usize,
     p: usize,
@@ -548,9 +550,12 @@ impl Reverser<'_> {
         )
     }
 
-    /// The pit lane mapping sampled again every metre from the new pit entry.
+    /// The pit lane mapping again, a point every metre from the new entry copy on to [`mapping_end`]: along the old
+    /// mapping's stretch its points the other way round, the pit lane on the other side; past it, on what was the
+    /// entry spur and is now the end of the pit lane, the lap point beside each.
     fn pit_mapping(&self) -> Vec<PitMapping> {
-        let (o, line) = (self.old, &self.line);
+        let (o, line, nl) = (self.old, &self.line, &self.new_line);
+        let (t, p) = (self.t, self.p);
         let m = &o.pit_lane_mapping;
         if m.len() < 2 {
             return Vec::new();
@@ -568,48 +573,52 @@ impl Reverser<'_> {
             prev = Some(s + unwrap);
             ts.push(s + unwrap);
         }
-        let (lo, hi) = (xs[0], xs[xs.len() - 1]);
-        let span = hi - lo;
-        let steps = span.floor().max(0.0) as usize;
-        let mut samples: Vec<f64> = (0..=steps).map(|i| i as f64).collect();
-        if span - steps as f64 > 1e-3 {
-            samples.push(span);
+        let exit_copy = line.pit_at[p - 2];
+        let from = nl.pit_at[1];
+        let end = mapping_end(nl, p);
+        let mut near = None;
+        let mut out = Vec::new();
+        let mut x = 0.0;
+        while from + x <= end + 1e-6 {
+            let s = exit_copy - x;
+            if s < xs[0] - 1e-6 {
+                out.push(pit_point(&self.new_pos, nl, t, p, from + x, &mut near));
+                x += 1.0;
+                continue;
+            }
+            let j = xs
+                .partition_point(|&v| v <= s)
+                .saturating_sub(1)
+                .min(xs.len() - 2);
+            let (x0, x1) = (xs[j], xs[j + 1]);
+            let f = if x1 - x0 < 1e-9 {
+                0.0
+            } else {
+                ((s - x0) / (x1 - x0)).clamp(0.0, 1.0)
+            };
+            let along = ts[j] + (ts[j + 1] - ts[j]) * f;
+            let off = m[j].off_track as f64 + (m[j + 1].off_track as f64 - m[j].off_track as f64) * f;
+            let intersect = if f < 0.5 {
+                m[j].intersect
+            } else {
+                m[j + 1].intersect
+            };
+            let (pn, pd) = line.at_pit_arc(s);
+            let (npn, npd) = self.remap(pn, pd);
+            let (tn, td) = line.at_arc(along);
+            let (ntn, ntd) = self.remap(tn, td);
+            near = Some(nl.arc(ntn, ntd, false));
+            out.push(PitMapping {
+                pit_node: npn as i32,
+                track_node: ntn as i32,
+                pit_distance: npd as f32,
+                track_distance: ntd as f32,
+                off_track: flip(off as f32),
+                intersect,
+            });
+            x += 1.0;
         }
-        samples
-            .into_iter()
-            .map(|x| {
-                let s = hi - x;
-                let j = xs
-                    .partition_point(|&v| v <= s)
-                    .saturating_sub(1)
-                    .min(xs.len() - 2);
-                let (x0, x1) = (xs[j], xs[j + 1]);
-                let f = if x1 - x0 < 1e-9 {
-                    0.0
-                } else {
-                    ((s - x0) / (x1 - x0)).clamp(0.0, 1.0)
-                };
-                let along = ts[j] + (ts[j + 1] - ts[j]) * f;
-                let off = m[j].off_track as f64 + (m[j + 1].off_track as f64 - m[j].off_track as f64) * f;
-                let intersect = if f < 0.5 {
-                    m[j].intersect
-                } else {
-                    m[j + 1].intersect
-                };
-                let (pn, pd) = line.at_pit_arc(s);
-                let (npn, npd) = self.remap(pn, pd);
-                let (tn, td) = line.at_arc(along);
-                let (ntn, ntd) = self.remap(tn, td);
-                PitMapping {
-                    pit_node: npn as i32,
-                    track_node: ntn as i32,
-                    pit_distance: npd as f32,
-                    track_distance: ntd as f32,
-                    off_track: off as f32,
-                    intersect,
-                }
-            })
-            .collect()
+        out
     }
 
     /// The edges on the new line, inside and outside swapped, ordered from the finish line round the lap and then
@@ -671,6 +680,7 @@ pub fn reverse(old: &Component) -> Component {
     let r = Reverser {
         old,
         line,
+        new_pos: Vec::new(),
         new_line: Line::new(&pos, t, p),
         t,
         p,
@@ -680,6 +690,7 @@ pub fn reverse(old: &Component) -> Component {
     }
     let r = Reverser {
         new_line: Line::new(&new_pos, t, p),
+        new_pos,
         ..r
     };
     r.run()

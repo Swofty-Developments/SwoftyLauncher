@@ -182,6 +182,62 @@ fn valid(c: &Component) {
         assert!(w[1] > w[0] && w[1] - w[0] <= 1.0 + 1e-3, "{w:?}");
     }
     assert!(c.pit_lane_mapping.iter().all(|m| idx(m.track_node) < t));
+    reaches_the_exit_copy(c);
+}
+
+/// What every stock pit lane mapping holds to: it starts at the entry copy and the game can read the entry after the
+/// one for any car up to the exit copy.
+fn reaches_the_exit_copy(c: &Component) {
+    let (t, p) = (c.track_nodes as usize, c.pit_nodes as usize);
+    let line = line_of(c);
+    let m = &c.pit_lane_mapping;
+    let first = line.arc(idx(m[0].pit_node), m[0].pit_distance as f64, false);
+    assert!((first - line.pit_at[1]).abs() < 1e-3, "{:?}", m[0]);
+    let need = (line.pit_at[p - 2] - line.pit_at[1]).floor() as usize + 2;
+    assert!(m.len() >= need, "{} entries for {need} (t {t})", m.len());
+}
+
+/// What a pit lane mapping this builds holds to: an entry every whole metre from the entry copy to a metre past the
+/// last pit node, so a car anywhere on the pit lane finds both entries it reads.
+fn reaches_past_the_last_pit_node(c: &Component) {
+    let p = c.pit_nodes as usize;
+    let line = line_of(c);
+    let m = &c.pit_lane_mapping;
+    for (n, e) in m.iter().enumerate() {
+        let at = line.arc(idx(e.pit_node), e.pit_distance as f64, false) - line.pit_at[1];
+        assert!((at - n as f64).abs() < 1e-3, "entry {n} at {at} m");
+    }
+    let need = (line.pit_at[p - 1] - line.pit_at[1]).floor() as usize + 2;
+    assert!(m.len() >= need, "{} entries for {need}", m.len());
+}
+
+/// The share of the pit lane mapping, where the pit lane is more than 3 m from the lap, whose `off_track` is on the
+/// side of the lap the pit lane really is.
+fn on_its_side(c: &Component) -> f64 {
+    let (t, p) = (c.track_nodes as usize, c.pit_nodes as usize);
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    let line = line_of(c);
+    let mut near = None;
+    let (mut away, mut right) = (0, 0);
+    for e in &c.pit_lane_mapping {
+        let s = line.arc(idx(e.pit_node), e.pit_distance as f64, false);
+        let here = pit_point(&pos, &line, t, p, s, &mut near);
+        if here.off_track.abs() > 3.0 {
+            away += 1;
+            if here.off_track.signum() == e.off_track.signum() {
+                right += 1;
+            }
+        }
+    }
+    match away {
+        0 => 1.0,
+        _ => right as f64 / away as f64,
+    }
+}
+
+fn line_of(c: &Component) -> Line {
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    Line::new(&pos, c.track_nodes as usize, c.pit_nodes as usize)
 }
 
 fn lap_metres(c: &Component) -> f64 {
@@ -296,7 +352,14 @@ fn an_ai_line_becomes_a_race_line_like_its_hosts() {
     assert!(made.corners >= 2, "{}", made.corners);
 }
 
+/// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
+/// else from the game in `F1M_GAME_DIR`; `None` with neither.
 fn real_line(level: &str) -> Option<Component> {
+    if let Some(dir) = std::env::var_os("F1M_LINES_DIR") {
+        let name = std::path::Path::new(level).file_stem().unwrap();
+        let bytes = std::fs::read(PathBuf::from(dir).join(name).with_extension("bin")).unwrap();
+        return Some(Component::parse(&bytes).unwrap());
+    }
     let game_dir = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from)?;
     let bytes = Paks::new(&game_dir).package(level).unwrap();
     let level = Zen::parse(&bytes).unwrap();
@@ -387,6 +450,39 @@ fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
             report.push(format!("{}: {}", slot.key, fields.join("; ")));
         }
         valid(&super::super::reverse::reverse(&line));
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[test]
+fn a_built_pit_lane_mapping_runs_past_the_last_pit_node_and_so_does_its_reverse() {
+    let host = oval();
+    let made = generate(&splice(&host, &Splice::default()).unwrap(), &host).unwrap();
+    reaches_past_the_last_pit_node(&made);
+    assert_eq!(on_its_side(&made), 1.0);
+    let back = super::super::reverse::reverse(&made);
+    valid(&back);
+    reaches_past_the_last_pit_node(&back);
+    assert_eq!(on_its_side(&back), 1.0);
+}
+
+#[test]
+fn every_real_pit_lane_mapping_reaches_the_exit_copy_and_its_reverse_runs_past_the_last_pit_node() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        reaches_the_exit_copy(&line);
+        let back = super::super::reverse::reverse(&line);
+        reaches_past_the_last_pit_node(&back);
+        let (stock, reversed) = (on_its_side(&line), on_its_side(&back));
+        if stock < 0.9 || reversed < 0.9 {
+            report.push(format!(
+                "{}: pit lane on its side {stock:.2}, reversed {reversed:.2}",
+                slot.key
+            ));
+        }
     }
     assert!(report.is_empty(), "{}", report.join("\n"));
 }
