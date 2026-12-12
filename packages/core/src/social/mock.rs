@@ -1,5 +1,5 @@
 //! Made-up social data for debug builds run with `SWOFTY_SOCIAL_MOCK=1`: friends in every state, requests, a two
-//! day conversation, notifications of every kind, profiles, addon comments, room chat and reports, all relative
+//! day conversation, notifications of every kind, profiles, addon comments and reports, all relative
 //! to `now` (unix seconds) so every screen can be shown without a server.
 
 use serde_json::json;
@@ -7,8 +7,7 @@ use serde_json::json;
 use super::{
     Activity, ActivityKind, Badge, Comment, Comments, DmPage, Event, Friend, FriendRequest, Friends,
     Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence, Privacy,
-    Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomChat, RoomMessage, RoomRef,
-    RoomUser, Status, Unread, UserCard,
+    Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomRef, Status, Unread, UserCard,
 };
 
 /// The signed-in player in mock mode.
@@ -729,40 +728,6 @@ pub fn comments(addon: &str, now: i64) -> Comments {
     }
 }
 
-/// The chat of any room: joins, a host change and a few lines, oldest first.
-pub fn room_chat(code: &str, now: i64) -> RoomChat {
-    let user = |id: &str| {
-        card(id).map(|c| RoomUser {
-            id: c.id,
-            name: c.name,
-            handle: c.handle,
-            avatar: c.avatar,
-        })
-    };
-    let line = |n: u32, who: &str, body: &str, ago: i64, system: Option<&str>| RoomMessage {
-        id: format!("c_{code}_{n:03}"),
-        from: user(who),
-        body: body.into(),
-        at: (now - ago) * 1000,
-        system: system.map(Into::into),
-    };
-    RoomChat {
-        messages: vec![
-            line(1, JORDI, "Jordi joined", 20 * MIN, Some("joined")),
-            line(2, "ashton_r", "Ashton joined", 18 * MIN, Some("joined")),
-            line(3, JORDI, "quali first, then a 50% race", 17 * MIN, None),
-            line(4, "ashton_r", "sounds good", 16 * MIN, None),
-            line(5, "miacodes", "Mia joined", 12 * MIN, Some("joined")),
-            line(6, "miacodes", "hi all! first time in a room", 11 * MIN, None),
-            line(7, JORDI, "welcome 👋 assists are up to you", 10 * MIN, None),
-            line(8, "tommaso23", "Tommaso left", 6 * MIN, Some("left")),
-            line(9, ME, "Swofty is the host now", 5 * MIN, Some("host")),
-            line(10, ME, "starting in 2 min, check your setups", 4 * MIN, None),
-            line(11, "ashton_r", "ready", MIN, None),
-        ],
-    }
-}
-
 /// Open and closed reports for the moderation page.
 pub fn reports(now: i64) -> Reports {
     let report = |id: &str, kind: &str, who: &str, text: &str, reason: &str, ago: i64, closed: bool| Report {
@@ -870,12 +835,6 @@ mod tests {
         assert_eq!(kinds.len(), 7);
         assert_eq!(me(NOW).profile.friendship, Friendship::Me);
         assert!(comments("any.addon", NOW).pinned.is_some());
-        assert!(
-            room_chat("F1-ABC123", NOW)
-                .messages
-                .iter()
-                .any(|m| m.system.is_some())
-        );
     }
 
     #[test]

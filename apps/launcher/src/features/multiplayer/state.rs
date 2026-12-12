@@ -13,7 +13,7 @@ use swofty_core::install::Game;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
 use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE};
 use swofty_core::online::multiplayer::types::{
-    GameStatus, HostAddon, HostPrint, RoomMode, RoomSettings, RoomSummary, SessionState,
+    GameStatus, HostAddon, HostPrint, MemberState, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
 use swofty_core::platform::process::GameProcess;
 use swofty_core::store::Store;
@@ -316,6 +316,11 @@ impl Multiplayer {
     /// The code of the room the page shows, once the room has one.
     pub(crate) fn room_code(&self) -> Option<String> {
         self.state.as_ref()?.room.as_ref().map(|r| r.code.clone())
+    }
+
+    /// The members of the room the page shows.
+    pub(crate) fn room_members(&self) -> &[MemberState] {
+        self.state.as_ref().map_or(&[], |s| s.members.as_slice())
     }
 
     /// Whether the page shows a room: one this launcher is in, or a previewed one.

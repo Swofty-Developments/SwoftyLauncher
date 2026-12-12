@@ -676,13 +676,24 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["launcher"] = json!({"running": true, "closing": (name == "restarting"), "taken": 1});
             d
         }
-        "lobby" | "lobby-host" => answer(
-            "in_lobby",
-            None,
-            name == "lobby-host",
-            steps("race", "active", Some("waiting for the race to start")),
-            "in_lobby",
-        ),
+        "lobby" | "lobby-host" => {
+            let mut d = answer(
+                "in_lobby",
+                None,
+                name == "lobby-host",
+                steps("race", "active", Some("waiting for the race to start")),
+                "in_lobby",
+            );
+            if let Some(members) = d["state"]["members"].as_array_mut() {
+                members.extend([
+                    member("100000000000000002", "Jordi", 3, false, false, "in_lobby"),
+                    member("100000000000000003", "Ashton", 4, false, false, "in_lobby"),
+                    member("100000000000000004", "Mia", 5, false, false, "in_lobby"),
+                    member("100000000000000005", "Kenji", 6, false, false, "in_lobby"),
+                ]);
+            }
+            d
+        }
         "racing" => {
             let mut d = answer("racing", None, true, steps("race", "done", None), "in_lobby");
             d["state"]["room"]["started"] = json!(true);

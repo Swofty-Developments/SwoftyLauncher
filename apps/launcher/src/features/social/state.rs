@@ -288,10 +288,7 @@ impl Data {
                 Some(Arrived::Notification(notification))
             }
             Event::RoomChat { room, message } => {
-                let lines = self.room_chat.entry(room).or_default();
-                if !lines.iter().any(|m| m.id == message.id) {
-                    lines.push(message);
-                }
+                super::room_chat::merge(self.room_chat.entry(room).or_default(), vec![message]);
                 None
             }
             Event::Me { profile } => {

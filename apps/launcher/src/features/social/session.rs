@@ -379,11 +379,15 @@ impl Shell {
                 if refetch_friends {
                     self.social_refetch_friends(cx);
                 }
+                if self.social.offline {
+                    self.room_chat_resync(cx);
+                }
                 self.social.offline = false;
             }
             Update::Reset => {
                 self.social.offline = false;
                 self.social_fetch(cx);
+                self.room_chat_resync(cx);
             }
             Update::Offline => self.social.offline = true,
             Update::Unavailable => {
