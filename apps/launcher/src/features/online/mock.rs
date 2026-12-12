@@ -387,7 +387,7 @@ impl BoardsApi for MockBoards {
     fn me(&self) -> Result<Option<Me>, OnlineError> {
         gate(self.mode)?;
         let entry = big_ranking(0).into_iter().nth(137).map(|mut r| {
-            r.driver.name = "swofty".into();
+            r.driver = driver(0);
             r
         });
         Ok(entry.map(|entry| Me {
@@ -468,7 +468,10 @@ impl BoardsApi for MockBoards {
             track: custom.map_or_else(|| track_card(s, t), custom_card),
             season: label(YEARS[s]),
             total: rows.len() as u32,
-            mine: rows.get(6).cloned(),
+            mine: rows
+                .iter()
+                .find(|r| r.driver.id == swofty_core::social::mock::ME)
+                .cloned(),
             rows,
             history,
         })
