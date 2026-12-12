@@ -27,6 +27,9 @@ enum class Field : uint8_t {
     imm_wide,
     // A 32-bit operation on a per-vehicle bit mask, made a 64-bit one (wide_logic.hpp): old_value 32, no new value.
     wide,
+    // The same on a 32-bit frame local whose next 4 bytes hold another local: old_value its offset from rsp, value the
+    // offset of 8 bytes of the frame the function leaves unused (wide_logic.hpp Slot). Always hooked.
+    wide_slot,
     // Extension table sites (extension_logic.hpp, lanes/COMMON.md item 11).
     ext_count,
     ext_index,
@@ -186,7 +189,8 @@ inline bool code_only(const Plan &p)
     if (!p.moves.empty() || !p.extensions.empty() || !p.scans.empty() || grows_tail(p) || p.ready_zero.to || p.accessors.empty())
         return false;
     for (const Accessor &a : p.accessors)
-        if (a.field != Field::wide && !((a.field == Field::imm || a.field == Field::disp) && a.value != DERIVE))
+        if (a.field != Field::wide && a.field != Field::wide_slot &&
+            !((a.field == Field::imm || a.field == Field::disp) && a.value != DERIVE))
             return false;
     return true;
 }
@@ -563,6 +567,22 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
             return out;
         }
         out.hooked = true;
+        return out;
+    }
+    case Field::wide_slot: {
+        if (a.value == DERIVE || a.value == a.old_value)
+            return fail(out, "a moved frame local names its old and new offsets from rsp");
+        if (d.operand_width != 32)
+            return fail(out, "is not a 32-bit operation");
+        if (d.rip_relative || d.disp != a.old_value) {
+            std::snprintf(text, sizeof text, "displacement 0x%llx, the plan says the local is at rsp+0x%llx",
+                          (unsigned long long)d.disp, (unsigned long long)a.old_value);
+            return fail(out, text);
+        }
+        out.from = a.old_value;
+        out.to = a.value;
+        out.hooked = true;
+        out.ok = true;
         return out;
     }
     case Field::imm_wide:

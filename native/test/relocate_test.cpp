@@ -268,6 +268,29 @@ static void wide_tests()
     expect(!p.ok && std::strstr(p.error, "old value 32"), "a wide accessor names old value 32");
     p = cap::patch(masks, l, MASKS[2], imm(0x20, 4, 32), w);
     expect(p.ok && p.bytes == 0 && p.size == 4, "a code-only plan's fixed immediate is written in place");
+
+    // HumanAttemptingDivebomb Evaluate's `or [rsp+0x14], r12d` (44 09 64 24 14): its local moves to [rsp+0x0].
+    static constexpr cap::Accessor LOCALS[] = {{"site_or_local", cap::Field::wide_slot, 0x14, 0x0},
+                                               {"site_load", cap::Field::wide, 32}};
+    const cap::Plan locals{.name = "divebomb", .owner = cap::Owner::heap("site_size", 0x80), .moves = {}, .accessors = LOCALS};
+    expect(cap::code_only(locals), "a plan of wide accessors and moved frame locals changes code only");
+    cap::Decoded local = load;
+    local.length = 5;
+    local.disp_size = 1;
+    local.disp_offset = 4;
+    local.disp = 0x14;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(p.ok && p.hooked && p.size == 0 && p.from == 0x14 && p.to == 0,
+           "a moved frame local is hooked even when its REX byte could widen it in place");
+    local.disp = 0x18;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(!p.ok && std::strstr(p.error, "rsp+0x14"), "a moved local whose displacement is not its old offset is refused");
+    local.disp = 0x14;
+    local.operand_width = 64;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(!p.ok && std::strstr(p.error, "32-bit"), "a moved local's instruction is a 32-bit one");
+    p = cap::patch(locals, l, {"site_or_local", cap::Field::wide_slot, 0x14}, load, w);
+    expect(!p.ok && std::strstr(p.error, "new offsets"), "a moved local names its new offset");
 }
 
 static void ready_zero_tests()

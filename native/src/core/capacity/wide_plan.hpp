@@ -12,17 +12,21 @@
 #include <span>
 
 // What the plans that widen 32-bit vehicle masks to 64 bits share (plans_ai_masks.cpp, plans_ai_yellow.cpp,
-// plans_ai_neighbours.cpp, plans_ai_obstruction.cpp): the shape of their rows, their switch, the mid hooks that zero a
-// new owner's upper halves, and the line that logs it once.
+// plans_ai_neighbours.cpp, plans_ai_obstruction.cpp, plans_ai_divebomb.cpp): the shape of their rows, their switch, the
+// mid hooks that zero a new owner's upper halves, and the line that logs it once.
 
 namespace swofty_core::capacity::wide_plan {
 
-// Every row widens one instruction of a 32-bit mask (old value 32), found by its image RVA on each build it names.
+// Every row widens one instruction of a 32-bit mask (old value 32) or moves a frame local while it widens it (its old
+// and new offsets from rsp), found by its image RVA on each build it names.
 template <size_t N> constexpr bool rows_ok(const Accessor (&rows)[N])
 {
-    for (const Accessor &a : rows)
-        if (a.field != Field::wide || a.old_value != 32 || a.value != DERIVE || !is_image(a.fn) || !fn_table_ok(a.fn.at))
+    for (const Accessor &a : rows) {
+        const bool mask = a.field == Field::wide && a.old_value == 32 && a.value == DERIVE;
+        const bool local = a.field == Field::wide_slot && a.value != DERIVE && a.value != a.old_value;
+        if (!(mask || local) || !is_image(a.fn) || !fn_table_ok(a.fn.at))
             return false;
+    }
     return true;
 }
 

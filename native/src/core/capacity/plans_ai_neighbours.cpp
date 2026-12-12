@@ -37,7 +37,9 @@
 // before it. That and the `mov ecx, r14d` after it are listed only to join the run: r15 is 1 either way, and rcx only
 // gives the shl its count before the next instruction past the run overwrites it.
 // The `shl`s that build a bit for one of these masks also feed other tests' 32-bit masks, which then see no bit for ids
-// 32 to 63 instead of the aliased one.
+// 32 to 63 instead of the aliased one. Ai_Lateral_AddNearbyCarProfiles's shl run also covers the `bt` on the
+// HumanAttemptingDivebomb test's mask, so it is listed here and runs on 64 bits: without the divebomb plan
+// (plans_ai_divebomb.cpp) its mask loads as a zero-extended dword and ids 32 to 63 find no bit there.
 //
 // Two protected bodies (.trace) touch the masks and run from ported copies with wide offsets (port_logic.hpp): the
 // reset (vtable slot 5, thunk 0x140622990, a leaf) zeroes all three, and the body behind thunk 0x140650920 tests +0x50
