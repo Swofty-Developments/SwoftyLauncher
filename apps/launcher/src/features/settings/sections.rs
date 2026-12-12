@@ -497,11 +497,20 @@ impl Shell {
                             game = side.def.info.name
                         ),
                     ),
-                    swofty_core::games::Setup::KeptFiles { files } => (
+                    swofty_core::games::Setup::KeptFiles { files, outside: false } => (
                         tr("Restore game files"),
                         tr("Addon files in the game folder"),
                         trf!(
                             "Swofty Launcher keeps {files} addon files in {game}'s folder, so the game has your addons however it starts. Restoring takes them out and leaves only the game's own files and yours; Play or an addon change puts them back.",
+                            files = files,
+                            game = side.def.info.name
+                        ),
+                    ),
+                    swofty_core::games::Setup::KeptFiles { files, outside: true } => (
+                        tr("Remove addon files"),
+                        tr("Addon files"),
+                        trf!(
+                            "Swofty Launcher keeps {files} addon files in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder itself is never changed. Removing takes them out; Play or an addon change puts them back.",
                             files = files,
                             game = side.def.info.name
                         ),

@@ -150,7 +150,10 @@ impl Launch for Play {
     fn made_setup(&self, root: &Path, game_dir: &Path) -> Option<Setup> {
         applied::Applied::read(&addons::Store::new(root))
             .filter(|a| a.game_dir == game_dir && !a.files.is_empty())
-            .map(|a| Setup::KeptFiles { files: a.files.len() })
+            .map(|a| Setup::KeptFiles {
+                files: a.files.len(),
+                outside: a.files_dir() != applied::mods_dir(&a.game_dir),
+            })
     }
 
     fn undo_setup(&self, root: &Path, _game_dir: &Path, note: Note<'_>) -> Result<()> {

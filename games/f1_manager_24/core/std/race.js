@@ -61,6 +61,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     const MAX_CARS = 40;
 
     let stageNames = null;
+    let sender = null;
     let teamImage = null;
     const session = {
         stage: null,
@@ -89,6 +90,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         playerTeamId: null,
     };
     let cars = [];
+    let carsFrom = null;
     let player = [];
     const drivers = new Map();
     const teams = new Map();
@@ -322,11 +324,15 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         session.kind = kindOf(session.stageName);
         session.inWeekend = stage !== null;
         session.inSession = !!session.kind;
-        session.fastestLap = null;
-        drivers.clear();
-        teams.clear();
-        stints.clear();
-        cars = [];
+        if (session.inSession || !session.inWeekend) {
+            session.fastestLap = null;
+            drivers.clear();
+            teams.clear();
+            stints.clear();
+            cars = [];
+            player = [];
+            carsFrom = session.inSession ? Object.freeze({ stage, name: session.stageName, kind: session.kind }) : null;
+        }
         if (session.inWeekend)
             readTrack();
         emit("stage", { stage, name: session.stageName, kind: session.kind, previous, previousName });
@@ -386,11 +392,8 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         session.wetness = num(sim.waterOnTrack);
         session.playerTeamId = num(sim.playerTeamID);
         flagFrom(["RaceSim", "FlagState"], emit);
-        if (!session.inSession) {
-            cars = [];
-            player = [];
+        if (!session.inSession)
             return;
-        }
         const before = cars;
         cars = readCars();
         player = readPlayer();
@@ -419,10 +422,23 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         return out;
     }
 
+    function follow(carId) {
+        if (!sender || typeof carId !== "number")
+            return false;
+        try {
+            sender("SetCameraTarget", carId);
+            return true;
+        }
+        catch (e) {
+            return false;
+        }
+    }
+
     const view = Object.freeze({
         get session() { return snapshot(); },
         get cars() { return cars.slice(); },
         get player() { return player.slice(); },
+        get carsFrom() { return carsFrom; },
         get drivers() { return unique(cars.map((c) => c.driver)); },
         get teams() { return unique(cars.map((c) => c.team)); },
         car(carId) { return cars.find((c) => c.carId === carId) || null; },
@@ -430,6 +446,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         leader() { return cars.find((c) => c.position === 1) || null; },
         driver,
         team,
+        follow,
     });
 
     exports.FLAGS = FLAGS;
@@ -441,5 +458,6 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     exports.flagFrom = flagFrom;
     exports.setStageNames = setStageNames;
     exports.setTeamImage = setTeamImage;
+    exports.setSender = (fn) => { sender = typeof fn === "function" ? fn : null; };
     exports.kindOf = kindOf;
 });

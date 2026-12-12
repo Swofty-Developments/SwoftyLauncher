@@ -814,3 +814,29 @@ fn the_players_own_paks_in_the_saved_folder_are_listed_too() {
         ["Saved/Paks/theirs_P.pak"]
     );
 }
+
+#[test]
+fn the_kept_files_say_whether_they_are_outside_the_game_folder() {
+    use crate::games::{Launch, Setup};
+    let t = Tree::new("kept-where");
+    let root = t.0.join("data");
+    let store = addons::Store::new(&root);
+    let game = game(&t);
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &game, &applied::mods_dir(&game), &p, "a").unwrap();
+    assert_eq!(
+        Play.made_setup(&root, &game),
+        Some(Setup::KeptFiles {
+            files: 1,
+            outside: false
+        })
+    );
+    applied::apply(&store, &game, &t.0.join("saved/Paks"), &p, "b").unwrap();
+    assert_eq!(
+        Play.made_setup(&root, &game),
+        Some(Setup::KeptFiles {
+            files: 1,
+            outside: true
+        })
+    );
+}

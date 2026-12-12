@@ -120,5 +120,32 @@
       }
     }
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "examples": [
+    {
+      "type": "toggle",
+      "label": "Show the leader",
+      "default": true
+    },
+    {
+      "type": "choice",
+      "label": "Corner",
+      "values": [
+        {
+          "value": "top-right",
+          "label": "Top right"
+        },
+        "top-left"
+      ],
+      "default": "top-right"
+    },
+    {
+      "type": "slider",
+      "label": "Rows",
+      "min": 5,
+      "max": 22,
+      "step": 1,
+      "default": 20
+    }
+  ]
 }

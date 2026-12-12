@@ -86,8 +86,8 @@ fn f1_manager_24_terms(p: Palette) -> Div {
     paragraph(
         tr(
             "Swofty Launcher is not affiliated with, endorsed by or sponsored by Frontier Developments. It puts your \
-            F1 Manager 2024 addons in the game's mod folder, where they stay between sessions, and leaves the game's \
-            own files alone; Restore game files in Settings takes them back out.",
+            F1 Manager 2024 addons where the game loads mods from, where they stay between sessions, and leaves the \
+            game's own files alone; Settings can take them back out at any time.",
         ),
         p,
     )
