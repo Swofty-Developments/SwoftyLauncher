@@ -550,6 +550,7 @@ fn a_build_derives_english_and_the_players_culture() {
     };
     assert_eq!(derived(Some("fr")), ["en", "fr"]);
     assert_eq!(derived(Some("zh-Hans")), ["en", "zh-Hans"]);
+    assert_eq!(derived(Some("fr-FR")), ["en", "fr"]);
     assert_eq!(derived(Some("ko")), ["en"]);
     assert_eq!(derived(None), ["en"]);
 }
@@ -622,14 +623,30 @@ fn the_games_culture_is_its_steam_language() {
         dir.file("steamapps/appmanifest_2591280.acf", acf.as_bytes());
     };
     manifest("french");
-    assert_eq!(stock::game_culture(&game), Some("fr"));
+    assert_eq!(stock::steam_culture(&game), Some("fr"));
     manifest("schinese");
-    assert_eq!(stock::game_culture(&game), Some("zh-Hans"));
+    assert_eq!(stock::steam_culture(&game), Some("zh-Hans"));
     manifest("latam");
-    assert_eq!(stock::game_culture(&game), Some("es-MX"));
+    assert_eq!(stock::steam_culture(&game), Some("es-MX"));
     manifest("korean");
-    assert_eq!(stock::game_culture(&game), None);
+    assert_eq!(stock::steam_culture(&game), None);
     assert_eq!(stock::culture_of("Brazilian"), Some("pt"));
+}
+
+#[test]
+fn the_games_own_settings_can_name_its_culture() {
+    let dir = Dir::new("culture-ini");
+    assert_eq!(stock::config_culture(&dir.0), None);
+    let ini = "Config/Windows/GameUserSettings.ini";
+    dir.file(ini, b"[/Script/Engine.GameUserSettings]\nCulture=de\n");
+    assert_eq!(stock::config_culture(&dir.0), None);
+    dir.file(
+        ini,
+        b"[Internationalization]\r\nLanguage=it\r\n\r\n[ScalabilityGroups]\r\nsg.ResolutionQuality=100\r\n",
+    );
+    assert_eq!(stock::config_culture(&dir.0).as_deref(), Some("it"));
+    dir.file(ini, b"[Internationalization]\nLanguage=it\nCulture = fr-FR\n");
+    assert_eq!(stock::config_culture(&dir.0).as_deref(), Some("fr-FR"));
 }
 
 /// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder

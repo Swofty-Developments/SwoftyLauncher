@@ -46,10 +46,17 @@ pub fn game_build(game_dir: &Path) -> Option<String> {
     })
 }
 
-/// The culture the copy in `game_dir` shows its text in: the game language picked for it in Steam (its
-/// `appmanifest`'s `UserConfig.language`) as one of the game's culture codes. `None` when Steam doesn't say or the
-/// game has no text in that language.
-pub fn game_culture(game_dir: &Path) -> Option<&'static str> {
+/// The culture the copy in `game_dir` shows its text in: the game language picked for it in Steam, or else the one
+/// set in its own `GameUserSettings.ini`.
+pub fn game_culture(game_dir: &Path) -> Option<String> {
+    steam_culture(game_dir)
+        .map(str::to_owned)
+        .or_else(|| config_culture(&super::super::saved_dir(game_dir)?))
+}
+
+/// The game language picked for the copy in `game_dir` in Steam (its `appmanifest`'s `UserConfig.language`) as one
+/// of the game's culture codes. `None` when Steam doesn't say or the game has no text in that language.
+pub fn steam_culture(game_dir: &Path) -> Option<&'static str> {
     let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
     let library = game_dir.parent()?.parent()?;
     let text = std::fs::read_to_string(library.join(format!("appmanifest_{app}.acf"))).ok()?;
@@ -58,6 +65,29 @@ pub fn game_culture(game_dir: &Path) -> Option<&'static str> {
         .iter()
         .find_map(|section| manifest.path(&["AppState", section, "language"])?.str())?;
     culture_of(language)
+}
+
+/// The culture set in the `GameUserSettings.ini` of the game's `Saved` folder `saved`: `[Internationalization]`
+/// `Culture`, or else its `Language`.
+pub fn config_culture(saved: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(saved.join("Config/Windows/GameUserSettings.ini")).ok()?;
+    let mut section = "";
+    let (mut culture, mut language) = (None, None);
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        } else if section.eq_ignore_ascii_case("Internationalization")
+            && let Some((key, value)) = line.split_once('=')
+        {
+            let value = Some(value.trim().to_owned()).filter(|v| !v.is_empty());
+            match key.trim() {
+                k if k.eq_ignore_ascii_case("Culture") => culture = value,
+                k if k.eq_ignore_ascii_case("Language") => language = value,
+                _ => {}
+            }
+        }
+    }
+    culture.or(language)
 }
 
 /// The game's culture code for a Steam language name.

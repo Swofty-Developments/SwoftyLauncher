@@ -20,7 +20,8 @@ pub type Named<'a> = (&'a Track, u32, u32);
 /// The cultures to derive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cultures<'a> {
-    /// The game's native culture (English) and the player's, when the game has text in it.
+    /// The game's native culture (English) and the player's: the game's culture of that name, or else of its
+    /// language (`fr` for `fr-FR`), when the game has text in it.
     Player(Option<&'a str>),
     /// Every culture the game has text in.
     All,
@@ -43,13 +44,17 @@ pub fn localized(
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let meta = LocMeta::parse(&stock.file(&format!("{TARGET}/Volta.locmeta"))?)?;
     let native_bytes = stock.file(&format!("{TARGET}/{}", meta.native_locres))?;
+    let player = match cultures {
+        Cultures::Player(Some(player)) => {
+            let named = |name: &str| meta.cultures.iter().find(|c| c.eq_ignore_ascii_case(name));
+            named(player).or_else(|| named(player.split('-').next()?))
+        }
+        _ => None,
+    };
     let mut native = None;
     let mut out = Vec::new();
     for culture in &meta.cultures {
-        let wanted = match cultures {
-            Cultures::All => true,
-            Cultures::Player(player) => *culture == meta.native_culture || player == Some(culture.as_str()),
-        };
+        let wanted = cultures == Cultures::All || *culture == meta.native_culture || player == Some(culture);
         if !wanted {
             continue;
         }

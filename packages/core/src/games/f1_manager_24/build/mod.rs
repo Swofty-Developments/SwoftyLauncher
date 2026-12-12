@@ -79,7 +79,7 @@ pub fn build_dir(root: &Path) -> PathBuf {
 pub struct Game {
     pub stamp: String,
     pub build: Option<String>,
-    pub culture: Option<&'static str>,
+    pub culture: Option<String>,
 }
 
 impl Game {
@@ -157,7 +157,7 @@ pub fn build(
         "{} build {} culture {}",
         game.stamp,
         game.build.as_deref().unwrap_or("-"),
-        game.culture.unwrap_or("-")
+        game.culture.as_deref().unwrap_or("-")
     );
     let extra = format!(
         "{}\n{}",
@@ -228,7 +228,7 @@ pub fn build(
         on: &on,
         resolved: &resolved,
         work: &work,
-        culture: game.culture,
+        culture: game.culture.as_deref(),
     };
     for applier in &std_lib.appliers {
         let records = resolved.of(applier.registry());
