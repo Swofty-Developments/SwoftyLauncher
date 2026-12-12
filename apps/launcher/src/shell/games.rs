@@ -201,18 +201,26 @@ pub(crate) struct Games {
     pub(crate) art: HashMap<GameId, Option<Arc<Image>>>,
 }
 
-/// The default tabs for a game. A game with its own addon store can also have Levels after Discover.
+/// The default tabs for a game. A game with its own addon store can also have Levels after Discover, and has
+/// Friends on the right as every game does.
 pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
     let def = games::def(game);
     match def.addons {
         None => &Tab::ALL,
-        Some(_) if def.caps().levels => &[Tab::Home, Tab::Library, Tab::Discover, Tab::Levels, Tab::Store],
-        Some(_) => &[Tab::Home, Tab::Library, Tab::Discover, Tab::Store],
+        Some(_) if def.caps().levels => &[
+            Tab::Home,
+            Tab::Library,
+            Tab::Discover,
+            Tab::Levels,
+            Tab::Store,
+            Tab::Friends,
+        ],
+        Some(_) => &[Tab::Home, Tab::Library, Tab::Discover, Tab::Store, Tab::Friends],
     }
 }
 
 /// Whether a game has `page`: F1 25 has every page but Levels; a game with its own addon store has the news, its
-/// addons, its Addon Browser, its levels when it has custom levels, and the launcher's own pages.
+/// addons, its Addon Browser, its levels when it has custom levels, friends, and the launcher's own pages.
 pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
@@ -228,6 +236,7 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
                 | Page::Downloads
                 | Page::Store
                 | Page::Settings
+                | Page::Friends
                 | Page::Profile
         ),
     }
@@ -930,7 +939,7 @@ fn start_game(
 mod tests {
     use super::{Games, SideState, has_page, page_for, store_label, tabs_of};
     use crate::shell::Page;
-    use crate::shell::tabs::Tab;
+    use crate::shell::tabs::{Tab, group_split};
     use swofty_core::game::{GameId, StoreId};
     use swofty_core::session::Config;
 
@@ -961,10 +970,17 @@ mod tests {
     }
 
     #[test]
-    fn overcooked_2_has_home_library_discover_levels_and_donate_and_no_f1_pages() {
+    fn overcooked_2_has_home_library_discover_levels_donate_and_friends_and_no_f1_pages() {
         assert_eq!(
             tabs_of(GameId::Overcooked2),
-            [Tab::Home, Tab::Library, Tab::Discover, Tab::Levels, Tab::Store]
+            [
+                Tab::Home,
+                Tab::Library,
+                Tab::Discover,
+                Tab::Levels,
+                Tab::Store,
+                Tab::Friends
+            ]
         );
         for page in [
             Page::News,
@@ -973,6 +989,7 @@ mod tests {
             Page::Levels,
             Page::Store,
             Page::Settings,
+            Page::Friends,
             Page::Profile,
         ] {
             assert!(has_page(GameId::Overcooked2, page));
@@ -987,7 +1004,6 @@ mod tests {
             Page::Coop,
             Page::Online,
             Page::Moderation,
-            Page::Friends,
             Page::Section(0),
         ] {
             assert!(!has_page(GameId::Overcooked2, page));
@@ -995,10 +1011,28 @@ mod tests {
         assert!(page_for(GameId::Overcooked2, Page::Shaders) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Section(1)) == Page::Addons);
         assert!(page_for(GameId::Overcooked2, Page::Multiplayer) == Page::News);
-        assert!(page_for(GameId::Overcooked2, Page::Friends) == Page::News);
+        assert!(page_for(GameId::Overcooked2, Page::Friends) == Page::Friends);
+        assert!(page_for(GameId::Overcooked2, Page::Coop) == Page::News);
+        assert!(page_for(GameId::Overcooked2, Page::Online) == Page::News);
+        assert!(page_for(GameId::Overcooked2, Page::Moderation) == Page::News);
         assert!(page_for(GameId::Overcooked2, Page::Browser) == Page::Browser);
         for tab in tabs_of(GameId::Overcooked2) {
             assert!(has_page(GameId::Overcooked2, tab.home()));
+        }
+    }
+
+    #[test]
+    fn friends_is_the_right_hand_group_in_every_game_and_the_f1_online_tabs_stay_f1_only() {
+        for game in GameId::ALL {
+            let tabs = tabs_of(game);
+            assert_eq!(tabs.last(), Some(&Tab::Friends), "{game:?}");
+            let at = group_split(tabs).unwrap_or(tabs.len());
+            assert!(tabs[at..].contains(&Tab::Friends), "{game:?}");
+        }
+        let oc2 = tabs_of(GameId::Overcooked2);
+        assert_eq!(group_split(oc2), Some(oc2.len() - 1));
+        for tab in [Tab::TimeTrial, Tab::Multiplayer, Tab::Coop] {
+            assert!(!oc2.contains(&tab));
         }
     }
 
