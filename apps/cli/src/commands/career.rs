@@ -1,5 +1,6 @@
 //! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
-//! section or a table, change a cell, and export or import the whole database. Every write backs the save up first.
+//! section or a table, change a cell, put races on and off the calendar, and export or import the whole database.
+//! Every write backs the save up first.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -71,6 +72,27 @@ pub(crate) enum CareerCommand {
         save: String,
         a: i64,
         b: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Put a track on the current season's calendar before its first race (on --date, or the free weekend nearest its usual one) and write the save back after a backup"
+    )]
+    AddRace {
+        save: String,
+        #[arg(help = "The track: its name (Monaco, Albert Park) or its id")]
+        track: String,
+        #[arg(long, help = "The race day as YYYY-MM-DD")]
+        date: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Take a race off the current season's calendar before its first race (by the row id `show --section calendar` prints) and write the save back after a backup"
+    )]
+    RemoveRace {
+        save: String,
+        race: i64,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -204,6 +226,27 @@ impl Execute for CareerCommand {
                 let made = career.set_field(&section, row, &field, &value)?;
                 write(root, &mut career, &made)?;
             }
+            Self::AddRace {
+                save,
+                track,
+                date,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let track = track_id(&career, &track)?;
+                let day = date
+                    .map(|d| names::day(&d).with_context(|| format!("{d} is not a YYYY-MM-DD date")))
+                    .transpose()?;
+                let made = career.add_race(track, day)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRace { save, race, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_race(race)?;
+                write(root, &mut career, &made)?;
+            }
             Self::Export { save, db, dir } => {
                 Career::open(&locate(&save, dir)?)?.export(&db)?;
                 println!("wrote {}", db.display());
@@ -243,6 +286,31 @@ fn locate(save: &str, dir: Option<PathBuf>) -> Result<PathBuf> {
             format!(
                 "no save {save} in {}; see swofty --game f1_manager_24 career list",
                 dir.display()
+            )
+        })
+}
+
+/// A track named by its id, or by the name of one that can go on the current season's calendar.
+fn track_id(career: &Career, track: &str) -> Result<i64> {
+    if let Ok(id) = track.trim().parse() {
+        return Ok(id);
+    }
+    let squash = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let tracks = career.addable_tracks()?;
+    tracks
+        .iter()
+        .find(|(_, name)| squash(name) == squash(track))
+        .map(|(id, _)| *id)
+        .with_context(|| {
+            let names: Vec<&str> = tracks.iter().map(|(_, n)| n.as_str()).collect();
+            format!(
+                "{track} can't go on the calendar; these can: {}",
+                names.join(", ")
             )
         })
 }
