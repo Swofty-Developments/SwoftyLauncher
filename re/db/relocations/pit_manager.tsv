@@ -6,3 +6,13 @@ va	field	old	new	site	section	evidence	notes
 0x1434b5682	fsite	0x572	4f8b4c0b08	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
 0x1434b5960	ext_scaled	0x938	8	Game_PitLane_AssignGarageIndices+0x850	.xtls	decomp:re/decomp/1434b5110.c	safety car loop: mov rdx, [r11 + rdx + 8], rdx = vehicle id << 4 from the list at mgr + 0xb38 (no bound), then mov dword [rdx + 0xe0], 0x63 at 0x1434b596a; table via 0x1434b5147. Stock writes 0x63 through manager members for ids 27 and up (box run 20261212-165218-f1: vsys +0xe0 write at Steam 0x1434b7eea)
 0x1434b5960	fsite	0x850	498b541308	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b51bd	ext_scaled	0x930		Game_PitLane_AssignGarageIndices+0xad	.xtls	decomp:re/decomp/1434b5110.c	record loop: mov [rsi + rbp + 0x930], rdi stores the record allocator of pair rbp / 0x10 (rsi = mgr, rbp = id << 4)
+0x1434b51bd	fsite	0xad	4889bc2e30090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b51cc	imm	0x1b0	VEHICLES * 0x10	Game_PitLane_AssignGarageIndices+0xbc	.xtls	decomp:re/decomp/1434b5110.c	record loop end: cmp rbp, 0x1b0 (27 pairs); the loop makes a record for every vehicle id up to VEHICLES - 1 (r13b, stored at +0x10a)
+0x1434b51cc	fsite	0xbc	4881fdb0010000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b549a	ext_scaled	0x938		Game_PitLane_AssignGarageIndices+0x38a	.xtls	decomp:re/decomp/1434b5110.c	record loop: mov r14, [rsi + rbp + 0x938] takes the old record of the pair to free it
+0x1434b549a	fsite	0x38a	4c8bb42e38090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b54a2	ext_scaled	0x938		Game_PitLane_AssignGarageIndices+0x392	.xtls	decomp:re/decomp/1434b5110.c	record loop: mov [rsi + rbp + 0x938], rbx stores the new record
+0x1434b54a2	fsite	0x392	48899c2e38090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
+0x1434b54b3	ext_scaled	0x930		Game_PitLane_AssignGarageIndices+0x3a3	.xtls	decomp:re/decomp/1434b5110.c	record loop: mov rbx, [rsi + rbp + 0x930] takes the allocator that frees the old record
+0x1434b54b3	fsite	0x3a3	488b9c2e30090000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434b7690	
