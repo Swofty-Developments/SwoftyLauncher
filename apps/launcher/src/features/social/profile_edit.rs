@@ -9,7 +9,7 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Profile, ProfileEdit};
+use swofty_core::social::{Badge, Profile, ProfileEdit, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::profile::{ACCENTS, TEAMS, accent_colour, team};
@@ -107,8 +107,15 @@ pub(crate) enum Field {
     Showcase,
 }
 
-/// What is wrong with what the player typed, field by field, before anything is sent.
-pub(crate) fn check(name: &str, handle: &str, bio: &str, showcase: usize) -> BTreeMap<Field, &'static str> {
+/// What is wrong with what the player typed, field by field, before anything is sent. The handle is only checked
+/// once it differs from `was`'s, and a reserved one is fine for staff, as the server does.
+pub(crate) fn check(
+    was: &UserCard,
+    name: &str,
+    handle: &str,
+    bio: &str,
+    showcase: usize,
+) -> BTreeMap<Field, &'static str> {
     let mut wrong = BTreeMap::new();
     let name_len = name.trim().chars().count();
     if !(2..=32).contains(&name_len) {
@@ -120,12 +127,13 @@ pub(crate) fn check(name: &str, handle: &str, bio: &str, showcase: usize) -> BTr
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && !handle.starts_with('_')
         && !handle.ends_with('_');
-    if !handle_ok {
+    let changed = handle != was.handle;
+    if changed && !handle_ok {
         wrong.insert(
             Field::Handle,
             tr("Use 3 to 20 lowercase letters, numbers or _. It can't start or end with _."),
         );
-    } else if RESERVED.contains(&handle) {
+    } else if changed && RESERVED.contains(&handle) && !was.badges.contains(&Badge::Staff) {
         wrong.insert(Field::Handle, tr("That handle is reserved."));
     }
     if bio.chars().count() > BIO_MAX {
@@ -296,7 +304,13 @@ impl Shell {
             return;
         };
         let draft = editor.draft(cx);
-        let wrong = check(&draft.name, &draft.handle, &draft.bio, draft.showcase.len());
+        let wrong = check(
+            &editor.was.user,
+            &draft.name,
+            &draft.handle,
+            &draft.bio,
+            draft.showcase.len(),
+        );
         let edit = changes(&editor.was, &draft);
         let Some(editor) = self.social.editor.as_mut() else {
             return;
@@ -913,6 +927,12 @@ mod tests {
 
     #[test]
     fn checks_name_handle_bio_and_showcase() {
+        let was = UserCard {
+            handle: "jordi".into(),
+            ..UserCard::default()
+        };
+        let check =
+            |name: &str, handle: &str, bio: &str, showcase: usize| check(&was, name, handle, bio, showcase);
         assert!(check("Swofty", "swofty_1", "hi", 4).is_empty());
         let wrong = check("S", "_bad", &"x".repeat(191), 5);
         assert_eq!(
@@ -925,6 +945,19 @@ mod tests {
             check("Jo", "staff", "", 0).get(&Field::Handle),
             Some(&"That handle is reserved.")
         );
+    }
+
+    #[test]
+    fn a_reserved_handle_you_already_have_or_staff_pick_saves() {
+        let mut was = UserCard {
+            handle: "swofty".into(),
+            ..UserCard::default()
+        };
+        assert!(check(&was, "Swofty", "swofty", "", 0).is_empty());
+        assert!(check(&was, "Swofty", "staff", "", 0).contains_key(&Field::Handle));
+        was.badges.push(Badge::Staff);
+        assert!(check(&was, "Swofty", "staff", "", 0).is_empty());
+        assert!(check(&was, "Swofty", "Staff", "", 0).contains_key(&Field::Handle));
     }
 
     #[test]
