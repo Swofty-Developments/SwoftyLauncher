@@ -47,7 +47,7 @@ std.ui.mount("screen.bottom", Clock, {}, { keep: true });                // stay
 std.ui.areas                                                             // every area name
 ```
 
-<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (1730cfa83); tick and redraws from core.js and lib/guard.js (02398c97b, 6dd5c3ece). Prove keep in game. -->
+<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (1730cfa83); tick and redraws from core.js and lib/guard.js (02398c97b, 6dd5c3ece); raceweekend areas from lib/slots.js (10ad197d6). Prove keep in game. -->
 
 ## Areas
 
@@ -56,15 +56,17 @@ weekend.top-left      weekend.top       weekend.top-right
 weekend.left          weekend.center    weekend.right
 weekend.bottom-left   weekend.bottom    weekend.bottom-right
 weekend               the whole screen
+                      weekend.* is the session view: the race or practice screen with the timing tower
 
-menu.<area>           the main menu, with the same areas
+raceweekend.<area>    every screen of the race weekend, with the same areas
+menu.<area>           the main menu
 hub.<area>            the team hub
 screen.<area>         every screen
 ```
 
 - An area draws over the stock interface. It ignores the mouse: give an element `pointer-events: auto` to click it.
 - Several components in one area stack in a column from its corner, in load order.
-- A component is taken out while its screen isn't showing, and drawn again when it shows.
+- A component is taken out while its screen isn't showing, and drawn again when it shows. A `raceweekend` mount stays up on every screen of the race weekend: the session view, the strategy and pit pages, the results and the cinematics.
 - Each mount has its own Preact root: an error in one never breaks another.
 
 ## Redraws
