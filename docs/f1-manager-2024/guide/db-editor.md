@@ -36,9 +36,11 @@ The sidebar groups the sections:
   - **Drivers**: name, driver code, race number, nationality, date of birth, team, seat, salary, contract end, the next contract's team, salary and end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
   - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, the next contract's team, salary and end, retirement, morale and every rating. The game shows a race engineer's stats with its own bonuses on top: a **Composure** of 90 here shows as 96 in the game.
 - **TEAMS**
-  - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
+  - **Teams**: each Formula 1 team's balance and engine. Changing a customer team's engine fits that supplier's engine, ERS and gearbox to its car; works teams keep their own. Its cost cap, what it has spent and has left, its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
   - **Pit crew**: each team's pit crew: every rating. The month's starting value moves with it: the game's crew screens count training from there.
+  - **Team history**: what each team won before the career started: constructors' and drivers' titles, wins, poles, podiums, fastest laps, points, race starts, first season, first and last win. The game adds what it wins in the career on top: **Titles in this career** and **Wins in this career** are shown.
+  - **AI priorities**: the list every AI team works down from the top, one step at a time: hire staff, develop a car part, upgrade or refurbish a building, or wait for the steps above. Each step has its goal: **Part rating goal** and **Development speed**, **Building**, **Building level** and **Refurbish below**, or **Staff role** and **Staff rating goal**. A step that waits holds the list until the steps above it are done.
   - **Car performance**: each part on each team's car: the figure and score of every stat the game uses. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it. The bars compare every team's score out of 100.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
@@ -62,6 +64,10 @@ The sidebar groups the sections:
 
 ![Pit crew: every rating of each team's crew](/screenshots/f1-manager-2024/db-editor-pit-crew.png)
 
+![Team history: each team's titles, wins, poles, podiums, fastest laps, points, starts, first season and first and last win](/screenshots/f1-manager-2024/db-editor-history.png)
+
+![AI priorities: Step 1 to Step 5 hire staff, then steps that refurbish each building below 20% or 10%](/screenshots/f1-manager-2024/db-editor-ai.png)
+
 ![Car performance: each part's figure and score, with bars across the teams](/screenshots/f1-manager-2024/db-editor-car.png)
 
 ![Parts in stock: each built part's condition](/screenshots/f1-manager-2024/db-editor-parts.png)
@@ -72,7 +78,9 @@ The sidebar groups the sections:
 
 ![All tables, with its warning](/screenshots/f1-manager-2024/db-editor-tables.png)
 
-**Search this section** keeps the rows that have every word of the search, with or without accents: `perez` finds Pérez. Names show as the game spells them.
+**Search** keeps the rows that have every word of the search, with or without accents: `perez` finds Pérez. Names show as the game spells them. The sidebar counts each section's matches, and the search stays as you move between sections. **All tables** counts the tables whose name matches.
+
+![A search for ferrari: Pit crew shows 1 of 10, and the sidebar counts Drivers 9, Teams 3, Facilities 16](/screenshots/f1-manager-2024/db-editor-search.png)
 
 ## People
 
@@ -128,7 +136,7 @@ The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or
 
 ## Inbox and News desk
 
-**Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. The game's own mail is in the game's English, read from your copy of the game, and dates are as the header writes them, `18 Feb, 2024`. **Search this section** filters it. Click a mail to read it with its cards and links.
+**Inbox and News desk**, under **STORIES**, lists the career's mail, newest first, with how many are unread: `6 mails · 2 unread`. The game's own mail is in the game's English, read from your copy of the game, and dates are as the header writes them, `18 Feb, 2024`. **Search** filters it. Click a mail to read it with its cards and links.
 
 ![The inbox: 1 mail, 1 unread, First Day from Bernadette Arnaud on 18 Feb, 2024](/screenshots/f1-manager-2024/db-editor-inbox.png)
 
@@ -199,10 +207,43 @@ Staff_Contracts row 412 would point at a row Teams doesn't have
 
 A key column, which other rows point at, and binary data don't change.
 
+**Set a field on 168 rows**, above a section, sets one field on every row it shows: pick the field, type the value, then **Set 10 rows**. Search first to set it on fewer rows. Every row takes the value or none does, and it counts as one change.
+
+![Pit crew: Jacks for every row shown: 90, with Set 10 rows](/screenshots/f1-manager-2024/db-editor-bulk.png)
+
+## Tools
+
+**Tools** makes a change across the whole career, as one change:
+
+- **Max facilities**: every building of your team at its top level, like new, with any work on it finished.
+- **Equal cars**: every F1 team's car takes the grid's average for each stat of each part.
+- **Underdog**: the slowest F1 chassis takes the grid's best value for each stat of each of its parts. The engine, ERS and gearbox stay their supplier's.
+- **Export grid…** writes who holds every seat of every team, with their contract terms and race number, to a JSON file, such as `autosave-grid.json`: `Grid written to …`.
+- **Import grid…** puts a grid into the career: everyone takes their seat, their contract terms and their race number.
+
+![The Tools menu: Max facilities, Equal cars, Underdog, Export grid…, Import grid…](/screenshots/f1-manager-2024/db-editor-tools.png)
+
+A preset with nothing to change says `The preset had nothing to change.`
+
+A grid moves between careers of F1 Manager 2024: people and teams are matched by id and name. Its `seats` each name the team, the job (`0` for a driver), the seat, the person, the race number and the contract `terms`: `EndSeason`, `Salary`, `StartingBonus`, `RaceBonus`, `RaceBonusTargetPos` and `BreakoutClause`. An import names what it leaves out:
+
+```text
+New Driver isn't in this career, so is left out
+New Driver doesn't get number 44: number 44 is Lewis Hamilton's
+```
+
+A person with seats in two series, such as an F1 reserve who races in F2, keeps them: `… has seats in two series, so … doesn't move to Ferrari seat 3`.
+
+<!-- TODO(docs): presets from the career lane's core career/presets.rs (131bd7d70, offered in 102033e4a), grids from career/grid.rs (PROVEN, 102033e4a) and the launcher's jobs.rs career_preset, career_grid_export and career_grid_import (40c83aa5b); bulk edit from save_editor/grid.rs and Career::set_rows (a17cb48b5, BULK_PROVEN in 53116c5e9); undo from Career::undo (ccf92c94e) with the Undo button (624cf71ad) and Ctrl+Z (8078f91f5); search counts from 88fb556ad; Team history and AI priorities from sections/history.rs and ai.rs (d0f18019e), with the notes in grid.rs. All proven in career run 20261212-200015-career (max facilities, equal cars, underdog, grid import with Hamilton and Sainz swapped, pit crew bulk Jacks 95; history and AI by read-back after a day). Shots are proof/career/docs-t-02, 04, 08, 10, 11, 12 on the sample career (docs-t-02 and 04 cropped to the toolbar), bottom bar cropped. The grid lines are grid.rs's own texts (left out, numbers through transfer::number, two series); the examples' names are illustrative. Team colour and team name stay hidden (not shown in game). -->
+
 ## Save and discard
 
 - **Save 3 changes**, one for each edit you made, copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
+- **Undo**, before **Discard**, takes back the last change, and says which: `Undo Preset: Equal cars`. **Ctrl+Z** does the same when no field has focus: `Undone: Preset: Equal cars`. It goes back up to 30 changes, until a save, a discard or an import.
 - **Discard** throws away every change since the save was opened or last saved.
+
+![Undo Preset: Equal cars, over the Undo button, with Save 1 change](/screenshots/f1-manager-2024/db-editor-undo.png)
+
 - **All saves** goes back to the list.
 
 Close the game before you save. While it runs, **Save** stops with `Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.`
@@ -227,6 +268,7 @@ swofty --game f1_manager_24 career show save1                             # the 
 swofty --game f1_manager_24 career show save1 --section drivers --search Norris
 swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 200 --json
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
+swofty --game f1_manager_24 career edit save1 pitcrew all stat32 90       # one field on every row, or on rows 1,4,7
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
 swofty --game f1_manager_24 career swap save1 12 38                       # two people's seats, by the row ids show prints
 swofty --game f1_manager_24 career add-row save1 drivers --from 12        # a copy of a row, without a team
@@ -238,14 +280,26 @@ swofty --game f1_manager_24 career weather save1                          # the 
 swofty --game f1_manager_24 career weather save1 --race 3 --day race --sky "heavy rain" --temp 16
 swofty --game f1_manager_24 career weather save1 --preset wet             # dry, wet, wet-qualifying, reroll or chaos, for every race to come
 swofty --game f1_manager_24 career results save1 3 race                   # a session's classification: race, sprint, feature, q1-q3, sq1-sq3
+swofty --game f1_manager_24 career preset save1 equal-cars                 # max-facilities, equal-cars or underdog
+swofty --game f1_manager_24 career grid-export save1 --out grid.json
+swofty --game f1_manager_24 career grid-import save2 grid.json
+swofty --game f1_manager_24 career search save1 ferrari                   # rows in every section by their label, and tables by name
+swofty --game f1_manager_24 career compare save1 save2                    # every cell and row the two hold differently
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `weather` and `import` back the save up and write it at once. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
 
 `swap` takes two people of one kind. A free agent takes the other's seat.
+
+`compare` prints one line per difference, tab-separated, up to `--limit 500`. The second save can also be a SQLite file:
+
+```text
+<table>	<rowid>	<column>	<value in save1>	<value in save2>
+<table>	<rowid>	only in save1
+```
 
 The command line also makes edits no test run has shown the game takes yet, which the tab doesn't offer. `show` marks a field the tab offers with `*` and one it doesn't with `?`, and `edit` warns on one:
 
@@ -265,5 +319,5 @@ the game has no race weekend for Paul Ricard
 
 <!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1, the game's stat names and the engineers' note b4b222a85. Race adds and removes stay CLI-only (calendar rows_proven unset). Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
 
-The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `weather`, `results`, `constructors`, `records` and `regulations`.
+The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `history`, `ai`, `car`, `parts`, `calendar`, `weather`, `results`, `constructors`, `records` and `regulations`.
 
