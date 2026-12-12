@@ -94,6 +94,75 @@ const PROPER: [(&str, &str); 2] = [
 ];
 
 /// `FrontWingAndNose` as `Front Wing and Nose`, `CircuitOfTheAmericas` as `Circuit of the Americas`.
+/// The game's own labels for the staff stats (`STAFF_STAT_<id>` in its English string table), by stat id.
+const STAT_LABELS: [&str; 44] = [
+    "Chassis",
+    "Front Wing",
+    "Cornering",
+    "Braking",
+    "Control",
+    "Smoothness",
+    "Adaptability",
+    "Overtaking",
+    "Defending",
+    "Reactions",
+    "Accuracy",
+    "Training",
+    "Pit Crew Management",
+    "Communication",
+    "Rear Wing",
+    "Sidepods",
+    "Underfloor",
+    "Suspension",
+    "Roll Reduction",
+    "Cooling",
+    "DRS Delta",
+    "Improved Development",
+    "Aptitude",
+    "Leadership",
+    "Processes",
+    "Feedback",
+    "High Speed Downforce",
+    "Medium Speed Downforce",
+    "Low Speed Downforce",
+    "Drag Reduction",
+    "Airflow Management",
+    "Airflow Sensitivity",
+    "Front and Rear Jacks",
+    "Tyre Changes",
+    "Wing Adjustment",
+    "Car Release",
+    "Speed",
+    "Consistency",
+    "Fatigue",
+    "Car Setup",
+    "Wheel Gun",
+    "Wheel Off",
+    "Wheel On",
+    "Composure",
+];
+
+/// A staff stat's label as the game's screens show it, or its enum name spaced out for an id the game has no label
+/// for.
+pub fn stat(id: i64, name: &str) -> String {
+    usize::try_from(id)
+        .ok()
+        .and_then(|i| STAT_LABELS.get(i))
+        .map_or_else(|| spaced(name), |l| (*l).to_owned())
+}
+
+/// A pit crew stat's label as the game's pit crew screens show it (`TM_PITCREW_*`), where they differ from the
+/// staff labels.
+pub fn crew_stat(id: i64, name: &str) -> String {
+    match id {
+        32 => "Jacks".to_owned(),
+        39 => "Car Building".to_owned(),
+        41 => "Used Tyres Off".to_owned(),
+        42 => "New Tyres On".to_owned(),
+        _ => stat(id, name),
+    }
+}
+
 pub fn spaced(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     let chars: Vec<char> = name.chars().collect();

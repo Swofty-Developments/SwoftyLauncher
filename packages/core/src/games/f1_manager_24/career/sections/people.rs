@@ -241,7 +241,7 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
         let alias = format!("s{stat}");
         b = b.edit(
             &format!("stat{stat}"),
-            &names::spaced(name),
+            &names::stat(*stat, name),
             Kind::Int,
             &alias,
             "Staff_PerformanceStats",

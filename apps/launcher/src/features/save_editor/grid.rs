@@ -40,6 +40,9 @@ fn section_note(id: &str) -> Option<&'static str> {
             "Changing a customer team's engine fits that supplier's engine, ERS and gearbox to its car. Works teams keep their own.",
         )),
         "pitcrew" => Some(tr("Each stat is out of 100.")),
+        "engineers" => Some(tr(
+            "The game shows these stats with its own bonuses on top, so one can show a few points higher there: a Composure of 90 here showed as 96 in game.",
+        )),
         "results" => Some(tr(
             "The season's drivers by their place in the championship, and where each finished every race run so far.",
         )),
