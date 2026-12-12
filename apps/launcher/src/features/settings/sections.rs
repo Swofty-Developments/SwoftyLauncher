@@ -480,28 +480,38 @@ impl Shell {
     }
 
     /// A section for each side game whose Play changed something on this computer, such as Overcooked 2's Steam
-    /// launch option, with a way to take it back.
+    /// launch option or the addon files F1 Manager 2024's Play keeps in its folder, with a way to take it back.
     fn settings_game_setups(&self, cx: &mut Context<Self>) -> Vec<Group> {
         self.games
             .sides
             .iter()
             .filter_map(|side| {
-                let swofty_core::games::Setup::SteamLaunchOption { .. } = side.made_setup.as_ref()?;
+                let setup = side.made_setup.as_ref()?;
                 let game = side.game();
-                let remove = Button::new(SharedString::from(format!("settings-undo-setup-{}", side.def.info.id)))
-                    .outline()
-                    .label(tr("Remove"))
-                    .on_click(cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)));
-                Some(
-                    Group::new(side.def.info.name).row(
-                        SettingRow::new(tr("Steam launch option"))
-                            .description(trf!(
-                                "Steam starts {game} through Swofty Launcher, so Steam's overlay and invites work. Removing it keeps the rest of your launch options; Play sets it again.",
-                                game = side.def.info.name
-                            ))
-                            .control(remove),
+                let (label, row, description) = match setup {
+                    swofty_core::games::Setup::SteamLaunchOption { .. } => (
+                        tr("Remove"),
+                        tr("Steam launch option"),
+                        trf!(
+                            "Steam starts {game} through Swofty Launcher, so Steam's overlay and invites work. Removing it keeps the rest of your launch options; Play sets it again.",
+                            game = side.def.info.name
+                        ),
                     ),
-                )
+                    swofty_core::games::Setup::KeptFiles { files } => (
+                        tr("Restore game files"),
+                        tr("Addon files in the game folder"),
+                        trf!(
+                            "Swofty Launcher keeps {files} addon files in {game}'s folder, so the game has your addons however it starts. Restoring takes them out and leaves only the game's own files and yours; Play or an addon change puts them back.",
+                            files = files,
+                            game = side.def.info.name
+                        ),
+                    ),
+                };
+                let undo = Button::new(SharedString::from(format!("settings-undo-setup-{}", side.def.info.id)))
+                    .outline()
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)));
+                Some(Group::new(side.def.info.name).row(SettingRow::new(row).description(description).control(undo)))
             })
             .collect()
     }

@@ -6,6 +6,7 @@ pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;
 pub mod overcooked_2;
+pub mod store;
 
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,14 @@ pub trait Build: Sync {
         _m: &mut crate::manifest::AddonManifest,
     ) -> swofty_addon::Result<()> {
         Ok(())
+    }
+
+    /// Builds what Play places for the copy in `game_dir` with the addons on in `root`, in the data folder, without
+    /// changing the copy or starting the game; gives a line for each thing built or left out.
+    fn build(&self, _root: &Path, _game_dir: &Path) -> crate::Result<Vec<String>> {
+        Err(crate::Error::Other(
+            "this game builds through its profiles".into(),
+        ))
     }
 }
 
@@ -66,6 +75,9 @@ pub enum Setup {
     /// works. Steam keeps its settings in memory, so it closes while the option is set and, when `restarts`, opens
     /// again after.
     SteamLaunchOption { restarts: bool },
+    /// The addon files Play keeps in the game folder between sessions (`files` of them), so a start from the game's
+    /// store has the addons too. Taking them back is a restore; the next Play or addon change puts them back.
+    KeptFiles { files: usize },
 }
 
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
@@ -146,9 +158,18 @@ pub trait Launch: Sync {
     }
 
     /// Takes out of the game folder what sessions of this data folder left there when the launcher or the game
-    /// died, once their game isn't running; gives a line for each thing done or left.
+    /// died, once their game isn't running, or, for a game whose Play keeps the addons in its folder, brings the
+    /// folder in line with the addons on; gives a line for each thing done or left.
     fn tidy(&self, _root: &Path) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
+    /// there; they go back in at the next Play. Gives a line for each thing done or left.
+    fn restore(&self, _root: &Path) -> crate::Result<Vec<String>> {
+        Err(crate::Error::Other(
+            "this game's Play takes its files back out when the game closes".into(),
+        ))
     }
 }
 

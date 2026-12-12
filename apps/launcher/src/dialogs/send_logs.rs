@@ -157,6 +157,7 @@ impl SendLogs {
             room: room_state(self.allowed, swofty_core::online::multiplayer::client::snapshot),
             automatic: None,
             overcooked_2: None,
+            f1_manager_24: None,
         };
         let sending = send_logs::available();
         self._work = Some(cx.spawn_in(window, async move |this, cx| {
@@ -164,6 +165,7 @@ impl SendLogs {
                 .background_executor()
                 .spawn(async move {
                     report.overcooked_2 = send_logs::overcooked_2_copy(&store);
+                    report.f1_manager_24 = send_logs::f1_manager_24_copy(&store);
                     let bundle = Bundle::collect(&store, &report);
                     let progress = |s: Stage| {
                         if let Ok(mut slot) = stage.lock() {
