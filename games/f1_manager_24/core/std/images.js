@@ -1,0 +1,153 @@
+define(["require", "exports", "../lib/log"], function (require, exports, log) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+
+    const VARIANTS = ["small-light", "small-dark", "medium", "large", "large-dark", "minimap", "sectors", "speed", "background"];
+    const images = new Map();
+    const flagSources = new Map();
+    const COUNTRY_ALIASES = {
+        unitedstates: "usa", unitedstatesofamerica: "usa", us: "usa", america: "usa",
+        unitedkingdom: "britain", greatbritain: "britain", uk: "britain", england: "britain",
+        unitedarabemirates: "abudhabi", uae: "abudhabi", holland: "netherlands",
+    };
+    let stockFlag = null;
+
+    function texture(url) {
+        return "'" + url + "'";
+    }
+
+    function find(key) {
+        const entry = images.get(key);
+        return entry ? entry.url : null;
+    }
+
+    function wrap(module, name, keyOf, asTexture, sourceOf) {
+        const original = module && module[name];
+        if (typeof original !== "function" || original.__swofty)
+            return null;
+        const wrapped = function () {
+            if (images.size) {
+                try {
+                    const url = find(keyOf.apply(null, arguments));
+                    if (url)
+                        return asTexture ? texture(url) : url;
+                }
+                catch (e) { }
+            }
+            if (sourceOf) {
+                const source = sourceOf(arguments[0]);
+                if (source !== undefined) {
+                    const args = Array.prototype.slice.call(arguments);
+                    args[0] = source;
+                    return original.apply(this, args);
+                }
+            }
+            return original.apply(this, arguments);
+        };
+        wrapped.__swofty = true;
+        module[name] = wrapped;
+        return original;
+    }
+
+    function flagSourceOf(id) {
+        const entry = flagSources.get(Number(id));
+        return entry ? entry.source : undefined;
+    }
+
+    function compact(name) {
+        return String(name || "").toLowerCase().replace(/[^a-z]/g, "");
+    }
+
+    function trackForCountry(country) {
+        const wanted = compact(country);
+        if (!wanted || !stockFlag)
+            return null;
+        const target = COUNTRY_ALIASES[wanted] || wanted;
+        for (let id = 1; id <= 26; id++) {
+            let flag = "";
+            try {
+                flag = String(stockFlag(id) || "");
+            }
+            catch (e) {
+                return null;
+            }
+            if (compact(flag.substring(flag.lastIndexOf("/") + 1).replace(/^flag/, "")) === target)
+                return id;
+        }
+        return null;
+    }
+
+    function flagFrom(id, source, owner) {
+        const key = Number(id);
+        const previous = flagSources.get(key);
+        if (previous && previous.owner !== owner)
+            log.core.warn("flag of track " + key + ": " + owner + " replaces " + previous.owner);
+        const entry = { owner, source: Number(source) };
+        flagSources.set(key, entry);
+        return { remove() { if (flagSources.get(key) === entry) flagSources.delete(key); } };
+    }
+
+    function variant(type) {
+        const v = VARIANTS[Number(type)];
+        return v || "medium";
+    }
+
+    function installTracks(TrackUtil) {
+        wrap(TrackUtil, "getTrackImage", (id, type) => "track." + id + ".minimap." + variant(type === undefined ? 2 : type), false);
+        wrap(TrackUtil, "getTextureURLForTrackImage", (id) => "track." + id + ".banner", true);
+        wrap(TrackUtil, "getTextureURLForLargeTrackImage", (id) => "track." + id + ".background", true);
+        const flag = wrap(TrackUtil, "getFlagTexture", (id) => "track." + id + ".flag", true, flagSourceOf);
+        if (flag)
+            stockFlag = flag;
+        wrap(TrackUtil, "getTextureURLForScenarioImage", (id, deluxe) => "track." + id + (deluxe ? ".scenario-deluxe" : ".scenario"), true);
+    }
+
+    function installTeams(TeamLogoConfig) {
+        wrap(TeamLogoConfig, "getSmallIconURLForFTeam", (id) => "team." + id + ".logo-small", true);
+        wrap(TeamLogoConfig, "getIconURLForFTeam", (id) => "team." + id + ".logo", true);
+        wrap(TeamLogoConfig, "getLargeIconURLForFTeam", (id) => "team." + id + ".logo-large", true);
+    }
+
+    function set(key, url, owner) {
+        if (typeof key !== "string" || !key || typeof url !== "string" || !url) {
+            log.core.warn("image record " + key + " from " + owner + " has no file");
+            return null;
+        }
+        const previous = images.get(key);
+        if (previous && previous.owner !== owner)
+            log.core.warn("image " + key + ": " + owner + " replaces " + previous.owner);
+        const entry = { owner, url };
+        images.set(key, entry);
+        return { remove() { if (images.get(key) === entry) images.delete(key); } };
+    }
+
+    function removeOwner(owner) {
+        for (const [key, entry] of Array.from(images.entries())) {
+            if (entry.owner === owner)
+                images.delete(key);
+        }
+        for (const [key, entry] of Array.from(flagSources.entries())) {
+            if (entry.owner === owner)
+                flagSources.delete(key);
+        }
+    }
+
+    function teamLogos(id) {
+        return {
+            small: find("team." + id + ".logo-small"),
+            medium: find("team." + id + ".logo"),
+            large: find("team." + id + ".logo-large"),
+        };
+    }
+
+    exports.VARIANTS = VARIANTS;
+    exports.installTracks = installTracks;
+    exports.installTeams = installTeams;
+    exports.set = set;
+    exports.flagFrom = flagFrom;
+    exports.trackForCountry = trackForCountry;
+    exports.find = find;
+    exports.removeOwner = removeOwner;
+    exports.teamLogos = teamLogos;
+    exports.keys = () => Array.from(images.keys());
+});

@@ -4,7 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Result};
+use swofty_formats::unreal::AesKey;
+use swofty_formats::unreal::iostore::{self, Container, StoreEntry};
+use swofty_formats::unreal::pak::PakReader;
+
+use crate::platform::steam::vdf;
+use crate::{Error, Result, formats_at};
 
 /// The key of the game's base paks and containers (zero key GUID), AES-256 in file byte order. Public: the same
 /// key opens F1 Manager 2022, 2023 and 2024.
@@ -23,6 +28,10 @@ pub fn aes_key() -> [u8; 32] {
     key
 }
 
+pub fn key() -> AesKey {
+    AesKey::new(aes_key())
+}
+
 /// The Steam build of the copy in `game_dir`, from the `appmanifest` of the Steam library it is installed in.
 pub fn game_build(game_dir: &Path) -> Option<String> {
     let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
@@ -37,19 +46,89 @@ pub fn game_build(game_dir: &Path) -> Option<String> {
     })
 }
 
+/// The culture the copy in `game_dir` shows its text in: the game language picked for it in Steam, or else the one
+/// set in its own `GameUserSettings.ini`.
+pub fn game_culture(game_dir: &Path) -> Option<String> {
+    steam_culture(game_dir)
+        .map(str::to_owned)
+        .or_else(|| config_culture(&super::super::saved_dir(game_dir)?))
+}
+
+/// The game language picked for the copy in `game_dir` in Steam (its `appmanifest`'s `UserConfig.language`) as one
+/// of the game's culture codes. `None` when Steam doesn't say or the game has no text in that language.
+pub fn steam_culture(game_dir: &Path) -> Option<&'static str> {
+    let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
+    let library = game_dir.parent()?.parent()?;
+    let text = std::fs::read_to_string(library.join(format!("appmanifest_{app}.acf"))).ok()?;
+    let manifest = vdf::parse(&text)?;
+    let language = ["UserConfig", "MountedConfig"]
+        .iter()
+        .find_map(|section| manifest.path(&["AppState", section, "language"])?.str())?;
+    culture_of(language)
+}
+
+/// The culture set in the `GameUserSettings.ini` of the game's `Saved` folder `saved`: `[Internationalization]`
+/// `Culture`, or else its `Language`.
+pub fn config_culture(saved: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(saved.join("Config/Windows/GameUserSettings.ini")).ok()?;
+    let mut section = "";
+    let (mut culture, mut language) = (None, None);
+    for line in text.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        } else if section.eq_ignore_ascii_case("Internationalization")
+            && let Some((key, value)) = line.split_once('=')
+        {
+            let value = Some(value.trim().to_owned()).filter(|v| !v.is_empty());
+            match key.trim() {
+                k if k.eq_ignore_ascii_case("Culture") => culture = value,
+                k if k.eq_ignore_ascii_case("Language") => language = value,
+                _ => {}
+            }
+        }
+    }
+    culture.or(language)
+}
+
+/// The game's culture code for a Steam language name.
+pub fn culture_of(steam_language: &str) -> Option<&'static str> {
+    Some(match steam_language.to_ascii_lowercase().as_str() {
+        "english" => "en",
+        "german" => "de",
+        "spanish" => "es",
+        "latam" => "es-MX",
+        "french" => "fr",
+        "italian" => "it",
+        "japanese" => "ja",
+        "dutch" => "nl",
+        "polish" => "pl",
+        "portuguese" | "brazilian" => "pt",
+        "russian" => "ru",
+        "turkish" => "tr",
+        "schinese" => "zh-Hans",
+        "tchinese" => "zh-Hant",
+        _ => return None,
+    })
+}
+
 pub fn paks_dir(game_dir: &Path) -> PathBuf {
     PAKS_DIR
         .split('/')
         .fold(game_dir.to_path_buf(), |p, part| p.join(part))
 }
 
-/// The game's own files a build reads.
+/// The game's own files a build reads. Paths are below the mount root, such as
+/// `F1Manager24/Content/Database/Volta.uasset`.
 pub trait Stock {
-    /// The size of the stock file at `rel` below the mount root, such as
-    /// `F1Manager24/Content/UIGameface/js/config/RequireConfig.js`, from the pak index alone.
+    /// The size of the stock file at `rel`, from the pak index alone.
     fn size(&self, rel: &str) -> Result<u64>;
-    /// The stock package at `rel` below the mount root, such as `F1Manager24/Content/Database/Volta.uasset`.
+    /// The stock file at `rel` in the base paks.
+    fn file(&self, rel: &str) -> Result<Vec<u8>>;
+    /// The stock package at `rel`.
     fn package(&self, rel: &str) -> Result<Vec<u8>>;
+    /// The stock package's store entry: the export counts and imported packages the loader reads from its
+    /// container's header. A package that replaces it, or a copy of it under another name, keeps that entry.
+    fn store_entry(&self, rel: &str) -> Result<StoreEntry>;
 }
 
 /// The base paks and containers of the copy in `game_dir`, never the mod folders.
@@ -95,16 +174,66 @@ impl Paks {
     }
 }
 
+impl Paks {
+    /// The base container holding the package at `rel`. The global container holds no packages.
+    fn container_of(&self, rel: &str) -> Result<Container> {
+        let key = key();
+        for utoc in self.containers("utoc") {
+            let global = utoc.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("global"));
+            if global {
+                continue;
+            }
+            let c = Container::open(&utoc, Some(&key)).map_err(formats_at(&utoc))?;
+            if c.file(rel).is_some() {
+                return Ok(c);
+            }
+        }
+        Err(Error::Other(format!(
+            "{rel} is in none of the game's containers in {}",
+            self.dir.display()
+        )))
+    }
+}
+
+impl Paks {
+    fn pak_of(&self, rel: &str) -> Result<PakReader> {
+        let key = key();
+        for pak in self.containers("pak") {
+            let reader = PakReader::open(&pak, Some(&key)).map_err(formats_at(&pak))?;
+            if reader.entry(rel).is_some() {
+                return Ok(reader);
+            }
+        }
+        Err(Error::Other(format!(
+            "{rel} is in none of the game's paks in {}",
+            self.dir.display()
+        )))
+    }
+}
+
 impl Stock for Paks {
     fn size(&self, rel: &str) -> Result<u64> {
-        Err(Error::Other(format!(
-            "{rel}: reading the game's own pak index needs swofty_formats::unreal::pak"
-        )))
+        let reader = self.pak_of(rel)?;
+        Ok(reader.entry(rel).map_or(0, |e| e.uncompressed_size))
+    }
+
+    fn file(&self, rel: &str) -> Result<Vec<u8>> {
+        Ok(self.pak_of(rel)?.read(rel)?)
     }
 
     fn package(&self, rel: &str) -> Result<Vec<u8>> {
-        Err(Error::Other(format!(
-            "{rel}: reading the game's own containers needs swofty_formats::unreal::iostore"
-        )))
+        Ok(self.container_of(rel)?.read(rel)?)
+    }
+
+    fn store_entry(&self, rel: &str) -> Result<StoreEntry> {
+        let name = iostore::package_name(rel)
+            .ok_or_else(|| Error::Other(format!("{rel} is not a cooked package path")))?;
+        self.container_of(rel)?
+            .store_entry(iostore::package_id(&name))?
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "the game's container header has no store entry for {name}"
+                ))
+            })
     }
 }

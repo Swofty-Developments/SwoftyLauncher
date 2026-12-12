@@ -60,9 +60,10 @@ fn launcher_terms(p: Palette) -> Div {
     v_flex()
         .gap(px(10.))
         .child(paragraph(
-            tr("Swofty Launcher is a free launcher and mod loader for F1 25 and Overcooked 2. It is an \
-                independent community project, not affiliated with, endorsed by or sponsored by Electronic Arts, \
-                Codemasters, Formula 1, any Formula 1 team or driver, Team17 or Ghost Town Games."),
+            tr("Swofty Launcher is a free launcher and mod loader for F1 25, Overcooked 2 and F1 Manager \
+                2024. It is an independent community project, not affiliated with, endorsed by or sponsored \
+                by Electronic Arts, Codemasters, Formula 1, any Formula 1 team or driver, Team17, Ghost Town \
+                Games or Frontier Developments."),
             p,
         ))
         .child(paragraph(
@@ -85,9 +86,9 @@ fn overcooked_2_terms(p: Palette) -> Div {
 fn f1_manager_24_terms(p: Palette) -> Div {
     paragraph(
         tr(
-            "Swofty Launcher is not affiliated with, endorsed by or sponsored by Frontier Developments. It puts your \
-            F1 Manager 2024 addons in the game's mod folder, where they stay between sessions, and leaves the game's \
-            own files alone; Restore game files in Settings takes them back out.",
+            "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game \
+            loads mods from, so they stay between sessions. The game's own files are never changed, and \
+            Settings can take the addons back out at any time.",
         ),
         p,
     )

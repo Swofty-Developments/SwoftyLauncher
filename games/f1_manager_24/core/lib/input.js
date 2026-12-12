@@ -7,9 +7,9 @@ define(["require", "exports", "./log"], function (require, exports, log) {
     const COMMANDS = {
         UI_Cancel: "back",
         UI_Left: "previous",
-        UI_TabPrev: "previous",
+        UI_TabPrev: "tab-previous",
         UI_Right: "next",
-        UI_TabNext: "next",
+        UI_TabNext: "tab-next",
         UI_Up: "up",
         UI_Down: "down",
         UI_Select: "select",

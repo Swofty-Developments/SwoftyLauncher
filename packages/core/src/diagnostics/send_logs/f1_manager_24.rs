@@ -1,6 +1,6 @@
-//! F1 Manager 2024 in a bundle: under `f1_manager_24/`, its addons, the record of the addon files Play keeps in the
-//! game folder, the newest sessions, the game's own Unreal logs and its newest crash report, and the summary's
-//! F1 Manager 2024 line and section, read from them.
+//! F1 Manager 2024 in a bundle: under `f1_manager_24/`, its addons, the record of the addon files Play keeps, the
+//! newest sessions, the game's newest crash report (the shipping game writes no log file; a crash leaves a folder in
+//! `Saved/Crashes/`), any Unreal logs there are, and the summary's F1 Manager 2024 line and section, read from them.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -27,6 +27,12 @@ pub(super) const UE_LOG_CAP: u64 = 2 << 20;
 const UE_LOGS: usize = 2;
 /// A text file of the newest crash report is cut to this.
 const CRASH_CAP: u64 = 256 << 10;
+/// The newest crash report's minidump is sent when it is smaller than this, and left out otherwise.
+const DUMP_CAP: u64 = 2 << 20;
+/// The endings of the files of a crash report folder that are sent as text.
+const CRASH_TEXT: [&str; 3] = [".runtime-xml", ".log", ".txt"];
+/// The file of a crash report with the engine's own account of the crash.
+const CRASH_CONTEXT: &str = "CrashContext.runtime-xml";
 /// How much of the end of the newest Unreal log the summary reads.
 const LOG_READ: u64 = 4 << 20;
 const ERROR_LINES: usize = 40;
@@ -98,16 +104,25 @@ impl F1Manager24 {
         logs.into_iter().take(UE_LOGS).map(|(_, p)| p).collect()
     }
 
-    /// The game's newest crash report folder.
-    fn newest_crash(&self) -> Option<PathBuf> {
-        let dir = self.saved_dir()?.join("Crashes");
-        std::fs::read_dir(dir)
+    /// The game's crash report folders, the newest first.
+    fn crashes(&self) -> Vec<PathBuf> {
+        let Some(dir) = self.saved_dir().map(|d| d.join("Crashes")) else {
+            return Vec::new();
+        };
+        let mut crashes: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.is_dir())
-            .max_by_key(|p| modified(p))
+            .map(|p| (modified(&p), p))
+            .collect();
+        crashes.sort_by(|a, b| b.cmp(a));
+        crashes.into_iter().map(|(_, p)| p).collect()
+    }
+
+    fn newest_crash(&self) -> Option<PathBuf> {
+        self.crashes().into_iter().next()
     }
 
     /// The header's F1 Manager 2024 line: where the copy Play uses is, and when the newest session started.
@@ -188,7 +203,7 @@ impl F1Manager24 {
                 format!(
                     "{} in {} (applied.json): {}",
                     a.files.len(),
-                    applied::MODS_DIR,
+                    kept_in(&a),
                     names.join(", ")
                 )
             }
@@ -203,13 +218,11 @@ impl F1Manager24 {
             );
         }
         if let Some(dir) = self.game_dir() {
-            let ours = applied::Applied::read(&self.store)
-                .map(|a| a.files)
-                .unwrap_or_default();
+            let ours = applied::Applied::read(&self.store);
             at(
                 &mut out,
                 "Player's paks",
-                &listed(&applied::players_paks(&dir, &ours)),
+                &listed(&applied::players_paks(&dir, ours.as_ref())),
             );
         }
         self.store_lines(&mut out);
@@ -241,14 +254,32 @@ impl F1Manager24 {
                     }
                 }
             }
-            None => at(&mut out, "Unreal log", "none found"),
-        }
-        if let Some(crash) = self.newest_crash() {
-            at(
+            None => at(
                 &mut out,
-                "Newest crash",
-                &format!("{} ({DIR}/crash/)", file_name(&crash)),
-            );
+                "Unreal log",
+                "none: the shipping game writes no log file (a crash leaves a report in Saved/Crashes)",
+            ),
+        }
+        let crashes = self.crashes();
+        match crashes.first() {
+            Some(crash) => {
+                let when = modified(crash)
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or_else(|_| "?".to_owned(), |d| crate::catalog::iso(d.as_secs() as i64));
+                at(
+                    &mut out,
+                    "Newest crash",
+                    &format!(
+                        "{} at {when}, {} report(s) in Saved/Crashes ({DIR}/crash/)",
+                        file_name(crash),
+                        crashes.len()
+                    ),
+                );
+                if let Some(message) = crash_message(&crash.join(CRASH_CONTEXT)) {
+                    at(&mut out, "Crash message", &message);
+                }
+            }
+            None => at(&mut out, "Crashes", "none in Saved/Crashes"),
         }
         out
     }
@@ -282,9 +313,9 @@ impl F1Manager24 {
 }
 
 impl Collector {
-    /// The `f1_manager_24/` part: the addons, the record of the files kept in the game folder, every file of the
-    /// newest sessions, the game's newest Unreal logs cut to their start and end, and the newest crash report's
-    /// text files.
+    /// The `f1_manager_24/` part: the addons, the record of the files Play keeps, every file of the newest sessions,
+    /// the game's newest Unreal logs cut to their start and end, if there are any, and the newest crash report's text
+    /// files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its minidump when that is small.
     pub(super) fn f1_manager_24(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
             return;
@@ -314,21 +345,75 @@ impl Collector {
         if let Some(crash) = f1m.newest_crash() {
             let name = file_name(&crash);
             for (rel, file) in files_under(&crash, 1) {
-                if rel.ends_with(".dmp") {
+                let to = format!("{DIR}/crash/{name}/{rel}");
+                let lower = rel.to_ascii_lowercase();
+                if lower.ends_with(".log") {
+                    self.file_with_head(to, &file, CRASH_CAP, UE_LOG_HEAD);
+                } else if CRASH_TEXT.iter().any(|e| lower.ends_with(e)) {
+                    self.file_capped(to, &file, None, CRASH_CAP);
+                } else if lower.ends_with(".dmp") {
+                    let len = std::fs::metadata(&file).map_or(u64::MAX, |m| m.len());
+                    if len < DUMP_CAP && len <= self.budget() {
+                        self.file_capped(to, &file, None, DUMP_CAP);
+                    } else {
+                        self.skipped
+                            .push(format!("{to}: a minidump of {len} bytes, left out"));
+                    }
+                } else {
                     self.skipped
-                        .push(format!("{DIR}/crash/{name}/{rel}: a minidump, left out"));
-                    continue;
+                        .push(format!("{to}: not a text file of the report, left out"));
                 }
-                self.file_capped(format!("{DIR}/crash/{name}/{rel}"), &file, None, CRASH_CAP);
             }
         }
     }
+}
+
+/// The first line of the `ErrorMessage` of the crash report context at `path`, which the engine writes in UTF-8 or
+/// UTF-16.
+fn crash_message(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let body = bytes.strip_prefix(&[0xFF, 0xFE][..]).unwrap_or(&bytes);
+    let text = if body.len() != bytes.len()
+        || (body.len() > 1 && body.iter().skip(1).step_by(2).take(64).all(|b| *b == 0))
+    {
+        let units: Vec<u16> = body
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let start = text.find("<ErrorMessage>")? + "<ErrorMessage>".len();
+    let end = text[start..].find("</ErrorMessage>")? + start;
+    let line = text[start..end]
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())?
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
+    Some(line.chars().take(300).collect())
 }
 
 fn modified(path: &Path) -> SystemTime {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Where the files of `a` are, short: `F1Manager24/Content/Paks/~mods` or `Saved/Paks` for the places Play uses.
+fn kept_in(a: &applied::Applied) -> String {
+    let dir = a.files_dir();
+    if dir == applied::mods_dir(&a.game_dir) {
+        applied::MODS_DIR.to_owned()
+    } else if game::saved_dir(&a.game_dir).is_some_and(|s| s.join(game::SAVED_PAKS) == dir) {
+        "Saved/Paks".to_owned()
+    } else {
+        dir.display().to_string()
+    }
 }
 
 fn listed(items: &[String]) -> String {

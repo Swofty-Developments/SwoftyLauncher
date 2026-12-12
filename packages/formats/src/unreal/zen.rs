@@ -1,7 +1,10 @@
 //! Cooked zen packages as UE 5.1 writes them: the package summary, name map, import map, export map and export bundles,
-//! enough to read one export's serialized bytes and to swap them for bytes of another length.
+//! enough to read one export's serialized bytes, to swap them for bytes of another length, and to change the name map
+//! or the package's own name.
 
 use crate::bytes::Reader;
+use crate::unreal::archive::{put_u32, put_u64};
+use crate::unreal::cityhash::{city_hash64, name_id};
 use crate::unreal::iostore::StoreEntry;
 use crate::{Error, Result};
 
@@ -9,6 +12,10 @@ const SUMMARY_SIZE: usize = 44;
 const EXPORT_SIZE: usize = 72;
 const BUNDLE_SIZE: usize = 16;
 const COMMAND_SERIALIZE: u32 = 1;
+/// The summary's header size and section offsets, which move when the name map changes size.
+const SHIFTED: [usize; 6] = [4, 24, 28, 32, 36, 40];
+const PUBLIC_EXPORT_HASH: usize = 56;
+const MAPPED_INDEX_MASK: u32 = 0x3fff_ffff;
 
 /// One entry of the export map. `serial_offset` is as stored: UE counts it in the cooked package, so the first
 /// export starts at the summary's cooked header size, while some mod tools count it from the end of the zen header.
@@ -17,8 +24,18 @@ pub struct Export {
     pub serial_offset: u64,
     pub serial_size: u64,
     pub name: String,
+    /// The export this one sits in, as an export index; `None` for a top-level object.
+    pub outer: Option<usize>,
     pub class_index: u64,
     pub public_export_hash: u64,
+}
+
+/// One name of a name map as stored: its hash, whether it is UTF-16, and its bytes.
+#[derive(Debug, Clone, Copy)]
+struct StoredName<'a> {
+    hash: u64,
+    wide: bool,
+    bytes: &'a [u8],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +54,13 @@ pub struct Package<'a> {
     pub names: Vec<String>,
     pub imports: Vec<u64>,
     exports: Vec<Export>,
-    serial_base: u64,
+    /// Each export's name as stored: its index in the name map and its number (0 for none, else the suffix + 1).
+    export_names: Vec<(usize, u32)>,
+    /// Where each export's bytes start, from the end of the header: the loader reads them in export bundle order,
+    /// one after the other from each bundle's serial offset, which need not follow the exports' cooked offsets.
+    data_at: Vec<usize>,
+    name_map: usize,
+    hashes: usize,
     export_map: usize,
     commands: Vec<(u32, u32)>,
     bundles: Vec<Bundle>,
@@ -113,6 +136,7 @@ impl<'a> Package<'a> {
             let n = r.u32()? as usize;
             r.take(n.checked_mul(20).ok_or(Error::Eof(r.pos))?)?;
         }
+        let name_map = r.pos;
         let names = names(&mut r)?;
         if r.pos > hashes_at {
             return Err(Error::Format("the name map runs into the import map".into()));
@@ -129,13 +153,15 @@ impl<'a> Package<'a> {
             .collect::<Result<Vec<_>>>()?;
 
         let mut exports = Vec::new();
-        for i in 0..(bundle_entries_at - exports_at) / EXPORT_SIZE {
+        let mut export_names = Vec::new();
+        let count = (bundle_entries_at - exports_at) / EXPORT_SIZE;
+        for i in 0..count {
             let mut r = Reader::new(data, exports_at + i * EXPORT_SIZE);
             let serial_offset = r.u64()?;
             let serial_size = r.u64()?;
-            let name_at = r.u32()? as usize;
-            r.u32()?;
-            let _outer = r.u64()?;
+            let name_at = (r.u32()? & MAPPED_INDEX_MASK) as usize;
+            let number = r.u32()?;
+            let outer = r.u64()?;
             let class_index = r.u64()?;
             r.u64()?;
             r.u64()?;
@@ -145,9 +171,11 @@ impl<'a> Package<'a> {
                 serial_offset,
                 serial_size,
                 name,
+                outer: (outer >> 62 == 0 && (outer as usize) < count).then_some(outer as usize),
                 class_index,
                 public_export_hash,
             });
+            export_names.push((name_at, number));
         }
 
         let mut r = Reader::new(data, bundle_entries_at);
@@ -197,9 +225,24 @@ impl<'a> Package<'a> {
         } else {
             0
         };
+        let mut data_at: Vec<Option<u64>> = vec![None; exports.len()];
+        for b in &bundles {
+            let mut at = b.serial_offset;
+            for &(export, command) in &commands[b.first as usize..(b.first + b.count) as usize] {
+                if command == COMMAND_SERIALIZE {
+                    data_at[export as usize] = Some(at);
+                    at = at.saturating_add(exports[export as usize].serial_size);
+                }
+            }
+        }
+        let data_at: Vec<u64> = data_at
+            .iter()
+            .zip(&exports)
+            .map(|(at, e)| at.unwrap_or(e.serial_offset.saturating_sub(serial_base)))
+            .collect();
         let data_len = (data.len() - header_size) as u64;
         for (i, e) in exports.iter().enumerate() {
-            let end = (e.serial_offset - serial_base).checked_add(e.serial_size);
+            let end = data_at[i].checked_add(e.serial_size);
             if end.is_none_or(|end| end > data_len) {
                 return Err(Error::Format(format!(
                     "export {i} ({}) lies outside the package's {data_len} bytes of export data",
@@ -215,7 +258,10 @@ impl<'a> Package<'a> {
             names,
             imports,
             exports,
-            serial_base,
+            export_names,
+            data_at: data_at.into_iter().map(|at| at as usize).collect(),
+            name_map,
+            hashes: hashes_at,
             export_map: exports_at,
             commands,
             bundles,
@@ -236,12 +282,12 @@ impl<'a> Package<'a> {
             .exports
             .get(export)
             .ok_or_else(|| Error::Format(format!("the package has no export {export}")))?;
-        let start = self.data_at(e);
+        let start = self.data_at(export);
         Ok(&self.data[start..start + e.serial_size as usize])
     }
 
-    fn data_at(&self, e: &Export) -> usize {
-        self.header_size + (e.serial_offset - self.serial_base) as usize
+    fn data_at(&self, export: usize) -> usize {
+        self.header_size + self.data_at[export]
     }
 
     /// The store entry a container header needs for this package, when it imports no other packages. A package
@@ -262,22 +308,6 @@ impl<'a> Package<'a> {
         })
     }
 
-    fn bundle_offsets(&self, sizes: &[u64]) -> Vec<u64> {
-        let mut at = 0;
-        self.bundles
-            .iter()
-            .map(|b| {
-                let start = at;
-                for &(export, command) in &self.commands[b.first as usize..(b.first + b.count) as usize] {
-                    if command == COMMAND_SERIALIZE {
-                        at += sizes[export as usize];
-                    }
-                }
-                start
-            })
-            .collect()
-    }
-
     /// The package with export `export`'s serialized bytes replaced by `bytes`, of any length. The exports after
     /// it move, so their offsets, and the export bundles' serial offsets, are rewritten.
     pub fn replace_export(&self, export: usize, bytes: &[u8]) -> Result<Vec<u8>> {
@@ -285,12 +315,6 @@ impl<'a> Package<'a> {
             .exports
             .get(export)
             .ok_or_else(|| Error::Format(format!("the package has no export {export}")))?;
-        let sizes: Vec<u64> = self.exports.iter().map(|e| e.serial_size).collect();
-        let bundles_follow_sizes = self
-            .bundle_offsets(&sizes)
-            .iter()
-            .zip(&self.bundles)
-            .all(|(&want, b)| want == b.serial_offset);
         let old_end = old.serial_offset + old.serial_size;
         for (i, e) in self.exports.iter().enumerate() {
             let overlaps = e.serial_offset < old_end && e.serial_offset + e.serial_size > old.serial_offset;
@@ -301,7 +325,7 @@ impl<'a> Package<'a> {
             }
         }
 
-        let start = self.data_at(old);
+        let start = self.data_at(export);
         let end = start + old.serial_size as usize;
         let mut out = Vec::with_capacity(self.data.len() - (end - start) + bytes.len());
         out.extend_from_slice(&self.data[..start]);
@@ -309,8 +333,6 @@ impl<'a> Package<'a> {
         out.extend_from_slice(&self.data[end..]);
 
         let new_size = bytes.len() as u64;
-        let mut new_sizes = sizes;
-        new_sizes[export] = new_size;
         for (i, e) in self.exports.iter().enumerate() {
             let at = self.export_map + i * EXPORT_SIZE;
             if i == export {
@@ -322,13 +344,174 @@ impl<'a> Package<'a> {
                 out[at..at + 8].copy_from_slice(&moved.to_le_bytes());
             }
         }
-        if bundles_follow_sizes {
-            for (i, offset) in self.bundle_offsets(&new_sizes).into_iter().enumerate() {
+        let holder = self.bundles.iter().position(|b| {
+            self.commands[b.first as usize..(b.first + b.count) as usize]
+                .iter()
+                .any(|&(e, command)| e as usize == export && command == COMMAND_SERIALIZE)
+        });
+        if let Some(holder) = holder {
+            for (i, b) in self.bundles.iter().enumerate().skip(holder + 1) {
                 let at = self.graph + i * BUNDLE_SIZE;
-                out[at..at + 8].copy_from_slice(&offset.to_le_bytes());
+                let moved = b.serial_offset - old.serial_size + new_size;
+                out[at..at + 8].copy_from_slice(&moved.to_le_bytes());
             }
         }
         Ok(out)
+    }
+
+    /// Export `export`'s path inside the package with the name map `names`, as its public export hash is made
+    /// from: the names of its outers and its own, joined by `/`, such as `Lvl_Bahrain_C/ReceiveBeginPlay`.
+    fn export_path(&self, names: &[String], export: usize) -> String {
+        let mut parts = Vec::new();
+        let mut at = Some(export);
+        while let Some(i) = at.filter(|_| parts.len() <= self.exports.len()) {
+            let (name, number) = self.export_names[i];
+            let name = names.get(name).map_or("", String::as_str);
+            parts.push(match number {
+                0 => name.to_owned(),
+                n => format!("{name}_{}", n - 1),
+            });
+            at = self.exports[i].outer;
+        }
+        parts.reverse();
+        parts.join("/")
+    }
+
+    /// The package under the name `name`, such as `/Game/Circuits/Sochi/Lvl_Sochi` for a copy of
+    /// `/Game/Circuits/Bahrain/Lvl_Bahrain`. Every use of the old package name and of its last path part (the
+    /// asset's own name, `Lvl_Bahrain`) changes, and so does the public export hash of every export whose path
+    /// changes with it, so other packages find the asset under its new name. Objects named after the asset with
+    /// more to their names (`Lvl_Bahrain_C`) keep them.
+    pub fn rename(&self, name: &str) -> Result<Vec<u8>> {
+        let short = |n: &str| n.rsplit('/').next().unwrap_or(n).to_owned();
+        let (old_name, old_short, new_short) = (self.name.clone(), short(&self.name), short(name));
+        let names: Vec<String> = self
+            .names
+            .iter()
+            .map(|n| match n {
+                n if *n == old_name => name.to_owned(),
+                n if *n == old_short => new_short.clone(),
+                n => n.clone(),
+            })
+            .collect();
+        let mut hashes = Vec::new();
+        for (i, e) in self.exports.iter().enumerate() {
+            let (old, new) = (self.export_path(&self.names, i), self.export_path(&names, i));
+            if e.public_export_hash == 0 || old == new {
+                continue;
+            }
+            if name_id(&old) != e.public_export_hash {
+                return Err(Error::Format(format!(
+                    "export {i} ({old}) has a public export hash that is not its path's, so it cannot be renamed"
+                )));
+            }
+            hashes.push((i, name_id(&new)));
+        }
+        self.rewrite_names(&names, &hashes)
+    }
+
+    /// The package with the name map `names` in place of its own. `names` keeps the meaning of every index the
+    /// package uses, so it is the old map with some names changed and perhaps new ones at the end. Unchanged names
+    /// keep their stored bytes and hashes; changed and new ones must be ASCII and are hashed as Unreal hashes names
+    /// (CityHash64 of the lowercased name).
+    pub fn with_names(&self, names: &[String]) -> Result<Vec<u8>> {
+        self.rewrite_names(names, &[])
+    }
+
+    fn rewrite_names(&self, names: &[String], public_hashes: &[(usize, u64)]) -> Result<Vec<u8>> {
+        if names.len() < self.names.len() {
+            return Err(Error::Format(format!(
+                "a new name map of {} names would drop names the package uses ({} now)",
+                names.len(),
+                self.names.len()
+            )));
+        }
+        let (hash_version, stored) = self.stored_names()?;
+        let mut hashes = Vec::with_capacity(8 * names.len());
+        let mut headers = Vec::with_capacity(2 * names.len());
+        let mut strings = Vec::new();
+        for (i, n) in names.iter().enumerate() {
+            let (hash, wide, bytes) = match stored.get(i) {
+                Some(s) if self.names[i] == *n => (s.hash, s.wide, s.bytes.to_vec()),
+                _ if n.is_ascii() => (
+                    city_hash64(n.to_ascii_lowercase().as_bytes()),
+                    false,
+                    n.as_bytes().to_vec(),
+                ),
+                _ => return Err(Error::Format(format!("the new name {n:?} is not ASCII"))),
+            };
+            let len = if wide { bytes.len() / 2 } else { bytes.len() };
+            if len > 0x7fff {
+                return Err(Error::Format(format!(
+                    "the name {n:?} is too long for a name map"
+                )));
+            }
+            put_u64(&mut hashes, hash);
+            headers.push((len >> 8) as u8 | if wide { 0x80 } else { 0 });
+            headers.push(len as u8);
+            if wide && strings.len() % 2 == 1 {
+                strings.push(0);
+            }
+            strings.extend_from_slice(&bytes);
+        }
+        let mut map = Vec::with_capacity(16 + hashes.len() + headers.len() + strings.len());
+        put_u32(&mut map, names.len() as u32);
+        put_u32(&mut map, strings.len() as u32);
+        put_u64(&mut map, hash_version);
+        map.extend_from_slice(&hashes);
+        map.extend_from_slice(&headers);
+        map.extend_from_slice(&strings);
+
+        let delta = map.len() as i64 - (self.hashes - self.name_map) as i64;
+        let mut out = Vec::with_capacity((self.data.len() as i64 + delta) as usize);
+        out.extend_from_slice(&self.data[..self.name_map]);
+        out.extend_from_slice(&map);
+        out.extend_from_slice(&self.data[self.hashes..]);
+        for at in SHIFTED {
+            let v = u32::from_le_bytes(out[at..at + 4].try_into().expect("4 bytes")) as i64 + delta;
+            out[at..at + 4].copy_from_slice(&(v as u32).to_le_bytes());
+        }
+        let export_map = (self.export_map as i64 + delta) as usize;
+        for &(i, hash) in public_hashes {
+            let at = export_map + i * EXPORT_SIZE + PUBLIC_EXPORT_HASH;
+            out[at..at + 8].copy_from_slice(&hash.to_le_bytes());
+        }
+        Ok(out)
+    }
+
+    /// The name map as stored: its hash version and its names.
+    fn stored_names(&self) -> Result<(u64, Vec<StoredName<'a>>)> {
+        let mut r = Reader::new(self.data, self.name_map);
+        let n = r.u32()? as usize;
+        if n == 0 {
+            return Ok((0xc164_0000, Vec::new()));
+        }
+        r.u32()?;
+        let hash_version = r.u64()?;
+        let hashes = r.take(8 * n)?;
+        let headers = r.take(2 * n)?;
+        let start = r.pos;
+        let mut out = Vec::with_capacity(n);
+        for (h, hash) in headers.chunks_exact(2).zip(hashes.chunks_exact(8)) {
+            let wide = h[0] & 0x80 != 0;
+            let len = ((h[0] & 0x7f) as usize) << 8 | h[1] as usize;
+            if wide && (r.pos - start) % 2 == 1 {
+                r.take(1)?;
+            }
+            let bytes = r.take(if wide { 2 * len } else { len })?;
+            out.push(StoredName {
+                hash: u64::from_le_bytes(hash.try_into().expect("8 bytes")),
+                wide,
+                bytes,
+            });
+        }
+        if r.pos != self.hashes {
+            return Err(Error::Format(format!(
+                "{} bytes lie between the name map and the import hashes, so the name map cannot be rewritten",
+                self.hashes as i64 - r.pos as i64
+            )));
+        }
+        Ok((hash_version, out))
     }
 
     /// Where in export `export` a byte array (an `i32` count and that many bytes) starting with `prefix` begins:
@@ -484,8 +667,10 @@ pub(crate) mod tests {
         }
         put_u32(&mut out, 0);
         assert_eq!(out.len(), header_size);
-        for e in exports {
-            out.extend_from_slice(e);
+        for &(e, c) in &commands {
+            if c == COMMAND_SERIALIZE {
+                out.extend_from_slice(&exports[e as usize]);
+            }
         }
         out
     }
@@ -534,6 +719,7 @@ pub(crate) mod tests {
         assert_eq!(p.exports()[2].serial_offset, COOKED_HEADER_SIZE + 5);
         assert_eq!(p.export_bundle_count(), 2);
         assert_eq!(p.export_data(2).unwrap(), export_bytes(2, 300));
+        assert_eq!(p.export_data(0).unwrap(), export_bytes(0, 5));
         assert_eq!(p.export_data(1).unwrap(), b"");
         assert!(p.export_data(3).is_err());
     }
@@ -618,6 +804,86 @@ pub(crate) mod tests {
         }
         assert!(p.find_byte_array(0, b"nothing like it").unwrap().is_none());
         assert!(p.byte_array(0, 0).is_err());
+    }
+
+    fn set_export(data: &mut [u8], export_map: usize, export: usize, field: usize, v: u64) {
+        let at = export_map + export * EXPORT_SIZE + field;
+        data[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+
+    /// A package `/Game/Maps/Old` whose export 0 is the asset `Old` and export 1 sits in it, both public.
+    fn level_like() -> Vec<u8> {
+        let exports = [export_bytes(0, 30), export_bytes(1, 5)];
+        let data = package_with(
+            "/Game/Maps/Old",
+            &exports,
+            &[&[(0, 0), (1, 0)], &[(0, 1), (1, 1)]],
+            &[SCRIPT_IMPORT],
+        );
+        let p = Package::parse(&data).unwrap();
+        let mut names = p.names.clone();
+        names[0] = "Old".into();
+        let mut data = p.with_names(&names).unwrap();
+        let map = Package::parse(&data).unwrap().export_map;
+        set_export(&mut data, map, 0, PUBLIC_EXPORT_HASH, name_id("Old"));
+        set_export(&mut data, map, 1, 24, 0);
+        set_export(&mut data, map, 1, PUBLIC_EXPORT_HASH, name_id("Old/Export1"));
+        data
+    }
+
+    #[test]
+    fn rewrites_the_name_map_and_moves_what_follows() {
+        let data = sample_package("/Game/Things/Thing", &[5, 0, 300], &[2, 0, 1]);
+        let p = Package::parse(&data).unwrap();
+        assert_eq!(p.with_names(&p.names).unwrap(), data);
+
+        let mut names = p.names.clone();
+        names[1] = "AMuchLongerNameThanBefore".into();
+        names.push("ERaceTrack::Sochi".into());
+        let out = p.with_names(&names).unwrap();
+        let q = Package::parse(&out).unwrap();
+        assert_eq!(q.names, names);
+        assert_eq!(q.name, "/Game/Things/Thing");
+        assert_eq!(q.imports, p.imports);
+        assert_eq!(q.exports()[1].name, "AMuchLongerNameThanBefore");
+        for (i, n) in [5, 0, 300].into_iter().enumerate() {
+            assert_eq!(q.export_data(i).unwrap(), export_bytes(i, n));
+        }
+        let (_, stored) = q.stored_names().unwrap();
+        for (n, s) in names.iter().zip(stored) {
+            assert_eq!(s.hash, city_hash64(n.to_lowercase().as_bytes()), "{n}");
+            assert!(!s.wide);
+            assert_eq!(s.bytes, n.as_bytes());
+        }
+        assert!(p.with_names(&names[..2]).is_err());
+        names[0] = "Not ASCII \u{e9}".into();
+        assert!(p.with_names(&names).is_err());
+    }
+
+    #[test]
+    fn renames_a_package_its_asset_and_their_public_export_hashes() {
+        let data = level_like();
+        let p = Package::parse(&data).unwrap();
+        assert_eq!(p.exports()[1].outer, Some(0));
+        assert_eq!(p.exports()[0].outer, None);
+        let out = p.rename("/Game/Elsewhere/New").unwrap();
+        let q = Package::parse(&out).unwrap();
+        assert_eq!(q.name, "/Game/Elsewhere/New");
+        assert_eq!(q.exports()[0].name, "New");
+        assert_eq!(q.exports()[0].public_export_hash, name_id("New"));
+        assert_eq!(q.exports()[1].public_export_hash, name_id("New/Export1"));
+        assert_eq!(q.export_data(0).unwrap(), export_bytes(0, 30));
+        assert_eq!(q.export_data(1).unwrap(), export_bytes(1, 5));
+        assert_eq!(q.rename("/Game/Maps/Old").unwrap(), data);
+
+        let mut wrong = data.clone();
+        set_export(&mut wrong, p.export_map, 0, PUBLIC_EXPORT_HASH, 0x1234);
+        assert!(
+            Package::parse(&wrong)
+                .unwrap()
+                .rename("/Game/Elsewhere/New")
+                .is_err()
+        );
     }
 
     #[test]

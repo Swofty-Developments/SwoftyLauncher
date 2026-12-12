@@ -1,36 +1,61 @@
-// Swofty Core for F1 Manager 2024. One patched line in the game's bootstrap requires this module in every Gameface
-// view; it reads swofty/registry.json, loads the game modules it builds on, installs the SWOFTY menu and loads each
-// enabled addon's entry module in load order, giving each its own scoped API.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/session", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard"], function (require, exports, log, game, data, events, style, screens, session, slots, menu, entry, input, guard) {
+// Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
+// js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
+// ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./lib/bridge", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge, race, strings, images, fonts, elements) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
-    const VERSION = "0.1.0";
+    const VERSION = "0.2.0";
+    const STD_VERSION = "1.0.0";
     const POLL_MS = 250;
+    const OPTIONS_SYNC_MS = 1000;
     const ADDON_TIMEOUT_MS = 15000;
     const ENGINE_TIMEOUT_MS = 60000;
     const RENDER_TIMEOUT_MS = 120000;
-    const GAME_MODULES = {
+    const EARLY_MODULES = {
         preact: "common/lib/preact",
+        Engine: "common/core/Engine",
+        Localisation: "common/core/Localisation",
+        System: "common/core/System",
+        TrackUtil: "project/utils/TrackUtil",
+        TeamLogoConfig: "project/utils/TeamLogoConfig",
+    };
+    const LATE_MODULES = {
         DataStore: "common/core/DataStore",
         DataStoreHelper: "common/util/DataStoreHelper",
-        Engine: "common/core/Engine",
         Input: "common/core/Input",
         InputTypes: "common/core/InputTypes",
         Focus: "common/core/Focus",
         GameTypes: "project/data/GameTypes",
-        Localisation: "common/core/Localisation",
     };
+    const WEEKEND_MODULES = {
+        RaceWeekendNavigation: "project/utils/RaceWeekendNavigation",
+        RaceWeekendScreens: "project/data/RaceWeekendScreens",
+    };
+    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track"];
+    const OPTIONS_STORE = "swofty.f1m.options";
+    const TRACK_IDS = {
+        albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
+        red_bull_ring: 9, silverstone: 10, jeddah: 11, hungaroring: 12, spa_francorchamps: 13, monza: 14,
+        marina_bay: 15, sochi: 16, suzuka: 17, hermanos_rodriguez: 18, circuit_of_the_americas: 19, interlagos: 20,
+        yas_marina: 21, miami: 22, zandvoort: 23, imola: 24, vegas: 25, qatar: 26,
+    };
+    const CAS_MODULE = "project/utils/CASRaceCalendarUtils";
 
     const bus = events.bus;
-    const status = { core: VERSION, view: null, loaded: [], failed: [], booted: false };
+    const status = { core: VERSION, std: STD_VERSION, view: null, loaded: [], failed: [], booted: false };
     const addons = [];
     const owned = new Map();
-    let registry = { schema: 1, addons: [], tracks: [] };
+    const stds = new Map();
+    const entryModules = new Map();
+    const liveTypes = new WeakMap();
+    let registry = { schema: 1, addons: [], tracks: [], records: {} };
     let modules = {};
     let screen = null;
     let pollTimer = 0;
     let frameRequested = false;
+    let earlyDone = null;
+    const early = new Promise((resolve) => { earlyDone = resolve; });
     let lastFrame = 0;
 
     function viewName() {
@@ -84,24 +109,24 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return base;
     }
 
-    function cssToken(value, fallback) {
-        const text = String(value === undefined || value === null ? fallback : value);
-        return /^[A-Za-z0-9 _-]+$/.test(text) ? text : fallback;
+    function uiRoot() {
+        return baseUrl().replace(/swofty\/$/, "");
     }
 
-    function fontFace(family, url, opts, owner) {
-        if (typeof family !== "string" || !/^[A-Za-z0-9 _-]+$/.test(family))
-            throw new TypeError("fonts.register(): the family must be letters, digits, spaces, '-' or '_'");
-        const name = /\s/.test(family) ? "'" + family + "'" : family;
-        const weight = cssToken(opts && opts.weight, "normal");
-        const fontStyle = cssToken(opts && opts.style, "normal");
-        const css = "@font-face { font-family: " + name + "; src: url(\"" + String(url).replace(/"/g, "%22") + "\"); font-weight: " + weight + "; font-style: " + fontStyle + "; }";
-        if (["F1Font", "DisplayFont", "ParagraphFont"].indexOf(family) >= 0)
-            log.scoped(owner).warn("fonts.register() replaces the game's own " + family + " in this view");
-        return style.text(css, owner);
+    function fileUrl(addonId, file) {
+        if (typeof file !== "string" || !file || file.indexOf("..") >= 0)
+            return null;
+        if (/^[a-z][a-z0-9+.-]*:/i.test(file))
+            return file;
+        const p = file.replace(/\\/g, "/").replace(/^\/+/, "");
+        if (/^swofty\//.test(p))
+            return uiRoot() + p;
+        return baseUrl() + "addons/" + addonId + "/" + p.replace(/^\.\//, "");
     }
 
     function own(owner, handle) {
+        if (!handle)
+            return handle;
         if (!owned.has(owner))
             owned.set(owner, []);
         owned.get(owner).push(handle);
@@ -118,9 +143,12 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             catch (e) { }
         }
         bus.removeOwner(owner);
+        bus.removeOwner(owner + "#when");
         slots.removeOwner(owner);
         style.removeOwner(owner);
         menu.removeOwner(owner);
+        entry.removeOwner(owner);
+        elements.removeOwner(owner);
     }
 
     function readText(url) {
@@ -144,27 +172,30 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         });
     }
 
+    function normalise(r) {
+        if (!r || typeof r !== "object")
+            r = {};
+        r.addons = Array.isArray(r.addons) ? r.addons.filter((a) => a && typeof a.id === "string") : [];
+        r.tracks = Array.isArray(r.tracks) ? r.tracks : [];
+        const records = r.records && typeof r.records === "object" ? r.records : {};
+        const out = {};
+        for (const name of RUNTIME_REGISTRIES) {
+            const list = Array.isArray(records[name]) ? records[name] : [];
+            out[name] = list.filter((x) => x && typeof x.addon === "string" && typeof x.key === "string" && x.data && typeof x.data === "object");
+        }
+        if (!out.track.length && r.tracks.length) {
+            out.track = r.tracks.filter((t) => t && typeof t.addon === "string").map((t) => ({ id: t.addon + "/" + (t.slot || t.name), addon: t.addon, key: String(t.slot || t.name || ""), data: t }));
+        }
+        r.records = out;
+        return r;
+    }
+
     function loadRegistry() {
         const url = baseUrl() + "registry.json";
         return readText(url).then((text) => JSON.parse(text)).catch((error) => {
-            log.core.warn("no registry at " + url + " (" + (error && error.message || error) + "); trying the registry module");
-            return new Promise((resolve) => {
-                try {
-                    require(["./registry"], (r) => resolve(r), () => resolve(null));
-                }
-                catch (e) {
-                    resolve(null);
-                }
-            });
-        }).then((r) => {
-            if (!r || typeof r !== "object") {
-                log.core.warn("no registry: no addons are loaded");
-                return { schema: 1, addons: [], tracks: [] };
-            }
-            r.addons = Array.isArray(r.addons) ? r.addons : [];
-            r.tracks = Array.isArray(r.tracks) ? r.tracks : [];
-            return r;
-        });
+            log.core.warn("no registry at " + url + " (" + (error && error.message || error) + "): no addons are loaded");
+            return null;
+        }).then(normalise);
     }
 
     function entryModule(path) {
@@ -190,30 +221,6 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 reject(e);
             }
         });
-    }
-
-    function sessionView() {
-        const s = session.state;
-        return {
-            get stage() { return s.stage; },
-            get stageName() { return s.stageName; },
-            get kind() { return s.kind || null; },
-            get inWeekend() { return s.inWeekend; },
-            get inSession() { return s.inSession; },
-            get isRace() { return s.kind === "race" || s.kind === "sprint"; },
-            get isQualifying() { return s.kind === "qualifying" || s.kind === "sprint-qualifying"; },
-            get isPractice() { return s.kind === "practice"; },
-            get flag() { return s.flag; },
-            get flagName() { return s.flagName; },
-            get flagSector() { return s.flagSector; },
-            get lap() { return s.lap; },
-            get totalLaps() { return s.totalLaps; },
-            get timeRemaining() { return s.timeRemaining; },
-            get paused() { return s.paused; },
-            get safetyCar() { return s.safetyCar; },
-            get virtualSafetyCar() { return s.virtualSafetyCar; },
-            get cars() { return s.cars.slice(); },
-        };
     }
 
     function timers(owner) {
@@ -244,9 +251,9 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function engineApi(owner) {
-        const Engine = modules.Engine;
         return {
             on(name, callback) {
+                const Engine = modules.Engine;
                 const wrapped = function () {
                     try {
                         return callback.apply(null, arguments);
@@ -277,6 +284,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 });
             },
             send(name) {
+                const Engine = modules.Engine;
                 const args = Array.prototype.slice.call(arguments);
                 try {
                     if (Engine && Engine.sendEvent)
@@ -292,39 +300,309 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         };
     }
 
-    let TickerClass = null;
-
-    function tickerClass() {
+    function live(Component, owner, every) {
         const preact = modules.preact;
-        if (!preact)
-            return null;
-        if (TickerClass)
-            return TickerClass;
-        TickerClass = class Ticker extends preact.Component {
+        if (!preact || typeof Component !== "function")
+            return Component;
+        const cache = liveTypes.get(Component) || {};
+        const key = owner + "|" + (every || 0);
+        if (cache[key])
+            return cache[key];
+        const Guarded = guard.guardType(preact, Component, owner);
+        const ms = every && every > 0 ? Math.max(16, every | 0) : 0;
+        const Live = class SwoftyLive extends preact.Component {
             componentDidMount() {
-                const ms = Math.max(16, this.props.every | 0 || POLL_MS);
-                this.timer = setInterval(() => this.setState({ t: Date.now() }), ms);
+                const tick = () => {
+                    this.tick = (this.tick || 0) + 1;
+                    this.forceUpdate();
+                };
+                if (ms)
+                    this.timer = setInterval(tick, ms);
+                else
+                    this.sub = bus.on("poll", tick, owner);
             }
             componentWillUnmount() {
                 clearInterval(this.timer);
+                if (this.sub)
+                    this.sub.remove();
             }
             render(props) {
-                try {
-                    return props.render ? props.render() : null;
-                }
-                catch (e) {
-                    log.scoped(props.owner || "core").error("ticker render failed", e);
-                    return null;
-                }
+                return preact.h(Guarded, Object.assign({}, props, { tick: this.tick || 0 }));
             }
         };
-        return TickerClass;
+        cache[key] = Live;
+        liveTypes.set(Component, cache);
+        return Live;
     }
 
-    function createApi(addon) {
+    function pageId(owner, page) {
+        const p = String(page || "");
+        if (!p || p === "swofty")
+            return null;
+        if (p.indexOf("/") > 0)
+            return p.replace("/", ":");
+        if (p.indexOf(":") > 0 || owner === "core")
+            return p;
+        return owner + ":" + p;
+    }
+
+    const optionValues = new Map();
+    let bridgeOptions = null;
+    let storeText = null;
+    let storeCheckedAt = 0;
+
+    function readStoreText() {
+        try {
+            return window.localStorage.getItem(OPTIONS_STORE) || "";
+        }
+        catch (e) {
+            return storeText || "";
+        }
+    }
+
+    function parseStore(text) {
+        try {
+            const v = JSON.parse(text || "{}");
+            return v && typeof v === "object" ? v : {};
+        }
+        catch (e) {
+            return {};
+        }
+    }
+
+    function readStore() {
+        storeText = readStoreText();
+        return parseStore(storeText);
+    }
+
+    function writeStore(store) {
+        storeText = JSON.stringify(store);
+        try {
+            window.localStorage.setItem(OPTIONS_STORE, storeText);
+        }
+        catch (e) { }
+    }
+
+    function storedValues(id, store) {
+        const base = launcherOptions(id);
+        const values = Object.assign({}, base);
+        const changed = store[id] || {};
+        for (const key of Object.keys(changed)) {
+            const c = changed[key];
+            if (c && Object.prototype.hasOwnProperty.call(base, key) && JSON.stringify(base[key]) === JSON.stringify(c.base))
+                values[key] = c.value;
+        }
+        return values;
+    }
+
+    function syncOptions(force) {
+        if (bridge.connected())
+            return 0;
+        const now = Date.now();
+        if (!force && now - storeCheckedAt < OPTIONS_SYNC_MS)
+            return 0;
+        storeCheckedAt = now;
+        const text = readStoreText();
+        if (text === storeText)
+            return 0;
+        storeText = text;
+        const store = parseStore(text);
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const fresh = storedValues(id, store);
+            for (const key of new Set(Object.keys(values).concat(Object.keys(fresh)))) {
+                if (JSON.stringify(values[key]) === JSON.stringify(fresh[key]))
+                    continue;
+                if (Object.prototype.hasOwnProperty.call(fresh, key))
+                    values[key] = fresh[key];
+                else
+                    delete values[key];
+                changes.push({ addon: id, key, value: values[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+        return changes.length;
+    }
+
+    function launcherOptions(id) {
+        const a = registry.addons.find((x) => x.id === id);
+        return a && a.options || {};
+    }
+
+    function optionsOf(id) {
+        if (!optionValues.has(id)) {
+            syncOptions(true);
+            const values = storedValues(id, parseStore(storeText));
+            if (bridgeOptions && bridgeOptions[id] && typeof bridgeOptions[id] === "object")
+                Object.assign(values, bridgeOptions[id]);
+            optionValues.set(id, values);
+        }
+        return optionValues.get(id);
+    }
+
+    function setOption(id, key, value) {
+        syncOptions(true);
+        const values = optionsOf(id);
+        if (values[key] === value)
+            return;
+        values[key] = value;
+        const store = readStore();
+        const mine = store[id] || {};
+        const base = launcherOptions(id)[key];
+        if (JSON.stringify(base) === JSON.stringify(value))
+            delete mine[key];
+        else
+            mine[key] = { value, base: base === undefined ? null : base };
+        store[id] = mine;
+        writeStore(store);
+        bridge.set(id, key, value);
+        bus.emit("option", { addon: id, key, value });
+        menu.refresh();
+    }
+
+    function applyBridge(options) {
+        bridgeOptions = options;
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const remote = options[id];
+            if (!remote || typeof remote !== "object")
+                return;
+            for (const key of Object.keys(remote)) {
+                if (JSON.stringify(values[key]) === JSON.stringify(remote[key]))
+                    continue;
+                values[key] = remote[key];
+                changes.push({ addon: id, key, value: remote[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+    }
+
+    function startBridge() {
+        const address = registry.bridge && registry.bridge.options;
+        if (!address)
+            return;
+        const started = bridge.start(address, {
+            state: (options) => {
+                try {
+                    applyBridge(options);
+                }
+                catch (e) {
+                    log.core.error("applying the launcher's option values failed", e);
+                }
+            },
+            refused: (addon, key, err) => {
+                log.scoped(addon).warn("the launcher refused " + key + " (" + err.message + "): it stays as it is in the launcher");
+            },
+            status: (up, err) => {
+                if (up)
+                    log.core.info("options bridge connected: menu changes reach every screen and the launcher");
+                else
+                    log.core.warn("options bridge unreachable (" + (err && err.message) + "): menu changes apply in this screen only");
+                menu.refresh();
+            },
+        });
+        if (!started)
+            log.core.warn("ignoring the registry's options bridge address: it must be http://127.0.0.1:<port>/...");
+    }
+
+    function optionsForMenu(id) {
+        const values = optionsOf(id);
+        const defs = registry.records.option.filter((r) => r.addon === id);
+        const out = [];
+        const seen = new Set();
+        for (const r of defs) {
+            const d = r.data;
+            seen.add(r.key);
+            if (d.hidden)
+                continue;
+            out.push({ key: r.key, type: d.type, label: String(d.label || r.key), description: d.description || "", value: values[r.key], values: Array.isArray(d.values) ? d.values.map((v) => typeof v === "object" && v ? { value: v.value, label: String(v.label || v.value) } : { value: v, label: String(v) }) : [], min: d.min, max: d.max, step: d.step || 1 });
+        }
+        for (const key of Object.keys(values)) {
+            if (seen.has(key))
+                continue;
+            const v = values[key];
+            out.push({ key, type: typeof v === "boolean" ? "toggle" : "fixed", label: key, description: "", value: v, values: [] });
+        }
+        return out;
+    }
+
+    function conditionOf(rec) {
+        const w = rec.when || (rec.data && rec.data.when);
+        return w && typeof w === "object" && typeof w.option === "string" ? w : null;
+    }
+
+    function holds(rec) {
+        const w = conditionOf(rec);
+        if (!w)
+            return true;
+        const value = optionsOf(rec.addon)[w.option];
+        if (Object.prototype.hasOwnProperty.call(w, "is"))
+            return value === w.is;
+        if (Object.prototype.hasOwnProperty.call(w, "not"))
+            return value !== w.not;
+        return true;
+    }
+
+    function bind(rec, apply) {
+        let handle = null;
+        const update = () => {
+            const on = holds(rec);
+            if (on && !handle) {
+                try {
+                    handle = apply() || { remove() { } };
+                }
+                catch (e) {
+                    log.scoped(rec.addon).error(rec.id + ": applying it failed", e);
+                    handle = { remove() { } };
+                }
+            }
+            else if (!on && handle) {
+                const h = handle;
+                handle = null;
+                try {
+                    h.remove();
+                }
+                catch (e) { }
+            }
+        };
+        update();
+        if (!conditionOf(rec))
+            return handle;
+        const sub = bus.on("option", (e) => { if (e.addon === rec.addon) update(); }, rec.addon + "#when");
+        return {
+            remove() {
+                sub.remove();
+                if (handle) {
+                    const h = handle;
+                    handle = null;
+                    h.remove();
+                }
+            },
+        };
+    }
+
+    function addonInfo(id) {
+        return registry.addons.find((a) => a.id === id) || { id, name: id, version: "", author: "", options: {} };
+    }
+
+    function stdFor(owner) {
+        if (stds.has(owner))
+            return stds.get(owner);
+        const std = createStd(addonInfo(owner));
+        stds.set(owner, std);
+        return std;
+    }
+
+    function createStd(addon) {
         const owner = addon.id;
-        const base = baseUrl() + "addons/" + addon.id + "/";
-        const options = Object.freeze(Object.assign({}, addon.options || {}));
+        const base = baseUrl() + "addons/" + owner + "/";
+        const options = optionsOf(owner);
         const resolve = (relative) => {
             const text = String(relative || "");
             return /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : base + text.replace(/^\.?\//, "");
@@ -338,10 +616,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 guardedPreact = guard.guardedPreact(modules.preact, owner);
             return guardedPreact;
         };
-        return Object.freeze({
-            version: VERSION,
-            addon: Object.freeze({ id: addon.id, name: addon.name, version: addon.version, author: addon.author || "", base }),
-            options,
+        let std = null;
+        std = Object.freeze({
+            version: STD_VERSION,
+            addon: Object.freeze({ id: owner, name: addon.name || owner, version: addon.version || "", author: addon.author || "", base }),
+            get options() { return Object.freeze(Object.assign({}, options)); },
+            setOption(key, value) {
+                setOption(owner, String(key), value);
+            },
             option(key, fallback) {
                 return Object.prototype.hasOwnProperty.call(options, key) && options[key] !== null && options[key] !== undefined ? options[key] : fallback;
             },
@@ -349,73 +631,71 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             get preact() { return preactFor(); },
             get h() { const p = preactFor(); return p ? p.h : null; },
             url: resolve,
-            fonts: Object.freeze({
-                register(family, relative, opts) {
-                    return own(owner, fontFace(family, resolve(relative), opts, owner));
+            css(path) {
+                return own(owner, style.link(resolve(path), owner));
+            },
+            race: race.view,
+            events: Object.freeze({
+                on(name, callback) {
+                    return own(owner, bus.on(name, callback, owner));
+                },
+                once(name, callback) {
+                    const handle = bus.on(name, function () {
+                        handle.remove();
+                        return callback.apply(null, arguments);
+                    }, owner);
+                    return own(owner, handle);
                 },
             }),
-            css(relative) {
-                return own(owner, style.link(resolve(relative), owner));
-            },
-            cssText(text) {
-                return own(owner, style.text(String(text), owner));
-            },
-            hide(selector, opts) {
-                return own(owner, style.hide(selector, opts, owner));
-            },
-            slots: Object.freeze({
-                mount(slot, component, props, opts) {
-                    return own(owner, slots.mount(slot, component, props, opts, owner));
+            ui: Object.freeze({
+                mount(area, Component, props, opts) {
+                    const o = opts || {};
+                    const type = o.live === false ? Component : live(Component, owner, o.every);
+                    return own(owner, slots.mount(area, type, Object.assign({ std }, props || {}), { keep: !!o.keep }, owner));
                 },
-                names: slots.names,
+                get areas() { return slots.names(); },
             }),
-            data: Object.freeze({
-                get: data.get,
-                getMany: data.getMany,
-                children: data.children,
-                available: data.available,
-                raw: data.raw,
-                watch(context, prop, callback, opts) {
-                    return own(owner, data.watch(context, prop, callback, opts));
-                },
-                watchChildren(context, callback, opts) {
-                    return own(owner, data.watchChildren(context, callback, opts));
-                },
-            }),
-            on(name, callback) {
-                return own(owner, bus.on(name, callback, owner));
-            },
-            session: sessionView(),
             screen: Object.freeze({
-                get current() { return screen; },
+                get current() { return screen || "other"; },
                 get view() { return status.view; },
+                get weekend() { return weekendScreen; },
+                get covered() { return covered(); },
                 is(id) { return screen === id; },
             }),
             menu: Object.freeze({
-                addPage(page) {
-                    return own(owner, menu.addPage(page, owner));
-                },
-                open: menu.open,
-                close: menu.close,
+                open(page) { menu.open(pageId(owner, page)); },
+                close() { menu.close(); },
                 get isOpen() { return menu.isOpen(); },
             }),
+            every: t.every,
+            after: t.after,
             game: Object.freeze({
                 require: game.load,
                 peek: game.peek,
                 modules: () => Object.assign({}, modules),
-            }),
-            engine: Object.freeze(engineApi(owner)),
-            every: t.every,
-            after: t.after,
-            ui: Object.freeze({
-                get Ticker() { return tickerClass(); },
-                ticker(every, render) {
-                    const Ticker = tickerClass();
-                    return Ticker ? modules.preact.h(Ticker, { every, render, owner }) : null;
+                engine: Object.freeze(engineApi(owner)),
+                data: Object.freeze({
+                    get: data.get,
+                    getMany: data.getMany,
+                    children: data.children,
+                    watch(context, prop, callback, opts) {
+                        return own(owner, data.watch(context, prop, callback, opts));
+                    },
+                    watchChildren(context, callback, opts) {
+                        return own(owner, data.watchChildren(context, callback, opts));
+                    },
+                }),
+                hide(selector, opts) {
+                    return own(owner, style.hide(selector, opts, owner));
                 },
+                cssText(text) {
+                    return own(owner, style.text(String(text), owner));
+                },
+                elements: () => elements.state(),
+                registry: () => JSON.parse(JSON.stringify(registry)),
             }),
-            registry: () => JSON.parse(JSON.stringify(registry)),
         });
+        return std;
     }
 
     function addonsForMenu() {
@@ -430,73 +710,443 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }));
     }
 
+    function slotId(name) {
+        if (typeof name === "number")
+            return name > 0 ? name : null;
+        const slot = String(name || "").toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(TRACK_IDS, slot))
+            return TRACK_IDS[slot];
+        return /^[1-9][0-9]*$/.test(slot) ? parseInt(slot, 10) : null;
+    }
+
+    function trackIdOf(d) {
+        if (typeof d.track_id === "number" && d.track_id > 0)
+            return d.track_id;
+        return slotId(d.slot);
+    }
+
+    function flagSourceOf(d, id) {
+        const byCountry = images.trackForCountry(d.country);
+        if (byCountry !== null && byCountry !== id)
+            return byCountry;
+        const base = slotId(d.base);
+        return base !== null && base !== id ? base : null;
+    }
+
+    function applyTrackRecords() {
+        const ids = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null);
+        if (!ids.length || status.view !== "Frontend")
+            return Promise.resolve();
+        return game.load(CAS_MODULE).then((cas) => {
+            const list = cas && cas.CAS_AVAILABLE_TRACKS;
+            if (!Array.isArray(list)) {
+                log.core.warn("Create a Season: " + CAS_MODULE + " has no CAS_AVAILABLE_TRACKS in this game version");
+                return;
+            }
+            for (const id of ids) {
+                if (list.indexOf(id) >= 0)
+                    continue;
+                list.push(id);
+                log.core.info("Create a Season: track " + id + " added to the track picker");
+            }
+        });
+    }
+
+    function slotLabel(slot) {
+        return String(slot || "").split("_").filter(Boolean).map((w, i) => (i > 0 && (w === "of" || w === "the")) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+
     function tracksForMenu() {
-        return registry.tracks.map((t) => {
-            const owner = registry.addons.find((a) => a.id === t.addon);
+        return registry.records.track.map((r) => {
+            const owner = registry.addons.find((a) => a.id === r.addon);
+            const d = r.data || {};
+            const id = trackIdOf(d);
+            const free = id === TRACK_IDS.sochi || id === TRACK_IDS.paul_ricard;
+            const icon = id === null ? null : (images.find("track." + id + ".minimap.small-light") || images.find("track." + id + ".minimap.medium"));
             return {
-                addon: t.addon || "",
-                name: t.name || t.addon || "?",
-                slot: t.slot || "?",
-                country: t.country || "",
+                addon: r.addon,
+                addonName: owner ? owner.name : r.addon,
+                name: d.name || r.key,
+                slot: d.slot || "?",
+                place: free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot),
+                country: d.country || "",
+                laps: typeof d.laps === "number" ? d.laps : null,
+                lengthKm: typeof d.length_km === "number" ? d.length_km : null,
+                icon,
                 version: owner ? owner.version : "",
             };
         });
     }
 
-    function loadAddon(addon) {
-        const record = { id: addon.id, name: addon.name, version: addon.version, author: addon.author, kind: addon.kind, status: "loading", error: "" };
-        addons.push(record);
-        const id = entryModule(addon.entry);
-        if (!addon.entry) {
-            record.status = "loaded";
+    function failAddon(id, error) {
+        const record = addons.find((a) => a.id === id);
+        const message = error && error.message ? error.message : String(error);
+        if (record) {
+            if (record.status === "failed")
+                return;
+            record.status = "failed";
+            record.error = message;
+        }
+        status.failed.push({ id, error: message });
+        log.core.error(id + " failed", error);
+        release(id);
+    }
+
+    function exported(id, name) {
+        const m = entryModules.get(id);
+        if (!m || typeof name !== "string")
+            return null;
+        const target = m.default && typeof m.default === "object" ? m.default : m;
+        const value = target[name] !== undefined ? target[name] : m[name];
+        return typeof value === "function" ? value : null;
+    }
+
+    function requireEntries() {
+        const list = registry.addons;
+        for (const a of list) {
+            const errors = Array.isArray(a.errors) ? a.errors.filter((e) => typeof e === "string") : [];
+            addons.push({ id: a.id, name: a.name, version: a.version, author: a.author, kind: a.kind, status: "loading", error: errors.join("; ") });
+        }
+        return Promise.all(list.map((a) => {
+            if (!a.entry)
+                return null;
+            const id = entryModule(a.entry);
+            if (!id) {
+                failAddon(a.id, new Error("entry " + a.entry + " is not a path under swofty/"));
+                return null;
+            }
+            return requireModule(id, ADDON_TIMEOUT_MS).then((m) => { entryModules.set(a.id, m || {}); }, (e) => failAddon(a.id, e));
+        }));
+    }
+
+    function applyEarlyRecords() {
+        const r = registry.records;
+        strings.install(modules.Localisation, modules.System);
+        strings.set("SWOFTY_MENU", { en: "SWOFTY" }, "core");
+        for (const rec of r.string)
+            own(rec.addon + "#records", bind(rec, () => strings.set(rec.key, rec.data, rec.addon)));
+        images.installTracks(modules.TrackUtil);
+        images.installTeams(modules.TeamLogoConfig);
+        for (const rec of r.image)
+            own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
+        for (const rec of r.track) {
+            const d = rec.data || {};
+            const id = trackIdOf(d);
+            const source = id === null ? null : flagSourceOf(d, id);
+            if (source !== null)
+                own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));
+        }
+        race.setTeamImage((id) => teamLogos(id));
+        race.setText(strings.display);
+        for (const rec of r.font) {
+            const d = rec.data;
+            const files = (Array.isArray(d.files) ? d.files : [d]).map((f) => ({ url: fileUrl(rec.addon, f.file), weight: f.weight, style: f.style }));
+            own(rec.addon + "#records", bind(rec, () => fonts.register(rec.key, files, rec.addon)));
+        }
+    }
+
+    function teamLogos(id) {
+        const out = {};
+        const TL = modules.TeamLogoConfig;
+        const pick = (fn) => {
+            try {
+                const v = TL && typeof TL[fn] === "function" ? TL[fn](id) : null;
+                if (typeof v !== "string" || !v)
+                    return null;
+                if (v.indexOf("'") >= 0)
+                    return v;
+                const file = v.substring(v.lastIndexOf("/") + 1);
+                const path = v.substring(0, v.lastIndexOf("/") + 1);
+                return "Texture2D'/Game/UITextures/" + path + file + "." + file + "'";
+            }
+            catch (e) {
+                return null;
+            }
+        };
+        out.small = pick("getSmallIconURLForFTeam");
+        out.medium = pick("getIconURLForFTeam");
+        out.large = pick("getLargeIconURLForFTeam");
+        return out;
+    }
+
+    function elementComponent(rec) {
+        const component = exported(rec.addon, rec.data.component);
+        if (!component && entryModules.has(rec.addon))
+            failAddon(rec.addon, new Error("ui.element " + rec.key + ": the entry module exports no " + rec.data.component));
+        return component;
+    }
+
+    function applyElementRecords() {
+        const list = registry.records["ui.element"];
+        if (!list.length)
+            return Promise.resolve();
+        if (!elements.install(modules.preact)) {
+            log.core.error("the game's Preact is not available: ui.element records are off");
             return Promise.resolve();
         }
-        if (!id) {
-            record.status = "failed";
-            record.error = "entry " + addon.entry + " is not a path under swofty/";
-            status.failed.push({ id: addon.id, error: record.error });
-            log.core.error(addon.id + ": " + record.error);
-            return Promise.resolve();
-        }
-        const started = Date.now();
-        return requireModule(id, ADDON_TIMEOUT_MS).then((module) => {
-            const load = typeof module === "function" ? module
-                : module && typeof module.load === "function" ? module.load
-                    : module && module.default && typeof module.default.load === "function" ? module.default.load
-                        : null;
-            if (!load)
-                throw new Error(addon.entry + " exports no load(api) function");
-            return load(createApi(addon));
-        }).then(() => {
-            record.status = "loaded";
-            status.loaded.push(addon.id);
-            log.core.info("loaded " + addon.id + " " + addon.version + " in " + (Date.now() - started) + " ms");
-        }).catch((error) => {
-            record.status = "failed";
-            record.error = error && error.message ? error.message : String(error);
-            status.failed.push({ id: addon.id, error: record.error });
-            log.core.error(addon.id + " failed to load", error);
-            release(addon.id);
+        elements.setStd(stdFor);
+        return elements.prepare(status.view, list.map((rec) => rec.key)).then(() => {
+            for (const rec of list) {
+                if (!elements.CATALOGUE[rec.key]) {
+                    log.scoped(rec.addon).warn("there is no stock element " + rec.key + " (the catalogue is in std/README.md)");
+                    continue;
+                }
+                if (elements.CATALOGUE[rec.key].view !== status.view)
+                    continue;
+                const mode = rec.data.mode;
+                if (mode === "hide" || mode === "overlay") {
+                    if (mode === "overlay" && !elementComponent(rec))
+                        continue;
+                    own(rec.addon, bind(rec, () => elements.hide(rec.key, rec.addon, mode === "overlay")));
+                    continue;
+                }
+                const component = elementComponent(rec);
+                if (component)
+                    own(rec.addon, bind(rec, () => elements.replace(rec.key, component, rec.data.props, rec.data.live, rec.addon)));
+            }
         });
+    }
+
+    function mountOverlays() {
+        for (const rec of registry.records["ui.element"]) {
+            const def = elements.CATALOGUE[rec.key];
+            if (rec.data.mode !== "overlay" || !def || def.view !== status.view)
+                continue;
+            const component = exported(rec.addon, rec.data.component);
+            const record = addons.find((a) => a.id === rec.addon);
+            if (!component || (record && record.status === "failed"))
+                continue;
+            const type = rec.data.live === false ? guard.guardType(modules.preact, component, rec.addon) : live(component, rec.addon);
+            const props = { std: stdFor(rec.addon), data: rec.data.props || {}, element: rec.key, stock: null };
+            own(rec.addon, bind(rec, () => slots.mount(elements.placeOf(rec.key), type, props, { keep: true }, rec.addon)));
+        }
+    }
+
+    function applyMenuRecords() {
+        for (const rec of registry.records["menu.page"]) {
+            const component = exported(rec.addon, rec.data.component);
+            if (!component) {
+                if (entryModules.has(rec.addon))
+                    failAddon(rec.addon, new Error("menu.page " + rec.key + ": the entry module exports no " + rec.data.component));
+                continue;
+            }
+            const Live = live(component, rec.addon);
+            const std = stdFor(rec.addon);
+            own(rec.addon, bind(rec, () => menu.addPage({
+                id: rec.key,
+                title: String(rec.data.title || rec.key),
+                order: Number(rec.data.order) || 0,
+                render: (props) => modules.preact.h(Live, Object.assign({ std }, props)),
+            }, rec.addon)));
+        }
+        let n = 0;
+        for (const rec of registry.records["menu.entry"]) {
+            const d = rec.data;
+            let label = String(d.label || rec.key);
+            if (!(label.charAt(0) === "[" && label.charAt(label.length - 1) === "]")) {
+                const key = "SWOFTY_ENTRY_" + (n++);
+                strings.set(key, { en: label }, rec.addon);
+                label = "[" + key + "]";
+            }
+            const target = d.opens === "swofty" ? null : pageId(rec.addon, d.opens);
+            own(rec.addon, bind(rec, () => entry.addEntry({ label, icon: d.icon ? fileUrl(rec.addon, d.icon) : null, onSelect: () => menu.open(target) }, rec.addon)));
+        }
+    }
+
+    function callLoads() {
+        return registry.addons.reduce((chain, a) => chain.then(() => {
+            const record = addons.find((x) => x.id === a.id);
+            if (!record || record.status === "failed")
+                return null;
+            const m = entryModules.get(a.id);
+            if (!m) {
+                record.status = "loaded";
+                return null;
+            }
+            const load = typeof m === "function" ? m
+                : typeof m.load === "function" ? m.load
+                    : m.default && typeof m.default.load === "function" ? m.default.load
+                        : null;
+            const started = Date.now();
+            return Promise.resolve().then(() => load ? load(stdFor(a.id)) : null).then(() => {
+                if (record.status === "failed")
+                    return;
+                record.status = "loaded";
+                status.loaded.push(a.id);
+                log.core.info("loaded " + a.id + " " + (a.version || "") + " in " + (Date.now() - started) + " ms");
+            }).catch((e) => failAddon(a.id, e));
+        }), Promise.resolve());
+    }
+
+    function playerCarIds() {
+        const out = [];
+        for (const name of ["PlayerCar1", "PlayerCar2"]) {
+            const id = data.get(["RaceSim", name], "index", null);
+            if (typeof id === "number" && id >= 0)
+                out.push(id);
+        }
+        return out;
+    }
+
+    function radioPage(context) {
+        const v = data.getMany(context, ["staffID", "text", "duration", "isVoiced", "sortField"]);
+        if (typeof v.text !== "string" || v.text === "[STRING_LITERAL:Value=||]")
+            return null;
+        const staffId = typeof v.staffID === "number" ? v.staffID : null;
+        const d = typeof v.duration === "number" ? v.duration : 3000;
+        const nameKey = staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null);
+        return {
+            text: strings.display(v.text).value,
+            textKey: v.text,
+            staffId,
+            name: strings.display(nameKey).value,
+            nameKey: typeof nameKey === "string" ? nameKey : null,
+            driver: staffId !== null && data.get(["Staff", String(staffId)], "staffType", null) === 0,
+            seconds: d > 100 ? d / 1000 : d,
+            voiced: !!v.isVoiced,
+            order: typeof v.sortField === "number" ? v.sortField : 0,
+        };
+    }
+
+    function teamRadio(context, paused) {
+        if (!Array.isArray(context))
+            return;
+        const ctx = context.map(String);
+        const v = data.getMany(ctx, ["commReceiverCarID", "type", "dilemma"]);
+        const receiver = typeof v.commReceiverCarID === "number" ? v.commReceiverCarID : -1;
+        const dilemma = paused && typeof v.dilemma === "number" ? v.dilemma : 0;
+        for (const carId of receiver === -1 ? playerCarIds() : [receiver]) {
+            const pages = ctx.concat(["PagesCar", String(carId)]);
+            let done = false;
+            let watcher = null;
+            let timer = 0;
+            const finish = (keys) => {
+                if (done)
+                    return;
+                done = true;
+                clearTimeout(timer);
+                if (watcher)
+                    watcher.remove();
+                const lines = keys.map((k) => radioPage(pages.concat(String(k)))).filter(Boolean).sort((a, b) => a.order - b.order);
+                const first = lines[0] || null;
+                bus.emit("team-radio", {
+                    carId,
+                    driverId: data.get(["RaceSim", "RaceStandings", String(carId)], "driverID", null),
+                    needsAnswer: !!paused && dilemma !== 0,
+                    lines: lines.map((l) => ({ text: l.text, textKey: l.textKey, staffId: l.staffId, name: l.name, nameKey: l.nameKey, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
+                    type: typeof v.type === "number" ? v.type : null,
+                    dilemma,
+                    paused: !!paused,
+                    staffId: first ? first.staffId : null,
+                    duration: lines.reduce((t, l) => t + l.seconds, 0),
+                    voiced: !!(first && first.voiced),
+                });
+            };
+            watcher = data.watchChildren(pages, (keys) => { if (keys.length) finish(keys); }, { sort: "sortField" });
+            timer = setTimeout(() => finish(data.children(pages, { prop: "text", limit: 8 })), 1500);
+        }
+    }
+
+    function listenToGame() {
+        const Engine = modules.Engine;
+        if (!Engine || !Engine.addListener)
+            return;
+        const emit = (name, payload) => bus.emit(name, payload);
+        try {
+            Engine.addListener("UpdateFlag", (context) => {
+                try {
+                    race.flagFrom(Array.isArray(context) ? context : ["RaceSim", "FlagState"], emit);
+                }
+                catch (e) {
+                    log.core.error("flag update failed", e);
+                }
+            });
+            Engine.addListener("ShowTeamComms", (context, paused) => {
+                try {
+                    teamRadio(context, paused);
+                }
+                catch (e) {
+                    log.core.error("team radio event failed", e);
+                }
+            });
+            Engine.addListener("OnPitstopNotification", () => {
+                try {
+                    const v = data.getMany(["RaceSim", "PitStopNotification"], ["driverID", "pitStopTime"]);
+                    const driverId = typeof v.driverID === "number" ? v.driverID : null;
+                    const car = driverId === null ? null : race.view.carOfDriver(driverId);
+                    emit("pit-time", { carId: car ? car.carId : null, driverId, seconds: typeof v.pitStopTime === "number" ? v.pitStopTime : null, fastest: true });
+                }
+                catch (e) {
+                    log.core.error("pit time event failed", e);
+                }
+            });
+        }
+        catch (e) {
+            log.core.warn("cannot listen to the game's race events", e);
+        }
+    }
+
+    let weekendScreen = null;
+    const UNCOVERED = ["Race", "Practice"];
+
+    function readWeekendScreen() {
+        const nav = modules.RaceWeekendNavigation;
+        const ids = modules.RaceWeekendScreens && modules.RaceWeekendScreens.ScreenID;
+        if (!nav || typeof nav.get !== "function" || !ids)
+            return null;
+        try {
+            const name = ids[nav.get()];
+            return typeof name === "string" ? name : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    function covered() {
+        return weekendScreen !== null && UNCOVERED.indexOf(weekendScreen) < 0;
     }
 
     function detectScreen() {
         const next = screens.detect();
-        if (next === screen)
+        const nextWeekend = readWeekendScreen();
+        if (next === screen && nextWeekend === weekendScreen)
             return;
         const previous = screen;
-        screen = next;
-        style.setScreen(next);
-        slots.setScreen(next);
-        entry.setScreen(next);
-        bus.emit("screen", { id: next, previous, view: status.view });
+        const previousWeekend = weekendScreen;
+        weekendScreen = nextWeekend;
+        if (next !== screen) {
+            screen = next;
+            style.setScreen(next);
+            slots.setScreen(next);
+            entry.setScreen(next);
+        }
+        bus.emit("screen", { id: next, previous, view: status.view, weekend: nextWeekend, previousWeekend, covered: covered() });
+    }
+
+    function watchOptionStore() {
+        const now = () => {
+            try {
+                syncOptions(true);
+            }
+            catch (e) {
+                log.core.error("re-reading the options failed", e);
+            }
+        };
+        try {
+            window.addEventListener("storage", (e) => { if (!e || !e.key || e.key === OPTIONS_STORE) now(); });
+            window.addEventListener("focus", now);
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) now(); });
+        }
+        catch (e) { }
     }
 
     function poll() {
         try {
             detectScreen();
+            syncOptions(false);
             data.poll();
-            session.poll((name, payload) => bus.emit(name, payload));
+            race.poll((name, payload) => bus.emit(name, payload));
             bus.emit("poll", { time: Date.now() });
         }
         catch (e) {
@@ -529,11 +1179,15 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     function coreInfo() {
         return {
             version: VERSION,
+            std: STD_VERSION,
             addons: addonsForMenu,
             tracks: tracksForMenu,
             launcher: () => registry.launcher || "",
             view: () => status.view,
             screen: () => screen || "other",
+            options: optionsForMenu,
+            setOption,
+            bridged: () => bridge.connected(),
         };
     }
 
@@ -559,10 +1213,20 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function withTimeout(promise, timeoutMs, what) {
-        return Promise.race([
-            Promise.resolve(promise).then(() => true),
-            new Promise((resolve) => setTimeout(() => { log.core.warn("gave up waiting for " + what); resolve(false); }, timeoutMs)),
-        ]);
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                log.core.warn("gave up waiting for " + what + " after " + timeoutMs + " ms");
+                resolve(false);
+            }, timeoutMs);
+            Promise.resolve(promise).then(() => {
+                clearTimeout(timer);
+                resolve(true);
+            }, (e) => {
+                clearTimeout(timer);
+                log.core.warn(what + " failed", e);
+                resolve(false);
+            });
+        });
     }
 
     function appRendered() {
@@ -576,9 +1240,17 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return false;
     }
 
+    function loadModules(map) {
+        const ids = Object.keys(map);
+        return game.loadAll(ids.map((k) => map[k])).then((loaded) => {
+            for (const k of ids)
+                modules[k] = loaded[map[k]];
+        });
+    }
+
     function boot() {
         status.view = viewName();
-        log.core.info("Swofty Core " + VERSION + " starting in " + status.view + " (" + baseUrl() + ")");
+        log.core.info("Swofty Std " + STD_VERSION + " (core " + VERSION + ") starting in " + status.view + " (" + baseUrl() + ")");
         try {
             style.link(baseUrl() + "css/core.css", "core-css");
         }
@@ -586,77 +1258,91 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             log.core.error("cannot load the core's stylesheet", e);
         }
         bus.onListen = (name) => { if (name === "frame") requestFrame(); };
-        const ids = Object.keys(GAME_MODULES);
-        return Promise.all([loadRegistry(), game.load(GAME_MODULES.Engine)]).then((results) => {
+        return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
-            const Engine = results[1];
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
+            startBridge();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
-            return Engine && Engine.whenReady ? withTimeout(Engine.whenReady, ENGINE_TIMEOUT_MS, "Engine.whenReady") : true;
-        }).then(() => game.loadAll(ids.map((k) => GAME_MODULES[k]))).then((loaded) => {
-            modules = {};
-            for (const k of ids)
-                modules[k] = loaded[GAME_MODULES[k]];
-            data.attach(modules.DataStore, modules.DataStoreHelper);
-            session.setStageNames(modules.GameTypes);
             try {
-                if (modules.Engine && modules.Engine.addListener)
-                    modules.Engine.addListener("UpdateFlag", (context) => {
-                        try {
-                            session.flagFrom(Array.isArray(context) ? context : ["RaceSim", "FlagState"], (name, payload) => bus.emit(name, payload));
-                        }
-                        catch (e) {
-                            log.core.error("flag update failed", e);
-                        }
-                    });
+                applyEarlyRecords();
             }
             catch (e) {
-                log.core.warn("cannot listen to flag updates", e);
+                log.core.error("applying strings, images and fonts failed", e);
             }
-            if (modules.preact) {
-                slots.attach(modules.preact);
-                menu.setup(modules.preact, coreInfo());
-                menu.install();
-                if (status.view === "Frontend")
-                    return entry.prepare(modules, menu, baseUrl()).catch((e) => log.core.error("cannot prepare the SWOFTY button", e));
+            earlyDone();
+            return requireEntries();
+        }).then(() => applyElementRecords().catch((e) => log.core.error("applying ui.element records failed", e))).then(() => {
+            const Engine = modules.Engine;
+            return Engine && Engine.whenReady ? withTimeout(Engine.whenReady, ENGINE_TIMEOUT_MS, "Engine.whenReady") : true;
+        }).then(() => loadModules(status.view === "RaceWeekend" ? Object.assign({}, LATE_MODULES, WEEKEND_MODULES) : LATE_MODULES)).then(() => {
+            data.attach(modules.DataStore, modules.DataStoreHelper);
+            if (status.view === "RaceWeekend" && modules.Engine && modules.Engine.sendEvent)
+                race.setSender((name, arg) => modules.Engine.sendEvent(name, arg));
+            race.setStageNames(modules.GameTypes);
+            listenToGame();
+            if (!modules.preact) {
+                log.core.error("the game's Preact is not available: areas and the SWOFTY menu are off");
+                return null;
             }
-            else {
-                log.core.error("the game's Preact is not available: slots and the SWOFTY menu are off");
+            slots.setView(status.view);
+            slots.attach(modules.preact);
+            menu.setup(modules.preact, coreInfo());
+            menu.install();
+            try {
+                applyMenuRecords();
             }
-            return null;
+            catch (e) {
+                log.core.error("applying menu records failed", e);
+            }
+            const tracks = applyTrackRecords().catch((e) => log.core.error("applying track records failed", e));
+            if (status.view === "Frontend")
+                return Promise.all([tracks, entry.prepare(modules, menu, baseUrl()).catch((e) => log.core.error("cannot prepare the SWOFTY button", e))]);
+            return tracks;
         }).then(() => {
             pollTimer = setInterval(poll, POLL_MS);
-            const list = registry.addons.filter((a) => a && typeof a.id === "string");
-            log.core.info(list.length + " addon(s) in the registry, " + registry.tracks.length + " custom track(s)");
-            const loading = list.reduce((chain, addon) => chain.then(() => loadAddon(addon)), Promise.resolve());
+            watchOptionStore();
+            log.core.info(registry.addons.length + " addon(s) in the registry, " + registry.records.track.length + " custom track(s)");
+            const loading = callLoads();
             const rendered = wait(appRendered, RENDER_TIMEOUT_MS, "the view's first render").then(() => {
                 if (!modules.preact)
-                    return;
+                    return null;
                 slots.setReady();
+                try {
+                    mountOverlays();
+                }
+                catch (e) {
+                    log.core.error("mounting ui.element overlays failed", e);
+                }
                 input.install(modules, menu);
                 poll();
                 return entry.install(modules, menu, slots, status.view, baseUrl());
             });
             return Promise.all([loading, rendered]);
         }).then(() => {
+            for (const a of addons) {
+                if (a.status === "loading")
+                    a.status = "loaded";
+            }
             status.booted = true;
             log.core.info("ready: " + status.loaded.length + " loaded, " + status.failed.length + " failed");
             bus.emit("ready", { loaded: status.loaded.slice(), failed: status.failed.slice() });
         }).catch((error) => {
+            earlyDone();
             log.core.error("boot failed", error);
         });
     }
 
-    const coreApi = createApi({ id: "core", name: "Swofty Core", version: VERSION, author: "Swofty", options: {} });
-
     exports.VERSION = VERSION;
+    exports.STD_VERSION = STD_VERSION;
     exports.status = status;
-    exports.api = coreApi;
+    exports.stdFor = stdFor;
+    exports.setOption = setOption;
+    exports.early = early;
     exports.ready = new Promise((resolve) => setTimeout(() => boot().then(resolve, resolve), 0));
     try {
-        window.swofty = { version: VERSION, status, api: coreApi, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
+        window.swofty = { version: VERSION, std: STD_VERSION, status, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
     }
     catch (e) { }
 });

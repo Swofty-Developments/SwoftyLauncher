@@ -69,6 +69,28 @@ define(["require", "exports", "./log"], function (require, exports, log) {
             }
             catch (e) { }
         }
+        else if (preact && typeof preact.Component === "function") {
+            guarded = class extends preact.Component {
+                shouldComponentUpdate() {
+                    return true;
+                }
+                render(props, state, context) {
+                    try {
+                        return type.call(this, props, context);
+                    }
+                    catch (e) {
+                        report(owner, "render", type, e);
+                        return null;
+                    }
+                }
+            };
+            if (type.defaultProps)
+                guarded.defaultProps = type.defaultProps;
+            try {
+                Object.defineProperty(guarded, "name", { value: type.name });
+            }
+            catch (e) { }
+        }
         else {
             guarded = function (props, context) {
                 try {

@@ -1,12 +1,17 @@
 {
   "id": "swofty.hello-weekend",
   "name": "Hello Weekend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Swofty",
-  "description": "A small box in the race weekend view with the session, the lap and the flag, and a page in the SWOFTY menu. The example the core's tests load.",
+  "description": "The Swofty Std example: a box in the race weekend view with the session, the lap and the flag, its own fastest lap banner in place of the game's, and a page in the SWOFTY menu, with an optional button for it on the main menu.",
   "license": "MIT",
-  "kind": ["ui"],
-  "compat": { "game": "f1_manager_24", "core": ">=0.1.0" },
+  "kind": [
+    "ui"
+  ],
+  "compat": {
+    "game": "f1_manager_24",
+    "std": "^1"
+  },
   "entry": "swofty/addons/swofty.hello-weekend/main.js",
   "options": [
     {
@@ -15,10 +20,22 @@
       "label": "Corner",
       "description": "Where the box sits in the race weekend view.",
       "values": [
-        { "value": "top-right", "label": "Top right" },
-        { "value": "top-left", "label": "Top left" },
-        { "value": "bottom-left", "label": "Bottom left" },
-        { "value": "bottom-right", "label": "Bottom right" }
+        {
+          "value": "top-right",
+          "label": "Top right"
+        },
+        {
+          "value": "top-left",
+          "label": "Top left"
+        },
+        {
+          "value": "bottom-left",
+          "label": "Bottom left"
+        },
+        {
+          "value": "bottom-right",
+          "label": "Bottom right"
+        }
       ],
       "default": "top-right"
     },
@@ -28,6 +45,13 @@
       "label": "Show the flag",
       "description": "Show the current flag under the lap.",
       "default": true
+    },
+    {
+      "id": "menu_button",
+      "type": "toggle",
+      "label": "Main menu button",
+      "description": "Add a Hello button to the main menu. The page is always in the SWOFTY menu.",
+      "default": false
     }
   ]
 }

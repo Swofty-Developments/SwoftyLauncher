@@ -6,9 +6,12 @@ pub mod addons;
 pub mod applied;
 pub mod build;
 pub mod career;
+pub mod elements;
 pub mod manifest;
+pub mod movies;
 pub mod play;
 pub mod saves;
+pub mod tracks;
 pub mod volta;
 
 #[cfg(test)]
@@ -37,9 +40,16 @@ pub static DEF: GameDef = GameDef {
 /// The game's own folder under the player's local app data, which holds its Unreal logs, crash reports and saves.
 pub const SAVED_DIR: &str = "F1Manager24/Saved";
 
+/// When set, the game's own `Saved` folder is this folder, so a test of the CLI keeps what Play places in its own
+/// folder.
+pub const SAVED_DIR_ENV: &str = "SWOFTY_F1M_SAVED_DIR";
+
 /// The game's own `Saved` folder for the copy in `game_dir`: under `%LOCALAPPDATA%` on Windows, and in the Proton
-/// prefix of the copy's Steam library elsewhere.
+/// prefix of the copy's Steam library elsewhere, or [`SAVED_DIR_ENV`].
 pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(SAVED_DIR_ENV).filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     if cfg!(windows) {
         return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(SAVED_DIR));
     }
@@ -51,6 +61,59 @@ pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
             .join("pfx/drive_c/users/steamuser/AppData/Local")
             .join(SAVED_DIR),
     )
+}
+
+/// The `Paks` folder in the game's own `Saved` folder, which the game mounts like `Content/Paks/`.
+pub const SAVED_PAKS: &str = "Paks";
+
+/// Where Play keeps the addon files of a copy between sessions. Both are folders the game loads `_P` paks from
+/// over its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// `Content/Paks/~mods/` in the game folder.
+    Mods,
+    /// `Paks/` in the game's own `Saved` folder ([`saved_dir`]), outside the game folder, so Steam's file check
+    /// never sees it, and outside `SaveGames/`, so Steam Cloud doesn't sync it.
+    SavedPaks,
+}
+
+/// Where Play keeps the addon files: outside the game folder, which the game loads paks and IoStore containers from
+/// as well (proven on the box). Files an earlier Play kept in `~mods/` move here at the next apply.
+pub const PLACE: Place = Place::SavedPaks;
+
+/// `mods` or `saved` puts the addon files in that [`Place`] in place of [`PLACE`], to try the other one.
+pub const PLACE_ENV: &str = "SWOFTY_F1M_PLACE";
+
+impl Place {
+    /// [`PLACE`], or the place [`PLACE_ENV`] names. The crate's own tests use `~mods/`, inside the copy in their
+    /// own folder: the `Saved` folder is outside it.
+    pub fn current() -> Place {
+        if cfg!(test) {
+            return Place::Mods;
+        }
+        match std::env::var(PLACE_ENV).as_deref() {
+            Ok("mods") => Place::Mods,
+            Ok("saved") => Place::SavedPaks,
+            _ => PLACE,
+        }
+    }
+
+    /// The folder this place is for the copy in `game_dir`.
+    pub fn dir(self, game_dir: &Path) -> crate::Result<PathBuf> {
+        match self {
+            Place::Mods => Ok(applied::mods_dir(game_dir)),
+            Place::SavedPaks => saved_dir(game_dir).map(|d| d.join(SAVED_PAKS)).ok_or_else(|| {
+                crate::Error::Other(
+                    "can't find F1 Manager 2024's Saved folder: %LOCALAPPDATA% isn't set".into(),
+                )
+            }),
+        }
+    }
+}
+
+/// The folder Play keeps the addon files in for the copy in `game_dir`.
+pub fn files_dir(game_dir: &Path) -> crate::Result<PathBuf> {
+    Place::current().dir(game_dir)
 }
 
 /// The F1 Manager 2024 addon store as the games seam offers it.
@@ -95,6 +158,14 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn waits_for_exit(&self, root: &Path) -> bool {
+        play::waits(root)
+    }
+
+    fn follow(&self, root: &Path, game_dir: &Path, since: std::time::SystemTime) -> Option<Started> {
+        play::follow(root, game_dir, since)
+    }
+
     fn restore(&self, root: &Path) -> Result<Vec<String>> {
         play::restore(root)
     }
@@ -102,7 +173,10 @@ impl Launch for Play {
     fn made_setup(&self, root: &Path, game_dir: &Path) -> Option<Setup> {
         applied::Applied::read(&addons::Store::new(root))
             .filter(|a| a.game_dir == game_dir && !a.files.is_empty())
-            .map(|a| Setup::KeptFiles { files: a.files.len() })
+            .map(|a| Setup::KeptFiles {
+                files: a.files.len(),
+                outside: a.files_dir() != applied::mods_dir(&a.game_dir),
+            })
     }
 
     fn undo_setup(&self, root: &Path, _game_dir: &Path, note: Note<'_>) -> Result<()> {

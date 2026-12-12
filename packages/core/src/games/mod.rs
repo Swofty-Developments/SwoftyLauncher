@@ -2,6 +2,7 @@
 //! services it has. A game has a capability when it has the service behind it.
 
 pub mod core_dir;
+mod core_options;
 pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use swofty_addon::game::{GameId, GameInfo, Support};
 use swofty_addon::manifest::Kind;
 
+pub use core_options::{CoreOption, State as CoreOptionState};
 pub use detect::{Detect, Found, Probe};
 
 /// Builds a profile for the game. Methods arrive when the build pipeline is split by game.
@@ -76,9 +78,10 @@ pub enum Setup {
     /// works. Steam keeps its settings in memory, so it closes while the option is set and, when `restarts`, opens
     /// again after.
     SteamLaunchOption { restarts: bool },
-    /// The addon files Play keeps in the game folder between sessions (`files` of them), so a start from the game's
-    /// store has the addons too. Taking them back is a restore; the next Play or addon change puts them back.
-    KeptFiles { files: usize },
+    /// The addon files Play keeps between sessions (`files` of them) where the game loads mods from, so a start
+    /// from the game's store has the addons too: in the game folder, or, `outside`, in the game's own folder of
+    /// the player's app data. Taking them out is a restore; the next Play or addon change puts them back.
+    KeptFiles { files: usize, outside: bool },
 }
 
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
@@ -163,6 +166,18 @@ pub trait Launch: Sync {
     /// folder in line with the addons on; gives a line for each thing done or left.
     fn tidy(&self, _root: &Path) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Whether a change to the addons is waiting for the game to close before [`Launch::tidy`] brings the game's files
+    /// in line with it.
+    fn waits_for_exit(&self, _root: &Path) -> bool {
+        false
+    }
+
+    /// The game a Play pressed at `since` gave up waiting for that started after all, to follow as if
+    /// [`Launch::start`] had found it.
+    fn follow(&self, _root: &Path, _game_dir: &Path, _since: std::time::SystemTime) -> Option<Started> {
+        None
     }
 
     /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
@@ -470,6 +485,36 @@ pub trait Addons: Sync {
         Err(crate::Error::Other(
             "this game's addons have no conflicts to pick in".into(),
         ))
+    }
+
+    /// The options of the game's own core with the values the next build uses, which the launcher lists in the
+    /// game's Swofty card.
+    fn core_options(&self, _root: &Path) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets one of the core's options from the next build on.
+    fn set_core_option(&self, _root: &Path, id: &str, _value: serde_json::Value) -> crate::Result<()> {
+        Err(crate::Error::Other(format!(
+            "this game's core has no option {id}"
+        )))
+    }
+
+    /// The options of the installed addon `id` with the values the next build uses, which the launcher lists under
+    /// its row; none for an addon without options or a game whose addons have none.
+    fn addon_options(&self, _root: &Path, _id: &str) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets the option `key` of the addon `id` from the next build on.
+    fn set_addon_option(
+        &self,
+        _root: &Path,
+        id: &str,
+        key: &str,
+        _value: serde_json::Value,
+    ) -> crate::Result<()> {
+        Err(crate::Error::Other(format!("{id} has no option {key}")))
     }
 }
 

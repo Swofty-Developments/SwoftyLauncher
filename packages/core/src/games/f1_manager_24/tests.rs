@@ -260,6 +260,10 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
+fn idle() -> Vec<play::Running> {
+    Vec::new()
+}
+
 fn game(t: &Tree) -> PathBuf {
     t.file("game/F1Manager24.exe", b"MZ root");
     t.file("game/F1Manager24/Binaries/Win64/F1Manager24.exe", b"MZ game");
@@ -289,7 +293,7 @@ fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
         wanted(&t, "zzzz_swofty_P.pak", b"pak one"),
         wanted(&t, "zzzz_swofty_P.utoc", b"toc one"),
     ];
-    let lines = applied::apply(&store, &game, &first, "inputs one").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &first, "inputs one").unwrap();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(), b"pak one");
     assert!(!store.dir.join(applied::APPLYING_FILE).exists());
@@ -298,13 +302,13 @@ fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
     assert_eq!(record.files.len(), 2);
 
     assert!(
-        applied::apply(&store, &game, &first, "inputs one")
+        applied::apply(&store, &game, &mods, &first, "inputs one")
             .unwrap()
             .is_empty()
     );
 
     let second = vec![wanted(&t, "zzzz_swofty_P.pak", b"pak two")];
-    let lines = applied::apply(&store, &game, &second, "inputs two").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &second, "inputs two").unwrap();
     assert!(lines.iter().any(|l| l.starts_with("replaced")), "{lines:?}");
     assert!(
         lines.iter().any(|l| l.starts_with("took") && l.contains("utoc")),
@@ -338,9 +342,15 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
         "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak",
         b"someone else's",
     );
-    let e = applied::apply(&store, &game, &[wanted(&t, "zzzz_swofty_P.pak", b"ours")], "i")
-        .unwrap_err()
-        .to_string();
+    let e = applied::apply(
+        &store,
+        &game,
+        &mods,
+        &[wanted(&t, "zzzz_swofty_P.pak", b"ours")],
+        "i",
+    )
+    .unwrap_err()
+    .to_string();
     assert!(e.contains("isn't a file the launcher placed"), "{e}");
     assert_eq!(
         std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(),
@@ -348,7 +358,14 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
     );
     std::fs::remove_file(mods.join("zzzz_swofty_P.pak")).unwrap();
 
-    applied::apply(&store, &game, &[wanted(&t, "zzzz_swofty_P.pak", b"ours")], "i").unwrap();
+    applied::apply(
+        &store,
+        &game,
+        &mods,
+        &[wanted(&t, "zzzz_swofty_P.pak", b"ours")],
+        "i",
+    )
+    .unwrap();
     std::fs::write(mods.join("zzzz_swofty_P.pak"), b"the player's now").unwrap();
     let lines = applied::restore(&store, "i").unwrap();
     assert!(
@@ -374,7 +391,7 @@ fn an_apply_cut_short_is_settled_and_finished_by_the_next_one() {
     let game = game(&t);
     let mods = applied::mods_dir(&game);
     let one = wanted(&t, "zzzz_swofty_P.pak", b"pak one");
-    applied::apply(&store, &game, std::slice::from_ref(&one), "one").unwrap();
+    applied::apply(&store, &game, &mods, std::slice::from_ref(&one), "one").unwrap();
     let sha = |b: &[u8]| crate::game_folder::baseline::sha256_bytes(b);
     t.file(
         "data/games/f1_manager_24/applying.json",
@@ -410,6 +427,7 @@ fn an_apply_cut_short_is_settled_and_finished_by_the_next_one() {
     applied::apply(
         &store,
         &game,
+        &mods,
         &[wanted(&t, "zzzz_swofty_P.pak", b"pak two")],
         "two",
     )
@@ -425,8 +443,9 @@ fn files_placed_in_another_copy_come_out_of_it_when_play_moves_to_a_new_one() {
     let old = game(&t);
     let new = t.0.join("other");
     t.file("other/F1Manager24/Content/Paks/global.utoc", b"stock toc");
-    applied::apply(&store, &old, &[wanted(&t, "zzzz_swofty_P.pak", b"p")], "a").unwrap();
-    applied::apply(&store, &new, &[wanted(&t, "zzzz_swofty_P.pak", b"p")], "b").unwrap();
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &old, &applied::mods_dir(&old), &p, "a").unwrap();
+    applied::apply(&store, &new, &applied::mods_dir(&new), &p, "b").unwrap();
     assert!(!applied::mods_dir(&old).exists());
     assert!(applied::mods_dir(&new).join("zzzz_swofty_P.pak").is_file());
 }
@@ -439,12 +458,17 @@ fn the_players_own_paks_are_listed_apart_from_the_games_and_the_launchers() {
     t.file("game/F1Manager24/Content/Paks/~mods/community_P.pak", b"theirs");
     t.file("game/F1Manager24/Content/Paks/SepangReplaceBahrain_P.utoc", b"x");
     t.file("game/F1Manager24/Content/Paks/mods/broadcast_P.pak", b"x");
-    let ours = [applied::File {
-        name: "zzzz_swofty_P.pak".into(),
-        sha256: "ab".into(),
-    }];
+    let ours = applied::Applied {
+        game_dir: game.clone(),
+        dir: applied::mods_dir(&game),
+        files: vec![applied::File {
+            name: "zzzz_swofty_P.pak".into(),
+            sha256: "ab".into(),
+        }],
+        inputs: String::new(),
+    };
     assert_eq!(
-        applied::players_paks(&game, &ours),
+        applied::players_paks(&game, Some(&ours)),
         [
             "SepangReplaceBahrain_P.utoc",
             "mods/broadcast_P.pak",
@@ -483,15 +507,26 @@ fn the_game_play_follows_is_its_own_exe_started_since_the_request() {
     assert_eq!(started_game(&running[..2], since), None);
 }
 
+#[derive(Default)]
 struct FakeHost {
     asked: Vec<String>,
     running: Vec<play::Running>,
     starts: Vec<play::Running>,
+    shows_after: std::time::Duration,
+    launching: bool,
+    launched: Option<std::time::Instant>,
 }
 
 impl play::Host for FakeHost {
     fn running(&mut self) -> Vec<play::Running> {
-        self.running.clone()
+        match self.launched {
+            Some(at) if at.elapsed() < self.shows_after => Vec::new(),
+            _ => self.running.clone(),
+        }
+    }
+
+    fn launching(&mut self) -> bool {
+        self.launching
     }
 
     fn bring_up(
@@ -504,9 +539,15 @@ impl play::Host for FakeHost {
         Ok(())
     }
 
-    fn applaunch(&mut self, install: &crate::platform::steam::GameInstall) -> crate::Result<()> {
-        self.asked.push(format!("applaunch {}", install.dir.display()));
+    fn applaunch(
+        &mut self,
+        install: &crate::platform::steam::GameInstall,
+        args: &[String],
+    ) -> crate::Result<()> {
+        self.asked
+            .push(format!("applaunch {} {}", install.dir.display(), args.join(" ")));
         self.running = std::mem::take(&mut self.starts);
+        self.launched = Some(std::time::Instant::now());
         Ok(())
     }
 
@@ -555,6 +596,7 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
                 started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
             },
         ],
+        ..FakeHost::default()
     };
     let mut notes = Vec::new();
     let started = play::start_with(
@@ -568,7 +610,14 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
     .unwrap();
     assert_eq!(
         host.asked,
-        ["bring up".to_owned(), format!("applaunch {}", game.display())]
+        [
+            "bring up".to_owned(),
+            format!(
+                "applaunch {} {}",
+                game.display(),
+                play::steam_args(cfg!(target_os = "linux"), &[]).join(" ")
+            )
+        ]
     );
     assert_eq!(started.pid(), 42);
     assert_eq!(started.exe, game.join(play::INNER_EXE));
@@ -585,6 +634,19 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
 }
 
 #[test]
+fn play_asks_steam_for_d3d12_on_linux_unless_the_players_launch_options_choose() {
+    assert_eq!(play::steam_args(true, &[]), ["-dx12"]);
+    assert_eq!(
+        play::steam_args(true, &["gamemoderun %command%".into()]),
+        ["-dx12"]
+    );
+    assert!(play::steam_args(true, &["%command% -dx11".into()]).is_empty());
+    assert!(play::steam_args(true, &["PROTON_LOG=1 %command% -D3D12".into()]).is_empty());
+    assert!(play::steam_args(true, &["".into(), "%command% --vulkan".into()]).is_empty());
+    assert!(play::steam_args(false, &[]).is_empty());
+}
+
+#[test]
 fn a_game_that_never_starts_gives_up_in_time() {
     let t = Tree::new("never");
     let data = t.0.join("data");
@@ -593,6 +655,7 @@ fn a_game_that_never_starts_gives_up_in_time() {
         asked: Vec::new(),
         running: Vec::new(),
         starts: Vec::new(),
+        ..FakeHost::default()
     };
     let e = play::start_with(&data, &game, &play::Route::Direct, true, &mut host, &mut |_| {})
         .unwrap_err()
@@ -601,18 +664,125 @@ fn a_game_that_never_starts_gives_up_in_time() {
     assert_eq!(host.asked, [format!("spawn {}", game.display())]);
 }
 
+fn steam_install(t: &Tree, game: &Path) -> crate::platform::steam::GameInstall {
+    crate::platform::steam::GameInstall {
+        steam_root: t.0.join("steam"),
+        library: t.0.join("steam"),
+        dir: game.to_path_buf(),
+        build_id: Some(17_356_935),
+        compatdata: None,
+    }
+}
+
+fn late_game(shows_after_ms: u64, launching: bool) -> FakeHost {
+    FakeHost {
+        starts: vec![play::Running {
+            pid: 42,
+            inner: true,
+            started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+        }],
+        shows_after: std::time::Duration::from_millis(shows_after_ms),
+        launching,
+        ..FakeHost::default()
+    }
+}
+
 #[test]
-fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
+fn play_keeps_waiting_while_steam_is_still_starting_the_game_up_to_three_times_as_long() {
+    let t = Tree::new("launching");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let route = play::Route::Steam(steam_install(&t, &game));
+    let mut notes = Vec::new();
+    let mut host = late_game(500, true);
+    let started = play::start_with(&data, &game, &route, true, &mut host, &mut |n| {
+        notes.push(format!("{n:?}"))
+    })
+    .unwrap();
+    assert_eq!(started.pid(), 42);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Steam is still starting F1 Manager 2024")),
+        "{notes:?}"
+    );
+
+    let mut host = late_game(500, false);
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("didn't start within 0 s; if it starts later the launcher follows it"),
+        "{e}"
+    );
+
+    let asked = std::time::Instant::now();
+    let mut host = late_game(60_000, true);
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("didn't start within"), "{e}");
+    assert!(
+        asked.elapsed() >= std::time::Duration::from_millis(900),
+        "{:?}",
+        asked.elapsed()
+    );
+}
+
+#[test]
+fn a_game_that_starts_after_play_gave_up_is_followed_with_that_plays_session() {
+    let t = Tree::new("follow");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let pressed = std::time::SystemTime::now();
+    let mut host = late_game(60_000, false);
+    play::start_with(
+        &data,
+        &game,
+        &play::Route::Steam(steam_install(&t, &game)),
+        true,
+        &mut host,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    let late = [
+        play::Running {
+            pid: 41,
+            inner: false,
+            started: Some(std::time::SystemTime::now()),
+        },
+        play::Running {
+            pid: 42,
+            inner: true,
+            started: Some(std::time::SystemTime::now()),
+        },
+    ];
+    assert!(play::follow_with(&data, &game, pressed, &late[..1]).is_none());
+    let followed = play::follow_with(&data, &game, pressed, &late).unwrap();
+    assert_eq!(followed.pid(), 42);
+    assert_eq!(followed.exe, game.join(play::INNER_EXE));
+    assert!(followed.placed.is_empty() && followed.record.is_none());
+    let session: play::Session = crate::read_json(&followed.session.join(play::SESSION_FILE)).unwrap();
+    assert_eq!(session.game_dir, game);
+
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+    assert!(play::follow_with(&data, &game, later, &late).is_none());
+    assert!(play::follow_with(&data, &t.0.join("other"), pressed, &late).is_none());
+}
+
+#[test]
+fn tidy_applies_when_the_addons_change_and_restores_when_nothing_is_on() {
     let t = Tree::new("tidy");
     let data = t.0.join("data");
     let game = game(&t);
     let store = addons::Store::new(&data);
-    assert!(play::tidy_with(&data, &[], Some(&game)).is_empty());
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
     assert!(applied::Applied::read(&store).is_none());
     store
         .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
         .unwrap();
-    play::tidy_with(&data, &[], Some(&game));
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let first = applied::Applied::read(&store).unwrap();
     assert_eq!(first.game_dir, game);
     assert!(!first.inputs.is_empty());
@@ -622,13 +792,169 @@ fn tidy_applies_when_the_addons_change_and_restores_when_none_is_on() {
         started: None,
     }];
     store.set_enabled("a.ui", false).unwrap();
-    play::tidy_with(&data, &busy, Some(&game));
+    play::tidy_with(&data, &|| busy.to_vec(), Some(&game), Place::Mods);
     assert_eq!(applied::Applied::read(&store).unwrap(), first);
-    play::tidy_with(&data, &[], Some(&game));
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let after = applied::Applied::read(&store).unwrap();
     assert!(after.files.is_empty());
     assert_ne!(after.inputs, first.inputs);
-    assert!(play::tidy_with(&data, &[], Some(&game)).is_empty());
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+}
+
+#[test]
+fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off() {
+    let t = Tree::new("core-alone");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    assert_eq!(addons::anything_on(&store), movies::ON_BY_DEFAULT);
+    addons::set_core_option(&store, movies::STARTUP_INTRO, true.into()).unwrap();
+    assert!(store.on().is_empty() && addons::anything_on(&store));
+    let mods = applied::mods_dir(&game);
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("movie startup: the Swofty startup intro")),
+        "{lines:?}"
+    );
+    let placed = applied::Applied::read(&store).unwrap();
+    assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
+    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    assert!(!addons::anything_on(&store));
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(!dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+    assert!(dry.iter().any(|l| l.starts_with("take out ")), "{dry:?}");
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+    assert_eq!(snapshot(&game), stock);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+}
+
+#[test]
+fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
+    use crate::games::Addons;
+    let t = Tree::new("core-options");
+    let data = t.0.join("data");
+    let intro = |data: &Path| {
+        SHELF
+            .core_options(data)
+            .into_iter()
+            .find(|o| o.id == movies::STARTUP_INTRO)
+            .unwrap()
+    };
+    let on = intro(&data);
+    assert_eq!(on.label, "Swofty startup intro");
+    let default = serde_json::Value::Bool(movies::ON_BY_DEFAULT);
+    assert_eq!((on.value, on.default), (default.clone(), default));
+    SHELF
+        .set_core_option(&data, movies::STARTUP_INTRO, false.into())
+        .unwrap();
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+    assert!(!addons::anything_on(&addons::Store::new(&data)));
+    let e = SHELF
+        .set_core_option(&data, "nope", true.into())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no option nope"), "{e}");
+    assert!(
+        SHELF
+            .set_core_option(&data, movies::STARTUP_INTRO, "off".into())
+            .is_err()
+    );
+    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+}
+
+#[test]
+fn an_addons_options_come_from_its_manifest_and_its_option_records_and_set_where_the_build_reads_them() {
+    use crate::games::Addons;
+    let t = Tree::new("addon-options");
+    let data = t.0.join("data");
+    let src = ui_addon(&t, "src/o", "a.opts", "f1_manager_24");
+    t.file(
+        "src/o/registry/options.json",
+        serde_json::json!({ "records": [
+            { "registry": "option", "key": "tower", "data": {
+                "type": "toggle", "label": "Timing Tower", "description": "The tower.", "default": true } },
+            { "registry": "option", "key": "corner", "data": {
+                "type": "choice", "label": "Corner", "default": "left",
+                "values": [{ "value": "left", "label": "Left" }, "right"] } },
+            { "registry": "option", "key": "size", "data": { "type": "toggle", "default": false } },
+            { "registry": "option", "layer": "b.other/size", "data": { "default": 9 } },
+            { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "hide" } }
+        ] })
+        .to_string()
+        .as_bytes(),
+    );
+    let store = addons::Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    let listed = |data: &Path| -> Vec<(String, serde_json::Value)> {
+        SHELF
+            .addon_options(data, "a.opts")
+            .into_iter()
+            .map(|o| (o.id, o.value))
+            .collect()
+    };
+    assert_eq!(
+        listed(&data),
+        [
+            ("size".to_owned(), 2.into()),
+            ("tower".to_owned(), true.into()),
+            ("corner".to_owned(), "left".into())
+        ]
+    );
+    let tower = SHELF
+        .addon_options(&data, "a.opts")
+        .into_iter()
+        .find(|o| o.id == "tower")
+        .unwrap();
+    assert_eq!(
+        (tower.label.as_str(), tower.description.as_deref()),
+        ("Timing Tower", Some("The tower."))
+    );
+
+    SHELF
+        .set_addon_option(&data, "a.opts", "tower", false.into())
+        .unwrap();
+    SHELF
+        .set_addon_option(&data, "a.opts", "corner", "right".into())
+        .unwrap();
+    assert_eq!(
+        listed(&data)[1..],
+        [
+            ("tower".to_owned(), false.into()),
+            ("corner".to_owned(), "right".into())
+        ]
+    );
+    let a = store.on().remove(0);
+    let values = addons::options(&store, &a);
+    assert_eq!(
+        (&values["tower"], &values["corner"], &values["size"]),
+        (&false.into(), &"right".into(), &2.into())
+    );
+
+    assert!(
+        SHELF
+            .set_addon_option(&data, "a.opts", "corner", "middle".into())
+            .is_err()
+    );
+    assert!(
+        SHELF
+            .set_addon_option(&data, "a.opts", "tower", "off".into())
+            .is_err()
+    );
+    let e = SHELF
+        .set_addon_option(&data, "a.opts", "nope", true.into())
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("a.opts has no option nope"), "{e}");
+    assert!(SHELF.addon_options(&data, "b.missing").is_empty());
+    assert_eq!(listed(&data)[2], ("corner".to_owned(), "right".into()));
 }
 
 #[test]
@@ -651,14 +977,22 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
             "files": [],
             "lines": [],
             "warnings": [],
-            "clashes": [{ "path": "js/common/Main.js", "addons": ["a.track", "b.track"] }],
-            "conflicts": [{
-                "registry": "track",
-                "target": "sochi",
-                "addons": ["a.track", "b.track"],
-                "winner": "b.track",
-                "by": "load_order",
-            }],
+            "conflicts": [
+                {
+                    "registry": "track",
+                    "target": "sochi",
+                    "addons": ["a.track", "b.track"],
+                    "winner": "b.track",
+                    "by": "load_order",
+                },
+                {
+                    "registry": "ui.file",
+                    "target": "js/common/Main.js",
+                    "addons": ["a.track", "b.track"],
+                    "winner": "a.track",
+                    "by": "pick",
+                },
+            ],
         })
         .to_string()
         .as_bytes(),
@@ -671,23 +1005,26 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
         by: Won::LoadOrder,
     };
     let file = Conflict {
-        registry: addons::UI_FILE.into(),
+        registry: "ui.file".into(),
         target: "js/common/Main.js".into(),
         addons: vec!["a.track".into(), "b.track".into()],
-        winner: "b.track".into(),
-        by: Won::LoadOrder,
+        winner: "a.track".into(),
+        by: Won::Pick,
     };
     assert_eq!(SHELF.list(&data).conflicts, [track.clone(), file]);
     assert!(track.lost_by("a.track") && !track.lost_by("b.track") && !track.lost_by("c.other"));
     assert_eq!(track.key(), "track/sochi");
 
-    let before = addons::inputs(&store, &game, "1.0.0");
+    let before = addons::inputs(&store, &game, &applied::mods_dir(&game), "1.0.0");
     SHELF.pick(&data, &track.key(), Some("a.track")).unwrap();
     assert_eq!(
         store.picks().get("track/sochi").map(String::as_str),
         Some("a.track")
     );
-    assert_ne!(addons::inputs(&store, &game, "1.0.0"), before);
+    assert_ne!(
+        addons::inputs(&store, &game, &applied::mods_dir(&game), "1.0.0"),
+        before
+    );
     let e = SHELF
         .pick(&data, "track/sochi", Some("c.gone"))
         .unwrap_err()
@@ -695,4 +1032,218 @@ fn the_listing_has_the_last_builds_conflicts_and_a_pick_is_kept_and_changes_the_
     assert!(e.contains("no addon named c.gone"), "{e}");
     SHELF.pick(&data, "track/sochi", None).unwrap();
     assert!(store.picks().is_empty());
+}
+
+#[test]
+fn moving_play_to_another_folder_takes_the_files_out_of_mods_and_leaves_the_game_folder_as_it_was() {
+    let t = Tree::new("saved-paks");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let mods = applied::mods_dir(&game);
+    let saved = t.0.join("saved/Paks");
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &game, &mods, &p, "a").unwrap();
+    assert!(mods.join("zzzz_swofty_P.pak").is_file());
+
+    let lines = applied::apply(&store, &game, &saved, &p, "b").unwrap();
+    assert!(lines.iter().any(|l| l.starts_with("took")), "{lines:?}");
+    assert_eq!(snapshot(&game), stock);
+    assert_eq!(std::fs::read(saved.join("zzzz_swofty_P.pak")).unwrap(), b"p");
+    assert_eq!(applied::Applied::read(&store).unwrap().files_dir(), saved);
+
+    let lines = applied::restore(&store, "b").unwrap();
+    assert!(lines.iter().any(|l| l.contains("removed the empty")), "{lines:?}");
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+}
+
+#[test]
+fn a_record_from_before_the_folder_was_written_down_is_for_mods() {
+    let t = Tree::new("old-record");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    t.file("game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak", b"p");
+    t.file(
+        "data/games/f1_manager_24/applied.json",
+        serde_json::json!({
+            "game_dir": game,
+            "files": [{
+                "name": "zzzz_swofty_P.pak",
+                "sha256": crate::game_folder::baseline::sha256_bytes(b"p"),
+            }],
+            "inputs": "a",
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let record = applied::Applied::read(&store).unwrap();
+    assert_eq!(record.files_dir(), applied::mods_dir(&game));
+    applied::restore(&store, "a").unwrap();
+    assert!(!applied::mods_dir(&game).exists());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_saved_paks_place_is_in_the_proton_prefix_of_the_copys_library() {
+    let game = Path::new("/lib/steamapps/common/F1 Manager 2024");
+    assert_eq!(
+        Place::Mods.dir(game).unwrap(),
+        game.join("F1Manager24/Content/Paks/~mods")
+    );
+    assert_eq!(
+        Place::SavedPaks.dir(game).unwrap(),
+        Path::new(
+            "/lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Paks"
+        )
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_players_own_paks_in_the_saved_folder_are_listed_too() {
+    let t = Tree::new("saved-own-paks");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ");
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let paks = Place::SavedPaks.dir(&game).unwrap();
+    std::fs::create_dir_all(&paks).unwrap();
+    std::fs::write(paks.join("zzzz_swofty_P.pak"), b"ours").unwrap();
+    std::fs::write(paks.join("theirs_P.pak"), b"theirs").unwrap();
+    let ours = applied::Applied {
+        game_dir: game.clone(),
+        dir: paks,
+        files: vec![applied::File {
+            name: "zzzz_swofty_P.pak".into(),
+            sha256: "ab".into(),
+        }],
+        inputs: String::new(),
+    };
+    assert_eq!(
+        applied::players_paks(&game, Some(&ours)),
+        ["Saved/Paks/theirs_P.pak"]
+    );
+}
+
+#[test]
+fn the_kept_files_say_whether_they_are_outside_the_game_folder() {
+    use crate::games::{Launch, Setup};
+    let t = Tree::new("kept-where");
+    let root = t.0.join("data");
+    let store = addons::Store::new(&root);
+    let game = game(&t);
+    let p = [wanted(&t, "zzzz_swofty_P.pak", b"p")];
+    applied::apply(&store, &game, &applied::mods_dir(&game), &p, "a").unwrap();
+    assert_eq!(
+        Play.made_setup(&root, &game),
+        Some(Setup::KeptFiles {
+            files: 1,
+            outside: false
+        })
+    );
+    applied::apply(&store, &game, &t.0.join("saved/Paks"), &p, "b").unwrap();
+    assert_eq!(
+        Play.made_setup(&root, &game),
+        Some(Setup::KeptFiles {
+            files: 1,
+            outside: true
+        })
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn an_addon_turned_on_while_the_game_runs_writes_nothing_until_it_exits() {
+    use std::cell::Cell;
+    let t = Tree::new("waits-for-exit");
+    let data = t.0.join("data");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ root");
+    t.file(
+        "lib/steamapps/common/F1 Manager 2024/F1Manager24/Content/Paks/pakchunk0-Windows.pak",
+        b"stock pak",
+    );
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let saved = Place::SavedPaks.dir(&game).unwrap();
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    let game_up = || {
+        vec![play::Running {
+            pid: 7,
+            inner: true,
+            started: None,
+        }]
+    };
+    store
+        .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    assert!(play::tidy_with(&data, &game_up, Some(&game), Place::SavedPaks).is_empty());
+    assert!(applied::Applied::read(&store).is_none());
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+    assert!(play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
+    assert!(!play::waits_with(&data, &idle, Some(&game), Place::SavedPaks));
+
+    let asked = Cell::new(0);
+    let starts_during_the_build = || {
+        asked.set(asked.get() + 1);
+        if asked.get() == 1 { Vec::new() } else { game_up() }
+    };
+    let lines = play::tidy_with(&data, &starts_during_the_build, Some(&game), Place::SavedPaks);
+    assert_eq!(lines, [play::WAITS]);
+    assert_eq!(asked.get(), 2);
+    assert!(applied::Applied::read(&store).is_none());
+    assert!(!saved.exists());
+    assert_eq!(snapshot(&game), stock);
+
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks);
+    let kept = applied::Applied::read(&store).unwrap();
+    assert!(!kept.files.is_empty(), "{lines:?}");
+    assert!(
+        kept.files.iter().all(|f| saved.join(&f.name).is_file()),
+        "{lines:?}"
+    );
+    assert_eq!(snapshot(&game), stock);
+    assert!(!play::waits_with(&data, &game_up, Some(&game), Place::SavedPaks));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_tidy() {
+    use crate::games::{Launch, Setup};
+    let t = Tree::new("move-to-saved");
+    let data = t.0.join("data");
+    t.file("lib/steamapps/common/F1 Manager 2024/F1Manager24.exe", b"MZ root");
+    t.file(
+        "lib/steamapps/common/F1 Manager 2024/F1Manager24/Content/Paks/pakchunk0-Windows.pak",
+        b"stock pak",
+    );
+    let game = t.0.join("lib/steamapps/common/F1 Manager 2024");
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let mods = applied::mods_dir(&game);
+    let kept: Vec<String> = applied::Applied::read(&store)
+        .unwrap()
+        .files
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert!(!kept.is_empty() && kept.iter().all(|n| mods.join(n).is_file()));
+    assert!(matches!(
+        Play.made_setup(&data, &game),
+        Some(Setup::KeptFiles { outside: false, .. })
+    ));
+
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks);
+    let saved = Place::SavedPaks.dir(&game).unwrap();
+    assert!(lines.iter().any(|l| l.contains("removed the empty")), "{lines:?}");
+    assert!(kept.iter().all(|n| saved.join(n).is_file()), "{lines:?}");
+    assert_eq!(snapshot(&game), stock);
+    assert!(matches!(
+        Play.made_setup(&data, &game),
+        Some(Setup::KeptFiles { outside: true, .. })
+    ));
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks).is_empty());
 }

@@ -1,11 +1,17 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
+use swofty_formats::unreal::iostore::{Container, StoreEntry};
+use swofty_formats::unreal::pak::PakReader;
+
 use super::addons::{Folder, Kind, Source};
 use super::core_dir::{self, CoreDir};
+use super::records::{Record, Schemas};
 use super::stock::Stock;
 use super::*;
 use crate::games::f1_manager_24::volta;
+use crate::games::{Conflict, Won};
 
 struct Tree(PathBuf);
 
@@ -74,7 +80,9 @@ impl Drop for Tree {
 #[derive(Default)]
 struct FakeStock {
     sizes: BTreeMap<String, u64>,
+    files: BTreeMap<String, Vec<u8>>,
     packages: BTreeMap<String, Vec<u8>>,
+    stores: BTreeMap<String, StoreEntry>,
 }
 
 impl FakeStock {
@@ -94,82 +102,71 @@ impl Stock for FakeStock {
             .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
     }
 
+    fn file(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        self.files
+            .get(rel)
+            .cloned()
+            .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
+    }
+
     fn package(&self, rel: &str) -> crate::Result<Vec<u8>> {
         self.packages
             .get(rel)
             .cloned()
             .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake containers")))
     }
-}
 
-fn fstring(b: &[u8], i: &mut usize) -> String {
-    let n = i32::from_le_bytes(b[*i..*i + 4].try_into().unwrap()) as usize;
-    *i += 4;
-    let s = String::from_utf8(b[*i..*i + n - 1].to_vec()).unwrap();
-    *i += n;
-    s
-}
-
-fn u32_at(b: &[u8], i: usize) -> usize {
-    u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize
-}
-
-fn u64_at(b: &[u8], i: usize) -> usize {
-    u64::from_le_bytes(b[i..i + 8].try_into().unwrap()) as usize
-}
-
-/// Every file of a pak the build wrote, by its full path under the mount point.
-fn read_pak(path: &Path) -> BTreeMap<String, Vec<u8>> {
-    let b = std::fs::read(path).unwrap();
-    let footer = b.len() - 221;
-    let index = &b[u64_at(&b, footer + 25)..][..u64_at(&b, footer + 33)];
-    let mut i = 0;
-    let mount = fstring(index, &mut i);
-    i += 4 + 8 + 4 + 8 + 8 + 20 + 4;
-    let dirs = &b[u64_at(index, i)..][..u64_at(index, i + 8)];
-    i += 8 + 8 + 20;
-    let encoded = &index[i + 4..][..u32_at(index, i)];
-    let mut out = BTreeMap::new();
-    let mut j = 4;
-    for _ in 0..u32_at(dirs, 0) {
-        let dir = fstring(dirs, &mut j);
-        let n = u32_at(dirs, j);
-        j += 4;
-        for _ in 0..n {
-            let name = fstring(dirs, &mut j);
-            let at = u32_at(dirs, j);
-            j += 4;
-            let offset = u32_at(encoded, at + 4);
-            let size = u32_at(encoded, at + 8);
-            out.insert(
-                format!("{mount}{dir}{name}"),
-                b[offset + 53..offset + 53 + size].to_vec(),
-            );
-        }
+    fn store_entry(&self, rel: &str) -> crate::Result<StoreEntry> {
+        self.stores
+            .get(rel)
+            .cloned()
+            .ok_or_else(|| crate::Error::Other(format!("{rel}: no store entry in the fake containers")))
     }
-    out
+}
+
+/// Every file of a pak the build wrote, by its path below the mount root.
+fn read_pak(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    let reader = PakReader::new(std::io::Cursor::new(std::fs::read(path).unwrap()), None).unwrap();
+    reader
+        .entries()
+        .iter()
+        .map(|e| (e.path.clone(), reader.read_entry(e).unwrap()))
+        .collect()
 }
 
 fn ui_path(rel: &str) -> String {
-    format!("{MOUNT}{}/{rel}", ui::UI_ROOT)
+    format!("{}/{rel}", ui::UI_ROOT)
 }
 
 fn game(stamp: &str) -> Game {
     Game {
         stamp: stamp.into(),
         build: Some("17356935".into()),
+        culture: None,
     }
 }
 
-fn run(t: &Tree, stock: &FakeStock, core: Option<&CoreDir>) -> Built {
+fn std_of(core: Option<&CoreDir>) -> Std {
+    Std {
+        core: core.cloned(),
+        schemas: Schemas::built_in(),
+        ..Std::default()
+    }
+}
+
+fn run_std(t: &Tree, stock: &FakeStock, std_lib: &Std) -> Built {
     build(
         &build_dir(&t.data()),
         &Folder::new(&t.data()),
         stock,
         &game("stock 1"),
-        core,
+        std_lib,
     )
     .unwrap()
+}
+
+fn run(t: &Tree, stock: &FakeStock, core: Option<&CoreDir>) -> Built {
+    run_std(t, stock, &std_of(core))
 }
 
 #[test]
@@ -224,7 +221,7 @@ fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
 }
 
 #[test]
-fn two_addons_replacing_one_stock_file_clash_and_the_later_one_wins() {
+fn two_addons_replacing_one_stock_file_conflict_and_the_pick_or_the_later_one_wins() {
     let t = Tree::new("clash");
     for id in ["a.first", "b.second"] {
         t.addon(id, "ui".into(), serde_json::Value::Null);
@@ -242,17 +239,27 @@ fn two_addons_replacing_one_stock_file_clash_and_the_later_one_wins() {
     let built = run(&t, &FakeStock::pages(), None);
 
     assert_eq!(
-        built.clashes,
-        [ui::Clash {
-            path: "js/project/RaceView.js".into(),
+        built.conflicts,
+        [Conflict {
+            registry: ui::UI_FILE.into(),
+            target: "js/project/RaceView.js".into(),
             addons: vec!["a.first".into(), "b.second".into()],
+            winner: "b.second".into(),
+            by: Won::LoadOrder,
         }]
     );
     let pak = read_pak(&built.files[0].src);
     assert_eq!(pak[&ui_path("js/project/RaceView.js")], b"b.second");
     assert!(!pak.contains_key(&ui_path("swofty/addons/b.second/x.js")));
     assert!(!pak.contains_key(&ui_path("swofty/core.js")));
-    assert!(built.warnings.iter().any(|w| w.contains("b.second wins")));
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.contains("b.second has it as it loads later")),
+        "{:?}",
+        built.warnings
+    );
     assert!(
         built
             .warnings
@@ -264,6 +271,19 @@ fn two_addons_replacing_one_stock_file_clash_and_the_later_one_wins() {
             .warnings
             .iter()
             .any(|w| w.contains("not installed with this launcher"))
+    );
+
+    t.file(
+        "data/games/f1_manager_24/picks.json",
+        br#"{"picks":{"ui.file/js/project/RaceView.js":"a.first"}}"#,
+    );
+    let picked = run(&t, &FakeStock::pages(), None);
+    assert!(!picked.reused);
+    assert_eq!(picked.conflicts[0].winner, "a.first");
+    assert_eq!(picked.conflicts[0].by, Won::Pick);
+    assert_eq!(
+        read_pak(&picked.files[0].src)[&ui_path("js/project/RaceView.js")],
+        b"a.first"
     );
 }
 
@@ -360,10 +380,51 @@ fn the_same_inputs_reuse_the_build_and_any_change_builds_again_byte_for_byte() {
         &Folder::new(&t.data()),
         &stock,
         &game("stock 2"),
-        Some(&core),
+        &std_of(Some(&core)),
     )
     .unwrap();
     assert!(!other.reused);
+}
+
+#[test]
+fn the_db_editors_career_texts_reach_the_registry_as_string_records() {
+    let t = Tree::new("career-strings");
+    let core = t.core();
+    t.enable(&[]);
+    let texts = |en: &str| {
+        json!({
+            "career": "6d4b21aa-90",
+            "texts": {
+                "SWOFTY_NEWS_6D4B21AA_7_0_0": { "en": en, "de": "Hallo" },
+                "SWOFTY_NEWS_6D4B21AA_7_0_1": { "de": "no English" },
+            }
+        })
+    };
+    let file = "data/games/f1_manager_24/career-strings/6D4B21AA90.json";
+    t.file(file, texts("<p>Big [news]</p>").to_string().as_bytes());
+    let stock = FakeStock::pages();
+    let first = run(&t, &stock, Some(&core));
+    let pak = read_pak(&first.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let strings = &registry.records["string"];
+    assert_eq!(strings.len(), 1);
+    assert_eq!(strings[0].id, "swofty.db-editor/SWOFTY_NEWS_6D4B21AA_7_0_0");
+    assert_eq!(strings[0].addon, "swofty.db-editor");
+    assert_eq!(strings[0].key, "SWOFTY_NEWS_6D4B21AA_7_0_0");
+    assert_eq!(
+        strings[0].data,
+        json!({ "en": "<p>Big [news]</p>", "de": "Hallo" })
+    );
+
+    t.file(file, texts("<p>Changed</p>").to_string().as_bytes());
+    let changed = run(&t, &stock, Some(&core));
+    assert!(!changed.reused);
+    std::fs::remove_file(t.0.join(file)).unwrap();
+    let gone = run(&t, &stock, Some(&core));
+    assert!(!gone.reused);
+    let pak = read_pak(&gone.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert!(!registry.records.contains_key("string"));
 }
 
 #[test]
@@ -424,29 +485,6 @@ fn pak_addons_keep_their_sets_under_load_order_names() {
         ]
     );
     assert_eq!(built.files[1].src, one.join("paks/Track_P.pak"));
-}
-
-#[test]
-fn track_addons_are_listed_in_the_registry_with_their_slot() {
-    let t = Tree::new("tracks");
-    t.addon("swofty.bahrain-reverse", "track".into(), serde_json::Value::Null);
-    t.file(
-        "data/games/f1_manager_24/addons/swofty.bahrain-reverse/track.json",
-        br#"{"slot":"Bahrain","name":"Bahrain Reverse","country":"Bahrain"}"#,
-    );
-    t.enable(&["swofty.bahrain-reverse"]);
-    let built = run(&t, &FakeStock::pages(), None);
-    let pak = read_pak(&built.files[0].src);
-    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
-    assert_eq!(
-        registry.tracks,
-        [registry::Track {
-            addon: "swofty.bahrain-reverse".into(),
-            name: "Bahrain Reverse".into(),
-            country: Some("Bahrain".into()),
-            slot: "Bahrain".into(),
-        }]
-    );
 }
 
 fn fixture_db(t: &Tree) -> Vec<u8> {
@@ -512,118 +550,6 @@ fn volta_finds_its_database_and_takes_back_one_no_larger() {
 }
 
 #[test]
-fn volta_applies_each_addons_sql_and_json_and_leaves_out_one_that_fails() {
-    let t = Tree::new("apply");
-    let db = fixture_db(&t);
-    let ops = vec![
-        volta::Ops {
-            addon: "a.rename".into(),
-            steps: vec![
-                volta::Step::Sql {
-                    file: "database/1.sql".into(),
-                    text: "UPDATE Races_Tracks SET Name = 'Sakhir' WHERE TrackID = 2; SELECT * FROM Races_Tracks;".into(),
-                },
-                volta::Step::Op {
-                    file: "database/2.json".into(),
-                    n: 1,
-                    op: serde_json::from_value(serde_json::json!({
-                        "op": "db.set", "table": "Races_Tracks", "where": { "TrackID": 16 },
-                        "field": "Laps", "value": 40
-                    }))
-                    .unwrap(),
-                },
-            ],
-        },
-        volta::Ops {
-            addon: "b.broken".into(),
-            steps: vec![volta::Step::Sql {
-                file: "database/x.sql".into(),
-                text: "UPDATE Races_Tracks SET Laps = 1; UPDATE Nope SET a = 1;".into(),
-            }],
-        },
-        volta::Ops {
-            addon: "c.nomatch".into(),
-            steps: vec![volta::Step::Op {
-                file: "database/ops.json".into(),
-                n: 3,
-                op: serde_json::from_value(serde_json::json!({
-                    "op": "db.set", "table": "Races_Tracks", "where": { "Name": "Hockenheim" },
-                    "values": { "Laps": 67 }
-                }))
-                .unwrap(),
-            }],
-        },
-    ];
-    let applied = volta::apply(&db, &ops, &t.0.join("work")).unwrap();
-    assert_eq!(applied.applied, ["a.rename"]);
-    assert_eq!(applied.failed.len(), 2);
-    assert_eq!(applied.failed[0].addon, "b.broken");
-    assert!(
-        applied.failed[0].error.starts_with("database/x.sql: statement 2"),
-        "{}",
-        applied.failed[0].error
-    );
-    assert!(
-        applied.failed[0].error.contains("Nope"),
-        "{}",
-        applied.failed[0].error
-    );
-    assert!(
-        applied.failed[1].error.contains("matches no row"),
-        "{}",
-        applied.failed[1].error
-    );
-    assert!(
-        applied.failed[1]
-            .error
-            .starts_with("database/ops.json: operation 3")
-    );
-    assert_eq!(
-        names(&applied.db, &t.0),
-        [
-            (1, "AlbertPark".into(), 58),
-            (2, "Sakhir".into(), 57),
-            (16, "Sochi".into(), 40)
-        ]
-    );
-    assert!(applied.db.len() < db.len(), "the vacuum drops the free pages");
-}
-
-#[test]
-fn a_database_addon_changes_the_merged_volta_and_a_failing_one_is_only_a_warning() {
-    let t = Tree::new("merge");
-    let db = fixture_db(&t);
-    let mut stock = FakeStock::pages();
-    stock.packages.insert(volta::PACKAGE.into(), fixture_package(&db));
-    t.addon("a.rename", "database".into(), serde_json::Value::Null);
-    t.file(
-        "data/games/f1_manager_24/addons/a.rename/database/rename.sql",
-        b"UPDATE Races_Tracks SET Name = 'Sakhir' WHERE TrackID = 2;",
-    );
-    t.addon("b.bad", "database".into(), serde_json::Value::Null);
-    t.file(
-        "data/games/f1_manager_24/addons/b.bad/database/ops.json",
-        br#"[{"op":"db.set","table":"Races_Tracks","where":{},"field":"Laps","value":1}]"#,
-    );
-    t.enable(&["a.rename", "b.bad"]);
-
-    let merged = database::merge(&stock, &Folder::new(&t.data()).on().0, &t.0.join("work"));
-    assert_eq!(merged.lines, ["database: changed by a.rename"]);
-    assert_eq!(merged.warnings.len(), 1);
-    assert!(
-        merged.warnings[0].starts_with("b.bad: its database changes are left out"),
-        "{:?}",
-        merged.warnings
-    );
-    let package = merged.package.unwrap();
-    let range = volta::sqlite_range(&package).unwrap();
-    assert_eq!(names(&package[range], &t.0)[1].1, "Sakhir");
-
-    let built = run(&t, &stock, None);
-    assert!(built.lines.iter().any(|l| l == "database: changed by a.rename"));
-}
-
-#[test]
 fn the_core_is_found_from_the_variable_the_bundle_or_a_checkout() {
     let t = Tree::new("coredir");
     assert_eq!(
@@ -639,10 +565,43 @@ fn the_core_is_found_from_the_variable_the_bundle_or_a_checkout() {
         core_dir::find_for(None, Some(&t.0.join("bundle/bin/swofty-launcher"))),
         Some(CoreDir(t.0.join("bundle/cores/f1_manager_24")))
     );
+    let exe = t.0.join("repo/target/debug/swofty-launcher");
     t.file("repo/games/f1_manager_24/core/core.js", b"define([], 1);");
     assert_eq!(
-        core_dir::find_for(None, Some(&t.0.join("repo/target/debug/swofty-launcher"))),
+        core_dir::find_for(None, Some(&exe)),
         Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
+    );
+    assert_eq!(core_dir::schemas_for(None, None, Some(&exe)), None);
+    t.file("repo/games/f1_manager_24/std/schemas/db.json", b"{}");
+    assert_eq!(
+        core_dir::find_for(None, Some(&exe)),
+        Some(CoreDir(t.0.join("repo/games/f1_manager_24/core")))
+    );
+    assert_eq!(
+        core_dir::schemas_for(None, None, Some(&exe)),
+        Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    let old_core = CoreDir(t.0.join("repo/games/f1_manager_24/core"));
+    let elsewhere = t.0.join("targets/debug/swofty-launcher");
+    assert_eq!(
+        core_dir::schemas_for(Some(&old_core), None, Some(&elsewhere)),
+        Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    t.file("bundle/cores/f1_manager_24/schemas/db.json", b"{}");
+    assert_eq!(
+        core_dir::schemas_for(Some(&CoreDir(t.0.join("bundle/cores/f1_manager_24"))), None, None),
+        Some(t.0.join("bundle/cores/f1_manager_24/schemas"))
+    );
+    t.file("repo/games/f1_manager_24/std/core.js", b"define([], 1);");
+    let std_dir = core_dir::find_for(None, Some(&exe)).unwrap();
+    assert_eq!(std_dir, CoreDir(t.0.join("repo/games/f1_manager_24/std")));
+    assert_eq!(
+        core_dir::schemas_for(Some(&std_dir), None, None),
+        Some(t.0.join("repo/games/f1_manager_24/std/schemas"))
+    );
+    assert_eq!(
+        core_dir::schemas_for(Some(&std_dir), Some(t.0.join("dev")), None),
+        Some(t.0.join("dev"))
     );
 }
 
@@ -666,15 +625,804 @@ fn the_aes_key_reads_as_32_bytes() {
 }
 
 #[test]
-fn the_real_stock_config_and_database_read_when_the_game_is_there() {
-    let Some(game) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+fn the_real_game_gives_its_config_size_volta_and_store_entry_and_a_db_record_lands_in_the_container() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
         return;
     };
-    let paks = stock::Paks::new(&game);
+    let paks = stock::Paks::new(&game_dir);
     assert_eq!(
         paks.size(&format!("{}/{}", ui::UI_ROOT, hook::TARGET)).unwrap(),
         hook::STOCK_SIZE
     );
-    let db = volta::stock_db(&game).unwrap();
-    assert!(db.starts_with(b"SQLite format 3\0"));
+    let package = paks.package(volta::PACKAGE).unwrap();
+    let store = paks.store_entry(volta::PACKAGE).unwrap();
+    assert_eq!(store.export_count, 1);
+    let range = volta::sqlite_range(&package).unwrap();
+
+    let t = Tree::new("real");
+    let grow = [volta::Named {
+        id: "x/grow".into(),
+        file: "test".into(),
+        change: volta::Change::Sql(vec![
+            "CREATE TABLE SwoftyPad (x BLOB); INSERT INTO SwoftyPad VALUES (zeroblob(400000));".into(),
+        ]),
+    }];
+    let grown = volta::apply(&package[range.clone()], &grow, &t.0.join("work")).unwrap();
+    assert!(
+        grown.db.len() > range.len(),
+        "{} <= {}",
+        grown.db.len(),
+        range.len()
+    );
+    let out = volta::package(&package, &grown.db).unwrap();
+    assert_eq!(&out[volta::sqlite_range(&out).unwrap()], grown.db.as_slice());
+
+    t.addon("swofty.f1m-db-test", "database".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/swofty.f1m-db-test/database/bahrain.sql",
+        b"UPDATE Races_Tracks SET Laps = 33 WHERE TrackID = 2;",
+    );
+    t.enable(&["swofty.f1m-db-test"]);
+    let built = build(
+        &build_dir(&t.data()),
+        &Folder::new(&t.data()),
+        &paks,
+        &Game::of(&game_dir),
+        &std_of(None),
+    )
+    .unwrap();
+    let utoc = built
+        .files
+        .iter()
+        .find(|f| f.name == "zzzz_swofty_P.utoc")
+        .unwrap_or_else(|| panic!("no container: {:?}", built.warnings));
+    let c = Container::open(&utoc.src, None).unwrap();
+    let merged = c.read(volta::PACKAGE).unwrap();
+    let db = &merged[volta::sqlite_range(&merged).unwrap()];
+    let path = t.0.join("check.db");
+    std::fs::write(&path, db).unwrap();
+    let laps: i64 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT Laps FROM Races_Tracks WHERE TrackID = 2", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(laps, 33);
+    let id = swofty_formats::unreal::iostore::package_id("/Game/Database/Volta");
+    assert_eq!(c.store_entry(id).unwrap(), Some(store));
+}
+
+#[test]
+fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24");
+    let core = CoreDir(repo.join("core"));
+    assert!(CoreDir::holds_core(&core.0));
+    let t = Tree::new("repo");
+    for (rel, src) in ui::files_under(&repo.join("examples/hello-weekend")) {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/swofty.hello-weekend/{rel}"),
+            &std::fs::read(src).unwrap(),
+        );
+    }
+    t.enable(&["swofty.hello-weekend"]);
+    let std_lib = Std::at(Some(core.clone()));
+    assert!(std_lib.warnings.is_empty(), "{:?}", std_lib.warnings);
+    assert!(std_lib.schemas.get("menu.page").is_some());
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+
+    let pak = read_pak(&built.files[0].src);
+    assert!(pak.contains_key(&ui_path("swofty/core.js")));
+    assert!(!pak.contains_key(&ui_path("swofty/README.md")));
+    let loader = String::from_utf8(pak[&ui_path(hook::TARGET)].clone()).unwrap();
+    assert!(loader.contains("swofty/core"), "{loader}");
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let entry = registry.addons[0].entry.clone().unwrap();
+    assert!(pak.contains_key(&ui_path(&entry)), "{entry}");
+    assert_eq!(registry.addons[0].options["corner"], "top-right");
+    for (name, list) in &registry.records {
+        assert!(list.iter().all(|r| r.addon == "swofty.hello-weekend"), "{name}");
+    }
+    assert!(
+        registry.records.contains_key("menu.page"),
+        "{:?}",
+        registry.records.keys()
+    );
+}
+
+fn record_file(t: &Tree, addon: &str, name: &str, records: Value) {
+    t.file(
+        &format!("data/games/f1_manager_24/addons/{addon}/registry/{name}"),
+        json!({ "records": records }).to_string().as_bytes(),
+    );
+}
+
+fn track_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["slot", "name"],
+        "properties": {
+            "slot": { "type": "string" },
+            "name": { "type": "string" },
+            "country": { "type": "string" },
+            "laps": { "type": "integer", "minimum": 1 },
+            "db": { "type": "object" }
+        },
+        "additionalProperties": false
+    })
+}
+
+fn element_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["mode"],
+        "properties": { "mode": { "enum": ["replace", "hide"] }, "component": { "type": "string" } },
+        "additionalProperties": false
+    })
+}
+
+fn has(warnings: &[String], text: &str) {
+    assert!(
+        warnings.iter().any(|w| w.contains(text)),
+        "no warning with {text:?} in {warnings:#?}"
+    );
+}
+
+#[test]
+fn the_schema_check_names_the_field_that_breaks_it() {
+    let s = json!({
+        "type": "object",
+        "required": ["slot"],
+        "properties": {
+            "slot": { "type": "string", "pattern": "^[a-z_]+$" },
+            "laps": { "type": "integer", "minimum": 1, "maximum": 99 },
+            "art": {
+                "type": "object",
+                "properties": { "thumbnail": { "$ref": "#/$defs/png" } },
+                "additionalProperties": false
+            },
+            "tags": { "type": "array", "items": { "enum": ["night", "street"] }, "maxItems": 2 }
+        },
+        "additionalProperties": false,
+        "$defs": { "png": { "type": "string", "pattern": "\\.png$" } }
+    });
+    let ok = json!({ "slot": "sochi", "laps": 50, "art": { "thumbnail": "art/t.png" }, "tags": ["night"] });
+    assert_eq!(schema::check(&s, &ok), Ok(()));
+    for (data, want) in [
+        (json!({}), "slot is missing"),
+        (
+            json!({ "slot": "Sochi" }),
+            "slot is \"Sochi\", which doesn't match ^[a-z_]+$",
+        ),
+        (
+            json!({ "slot": "sochi", "laps": 50.5 }),
+            "laps is a number, not integer",
+        ),
+        (json!({ "slot": "sochi", "laps": 0 }), "laps is 0, less than 1"),
+        (
+            json!({ "slot": "sochi", "art": { "thumbnail": "t.jpg" } }),
+            "art.thumbnail is \"t.jpg\", which doesn't match \\.png$",
+        ),
+        (
+            json!({ "slot": "sochi", "art": { "header": "h.png" } }),
+            "art.header is not a field this registry has",
+        ),
+        (
+            json!({ "slot": "sochi", "tags": ["day"] }),
+            "tags[0] is \"day\", not one of \"night\", \"street\"",
+        ),
+        (
+            json!({ "slot": "sochi", "colour": 1 }),
+            "colour is not a field this registry has",
+        ),
+        (json!("sochi"), "the record's data is a string, not object"),
+    ] {
+        assert_eq!(schema::check(&s, &data), Err(want.to_owned()), "{data}");
+    }
+
+    let cond = json!({
+        "type": "object",
+        "properties": { "file": { "type": "string", "not": { "pattern": "\\.\\." } } },
+        "if": { "properties": { "mode": { "const": "replace" } }, "required": ["mode"] },
+        "then": { "required": ["component"] }
+    });
+    assert_eq!(schema::check(&cond, &json!({ "mode": "hide" })), Ok(()));
+    assert_eq!(
+        schema::check(&cond, &json!({ "mode": "replace" })),
+        Err("component is missing".into())
+    );
+    assert_eq!(
+        schema::check(&cond, &json!({ "file": "../x.png" })),
+        Err("file is \"../x.png\", which this registry doesn't allow".into())
+    );
+}
+
+#[test]
+fn the_std_libs_schemas_read_and_their_examples_pass() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&dir);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(schemas.get("db"), Schemas::built_in().get("db"));
+    for (rel, path) in ui::files_under(&dir) {
+        let schema: Value = crate::read_json(&path).unwrap();
+        for example in schema
+            .get("examples")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            assert_eq!(schema::check(&schema, example), Ok(()), "{rel}: {example}");
+        }
+    }
+    let db = schemas.get("db").unwrap();
+    assert!(
+        schema::check(db, &json!({}))
+            .unwrap_err()
+            .contains("none of its 3 forms")
+    );
+    assert_eq!(
+        schema::check(
+            db,
+            &json!({ "set": { "table": "T", "where": {}, "values": { "a": 1 } } })
+        ),
+        Err("set.where has 0 fields, fewer than 1".into())
+    );
+    assert!(schema::check(db, &json!({ "insert": { "table": "T", "rows": [{ "a": [1] }] } })).is_err());
+    assert!(schema::check(db, &json!({ "sql": ["SELECT 1"], "set": { "table": "T", "where": { "a": 1 }, "values": { "b": 2 } } })).is_err());
+}
+
+#[test]
+fn records_are_checked_layered_in_load_order_and_bad_ones_left_out_by_file_and_field() {
+    let t = Tree::new("records");
+    t.addon("a.track", "track".into(), Value::Null);
+    record_file(
+        &t,
+        "a.track",
+        "tracks.json",
+        json!([
+            { "registry": "track", "key": "reverse", "data": {
+                "slot": "sochi", "name": "Bahrain Reverse", "country": "Bahrain", "laps": 57,
+                "db": { "Laps": 57, "Length": 5.4 } } },
+            { "registry": "track", "key": "broken", "data": { "slot": "paul_ricard", "laps": "many", "name": "X" } },
+            { "registry": "weather.preset", "key": "storm", "data": {} },
+            { "registry": "track", "key": "reverse", "data": { "slot": "x", "name": "dup" } },
+            { "registry": "track", "data": {} },
+            "not a record"
+        ]),
+    );
+    t.addon("b.tweak", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "b.tweak",
+        "layers.json",
+        json!([
+            { "registry": "track", "layer": "a.track/reverse", "data": { "laps": 50, "country": null, "db": { "Laps": 50 } } },
+            { "registry": "track", "layer": "a.track/missing", "data": { "laps": 3 } },
+            { "registry": "track", "layer": "a.track/reverse", "data": { "laps": -1 } }
+        ]),
+    );
+    t.addon("c.later", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "c.later",
+        "z.json",
+        json!([{ "registry": "track", "layer": "a.track/reverse", "data": { "name": "Bahrain Backwards" } }]),
+    );
+    t.enable(&["a.track", "b.tweak", "c.later"]);
+    let (on, _) = Folder::new(&t.data()).on();
+    let mut schemas = Schemas::built_in();
+    schemas.insert("track", track_schema());
+    let resolved = records::resolve(&on, &schemas, &Default::default());
+
+    let tracks = resolved.of("track");
+    assert_eq!(tracks.len(), 1);
+    let r = &tracks[0];
+    assert_eq!(r.id, "a.track/reverse");
+    assert_eq!(
+        r.data,
+        json!({ "slot": "sochi", "name": "Bahrain Backwards", "country": "Bahrain", "laps": 50,
+                "db": { "Laps": 50, "Length": 5.4 } })
+    );
+    assert_eq!(r.layers, ["b.tweak", "c.later"]);
+    let w = &resolved.warnings;
+    has(
+        w,
+        "a.track: registry/tracks.json: track broken is left out: laps is a string, not integer",
+    );
+    has(
+        w,
+        "a.track: registry/tracks.json: weather.preset storm is left out: this launcher doesn't know the weather.preset registry",
+    );
+    has(
+        w,
+        "a.track: registry/tracks.json: track reverse is left out: a.track already has a track record with that key (registry/tracks.json)",
+    );
+    has(
+        w,
+        "a.track: registry/tracks.json: record 5 is left out: track: it has neither a key nor a layer",
+    );
+    has(
+        w,
+        "a.track: registry/tracks.json: record 6 is left out: it is not an object",
+    );
+    has(
+        w,
+        "b.tweak: registry/layers.json: the track layer on a.track/missing is left out: no addon on has that record",
+    );
+    has(
+        w,
+        "b.tweak: registry/layers.json: the track layer on a.track/reverse is left out: with it, laps is -1, less than 1",
+    );
+    assert_eq!(w.len(), 7, "{w:#?}");
+    assert!(resolved.conflicts.is_empty());
+}
+
+#[test]
+fn records_on_one_target_conflict_and_the_pick_then_priority_then_load_order_wins() {
+    let t = Tree::new("conflicts");
+    for (id, priority) in [("a.first", 5), ("b.second", 0), ("c.third", 0)] {
+        t.addon(id, "ui".into(), Value::Null);
+        record_file(
+            &t,
+            id,
+            "r.json",
+            json!([
+                { "registry": "track", "key": "t", "priority": priority, "data": { "slot": "sochi", "name": id } },
+                { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": "Tower" } },
+                { "registry": "ui.element", "key": "race.flag_banner", "data": { "mode": "hide" } }
+            ]),
+        );
+    }
+    t.enable(&["a.first", "b.second", "c.third"]);
+    let mut std_lib = std_of(None);
+    std_lib.schemas.insert("track", track_schema());
+    std_lib.schemas.insert("ui.element", element_schema());
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+
+    let three = vec!["a.first".to_owned(), "b.second".into(), "c.third".into()];
+    assert_eq!(
+        built.conflicts,
+        [
+            Conflict {
+                registry: "track".into(),
+                target: "sochi".into(),
+                addons: three.clone(),
+                winner: "a.first".into(),
+                by: Won::Priority,
+            },
+            Conflict {
+                registry: "ui.element".into(),
+                target: "race.timing_tower".into(),
+                addons: three.clone(),
+                winner: "c.third".into(),
+                by: Won::LoadOrder,
+            },
+        ]
+    );
+    has(
+        &built.warnings,
+        "ui.element race.timing_tower is claimed by a.first, b.second and c.third; c.third has it as it loads later",
+    );
+    let pak = read_pak(&built.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert_eq!(registry.schema, 2);
+    assert_eq!(registry.conflicts, built.conflicts);
+    let ids =
+        |r: &registry::Registry, name: &str| r.records[name].iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&registry, "track"), ["a.first/t"]);
+    assert_eq!(
+        ids(&registry, "ui.element"),
+        [
+            "a.first/race.flag_banner",
+            "b.second/race.flag_banner",
+            "c.third/race.timing_tower",
+            "c.third/race.flag_banner"
+        ]
+    );
+    assert_eq!(
+        registry.tracks,
+        [registry::Track {
+            addon: "a.first".into(),
+            name: "a.first".into(),
+            country: None,
+            slot: "sochi".into(),
+        }]
+    );
+
+    t.file(
+        "data/games/f1_manager_24/picks.json",
+        br#"{"picks":{"track/sochi":"b.second","ui.element/race.timing_tower":"not.on"}}"#,
+    );
+    let picked = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(!picked.reused);
+    assert_eq!(picked.conflicts[0].winner, "b.second");
+    assert_eq!(picked.conflicts[0].by, Won::Pick);
+    assert_eq!(picked.conflicts[1].winner, "c.third");
+    assert_eq!(picked.conflicts[1].by, Won::LoadOrder);
+    let pak = read_pak(&picked.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert_eq!(ids(&registry, "track"), ["b.second/t"]);
+}
+
+#[test]
+fn manifest_options_and_option_records_give_the_values_with_the_players_on_top() {
+    let t = Tree::new("options");
+    t.addon(
+        "a.opts",
+        "ui".into(),
+        json!({ "options": [{ "id": "corner", "default": "top-left", "label": "Corner" }, { "default": 1 }] }),
+    );
+    record_file(
+        &t,
+        "a.opts",
+        "options.json",
+        json!([{ "registry": "option", "key": "size", "data": { "default": 12 } }]),
+    );
+    t.addon("b.tweak", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "b.tweak",
+        "l.json",
+        json!([{ "registry": "option", "layer": "a.opts/corner", "data": { "default": "bottom-left" } }]),
+    );
+    t.file(
+        "data/games/f1_manager_24/addon-data/a.opts/options.json",
+        br#"{"size":14}"#,
+    );
+    t.enable(&["a.opts", "b.tweak"]);
+    let mut std_lib = std_of(None);
+    std_lib
+        .schemas
+        .insert("option", json!({ "type": "object", "required": ["default"] }));
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    has(
+        &built.warnings,
+        "a.opts: swofty.json: option 2 is left out: it has no id",
+    );
+
+    let pak = read_pak(&built.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert_eq!(
+        Value::Object(registry.addons[0].options.clone()),
+        json!({ "corner": "bottom-left", "size": 14 })
+    );
+    let options: Vec<(String, Value)> = registry.records["option"]
+        .iter()
+        .map(|r| (r.id.clone(), r.data.clone()))
+        .collect();
+    assert_eq!(
+        options,
+        [
+            (
+                "a.opts/corner".to_owned(),
+                json!({ "default": "bottom-left", "label": "Corner" })
+            ),
+            ("a.opts/size".to_owned(), json!({ "default": 12 })),
+        ]
+    );
+}
+
+fn volta_stock(t: &Tree) -> FakeStock {
+    let mut stock = FakeStock::pages();
+    stock
+        .packages
+        .insert(volta::PACKAGE.into(), fixture_package(&fixture_db(t)));
+    stock.stores.insert(
+        volta::PACKAGE.into(),
+        StoreEntry {
+            export_count: 1,
+            export_bundle_count: 2,
+            ..StoreEntry::default()
+        },
+    );
+    stock
+}
+
+fn container_volta(built: &Built, dir: &Path) -> (Vec<(i64, String, i64)>, StoreEntry) {
+    let names_of: Vec<_> = built.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names_of[..3],
+        ["zzzz_swofty_P.pak", "zzzz_swofty_P.utoc", "zzzz_swofty_P.ucas"],
+        "{:?}",
+        built.warnings
+    );
+    let c = Container::open(&built.files[1].src, None).unwrap();
+    let package = c.read(volta::PACKAGE).unwrap();
+    let id = swofty_formats::unreal::iostore::package_id("/Game/Database/Volta");
+    (
+        names(&package[volta::sqlite_range(&package).unwrap()], dir),
+        c.store_entry(id).unwrap().unwrap(),
+    )
+}
+
+#[test]
+fn db_records_each_run_in_a_savepoint_and_legacy_database_files_still_apply() {
+    let t = Tree::new("dbrecords");
+    let stock = volta_stock(&t);
+    t.addon("a.legacy", "database".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/a.legacy/database/rename.sql",
+        b"UPDATE Races_Tracks SET Name = 'Sakhir' WHERE TrackID = 2;",
+    );
+    t.file(
+        "data/games/f1_manager_24/addons/a.legacy/database/ops.json",
+        br#"[{"op":"db.set","table":"Races_Tracks","where":{"TrackID":1},"field":"Laps","value":59},
+            {"op":"db.set","table":"Races_Tracks","where":{},"field":"Laps","value":1},
+            {"op":"db.set","table":"Races_Tracks","where":{"TrackID":1},"field":"Laps"}]"#,
+    );
+    t.addon("b.records", "ui".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/b.records/sql/sochi.sql",
+        b"UPDATE Races_Tracks SET Laps = 50 WHERE TrackID = 16;",
+    );
+    record_file(
+        &t,
+        "b.records",
+        "db.json",
+        json!([
+            { "registry": "db", "key": "sochi-laps", "data": { "sql": "sql/sochi.sql" } },
+            { "registry": "db", "key": "reverse", "data": { "insert": {
+                "table": "Races_Tracks", "rows": [{ "TrackID": 30, "Name": "Reverse", "Laps": 57 }] } } },
+            { "registry": "db", "key": "half-fails", "data": { "sql": ["UPDATE Races_Tracks SET Laps = 1", "UPDATE Nope SET a = 1"] } },
+            { "registry": "db", "key": "no-row", "data": { "set": {
+                "table": "Races_Tracks", "where": { "Name": "Hockenheim" }, "values": { "Laps": 67 } } } },
+            { "registry": "db", "key": "escape", "data": { "sql": "../../x.sql" } },
+            { "registry": "db", "key": "both", "data": { "sql": ["SELECT 1"], "set": {
+                "table": "T", "where": { "a": 1 }, "values": { "b": 2 } } } }
+        ]),
+    );
+    t.addon("c.layer", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "c.layer",
+        "l.json",
+        json!([{ "registry": "db", "layer": "b.records/reverse", "data": { "insert": { "or": "replace" } } }]),
+    );
+    t.enable(&["a.legacy", "b.records", "c.layer"]);
+    let built = run(&t, &stock, None);
+
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l == "database: 4 change(s) from a.legacy, b.records"),
+        "{:?}",
+        built.lines
+    );
+    let w = &built.warnings;
+    has(
+        w,
+        "a.legacy: database/ops.json: db database/ops.json#2 is left out: set.where has 0 fields, fewer than 1",
+    );
+    has(
+        w,
+        "a.legacy: database/ops.json: operation 3 is left out: its db.set of Laps has no value",
+    );
+    has(
+        w,
+        "b.records/half-fails: its database change is left out: registry/db.json: sql[1]: statement 1",
+    );
+    has(w, "no such table: Nope");
+    has(
+        w,
+        "b.records/no-row: its database change is left out: registry/db.json: the set on Races_Tracks matches no row",
+    );
+    has(
+        w,
+        "b.records/escape: its database change is left out: registry/db.json: sql ../../x.sql is not a file inside the addon",
+    );
+    has(
+        w,
+        "b.records: registry/db.json: db both is left out: the record's data matches more than one of its forms",
+    );
+
+    let (rows, store) = container_volta(&built, &t.0);
+    assert_eq!(
+        rows,
+        [
+            (1, "AlbertPark".into(), 59),
+            (2, "Sakhir".into(), 57),
+            (16, "Sochi".into(), 50),
+            (30, "Reverse".into(), 57)
+        ]
+    );
+    assert_eq!(store.export_bundle_count, 2);
+    let pak = read_pak(&built.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert!(!registry.records.contains_key("db"));
+}
+
+#[test]
+fn addon_sql_cannot_reach_other_files_or_break_out_of_its_savepoint() {
+    let t = Tree::new("guard");
+    let stock = volta_stock(&t);
+    let outside = t.0.join("outside.db");
+    t.addon("e.vil", "ui".into(), Value::Null);
+    let sql = |s: &str| json!({ "sql": [s] });
+    record_file(
+        &t,
+        "e.vil",
+        "db.json",
+        json!([
+            { "registry": "db", "key": "attach", "data": sql(&format!("ATTACH DATABASE '{}' AS x", outside.display())) },
+            { "registry": "db", "key": "vacuum-into", "data": sql(&format!("VACUUM INTO '{}'", outside.display())) },
+            { "registry": "db", "key": "extension", "data": sql("SELECT load_extension('/tmp/evil.so')") },
+            { "registry": "db", "key": "pragma", "data": sql("PRAGMA writable_schema = ON") },
+            { "registry": "db", "key": "commit", "data": sql("UPDATE Races_Tracks SET Laps = 2; COMMIT") },
+            { "registry": "db", "key": "fine", "data": sql("UPDATE Races_Tracks SET Laps = upper(abs(-61)) WHERE TrackID = 1; PRAGMA table_info(Races_Tracks)") },
+            { "registry": "db", "key": "insert", "data": { "insert": { "table": "Races_Tracks", "rows": [{ "TrackID": 40, "Name": "New", "Laps": 3 }] } } }
+        ]),
+    );
+    t.enable(&["e.vil"]);
+    let built = run(&t, &stock, None);
+
+    for key in ["attach", "vacuum-into", "extension", "pragma", "commit"] {
+        has(
+            &built.warnings,
+            &format!("e.vil/{key}: its database change is left out: registry/db.json:"),
+        );
+    }
+    has(&built.warnings, "not authorized");
+    assert!(!outside.exists(), "an addon's SQL wrote {}", outside.display());
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l == "database: 2 change(s) from e.vil"),
+        "{:?} {:?}",
+        built.lines,
+        built.warnings
+    );
+    let (rows, _) = container_volta(&built, &t.0);
+    assert_eq!(
+        rows,
+        [
+            (1, "AlbertPark".into(), 61),
+            (2, "Bahrain".into(), 57),
+            (16, "Sochi".into(), 53),
+            (40, "New".into(), 3)
+        ]
+    );
+}
+
+struct FakeTrack;
+
+impl apply::Applier for FakeTrack {
+    fn registry(&self) -> &'static str {
+        "track"
+    }
+
+    fn apply(&self, records: &[Record], cx: &apply::Ctx, out: &mut apply::Out) {
+        for r in records {
+            let addon = cx.on.iter().find(|a| a.id == r.addon).unwrap();
+            out.db.push(volta::Named {
+                id: r.id.clone(),
+                file: r.file.clone(),
+                change: volta::Change::Set(
+                    serde_json::from_value(json!({
+                        "table": "Races_Tracks", "where": { "TrackID": 16 }, "values": { "Name": r.data["name"] }
+                    }))
+                    .unwrap(),
+                ),
+            });
+            out.ui.push((
+                format!("swofty/addons/{}/minimap.svg", r.addon),
+                b"<svg/>".to_vec(),
+            ));
+            out.records.push(Record::new(
+                addon,
+                (0, 99),
+                "string",
+                "TRACK_NAME_16",
+                json!({ "en": r.data["name"] }),
+                &r.file,
+            ));
+            out.packages.push(container::Package {
+                path: "F1Manager24/Content/Circuits/Sochi/Lvl_Sochi.umap".into(),
+                data: b"level".to_vec(),
+                store: Some(
+                    cx.stock
+                        .store_entry("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+                        .unwrap(),
+                ),
+            });
+            out.lines.push(format!("track: {} in {}", r.id, r.data["slot"]));
+        }
+    }
+}
+
+#[test]
+fn an_applier_adds_database_changes_packages_ui_files_and_runtime_records() {
+    let t = Tree::new("applier");
+    let mut stock = volta_stock(&t);
+    let bahrain = StoreEntry {
+        export_count: 9,
+        export_bundle_count: 1,
+        imported_packages: vec![11, 22, 33],
+        shader_map_hashes: Vec::new(),
+    };
+    stock.stores.insert(
+        "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap".into(),
+        bahrain.clone(),
+    );
+    t.addon("swofty.reverse", "track".into(), Value::Null);
+    record_file(
+        &t,
+        "swofty.reverse",
+        "track.json",
+        json!([
+            { "registry": "track", "key": "reverse", "data": { "slot": "sochi", "name": "Bahrain Reverse" } },
+            { "registry": "db", "key": "laps", "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 16 }, "values": { "Laps": 57 } } } }
+        ]),
+    );
+    t.enable(&["swofty.reverse"]);
+    let mut std_lib = std_of(None);
+    std_lib.schemas.insert("track", track_schema());
+    std_lib.appliers.push(Box::new(FakeTrack));
+    let built = run_std(&t, &stock, &std_lib);
+
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l == "track: swofty.reverse/reverse in \"sochi\"")
+    );
+    let (rows, _) = container_volta(&built, &t.0);
+    assert_eq!(rows[2], (16, "Bahrain Reverse".into(), 57));
+    let c = Container::open(&built.files[1].src, None).unwrap();
+    assert_eq!(
+        c.read("F1Manager24/Content/Circuits/Sochi/Lvl_Sochi.umap")
+            .unwrap(),
+        b"level"
+    );
+    let id = swofty_formats::unreal::iostore::package_id("/Game/Circuits/Sochi/Lvl_Sochi");
+    assert_eq!(c.store_entry(id).unwrap(), Some(bahrain));
+    let pak = read_pak(&built.files[0].src);
+    assert_eq!(
+        pak[&ui_path("swofty/addons/swofty.reverse/minimap.svg")],
+        b"<svg/>"
+    );
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    assert_eq!(
+        registry.records["string"][0].data,
+        json!({ "en": "Bahrain Reverse" })
+    );
+    assert_eq!(registry.records["track"][0].id, "swofty.reverse/reverse");
+}
+
+#[test]
+fn overlays_conflict_like_replacers_and_a_record_level_when_moves_into_data() {
+    let t = Tree::new("overlay");
+    for (id, mode) in [("a.one", "replace"), ("b.two", "overlay"), ("c.three", "hide")] {
+        t.addon(id, "ui".into(), Value::Null);
+        record_file(
+            &t,
+            id,
+            "r.json",
+            json!([{ "registry": "ui.element", "key": "race.lap_counter",
+                     "when": { "option": "on", "is": true }, "data": { "mode": mode, "component": "X" } }]),
+        );
+    }
+    t.enable(&["a.one", "b.two", "c.three"]);
+    let (on, _) = Folder::new(&t.data()).on();
+    let mut schemas = Schemas::built_in();
+    schemas.insert("ui.element", json!({ "type": "object", "required": ["mode"] }));
+    let resolved = records::resolve(&on, &schemas, &Default::default());
+    assert_eq!(
+        resolved.conflicts,
+        [Conflict {
+            registry: "ui.element".into(),
+            target: "race.lap_counter".into(),
+            addons: vec!["a.one".into(), "b.two".into()],
+            winner: "b.two".into(),
+            by: Won::LoadOrder,
+        }]
+    );
+    let kept: Vec<&str> = resolved.of("ui.element").iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(kept, ["b.two/race.lap_counter", "c.three/race.lap_counter"]);
+    assert_eq!(
+        resolved.of("ui.element")[1].data["when"],
+        json!({ "option": "on", "is": true })
+    );
 }
