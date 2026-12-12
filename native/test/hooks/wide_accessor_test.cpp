@@ -3,7 +3,8 @@
 // native/test/run_tests.sh wide_accessor.
 //
 // The bytes are Steam 1.0.145 instructions on the AiManager's vehicle masks (+0x88, +0x90, +0x98): Ai_Manager_Update
-// (0x140605410) and Ai_AiSystem_ResetDevToolState (0x140604d70).
+// (0x140605410) and Ai_AiSystem_ResetDevToolState (0x140604d70); the moved frame locals and the pair constant are the
+// HumanAttemptingDivebomb test's Evaluate (0x14064b180).
 
 #include "core/capacity/wide_logic.hpp"
 
@@ -52,6 +53,24 @@ static bool stub_starts(const cap::extstub::Stub &s, std::initializer_list<uint8
     static constexpr uint8_t JUMP_ABS[6] = {0xff, 0x25, 0, 0, 0, 0};
     return s.ok && s.length == want.size() + 14 && std::memcmp(s.bytes, want.begin(), want.size()) == 0 &&
            std::memcmp(s.bytes + want.size(), JUMP_ABS, 6) == 0 && s.back == want.size() + 6;
+}
+
+// The instruction at b decodes as `m` on `width` bits with a memory operand [base + disp] of `size` bits, or with no
+// memory operand when base is ZYDIS_REGISTER_NONE; its length goes to len.
+static bool decodes_as(const uint8_t *b, size_t n, ZydisMnemonic m, uint16_t width, ZydisRegister base, int64_t disp,
+                       uint16_t size, size_t *len = nullptr)
+{
+    ZydisDecodedInstruction i;
+    ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+    if (!hk::decode(b, n, i, ops) || i.mnemonic != m || i.operand_width != width)
+        return false;
+    if (len)
+        *len = i.length;
+    for (int k = 0; k < i.operand_count_visible; k++)
+        if (ops[k].type == ZYDIS_OPERAND_TYPE_MEMORY)
+            return ops[k].mem.base == base && ops[k].mem.index == ZYDIS_REGISTER_NONE && ops[k].mem.disp.value == disp &&
+                   ops[k].size == size;
+    return base == ZYDIS_REGISTER_NONE;
 }
 
 static void flip_tests()
@@ -131,6 +150,66 @@ static void widen_tests()
     Code movzx_bh{0x0f, 0xb6, 0xcf};
     e = wd::widen(movzx_bh.b, sizeof movzx_bh.b);
     expect(!e.ok, "movzx ecx, bh has no 64-bit form (a REX prefix makes bh dil): refused");
+}
+
+// Evaluate's car loop accumulator [rsp+0x14] (its next dword is the low half of the qword at [rsp+0x18]) moves to
+// [rsp+0x0], and its copy of the test's +0x58 mask [rsp+0x44] (next to the qword at [rsp+0x48]) to [rsp+0xa0].
+static void slot_tests()
+{
+    const wd::Slot acc{0, 0x14, 0x0}, old{0, 0x44, 0xa0};
+    Code or_acc{0x44, 0x09, 0x64, 0x24, 0x14};
+    hk::Encoded e = wd::widen(or_acc.b, sizeof or_acc.b, &acc);
+    expect(e.ok && e.original == 5 && decodes_as(e.bytes, e.length, ZYDIS_MNEMONIC_OR, 64, ZYDIS_REGISTER_RSP, 0, 64),
+           "or [rsp+0x14], r12d moves and widens to or qword [rsp], r12");
+    Code test_old{0x44, 0x85, 0x64, 0x24, 0x44};
+    e = wd::widen(test_old.b, sizeof test_old.b, &old);
+    expect(e.ok && decodes_as(e.bytes, e.length, ZYDIS_MNEMONIC_TEST, 64, ZYDIS_REGISTER_RSP, 0xa0, 64),
+           "test [rsp+0x44], r12d moves and widens to test qword [rsp+0xa0], r12 (a longer displacement)");
+    Code clear_acc{0xc7, 0x44, 0x24, 0x14, 0x00, 0x00, 0x00, 0x00};
+    e = wd::widen(clear_acc.b, sizeof clear_acc.b, &acc);
+    expect(e.ok && decodes_as(e.bytes, e.length, ZYDIS_MNEMONIC_MOV, 64, ZYDIS_REGISTER_RSP, 0, 64),
+           "mov dword [rsp+0x14], 0 moves and widens to mov qword [rsp], 0");
+    const wd::Slot wrong{0, 0x10, 0x0};
+    e = wd::widen(or_acc.b, sizeof or_acc.b, &wrong);
+    expect(!e.ok && std::strstr(e.error, "frame local"), "a slot whose old offset is not the instruction's is refused");
+    Code not_frame{0x44, 0x09, 0x60, 0x14};
+    e = wd::widen(not_frame.b, sizeof not_frame.b, &acc);
+    expect(!e.ok && std::strstr(e.error, "frame local"), "a slot on an operand not based on rsp is refused");
+    Code add64{0x48, 0x01, 0x44, 0x24, 0x14};
+    e = wd::widen(add64.b, sizeof add64.b, &acc);
+    expect(!e.ok && std::strstr(e.error, "64 bits"), "a slot on a 64-bit instruction is refused");
+
+    Code pair{0x48, 0xba, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00};
+    e = wd::widen(pair.b, sizeof pair.b);
+    expect(e.ok && e.original == 10 && decodes_as(e.bytes, e.length, ZYDIS_MNEMONIC_MOV, 32, ZYDIS_REGISTER_NONE, 0, 0),
+           "movabs rdx, 0x2000000000 (a {0, 32} pair) loads its mask alone: mov edx, 0");
+    Code pair_bits{0x48, 0xb9, 0x05, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00};
+    e = wd::widen(pair_bits.b, sizeof pair_bits.b);
+    ZydisDecodedInstruction i;
+    ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+    expect(e.ok && hk::decode(e.bytes, e.length, i, ops) && i.operand_width == 32 && ops[0].reg.value == ZYDIS_REGISTER_ECX &&
+               ops[1].imm.value.u == 5,
+           "movabs rcx, 0x2000000005 loads mov ecx, 5");
+    Code other{0x48, 0xba, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x00, 0x00};
+    e = wd::widen(other.b, sizeof other.b);
+    expect(bytes_are(e, {0x48, 0xba, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x00, 0x00}),
+           "a movabs whose upper dword is not the pair's 32 is copied as it is");
+
+    // Evaluate+0x172: mov ecx, [rax+0x58]; mov [rsp+0x44], ecx; mov dword [rsp+0x14], 0, then a rip-relative vmovss.
+    Code copy{0x8b, 0x48, 0x58, 0x89, 0x4c, 0x24, 0x44, 0xc7, 0x44, 0x24, 0x14, 0x00,
+              0x00, 0x00, 0x00, 0xc5, 0xfa, 0x10, 0x05, 0x0f, 0x8f, 0xd3, 0x04};
+    const uint64_t at = 0x14064b2f2;
+    const uint64_t listed[] = {at, at + 3, at + 7};
+    const wd::Slot moved[] = {{at + 3, 0x44, 0xa0}, {at + 7, 0x14, 0x0}};
+    cap::extstub::Stub s = wd::run(copy.b, sizeof copy.b, at, 7, listed, moved);
+    size_t a = 0, b = 0, c = 0;
+    const bool first = s.ok && decodes_as(s.bytes, s.length, ZYDIS_MNEMONIC_MOV, 64, ZYDIS_REGISTER_RAX, 0x58, 64, &a);
+    const bool second = first && decodes_as(s.bytes + a, s.length - a, ZYDIS_MNEMONIC_MOV, 64, ZYDIS_REGISTER_RSP, 0xa0, 64, &b);
+    const bool third =
+        second && decodes_as(s.bytes + a + b, s.length - a - b, ZYDIS_MNEMONIC_MOV, 64, ZYDIS_REGISTER_RSP, 0, 64, &c);
+    expect(third && s.original == 15,
+           "the run loads the 64-bit mask, stores it at [rsp+0xa0] and clears the qword at [rsp], one listed store past "
+           "its span");
 }
 
 // Ai_Manager_Update's reset test: shl edx, cl at 0x14060556e, then bt r8d, ecx (0x140605570) and jae.
@@ -337,6 +416,11 @@ static void execute_tests()
     expect(b.ok && out.rdx == 1ull << 40, "id 40's bit is set: the widened bt sets CF and the jae is not taken");
     out = execute(b, {.rcx = 8, .rdx = 1ull << 40});
     expect(b.ok && out.rdx == 0x77, "id 8's bit is clear (no aliasing onto id 40): the jae is taken to its target");
+    Code movabs{0x48, 0xba, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00};
+    const uint64_t pair_only[] = {0x5000};
+    cap::extstub::Stub p = wd::run(movabs.b, sizeof movabs.b, 0x5000, 10, pair_only);
+    out = execute(p, {.rdx = 0xffffffffffffffffull});
+    expect(p.ok && p.original == 10 && out.rdx == 0, "the pair's stub leaves rdx 0, with no 32 in its upper half");
     Code test_jmp{0x85, 0xd2, 0xeb, 0x10};
     const uint64_t jmp_at = reinterpret_cast<uint64_t>(exec_page()) + TAKEN - 0x14;
     const uint64_t test_only[] = {jmp_at};
@@ -351,6 +435,7 @@ int main()
 {
     flip_tests();
     widen_tests();
+    slot_tests();
     run_tests();
 #if defined(__x86_64__) && defined(__linux__)
     execute_tests();

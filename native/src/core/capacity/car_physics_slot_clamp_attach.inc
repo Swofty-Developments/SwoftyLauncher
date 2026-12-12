@@ -6,7 +6,8 @@
 // past the slots (run 20261212-221629-f1, at the end of StateLoadSession). The hook sends the frame update of car 32 and
 // up to the function's epilogue, so those cars get no physics frame until a plan gives the object more slots.
 //
-// SWOFTY_CAP_CAR_PHYSICS_SLOT_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_CAR_PHYSICS_SLOT_CLAMP=1 turns it on (off by default). When the car physics slots plan applied
+// (plans_car_physics_slots.cpp, SWOFTY_CAP_CAR_PHYSICS_SLOTS=1) the object holds 64 slots and the clamp stands down.
 namespace car_physics_slot_clamp_attach {
 
 constexpr const char *NAME = "car physics slot clamp";
@@ -38,6 +39,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_CAR_PHYSICS_SLOT_CLAMP"))
         return;
+    if (cap::applied(cap::car_physics_slots::plan)) {
+        swofty::log("[cap] %s stands down: the car physics slots plan holds %u slots", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {
         {SLOT_STRIDE_RVA, SLOT_STRIDE}, {SLOT_READ_RVA, SLOT_READ}, {FRAME_DONE_RVA, FRAME_DONE}};
     const exact_attach::ExactHook hooks[] = {{{FRAME_ENTRY_RVA, FRAME_ENTRY}, frame_entry}};

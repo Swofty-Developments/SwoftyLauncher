@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_TrackInformationGameSystem_AllocSize",
+ "table": "globals",
+ "author": "ai",
+ "row": {
+  "addr": "0x1407ece8c",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1407ece85-0x1407ed128;xref:0x1407ece97",
+  "notes": "Game_GameConfig_AddAllSystems loads the 0xfd8 Game_TrackInformationGameSystem allocation size (align 8) into EDX before the allocator call [rax+0x18]; the system is built inline after it."
+ },
+ "signature": {
+  "id": "game.track_information_game_system_alloc_size",
+  "section": ".xtls",
+  "pattern": "48 8B 01 BA D8 0F 00 00 41 B8 08 00 00 00",
+  "match": "0x1407ece89",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407ece8c",
+  "kind": "mid",
+  "expect": "BA D8 0F 00 00",
+  "names": [
+   "site_Game_TrackInformationGameSystem_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_track_surface.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ece89",
+    "target": "0x1407ece8c"
+   },
+   "sigcheck": "passed",
+   "digest": "b4414d420c15b1eee3f5deeb7ea1c08a99a1f1de4ec88d69ef1ad74aed50e705"
+  },
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ecec9",
+    "target": "0x1407ececc"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "73539c1d8f24c134cebd9e0f518864cde6bf02fa62631e502a22fdbd9c8b2428"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_TrackInformationGameSystem_Allocated",
+ "table": "globals",
+ "author": "ai",
+ "row": {
+  "addr": "0x1407ece9a",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1407ece85-0x1407ed128;xref:0x1407ece97",
+  "notes": "Right after the Game_TrackInformationGameSystem allocation, RAX holds the owner before its inline constructor."
+ },
+ "signature": {
+  "id": "game.track_information_game_system_allocated",
+  "section": ".xtls",
+  "pattern": "BA D8 0F 00 00 41 B8 08 00 00 00 FF 50 18 48 89 C7 48 85 C0",
+  "match": "0x1407ece8c",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407ece9a",
+  "kind": "mid",
+  "expect": "48 89 C7 48 85 C0",
+  "names": [
+   "site_Game_TrackInformationGameSystem_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-12",
+    "by": "ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_track_surface.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ece8c",
+    "target": "0x1407ece9a"
+   },
+   "sigcheck": "passed",
+   "digest": "a55f0e1c2f8f1eaa09178298210a4194e8a5aeaf05b2363fe5f2ae540898ce9e"
+  },
+  {
+   "by": "ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ececc",
+    "target": "0x1407eceda"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5c22876a9208fce519381fe442defffe7f58ecc45fec66b2d13a1fb59a63a9f3"
+  }
+ ]
+}

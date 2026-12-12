@@ -315,10 +315,19 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
                                   "and 33 to 64 verified entrants");
             const auto package = swofty_core::apply::scheduler().find_package(chosen);
             const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
+            const auto *base_track = swofty_core::apply::tracks::base().by_id(track);
+            const std::string track_code = base_track ? base_track->code : logic::track_code_of(track);
             if (!box.world_checked || !placement::capacity_world(box.own_world) ||
-                !placement::capacity_archive_ready(track, box.world_tracks))
+                !placement::capacity_archive_ready(track_code, box.world_tracks)) {
+                std::string tracks;
+                for (const auto &t : box.world_tracks)
+                    tracks += (tracks.empty() ? "" : ",") + t;
                 stop_session_load("a Grand Prix past 32 cars requires its box's capacity world installed for this track, "
-                                  "with box-owned worlds enabled");
+                                  "with box-owned worlds enabled (package '" +
+                                  package + "', season '" + box.season + "', world '" + box.own_world + "' " +
+                                  (box.world_checked ? "checked" : "unchecked") + " on tracks [" + tracks + "], session track '" +
+                                  track + "')");
+            }
             if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
                                                                          runtime::box_formation_disabled()))
                 stop_session_load(why);
@@ -397,8 +406,7 @@ void arm_gt3_time_trial_garage(const LoadSeen &seen)
     namespace trk = swofty_core::apply::tracks;
     namespace tt = runtime::direct_start::tt;
     constexpr const char *package = "swofty.gt3/gt3_tt";
-    if (!seen.time_trial || seen.pressed != seen.list ||
-        swofty_core::apply::scheduler().find_package(seen.list) != package)
+    if (!seen.time_trial || seen.pressed != seen.list || swofty_core::apply::scheduler().find_package(seen.list) != package)
         return;
     auto &store = swofty_core::registry::store();
     auto record = store.get("content.package", package);
@@ -414,8 +422,8 @@ void arm_gt3_time_trial_garage(const LoadSeen &seen)
     std::string why;
     if (tt::frontend_garage_pair(seen.list, team, vehicle, why)) {
         runtime::garage_slots::set_time_trial_player(team, vehicle);
-        swofty::log("[garage] Time Trial %s at %s: selected team %08x, vehicle %08x",
-                    seen.list.c_str(), track.c_str(), team, vehicle);
+        swofty::log("[garage] Time Trial %s at %s: selected team %08x, vehicle %08x", seen.list.c_str(), track.c_str(), team,
+                    vehicle);
     } else if (!why.empty()) {
         swofty::log("[garage] Time Trial %s: could not resolve the selected car (%s)", seen.list.c_str(), why.c_str());
     }
