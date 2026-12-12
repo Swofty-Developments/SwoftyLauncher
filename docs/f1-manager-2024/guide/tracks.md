@@ -34,13 +34,17 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 **Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. A new career races it in Bahrain's week; stock Bahrain stays in the game, out of the default calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
 
-<!-- TODO(docs): the track lane's Phase A (swofty.f1m-bahrain-reverse, local only) is in progress; check the name, the slot and what it changes when it lands, and whether it is offered in Discover. -->
+![The Circuits page in a new career: Bahrain Reverse Grand Prix, 57 laps, 5.412 km](/screenshots/f1-manager-2024/track-bahrain-reverse-circuit.png)
+
+![A race at Bahrain Reverse, lap 1 of 57](/screenshots/f1-manager-2024/track-bahrain-reverse-race.png)
+
+<!-- TODO(docs): screenshots from proof/track/07 and 14 (new career, 2026-12-13 00:01). Run 20261212-115811-track. In it the calendar panel still said "Russian Grand Prix 2024" (stock Sochi strings: the track lane's uncommitted Volta.locres work) and the bottom bar "Russia in 11 days" (cached before Swofty Std hooks it: uicore). Retake a calendar shot once both land. Check whether the addon is offered in Discover. -->
 
 ## Racing a custom track
 
 A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track in a free slot without a week is in the database and not in a new career's calendar. A track in a stock track's slot races in that track's week. A track in a free slot is also in the track picker of **Create a Season**. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
 
-<!-- TODO(docs): the calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). Confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
+<!-- TODO(docs): the calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). proof/track/06-09: a new career races Bahrain Reverse as round 1, in Bahrain's week (29 Feb 2024). Confirm that the DB Editor's track list has it. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 

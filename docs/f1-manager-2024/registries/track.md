@@ -63,7 +63,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f; past races f33924298). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). Prove a track built from an addon in game. -->
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f; past races f33924298). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). Leftovers in that run: the calendar panel and mail use the stock Sochi strings (the track lane's uncommitted Volta.locres work, with `translations`), the bottom bar's flag and countdown are cached before Swofty Std hooks them (uicore), First Grand Prix comes from the base. -->
 
 ## At Play
 
