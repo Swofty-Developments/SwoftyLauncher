@@ -829,9 +829,11 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             }
         }
     }
-    match extend_grid(&file, code, input.cars, packer) {
+    let grid_plan = grid::Plan::of(&input.pkg.extra);
+    match grid_plan.and_then(|plan| extend_grid(&file, code, input.cars, plan.as_ref(), packer)) {
         Ok(Some((i, res, ext))) => {
             repointed.insert(i, res);
+            placement.notes.extend(ext.notes.iter().cloned());
             placement.grid = Some(ext);
         }
         Ok(None) => {}
@@ -1076,6 +1078,7 @@ pub fn extend_grid(
     file: &ErpFile,
     code: &str,
     cars: u32,
+    plan: Option<&grid::Plan>,
     packer: &Packer,
 ) -> Result<Option<(usize, Resource, grid::Extension)>> {
     let present = variants(file, code);
@@ -1098,7 +1101,7 @@ pub fn extend_grid(
         }
     }
     let mut layers: Vec<Node> = roots.iter().map(|p| p.root.clone()).collect();
-    let Some(ext) = grid::extend(code, &mut layers, cars)? else {
+    let Some(ext) = grid::extend(code, &mut layers, cars, plan)? else {
         return Ok(None);
     };
     let mut pkg = roots.swap_remove(ext.layer);
