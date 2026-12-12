@@ -6,6 +6,7 @@ mod card;
 mod detail;
 mod detail_cards;
 mod downloads;
+mod featured;
 mod filters;
 mod gallery;
 mod grid;

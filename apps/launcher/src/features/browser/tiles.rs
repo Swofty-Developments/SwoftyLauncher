@@ -6,6 +6,7 @@ use gpui_kit::*;
 use swofty_core::catalog::Addon;
 use swofty_i18n::{tr, trn};
 
+use super::featured::Strip;
 use super::*;
 use crate::shell::Shell;
 use crate::ui::scale::px;
@@ -28,8 +29,14 @@ fn tile_faces(width: f32) -> usize {
     (1 + ((room - FACE) / (FACE - 8.)).floor().max(0.) as usize).min(TILE_FACES)
 }
 
+/// The rows above the All addons heading on Discover's landing: the Featured carousel, the category heading and
+/// tiles, then the sideways rows.
 pub(super) fn landing_rows(width: f32) -> usize {
-    shelves().count().div_ceil(shelf_columns(width)) + 1
+    1 + shelf_rows(width) + 1 + Strip::ALL.len()
+}
+
+fn shelf_rows(width: f32) -> usize {
+    shelves().count().div_ceil(shelf_columns(width))
 }
 
 fn shelved(addons: &[Addon], tab: Tab, stars: impl Fn(&Addon) -> u64) -> Vec<&Addon> {
@@ -47,12 +54,22 @@ fn shelved(addons: &[Addon], tab: Tab, stars: impl Fn(&Addon) -> u64) -> Vec<&Ad
 
 impl Shell {
     pub(super) fn landing_row(
-        &self,
+        &mut self,
         row: usize,
         width: f32,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if row == 0 {
+            return self.featured_hero(width, p, cx);
+        }
+        let row = row - 1;
+        if let Some(&strip) = row
+            .checked_sub(shelf_rows(width) + 1)
+            .and_then(|i| Strip::ALL.get(i))
+        {
+            return self.landing_strip(strip, width, p, cx);
+        }
         if row == 0 {
             return h_flex()
                 .h(px(28.))
