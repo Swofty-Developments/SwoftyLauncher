@@ -113,7 +113,9 @@ Records and entry modules are in place before the view's first render, so stock 
 
 ### Strings and track flags
 
-`Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text. A
+`Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text in
+the player's culture: `System.getLanguage()` mapped to an Unreal culture name (`zh-Hans`, `zh-Hant`, `cs`, ...;
+`es-MX` for Spanish with a Latin American locale), then its parent, then `en`, read again at most every 2 s. A
 compound key that nests one of those keys, such as `[RACE_NAME_YEAR:Race=[RACE_NAME_16]:Year={2024}]`, goes to the
 game with the nested key written as literal text (`Race=|Bahrain Reverse Grand Prix|`), because the game resolves
 nested keys itself.

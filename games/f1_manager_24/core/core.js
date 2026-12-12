@@ -716,6 +716,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));
         }
         race.setTeamImage((id) => teamLogos(id));
+        race.setText(strings.display);
         for (const rec of r.font) {
             const d = rec.data;
             const files = (Array.isArray(d.files) ? d.files : [d]).map((f) => ({ url: fileUrl(rec.addon, f.file), weight: f.weight, style: f.style }));
@@ -866,26 +867,19 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return out;
     }
 
-    function translate(text) {
-        const L = modules.Localisation;
-        try {
-            return L && typeof L.translate === "function" ? L.translate(text) : text;
-        }
-        catch (e) {
-            return text;
-        }
-    }
-
     function radioPage(context) {
         const v = data.getMany(context, ["staffID", "text", "duration", "isVoiced", "sortField"]);
         if (typeof v.text !== "string" || v.text === "[STRING_LITERAL:Value=||]")
             return null;
         const staffId = typeof v.staffID === "number" ? v.staffID : null;
         const d = typeof v.duration === "number" ? v.duration : 3000;
+        const nameKey = staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null);
         return {
-            text: translate(v.text),
+            text: strings.display(v.text).value,
+            textKey: v.text,
             staffId,
-            name: staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null),
+            name: strings.display(nameKey).value,
+            nameKey: typeof nameKey === "string" ? nameKey : null,
             driver: staffId !== null && data.get(["Staff", String(staffId)], "staffType", null) === 0,
             seconds: d > 100 ? d / 1000 : d,
             voiced: !!v.isVoiced,
@@ -918,7 +912,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                     carId,
                     driverId: data.get(["RaceSim", "RaceStandings", String(carId)], "driverID", null),
                     needsAnswer: !!paused && dilemma !== 0,
-                    lines: lines.map((l) => ({ text: l.text, staffId: l.staffId, name: l.name, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
+                    lines: lines.map((l) => ({ text: l.text, textKey: l.textKey, staffId: l.staffId, name: l.name, nameKey: l.nameKey, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
                     type: typeof v.type === "number" ? v.type : null,
                     dilemma,
                     paused: !!paused,
