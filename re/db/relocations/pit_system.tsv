@@ -208,6 +208,10 @@ va	field	old	new	site	section	evidence	notes
 0x1434cc784	fsite	0xd4	4883c210	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
 0x1434cc784	fsite	0xd4	4883c210	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
 0x1434cc784	fsite	0xd4	4883c210	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
+0x1434bd623	ext_step	0x10		Game_PitLane_UpdateVehicleFollowLimit+0x173	.xtls	decomp:own disasm 0x1434bd4b0;xref:0x1434bd627	walk step: add rdi, 0x10 of the follow limit walk over the car states (reads the car state mov r15, [rdi] at 0x1434bd63b, then its state dword +4); walk start 0x1434bd5bd (add rdi, 0x68 after mov rdi, [rcx + 0xae8], the PitLaneSystem, the car state of pair 0); cmp rbx, r14 at 0x1434bd627 ends it at the vehicle list size, not 27, and the bound before the read is VEHICLES - 1 with the manager plan, so entry 27 read the null +0x218 (Steam crash Game_PitLane_UpdateVehicleFollowLimit+0x18e, run 20261212-215119-f1)
+0x1434bd623	fsite	0x173	4883c710	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bfa30	
+0x1434bd623	fsite	0x173	4883c710	ea	.xtls	scan:relocations.py fsites, start 0x1434ad7e0	
+0x1434bd623	fsite	0x173	4883c710	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434afd60	
 0x1434bc5d3	ext_scaled	0x68	0x0	Game_Pitlane_SetVehicleStatus+0x93	.xtls	decomp:own disasm of Game_Pitlane_SetVehicleStatus 0x1434bc540	car state slot lea r13, [rsi + r12] (r12 = id << 4); table via 0x1434bc5d7 (add r13, 0x68 right after), read through [r13]
 0x1434bc5d3	fsite	0x93	4e8d2c26	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
 0x1434bc5d3	fsite	0x93	4e8d2c26	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
