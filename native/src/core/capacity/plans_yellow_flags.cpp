@@ -3,6 +3,7 @@
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
+#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <safetyhook.hpp>
@@ -382,8 +383,35 @@ void left_out(std::atomic<bool> &said, const char *what, uint64_t id)
         swofty::log("[cap] yellow flags: %s of vehicle %llu reads as unset (logged once)", what, (unsigned long long)id);
 }
 
+// The per-car table at [this + 0xd8] (from Sess_RuleManager_ResolveSubsystems: [[this + 0x78] + 0x3a8]) and the pair
+// walk's car-mask object at [this + 0xc8] ([[this + 0x78] + 0x488]) have no proven owner yet: name their vtables once.
+std::atomic<bool> said_owners{};
+
+uint64_t vtable_rva(uintptr_t object)
+{
+    if (!object || !swofty::mem::readable(object, sizeof(uintptr_t)))
+        return 0;
+    const uintptr_t vt = *reinterpret_cast<const uintptr_t *>(object);
+    return vt > cap::game_image() ? vt - cap::game_image() : 0;
+}
+
+void owners_said(const safetyhook::Context &c, uintptr_t table)
+{
+    if (said_owners.exchange(true))
+        return;
+    uintptr_t sub[0x100 / sizeof(uintptr_t)]{};
+    if (swofty::mem::readable(c.rsi, sizeof sub))
+        std::memcpy(sub, reinterpret_cast<const void *>(c.rsi), sizeof sub);
+    swofty::log("[cap] yellow flags: the per-car table is 0x%llx (vtable rva 0x%llx, this+0xd8 %s), the pair walk's car "
+                "masks 0x%llx (vtable rva 0x%llx), the helper 0x%llx (vtable rva 0x%llx)",
+                (unsigned long long)table, (unsigned long long)vtable_rva(table), sub[0xd8 / 8] == table ? "agrees" : "differs",
+                (unsigned long long)sub[0xc8 / 8], (unsigned long long)vtable_rva(sub[0xc8 / 8]),
+                (unsigned long long)sub[0x78 / 8], (unsigned long long)vtable_rva(sub[0x78 / 8]));
+}
+
 void on_type1_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rdx);
     if (c.rax < STOCK_SLOTS)
         return;
     c.rflags |= ZF;
@@ -401,6 +429,7 @@ void on_incident_bit(safetyhook::Context &c)
 
 void on_diagonal_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rdx);
     if (c.rcx < STOCK_SLOTS)
         return;
     const uint64_t id = c.rcx;
@@ -412,6 +441,7 @@ void on_diagonal_table(safetyhook::Context &c)
 
 void on_near_table(safetyhook::Context &c)
 {
+    owners_said(c, c.rcx);
     if (c.r14 < STOCK_SLOTS)
         return;
     c.rflags |= ZF;
