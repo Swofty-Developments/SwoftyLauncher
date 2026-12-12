@@ -25,6 +25,17 @@ int64_t extended_gp_entrants()
 
 bool switched_on(const char *env) { return runtime::env_switch::on(env); }
 
+std::string live_bytes(uintptr_t at, size_t n)
+{
+    std::string out;
+    char hex[3];
+    for (size_t i = 0; i < n && i < 32 && swofty::mem::readable(at + i, 1); ++i) {
+        std::snprintf(hex, sizeof hex, "%02x", *reinterpret_cast<const uint8_t *>(at + i));
+        out += hex;
+    }
+    return out;
+}
+
 bool matches(const ExactBytes &b)
 {
     const uintptr_t at = image_base() + b.rva;
@@ -41,7 +52,8 @@ bool attach(const char *name, std::span<const ExactBytes> checks, std::span<cons
     }
     for (const ExactBytes &b : checks)
         if (!matches(b)) {
-            swofty::log("[cap] %s refused: the code at 0x%llx differs", name, (unsigned long long)(image_base() + b.rva));
+            swofty::log("[cap] %s refused: the code at 0x%llx differs (live bytes %s)", name,
+                        (unsigned long long)(image_base() + b.rva), live_bytes(image_base() + b.rva, b.bytes.size()).c_str());
             return false;
         }
     std::vector<cap::hooked::Extent> extents(hooks.size());
@@ -50,7 +62,8 @@ bool attach(const char *name, std::span<const ExactBytes> checks, std::span<cons
         extents[i] = {image_base() + w.rva, static_cast<uint32_t>(w.bytes.size()), 0};
         size_t a = 0, b = 0;
         if (!matches(w) || cap::hooked::overlap(std::span(extents).subspan(i, 1), claims().extents, a, b)) {
-            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed", name, (unsigned long long)extents[i].at);
+            swofty::log("[cap] %s refused: site 0x%llx differs or is claimed (live bytes %s)", name,
+                        (unsigned long long)extents[i].at, live_bytes(extents[i].at, w.bytes.size()).c_str());
             return false;
         }
     }
