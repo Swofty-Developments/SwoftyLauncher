@@ -366,7 +366,13 @@ pub fn restream_level(level: &[u8], keep: &[String], add: &[String]) -> Result<V
         .exports()
         .iter()
         .position(|e| e.name == "WorldComposition")
-        .ok_or_else(|| Error::Other(format!("{} has no WorldComposition export", zen.name)))?;
+        .ok_or_else(|| {
+            Error::Other(format!(
+                "{} has no WorldComposition export: levels needs a base built as a World Composition (bahrain, \
+                 jeddah, marina_bay, yas_marina, vegas, qatar), not a World Partition",
+                zen.name
+            ))
+        })?;
     let mut composition = Composition::parse(zen.export_data(at)?)?;
     composition.restream(keep, &added, |n| {
         let base = zen.names.get(n.index as usize).map_or("", String::as_str);
@@ -393,28 +399,31 @@ pub fn level_name_ok(name: &str) -> bool {
     })
 }
 
-/// The levels of `add` that no container in the addon's `paks/` folder holds.
-pub fn missing_in(addon_dir: &Path, add: &[String]) -> Vec<String> {
+/// The levels of `add` that no container in the addon's `paks/` folder holds, matched case for case as the game
+/// looks packages up, and the containers there that couldn't be read (as `paks/<file>: <why>`). Only the top level
+/// of `paks/` counts, as only it is placed.
+pub fn missing_in(addon_dir: &Path, add: &[String]) -> (Vec<String>, Vec<String>) {
     let mut held = Vec::new();
+    let mut unreadable = Vec::new();
     if let Ok(entries) = std::fs::read_dir(addon_dir.join("paks")) {
         for e in entries.flatten() {
             let path = e.path();
             if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("utoc")) {
                 continue;
             }
-            if let Ok(c) = Container::open(&path, None) {
-                held.extend(
+            match Container::open(&path, None) {
+                Ok(c) => held.extend(
                     c.files()
                         .iter()
                         .filter_map(|f| swofty_formats::unreal::iostore::package_name(&f.path)),
-                );
+                ),
+                Err(err) => unreadable.push(format!("paks/{}: {err}", e.file_name().to_string_lossy())),
             }
         }
     }
-    add.iter()
-        .filter(|a| !held.iter().any(|h| h.eq_ignore_ascii_case(a)))
-        .cloned()
-        .collect()
+    unreadable.sort();
+    let missing = add.iter().filter(|a| !held.contains(a)).cloned().collect();
+    (missing, unreadable)
 }
 
 #[cfg(test)]

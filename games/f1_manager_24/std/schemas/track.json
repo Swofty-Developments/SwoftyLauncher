@@ -207,7 +207,7 @@
       }
     },
     "levels": {
-      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels stay unless `keep` says otherwise; every other base level goes, its full-screen map too. Left out, or when an added level is in no container of the addon's `paks/`, the base track's scenery stays as it is.",
+      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels stay unless `keep` says otherwise; every other base level goes, its full-screen map too. Left out, or when an added level is in no container of the addon's `paks/`, the base track's scenery stays as it is. Only the bases built as a World Composition take it: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar.",
       "type": "object",
       "additionalProperties": false,
       "required": [

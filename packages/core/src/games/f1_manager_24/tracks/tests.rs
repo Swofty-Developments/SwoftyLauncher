@@ -944,6 +944,15 @@ fn levels_that_cannot_stream_are_left_out() {
         why.ends_with("holds /Game/SwoftyTracks/TestLoop/Lvl_Other"),
         "{why}"
     );
+    let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks/testloop/Lvl_TestLoop"])).unwrap();
+    assert!(
+        why.ends_with("holds /Game/SwoftyTracks/testloop/Lvl_TestLoop"),
+        "{why}"
+    );
+    dir.file("paks/Broken.utoc", b"not a container");
+    let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks/TestLoop/Lvl_Other"])).unwrap();
+    assert!(why.contains("(could not read paks/Broken.utoc: "), "{why}");
+    assert_eq!(levels_problem(&on, &levels(&[ours])), None);
     let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks//Lvl"])).unwrap();
     assert!(why.contains("is not /Game followed by segments"), "{why}");
     let mut ui = addon(&dir.0);

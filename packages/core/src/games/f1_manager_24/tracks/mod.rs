@@ -456,8 +456,15 @@ fn levels_problem(addon: &OnAddon, levels: &Levels) -> Option<String> {
     if !addon.carries(Kind::Pak) {
         return Some("the addon places no paks/ (its kind needs \"track\" or \"pak\")".to_owned());
     }
-    let missing = tiles::missing_in(&addon.dir, &levels.add);
-    (!missing.is_empty()).then(|| format!("no container in the addon's paks/ holds {}", missing.join(", ")))
+    let (missing, unreadable) = tiles::missing_in(&addon.dir, &levels.add);
+    if missing.is_empty() {
+        return None;
+    }
+    let mut why = format!("no container in the addon's paks/ holds {}", missing.join(", "));
+    if !unreadable.is_empty() {
+        why += &format!(" (could not read {})", unreadable.join("; "));
+    }
+    Some(why)
 }
 
 fn left_out(r: &Record, e: &Error) -> String {
