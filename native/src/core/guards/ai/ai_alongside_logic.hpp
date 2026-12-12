@@ -20,8 +20,10 @@
 // matrix, and those of the +0x118 matrix run past the end of the test into the next heap block; from 28 cars a row
 // already overlaps the next one. Car ids are bits of 32-bit masks, so from 32 cars the walks alias car n + 32 with n.
 //
-// evaluate() is the same walk on 64x64 matrices with 64-bit visited sets. A car past bit 31 of a game neighbour mask
-// is never its neighbour (neighbour() is the one place that reads those masks). Every evaluation keeps to a budget of
+// evaluate() is the same walk on 64x64 matrices with 64-bit visited sets. neighbour() is the one place that reads the
+// game's neighbour masks: stock they are dwords (the dword after each holds 32), so a car past bit 31 is never a
+// neighbour; once the alongside neighbours plan widened them (SWOFTY_CAP_AI_NEIGHBOURS, plans_ai_neighbours.hpp), the
+// caller passes wide and each mask is a qword holding every car below 64. Every evaluation keeps to a budget of
 // longest-path steps, far above what the game's grids need, so a pack of 60 cars side by side cannot stall the AI
 // job; a depth cut by the budget is the longest found so far.
 namespace runtime::ai_alongside {
@@ -62,8 +64,8 @@ using Matrix = std::array<uint64_t, CARS>;
 struct Car {
     bool valid = false;
     uint8_t id = 0;
-    uint32_t first = 0;
-    uint32_t second = 0;
+    uint64_t first = 0;
+    uint64_t second = 0;
 };
 
 struct Result {
@@ -79,32 +81,36 @@ struct Result {
     Matrix second{};
 };
 
-inline bool neighbour(uint32_t mask, uint32_t car) { return car < 32 && ((mask >> car) & 1u); }
+inline bool neighbour(uint64_t mask, uint32_t car, bool wide)
+{
+    return car < (wide ? CARS : 32u) && ((mask >> car) & 1u);
+}
 
-inline bool selected(Mode mode, const Car &c, uint32_t i)
+inline bool selected(Mode mode, const Car &c, uint32_t i, bool wide)
 {
     switch (mode) {
     case Mode::first:
-        return neighbour(c.first, i);
+        return neighbour(c.first, i, wide);
     case Mode::second:
-        return neighbour(c.second, i);
+        return neighbour(c.second, i, wide);
     case Mode::either:
-        return neighbour(c.first | c.second, i);
+        return neighbour(c.first | c.second, i, wide);
     }
     return false;
 }
 
 template <class Read> bool read_u64(Read &read, uint64_t at, uint64_t &out) { return read(at, &out, sizeof out); }
 
-template <class Read> Car load_car(Read &read, uint64_t record)
+template <class Read> Car load_car(Read &read, uint64_t record, bool wide)
 {
     Car c;
+    const size_t mask_bytes = wide ? sizeof(uint64_t) : sizeof(uint32_t);
     uint64_t link = 0, next = 0, entry = 0, neighbours = 0;
     if (!read(record + RECORD_CAR_AT, &c.id, 1) || !read_u64(read, record + RECORD_LINK_AT, link) || !link ||
         !read_u64(read, link + LINK_NEXT_AT, next) || !next || !read_u64(read, next + NEXT_ENTRY_AT, entry) || !entry ||
         !read_u64(read, entry + ENTRY_NEIGHBOURS_AT, neighbours) || !neighbours ||
-        !read(neighbours + NEIGHBOURS_FIRST_AT, &c.first, sizeof c.first) ||
-        !read(neighbours + NEIGHBOURS_SECOND_AT, &c.second, sizeof c.second))
+        !read(neighbours + NEIGHBOURS_FIRST_AT, &c.first, mask_bytes) ||
+        !read(neighbours + NEIGHBOURS_SECOND_AT, &c.second, mask_bytes))
         return c;
     c.valid = true;
     return c;
@@ -113,6 +119,7 @@ template <class Read> Car load_car(Read &read, uint64_t record)
 struct Walk {
     std::array<Car, CARS> cars{};
     uint32_t count = 0;
+    bool wide = false;
 };
 
 inline void mark(const Walk &w, uint32_t index, uint64_t &visited, Mode mode, Matrix &m)
@@ -124,7 +131,7 @@ inline void mark(const Walk &w, uint32_t index, uint64_t &visited, Mode mode, Ma
     if ((c.first | c.second) == 0)
         return;
     for (uint32_t i = 0; i < w.count; i++) {
-        if (!selected(mode, c, i))
+        if (!selected(mode, c, i, w.wide))
             continue;
         m[c.id] |= uint64_t(1) << i;
         m[i] |= uint64_t(1) << c.id;
@@ -158,7 +165,7 @@ inline uint32_t depth(uint32_t count, uint32_t car, const Matrix &m, uint64_t vi
     return best;
 }
 
-template <class Read> Result evaluate(Read &read, uint64_t test, uint64_t sys)
+template <class Read> Result evaluate(Read &read, uint64_t test, uint64_t sys, bool wide = false)
 {
     Result r;
     uint8_t car = 0;
@@ -180,8 +187,9 @@ template <class Read> Result evaluate(Read &read, uint64_t test, uint64_t sys)
     }
     Walk w;
     w.count = count;
+    w.wide = wide;
     for (uint32_t i = 0; i < count; i++)
-        w.cars[i] = load_car(read, records + i * RECORD_STRIDE);
+        w.cars[i] = load_car(read, records + i * RECORD_STRIDE, wide);
     uint64_t visited = 0;
     mark(w, car, visited, Mode::either, r.either);
     visited = 0;
