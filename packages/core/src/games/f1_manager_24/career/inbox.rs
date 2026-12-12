@@ -151,9 +151,11 @@ pub fn unhtml(text: &str) -> String {
         .to_owned()
 }
 
-/// Reads a text of the database out, the editor's own texts from `texts`.
+/// Reads a text of the database out: the editor's own texts from `texts`, the game's keys as the game's English
+/// text once the launcher has read it.
 struct Reader {
     texts: BTreeMap<String, strings::Texts>,
+    game: Option<std::sync::Arc<std::collections::HashMap<String, String>>>,
 }
 
 impl Reader {
@@ -163,6 +165,7 @@ impl Reader {
                 true => BTreeMap::new(),
                 false => strings::load(root, career).texts,
             },
+            game: loc::game_text(),
         }
     }
 
@@ -174,7 +177,7 @@ impl Reader {
             .and_then(|t| t.get("en"));
         unhtml(&match own {
             Some(t) => t.clone(),
-            None => loc::plain(raw),
+            None => loc::plain_in(raw, self.game.as_deref()),
         })
     }
 

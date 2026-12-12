@@ -100,7 +100,7 @@ fn wait_note(m: &Mail) -> Option<&'static str> {
 }
 
 fn mail_matches(m: &Mail, words: &[String]) -> bool {
-    let hay = format!("{}\n{}\n{}", m.subject, m.from, m.date).to_lowercase();
+    let hay = format!("{}\n{}\n{}\n{}", m.subject, m.from, m.date, names::shown(m.day)).to_lowercase();
     words.iter().all(|w| hay.contains(w.as_str()))
 }
 
@@ -444,7 +444,7 @@ impl Shell {
                             .text_color(p.text_muted)
                             .child(m.from.clone())
                             .child("·")
-                            .child(m.date.clone())
+                            .child(names::shown(m.day))
                             .children(
                                 wait_note(m).map(|w| div().text_color(p.warning).child(format!("· {w}"))),
                             ),
