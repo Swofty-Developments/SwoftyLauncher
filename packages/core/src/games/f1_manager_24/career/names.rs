@@ -1,0 +1,134 @@
+//! The game's name keys and days as a player reads them.
+
+/// The day the game counts from, as days since the Unix epoch: day 25569 is 1 January 1970, the way spreadsheets
+/// count, so 45737 is 21 March 2025.
+const EPOCH_DAY: i64 = 25_569;
+
+/// How the game writes a name that is text rather than a key: `[STRING_LITERAL:Value=|Custom|]`.
+const LITERAL: (&str, &str) = ("[STRING_LITERAL:Value=|", "|]");
+
+/// The text a name key such as `[StaffName_Forename_Male_Lewis]` stands for, near enough: its last part, with a
+/// driver code in capitals. A literal comes back as its text, and text that isn't a key as it is.
+pub fn pretty(key: &str) -> String {
+    if let Some(text) = key
+        .strip_prefix(LITERAL.0)
+        .and_then(|k| k.strip_suffix(LITERAL.1))
+    {
+        return text.to_owned();
+    }
+    let Some(inner) = key.strip_prefix('[').and_then(|k| k.strip_suffix(']')) else {
+        return key.to_owned();
+    };
+    let last = inner.rsplit('_').next().unwrap_or(inner);
+    match inner.starts_with("DriverCode_") {
+        true => last.to_uppercase(),
+        false => last.to_owned(),
+    }
+}
+
+/// A name as the game writes text in a name key's place.
+pub fn literal(text: &str) -> String {
+    format!("{}{text}{}", LITERAL.0, LITERAL.1)
+}
+
+/// Whether `text` can be a [`literal`]: the game's literal ends at the first `|`.
+pub fn literal_ok(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains(['|', '[', ']'])
+}
+
+/// `FrontWingAndNose` as `Front Wing And Nose`.
+pub fn spaced(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        let prev = i.checked_sub(1).map(|p| chars[p]);
+        let boundary = c.is_uppercase()
+            && prev
+                .is_some_and(|p| p.is_lowercase() || p.is_ascii_digit() || (p.is_uppercase() && next_lower));
+        if boundary || (c == '_' && i > 0) {
+            out.push(' ');
+        }
+        if c != '_' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A game day as `YYYY-MM-DD`.
+pub fn date(day: i64) -> String {
+    let z = day - EPOCH_DAY + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The game day a `YYYY-MM-DD` date is.
+pub fn day(date: &str) -> Option<i64> {
+    let mut parts = date.trim().splitn(3, '-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let d: i64 = parts.next()?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(1900..=2200).contains(&y) {
+        return None;
+    }
+    let y = y - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let out = era * 146_097 + doe - 719_468 + EPOCH_DAY;
+    (self::date(out) == format!("{:04}-{m:02}-{d:02}", y + i64::from(m <= 2))).then_some(out)
+}
+
+/// Whole years from the day `born` to the day `on`.
+pub fn age(born: i64, on: i64) -> i64 {
+    let (b, o) = (date(born), date(on));
+    let n = |s: &str, r: std::ops::Range<usize>| s[r].parse::<i64>().unwrap_or(0);
+    let years = n(&o, 0..4) - n(&b, 0..4);
+    match (n(&o, 5..7), n(&o, 8..10)) < (n(&b, 5..7), n(&b, 8..10)) {
+        true => years - 1,
+        false => years,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_keys_read_as_their_last_part() {
+        assert_eq!(pretty("[StaffName_Forename_Male_Lewis]"), "Lewis");
+        assert_eq!(pretty("[StaffName_Surname_Hamilton]"), "Hamilton");
+        assert_eq!(pretty("[TeamName_F1_McLaren]"), "McLaren");
+        assert_eq!(pretty("[DriverCode_Ham]"), "HAM");
+        assert_eq!(pretty("Jacob"), "Jacob");
+        assert_eq!(pretty("[STRING_LITERAL:Value=|Custom|]"), "Custom");
+        assert_eq!(pretty(&literal("Max Verstappen")), "Max Verstappen");
+        assert!(literal_ok("Kimi") && !literal_ok("a|b") && !literal_ok(" "));
+        assert_eq!(spaced("FrontWingAndNose"), "Front Wing And Nose");
+        assert_eq!(spaced("DRS"), "DRS");
+        assert_eq!(spaced("CFDSimulator"), "CFD Simulator");
+        assert_eq!(spaced("Car_Part_Test"), "Car Part Test");
+    }
+
+    #[test]
+    fn game_days_are_spreadsheet_days() {
+        assert_eq!(date(45737), "2025-03-21");
+        assert_eq!(date(31054), "1985-01-07");
+        assert_eq!(day("2025-03-21"), Some(45737));
+        assert_eq!(day("1985-01-07"), Some(31054));
+        assert_eq!(day("2025-02-30"), None);
+        assert_eq!(day("soon"), None);
+        assert_eq!(age(31054, 45737), 40);
+        assert_eq!(age(day("1985-03-22").unwrap(), 45737), 39);
+        assert_eq!(age(day("1985-03-21").unwrap(), 45737), 40);
+    }
+}
