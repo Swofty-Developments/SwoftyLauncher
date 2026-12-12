@@ -11,7 +11,7 @@ The **Game** picker is in the bottom-left of the launcher. Select it and pick **
 
 With F1 Manager 2024 picked, the launcher has these tabs: **Home** with the news, **Library** with your F1 Manager 2024 addons, **DB Editor** for career saves (see [DB Editor](/f1-manager-2024/guide/db-editor)), **Discover** with the F1 Manager 2024 Addon Browser, and **Donate**.
 
-<!-- TODO(docs): the DB Editor tab is not in the launch lane's tab list yet (Home, Library, Discover, Donate); check its place right of Library once the career lane's page lands. -->
+<!-- TODO(docs): the DB Editor tab (Tab::SaveEditor, Home, Library, DB Editor, Discover, Donate) is in the career lane's working tree, not committed yet. -->
 
 Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STEAM** or **EPIC**, and its folder. With more than one copy, select it and pick **Play this copy** on another.
 

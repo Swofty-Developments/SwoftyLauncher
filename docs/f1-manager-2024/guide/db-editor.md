@@ -5,43 +5,54 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 # DB Editor
 
-The **DB Editor** tab, right of **Library**, edits an F1 Manager 2024 career save: its drivers, staff, teams, facilities, car, parts, calendar and regulations, and every other table of the career's database. Changes stay in the editor until **Save** writes the save, after a backup.
+The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): the launcher page is not in code yet (career lane: core in packages/core/src/games/f1_manager_24/career/). Check every label on this page against it when it lands, and add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
+<!-- TODO(docs): the launcher page is in the career lane's working tree (apps/launcher/src/features/save_editor/), not committed yet. Check every label on this page against it when it lands, and add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
 
 ## Pick a save
 
-The DB Editor lists the career saves in the game's save folder, newest first, with the manager's name, the team and the date:
+**CAREER SAVES** lists the career saves in the game's saves folder, newest first, each with the manager, the team and the date. **Open** opens one.
 
 ```text
 Windows   %LOCALAPPDATA%\F1Manager24\Saved\SaveGames\
 Linux     <Steam library>/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/SaveGames/
 ```
 
-`save0.sav`, `save1.sav` and on are the game's save slots, and `autosave.sav` its autosave. `customisation.sav` holds liveries and isn't listed.
-
-Close the game before you save.
-
-<!-- TODO(docs): check whether the page refuses to save while F1 Manager 2024 runs. -->
+- `save0.sav`, `save1.sav` and on are the game's save slots, and `autosave.sav` its autosave. `customisation.sav` holds liveries and isn't listed.
+- **Open saves folder** shows the folder, **Backups** the backups, and **Refresh** reads the folder again.
+- With no folder, the page says **F1 Manager 2024's saves weren't found**: play the game once, save a career, and press **Refresh**.
 
 ## Sections
 
-Each section is a table of rows.
+The sidebar groups the sections:
 
-- **Career**: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
-- **Drivers**: name, driver code, nationality, date of birth, team, seat, salary, contract end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
-- **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, retirement, morale and every rating.
-- **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
-- **Facilities**: each building of each team: level, condition and state.
-- **Car performance**: each part on each team's car: the rating and value of every stat. Changing a rating moves its value with it.
-- **Parts in stock**: each built part: its condition.
-- **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. A race that has run is locked.
-- **Regulations**: the current value of each regulation, between its lowest and highest.
-- **All tables**: every table of the database, as it is.
+- **CAREER**
+  - **Career**: your first and last name, the team's balance and the board's confidence. The team, the date and the season are shown.
+- **PEOPLE**
+  - **Drivers**: name, driver code, nationality, date of birth, team, seat, salary, contract end, retired, retirement age, morale, improvability, aggression, marketability, super licence, and every rating, such as **Cornering** or **Overtaking**.
+  - **Technical chiefs**, **Race engineers**, **Heads of aerodynamics**, **Sporting directors**: name, nationality, date of birth, team, salary, contract end, retirement, morale and every rating.
+- **TEAMS**
+  - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
+  - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
+  - **Car performance**: each part on each team's car: the rating and value of every stat. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
+  - **Parts in stock**: each built part: its condition.
+- **SEASON**
+  - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
+  - **Regulations**: the current value of each rule, between its lowest and highest.
+- **DATABASE**
+  - **All tables**: every table of the career's database as the game keeps it.
+
+**Search this section** keeps the rows that have every word of the search.
+
+## People
+
+The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by team, then **Without a team** and **Retired**, with **Your team** on yours. Click a card for the person's **PROFILE**, **CONTRACT**, **STATUS** and **RATINGS**.
+
+**Compare** on up to four people of a section puts their ratings **Side by side**, with their **Average**. **Clear** empties it.
 
 ## Change a value
 
-Click a cell and type. A choice, such as a team or a nationality, takes a name from its list. A date takes `YYYY-MM-DD`. A percentage takes `55` or `55%`. A name is saved as the game saves the names of drivers you create, and can't hold `|`, `[` or `]`.
+Click a value and type, then press Enter or click away. A choice, such as a team or a nationality, takes a name from its list. A date takes `YYYY-MM-DD`. A percentage takes `55` or `55%`. A name is saved as the game saves the names of drivers you create, and can't hold `|`, `[` or `]`.
 
 The editor checks each change against the game's rules before it takes it:
 
@@ -58,24 +69,25 @@ Staff_Contracts row 412 would point at a row Teams doesn't have
 
 A key column, which other rows point at, and binary data don't change.
 
-Every change is listed with its old value. Several changes made together apply together, or not at all.
-
 ## Save and discard
 
-- **Save** copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save. The game's load screen shows the new date, team, manager name and next race.
+- **Save 3 changes** copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
 - **Discard** throws away every change since the save was opened or last saved.
+- **All saves** goes back to the list.
+
+Close the game before you save. While it runs, **Save** stops with `Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.`
 
 The game's saves are in Steam Cloud. Steam uploads a saved change at its next sync, and the backups stay on this computer.
 
 ## Export and import
 
-**Export** writes the career's database as a plain SQLite file, for another tool. **Import** takes a SQLite file back as the whole database. It must be an F1 Manager 2024 career database:
+**Export database** writes the career's database as a plain SQLite file, for another tool. **Import database** takes a SQLite file back as the whole database: `/home/you/save1.db is loaded in place of the career's database. Save to write it into the save.` It must be an F1 Manager 2024 career database:
 
 ```text
 career.db is not an F1 Manager 2024 career database (it has no Staff_BasicData table)
 ```
 
-An import replaces every change made before it. **Save** writes it.
+An import replaces every change made before it.
 
 ## Command line
 
