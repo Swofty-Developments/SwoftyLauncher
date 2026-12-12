@@ -7,11 +7,21 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
 
-<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Add its screenshot from /mnt/work/F1/f1m/proof/career/. -->
+<!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. The saves card is drawn from page.rs (describe, the card). proof/career/launcher-01-open.png shows swofty's private saves (his and a friend's names): don't publish it; add a screenshot taken with sample saves. -->
 
 ## Pick a save
 
-**CAREER SAVES** lists the career saves in the game's saves folder, newest first, each with the manager, the team and the date. **Open** opens one.
+**CAREER SAVES** lists the career saves in the game's saves folder, newest first. **Open** opens one.
+
+```text
+A  Alex Smith                                              [Open]
+   McLaren
+2025-03-21 · Race 3 of 24
+━━━━━─────────────────────────────────────────────────────────────
+save2.sav · just now · 6.0 MB
+```
+
+Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
 
 ```text
 Windows   %LOCALAPPDATA%\F1Manager24\Saved\SaveGames\
@@ -35,7 +45,7 @@ The sidebar groups the sections:
   - **Teams**: each Formula 1 team's balance. Its drivers and salaries are shown.
   - **Facilities**: each building of each team: level, condition and state. Condition is how worn a building is; 100% is new.
   - **Pit crew**: each team's pit crew: every rating.
-  - **Car performance**: each part on each team's car: the rating and value of every stat. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
+  - **Car performance**: each part on each team's car: the rating and value of every stat the game uses. Rating is the 0–100 figure the game shows; changing it moves the part's value with it.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
   - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
@@ -110,12 +120,25 @@ swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 2
 swofty --game f1_manager_24 career edit save1 teams 2 balance 150000000   # a section's field, by the row id show prints
 swofty --game f1_manager_24 career set save1 Staff_DriverData 412 Aggression 80   # any table's cell, by its rowid
 swofty --game f1_manager_24 career swap save1 12 38                       # two drivers' race seats, by the row ids show prints
+swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
+swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
+swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
 swofty --game f1_manager_24 career export save1 career.db
 swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap` and `import` back the save up and write it at once.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-race`, `remove-race` and `import` back the save up and write it at once.
+
+`add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
+
+```text
+the 2025 season has started: races are added and taken off before its first race
+the 2025 calendar has 24 races, the most the game runs: take one off first
+the game has no race weekend for Paul Ricard
+```
+
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430). Not in the DB Editor tab yet: add the tab's controls when career commits them. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `car`, `parts`, `calendar`, `results`, `constructors`, `records` and `regulations`.
 

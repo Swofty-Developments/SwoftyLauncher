@@ -55,14 +55,30 @@ While the game runs, the play bar shows **Running · 2 addons on · pid 41234**.
 
 ```text [launcher log]
 std 1.0.0 (core 0.2.0)
-2 addons on: example.weekend-box 0.1.0, swofty.f1m-bahrain-reverse 0.1.0
-ui: 24 files, 1 over the game's own
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (3f2a91c0d4be)
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.utoc (a81c3e09f27d)
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.ucas (5d07b1e2c6aa)
-the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak
-asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212-214500
-F1 Manager 2024 started (pid 41234) after 9.8 s
+1 addons on: swofty.launch-proof 1.0.0
+ui: 23 files, 1 over the game's own
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (7ca6d9a51c53)
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (8932d1fa1083)
+detected: ready (pid 88347, loginusers.vdf written since it started)
+asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212-123832
+Waiting for Steam to start F1 Manager 2024…
+F1 Manager 2024 started (pid 998724) after 7.1 s
+```
+
+The addons' database changes and interface files go in `zzzz_swofty_P`; with a database change, it has a `.utoc` and a `.ucas` too. At the next Play, files already in place are kept and not written again. A mod of your own in the game's pak folders gets a line: `the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak`.
+
+`play --dry-run` shows the plan without changing anything:
+
+```text
+copy …/steamapps/common/F1 Manager 2024
+std 1.0.0 (core 0.2.0)
+1 addons on: swofty.launch-proof 1.0.0
+ui: 23 files, 1 over the game's own
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+keep …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (placed before)
+keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed before)
+start steam -applaunch 2591280 (…/.steam/steam)
 ```
 
 On Linux, F1 Manager 2024 only starts through Steam: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`.
@@ -113,17 +129,16 @@ swofty --game f1_manager_24 restore
 ```
 
 ```text
-restored: took …/Saved/Paks/zzzz_swofty_P.pak out
-restored: took …/Saved/Paks/zzzz_swofty_P.utoc out
-restored: took …/Saved/Paks/zzzz_swofty_P.ucas out
+restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak out
+restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak out
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
-Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
+With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The launcher log above is assembled from the code's line formats; replace it with a real Play log from the box. -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
 
 ## The SWOFTY menu
 
@@ -133,7 +148,7 @@ With Swofty Std in the build, the game's main menu has a **SWOFTY** button in it
 
 It opens the **SWOFTY** menu:
 
-- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once. An addon that failed shows its error.
+- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once, until the game closes. To keep it, change it in the launcher. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
 - **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
@@ -141,7 +156,7 @@ It opens the **SWOFTY** menu:
 
 ![The SWOFTY menu's About page: Swofty Std v1.0.0, Swofty Core v0.2.0, Swofty Launcher v1.11.4](/screenshots/f1-manager-2024/swofty-menu-about.png)
 
-**LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.
+**LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it. On the **Addons** page, up and down select an option, and left, right or **A** change it.
 
 <!-- TODO(docs): screenshots from proof/uicore/std-02 and std-05 (2026-12-12). The close button shows as a box there; retake once uicore's close-button fix (uncommitted lib/menu.js) is proven. -->
 

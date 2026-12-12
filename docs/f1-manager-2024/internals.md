@@ -7,7 +7,7 @@ description: How Swofty Std gets into F1 Manager 2024 - the pak Play builds, the
 
 Addon makers don't need this page: records and `load(std)` are the whole interface. This is how Swofty Std gets into the game.
 
-<!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83). The registry example is schema 1, what the build writes today; switch it to schema 2 (records, conflicts, std) when the build lane commits it (notes/build.md). -->
+<!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83); the registry is schema 2 from the build lane's build/registry.rs (SCHEMA = 2) and the track lane's tracks/mod.rs (names, pictures). Check it against a registry.json from a box build. -->
 
 F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
 
@@ -97,12 +97,13 @@ Everything but `hook/` and `*.md` goes in the pak under `UIGameface/swofty/`. `S
 
 ## The registry
 
-The build writes `UIGameface/swofty/registry.json`: the addons that are on, in load order, with their entry modules and option values, and the custom tracks.
+The build writes `UIGameface/swofty/registry.json`: the addons that are on, in load order, with their entry modules and option values, the runtime records that won, and the conflicts it settled. With Hello Weekend on:
 
 ```json [swofty/registry.json]
 {
-  "schema": 1,
+  "schema": 2,
   "launcher": "1.11.4",
+  "std": "1.0.0",
   "core": "0.2.0",
   "game_build": "17356935",
   "addons": [
@@ -115,28 +116,47 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       "order": 0,
       "entry": "swofty/addons/swofty.hello-weekend/main.js",
       "options": { "corner": "top-right", "show_flag": true }
-    },
-    {
-      "id": "swofty.f1m-bahrain-reverse",
-      "name": "Bahrain Reverse",
-      "version": "0.1.0",
-      "author": "Swofty",
-      "kind": ["track"],
-      "order": 1,
-      "entry": null,
-      "options": {}
     }
   ],
-  "tracks": [
-    { "addon": "swofty.f1m-bahrain-reverse", "name": "Bahrain Reverse", "country": "Bahrain", "slot": "Sochi" }
-  ]
+  "records": {
+    "menu.entry": [
+      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "label": "Hello", "opens": "hello" } }
+    ],
+    "menu.page": [
+      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "title": "Hello", "component": "HelloPage" } }
+    ],
+    "option": [
+      {
+        "id": "swofty.hello-weekend/corner", "addon": "swofty.hello-weekend", "key": "corner",
+        "data": {
+          "type": "choice", "label": "Corner", "description": "Where the box sits in the race weekend view.",
+          "values": [
+            { "value": "top-right", "label": "Top right" }, { "value": "top-left", "label": "Top left" },
+            { "value": "bottom-left", "label": "Bottom left" }, { "value": "bottom-right", "label": "Bottom right" }
+          ],
+          "default": "top-right"
+        }
+      },
+      {
+        "id": "swofty.hello-weekend/show_flag", "addon": "swofty.hello-weekend", "key": "show_flag",
+        "data": { "type": "toggle", "label": "Show the flag", "description": "Show the current flag under the lap.", "default": true }
+      }
+    ],
+    "ui.element": [
+      { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "replace", "component": "FastestLapBanner" } }
+    ]
+  }
 }
 ```
 
-- **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all.
-- **`entry`** is `null` for an addon with no JavaScript.
-- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`.
-- **`tracks`** comes from each track addon's `track.json`. See the [`track` registry](/f1-manager-2024/registries/track).
+- **`std`** and **`core`** come from the core's `core.json`. **`game_build`** is the Steam build of the copy, when known.
+- **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all. **`entry`** is `null` for an addon with no JavaScript.
+- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`. Gameface keeps `localStorage` in memory: nothing reaches the disk, and a new game start begins from the launcher's values.
+- **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
+- An addon's `options` in `swofty.json` are `option` records here.
+- Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.
+- **`conflicts`**, when there are any, lists each one the build settled: `{ "registry": "ui.element", "target": "race.timing_tower", "addons": ["someone.tower", "yourname.broadcast-tower"], "winner": "yourname.broadcast-tower", "by": "priority" }`. `by` is `pick`, `priority` or `load_order`.
+- **`tracks`**, when there are any, lists the `track` records as `{ "addon", "name", "country", "slot" }`, for cores before Swofty Std.
 
 A registry built for another version of the core logs `the registry was built for core 0.1.0 but core 0.2.0 is running`. The record schemas, `games/f1_manager_24/std/schemas/`, stay with the launcher: the build reads them, the pak doesn't carry them.
 

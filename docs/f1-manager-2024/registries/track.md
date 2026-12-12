@@ -5,7 +5,7 @@ description: A track record puts a custom track in one of F1 Manager 2024's slot
 
 # track
 
-A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, and the strings and images for its names and art.
+A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, and the strings and images for its names and art. The slot's past races with no results, such as the stock Sochi 2021 race, are taken out of `Races`.
 
 ```json [registry/track.json]
 {
@@ -63,7 +63,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). Prove a track built from an addon in game. -->
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7) and its build (tracks/mod.rs, 165ce988f; past races f33924298). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). Prove a track built from an addon in game. -->
 
 ## At Play
 

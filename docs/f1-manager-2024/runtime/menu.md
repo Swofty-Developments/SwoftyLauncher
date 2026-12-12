@@ -44,13 +44,24 @@ define(["require", "exports"], function (require, exports) {
 The menu works with the mouse, the keyboard and a controller:
 
 ```text
-LB / RB, Q / E, ← / →      previous and next page
+LB / RB, Q / E             previous and next page
+← / →                      previous and next page
 ↑ / ↓, Page Up / Down      scroll
 B, Esc, Backspace          close
 ```
+
+On the **Addons** page, the keys work its options:
+
+```text
+↑ / ↓, Page Up / Down      select an option, then scroll past the first and the last
+← / →                      step the selected option back and forward
+A, Enter, Space            step the selected option forward
+```
+
+The selected row has a red bar on its left. The header shows `LB / RB  Pages`, `D-pad / A  Options` and `B / Esc  Back`.
 
 When the main menu's row of buttons can't be found, the **SWOFTY** button sits in the main menu's bottom-right corner instead.
 
 ![The SWOFTY menu's About page in the main menu](/screenshots/f1-manager-2024/swofty-menu-about.png)
 
-<!-- TODO(docs): from the uicore lane's core/lib/menu.js, lib/entry.js and core/core.js (1730cfa83); screenshot proof/uicore/std-05. Retake once the close-button fix is proven. -->
+<!-- TODO(docs): from the uicore lane's core/lib/menu.js, lib/entry.js and core/core.js (1730cfa83), the option keys from menu.js, lib/input.js and css/core.css (b12ebd48c, not proven in game); screenshot proof/uicore/std-05. Retake once the close-button fix is proven. -->
