@@ -39,7 +39,7 @@ pub(super) fn shelf_tint(tab: Tab, p: Palette) -> Hsla {
     }
 }
 
-pub(super) fn shelf_glyph(tab: Tab, size: f32, color: Hsla) -> AnyElement {
+pub(crate) fn shelf_glyph(tab: Tab, size: f32, color: Hsla) -> AnyElement {
     let icon = match tab {
         Some(Some(Category::Tracks)) => {
             return svg()
