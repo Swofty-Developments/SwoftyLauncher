@@ -17,7 +17,7 @@ use crate::activation::place::{
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
 use crate::addons::builtin::loader_dir;
 use crate::addons::settings::OnAddons;
-use crate::asset::{AssetOp, GroupOp, Op, Origin, TrackOp};
+use crate::asset::{AssetOp, GroupOp, LangOp, Op, Origin, TrackOp};
 use crate::asset::{FileKind, Kind};
 use crate::content::track_package::{TrackPackage, Unusable};
 use crate::game_folder::baseline::{Baseline, sha256_opt};
@@ -233,7 +233,7 @@ impl Tracks {
     ) -> Result<Self> {
         let store = run.store;
         let FittedTracks {
-            tracks,
+            mut tracks,
             left_out,
             recorded,
             dropped,
@@ -273,6 +273,35 @@ impl Tracks {
             .collect();
         let (videos, notes) = crate::tracks::track_videos(&store.addons_dir(), run.order, std16, &kept_codes);
         built.warnings.extend(notes);
+        // A manifest's own names: defaults, so an addon's lang.set for the same key still wins. Without the
+        // in-game loader the strings can't reach the game, so the track keeps its base track's names.
+        let lang = planner.route(Kind::Lang) == Route::Runtime;
+        for (_, pkg, origin) in tracks.iter_mut().filter(|(_, _, o)| !recorded.contains(&o.addon)) {
+            let strings = pkg.name_strings();
+            if strings.is_empty() {
+                continue;
+            }
+            if !lang {
+                built.warnings.push(format!(
+                    "{}: its manifest's names need the in-game loader; until then it shows its base track's names",
+                    pkg.track_code
+                ));
+                pkg.names.clear();
+                continue;
+            }
+            built.lines.push(format!(
+                "{}: {} own name(s) from its manifest in {} language string(s)",
+                pkg.track_code,
+                pkg.name_overrides().len(),
+                strings.len()
+            ));
+            for (language, key, value) in strings {
+                planner.push(Op {
+                    op: AssetOp::Lang(LangOp::Default { language, key, value }),
+                    origin: origin.clone(),
+                });
+            }
+        }
         Ok(Self {
             kept: tracks,
             slots: Vec::new(),

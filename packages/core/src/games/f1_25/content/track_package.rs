@@ -59,6 +59,9 @@ pub struct TrackPackage {
     pub activation: Activation,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ers: BTreeMap<String, serde_json::Value>,
+    /// The track's own names, by `TrackNameData_0` field: each becomes a language key of the track's own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, NameText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy_directories: Vec<CopyDirectory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,6 +116,71 @@ fn string_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Resu
     }
 }
 
+/// The `TrackNameData_0` fields a manifest's `names` may set.
+pub const NAME_FIELDS: [&str; 10] = [
+    "title",
+    "country_name",
+    "circuit",
+    "city_name",
+    "city_name_short",
+    "gp_long_name",
+    "gp_long_name_multiline",
+    "gp_long_name_multiline_previous",
+    "gp_short_name",
+    "acronym_name",
+];
+
+/// The languages F1 25 ships a language file for (`localisation/2025_release/language_<code>.lng`).
+pub const GAME_LANGUAGES: [&str; 11] = [
+    "bra", "dut", "eng", "fre", "ger", "ita", "jap", "mex", "pol", "spa", "zhs",
+];
+
+/// A name in a manifest's `names`: one text for every language, or texts by language code with `eng` for the rest.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum NameText {
+    All(String),
+    ByLanguage(BTreeMap<String, String>),
+}
+
+impl NameText {
+    fn english(&self) -> Option<&str> {
+        let text = match self {
+            Self::All(s) => Some(s.as_str()),
+            Self::ByLanguage(m) => m.get("eng").map(String::as_str),
+        };
+        text.filter(|s| !s.trim().is_empty())
+    }
+
+    /// The text in each of the game's languages and each language it names, English where it gives none.
+    fn by_language(&self) -> Vec<(String, String)> {
+        let Some(english) = self.english() else {
+            return Vec::new();
+        };
+        let given = match self {
+            Self::All(_) => BTreeMap::new(),
+            Self::ByLanguage(m) => m.clone(),
+        };
+        let mut codes: Vec<String> = GAME_LANGUAGES.iter().map(|c| (*c).to_owned()).collect();
+        codes.extend(
+            given
+                .keys()
+                .filter(|c| !GAME_LANGUAGES.contains(&c.as_str()))
+                .cloned(),
+        );
+        codes
+            .into_iter()
+            .map(|code| {
+                let text = given
+                    .get(&code)
+                    .filter(|t| !t.trim().is_empty())
+                    .map_or(english, String::as_str);
+                (code, text.to_owned())
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CopyDirectory {
     pub source: String,
@@ -149,6 +217,7 @@ impl TrackPackage {
             )));
         }
         self.base_track()?;
+        self.validate_names()?;
         let paths = std::iter::once(&self.erp).chain(self.copy_directories.iter().map(|c| &c.source));
         let ui = self
             .ui
@@ -176,6 +245,74 @@ impl TrackPackage {
 
     pub fn display_name(&self) -> &str {
         self.track_name.as_deref().unwrap_or(&self.track_code)
+    }
+
+    fn validate_names(&self) -> Result<()> {
+        for (field, text) in &self.names {
+            if !NAME_FIELDS.contains(&field.as_str()) {
+                return Err(Error::Map(format!(
+                    "names.{field} is not a TrackNameData field; use one of {}",
+                    NAME_FIELDS.join(", ")
+                )));
+            }
+            if text.english().is_none() {
+                return Err(Error::Map(format!(
+                    "names.{field} needs an English text: a string, or an object with \"eng\""
+                )));
+            }
+            if let NameText::ByLanguage(m) = text
+                && let Some(code) = m
+                    .keys()
+                    .find(|c| c.is_empty() || !c.bytes().all(|b| b.is_ascii_lowercase()))
+            {
+                return Err(Error::Map(format!(
+                    "names.{field}: {code:?} is not a language code such as eng or ger"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The language key the track's own name for `field` gets.
+    pub fn name_key(&self, field: &str) -> String {
+        format!(
+            "lng_swofty_track_{}_{field}",
+            self.track_code.to_ascii_lowercase()
+        )
+    }
+
+    /// The overrides that point the cloned rows' `TrackNameData_0` fields at the track's own keys, in every dataset.
+    pub fn name_overrides(&self) -> Vec<Override> {
+        self.names
+            .iter()
+            .filter(|(_, text)| text.english().is_some())
+            .map(|(field, _)| Override {
+                path: format!("TrackNameData_0.{field}"),
+                value: self.name_key(field),
+                datasets: Vec::new(),
+            })
+            .collect()
+    }
+
+    /// The package's `activation.overrides`, then its [`name_overrides`](Self::name_overrides), which win.
+    pub fn data_overrides(&self) -> Vec<Override> {
+        let mut out = self.activation.overrides.clone();
+        out.extend(self.name_overrides());
+        out
+    }
+
+    /// The track's own strings as `(language, key, text)`: one per game language and per language the
+    /// manifest names, English where a language has no text of its own.
+    pub fn name_strings(&self) -> Vec<(String, String, String)> {
+        self.names
+            .iter()
+            .flat_map(|(field, text)| {
+                let key = self.name_key(field);
+                text.by_language()
+                    .into_iter()
+                    .map(move |(language, value)| (language, key.clone(), value))
+            })
+            .collect()
     }
 
     pub fn db_ops(&self) -> Vec<DbOp> {
@@ -511,6 +648,87 @@ pub(crate) mod tests {
             "its track is left out; it has no manifest.json. Import a fixed version, or ask its author for one"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn manifest_names_become_own_keys_with_english_for_missing_languages() {
+        let json = OKAYAMA_LIKE.replace(
+            r#""ers":"#,
+            r#""names": {
+                 "title": { "eng": "Test Ring", "ger": "Testring", "kor": "Test Ring KR" },
+                 "acronym_name": "TRG"
+               },
+               "ers":"#,
+        );
+        let p = TrackPackage::parse(json.as_bytes()).unwrap();
+        let overrides = p.data_overrides();
+        assert_eq!(overrides.len(), 3);
+        assert_eq!(overrides[0].path, "TyreData_0.compound_harder");
+        assert_eq!(
+            overrides[1..]
+                .iter()
+                .map(|o| (o.path.as_str(), o.value.as_str(), o.datasets.is_empty()))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "TrackNameData_0.acronym_name",
+                    "lng_swofty_track_testring_acronym_name",
+                    true
+                ),
+                ("TrackNameData_0.title", "lng_swofty_track_testring_title", true),
+            ]
+        );
+        let strings = p.name_strings();
+        let get = |lang: &str, key: &str| {
+            strings
+                .iter()
+                .find(|(l, k, _)| l == lang && k == key)
+                .map(|(_, _, v)| v.as_str())
+        };
+        let title = "lng_swofty_track_testring_title";
+        assert_eq!(get("eng", title), Some("Test Ring"));
+        assert_eq!(get("ger", title), Some("Testring"));
+        assert_eq!(get("fre", title), Some("Test Ring"));
+        assert_eq!(get("kor", title), Some("Test Ring KR"));
+        assert_eq!(get("*", title), None);
+        let acronym = "lng_swofty_track_testring_acronym_name";
+        assert!(GAME_LANGUAGES.iter().all(|l| get(l, acronym) == Some("TRG")));
+        assert_eq!(strings.len(), GAME_LANGUAGES.len() * 2 + 1);
+        let again = TrackPackage::parse(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(again, p);
+    }
+
+    #[test]
+    fn a_package_without_names_keeps_its_overrides_only() {
+        let p = TrackPackage::parse(OKAYAMA_LIKE.as_bytes()).unwrap();
+        assert!(p.names.is_empty() && p.name_strings().is_empty());
+        assert_eq!(p.data_overrides(), p.activation.overrides);
+        assert!(!serde_json::to_string(&p).unwrap().contains("\"names\""));
+    }
+
+    #[test]
+    fn rejects_names_it_cannot_place() {
+        for (names, why) in [
+            (
+                r#"{ "tittle": "X" }"#,
+                "names.tittle is not a TrackNameData field",
+            ),
+            (
+                r#"{ "title": { "ger": "X" } }"#,
+                "names.title needs an English text",
+            ),
+            (r#"{ "title": " " }"#, "names.title needs an English text"),
+            (
+                r#"{ "title": { "eng": "X", "GER": "Y" } }"#,
+                r#"names.title: "GER" is not a language code"#,
+            ),
+        ] {
+            let json = OKAYAMA_LIKE.replace(r#""ers":"#, &format!(r#""names": {names}, "ers":"#));
+            let Err(Error::Map(e)) = TrackPackage::parse(json.as_bytes()) else {
+                panic!("{names} should be rejected");
+            };
+            assert!(e.starts_with(why), "{e}");
+        }
     }
 
     #[test]
