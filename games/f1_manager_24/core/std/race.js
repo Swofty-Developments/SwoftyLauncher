@@ -50,14 +50,19 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     const CAR_PROPS = ["carID", "driverID", "racePosition", "startingPosition", "lapCount", "lapsBehind", "timeDeltaFromLead",
         "bestLapTime", "lastLapTime", "sector1Time", "sector2Time", "sector3Time", "sector1State", "sector2State", "sector3State",
         "tyresType", "tyreWearPercentage", "pitStopHadNum", "inPits", "inGarage", "penaltyTime", "hasFinished",
-        "raceCompleteState", "isPlayer"];
+        "raceCompleteState", "isPlayer", "lapType"];
     const DRIVER_PROPS = ["driverFirstName", "driverLastName", "driverFullName", "driverCode", "teamID", "staffID"];
     const TEAM_PROPS = ["teamName", "formula", "driver1ID", "driver2ID"];
     const PLAYER_PROPS = ["index", "driverIndex", "racePos", "lapCount", "speed", "gear", "RPM", "DRSState", "ersState",
         "ersCharge", "ersDeploy", "batteryPercentage", "fuelPercentage", "lapsWithFuelLoad", "distanceToPit", "isFinalLapOfRace"];
     const SIM_PROPS = ["sessionState", "currentLap", "overallLaps", "timeRemaining", "isSimPaused", "safetyCarActive",
         "virtualSafetyCarActive", "fastestLapTime", "fastestLapDriverID", "focusedDriver", "trackTemp", "ambientTemp",
-        "waterOnTrack", "playerTeamID"];
+        "waterOnTrack", "playerTeamID", "raceTime"];
+    const STANDINGS_PROPS = ["driverID", "pointGain"];
+    const POST_PROPS = ["driverID", "pointGain", "totalRaceTime"];
+    const LAP_WARMUP = 4;
+    const QUALIFYING = ["qualifying", "sprint-qualifying"];
+    const TEAM_HEX = { 1: "#E8002D", 2: "#FF8000", 3: "#3671C6", 4: "#27F4D2", 5: "#0093CC", 6: "#64C4FF", 7: "#B6BABD", 8: "#6692FF", 9: "#52E252", 10: "#229971" };
     const MAX_CARS = 40;
 
     let stageNames = null;
@@ -74,6 +79,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         lap: null,
         totalLaps: null,
         timeRemaining: null,
+        raceTime: null,
+        redFlag: false,
+        cutoff: null,
+        sprint: false,
         paused: false,
         flag: Object.freeze({ type: 0, name: "none", sector: null }),
         safetyCar: false,
@@ -179,6 +188,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             id: tid,
             name: str(v.teamName),
             colour: "var(--team" + tid + ")",
+            colourHex: colourHex(tid),
             className: "team" + tid,
             formula: num(v.formula),
             driverIds: [num(v.driver1ID), num(v.driver2ID)].filter((x) => x !== null),
@@ -188,6 +198,58 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         });
         teams.set(key, t);
         return t;
+    }
+
+    function hexOf(rgb) {
+        const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(String(rgb || ""));
+        if (!m)
+            return /^#[0-9a-f]{6}$/i.test(String(rgb || "").trim()) ? String(rgb).trim().toUpperCase() : null;
+        return "#" + [m[1], m[2], m[3]].map((x) => ("0" + Math.min(255, Number(x)).toString(16)).slice(-2)).join("").toUpperCase();
+    }
+
+    function colourHex(tid) {
+        let probe = null;
+        try {
+            probe = document.createElement("div");
+            probe.style.color = "var(--team" + tid + ")";
+            probe.style.position = "absolute";
+            probe.style.opacity = "0";
+            document.body.appendChild(probe);
+            const hex = hexOf(window.getComputedStyle(probe).color);
+            if (hex && hex !== "#000000")
+                return hex;
+        }
+        catch (e) { }
+        finally {
+            if (probe && probe.parentNode)
+                probe.parentNode.removeChild(probe);
+        }
+        return TEAM_HEX[tid] || null;
+    }
+
+    function readStandings(context, props) {
+        const out = new Map();
+        for (const key of data.children(context, { prop: "driverID", limit: MAX_CARS })) {
+            const v = data.getMany(context.concat(String(key)), props);
+            if (typeof v.driverID === "number")
+                out.set(v.driverID, v);
+        }
+        return out;
+    }
+
+    function results() {
+        const racing = session.kind === "race" || session.kind === "sprint" || (carsFrom && (carsFrom.kind === "race" || carsFrom.kind === "sprint"));
+        if (!racing)
+            return null;
+        return { live: readStandings(["RaceSim", "DriverStandings"], STANDINGS_PROPS), post: readStandings(["RaceSim", "PostRace", "DriverStandings"], POST_PROPS) };
+    }
+
+    function scored(car, res) {
+        const live = res && car.driverId !== null ? res.live.get(car.driverId) : null;
+        const post = res && car.driverId !== null ? res.post.get(car.driverId) : null;
+        const points = post && typeof post.pointGain === "number" ? post.pointGain : (live && typeof live.pointGain === "number" ? live.pointGain : null);
+        const raceTime = post && typeof post.totalRaceTime === "number" && post.totalRaceTime > 0 ? post.totalRaceTime : null;
+        return { points, raceTime };
     }
 
     function readCar(key) {
@@ -222,6 +284,9 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             penalty: num(v.penaltyTime),
             finished,
             status: STATUS[v.raceCompleteState] || (finished ? "finished" : "running"),
+            outLap: typeof v.lapType === "number" ? (v.lapType & LAP_WARMUP) !== 0 : null,
+            points: null,
+            raceTime: null,
             isPlayer: truthy(v.isPlayer),
         };
     }
@@ -242,6 +307,18 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         return start === null || start === undefined ? null : Math.max(0, car.lap - start);
     }
 
+    function rescore(list, res) {
+        let changed = false;
+        const out = list.map((car) => {
+            const s = scored(car, res);
+            if (s.points === car.points && s.raceTime === car.raceTime)
+                return car;
+            changed = true;
+            return Object.freeze(Object.assign({}, car, s));
+        });
+        return changed ? out : list;
+    }
+
     function readCars() {
         const keys = data.children(["RaceSim", "RaceStandings"], { prop: "carID", limit: MAX_CARS, sort: "carID" });
         const out = [];
@@ -252,9 +329,11 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         }
         out.sort((a, b) => (a.position === null ? 999 : a.position) - (b.position === null ? 999 : b.position));
         const before = new Map(cars.map((c) => [c.carId, c]));
+        const res = results();
         for (let i = 0; i < out.length; ++i) {
             const car = out[i];
             car.tyreAge = tyreAge(car, before.get(car.carId));
+            Object.assign(car, scored(car, res));
             const ahead = out[i - 1];
             if (ahead && car.gap !== null && ahead.gap !== null && !car.lapsBehind && !ahead.lapsBehind)
                 car.interval = car.gap - ahead.gap;
@@ -383,6 +462,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         session.lap = num(sim.currentLap);
         session.totalLaps = num(sim.overallLaps);
         session.timeRemaining = num(sim.timeRemaining);
+        session.raceTime = num(sim.raceTime);
+        session.redFlag = (num(data.get(["RaceSim", "RedFlag"], "redFlagTime", 0)) || 0) > 0;
+        session.cutoff = QUALIFYING.indexOf(session.kind) >= 0 ? num(data.get(["RaceSim", "Qualifying"], "cutOffPosition", null)) : null;
+        session.sprint = session.kind === "sprint" || session.kind === "sprint-qualifying";
         session.paused = truthy(sim.isSimPaused);
         session.safetyCar = truthy(sim.safetyCarActive);
         session.vsc = truthy(sim.virtualSafetyCarActive);
@@ -392,8 +475,11 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         session.wetness = num(sim.waterOnTrack);
         session.playerTeamId = num(sim.playerTeamID);
         flagFrom(["RaceSim", "FlagState"], emit);
-        if (!session.inSession)
+        if (!session.inSession) {
+            if (cars.length && carsFrom)
+                cars = rescore(cars, results());
             return;
+        }
         const before = cars;
         cars = readCars();
         player = readPlayer();
