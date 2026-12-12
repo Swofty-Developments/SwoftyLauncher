@@ -14,19 +14,23 @@ namespace ers_use_clamp_attach {
 
 constexpr const char *NAME = "ERS use data count clamp";
 constexpr uint32_t ENTRIES = 27;
+// The 0x10-byte table's builder (Steam 0x14c9cf560) appends one more entry after its fill, the first of the list at
+// +0x1e8 (+0x170 to +0x1c8: entry `count` gets it, then the count goes up by one). Clamped to 27, that append writes
+// entry 27, the count and the vehicle list pointer at +0x1e0; clamped to 26 it takes the last entry.
+constexpr std::array<uint32_t, 3> LIMIT{ENTRIES, ENTRIES, ENTRIES - 1};
 
 std::array<std::atomic<bool>, 3> reported{};
 
 template <size_t SITE> void clamp_count(safetyhook::Context &c)
 {
     const uint32_t count = uint32_t(c.rcx);
-    if (count <= ENTRIES)
+    if (count <= LIMIT[SITE])
         return;
-    c.rcx = ENTRIES;
+    c.rcx = LIMIT[SITE];
     if (!reported[SITE].exchange(true))
-        swofty::log("[cap] %s: a vehicle list of %u at site %zu, more than the %u entries the table holds; the cars past "
-                    "entry %u get no ERS use entry",
-                    NAME, count, SITE, ENTRIES, ENTRIES - 1);
+        swofty::log("[cap] %s: a vehicle list of %u at site %zu, more than the %u entries the builder may fill; the cars "
+                    "past entry %u get no ERS use entry",
+                    NAME, count, SITE, LIMIT[SITE], LIMIT[SITE] - 1);
 }
 
 constexpr uint8_t STORE_WIDE[] = {0x89, 0x8e, 0x40, 0x05, 0x00, 0x00};
@@ -103,10 +107,12 @@ void install()
     }
     if (grown)
         swofty::log("[cap] %s attached: the ERS use data plan extends the 0x30-byte tables, so only the 0x10-byte "
-                    "table's builder keeps its count at 27",
+                    "table's builder keeps its fill at 26 and its append at 27",
                     NAME);
     else
-        swofty::log("[cap] %s attached: the two 27-entry tables' builders keep their counts at 27", NAME);
+        swofty::log("[cap] %s attached: the 0x30-byte tables' builders keep their counts at 27, the 0x10-byte table's "
+                    "its fill at 26 and its append at 27",
+                    NAME);
 }
 
 } // namespace ers_use_clamp_attach
