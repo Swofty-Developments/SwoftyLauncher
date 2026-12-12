@@ -266,6 +266,11 @@ impl Shell {
                 continue;
             };
             let row = &view.rows[r];
+            let picture = match section {
+                "teams" | "pitcrew" | "constructors" => open.pictures.logos.get(&row.id).map(|l| (l, false)),
+                "results" | "records" => open.pictures.faces.get(&row.id).map(|f| (f, true)),
+                _ => None,
+            };
             let cells: Vec<AnyElement> = view
                 .fields
                 .iter()
@@ -301,14 +306,26 @@ impl Shell {
                     .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
                     .hover(move |s| s.bg(p.hover))
                     .child(
-                        div()
+                        h_flex()
                             .w(px(LABEL_W))
                             .flex_shrink_0()
                             .pr(px(10.))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate()
-                            .child(row.label.clone()),
+                            .gap(px(8.))
+                            .items_center()
+                            .children(picture.map(|(image, round)| {
+                                img(image.clone())
+                                    .size(px(20.))
+                                    .flex_shrink_0()
+                                    .when(round, |i| i.rounded_full())
+                            }))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .truncate()
+                                    .child(row.label.clone()),
+                            ),
                     )
                     .children(cells)
                     .into_any_element(),
