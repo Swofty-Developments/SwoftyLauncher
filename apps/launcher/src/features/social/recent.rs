@@ -165,7 +165,6 @@ impl Shell {
                         div()
                             .text_size(px(12.))
                             .text_color(p.text_placeholder)
-                            .truncate()
                             .child(line),
                     ),
             )
