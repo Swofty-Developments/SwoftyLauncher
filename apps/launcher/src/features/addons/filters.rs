@@ -350,8 +350,13 @@ impl Shell {
                     _ => menu,
                 };
                 let icon = match f {
-                    Facet::Conflicts => IconName::Swords,
-                    _ => IconName::Puzzle,
+                    Facet::Type(Type::Database) => IconName::Database,
+                    Facet::Type(Type::Archives) => IconName::FileArchive,
+                    Facet::Type(Type::Text) => IconName::Languages,
+                    Facet::Type(Type::Simplified) => IconName::Sparkles,
+                    Facet::Type(Type::Files) => IconName::File,
+                    Facet::Type(Type::Code) => IconName::Code,
+                    _ => IconName::Swords,
                 };
                 menu.item(
                     menu_row(icon, f.label(), Some(n))

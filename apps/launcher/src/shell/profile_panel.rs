@@ -8,6 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::time::Duration;
 use swofty_i18n::{tr, trf};
 
 /// The strip the page keeps free at its left edge for the closed notch.
@@ -51,12 +52,17 @@ impl Shell {
             .iter()
             .map(|item| self.notch_row(item, open, deletable, locked, p, cx))
             .collect();
-        v_flex()
+        let (from, to) = if open {
+            (CLOSED_W, OPEN_W)
+        } else {
+            (OPEN_W, CLOSED_W)
+        };
+        let notch = v_flex()
             .id("profiles-notch")
             .absolute()
             .left_0()
-            .top(fixed(super::topbar::SUB_HEIGHT - 20.) + px(16.))
-            .w(px(if open { OPEN_W } else { CLOSED_W }))
+            .top(fixed(super::topbar::SUB_HEIGHT - 20.) + px(24.))
+            .w(px(to))
             .max_h(relative(0.6))
             .overflow_hidden()
             .rounded_tr(px(14.))
@@ -83,7 +89,16 @@ impl Shell {
                     .children(rows),
             )
             .child(div().mx(px(8.)).h(px(1.)).flex_shrink_0().bg(p.border_variant))
-            .child(self.notch_new_row(open, p, cx))
+            .child(self.notch_new_row(open, p, cx));
+        if cx.reduce_motion() {
+            return notch.into_any_element();
+        }
+        notch
+            .with_animation(
+                ("profiles-notch-open", usize::from(open)),
+                Animation::new(Duration::from_millis(140)).with_easing(ease_out_quint()),
+                move |el, t| el.w(px(from + (to - from) * t)),
+            )
             .into_any_element()
     }
 
