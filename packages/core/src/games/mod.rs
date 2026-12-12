@@ -27,6 +27,14 @@ pub trait Build: Sync {
     ) -> swofty_addon::Result<()> {
         Ok(())
     }
+
+    /// Builds what Play places for the copy in `game_dir` with the addons on in `root`, in the data folder, without
+    /// changing the copy or starting the game; gives a line for each thing built or left out.
+    fn build(&self, _root: &Path, _game_dir: &Path) -> crate::Result<Vec<String>> {
+        Err(crate::Error::Other(
+            "this game builds through its profiles".into(),
+        ))
+    }
 }
 
 /// Places the game's mod loader. F1 25's arrives when its loader placing is split by game.
@@ -146,9 +154,18 @@ pub trait Launch: Sync {
     }
 
     /// Takes out of the game folder what sessions of this data folder left there when the launcher or the game
-    /// died, once their game isn't running; gives a line for each thing done or left.
+    /// died, once their game isn't running, or, for a game whose Play keeps the addons in its folder, brings the
+    /// folder in line with the addons on; gives a line for each thing done or left.
     fn tidy(&self, _root: &Path) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
+    /// there; they go back in at the next Play. Gives a line for each thing done or left.
+    fn restore(&self, _root: &Path) -> crate::Result<Vec<String>> {
+        Err(crate::Error::Other(
+            "this game's Play takes its files back out when the game closes".into(),
+        ))
     }
 }
 

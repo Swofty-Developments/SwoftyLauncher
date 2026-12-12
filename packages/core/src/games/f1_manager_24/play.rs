@@ -1,0 +1,388 @@
+//! Play for F1 Manager 2024: builds the addons on, applies the build to the copy's `~mods/`, where it stays between
+//! sessions ([`super::applied`]), and starts the game: through Steam for a Steam copy, else its exe. The game Play
+//! follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the root exe of the same name
+//! starts.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use super::addons::{self, Store};
+use super::applied::{self, Applied, Wanted};
+use super::build;
+use crate::games::{Followed, How, Note, Process, Started};
+use crate::platform::ClientNote;
+use crate::platform::steam::{self, GameInstall, client};
+use crate::{Error, Result, io_err};
+
+pub const APP_ID: u32 = 2_591_280;
+/// The exe file name of both the root exe and the game's own.
+pub const EXE: &str = "F1Manager24.exe";
+/// The game's own exe in the copy, which the root exe starts.
+pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
+/// How long Play waits for the game to start: Steam runs the game's install script on its first start.
+pub const FIND_TIMEOUT: Duration = Duration::from_secs(180);
+pub const SESSION_FILE: &str = "session.json";
+/// A game found by its start time must have started this close to the request or after it.
+const START_SLACK: Duration = Duration::from_secs(2);
+
+/// What a session records: the copy, the addons on and the files Play applied for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    pub launcher: String,
+    pub game_dir: PathBuf,
+    pub started: i64,
+    /// The addons on, `<id> <version>`, in load order.
+    pub addons: Vec<String>,
+    pub applied: Vec<applied::File>,
+}
+
+/// An F1 Manager 2024 process running on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Running {
+    pub pid: u32,
+    /// It runs the game's own exe, not the root exe that starts it.
+    pub inner: bool,
+    pub started: Option<SystemTime>,
+}
+
+/// Every F1 Manager 2024 process running on this computer.
+pub fn running() -> Vec<Running> {
+    crate::platform::process::running_named(EXE)
+        .into_iter()
+        .map(|pid| Running {
+            pid,
+            inner: crate::platform::process::command_line(pid).is_some_and(|l| inner_command(&l)),
+            started: crate::platform::process::started_at(pid),
+        })
+        .collect()
+}
+
+/// Whether a command line runs the game's own exe: its path has `Binaries/Win64/`, with either slash in any case.
+pub fn inner_command(line: &str) -> bool {
+    line.replace('\\', "/")
+        .to_ascii_lowercase()
+        .contains("binaries/win64/")
+}
+
+/// The game a start waits for among `running`: the game's own exe started since `since`, else any game's own exe
+/// when the system keeps no start times.
+pub fn started_game(running: &[Running], since: SystemTime) -> Option<u32> {
+    let inner: Vec<&Running> = running.iter().filter(|r| r.inner).collect();
+    inner
+        .iter()
+        .find(|r| r.started.is_some_and(|t| t + START_SLACK >= since))
+        .or_else(|| inner.iter().find(|r| r.started.is_none()))
+        .map(|r| r.pid)
+}
+
+/// What a start asks of the computer.
+pub trait Host {
+    fn running(&mut self) -> Vec<Running>;
+    /// Brings the Steam that installed the copy up and signed in.
+    fn bring_up(&mut self, install: &GameInstall, start_store: bool, note: Note<'_>) -> Result<()>;
+    /// Asks that Steam to start the game.
+    fn applaunch(&mut self, install: &GameInstall) -> Result<()>;
+    /// Starts the copy's root exe itself.
+    fn spawn(&mut self, game_dir: &Path) -> Result<()>;
+    fn wait(&self) -> client::Wait {
+        client::Wait {
+            timeout: FIND_TIMEOUT,
+            poll: client::POLL_INTERVAL,
+        }
+    }
+}
+
+/// This computer.
+pub struct Here;
+
+impl Host for Here {
+    fn running(&mut self) -> Vec<Running> {
+        running()
+    }
+
+    fn bring_up(&mut self, install: &GameInstall, start_store: bool, note: Note<'_>) -> Result<()> {
+        let ready = crate::platform::Steam
+            .bring_up_for(&install.dir, start_store, note)
+            .map_err(Error::Other)?;
+        match ready {
+            crate::platform::ClientReady::LeftClosed => Err(Error::Other(
+                "Steam isn't running and starting it is turned off (Settings > Start Steam automatically); open \
+                 Steam and press Play again"
+                    .into(),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn applaunch(&mut self, install: &GameInstall) -> Result<()> {
+        client::applaunch(&install.steam_root, APP_ID, &[])
+            .map_err(|e| Error::Other(format!("could not ask Steam to start F1 Manager 2024: {e}")))
+    }
+
+    fn spawn(&mut self, game_dir: &Path) -> Result<()> {
+        let exe = game_dir.join(EXE);
+        let mut c = std::process::Command::new(&exe);
+        c.current_dir(game_dir);
+        let mut child = crate::platform::process::detach(&mut c).map_err(io_err(&exe))?;
+        std::thread::spawn(move || child.wait().ok());
+        Ok(())
+    }
+}
+
+/// How Play starts a copy.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Route {
+    /// Steam starts the copy it installed.
+    Steam(GameInstall),
+    /// The launcher starts the root exe itself.
+    Direct,
+}
+
+/// How Play starts the copy in `game_dir`: through Steam when Steam installed it and its program is here, unless
+/// `how` says to start the exe; on Linux only through Steam, which runs it under Proton.
+pub fn route(game_dir: &Path, how: How) -> Result<Route> {
+    let install = steam::copy_in(APP_ID, game_dir, &steam::steam_roots())
+        .filter(|i| client::can_applaunch(&i.steam_root));
+    match (install, how.direct) {
+        (Some(install), false) => Ok(Route::Steam(install)),
+        _ if cfg!(windows) => Ok(Route::Direct),
+        (Some(_), true) => Err(Error::Other(
+            "on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct"
+                .into(),
+        )),
+        (None, _) => Err(Error::Other(
+            "on Linux F1 Manager 2024 starts through Steam, and this copy isn't one Steam installed with Steam's \
+             program here"
+                .into(),
+        )),
+    }
+}
+
+/// The current launcher version, for the session and the inputs.
+fn launcher() -> String {
+    crate::updates::release::current_version().to_string()
+}
+
+/// Builds the addons on in `root` and applies the build to the copy in `game_dir`; with no addon on, takes every
+/// file the launcher placed back out. Gives a line for what it built and each change.
+pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
+    let store = Store::new(root);
+    let inputs = addons::inputs(&store, game_dir, &launcher());
+    if store.on().is_empty() {
+        return match Applied::read(&store) {
+            Some(_) => applied::restore(&store, &inputs),
+            None => Ok(Vec::new()),
+        };
+    }
+    let built = build::run(root, game_dir)?;
+    let mut lines = built.lines;
+    lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
+    let wanted: Vec<Wanted> = built
+        .files
+        .into_iter()
+        .map(|p| Wanted {
+            name: p.name,
+            src: p.src,
+        })
+        .collect();
+    lines.extend(applied::apply(&store, game_dir, &wanted, &inputs)?);
+    Ok(lines)
+}
+
+fn already_running(r: &Running) -> Error {
+    Error::Other(format!(
+        "F1 Manager 2024 is already running (pid {}); close it first",
+        r.pid
+    ))
+}
+
+/// Starts the copy in `game_dir` with the addons on in `root`: applies them, then starts the game the way
+/// [`route`] says and follows the game's own exe.
+pub fn start(root: &Path, game_dir: &Path, how: How, note: Note<'_>) -> Result<Started> {
+    if let Some(r) = running().first() {
+        return Err(already_running(r));
+    }
+    let route = route(game_dir, how)?;
+    start_with(root, game_dir, &route, how.start_store, &mut Here, note)
+}
+
+/// [`start`] the way `route` says on `host`; Steam may be started when `start_store`.
+pub fn start_with(
+    root: &Path,
+    game_dir: &Path,
+    route: &Route,
+    start_store: bool,
+    host: &mut dyn Host,
+    note: Note<'_>,
+) -> Result<Started> {
+    if let Some(r) = host.running().first() {
+        return Err(already_running(r));
+    }
+    for line in apply_now(root, game_dir)? {
+        note(ClientNote::Log(line));
+    }
+    let ours = applied::Applied::read(&Store::new(root))
+        .map(|a| a.files)
+        .unwrap_or_default();
+    let players = applied::players_paks(game_dir, &ours);
+    if !players.is_empty() {
+        note(ClientNote::Log(format!(
+            "the game's pak folder also has files the launcher leaves alone: {}",
+            players.join(", ")
+        )));
+    }
+    let store = Store::new(root);
+    let now = crate::catalog::now_secs();
+    let dir = store.next_session_dir(now);
+    std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    let session = Session {
+        launcher: launcher(),
+        game_dir: game_dir.to_path_buf(),
+        started: now,
+        addons: store
+            .on()
+            .iter()
+            .map(|a| format!("{} {}", a.manifest.id, a.manifest.version))
+            .collect(),
+        applied: Applied::read(&store).map(|a| a.files).unwrap_or_default(),
+    };
+    crate::write_json(&dir.join(SESSION_FILE), &session)?;
+    let since = SystemTime::now();
+    match route {
+        Route::Steam(install) => {
+            host.bring_up(install, start_store, note)?;
+            note(ClientNote::Log(format!(
+                "asking Steam to start F1 Manager 2024 for the session {}",
+                dir.display()
+            )));
+            note(ClientNote::Stage("Waiting for Steam to start F1 Manager 2024…"));
+            host.applaunch(install)?;
+        }
+        Route::Direct => {
+            note(ClientNote::Log(format!(
+                "starting {} for the session {}",
+                game_dir.join(EXE).display(),
+                dir.display()
+            )));
+            note(ClientNote::Stage("Starting F1 Manager 2024…"));
+            host.spawn(game_dir)?;
+        }
+    }
+    let wait = host.wait();
+    let asked = Instant::now();
+    let pid = loop {
+        if let Some(pid) = started_game(&host.running(), since) {
+            break pid;
+        }
+        if asked.elapsed() >= wait.timeout {
+            return Err(Error::Other(format!(
+                "F1 Manager 2024 didn't start within {} s; check Steam for an update or a message waiting, then press \
+                 Play again",
+                wait.timeout.as_secs()
+            )));
+        }
+        std::thread::sleep(wait.poll);
+    };
+    note(ClientNote::Log(format!(
+        "F1 Manager 2024 started (pid {pid}) after {:.1} s",
+        asked.elapsed().as_secs_f64()
+    )));
+    Ok(Started {
+        process: Process::Found(Followed::new(pid, EXE)),
+        session: dir,
+        exe: game_dir.join(INNER_EXE),
+        placed: Vec::new(),
+        record: None,
+    })
+}
+
+/// The copy Play uses for the data folder `root`.
+fn play_copy(root: &Path) -> Option<PathBuf> {
+    super::DEF
+        .play_copy(&crate::store::Store::new(root).config())
+        .map(|f| f.dir)
+}
+
+/// Brings the copy Play uses in line with the addons on, while no F1 Manager 2024 runs: settles an apply that
+/// was cut short, then applies again when the addons, their options or the copy changed since the last apply (and
+/// takes everything out when no addon is on). Gives a line for each thing done.
+pub fn tidy(root: &Path) -> Vec<String> {
+    tidy_with(root, &running(), play_copy(root).as_deref())
+}
+
+/// [`tidy`] with the processes `running` and the copy Play uses, `copy`.
+pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>) -> Vec<String> {
+    let store = Store::new(root);
+    if !running.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = applied::settle(&store);
+    let Some(copy) = copy else {
+        return lines;
+    };
+    let before = Applied::read(&store);
+    if before.is_none() && store.on().is_empty() {
+        return lines;
+    }
+    let inputs = addons::inputs(&store, copy, &launcher());
+    if before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy) {
+        return lines;
+    }
+    match apply_now(root, copy) {
+        Ok(done) => lines.extend(done),
+        Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
+    }
+    lines
+}
+
+/// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;
+/// they go back in at the next Play or addon change.
+pub fn restore(root: &Path) -> Result<Vec<String>> {
+    if let Some(r) = running().first() {
+        return Err(Error::Other(format!(
+            "F1 Manager 2024 is running (pid {}); close it, then restore its files",
+            r.pid
+        )));
+    }
+    let store = Store::new(root);
+    let inputs = play_copy(root)
+        .map(|copy| addons::inputs(&store, &copy, &launcher()))
+        .unwrap_or_default();
+    applied::restore(&store, &inputs)
+}
+
+/// What Play would do for the copy in `game_dir`, without changing it: the build (made in the data folder), the
+/// files it would place, replace or take out, and how it would start the game.
+pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
+    let store = Store::new(root);
+    let mut lines = vec![format!("copy {}", game_dir.display())];
+    let built = build::run(root, game_dir)?;
+    lines.extend(built.lines);
+    lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
+    let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
+    let mods = applied::mods_dir(game_dir);
+    let on = !store.on().is_empty();
+    for p in built.files.iter().filter(|_| on) {
+        lines.push(format!(
+            "place {} from {}",
+            mods.join(&p.name).display(),
+            p.src.display()
+        ));
+    }
+    for f in before.iter().flat_map(|b| &b.files) {
+        if !on || !built.files.iter().any(|p| p.name == f.name) {
+            lines.push(format!("take out {}", mods.join(&f.name).display()));
+        }
+    }
+    lines.push(match route(game_dir, how) {
+        Ok(Route::Steam(install)) => format!(
+            "start steam -applaunch {APP_ID} ({})",
+            install.steam_root.display()
+        ),
+        Ok(Route::Direct) => format!("start {}", game_dir.join(EXE).display()),
+        Err(e) => format!("can't start it: {e}"),
+    });
+    Ok(lines)
+}
