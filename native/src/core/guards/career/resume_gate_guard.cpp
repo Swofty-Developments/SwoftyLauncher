@@ -22,6 +22,7 @@
 #include "core/career/resume_list.hpp"
 #include "core/career/resume_press_logic.hpp"
 #include "core/career/wizard_state.hpp"
+#include "core/frontend/main_menu/context.hpp"
 
 // Resume Career gate (re/db/globals.tsv vt_Game_CareerContinueDriverViewModel and vt_Game_CareerContinueMyTeamViewModel,
 // slot 10 = Game_CareerContinue_HandleCommand, 0x141a1db90 on the KB build).
@@ -441,6 +442,10 @@ void refuse(Handle *orig, void *vm, const rl::Facts &f, const std::string &why)
     }
     if (rl::leave_empty_screen(f)) {
         swofty::log("[career] resume screen: row %zu: not pressed: %s. No save cards, taking Back", f.row, why.c_str());
+        // The list can open Continue without a parent wizard. In that case
+        // Back leaves the footer on an empty screen. Arm the existing home
+        // recovery before Back so a synchronous home transition cancels it.
+        frontend::main_menu::menu.navigation.expect_career_home();
         go_back(orig, vm);
         runtime::popup_show(rl::REFUSE_TITLE,
                             "Open Career and choose NEW CAREER to reach the season menu. Choose your original season and "

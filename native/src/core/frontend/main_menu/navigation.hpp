@@ -20,6 +20,7 @@ public:
     void start_chain(bool time_trial);
     void watch();
     void hub_back();
+    void expect_career_home() { expect_screen(Expect::home, "empty career continue screen"); }
     void report_swap();
     void tick_chain();
     void session_enter();
