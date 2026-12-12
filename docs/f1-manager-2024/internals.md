@@ -9,7 +9,7 @@ Addon makers don't need this page: records and `load(std)` are the whole interfa
 
 <!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83). The registry example is schema 1, what the build writes today; switch it to schema 2 (records, conflicts, std) when the build lane commits it (notes/build.md). -->
 
-F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the [mods folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
+F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
 
 ```text
 Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
@@ -17,7 +17,7 @@ Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
     │                 ├─ UIGameface/swofty/core.js, std.js, std/, lib/, css/, img/
     │                 ├─ UIGameface/swofty/registry.json
     │                 └─ UIGameface/swofty/addons/<id>/…           each UI addon's own files
-    └─ places it in the mods folder
+    └─ places it in Saved/Paks
 
 game ─▶ every view: Frontend.html, TeamManagement.html, RaceWeekend.html, …
            ├─ js/common/lib/cohtml.js
