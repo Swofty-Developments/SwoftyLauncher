@@ -2,6 +2,7 @@
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/pit_system_pairs.hpp"
 #include "core/capacity/relocate.hpp"
+#include "core/guards/session/replay_grid_logic.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
@@ -48,7 +49,9 @@
 // change and resetting each record's linked car, and the interpolate slot restores two record bytes. With the manager
 // plan applied on a grown system and manager, the writer's hook appends a tail for vehicles 27 and up
 // (pit_lane_logic.hpp) after the stock state, and the reader's and the interpolate slot's hooks read it back the same
-// way, so a flashback restores every car's pit lane state. A state with no tail (another session's) reads as stock.
+// way, so a flashback restores every car's pit lane state. The tail is written only when the session has more than 27
+// vehicles (the count Sess_Setup_VehicleComponents published, safety car included, or not known yet), so a stock-size
+// session's stream stays stock. A state with no tail (another session's) reads as stock.
 // The three are exact image sites on the KB build and Steam 1.0.145; when one does not go on, flashback leaves
 // vehicles 27 and up as they are.
 //
@@ -403,11 +406,17 @@ uint8_t *tail_at(void *stream)
     return pl::tail_header_ok(at, remaining, TAIL_FIRST, TAIL_COUNT) ? at : nullptr;
 }
 
+bool tail_session()
+{
+    const int64_t vehicles = runtime::replay_grid::session_vehicles.load(std::memory_order_relaxed);
+    return vehicles < 0 || vehicles > TAIL_FIRST;
+}
+
 void serialize_entry(void *self, void *stream)
 {
     h_serialize.call<void>(self, stream);
     void *sys = nullptr, *mgr = nullptr;
-    if (!stream || !tail_owners(self, sys, mgr))
+    if (!stream || !tail_session() || !tail_owners(self, sys, mgr))
         return;
     uint8_t *at = read<uint8_t *>(stream, STREAM_CURSOR);
     uint8_t *start = read<uint8_t *>(stream, STREAM_START);
@@ -476,7 +485,7 @@ void deserialize_entry(void *self, void *stream)
         return;
     uint8_t *at = tail_at(stream);
     if (!at) {
-        if (tail_misses.fetch_add(1) < 1)
+        if (tail_session() && tail_misses.fetch_add(1) < 1)
             swofty::log("[pit] stream tail: a pit lane state with no tail for vehicles %u and up; they keep their state",
                         TAIL_FIRST);
         return;
