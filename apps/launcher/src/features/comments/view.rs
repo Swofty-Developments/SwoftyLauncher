@@ -453,10 +453,16 @@ impl Shell {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if c.deleted { p.text_muted } else { p.text })
             .child(name)
-            .when(opens, |d| {
+            .when(opens || !c.deleted, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.text_color(p.accent).underline())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_comment_author(&author, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if opens {
+                            this.open_comment_author(&author, cx);
+                        } else {
+                            this.open_profile(Some(author.clone()), cx);
+                        }
+                    }))
             });
         let when = format::ago_since(c.at as f64);
         let head = h_flex()

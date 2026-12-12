@@ -57,10 +57,10 @@ fn reply(id: &str, parent: &str, addon: &str, by: UserCard, body: &str, ago: i64
 /// The thread on `addon`, sorted by `sort`. `me` writes two of its comments.
 pub(super) fn thread(addon: &str, me: Option<&str>, sort: Sort) -> Thread {
     let me = person(me.unwrap_or(ME), "You", "you");
-    let jordi = person("mock-jordi", "Jordi", "jordi");
+    let jordi = person(swofty_core::social::mock::JORDI, "Jordi", "jordi");
     let ashton = UserCard {
         badges: vec![Badge::Supporter],
-        ..person("mock-ashton", "Ashton", "ashton")
+        ..person("100000000000000003", "Ashton", "ashton_r")
     };
     let staff = UserCard {
         role: Some("staff".to_owned()),
@@ -227,7 +227,7 @@ pub(super) fn count(addon: &str) -> u32 {
 /// The replies past the first three to the comment `parent`.
 pub(super) fn replies(parent: &str) -> Comments {
     let raf = person("mock-raf", "Rafael", "raf_77");
-    let jordi = person("mock-jordi", "Jordi", "jordi");
+    let jordi = person(swofty_core::social::mock::JORDI, "Jordi", "jordi");
     Comments {
         comments: vec![
             reply("k_b4", parent, "", raf, "Fixed in 0.3.1 for me.", 6_000),
