@@ -136,6 +136,7 @@ impl Shell {
             news_scroll: Default::default(),
             browser,
             levels: crate::features::levels::Levels::new(window, cx),
+            save_editor: crate::features::save_editor::SaveEditor::new(window, cx),
             modpacks: crate::features::modpacks::Modpacks::started(&root),
             shaders,
             tools: crate::features::tools::ToolsPage::new(&root),
@@ -215,6 +216,7 @@ impl Shell {
             Ok("browser") => shell.open_page(Page::Browser, cx),
             Ok("modpacks") => shell.open_page(Page::Modpacks, cx),
             Ok("levels") => shell.open_page(Page::Levels, cx),
+            Ok("db-editor") => shell.open_page(Page::SaveEditor, cx),
             Ok(link) if link == "account" || link.starts_with("settings") => {
                 crate::features::settings::open_link(&mut shell, link, cx)
             }
