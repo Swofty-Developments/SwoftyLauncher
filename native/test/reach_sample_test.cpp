@@ -109,6 +109,117 @@ int main()
             counted = counted || l.find(" 140001:2:2:2") != std::string::npos;
         expect(n == 22 && counted, "the final lines hold every entry with its counts");
     }
+    {
+        constexpr uint64_t BASE = 0x10000000, S = 0x7000, TOP = 0x7100;
+        std::vector<uint8_t> image(0x1000);
+        uint64_t stack[(TOP - 0x6f00) / 8] = {};
+        auto at = [&](uint64_t a) -> uint64_t & { return stack[(a - 0x6f00) / 8]; };
+        auto read = [&](uint64_t a, uint64_t &v) {
+            if (a < 0x6f00 || a > TOP - 8 || (a & 7))
+                return false;
+            v = at(a);
+            return true;
+        };
+        auto bytes = [&](uint64_t a, size_t n) -> const uint8_t * {
+            return a >= BASE && a + n <= BASE + image.size() ? image.data() + (a - BASE) : nullptr;
+        };
+        auto info = [&](uint32_t rva, uint8_t flags, uint8_t prolog, uint8_t frame, std::vector<uint16_t> codes) {
+            image[rva] = uint8_t(1 | flags << 3);
+            image[rva + 1] = prolog;
+            image[rva + 2] = uint8_t(codes.size());
+            image[rva + 3] = frame;
+            for (size_t i = 0; i < codes.size(); i++) {
+                image[rva + 4 + 2 * i] = uint8_t(codes[i]);
+                image[rva + 5 + 2 * i] = uint8_t(codes[i] >> 8);
+            }
+        };
+        auto op = [](uint8_t offset, uint8_t code, uint8_t arg) { return uint16_t(offset | code << 8 | arg << 12); };
+        const rs::Function f{0x100, 0x200, 0x800};
+
+        info(0x800, 0, 5, 0, {op(5, rs::ALLOC_SMALL, 3), op(1, rs::PUSH_NONVOL, rs::RBX)});
+        at(S + 0x20) = 0xbbbb;
+        at(S + 0x28) = 0xcafe;
+        rs::Regs g;
+        g.rip = BASE + 0x140;
+        g.r[rs::RSP] = S;
+        bool ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0xcafe && g.r[rs::RSP] == S + 0x30 && g.r[rs::RBX] == 0xbbbb,
+               "a body frame undoes its allocation and push, then pops the return address");
+
+        g = {};
+        g.rip = BASE + 0x102;
+        g.r[rs::RSP] = S + 0x20;
+        ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0xcafe && g.r[rs::RSP] == S + 0x30 && g.r[rs::RBX] == 0xbbbb,
+               "a pc inside the prologue undoes only the steps before it");
+
+        info(0x800, 0, 10, uint8_t(rs::RBP | 2 << 4),
+             {op(10, rs::SET_FPREG, 0), op(5, rs::ALLOC_SMALL, 7), op(1, rs::PUSH_NONVOL, rs::RBP)});
+        at(S + 0x40) = 0x5555;
+        at(S + 0x48) = 0xbeef;
+        g = {};
+        g.rip = BASE + 0x150;
+        g.r[rs::RSP] = S - 0x100;
+        g.r[rs::RBP] = S + 0x20;
+        ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0xbeef && g.r[rs::RSP] == S + 0x50 && g.r[rs::RBP] == 0x5555,
+               "a frame pointer function unwinds from its frame register, whatever rsp holds");
+
+        g.rip = BASE + 0x150;
+        g.r[rs::RSP] = S - 0x100;
+        g.r[rs::RBP] = 0x41414141;
+        expect(!rs::unwind(g, BASE, f, read, bytes), "a garbage frame register ends the walk instead of reading off the stack");
+
+        info(0x800, 0, 9, 0, {op(9, rs::SAVE_NONVOL, rs::RSI), 6, op(4, rs::ALLOC_SMALL, 4)});
+        at(S + 0x28) = 0xf00d;
+        at(S + 0x30) = 0x5151;
+        g = {};
+        g.rip = BASE + 0x160;
+        g.r[rs::RSP] = S;
+        ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0xf00d && g.r[rs::RSP] == S + 0x30 && g.r[rs::RSI] == 0x5151,
+               "a saved register is read from its slot above the frame");
+
+        info(0x800, rs::CHAININFO, 4, 0, {op(4, rs::ALLOC_SMALL, 1)});
+        const uint32_t chained[] = {0x80, 0x100, 0x900};
+        std::memcpy(image.data() + 0x800 + 4 + 2 * 2, chained, sizeof chained);
+        info(0x900, 0, 1, 0, {op(1, rs::PUSH_NONVOL, rs::RBX)});
+        at(S + 0x10) = 0x7777;
+        at(S + 0x18) = 0xd00d;
+        g = {};
+        g.rip = BASE + 0x180;
+        g.r[rs::RSP] = S;
+        ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0xd00d && g.r[rs::RSP] == S + 0x20 && g.r[rs::RBX] == 0x7777,
+               "chained unwind data is followed to the parent's prologue");
+
+        info(0x800, 0, 1, 0, {op(1, rs::PUSH_MACHFRAME, 0)});
+        at(S) = 0x1234;
+        at(S + 24) = S + 0x80;
+        g = {};
+        g.rip = BASE + 0x110;
+        g.r[rs::RSP] = S;
+        ok = rs::unwind(g, BASE, f, read, bytes);
+        expect(ok && g.rip == 0x1234 && g.r[rs::RSP] == S + 0x80, "a machine frame gives rip and rsp from the frame");
+
+        info(0x800, 0, 5, 0, {op(5, rs::ALLOC_SMALL, 15), op(1, rs::PUSH_NONVOL, rs::RBX)});
+        g = {};
+        g.rip = BASE + 0x140;
+        g.r[rs::RSP] = TOP - 0x40;
+        expect(!rs::unwind(g, BASE, f, read, bytes), "a frame reaching past the stack base ends the walk");
+
+        info(0x800, 0, 1, 0, {op(1, 11, 0)});
+        g = {};
+        g.rip = BASE + 0x140;
+        g.r[rs::RSP] = S;
+        expect(!rs::unwind(g, BASE, f, read, bytes), "an unknown unwind code ends the walk");
+
+        g = {};
+        g.rip = BASE + 0x140;
+        g.r[rs::RSP] = S;
+        expect(!rs::unwind(g, BASE, rs::Function{0x100, 0x200, 0xfff0}, read, bytes),
+               "unwind data outside the image ends the walk");
+    }
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }

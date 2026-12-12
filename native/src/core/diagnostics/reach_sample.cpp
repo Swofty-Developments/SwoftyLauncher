@@ -22,11 +22,13 @@
 //
 // Once a second a thread picks the busiest threads of the process (the processor time each took in that second, at
 // least 20 ms, at most SWOFTY_REACH_SAMPLE_THREADS, default 24). Every SWOFTY_REACH_SAMPLE_PERIOD_MS (default 10) it
-// suspends each of them in turn, unwinds up to SWOFTY_REACH_SAMPLE_DEPTH frames (default 32) with the stall report's
-// walker over the modules' own function tables (read before any thread is suspended, so the walk takes no lock and
-// allocates nothing), resumes it and counts every game function on the stack in the table of the current phase:
-// boot until session.start, session until race.start, race until session.end. The crash handler leaves the sampler's
-// own faults to the walker's SEH.
+// suspends each of them in turn, unwinds up to SWOFTY_REACH_SAMPLE_DEPTH frames (default 32) over the modules' own
+// function tables (read before any thread is suspended, so the walk takes no lock and allocates nothing), resumes it
+// and counts every game function on the stack in the table of the current phase: boot until session.start, session
+// until race.start, race until session.end. The walk reads the stack only between the thread's rsp and its stack base
+// and the unwind data only inside its module (rs::unwind), so a garbage frame ends it without a fault: a fault while
+// the thread is suspended could wait on a lock that thread holds. An SEH guard stays for a module unloaded since the
+// last module read, and the crash handler leaves that fault to it.
 //
 // Every SWOFTY_REACH_SAMPLE_FLUSH_S (default 15) it logs the functions each phase saw since the last flush, and at
 // session.end every function of every phase with its final counts, each entry <key>:<incl>:<top>:<self> (the key the
@@ -157,18 +159,74 @@ const RUNTIME_FUNCTION *entry_in(const Module &m, uintptr_t pc)
     return nullptr;
 }
 
-PRUNTIME_FUNCTION lookup(DWORD64 pc, DWORD64 *base)
+bool stack_read(uint64_t a, uint64_t &v)
 {
-    const Module *m = module_at(uintptr_t(pc));
-    if (!m || !m->f)
-        return nullptr;
-    const RUNTIME_FUNCTION *f = entry_in(*m, uintptr_t(pc));
-    if (f)
-        *base = m->base;
-    return const_cast<PRUNTIME_FUNCTION>(f);
+    if (a < walk_lo || a > walk_hi - 8 || (a & 7))
+        return false;
+    v = *reinterpret_cast<const uint64_t *>(a);
+    return true;
 }
 
-bool on_stack(uintptr_t a, size_t n) { return a >= walk_lo && a + n <= walk_hi; }
+int frames(rs::Regs &g, int max, uint64_t *rip)
+{
+    int n = 0;
+    while (n < max && g.rip) {
+        rip[n++] = g.rip;
+        const uint64_t before = g.r[rs::RSP];
+        if (before < walk_lo || before >= walk_hi)
+            break;
+        const Module *m = module_at(uintptr_t(g.rip));
+        const RUNTIME_FUNCTION *f = m && m->f ? entry_in(*m, uintptr_t(g.rip)) : nullptr;
+        if (f) {
+            auto image = [m](uint64_t a, size_t bytes) -> const uint8_t * {
+                return a >= m->base && a + bytes <= m->end ? reinterpret_cast<const uint8_t *>(a) : nullptr;
+            };
+            if (!rs::unwind(g, m->base, {f->BeginAddress, f->EndAddress, f->UnwindData}, stack_read, image))
+                break;
+        } else {
+            uint64_t ret = 0;
+            if (!stack_read(before, ret))
+                break;
+            g.rip = ret;
+            g.r[rs::RSP] = before + 8;
+        }
+        if (g.r[rs::RSP] <= before)
+            break;
+    }
+    return n;
+}
+
+struct Walk {
+    rs::Regs g;
+    int max = 0, n = 0;
+    uint64_t *rip = nullptr;
+};
+
+int walk(const CONTEXT &ctx, int max, uint64_t *rip, bool &faulted)
+{
+    Walk w;
+    const DWORD64 regs[16] = {ctx.Rax, ctx.Rcx, ctx.Rdx, ctx.Rbx, ctx.Rsp, ctx.Rbp, ctx.Rsi, ctx.Rdi,
+                              ctx.R8,  ctx.R9,  ctx.R10, ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15};
+    for (int i = 0; i < 16; i++)
+        w.g.r[i] = regs[i];
+    w.g.rip = ctx.Rip;
+    w.max = max;
+    w.rip = rip;
+    for (int i = 0; i < max; i++)
+        rip[i] = 0;
+    faulted = !stall_walk::guarded(
+        [](void *p) {
+            Walk &x = *static_cast<Walk *>(p);
+            x.n = frames(x.g, x.max, x.rip);
+        },
+        &w);
+    if (!faulted)
+        return w.n;
+    int n = 0;
+    while (n < max && rip[n])
+        n++;
+    return n;
+}
 
 uint32_t key_of(uint64_t pc)
 {
@@ -253,7 +311,7 @@ void choose_threads()
 
 void sample(const Chosen &c, rs::Table &table)
 {
-    uint64_t rip[rs::MAX_DEPTH], rsp[rs::MAX_DEPTH];
+    uint64_t rip[rs::MAX_DEPTH];
     uint32_t keys[rs::MAX_DEPTH];
     int n = 0;
     bool faulted = false, read = false;
@@ -266,7 +324,7 @@ void sample(const Chosen &c, rs::Table &table)
     if (GetThreadContext(c.h, &ctx)) {
         walk_lo = ctx.Rsp;
         walk_hi = c.stack_base;
-        n = stall_walk::walk(&ctx, walk_lo, walk_hi, int(settings.depth), lookup, on_stack, rip, rsp, &faulted, nullptr);
+        n = walk(ctx, int(settings.depth), rip, faulted);
         read = true;
     }
     ResumeThread(c.h);
