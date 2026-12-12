@@ -9,7 +9,7 @@ Addon makers don't need this page: records and `load(std)` are the whole interfa
 
 <!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83). The registry example is schema 1, what the build writes today; switch it to schema 2 (records, conflicts, std) when the build lane commits it (notes/build.md). -->
 
-F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the [mods folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
+F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
 
 ```text
 Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
@@ -17,7 +17,7 @@ Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
     │                 ├─ UIGameface/swofty/core.js, std.js, std/, lib/, css/, img/
     │                 ├─ UIGameface/swofty/registry.json
     │                 └─ UIGameface/swofty/addons/<id>/…           each UI addon's own files
-    └─ places it in the mods folder
+    └─ places it in Saved/Paks
 
 game ─▶ every view: Frontend.html, TeamManagement.html, RaceWeekend.html, …
            ├─ js/common/lib/cohtml.js
@@ -135,7 +135,7 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
 
 - **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all.
 - **`entry`** is `null` for an addon with no JavaScript.
-- **`options`** are the player's values, else each option's `default`.
+- **`options`** are the player's values from the launcher, else each option's `default`. An option changed in game is kept in `localStorage` under `swofty.f1m.options`, as `{ "<addon>": { "<key>": { "value": …, "base": … } } }`. It counts while the launcher's value still equals `base`.
 - **`tracks`** comes from each track addon's `track.json`. See the [`track` registry](/f1-manager-2024/registries/track).
 
 A registry built for another version of the core logs `the registry was built for core 0.1.0 but core 0.2.0 is running`. The record schemas, `games/f1_manager_24/std/schemas/`, stay with the launcher: the build reads them, the pak doesn't carry them.
@@ -154,6 +154,6 @@ Replace images with [`image`](/f1-manager-2024/registries/image) records and sto
 
 ## The log
 
-Every line goes to the **Log** page of the **SWOFTY** menu, which shows the last 200, and to the Gameface console as `[swofty] INFO swofty.hello-weekend: loaded in RaceWeekend, box in weekend.top-right`. `window.swofty` holds `{ version, std, status, stdFor, open, close, log }` for the Gameface inspector.
+Every line goes to the **Log** page of the **SWOFTY** menu, which shows the last 200, and to the Gameface console as `[swofty] INFO swofty.hello-weekend: loaded in RaceWeekend, box in weekend.top-right`. `window.swofty` holds `{ version, std, status, stdFor, setOption, open, close, log }` for the Gameface inspector.
 
 <!-- TODO(docs): the registry's log.url (core POSTs its lines to the launcher) is not written by the build yet; document where the launcher keeps the core's log once it is, and whether the UE log in Saved/Logs has the console lines. -->

@@ -35,7 +35,7 @@ define(["require", "exports"], function (require, exports) {
 
 ## The menu
 
-- **Addons**: every addon that is on: its name, author, id and version. A failed addon shows `failed:` and its error. With no addon on: `No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.`
+- **Addons**: every addon that is on: its name, author, id and version, and its options, which the player changes there. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option). A failed addon shows `failed:` and its error. With no addon on: `No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.`
 - **Tracks**: every custom track, its country, the slot it takes and its addon. See [Custom tracks](/f1-manager-2024/guide/tracks).
 - each addon's pages, in load order.
 - **About**: the versions of Swofty Std, Swofty Core and the launcher that built the session, the view and the screen.
