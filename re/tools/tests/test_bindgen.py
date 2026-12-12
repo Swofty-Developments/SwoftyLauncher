@@ -670,6 +670,29 @@ class RepoData(unittest.TestCase):
         self.assertTrue(self.overlays['ea']['build']['packed'])
 
 
+class Symbols(unittest.TestCase):
+    KB = {'exe': 'F1_25.exe', 'sha256': 'aa', 'pe_timestamp': 1, 'image_base': '0x140000000'}
+    PORT = {'exe': 'F1_25.exe', 'sha256': 'bb', 'pe_timestamp': 2, 'image_base': '0x140000000'}
+    ROWS = [{'addr': '0x140001000', 'name': 'A', 'level': 'L2'}, {'addr': '0x140002000', 'name': 'B', 'level': 'L1'},
+            {'addr': '0x140003000', 'name': 'C', 'level': 'L2'}, {'addr': '0x140009000', 'name': 'D', 'level': 'L2'}]
+
+    def symbols(self, maps):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(kb, 'read_table', return_value=(self.ROWS, [])):
+            for name, text in maps.items():
+                with open(os.path.join(d, name + '.tsv'), 'w') as f:
+                    f.write(text)
+            overlays = {'kb': {'build': self.KB}, 'port': {'build': self.PORT}}
+            return bindgen.gen_symbols(self.KB, overlays, d)
+
+    def test_without_a_map_only_the_kb_block_is_written(self):
+        self.assertEqual(self.symbols({}), '# F1_25.exe aa 1\n1000\tA\tL2\n2000\tB\tL1\n3000\tC\tL2\n9000\tD\tL2\n')
+
+    def test_a_map_adds_a_block_at_the_port_rvas(self):
+        out = self.symbols({'port': '# port\n1000\t2000\t40\n3000\t3000\t-10\n'})
+        self.assertEqual(out.split('# F1_25.exe bb 2\n')[1], '1040\tA\tL2\n2040\tB\tL1\n2ff0\tC\tL2\n')
+
+
 @unittest.skipUnless(os.environ.get('SWOFTY_STEAM_EXE'), 'set SWOFTY_STEAM_EXE to the KB build F1_25.exe')
 class SteamExe(unittest.TestCase):
     def test_every_pattern_matches_once(self):
