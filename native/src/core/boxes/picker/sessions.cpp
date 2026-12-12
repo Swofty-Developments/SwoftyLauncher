@@ -315,8 +315,10 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
                                   "and 33 to 64 verified entrants");
             const auto package = swofty_core::apply::scheduler().find_package(chosen);
             const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
+            const auto *base_track = swofty_core::apply::tracks::base().by_id(track);
+            const std::string track_code = base_track ? base_track->code : logic::track_code_of(track);
             if (!box.world_checked || !placement::capacity_world(box.own_world) ||
-                !placement::capacity_archive_ready(track, box.world_tracks)) {
+                !placement::capacity_archive_ready(track_code, box.world_tracks)) {
                 std::string tracks;
                 for (const auto &t : box.world_tracks)
                     tracks += (tracks.empty() ? "" : ",") + t;
