@@ -404,10 +404,14 @@ impl Shell {
         }
         crate::app::app_log::note(&format!("games: showing {}", game.info().name));
         let page = page_for(game, self.navigation.page);
+        let profile_from = page_for(game, self.navigation.profile_from);
         self.navigation.page = Page::News;
         self.navigation.cursor = None;
         self.navigation.open_addon = None;
         self.open_page(page, cx);
+        if self.navigation.page == Page::Profile {
+            self.navigation.profile_from = profile_from;
+        }
         self.rediscover_games(cx);
         cx.notify();
     }
