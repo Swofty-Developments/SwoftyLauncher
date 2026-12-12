@@ -5,7 +5,7 @@ description: When two records want one target, such as two tracks in one slot or
 
 # Conflicts
 
-Some registries have one target per key: one [`track`](/f1-manager-2024/registries/track) per slot, one replacement per [stock element](/f1-manager-2024/registries/ui-element). When two addons that are on want the same target, one rule picks the record that applies:
+Some registries have one target: one [`track`](/f1-manager-2024/registries/track) per slot, one replacement per [stock element](/f1-manager-2024/registries/ui-element), one [`string`](/f1-manager-2024/registries/string), [`image`](/f1-manager-2024/registries/image) or [`font`](/f1-manager-2024/registries/font) per key. When two addons that are on want the same target, one rule picks the record that applies:
 
 1. The player's pick in the launcher, when they made one.
 2. Else the higher `priority`.
@@ -15,18 +15,25 @@ Some registries have one target per key: one [`track`](/f1-manager-2024/registri
 {
   "registry": "ui.element",
   "key": "race.timing_tower",
-  "data": { "mode": "replace", "component": "TimingTower", "priority": 10 }
+  "priority": 10,
+  "data": { "mode": "replace", "component": "TimingTower" }
 }
 ```
 
-`priority` is a field of the record's data. It is `0` unless given.
+`priority` is a field of the record, next to `registry` and `key`: a whole number, `0` unless given. A layer has none.
 
-Every conflict is in the build summary, and the launcher shows it on the addon that loses, with the record that won:
+Every conflict is a warning in the build summary, with the addons that claim the target in load order and why the winner has it:
 
 ```text
-conflict: ui.element race.timing_tower: yourname.broadcast-tower (priority 10) replaces it; someone.tower is left out
+ui.element race.timing_tower is claimed by someone.tower and yourname.broadcast-tower; yourname.broadcast-tower has it as its priority is the highest
+track sochi is claimed by yourname.bahrain-reverse and someone.portimao; someone.portimao has it as it loads later
+string TRACK_NAME_16 is claimed by yourname.bahrain-reverse and someone.portimao; yourname.bahrain-reverse has it as the player picked it
 ```
 
-<!-- TODO(docs): the conflict text, where the Library shows a losing record and how the player picks come from the build and launch lanes; check them, and add a screenshot. -->
+The launcher keeps the player's picks in `picks.json`. A pick holds while the picked addon still claims the target.
+
+Two records with one key in one addon and one registry are no conflict: the second is left out.
+
+<!-- TODO(docs): the warning text is from the build lane's build/records.rs (cdd295669); the conflict UI and picks from the launch lane's efefc4c08 ("show f1 manager 2024 addon conflicts and keep the player's pick"). Describe where the Library shows a conflict and how the player picks, and add a screenshot. -->
 
 Registries with no single target never conflict: any number of addons hide the same element or add `db` records. Two `db` records that change the same value both run, in load order, and the later value stays.

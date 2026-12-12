@@ -7,7 +7,7 @@ description: Swofty Std for F1 Manager 2024 is built on records. An addon declar
 
 **Swofty Std for F1 Manager 2024** (`std 1.0.0`) is built on one idea: an addon **declares records in registries**, and the standard library applies them. A record is a piece of data with a key: a custom track, a change to the game's database, a string, an image, a stock element to hide or replace. The standard library knows how each registry reaches the game. An addon never touches selectors, the game's modules, its live data paths, its paks or its database tables by hand.
 
-<!-- TODO(docs): Swofty Std is the contract in /mnt/work/F1/f1m/STD.md. In code: the runtime registries' schemas (uicore, committed) and the runtime (uicore core/std/, uncommitted). Not yet: record collection and layers (build), the db and track schemas (build, track). Check the names here as they land. -->
+<!-- TODO(docs): Swofty Std is the contract in /mnt/work/F1/f1m/STD.md. In code: the schemas and the runtime (uicore), record collection, layers, conflicts and the db schema (build, cdd295669). Not yet: the track schema (track), when conditions and ui.element overlay (uicore). Check the names here as they land. -->
 
 ## The registry in one example
 
@@ -60,13 +60,13 @@ yourname.monaco-classic/
 }
 ```
 
-<!-- TODO(docs): the string, image and ui.element records follow the uicore lane's schemas; the db record's "set" is this page's reading of STD.md until the build lane's db schema exists. Also whether swofty.json keeps "kind". -->
+<!-- TODO(docs): the records follow the uicore lane's schemas and the build lane's db schema. Also whether swofty.json keeps "kind". -->
 
 At **Play**, the launcher reads every addon's records, checks them, layers them and writes the result into the game. In game, Swofty Std applies the runtime ones.
 
 ## Records
 
-A record file is any `registry/*.json` in the addon, with a `records` list. Each record names its `registry`, its `key` and its `data`:
+A record file is any `registry/*.json` in the addon, with a `records` list. The files are read in name order. Each record names its `registry`, its `key` and its `data`, an object, and may give a `priority`:
 
 ```json
 { "registry": "string", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }
@@ -93,12 +93,19 @@ A record file is any `registry/*.json` in the addon, with a `records` list. Each
 Every registry has a JSON schema, `games/f1_manager_24/std/schemas/<registry>.json` in the repository. The build checks each record against it. An invalid record is left out with a warning that names the file and the field, and the rest of the build goes on:
 
 ```text
-warning: yourname.monaco-classic: registry/monaco.json: record 2 (string RACE_NAME_6): "en" is required
+yourname.monaco-classic: registry/monaco.json: string RACE_NAME_6 is left out: en is missing
+yourname.monaco-classic: registry/monaco.json: db monaco-laps is left out: set.values has 0 fields, fewer than 1
 ```
 
-<!-- TODO(docs): replace the warning with the build lane's real text. -->
+A record for a registry this launcher doesn't know is left out the same way, and the rest of the addon applies. New registries come in later 1.x versions:
 
-A record for a registry this launcher doesn't know is a warning, not an error. New registries come in later 1.x versions, and an addon made for them still loads.
+```text
+yourname.monaco-classic: registry/monaco.json: weather RAIN_6 is left out: this launcher doesn't know the weather registry
+```
+
+<!-- TODO(docs): the warning text is from the build lane's build/records.rs and build/schema.rs (cdd295669); replace with lines from a build on the box. -->
+
+<!-- TODO(docs): STD.md (line 44, lead decision): any runtime record may carry "when": { "option": "<key>", "is": <value> } (or "not"), applied only while the addon's option matches, live as the player changes it. Write a Conditions section here, and mention it on option.md, once uicore and the build land it. -->
 
 ## Code
 

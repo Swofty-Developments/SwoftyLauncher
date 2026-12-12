@@ -84,18 +84,19 @@ define(["require", "exports"], function (require, exports) {
 .bt-gap { font-size: 1.3vh; }
 ```
 
-<!-- TODO(docs): the component's props from the uicore lane's core/std/elements.js (uncommitted): { std, data, element, stock }. The committed schema (std/schemas/ui.element.json) says the record's props arrive as props.props; the code passes them as props.data. Check which one lands, and prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's schema and core/std/elements.js (51356a712, 9cd5fafff). The schema also has a priority inside data, which the build doesn't read: conflicts use the record's priority (build/records.rs). Prove the example in game. -->
 
 ## Fields
+
+<!-- TODO(docs): STD.md (line 61): mode "overlay" hides the stock element and keeps the component mounted at its place while its screen is up, so it can show when the game wouldn't. Add it to mode below, with an example, once uicore lands it. -->
 
 - **`mode`**: `"hide"` or `"replace"`.
 - **`component`**: with `replace`, required: the name of a component the addon's entry module exports. Swofty Std draws it where the stock element was.
 - **`props`**: with `replace`, an object the component gets as `props.data`.
 - **`live`**: with `replace`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
-- **`priority`**: an integer, `0` unless given, for [conflicts](/f1-manager-2024/std/conflicts).
 
 The component gets `props.std`, `props.data`, `props.element`, the element's key, and `props.stock`, the props the game gave the stock element.
 
-One addon replaces an element: two replacements of one element are a [conflict](/f1-manager-2024/std/conflicts). Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
+One addon replaces an element: two replacements of one element are a [conflict](/f1-manager-2024/std/conflicts), and the record's `priority` counts. Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
 
 For interface that replaces nothing, such as a new panel, use [`std.ui.mount`](/f1-manager-2024/runtime/ui).

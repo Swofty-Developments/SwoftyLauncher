@@ -29,9 +29,9 @@ stock      AlbertPark  Bahrain  Baku  Barcelona  CircuitOfTheAmericas  GillesVil
 
 <!-- TODO(docs): the slot names follow the build ("as the game names its circuit folder"); Races_Tracks.Name says Montreal where the folder is GillesVilleneuve. Follow the track lane's track.json. -->
 
-Two track addons on one slot don't go together. The Library says which two, and **Play** builds neither until one is off.
+Two track addons on one slot are a [conflict](/f1-manager-2024/std/conflicts): one track takes the slot: the one you pick in the launcher, else the one its author gave the higher priority, else the one lower in the Library. The build summary names both.
 
-<!-- TODO(docs): slot conflicts are in the track lane's brief, not in the build yet. -->
+<!-- TODO(docs): the slot conflict is the build lane's (build/records.rs: track -> slot); describe where the Library shows it and how the player picks once the launch lane's conflict UI is proven, and add a screenshot. -->
 
 A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces Bahrain, also takes its slot. The launcher leaves it alone and names it in the log at **Play**. A track addon on the same slot clashes with it.
 
