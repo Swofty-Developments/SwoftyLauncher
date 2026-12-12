@@ -17,9 +17,12 @@
 // result decodes as the same operation on 64 bits (same length, mnemonic, registers and address). Any other one runs
 // from a core stub that an inline hook at the site jumps to: the stub holds the instructions the hook's jump covers up to
 // the last of the plan's wide ones, those re-encoded on 64 bits and the rest copied as they are, then jumps to the hook's
-// trampoline past its copy of them (or to the game's bytes past a run that goes on beyond the span). A widened immediate is sign-extended from 32 bits, so one with bit 31 set is taken
-// only by `and` (a cleared bit stays cleared and the upper half is kept) and by a `mov` of all ones (every vehicle).
-// Shift counts and bit indexes stay as they are. No Windows calls, so the host unit test builds and runs the stubs.
+// trampoline past its copy of them (or to the game's bytes past a run that goes on beyond the span). A widened immediate
+// is sign-extended from 32 bits, so one with bit 31 set is taken only by `and` (a cleared bit stays cleared and the upper
+// half is kept) and by a `mov` of all ones (every vehicle). Shift counts and bit indexes stay as they are. A listed
+// instruction that already runs on 64 bits is copied as it is: it starts the run of a 32-bit one after it that has no
+// room for a hook of its own (a `bt` right before its `jb`). No Windows calls, so the host unit test builds and runs the
+// stubs.
 namespace swofty_core::capacity::wide {
 
 struct Flip {
@@ -151,7 +154,7 @@ inline Flip flip(const uint8_t *code, size_t avail)
     return out;
 }
 
-// The instruction at code re-encoded on 64 bits.
+// The instruction at code re-encoded on 64 bits, or copied when it already runs on 64 bits.
 inline hooked::Encoded widen(const uint8_t *code, size_t avail)
 {
     hooked::Encoded out;
@@ -160,6 +163,14 @@ inline hooked::Encoded widen(const uint8_t *code, size_t avail)
     if (!hooked::decode(code, avail, i, ops))
         return hooked::failed(out, "does not decode");
     out.original = i.length;
+    if (i.operand_width == 64 && !hooked::branches(i)) {
+        if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE)
+            return hooked::failed(out, "is rip-relative, which a stub cannot hold");
+        std::memcpy(out.bytes, code, i.length);
+        out.length = i.length;
+        out.ok = true;
+        return out;
+    }
     if (const char *why = refused(i, ops))
         return hooked::failed(out, why);
     if (i.attributes & ZYDIS_ATTRIB_IS_RELATIVE)
