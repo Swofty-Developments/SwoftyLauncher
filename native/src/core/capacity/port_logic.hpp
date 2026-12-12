@@ -218,8 +218,8 @@ struct SiteTable {
 // Writes imm.value over the immediate of the instruction at imm.at in `out` (a copy of `body`), after checking that it
 // starts an instruction (start[at]), holds imm.old in an immediate that is not relative and that the value fits it the
 // way the instruction extends it. Its length, or 0 with why.
-inline size_t change_imm(const uint8_t *body, size_t length, const std::vector<uint8_t> &start, uint8_t *out,
-                         const PortImm &imm, const char *&why)
+inline size_t change_imm(const uint8_t *body, size_t length, const std::vector<uint8_t> &start, uint8_t *out, const PortImm &imm,
+                         const char *&why)
 {
     why = nullptr;
     if (imm.at >= length || !start[imm.at])
@@ -302,10 +302,9 @@ inline const char *place(const uint8_t *body, uint8_t *out, uint64_t to, size_t 
 // of their bytes may be a site's. A stub carries the game's bytes, so no site's or run's jump may cover a rewrite.
 // Site k indexes tables[k]. Each of `imms` changes an immediate of the copy (change_imm), which like a rewrite no
 // site's or run's jump may cover.
-inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
-                   std::span<const uint16_t> sites, std::span<const SiteTable> tables, uint8_t *stubs, uint64_t stubs_at,
-                   std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {},
-                   std::span<const PortImm> imms = {})
+inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to, std::span<const uint16_t> sites,
+                   std::span<const SiteTable> tables, uint8_t *stubs, uint64_t stubs_at, std::span<const Rewrite> rewrites = {},
+                   std::span<const uint16_t> wide = {}, std::span<const PortImm> imms = {})
 {
     if (tables.size() != sites.size())
         return refuse(0, "names a table count other than its site count");
@@ -469,9 +468,9 @@ inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *o
 }
 
 // A copy whose sites all index one extension.
-inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to,
-                   std::span<const uint16_t> sites, const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at,
-                   uint64_t *stray = nullptr, std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
+inline Built clone(const uint8_t *body, size_t length, uint64_t from, uint8_t *out, uint64_t to, std::span<const uint16_t> sites,
+                   const Extension &x, int64_t gap, uint8_t *stubs, uint64_t stubs_at, uint64_t *stray = nullptr,
+                   std::span<const Rewrite> rewrites = {}, std::span<const uint16_t> wide = {})
 {
     std::vector<SiteTable> tables(sites.size(), SiteTable{&x, gap, stray});
     return clone(body, length, from, out, to, sites, tables, stubs, stubs_at, rewrites, wide);

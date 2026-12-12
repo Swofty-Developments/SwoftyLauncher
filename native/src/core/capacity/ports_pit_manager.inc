@@ -26,15 +26,33 @@ constexpr uint8_t POSE_TABLES_STEAM[] = {R, R, R, H, R, H};
 constexpr PortImm POSE_IMMS_STEAM[] = {{0x21, 0xc, SC}, {0x2d, 0xc, SC}, {0x135, 0xc, SC}};
 
 constexpr Port BOX_PORTS_KB[] = {
-    {.site = "box writer", .length = 0x2a1, .hash = 0x4e78f854fdfba817ull, .sites = WRITER_SITES_KB,
-     .imms = WRITER_IMMS_KB, .fn = {"<image>", WRITER_THUNK_KB}},
-    {.site = "box pose", .length = 0x268, .hash = 0x57b484566df2cb63ull, .sites = POSE_SITES_KB,
-     .site_extensions = POSE_TABLES_KB, .imms = POSE_IMMS_KB, .fn = {"<image>", POSE_THUNK_KB}},
+    {.site = "box writer",
+     .length = 0x2a1,
+     .hash = 0x4e78f854fdfba817ull,
+     .sites = WRITER_SITES_KB,
+     .imms = WRITER_IMMS_KB,
+     .fn = {"<image>", WRITER_THUNK_KB}},
+    {.site = "box pose",
+     .length = 0x268,
+     .hash = 0x57b484566df2cb63ull,
+     .sites = POSE_SITES_KB,
+     .site_extensions = POSE_TABLES_KB,
+     .imms = POSE_IMMS_KB,
+     .fn = {"<image>", POSE_THUNK_KB}},
 };
 constexpr Port BOX_PORTS_STEAM[] = {
-    {.site = "box writer", .length = 0x29b, .hash = 0x3d9201f5d3497f8bull, .sites = WRITER_SITES_STEAM,
-     .imms = WRITER_IMMS_STEAM, .fn = {"<image>", WRITER_THUNK_STEAM}},
-    {.site = "box pose", .length = 0x27c, .hash = 0x3c5c81eeb65e93abull, .sites = POSE_SITES_STEAM,
-     .site_extensions = POSE_TABLES_STEAM, .imms = POSE_IMMS_STEAM, .fn = {"<image>", POSE_THUNK_STEAM}},
+    {.site = "box writer",
+     .length = 0x29b,
+     .hash = 0x3d9201f5d3497f8bull,
+     .sites = WRITER_SITES_STEAM,
+     .imms = WRITER_IMMS_STEAM,
+     .fn = {"<image>", WRITER_THUNK_STEAM}},
+    {.site = "box pose",
+     .length = 0x27c,
+     .hash = 0x3c5c81eeb65e93abull,
+     .sites = POSE_SITES_STEAM,
+     .site_extensions = POSE_TABLES_STEAM,
+     .imms = POSE_IMMS_STEAM,
+     .fn = {"<image>", POSE_THUNK_STEAM}},
 };
 static_assert(port::ports_ok(BOX_PORTS_KB) && port::ports_ok(BOX_PORTS_STEAM));

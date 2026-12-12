@@ -62,11 +62,8 @@ inline constexpr Extension MANAGER_RECORDS{
     .name = "vehicle records", .base = MANAGER_PAIRS_OLD, .stride = PAIR, .cap = STOCK_VEHICLES};
 // The box records (two matrices and a distance) and the box spline handles of boxes 13 and up, sized like every
 // extension for VEHICLES ids though only boxes up to SAFETY_CAR_BOX are used.
-inline constexpr Extension MANAGER_BOX_RECORDS{.name = "box records",
-                                               .base = MANAGER_BOXES_OLD,
-                                               .stride = BOX_RECORD,
-                                               .cap = STOCK_BOXES,
-                                               .step_at = BOX_WALK_AT};
+inline constexpr Extension MANAGER_BOX_RECORDS{
+    .name = "box records", .base = MANAGER_BOXES_OLD, .stride = BOX_RECORD, .cap = STOCK_BOXES, .step_at = BOX_WALK_AT};
 inline constexpr Extension MANAGER_BOX_HANDLES{
     .name = "box handles", .base = MANAGER_HANDLES_OLD, .stride = BOX_HANDLE, .cap = STOCK_BOXES};
 inline constexpr size_t MANAGER_RECORDS_X = 0, MANAGER_BOX_RECORDS_X = 1, MANAGER_BOX_HANDLES_X = 2;

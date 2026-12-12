@@ -183,8 +183,7 @@ inline bool needs_ready(const Plan &p) { return grows_tail(p) || !p.extensions.e
 // owner keeps its stock size.
 inline bool code_only(const Plan &p)
 {
-    if (!p.moves.empty() || !p.extensions.empty() || !p.scans.empty() || grows_tail(p) || p.ready_zero.to ||
-        p.accessors.empty())
+    if (!p.moves.empty() || !p.extensions.empty() || !p.scans.empty() || grows_tail(p) || p.ready_zero.to || p.accessors.empty())
         return false;
     for (const Accessor &a : p.accessors)
         if (a.field != Field::wide && !((a.field == Field::imm || a.field == Field::disp) && a.value != DERIVE))
@@ -205,8 +204,8 @@ inline Layout layout(const Plan &p)
     if ((p.moves.empty() && p.extensions.empty() && !grow && !code) || p.moves.size() > MAX_MOVES ||
         p.extensions.size() > MAX_EXTENSIONS) {
         std::snprintf(l.error, sizeof l.error,
-                      "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions, or code changes only)",
-                      p.moves.size(), p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
+                      "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions, or code changes only)", p.moves.size(),
+                      p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
         return l;
     }
     if (!p.extensions.empty() && o.kind != OwnerKind::heap) {

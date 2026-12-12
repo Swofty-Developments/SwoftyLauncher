@@ -138,9 +138,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         std::vector<SiteTable> tables(pl.port->sites.size());
         for (size_t k = 0; k < tables.size(); k++)
             (void)table_of(pl.port->site_extensions.empty() ? sets[pl.set].extension : pl.port->site_extensions[k], tables[k]);
-        Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
-                        to, pl.port->sites, tables, reinterpret_cast<uint8_t *>(stubs), stubs, pl.port->rewrites,
-                        widened(*pl.port), pl.port->imms);
+        Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to), to,
+                        pl.port->sites, tables, reinterpret_cast<uint8_t *>(stubs), stubs, pl.port->rewrites, widened(*pl.port),
+                        pl.port->imms);
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);

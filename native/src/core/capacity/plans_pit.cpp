@@ -83,7 +83,10 @@ constexpr cap::FnAt TICK_COUNT_STEP[] = {{cap::Build::kb, 0x34cd414, "48 83 c2 1
 static_assert(cap::fn_table_ok(TICK_COUNT_STEP));
 
 constexpr cap::Accessor SYSTEM_IMAGE_ACCESSORS[] = {
-    {.site = "Game_PitLaneSystem_VSlot31+0x64", .field = cap::Field::ext_step, .old_value = PAIR, .fn = {"<image>", TICK_COUNT_STEP}},
+    {.site = "Game_PitLaneSystem_VSlot31+0x64",
+     .field = cap::Field::ext_step,
+     .old_value = PAIR,
+     .fn = {"<image>", TICK_COUNT_STEP}},
 };
 
 constexpr auto SYSTEM_ALL_ACCESSORS = cap::cache_plan::join(SYSTEM_ACCESSORS, SYSTEM_IMAGE_ACCESSORS);
@@ -134,7 +137,8 @@ constexpr FnAt OTHER_RECORD[] = {{Build::kb, OTHER_RECORD_KB, "48 83 c0 08"},
                                  {Build::steam_1_0_145, OTHER_RECORD_STEAM, "48 83 c0 08"}};
 constexpr FnAt RECORDS_RESET[] = {{Build::kb, RECORDS_RESET_KB, "48 8b 8e 70 0b 00 00"},
                                   {Build::steam_1_0_145, RECORDS_RESET_STEAM, "48 8b 8e 70 0b 00 00"}};
-constexpr FnAt LIMITERS[] = {{Build::kb, LIMITERS_KB, "48 89 f1 b2 1a"}, {Build::steam_1_0_145, LIMITERS_STEAM, "48 89 f1 b2 1a"}};
+constexpr FnAt LIMITERS[] = {{Build::kb, LIMITERS_KB, "48 89 f1 b2 1a"},
+                             {Build::steam_1_0_145, LIMITERS_STEAM, "48 89 f1 b2 1a"}};
 static_assert(cap::fn_table_ok(RECORD_SLOT) && cap::fn_table_ok(PAIR_SLOT) && cap::fn_table_ok(PAIR_SLOT_2) &&
               cap::fn_table_ok(OTHER_RECORD) && cap::fn_table_ok(RECORDS_RESET) && cap::fn_table_ok(LIMITERS));
 constexpr FnSite RECORD_SLOT_SITE{"<image>", RECORD_SLOT};
@@ -207,8 +211,8 @@ void log_garage_boxes(uint64_t mgr)
 {
     uint64_t garages = 0, list = 0, begin = 0, end = 0;
     if (!read_at(mgr + MANAGER_GARAGES, garages) || !read_at(garages + GARAGES_LIST, list) ||
-        !read_at(list + LIST_BEGIN, begin) || !read_at(list + LIST_END, end) || end <= begin ||
-        (end - begin) % LIST_STRIDE || (end - begin) / LIST_STRIDE > MAX_GARAGES || garages_logged.exchange(true))
+        !read_at(list + LIST_BEGIN, begin) || !read_at(list + LIST_END, end) || end <= begin || (end - begin) % LIST_STRIDE ||
+        (end - begin) / LIST_STRIDE > MAX_GARAGES || garages_logged.exchange(true))
         return;
     char line[MAX_GARAGES * 4 + 1] = {};
     size_t used = 0;
@@ -222,8 +226,8 @@ void log_garage_boxes(uint64_t mgr)
             break;
         used += size_t(n);
     }
-    swofty::log("[cap] pit manager: the box writer matches garage entities by box; their boxes:%s (the safety car's is %u)",
-                line, SAFETY_CAR_BOX);
+    swofty::log("[cap] pit manager: the box writer matches garage entities by box; their boxes:%s (the safety car's is %u)", line,
+                SAFETY_CAR_BOX);
 }
 
 void on_writers_done(safetyhook::Context &c)
@@ -233,8 +237,7 @@ void on_writers_done(safetyhook::Context &c)
         return;
     for (uint32_t box = STOCK_BOXES; box <= SAFETY_CAR_BOX; box++)
         write_box(mgr, box);
-    if (!garages_logged.load(std::memory_order_relaxed) &&
-        garage_looks.fetch_add(1, std::memory_order_relaxed) < GARAGE_LOOKS)
+    if (!garages_logged.load(std::memory_order_relaxed) && garage_looks.fetch_add(1, std::memory_order_relaxed) < GARAGE_LOOKS)
         log_garage_boxes(c.rsi);
 }
 
@@ -257,8 +260,7 @@ void on_pair_slot(safetyhook::Context &c)
 {
     const int64_t id = extension_id(c.rax - c.rbx);
     uint64_t system = 0;
-    if (id < 0 || !manager_grown(reinterpret_cast<void *>(c.rsi)) || !read_at(c.rsi + MANAGER_SYSTEM, system) ||
-        system != c.rbx)
+    if (id < 0 || !manager_grown(reinterpret_cast<void *>(c.rsi)) || !read_at(c.rsi + MANAGER_SYSTEM, system) || system != c.rbx)
         return;
     if (void *pair = cap::ext::slot(system_plan, 0, system, uint32_t(id)))
         c.rax = reinterpret_cast<uint64_t>(pair) - SYSTEM_PAIRS_OLD;
@@ -302,8 +304,7 @@ SpeedLimiterFn *speed_limiter_at(uint64_t hook)
     int32_t rel = 0;
     const uint64_t call = hook + LIMITER_CALL;
     const uint64_t named = swofty::api->resolve("Game_PitLane_UpdateSpeedLimiterState");
-    if (!read_at(call, op) || op != CALL_REL32 || !read_at(call + 1, rel) || !named ||
-        call + 5 + uint64_t(int64_t(rel)) != named)
+    if (!read_at(call, op) || op != CALL_REL32 || !read_at(call + 1, rel) || !named || call + 5 + uint64_t(int64_t(rel)) != named)
         return nullptr;
     return reinterpret_cast<SpeedLimiterFn *>(named);
 }
@@ -318,8 +319,8 @@ bool finish_manager(uint64_t, uint64_t)
     const FnAt *writer = cap::fn_at(ports[0].fn, running);
     if (!writer)
         return false;
-    const FnSite *sites[] = {&WRITERS_DONE_SITE,  &HANDLES_ZEROED_SITE, &RECORD_SLOT_SITE,  &PAIR_SLOT_SITE,
-                             &PAIR_SLOT_2_SITE,   &OTHER_RECORD_SITE,   &RECORDS_RESET_SITE, &LIMITERS_SITE};
+    const FnSite *sites[] = {&WRITERS_DONE_SITE, &HANDLES_ZEROED_SITE, &RECORD_SLOT_SITE,   &PAIR_SLOT_SITE,
+                             &PAIR_SLOT_2_SITE,  &OTHER_RECORD_SITE,   &RECORDS_RESET_SITE, &LIMITERS_SITE};
     constexpr const char *names[] = {"Game_PitLane_UpdateMovement (box writers done)",
                                      "Game_PitLane_InitForSession (box handles zeroed)",
                                      "Game_PitLane_UpdateMovement (record slot)",
@@ -340,8 +341,7 @@ bool finish_manager(uint64_t, uint64_t)
             return false;
         }
         if (i == LIMITERS_AT && !(update_speed_limiter = speed_limiter_at(r.at))) {
-            swofty::log("[cap] pit manager: the hook at %s: no call of Game_PitLane_UpdateSpeedLimiterState after it",
-                        names[i]);
+            swofty::log("[cap] pit manager: the hook at %s: no call of Game_PitLane_UpdateSpeedLimiterState after it", names[i]);
             return false;
         }
         auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(r.at), callbacks[i], safetyhook::MidHook::StartDisabled);

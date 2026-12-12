@@ -152,8 +152,8 @@ struct NativeIds {
 NativeIds read_native_ids(uintptr_t list, uintptr_t begin_at, uintptr_t end_at, uintptr_t stride)
 {
     uintptr_t begin = 0, end = 0;
-    if (!read_field(list, begin_at, begin) || !read_field(list, end_at, end) || end < begin ||
-        (end - begin) % stride != 0 || end - begin > MAX_VEHICLE_LIST_ENTRIES * stride || (!begin && end))
+    if (!read_field(list, begin_at, begin) || !read_field(list, end_at, end) || end < begin || (end - begin) % stride != 0 ||
+        end - begin > MAX_VEHICLE_LIST_ENTRIES * stride || (!begin && end))
         return {};
     NativeIds result;
     result.valid = true;
@@ -179,8 +179,7 @@ NativeIds system_native_ids(uintptr_t sys)
 {
     // Same owner and vehicle-list walk as the native session init (V230018, re/db/verify.tsv).
     uintptr_t list = 0;
-    return read_field(sys, SYSTEM_VEHICLE_LIST, list) ? read_native_ids(list, LIST_BEGIN, LIST_END, LIST_STRIDE)
-                                                       : NativeIds{};
+    return read_field(sys, SYSTEM_VEHICLE_LIST, list) ? read_native_ids(list, LIST_BEGIN, LIST_END, LIST_STRIDE) : NativeIds{};
 }
 
 void observe_native_ids(uintptr_t sys, uintptr_t mgr)
@@ -257,8 +256,7 @@ void assign_garages_entry(void *mgr)
         return orig_assign_garages(mgr);
     const auto manager = reinterpret_cast<uintptr_t>(mgr);
     uintptr_t system = 0, back = 0;
-    const bool linked = read_field(manager, MGR_SYSTEM, system) && read_field(system, SYSTEM_MANAGER, back) &&
-                        back == manager;
+    const bool linked = read_field(manager, MGR_SYSTEM, system) && read_field(system, SYSTEM_MANAGER, back) && back == manager;
     const auto ids = linked ? system_native_ids(system) : NativeIds{};
     swofty::log("[pit] manager assign #%u enter: mgr %p sys %p linked %d list valid %d decoded %u/%u highest %d "
                 "above stock %u",
@@ -266,8 +264,8 @@ void assign_garages_entry(void *mgr)
                 ids.overflow);
     const auto lists = linked ? inspect_manager_lists(manager) : ManagerAssignmentLists{};
     swofty::log("[pit] manager assign #%u inputs: link vector valid %d entries %u; safety vector valid %d decoded %u/%u max %d",
-                sample, lists.link.valid, lists.link.entries, lists.safety.valid, lists.safety.decoded,
-                lists.safety.entries, lists.safety.highest);
+                sample, lists.link.valid, lists.link.entries, lists.safety.valid, lists.safety.decoded, lists.safety.entries,
+                lists.safety.highest);
     log_manager_aliases(sample, "before", manager, lists);
     orig_assign_garages(mgr);
     uintptr_t system_after = 0;
@@ -391,15 +389,15 @@ private:
         }
         census_at_init = runtime::field_census::requested();
         char native_ids[2] = {};
-        native_ids_at_init = GetEnvironmentVariableA("SWOFTY_PIT_NATIVE_IDS", native_ids, sizeof native_ids) == 1 &&
-                             native_ids[0] == '1';
+        native_ids_at_init =
+            GetEnvironmentVariableA("SWOFTY_PIT_NATIVE_IDS", native_ids, sizeof native_ids) == 1 && native_ids[0] == '1';
         char manager_trace[2] = {};
         if (GetEnvironmentVariableA("SWOFTY_PIT_MANAGER_TRACE", manager_trace, sizeof manager_trace) == 1 &&
             manager_trace[0] == '1') {
             if (swofty::api->resolve(ASSIGN_GARAGES))
-                out.push_back({MANAGER_TRACE_MIXIN,
-                               {{ASSIGN_GARAGES, SWOFTY_MIXIN_WRAP, 100, (void *)&assign_garages_entry,
-                                 (void **)&orig_assign_garages}}});
+                out.push_back(
+                    {MANAGER_TRACE_MIXIN,
+                     {{ASSIGN_GARAGES, SWOFTY_MIXIN_WRAP, 100, (void *)&assign_garages_entry, (void **)&orig_assign_garages}}});
             else
                 swofty::log("[pit] manager assign trace unavailable: %s did not resolve", ASSIGN_GARAGES);
         }

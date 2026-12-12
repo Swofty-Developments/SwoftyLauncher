@@ -71,8 +71,7 @@ static void layouts()
     expect(l.ok && !cap::grows_tail(NEARBY), "an owner that keeps a tail and has an extension lays out, not as a tail growth");
     expect(l.ext[0].start == 0x184 && l.ext[0].gap == 0x110,
            "the gaps' slot 27 follows the kept tail [0x78, 0x174) at 0x184, with the stock slots' alignment");
-    expect(cap::slot_offset(GAPS[0], l.ext[0], 26) == 0x70 && cap::slot_offset(GAPS[0], l.ext[0], 63) == 0x214 &&
-               l.size == 0x220,
+    expect(cap::slot_offset(GAPS[0], l.ext[0], 26) == 0x70 && cap::slot_offset(GAPS[0], l.ext[0], 63) == 0x214 && l.size == 0x220,
            "the gaps keep ids below 27 in place, id 63 at 0x214, and the owner grows to 0x220");
 }
 
@@ -256,7 +255,8 @@ static void counts()
            "an ext_scaled whose base already holds the table (value 0, no displacement) is hooked with the same gap");
     expect(!cap::patch(DAMAGE, l, scaled[1], disp(0x50, 4), {}).ok && !cap::patch(DAMAGE, l, scaled[0], disp(0, 0), {}).ok,
            "an ext_scaled is refused when its displacement is not the one the row names");
-    constexpr cap::Accessor end[] = {{"site_e", cap::Field::ext_end, 0x50}, {"site_v", cap::Field::ext_end, 0x50, 0xc20},
+    constexpr cap::Accessor end[] = {{"site_e", cap::Field::ext_end, 0x50},
+                                     {"site_v", cap::Field::ext_end, 0x50, 0xc20},
                                      {"site_w", cap::Field::ext_end, 0x50, 0xc28}};
     cap::Decoded lea = disp(0xc20, 4);
     lea.base_lea = true;
@@ -274,8 +274,7 @@ static void counts()
     const cap::Plan INNER = with("inner", cap::Owner::heap("s", 0x600), inner);
     cap::Layout il = cap::layout(INNER);
     p = cap::patch(INNER, il, end[0], lea, {});
-    expect(il.ok && p.ok && p.bytes == il.ext[0].end + 0x24,
-           "a walk 0x24 into each slot ends 0x24 past the extension's end");
+    expect(il.ok && p.ok && p.bytes == il.ext[0].end + 0x24, "a walk 0x24 into each slot ends 0x24 past the extension's end");
 }
 
 int main()

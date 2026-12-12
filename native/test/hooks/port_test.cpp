@@ -308,12 +308,17 @@ static void imms()
     static constexpr uint8_t TWO[] = {0, 1};
     static constexpr uint8_t ONE[] = {0};
     static constexpr port::PortImm BACKWARDS[] = {{0x08, 0xc, 0x20}, {0x03, 0xc, 0x20}};
-    static constexpr port::Port GOOD[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
-                                           .site_extensions = TWO, .imms = BOX_IMMS, .fn = {"<image>", THUNK}}};
-    static constexpr port::Port SHORT[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
-                                            .site_extensions = ONE, .fn = {"<image>", THUNK}}};
-    static constexpr port::Port ORDER[] = {{.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES,
-                                            .imms = BACKWARDS, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port GOOD[] = {{.site = "p",
+                                           .length = 0x29,
+                                           .hash = 1,
+                                           .sites = BOX_SITES,
+                                           .site_extensions = TWO,
+                                           .imms = BOX_IMMS,
+                                           .fn = {"<image>", THUNK}}};
+    static constexpr port::Port SHORT[] = {
+        {.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES, .site_extensions = ONE, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port ORDER[] = {
+        {.site = "p", .length = 0x29, .hash = 1, .sites = BOX_SITES, .imms = BACKWARDS, .fn = {"<image>", THUNK}}};
     static_assert(port::ports_ok(GOOD));
     static_assert(!port::ports_ok(SHORT) && !port::ports_ok(ORDER));
 
@@ -328,8 +333,8 @@ static void imms()
 
     auto refused = [&](std::span<const port::PortImm> m, std::span<const port::SiteTable> t, const char *why) {
         std::vector<uint8_t> o(BOX_BODY.size()), st(2 * port::STUB);
-        port::Built b = port::clone(BOX_BODY.data(), BOX_BODY.size(), base + BODY, o.data(), base + COPY, BOX_SITES, t,
-                                    st.data(), base + STUBS, {}, {}, m);
+        port::Built b = port::clone(BOX_BODY.data(), BOX_BODY.size(), base + BODY, o.data(), base + COPY, BOX_SITES, t, st.data(),
+                                    base + STUBS, {}, {}, m);
         return !b.ok && std::strstr(b.error, why) != nullptr;
     };
     const port::PortImm wrong[] = {{0x03, 0xd, 0x20}};
@@ -349,7 +354,8 @@ static void imms()
 #if defined(__x86_64__) && defined(__linux__)
 static void imm_runs()
 {
-    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    auto *mem =
+        static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     if (mem == MAP_FAILED) {
         expect(false, "an executable page for the box copy");
         return;
@@ -358,8 +364,8 @@ static void imm_runs()
     const uint64_t base = reinterpret_cast<uint64_t>(mem);
     std::memcpy(mem + BODY, BOX_BODY.data(), BOX_BODY.size());
     const port::SiteTable tables[] = {{&BOX_RECORDS, BOX_GAP, nullptr}, {&BOX_HANDLES, HANDLE_GAP, nullptr}};
-    port::Built r = port::clone(mem + BODY, BOX_BODY.size(), base + BODY, mem + COPY, base + COPY, BOX_SITES, tables,
-                                mem + STUBS, base + STUBS, {}, {}, BOX_IMMS);
+    port::Built r = port::clone(mem + BODY, BOX_BODY.size(), base + BODY, mem + COPY, base + COPY, BOX_SITES, tables, mem + STUBS,
+                                base + STUBS, {}, {}, BOX_IMMS);
     expect(r.ok, "the box body copies in place");
     __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
     using Fn = uint64_t (*)(uint8_t *, uint64_t, uint64_t);
