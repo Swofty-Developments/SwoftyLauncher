@@ -370,6 +370,31 @@ fn staff(db: &Db, id: &'static str, staff_type: i64, title: &str) -> Result<Spec
             "Staff_Contracts",
             "EndSeason",
         )
+        .edit(
+            "next_team",
+            "Next team",
+            Kind::Choice,
+            "cf",
+            "Staff_Contracts",
+            "TeamID",
+        )
+        .choose(TEAMS)
+        .edit(
+            "next_salary",
+            "Next salary",
+            Kind::Money,
+            "cf",
+            "Staff_Contracts",
+            "Salary",
+        )
+        .edit(
+            "next_until",
+            "Next contract until",
+            Kind::Int,
+            "cf",
+            "Staff_Contracts",
+            "EndSeason",
+        )
         .edit("retired", "Retired", Kind::Bool, "g", "Staff_GameData", "Retired")
         .edit(
             "retires_at",
@@ -446,7 +471,9 @@ fn staff(db: &Db, id: &'static str, staff_type: i64, title: &str) -> Result<Spec
              LEFT JOIN Staff_Contracts c ON c.rowid = (SELECT c2.rowid FROM Staff_Contracts c2 \
                JOIN Teams t2 ON t2.TeamID = c2.TeamID WHERE c2.StaffID = b.StaffID AND c2.ContractType = 0 \
                ORDER BY t2.Formula, c2.PosInTeam LIMIT 1) \
-             LEFT JOIN Teams t ON t.TeamID = c.TeamID{joins} \
+             LEFT JOIN Teams t ON t.TeamID = c.TeamID \
+             LEFT JOIN Staff_Contracts cf ON cf.rowid = (SELECT c3.rowid FROM Staff_Contracts c3 \
+               WHERE c3.StaffID = b.StaffID AND c3.ContractType = 3 LIMIT 1){joins} \
              WHERE g.StaffType = {staff_type} \
              ORDER BY t.Formula IS NULL, t.Formula, c.TeamID, c.PosInTeam, b.StaffID"
         ),

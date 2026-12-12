@@ -6,11 +6,13 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::Career;
+use swofty_core::games::f1_manager_24::career::art::Art;
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
-use super::{CellEdit, EditAt, Layout, Opened, Place};
+use super::{CellEdit, EditAt, Layout, Opened, Pictures, Place};
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 
@@ -77,6 +79,7 @@ impl Shell {
                         this.save_editor.cell = None;
                         this.save_editor.open = Some(Opened::new(path, career));
                         this.career_clear_search(window, cx);
+                        this.career_read_pictures(cx);
                     }
                     Err(e) => {
                         crate::app::app_log::action("open a career save").failed(&e);
@@ -96,6 +99,55 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Reads the open career's faces, logos and flags from the player's copy of the game, off the UI thread. Without
+    /// a copy, or pictures in it, the page keeps its initials and team colours.
+    fn career_read_pictures(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self
+            .games
+            .side_of(GameId::F1Manager24)
+            .and_then(|s| s.copy())
+            .map(|f| f.dir.clone())
+        else {
+            return;
+        };
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return;
+        };
+        let Some(wanted) = open.career.as_ref().and_then(|c| c.art_wanted().ok()) else {
+            return;
+        };
+        let name = open.name.clone();
+        let started = Instant::now();
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { Art::open(&dir).map(|art| art.pictures(&wanted)) })
+                .await;
+            this.update(cx, |this, cx| {
+                match read {
+                    Ok(read) => {
+                        crate::app::app_log::note(&format!(
+                            "db editor: read {} faces, {} logos and {} flags from the game in {} ms",
+                            read.faces.len(),
+                            read.logos.len(),
+                            read.flags.len(),
+                            started.elapsed().as_millis()
+                        ));
+                        if let Some(open) = this.save_editor.open.as_mut().filter(|o| o.name == name) {
+                            open.pictures = Pictures::of(read);
+                        }
+                    }
+                    Err(e) => {
+                        crate::app::app_log::note(&format!("db editor: no pictures from the game: {e}"))
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Back to the list of saves; changes not saved are dropped with the working copy.

@@ -141,7 +141,8 @@ INSERT INTO Staff_DriverData VALUES (1, 5, 55, '[DriverCode_Ham]', 97, 1, 2), (2
 INSERT INTO Staff_RaceEngineerDriverAssignments VALUES (6, 3, 300, 80, 1), (6, 1, 20, 10, 0);
 INSERT INTO Staff_State VALUES (1, 40), (2, 62), (3, 50), (4, 50), (5, 50), (6, 50);
 INSERT INTO Staff_Contracts VALUES (1, 0, 1, 2, 2026, 50000000), (2, 0, 1, 1, 2026, 19500000),
-  (3, 0, 2, 1, 2027, 20000000), (4, 0, 2, 2, 2026, 10000000), (6, 0, 2, 1, 2026, 900000);
+  (3, 0, 2, 1, 2027, 20000000), (4, 0, 2, 2, 2026, 10000000), (6, 0, 2, 1, 2026, 900000),
+  (2, 3, 2, 1, 2029, 30000000);
 INSERT INTO Staff_PerformanceStats VALUES (1, 2, 93, 100), (1, 3, 95, 100), (2, 2, 90, 100), (2, 3, 88, 100),
   (3, 2, 91, 100), (3, 3, 89, 100), (4, 2, 88, 100), (4, 3, 87, 100), (5, 2, 50, 100), (5, 3, 50, 100), (6, 25, 70, 100);
 INSERT INTO Building_Enum_Types VALUES (1, 'Weather Centre'), (2, 'Design Centre');
@@ -239,6 +240,14 @@ fn every_section_reads_the_fixture() {
         "a free agent has no contract to edit"
     );
     assert!(drivers.field("stat25").is_none());
+    assert_eq!(cell(&drivers, 2, "next_team").text, "McLaren");
+    assert_eq!(cell(&drivers, 2, "next_salary").text, "$30,000,000");
+    assert_eq!(cell(&drivers, 2, "next_until").value, Cell::Int(2029));
+    assert!(cell(&drivers, 2, "next_team").target.is_some());
+    assert!(
+        cell(&drivers, 1, "next_team").target.is_none(),
+        "no future deal, nothing to edit"
+    );
     let engineers = career.view("engineers").unwrap();
     assert_eq!(engineers.rows.len(), 1);
     assert_eq!(cell(&engineers, 6, "stat25").value, Cell::Int(70));
@@ -430,6 +439,19 @@ fn teams_come_with_their_series_and_the_players_team() {
         [("Ferrari", 1, false), ("McLaren", 1, true), ("Prema", 2, false)]
     );
     assert!(teams.iter().all(|t| t.colour.is_none()));
+}
+
+#[test]
+fn a_future_deal_changes_like_the_current_one() {
+    let (_data, path) = fixture("future-deal");
+    let mut career = Career::open(&path).unwrap();
+    career.set_field("drivers", 2, "next_salary", "32000000").unwrap();
+    career.set_field("drivers", 2, "next_team", "Ferrari").unwrap();
+    let drivers = career.view("drivers").unwrap();
+    assert_eq!(cell(&drivers, 2, "next_salary").value, Cell::Int(32_000_000));
+    assert_eq!(cell(&drivers, 2, "next_team").text, "Ferrari");
+    assert_eq!(cell(&drivers, 2, "team").text, "Ferrari");
+    assert_eq!(cell(&drivers, 2, "salary").text, "$19,500,000");
 }
 
 #[test]
@@ -665,6 +687,22 @@ fn real_saves_open_in_every_section_and_save_back() {
             listed.name
         );
         assert_ne!(after.checksum, meta.checksum);
+        let (written, original) = (saves::read(&path).unwrap(), saves::read(&listed.path).unwrap());
+        assert_eq!(
+            after.checksum,
+            crate::game_folder::baseline::hex(&md5_of(&written.db)),
+            "{}: the description's checksum is not the MD5 of the database written",
+            listed.name
+        );
+        assert_eq!(written.older, original.older);
+        for index in [0, 1] {
+            assert_eq!(
+                written.gvas.get("m_metadataBackup", index),
+                original.gvas.get("m_metadataBackup", index),
+                "{}: backup description {index} moved",
+                listed.name
+            );
+        }
     }
     std::fs::remove_dir_all(&t).ok();
 }

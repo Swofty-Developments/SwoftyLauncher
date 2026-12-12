@@ -2,6 +2,7 @@
 //! tables a player edits, and every other table as it is. Edits stay in a working copy until [`Career::save`]
 //! writes the save back, after a backup.
 
+pub mod art;
 pub mod db;
 pub mod edit;
 pub mod names;
@@ -77,6 +78,11 @@ impl Career {
 
     pub fn car_stats(&self) -> Result<Vec<CarStat>> {
         sections::car_stats(&self.db)
+    }
+
+    /// What the career shows pictures of: every person's face, every team's logo and every country's flag.
+    pub fn art_wanted(&self) -> Result<art::Wanted> {
+        art::wanted(&self.db)
     }
 
     /// Applies `edits` together, or none of them; gives the changes made, the cells that moved with them included.

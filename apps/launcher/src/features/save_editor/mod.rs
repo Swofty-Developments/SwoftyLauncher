@@ -10,9 +10,11 @@ mod people;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+use swofty_core::games::f1_manager_24::career::art;
 use swofty_core::games::f1_manager_24::career::{
     CarStat, Career, Kind, Page as TablePage, RowView, Table, TeamInfo, View,
 };
@@ -42,6 +44,30 @@ pub(crate) enum Layout {
     Table,
 }
 
+/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID and
+/// flags by CountryID. Empty until they are read, and for anything the game's files don't have.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    pub(crate) faces: HashMap<i64, Arc<Image>>,
+    pub(crate) logos: HashMap<i64, Arc<Image>>,
+    pub(crate) flags: HashMap<i64, Arc<Image>>,
+}
+
+impl Pictures {
+    pub(crate) fn of(read: art::Pictures) -> Self {
+        let images = |pngs: HashMap<i64, Vec<u8>>| {
+            pngs.into_iter()
+                .map(|(id, png)| (id, Arc::new(Image::from_bytes(ImageFormat::Png, png))))
+                .collect()
+        };
+        Self {
+            faces: images(read.faces),
+            logos: images(read.logos),
+            flags: images(read.flags),
+        }
+    }
+}
+
 /// A save open in the editor and what the page shows of it.
 pub(crate) struct Opened {
     pub(crate) name: String,
@@ -65,6 +91,7 @@ pub(crate) struct Opened {
     pub(crate) car: Vec<CarStat>,
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
+    pub(crate) pictures: Pictures,
 }
 
 impl Opened {
@@ -88,6 +115,7 @@ impl Opened {
             changes: 0,
             car: Vec::new(),
             car_part: None,
+            pictures: Pictures::default(),
         };
         open.reload("");
         open
