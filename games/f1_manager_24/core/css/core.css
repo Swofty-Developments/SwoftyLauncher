@@ -209,6 +209,13 @@
     border-left-color: var(--f1Red, #e10600);
 }
 
+.swofty-row-icon {
+    width: 9vh;
+    height: 5.4vh;
+    margin-right: 2vh;
+    object-fit: contain;
+}
+
 .swofty-row-main {
     display: flex;
     flex-direction: column;
