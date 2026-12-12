@@ -7,6 +7,15 @@
 #
 # A change to a guard's log text changes its section in the same commit.
 
+[log ai/ai_alongside_guard.cpp]
+[ai] alongside check: car %u of %u differs: game depths %u/%u, core %u/%u; matrices either %s, first %s, second %s
+[ai] alongside check: %llu evaluations compared, %llu differ
+[ai] alongside: a test of a %u-car session reads no car record; its chains stay 0%s
+[ai] alongside: %u cars, more than the game's %u; car %u's chains run %u and %u deep on the core's 64x64 matrices%s
+[ai] alongside: car %u's chain search reached its budget of %u steps; it keeps the deepest chain found%s
+[ai] alongside port off: %s=1 turns it on
+[ai] alongside check on (%s): the core's evaluation runs after the game's up to %u cars and the two are compared
+
 [log ai/ai_corner_guard.cpp]
 [ai] brake line: car %d has no brake line ahead inside the next corner on this track's AI line (a corner without a brake line, or incomplete corner starts and ends); it drives the line without corner data
 
