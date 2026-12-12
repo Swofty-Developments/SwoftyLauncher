@@ -301,18 +301,16 @@ impl Shell {
             );
             let named = named.trim_end();
             let need = needs.iter().find(|n| n.id == r.id);
-            let text = match need.map(|n| &n.kind) {
-                Some(NeedKind::Missing) => trf!("Requires {named}, not installed", named = named),
-                Some(NeedKind::Off) => trf!("Requires {named}, off", named = named),
+            let state = match need.map(|n| &n.kind) {
+                Some(NeedKind::Missing) => trf!("{named} (not installed)", named = named),
+                Some(NeedKind::Off) => trf!("{named} (off)", named = named),
                 Some(NeedKind::Version { found }) => {
-                    trf!(
-                        "Requires {named}, {found} installed",
-                        named = named,
-                        found = found
-                    )
+                    trf!("{named} ({found} installed)", named = named, found = found)
                 }
-                Some(NeedKind::Below) | None => trf!("Requires {named}", named = named),
+                Some(NeedKind::Below) => trf!("{named} (loads first)", named = named),
+                None => named.to_owned(),
             };
+            let text = format!("{} {state}", tr("Requires"));
             let tint = need.filter(|n| n.blocks()).map(|_| p.warning);
             chips.push(chip(tint.map(|_| IconName::TriangleAlert), text, tint, p));
         }
@@ -332,7 +330,7 @@ impl Shell {
             .collect::<Vec<_>>()
             .join(", ");
         match self.game.install.as_ref().and_then(|i| i.build_id) {
-            _ if man.compat.game_builds.is_empty() => chip(None, tr("Any game version"), None, p),
+            _ if man.compat.game_builds.is_empty() => chip(None, tr("Works with any game version"), None, p),
             Some(b) if man.compat.accepts_build(b) => chip(
                 Some(IconName::Check),
                 tr("Works with this game version"),
@@ -342,7 +340,7 @@ impl Shell {
             Some(b) => chip(
                 Some(IconName::TriangleAlert),
                 trf!(
-                    "Made for build {made_for}, yours is {b}",
+                    "Made for game build {made_for} (yours: {b})",
                     made_for = made_for,
                     b = b
                 ),
@@ -351,7 +349,7 @@ impl Shell {
             ),
             None => chip(
                 None,
-                trf!("Made for build {made_for}", made_for = made_for),
+                trf!("Made for game build {made_for}", made_for = made_for),
                 None,
                 p,
             ),

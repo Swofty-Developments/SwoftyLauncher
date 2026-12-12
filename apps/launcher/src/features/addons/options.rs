@@ -43,10 +43,15 @@ impl Shell {
             Binds::Db => tr("Changes apply after a rebuild"),
         });
         let on = self.library.on();
+        let two = two && man.options.len() > 1;
+        let style = RowStyle {
+            usual: binds,
+            stacked: two,
+        };
         let mut cells = man
             .options
             .iter()
-            .map(|o| self.setting_row(man, o, &on, binds, two, p, cx));
+            .map(|o| self.setting_row(man, o, &on, style, p, cx));
         let mut rows: Vec<Div> = Vec::new();
         while let Some(cell) = cells.next() {
             let row = h_flex()
@@ -74,7 +79,6 @@ impl Shell {
             .when(applies.is_some() || reset.is_some(), |d| {
                 d.child(
                     h_flex()
-                        .max_w(px(760.))
                         .gap(px(12.))
                         .child(
                             div()
@@ -89,7 +93,6 @@ impl Shell {
             })
             .child(
                 v_flex()
-                    .max_w(px(760.))
                     .rounded(px(6.))
                     .border_1()
                     .border_color(p.border_variant)
@@ -98,15 +101,13 @@ impl Shell {
     }
 
     /// One setting: its title and control on one line, a note when it is held back or applies differently
-    /// from most of the addon's settings (`usual`), and its description under them. `stacked`, in a narrow
-    /// column, puts a choice under the description too.
+    /// from most of the addon's settings, and its description under them.
     pub(super) fn setting_row(
         &self,
         man: &AddonManifest,
         o: &AddonOption,
         on: &OnAddons,
-        usual: Option<Binds>,
-        stacked: bool,
+        style: RowStyle,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -129,12 +130,12 @@ impl Shell {
         let hint = match (needs, o.binds) {
             (Some(text), _) => Some((text, p.warning)),
             (None, Binds::Db) if pending => Some((tr("Rebuilds on next launch").to_owned(), p.warning)),
-            (None, b) if usual == Some(b) => None,
+            (None, b) if style.usual == Some(b) => None,
             (None, Binds::Native) => Some((tr("Applies live").to_owned(), p.text_placeholder)),
             (None, Binds::Db) => Some((tr("Applies after a rebuild").to_owned(), p.text_placeholder)),
         };
         let value = on.value(&self.library.profile, man, o);
-        let wide = o.kind == OptionType::Slider || (stacked && o.kind == OptionType::Choice);
+        let wide = o.kind == OptionType::Slider || (style.stacked && o.kind == OptionType::Choice);
         let control = match o.kind {
             OptionType::Toggle => {
                 let (man, id) = (man.clone(), o.id.clone());
@@ -330,6 +331,15 @@ impl Shell {
             );
         }
     }
+}
+
+/// How a list of settings draws each one.
+#[derive(Clone, Copy)]
+pub(super) struct RowStyle {
+    /// When most of the addon's settings apply, which the list says once instead of on each row.
+    usual: Option<Binds>,
+    /// In a narrow column: a choice goes under the description, like a slider.
+    stacked: bool,
 }
 
 /// The value most items have, the first of those tied, or nothing when there are none.
