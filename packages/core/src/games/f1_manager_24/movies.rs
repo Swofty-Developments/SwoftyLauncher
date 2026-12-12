@@ -85,19 +85,15 @@ pub fn is_webm(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
 }
 
-/// Whether the startup intro is on until the player sets it: on Windows, and off under Proton until the WebM intro
-/// is proven to play there with its sound.
-pub const ON_BY_DEFAULT: bool = !PROTON;
+/// Whether the startup intro is on until the player sets it: on everywhere, Proton included, where the WebM intro
+/// plays at the title movie's path and the game moves on to the main menu after it.
+pub const ON_BY_DEFAULT: bool = true;
 
 /// The core's options, as a manifest lists them.
 pub fn core_options() -> Vec<Value> {
-    let mut description = "Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the \
-                           game starts. Another addon that replaces the startup movie takes its place. Applies the \
-                           next time you press Play."
-        .to_owned();
-    if !ON_BY_DEFAULT {
-        description.push_str(" Off by default on Linux, where it isn't yet proven to play under Proton.");
-    }
+    let description = "Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game \
+                       starts. Another addon that replaces the startup movie takes its place. Applies the next time \
+                       you press Play.";
     vec![json!({
         "id": STARTUP_INTRO,
         "type": "toggle",

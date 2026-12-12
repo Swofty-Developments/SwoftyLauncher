@@ -401,12 +401,11 @@ fn a_when_holds_by_is_or_not_and_the_catalogue_names_each_movie_once() {
         ON_BY_DEFAULT
     );
     assert_eq!(core_options()[0]["default"], ON_BY_DEFAULT);
-    assert_eq!(
-        core_options()[0]["description"]
+    assert!(
+        !core_options()[0]["description"]
             .as_str()
             .unwrap()
-            .contains("Off by default on Linux"),
-        !ON_BY_DEFAULT
+            .contains("Linux")
     );
     let off = serde_json::from_value(json!({ STARTUP_INTRO: false })).unwrap();
     assert!(!intro_on(&off));
