@@ -13,6 +13,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use swofty_addon::game::{GameId, GameInfo, Support};
 use swofty_addon::manifest::Kind;
 
@@ -75,9 +76,10 @@ pub enum Setup {
     /// works. Steam keeps its settings in memory, so it closes while the option is set and, when `restarts`, opens
     /// again after.
     SteamLaunchOption { restarts: bool },
-    /// The addon files Play keeps in the game folder between sessions (`files` of them), so a start from the game's
-    /// store has the addons too. Taking them back is a restore; the next Play or addon change puts them back.
-    KeptFiles { files: usize },
+    /// The addon files Play keeps between sessions (`files` of them) where the game loads mods from, so a start
+    /// from the game's store has the addons too: in the game folder, or, `outside`, in the game's own folder of
+    /// the player's app data. Taking them out is a restore; the next Play or addon change puts them back.
+    KeptFiles { files: usize, outside: bool },
 }
 
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
@@ -393,11 +395,51 @@ pub struct Unreadable {
     pub reason: String,
 }
 
-/// What a game's own addon store holds, addons in name order.
+/// What a game's own addon store holds, addons in name order, and the conflicts between them its last build found.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Listing {
     pub addons: Vec<Installed>,
     pub unreadable: Vec<Unreadable>,
+    pub conflicts: Vec<Conflict>,
+}
+
+/// A target that several addons claim and only one can have, as a build resolved it: one `track` per slot, one
+/// `ui.element` replacer per element, one file per path. The addons that lose show it on their pages, where the
+/// player can pick the one that wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflict {
+    pub registry: String,
+    /// What the addons claim in the registry: a slot, an element, a path.
+    pub target: String,
+    /// The addons that claim it, in load order.
+    pub addons: Vec<String>,
+    /// The addon that has it.
+    pub winner: String,
+    pub by: Won,
+}
+
+/// Why the winner of a [`Conflict`] has the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Won {
+    /// The player picked it.
+    Pick,
+    /// Its record has the higher `priority`.
+    Priority,
+    /// It loads later.
+    LoadOrder,
+}
+
+impl Conflict {
+    /// The name the player's pick for it is kept under: `<registry>/<target>`.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.registry, self.target)
+    }
+
+    /// Whether `addon` claims the target and another addon has it.
+    pub fn lost_by(&self, addon: &str) -> bool {
+        self.winner != addon && self.addons.iter().any(|a| a == addon)
+    }
 }
 
 /// The addons of a game that keeps them in its own store under `<data>/games/<id>/`, apart from F1 25's
@@ -422,6 +464,14 @@ pub trait Addons: Sync {
         v: &crate::catalog::Version,
         progress: &dyn Fn(crate::catalog::requires::Event),
     ) -> crate::Result<Vec<crate::manifest::AddonManifest>>;
+
+    /// Gives the conflict kept under `key` ([`Conflict::key`]) to `addon` from the next build on, or, with `None`,
+    /// leaves it to the build's own rule again.
+    fn pick(&self, _root: &Path, _key: &str, _addon: Option<&str>) -> crate::Result<()> {
+        Err(crate::Error::Other(
+            "this game's addons have no conflicts to pick in".into(),
+        ))
+    }
 }
 
 pub struct GameDef {

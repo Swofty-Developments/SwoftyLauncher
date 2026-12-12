@@ -6,8 +6,10 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use swofty_addon::game::{F1_MANAGER_24, GameInfo};
 
+use super::build;
 use super::manifest::Manifest;
 use crate::Result;
+use crate::games::Conflict;
 use crate::games::store::{self, Shelved};
 use crate::manifest::AddonManifest;
 
@@ -48,6 +50,23 @@ impl Shelved for Manifest {
     fn listing(&self) -> AddonManifest {
         Manifest::listing(self)
     }
+
+    fn conflicts(dir: &Path) -> Vec<Conflict> {
+        conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
+    }
+}
+
+/// The conflicts the build summary at `built` reports: between records, and between `ui` addons with a file at the
+/// same path (registry `ui.file`).
+pub fn conflicts(built: &Path) -> Vec<Conflict> {
+    #[derive(serde::Deserialize)]
+    struct Summary {
+        #[serde(default)]
+        conflicts: Vec<Conflict>,
+    }
+    crate::read_json::<Summary>(built)
+        .map(|s| s.conflicts)
+        .unwrap_or_default()
 }
 
 /// Every option's value for the addon `a`: the player's where set, the manifest's default otherwise.
@@ -79,6 +98,11 @@ pub fn inputs(store: &Store, game_dir: &Path, launcher: &str) -> String {
     let mut parts = vec![
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
+        format!("picks {}", changed(&store.picks_path())),
+        format!(
+            "into {}",
+            super::files_dir(game_dir).map_or_else(|e| e.to_string(), |d| d.display().to_string())
+        ),
     ];
     for a in store.on() {
         let id = &a.manifest.id;

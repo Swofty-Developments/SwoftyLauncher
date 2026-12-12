@@ -42,6 +42,8 @@ pub enum Check {
     Filled,
     /// A game day in the year in another column of the same row.
     DayIn(&'static str),
+    /// One of the weather states the game rolls: 1, 2, 4, 8, 16 or 32.
+    Weather,
 }
 
 /// How a value typed by a player reads: the field's kind on the editor's page.
@@ -94,6 +96,10 @@ const RULES: &[(&str, &str, Check)] = &[
     ("Races", "TemperaturePractice", Check::Range(-10.0, 60.0)),
     ("Races", "TemperatureQualifying", Check::Range(-10.0, 60.0)),
     ("Races", "TemperatureRace", Check::Range(-10.0, 60.0)),
+    ("Races", "WeatherStatePractice", Check::Weather),
+    ("Races", "WeatherStateQualifying", Check::Weather),
+    ("Races", "WeatherStateRace", Check::Weather),
+    ("Staff_PitCrew_PerformanceStats", "Val", Check::Range(0.0, 100.0)),
     (
         "Regulations_Enum_Changes",
         "CurrentValue",
@@ -113,6 +119,12 @@ const TABLE_RULES: &[(&str, &str)] = &[
         "Races",
         "SELECT 'a track is on the calendar of ' || SeasonID || ' twice' FROM Races GROUP BY SeasonID, TrackID \
          HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
+    ),
+    (
+        "Parts_TeamHistory",
+        "SELECT t.TeamName || ' builds its own engines' FROM Parts_TeamHistory th \
+         JOIN Parts_Enum_EngineManufacturers em ON em.TeamID = th.TeamID JOIN Teams t ON t.TeamID = th.TeamID \
+         WHERE th.EngineManufacturer <> em.Value LIMIT 1",
     ),
     (
         "Staff_Contracts",
@@ -155,10 +167,10 @@ pub fn parse(column: &Column, check: Option<Check>, hint: Hint, text: &str) -> R
             _ => Err(bad("yes or no")),
         };
     }
-    if hint == Hint::Day || matches!(check, Some(Check::DayIn(_))) {
-        if let Some(day) = names::day(t) {
-            return Ok(Cell::Int(day));
-        }
+    if (hint == Hint::Day || matches!(check, Some(Check::DayIn(_))))
+        && let Some(day) = names::day(t)
+    {
+        return Ok(Cell::Int(day));
     }
     let number = t.replace([',', '_', ' ', '$'], "");
     if hint == Hint::Percent {
@@ -192,7 +204,9 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
         .find(|c| c.name.eq_ignore_ascii_case(&edit.column))
         .ok_or_else(|| Error::Other(format!("{table} has no column {}", edit.column)))?;
     let at = format!("{table}.{}", column.name);
-    if column.key {
+    let rowid_alias =
+        column.decl.eq_ignore_ascii_case("INTEGER") && columns.iter().filter(|c| c.key).count() == 1;
+    if column.key && (rowid_alias || db.referenced(&table)?) {
         return Err(Error::Other(format!(
             "{at} is part of the table's key, which other rows point at; the editor doesn't change it"
         )));
@@ -227,10 +241,8 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
         ))
     };
     match rule(&table, &column.name) {
-        Some(Check::Range(lo, hi)) => {
-            if v.real().is_some_and(|n| !(lo..=hi).contains(&n)) {
-                return Err(out_of(lo, hi));
-            }
+        Some(Check::Range(lo, hi)) if v.real().is_some_and(|n| !(lo..=hi).contains(&n)) => {
+            return Err(out_of(lo, hi));
         }
         Some(Check::Between(lo, hi)) => {
             if let (Some(lo), Some(hi), Some(n)) = (row(lo)?.real(), row(hi)?.real(), v.real())
@@ -239,10 +251,8 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 return Err(out_of(lo, hi));
             }
         }
-        Some(Check::Bool) => {
-            if !matches!(v, Cell::Int(0 | 1) | Cell::Null) {
-                return Err(Error::Other(format!("{at} takes 0 or 1, not {}", v.text())));
-            }
+        Some(Check::Bool) if !matches!(v, Cell::Int(0 | 1) | Cell::Null) => {
+            return Err(Error::Other(format!("{at} takes 0 or 1, not {}", v.text())));
         }
         Some(Check::Name) => {
             let Cell::Text(t) = v else {
@@ -255,10 +265,15 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 )));
             }
         }
-        Some(Check::Filled) => {
-            if v.text().trim().is_empty() {
-                return Err(Error::Other(format!("{at} can't be empty")));
-            }
+        Some(Check::Filled) if v.text().trim().is_empty() => {
+            return Err(Error::Other(format!("{at} can't be empty")));
+        }
+        Some(Check::Weather) if !matches!(v, Cell::Int(1 | 2 | 4 | 8 | 16 | 32)) => {
+            return Err(Error::Other(format!(
+                "{at} takes a weather state: 1 sunny, 2 partly cloudy, 4 cloudy, 8 light rain, 16 rain or 32 \
+                 heavy rain, not {}",
+                v.text()
+            )));
         }
         Some(Check::DayIn(year)) => {
             if let (Some(day), Some(year)) = (v.int(), row(year)?.int())
@@ -270,7 +285,7 @@ pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
                 )));
             }
         }
-        None => {}
+        _ => {}
     }
     Ok(Edit {
         table,
@@ -288,11 +303,90 @@ fn trim(n: f64) -> String {
 }
 
 /// Edits that keep a changed cell's partners in step: a car part's stat `Value` moves with its `UnitValue`, along
-/// the line the save's other designs of that stat lie on.
+/// the line the save's other designs of that stat lie on; a session's rain flag follows its weather; and a team that
+/// changes engine supplier this season gets that supplier's engine, ERS and gearbox on its car.
 fn follow(db: &Db, edit: &Edit, before: &Cell) -> Result<Vec<Edit>> {
-    if edit.table != "Parts_Designs_StatValues" || edit.column != "UnitValue" {
-        return Ok(Vec::new());
+    match (edit.table.as_str(), edit.column.as_str()) {
+        ("Parts_Designs_StatValues", "UnitValue") => follow_rating(db, edit, before),
+        ("Races", column) if column.starts_with("WeatherState") => Ok(follow_weather(edit)),
+        ("Parts_TeamHistory", "EngineManufacturer") => follow_engine(db, edit),
+        _ => Ok(Vec::new()),
     }
+}
+
+fn follow_weather(edit: &Edit) -> Vec<Edit> {
+    let Some(state) = edit.value.int() else {
+        return Vec::new();
+    };
+    let session = edit.column.trim_start_matches("WeatherState");
+    vec![Edit {
+        table: edit.table.clone(),
+        rowid: edit.rowid,
+        column: format!("Rain{session}"),
+        value: Cell::Int(i64::from(state >= 8)),
+    }]
+}
+
+fn follow_engine(db: &Db, edit: &Edit) -> Result<Vec<Edit>> {
+    let Some(maker) = edit.value.int() else {
+        return Ok(Vec::new());
+    };
+    let found = db.conn.query_row(
+        "SELECT th.TeamID, em.EngineDesignID, em.ErsDesignID, em.GearboxDesignID FROM Parts_TeamHistory th \
+         JOIN Parts_Enum_EngineManufacturers em ON em.Value = ?2 \
+         WHERE th.rowid = ?1 AND th.SeasonID = (SELECT CurrentSeason FROM Player_State)",
+        rusqlite::params![edit.rowid, maker],
+        |r| Ok((r.get::<_, i64>(0)?, [r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?])),
+    );
+    let (team, sources) = match found {
+        Ok(v) => v,
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(Vec::new()),
+        Err(e) => return Err(sql(e)),
+    };
+    let mut out = Vec::new();
+    for (part, source) in sources.into_iter().enumerate() {
+        let copies: Vec<(i64, f64, f64)> = db
+            .conn
+            .prepare(
+                "SELECT mine.rowid, src.UnitValue, src.Value FROM Parts_Designs_StatValues src \
+                 JOIN (SELECT DISTINCT DesignID FROM Parts_CarLoadout WHERE TeamID = ?1 AND PartType = ?2 \
+                   AND DesignID IS NOT NULL AND DesignID <> ?3) l \
+                 JOIN Parts_Designs_StatValues mine ON mine.DesignID = l.DesignID AND mine.PartStat = src.PartStat \
+                 WHERE src.DesignID = ?3",
+            )
+            .and_then(|mut s| {
+                s.query_map(rusqlite::params![team, part as i64, source], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?
+                .collect()
+            })
+            .map_err(sql)?;
+        for (rowid, unit, value) in copies {
+            for (column, v) in [("UnitValue", unit), ("Value", value)] {
+                out.push(Edit {
+                    table: "Parts_Designs_StatValues".into(),
+                    rowid,
+                    column: column.into(),
+                    value: Cell::Real(v),
+                });
+            }
+        }
+    }
+    let payments: Vec<i64> = db
+        .conn
+        .prepare("SELECT rowid FROM Parts_EnginePurchase_MonthlyPayments WHERE TeamID = ?1")
+        .and_then(|mut s| s.query_map([team], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    out.extend(payments.into_iter().map(|rowid| Edit {
+        table: "Parts_EnginePurchase_MonthlyPayments".into(),
+        rowid,
+        column: "EngineManufacturerID".into(),
+        value: Cell::Int(maker),
+    }));
+    Ok(out)
+}
+
+fn follow_rating(db: &Db, edit: &Edit, before: &Cell) -> Result<Vec<Edit>> {
     let (Some(new), Some(old)) = (edit.value.real(), before.real()) else {
         return Ok(Vec::new());
     };
@@ -388,7 +482,13 @@ pub fn apply(
                     ),
                     rusqlite::params![e.value.sql(), e.rowid],
                 )
-                .map_err(sql)?;
+                .map_err(|err| match err.to_string().contains("UNIQUE constraint failed") {
+                    true => Error::Other(format!(
+                        "another row of {} already has that {}",
+                        e.table, e.column
+                    )),
+                    false => sql(err),
+                })?;
             if first {
                 queue.extend(follow(db, &e, &before)?.into_iter().map(|f| (f, false)));
             }

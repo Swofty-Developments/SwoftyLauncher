@@ -1,11 +1,11 @@
 ---
 title: The template
-description: templates/f1-manager-24-addon, a working F1 Manager 2024 UI addon to start from. A box in the race weekend view with the session, the lap and the race leader, and one option. Copy it, rename it, install it.
+description: templates/f1-manager-24-addon, a working F1 Manager 2024 addon on Swofty Std to start from. Its own lap counter in place of the game's, with the race leader, and one option. Copy it, rename it, install it.
 ---
 
 # The template
 
-`templates/f1-manager-24-addon` in the repository is a working F1 Manager 2024 UI addon. Copy it, rename it, then install it:
+`templates/f1-manager-24-addon` in the repository is a working F1 Manager 2024 addon. It replaces the race view's lap counter with its own in the race and the sprint, with the race leader under the lap. Copy it, rename it, then install it:
 
 ```sh
 cp -r templates/f1-manager-24-addon ~/race-clock && cd ~/race-clock
@@ -19,7 +19,8 @@ The id, the folder under `ui/swofty/addons/` and `entry` all carry the addon's i
 
 ```text
 templates/f1-manager-24-addon/
-├── swofty.json                                   id, name, version, compat.game f1_manager_24 with the core range, kind ui, the entry, one option
+├── swofty.json                                   id, name, version, compat.game f1_manager_24 and compat.std, the entry
+├── registry/records.json                         a ui.element record and an option record
 ├── ui/swofty/addons/example.weekend-box/
 │   ├── main.js                                   the entry module
 │   └── main.css                                  its styles
@@ -27,109 +28,34 @@ templates/f1-manager-24-addon/
 └── LICENSE                                       MIT
 ```
 
-<!-- TODO(docs): switch the blocks below to <<< includes of templates/f1-manager-24-addon/ once the uicore lane is merged into feat/f1-manager-24. -->
-
 ## swofty.json
 
-```json [swofty.json]
-{
-  "id": "example.weekend-box",
-  "name": "Weekend Box",
-  "version": "0.1.0",
-  "author": "Your Name",
-  "description": "A starting point for an F1 Manager 2024 addon: a box in the race weekend view with the session and the lap.",
-  "license": "MIT",
-  "kind": ["ui"],
-  "compat": { "game": "f1_manager_24", "core": ">=0.1.0" },
-  "entry": "swofty/addons/example.weekend-box/main.js",
-  "options": [
-    {
-      "id": "show_leader",
-      "type": "toggle",
-      "label": "Show the leader",
-      "description": "Show the race leader's name under the lap.",
-      "default": true
-    }
-  ]
-}
-```
+<<< @/../templates/f1-manager-24-addon/swofty.json{json} [swofty.json]
 
 Change `id`, `name`, `author`, `description` and `entry`. See [swofty.json](./manifest).
 
+## The records
+
+<<< @/../templates/f1-manager-24-addon/registry/records.json{json} [registry/records.json]
+
+The [`ui.element`](/f1-manager-2024/registries/ui-element) record replaces `race.lap_counter` with the module's `LapCounter`. The [`option`](/f1-manager-2024/registries/option) record is the template's one option. Add records here, or in more files under `registry/`. See [Records and registries](/f1-manager-2024/std/).
+
 ## The entry module
 
-```js [ui/swofty/addons/example.weekend-box/main.js]
-define(["require", "exports"], function (require, exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
+<<< @/../templates/f1-manager-24-addon/ui/swofty/addons/example.weekend-box/main.js{js} [ui/swofty/addons/example.weekend-box/main.js]
 
-    function leaderName(api) {
-        const leader = api.session.cars.find((car) => car.position === 1);
-        if (!leader)
-            return null;
-        return api.data.get(["DriverData", String(leader.driverId)], "driverLastName", null);
-    }
+- **`LapCounter`** draws in the stock lap counter's place, four times a second. It gets `props.std`. See [ui.element](/f1-manager-2024/registries/ui-element).
+- **`std.race.session`** is the live session: its stage and its lap. **`std.race.leader()`** is the car in first place, with its driver and team. See [std.race](/f1-manager-2024/runtime/race).
+- **`std.option("show_leader", true)`** reads the option: the player's value, or the default.
+- **`load`** runs once in every view of the game: it adds the styles and logs each session as it starts. See [load(std)](/f1-manager-2024/runtime/) and [std.events](/f1-manager-2024/runtime/events).
 
-    exports.load = function (api) {
-        const h = api.h;
-        const showLeader = api.option("show_leader", true);
+<<< @/../templates/f1-manager-24-addon/ui/swofty/addons/example.weekend-box/main.css{css} [ui/swofty/addons/example.weekend-box/main.css]
 
-        api.css("main.css");
-
-        const render = () => {
-            const s = api.session;
-            const lap = s.lap === null ? "-" : s.totalLaps ? s.lap + " / " + s.totalLaps : String(s.lap);
-            const leader = showLeader ? leaderName(api) : null;
-            return h("div", { className: "weekend-box" },
-                h("div", { className: "weekend-box-session" }, s.stageName || "Race weekend"),
-                h("div", { className: "weekend-box-lap" }, "Lap " + lap),
-                leader ? h("div", { className: "weekend-box-leader" }, "Leader " + leader) : null);
-        };
-
-        api.slots.mount("weekend.top-right", () => api.ui.ticker(500, render));
-        api.on("session:start", (e) => api.log.info(e.name + " started"));
-    };
-});
-```
-
-- **`load`** runs once in every view of the game. See [load(api)](/f1-manager-2024/api/).
-- **`api.session.cars`** has every car's position and driver. **`api.data.get`** reads the leader's last name from the game's `DriverData`. See [Data and session](/f1-manager-2024/api/data).
-- **`api.slots.mount`** puts the box in the top-right corner of the race weekend view, drawn again every 500 ms. See [Slots and styles](/f1-manager-2024/api/slots).
-- **`api.on("session:start")`** logs each session as it starts. See [Events](/f1-manager-2024/api/events).
-
-```css [ui/swofty/addons/example.weekend-box/main.css]
-.weekend-box {
-    display: flex;
-    flex-direction: column;
-    padding: 1.2vh 1.6vh;
-    margin-top: 8vh;
-    background-color: rgba(14, 16, 24, 0.86);
-    border-left: 0.4vh solid var(--f1Red, #e10600);
-    font-family: F1Font, sans-serif;
-    color: var(--whiteColor, #ffffff);
-}
-
-.weekend-box-session {
-    font-size: 1.4vh;
-    text-transform: uppercase;
-    color: rgba(255, 255, 255, 0.6);
-}
-
-.weekend-box-lap {
-    font-size: 2.2vh;
-}
-
-.weekend-box-leader {
-    font-size: 1.6vh;
-    color: rgba(255, 255, 255, 0.8);
-}
-```
-
-Gameface lays out with flexbox only. Sizes in `vh` follow the game's resolution. `F1Font`, `DisplayFont` and `ParagraphFont` are the game's fonts, and `--whiteColor` and `--f1Red` its colours.
+Gameface lays out with flexbox only. Sizes in `vh` follow the game's resolution. `F1Font`, `DisplayFont` and `ParagraphFont` are the game's fonts, and `--whiteColor` and `--f1Red` its colours. Add your own fonts with [`font`](/f1-manager-2024/registries/font) records.
 
 ## Rules
 
-- Do everything in `load(api)` or in what it registers. An error there fails only this addon: Swofty Core removes its slots, styles, hide rules, menu pages, listeners and timers, and the **SWOFTY** menu lists it as failed.
-- Never ship a stock game file. Hide the stock element with `api.hide(selector)` and mount your own.
+- Do everything in `load(std)`, in what it registers and in the components your records name. An error there fails only this addon: Swofty Std takes out what it mounted and shows the error on its entry in the SWOFTY menu.
+- Never ship a stock game file. Hide or replace a stock element with a [`ui.element`](/f1-manager-2024/registries/ui-element) record, and an image with an [`image`](/f1-manager-2024/registries/image) record.
 - Keep every file under `ui/swofty/addons/<id>/`. A file elsewhere under `ui/` replaces the game's own and clashes with any other addon that replaces it.
-- Make every element with `api.h`.
+- Make every element with `std.h`, never the game's own `h`. A component made with `std.h` that throws logs the error and draws nothing. See [When an addon fails](/f1-manager-2024/runtime/#when-an-addon-fails).

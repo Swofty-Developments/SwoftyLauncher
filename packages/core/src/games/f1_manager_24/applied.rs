@@ -1,11 +1,12 @@
-//! What Play keeps in the game folder between sessions: the files it placed in `F1Manager24/Content/Paks/~mods/`, a
-//! folder only the launcher uses, so a start from Steam's library has the addons too.
+//! What Play keeps for a copy between sessions: the files it placed in the folder [`super::files_dir`] names (the
+//! game folder's `F1Manager24/Content/Paks/~mods/`, or `Paks/` in the game's own `Saved` folder), where the game
+//! loads them, so a start from Steam's library has the addons too.
 //!
 //! An apply writes down what it is about to put in and take out before it changes anything, writes each file under
-//! a temporary name and renames it over the old one, and records what it placed once it is done. An apply cut
-//! short is settled the next time: every file it named that holds bytes the launcher wrote is kept as the
+//! a temporary name and renames it over the old one, and records what it placed, and where, once it is done. An
+//! apply cut short is settled the next time: every file it named that holds bytes the launcher wrote is kept as the
 //! launcher's, and the rest is the player's. A file is only replaced or taken out while it still holds what the
-//! launcher put there, and nothing outside `~mods/` is ever touched.
+//! launcher put there, and nothing outside that folder is ever touched.
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +16,7 @@ use super::addons::Store;
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::{Error, Result, io_err};
 
-/// The folder of the copy the files go in.
+/// The folder of the copy the files go in when Play keeps them in the game folder ([`super::Place::Mods`]).
 pub const MODS_DIR: &str = "F1Manager24/Content/Paks/~mods";
 /// The folder of the copy with the game's own paks.
 pub const PAKS_DIR: &str = "F1Manager24/Content/Paks";
@@ -28,12 +29,12 @@ pub const PART: &str = ".swofty-part";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct File {
-    /// Its name in `~mods/`.
+    /// Its name in the folder.
     pub name: String,
     pub sha256: String,
 }
 
-/// A file Play wants in `~mods/`, and the file it is copied from.
+/// A file Play wants in the folder, and the file it is copied from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wanted {
     pub name: String,
@@ -43,6 +44,10 @@ pub struct Wanted {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Applied {
     pub game_dir: PathBuf,
+    /// The folder the files are in; empty in a record from before Play could keep them outside the game folder,
+    /// which kept them in `~mods/`.
+    #[serde(default)]
+    pub dir: PathBuf,
     pub files: Vec<File>,
     /// What the files were made from ([`super::addons::inputs`]); empty when it isn't known.
     #[serde(default)]
@@ -52,6 +57,8 @@ pub struct Applied {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Applying {
     game_dir: PathBuf,
+    #[serde(default)]
+    dir: PathBuf,
     put: Vec<File>,
     take: Vec<File>,
 }
@@ -70,6 +77,11 @@ impl Applied {
         crate::write_json(&Self::path(store), self)
     }
 
+    /// The folder the files are in.
+    pub fn files_dir(&self) -> PathBuf {
+        or_mods(&self.dir, &self.game_dir)
+    }
+
     fn sha(&self, name: &str) -> Option<&str> {
         self.files
             .iter()
@@ -80,6 +92,14 @@ impl Applied {
 
 fn applying_path(store: &Store) -> PathBuf {
     store.dir.join(APPLYING_FILE)
+}
+
+fn or_mods(dir: &Path, game_dir: &Path) -> PathBuf {
+    if dir.as_os_str().is_empty() {
+        mods_dir(game_dir)
+    } else {
+        dir.to_path_buf()
+    }
 }
 
 pub fn mods_dir(game_dir: &Path) -> PathBuf {
@@ -94,7 +114,7 @@ fn part_of(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// A name a file in `~mods/` can have: one plain file name.
+/// A name a file Play places can have: one plain file name.
 fn plain(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -110,8 +130,8 @@ pub fn settle(store: &Store) -> Vec<String> {
     let Some(applying) = crate::read_json::<Applying>(&applying_path(store)).ok() else {
         return Vec::new();
     };
-    let before = Applied::read(store).filter(|a| a.game_dir == applying.game_dir);
-    let mods = mods_dir(&applying.game_dir);
+    let mods = or_mods(&applying.dir, &applying.game_dir);
+    let before = Applied::read(store).filter(|a| a.game_dir == applying.game_dir && a.files_dir() == mods);
     let mut names: Vec<&str> = applying
         .put
         .iter()
@@ -147,12 +167,13 @@ pub fn settle(store: &Store) -> Vec<String> {
     }
     let settled = Applied {
         game_dir: applying.game_dir.clone(),
+        dir: mods.clone(),
         files,
         inputs: String::new(),
     };
     let mut lines = vec![format!(
-        "settled an apply to {} that was cut short; {} file(s) in ~mods are the launcher's",
-        applying.game_dir.display(),
+        "settled an apply to {} that was cut short; {} file(s) there are the launcher's",
+        mods.display(),
         settled.files.len()
     )];
     match settled.write(store) {
@@ -164,24 +185,30 @@ pub fn settle(store: &Store) -> Vec<String> {
     lines
 }
 
-/// Brings `~mods/` of the copy in `game_dir` to `wanted`, made from `inputs`: writes the files that are new or
-/// changed, takes out the ones the launcher placed that aren't wanted any more, and leaves alone the ones that
-/// already hold the wanted bytes. Files the launcher placed in another copy come out of it first. Refuses, before
-/// changing anything, to replace a file in `~mods/` the launcher didn't place. Gives a line for each change.
-pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) -> Result<Vec<String>> {
+/// Brings the folder `mods` that the copy in `game_dir` loads to `wanted`, made from `inputs`: writes the files
+/// that are new or changed, takes out the ones the launcher placed that aren't wanted any more, and leaves alone the
+/// ones that already hold the wanted bytes. Files the launcher placed for another copy or in another folder come
+/// out of it first. Refuses, before changing anything, to replace a file in `mods` the launcher didn't place. Gives
+/// a line for each change.
+pub fn apply(
+    store: &Store,
+    game_dir: &Path,
+    mods: &Path,
+    wanted: &[Wanted],
+    inputs: &str,
+) -> Result<Vec<String>> {
     let mut lines = settle(store);
     if let Some(bad) = wanted.iter().find(|w| !plain(&w.name)) {
         return Err(Error::Other(format!(
-            "{:?} is not a file name for ~mods",
+            "{:?} is not a file name Play can place",
             bad.name
         )));
     }
     let mut before = Applied::read(store).unwrap_or_default();
-    if !before.files.is_empty() && before.game_dir != game_dir {
+    if !before.files.is_empty() && (before.game_dir != game_dir || before.files_dir() != mods) {
         lines.extend(take_out(store, &before)?);
         before = Applied::default();
     }
-    let mods = mods_dir(game_dir);
     let mut keep = Vec::new();
     let mut put = Vec::new();
     for w in wanted {
@@ -196,9 +223,9 @@ pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) ->
             }),
             Some(d) if Some(d.as_str()) != ours => {
                 return Err(Error::Other(format!(
-                    "{} is in the game folder and isn't a file the launcher placed; move it out of ~mods and press \
-                     Play again",
-                    path.display()
+                    "{} isn't a file the launcher placed; move it out of {} and press Play again",
+                    path.display(),
+                    mods.display()
                 )));
             }
             _ => put.push((
@@ -219,7 +246,7 @@ pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) ->
         match sha256_opt(&path)? {
             Some(d) if d == f.sha256 => take.push(f.clone()),
             Some(_) => lines.push(format!(
-                "left {} in the game folder: it changed since the launcher placed it",
+                "left {}: it changed since the launcher placed it",
                 path.display()
             )),
             None => {}
@@ -228,6 +255,7 @@ pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) ->
     let placed: Vec<&File> = keep.iter().chain(put.iter().map(|(_, f)| f)).collect();
     let after = Applied {
         game_dir: game_dir.to_path_buf(),
+        dir: mods.to_path_buf(),
         files: wanted
             .iter()
             .filter_map(|w| placed.iter().find(|f| f.name == w.name).map(|f| (*f).clone()))
@@ -242,13 +270,14 @@ pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) ->
     }
     let applying = Applying {
         game_dir: game_dir.to_path_buf(),
+        dir: mods.to_path_buf(),
         put: put.iter().map(|(_, f)| f.clone()).collect(),
         take: take.clone(),
     };
     std::fs::create_dir_all(&store.dir).map_err(io_err(&store.dir))?;
     crate::write_json(&applying_path(store), &applying)?;
     if !put.is_empty() {
-        std::fs::create_dir_all(&mods).map_err(io_err(&mods))?;
+        std::fs::create_dir_all(mods).map_err(io_err(mods))?;
     }
     for (w, f) in &put {
         let path = mods.join(&w.name);
@@ -273,12 +302,13 @@ pub fn apply(store: &Store, game_dir: &Path, wanted: &[Wanted], inputs: &str) ->
     Ok(lines)
 }
 
-/// Takes every file of `applied` that still holds what the launcher put there out of its copy, then `~mods/`
+/// Takes every file of `applied` that still holds what the launcher put there out of its folder, then the folder
 /// itself once it is empty.
 fn take_out(store: &Store, applied: &Applied) -> Result<Vec<String>> {
-    let mods = mods_dir(&applied.game_dir);
+    let mods = applied.files_dir();
     let applying = Applying {
         game_dir: applied.game_dir.clone(),
+        dir: mods.clone(),
         put: Vec::new(),
         take: applied.files.clone(),
     };
@@ -296,7 +326,7 @@ fn take_out(store: &Store, applied: &Applied) -> Result<Vec<String>> {
                 lines.push(format!("took {} out", path.display()));
             }
             Some(_) => lines.push(format!(
-                "left {} in the game folder: it changed since the launcher placed it",
+                "left {}: it changed since the launcher placed it",
                 path.display()
             )),
             None => {}
@@ -308,8 +338,8 @@ fn take_out(store: &Store, applied: &Applied) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Takes every file the launcher placed back out of the copy it placed them in, and `~mods/` once it is empty, so
-/// the copy holds only the game's own files and the player's. The record keeps `inputs` (the addons on now), so
+/// Takes every file the launcher placed back out of the folder it placed them in, and the folder once it is empty,
+/// so the copy loads only the game's own files and the player's. The record keeps `inputs` (the addons on now), so
 /// the files go back in at the next Play or addon change, not before. Gives a line for each thing done or left.
 pub fn restore(store: &Store, inputs: &str) -> Result<Vec<String>> {
     let mut lines = settle(store);
@@ -320,6 +350,7 @@ pub fn restore(store: &Store, inputs: &str) -> Result<Vec<String>> {
     lines.extend(take_out(store, &applied)?);
     Applied {
         game_dir: applied.game_dir.clone(),
+        dir: applied.files_dir(),
         files: Vec::new(),
         inputs: inputs.to_owned(),
     }
@@ -328,7 +359,7 @@ pub fn restore(store: &Store, inputs: &str) -> Result<Vec<String>> {
     if lines.is_empty() {
         lines.push(format!(
             "nothing of the launcher's is left in {}",
-            applied.game_dir.display()
+            applied.files_dir().display()
         ));
     }
     Ok(lines)
@@ -340,32 +371,49 @@ fn stock_pak(name: &str) -> bool {
     lower.starts_with("global.") || (lower.starts_with("pakchunk") && lower.contains("-windows."))
 }
 
-/// The files in the copy's pak folder that are neither the game's own nor ones the launcher placed in `~mods/`
-/// (`ours`): mods the player put there by hand, which the launcher leaves alone. Paths relative to the pak folder,
-/// sorted.
-pub fn players_paks(game_dir: &Path, ours: &[File]) -> Vec<String> {
-    fn walk(dir: &Path, rel: &str, ours: &[File], out: &mut Vec<String>) {
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = if rel.is_empty() {
-                name.clone()
-            } else {
-                format!("{rel}/{name}")
-            };
-            let Ok(kind) = entry.file_type() else { continue };
-            let placed = rel == "~mods" && (ours.iter().any(|f| f.name == name) || name.ends_with(PART));
-            if kind.is_dir() {
-                walk(&entry.path(), &path, ours, out);
-            } else if !(rel.is_empty() && stock_pak(&name)) && !placed {
-                out.push(path);
+/// The files in the folders the copy loads paks from (its `Content/Paks/` and `Paks/` in its `Saved` folder) that
+/// are neither the game's own nor ones the launcher placed (`ours`): mods the player put there by hand, which the
+/// launcher leaves alone. Paths relative to `Content/Paks/`, or starting `Saved/Paks/`, sorted.
+pub fn players_paks(game_dir: &Path, ours: Option<&Applied>) -> Vec<String> {
+    struct Walk<'a> {
+        ours: Option<&'a Applied>,
+        ours_dir: Option<PathBuf>,
+        stock_dir: PathBuf,
+        out: Vec<String>,
+    }
+    impl Walk<'_> {
+        fn walk(&mut self, dir: &Path, rel: &str) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let path = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{rel}/{name}")
+                };
+                let Ok(kind) = entry.file_type() else { continue };
+                let placed = self.ours_dir.as_deref() == Some(dir)
+                    && (name.ends_with(PART) || self.ours.is_some_and(|a| a.sha(&name).is_some()));
+                if kind.is_dir() {
+                    self.walk(&entry.path(), &path);
+                } else if !(placed || (dir == self.stock_dir && stock_pak(&name))) {
+                    self.out.push(path);
+                }
             }
         }
     }
-    let mut out = Vec::new();
     let paks = PAKS_DIR
         .split('/')
         .fold(game_dir.to_path_buf(), |p, part| p.join(part));
-    walk(&paks, "", ours, &mut out);
-    out.sort();
-    out
+    let mut walk = Walk {
+        ours,
+        ours_dir: ours.map(Applied::files_dir),
+        stock_dir: paks.clone(),
+        out: Vec::new(),
+    };
+    walk.walk(&paks, "");
+    if let Some(saved) = super::saved_dir(game_dir) {
+        walk.walk(&saved.join(super::SAVED_PAKS), "Saved/Paks");
+    }
+    walk.out.sort();
+    walk.out
 }

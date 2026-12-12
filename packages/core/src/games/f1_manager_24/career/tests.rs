@@ -28,7 +28,12 @@ CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY NOT NULL REFERENCES Sta
   Retired INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY NOT NULL REFERENCES Staff_GameData (StaffID),
   Improvability INTEGER NOT NULL DEFAULT 50, Aggression INTEGER NOT NULL DEFAULT 50,
-  DriverCode TEXT NOT NULL, Marketability INTEGER NOT NULL DEFAULT 50, HasSuperLicense INTEGER NOT NULL DEFAULT 0);
+  DriverCode TEXT NOT NULL, Marketability INTEGER NOT NULL DEFAULT 50, HasSuperLicense INTEGER NOT NULL DEFAULT 0,
+  AssignedCarNumber INTEGER DEFAULT NULL);
+CREATE TABLE Staff_RaceEngineerDriverAssignments (RaceEngineerID INTEGER NOT NULL, DriverID INTEGER NOT NULL,
+  DaysTogether INTEGER NOT NULL DEFAULT 0, RelationshipLevel decimal (8, 3) NOT NULL DEFAULT 0.0,
+  IsCurrentAssignment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (DriverID, RaceEngineerID),
+  FOREIGN KEY (DriverID) REFERENCES Staff_DriverData (StaffID), FOREIGN KEY (RaceEngineerID) REFERENCES Staff_GameData (StaffID));
 CREATE TABLE Staff_State (StaffID INTEGER PRIMARY KEY NOT NULL REFERENCES Staff_GameData (StaffID),
   Mentality INTEGER NOT NULL DEFAULT 50);
 CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0,
@@ -76,6 +81,40 @@ CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, SeasonID 
 CREATE TABLE Regulations_Enum_Changes (ChangeID INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL,
   CurrentValue bigint (20) NOT NULL, PreviousValue INTEGER NOT NULL DEFAULT 0, MinValue bigint (20) NOT NULL,
   MaxValue bigint (20) NOT NULL);
+CREATE TABLE Parts_Enum_EngineManufacturers (Value INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL,
+  TeamID INTEGER NOT NULL, EngineDesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID),
+  ErsDesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID),
+  GearboxDesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID));
+CREATE TABLE Parts_TeamHistory (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, EngineManufacturer INTEGER NOT NULL,
+  PRIMARY KEY (SeasonID, TeamID), FOREIGN KEY (EngineManufacturer) REFERENCES Parts_Enum_EngineManufacturers (Value),
+  FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
+CREATE TABLE Parts_EnginePurchase_MonthlyPayments (TeamID INTEGER NOT NULL REFERENCES Teams (TeamID),
+  EngineManufacturerID INTEGER NOT NULL REFERENCES Parts_Enum_EngineManufacturers (Value), MonthsLeft INTEGER);
+CREATE TABLE Finance_Transactions (TeamID INTEGER NOT NULL, Day INTEGER NOT NULL DEFAULT 0,
+  Value bigint(20) NOT NULL DEFAULT 0, TransactionType INTEGER NOT NULL, Reference INTEGER DEFAULT NULL,
+  AffectsCostCap INTEGER DEFAULT 0, FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
+CREATE TABLE Seasons_Deadlines (SeasonID INTEGER NOT NULL, DeadlineType INTEGER NOT NULL, Day INTEGER NOT NULL,
+  PRIMARY KEY (SeasonID, DeadlineType, Day));
+CREATE TABLE Staff_PitCrew_PerformanceStats (TeamID INTEGER NOT NULL, StatID INTEGER NOT NULL,
+  Val decimal (4, 1) NOT NULL, MonthStartVal DECIMAL (4, 1) NOT NULL, PRIMARY KEY (TeamID, StatID),
+  FOREIGN KEY (StatID) REFERENCES Staff_Enum_PerformanceStatTypes (Value), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
+CREATE TABLE Races_Results (Season INTEGER NOT NULL, RaceID INTEGER NOT NULL, FinishingPos INTEGER NOT NULL,
+  DriverID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Points INTEGER NOT NULL, DNF INTEGER NOT NULL,
+  StartingPos INTEGER NOT NULL);
+CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL,
+  Position INTEGER NOT NULL, RaceFormula INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (SeasonID, DriverID, RaceFormula));
+CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Points INTEGER NOT NULL,
+  Position INTEGER NOT NULL, RaceFormula INTEGER DEFAULT 1, PRIMARY KEY (TeamID, SeasonID));
+CREATE TABLE Staff_Driver_RaceRecordBeforeGameStart (StaffID INTEGER NOT NULL, Formula INTEGER NOT NULL,
+  FirstRace INTEGER, TotalStarts INTEGER NOT NULL DEFAULT 0, TotalWins INTEGER NOT NULL DEFAULT 0,
+  TotalPodiums INTEGER NOT NULL DEFAULT 0, TotalPoles INTEGER NOT NULL DEFAULT 0,
+  TotalPointsScored INTEGER NOT NULL DEFAULT 0, TotalFastestLaps INTEGER NOT NULL DEFAULT 0,
+  TotalSprintWins INTEGER NOT NULL DEFAULT 0, BestChampionPlace INTEGER, TotalChampionshipWins INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE Staff_Driver_RaceRecordSinceGameStart (StaffID INTEGER NOT NULL, Formula INTEGER NOT NULL,
+  FirstRace INTEGER, TotalStarts INTEGER NOT NULL DEFAULT 0, TotalWins INTEGER NOT NULL DEFAULT 0,
+  TotalPodiums INTEGER NOT NULL DEFAULT 0, TotalPoles INTEGER NOT NULL DEFAULT 0,
+  TotalPointsScored INTEGER NOT NULL DEFAULT 0, TotalFastestLaps INTEGER NOT NULL DEFAULT 0,
+  TotalSprintWins INTEGER NOT NULL DEFAULT 0, BestChampionPlace INTEGER, TotalChampionshipWins INTEGER NOT NULL DEFAULT 0);
 
 INSERT INTO Countries VALUES (1, '[Nationality_UnitedKingdom]', 'UnitedKingdom'), (2, '[Nationality_Monaco]', 'Monaco');
 INSERT INTO Seasons VALUES (2024), (2025);
@@ -86,7 +125,8 @@ INSERT INTO Player_State VALUES (45737, 2025);
 INSERT INTO Board_Confidence VALUES (2025, 80);
 INSERT INTO Finance_TeamBalance VALUES (1, 1000000), (2, 2898454);
 INSERT INTO Staff_Enum_StaffType VALUES (0, 'Driver'), (2, 'RaceEngineer');
-INSERT INTO Staff_Enum_PerformanceStatTypes VALUES (2, 'Cornering'), (3, 'Braking'), (25, 'Feedback');
+INSERT INTO Staff_Enum_PerformanceStatTypes VALUES (2, 'Cornering'), (3, 'Braking'), (25, 'Feedback'),
+  (32, 'FrontAndRearJacks'), (35, 'CarRelease');
 INSERT INTO Staff_BasicData VALUES
   (1, '[StaffName_Forename_Male_Lewis]', '[StaffName_Surname_Hamilton]', 1, 31054),
   (2, '[StaffName_Forename_Male_Charles]', '[StaffName_Surname_Leclerc]', 2, 35719),
@@ -95,8 +135,10 @@ INSERT INTO Staff_BasicData VALUES
   (5, '[StaffName_Forename_Male_Free]', '[StaffName_Surname_Agent]', 1, 37000),
   (6, '[StaffName_Forename_Male_Pete]', '[StaffName_Surname_Engineer]', 1, 30000);
 INSERT INTO Staff_GameData VALUES (1, 0, 42, 0), (2, 0, 35, 0), (3, 0, 36, 0), (4, 0, 36, 0), (5, 0, 36, 0), (6, 2, 60, 0);
-INSERT INTO Staff_DriverData VALUES (1, 5, 55, '[DriverCode_Ham]', 97, 1), (2, 45, 32, '[DriverCode_Lec]', 93, 1),
-  (3, 40, 50, '[DriverCode_Nor]', 90, 1), (4, 60, 40, '[DriverCode_Pia]', 85, 1), (5, 50, 50, '[DriverCode_Age]', 10, 0);
+INSERT INTO Staff_DriverData VALUES (1, 5, 55, '[DriverCode_Ham]', 97, 1, 2), (2, 45, 32, '[DriverCode_Lec]', 93, 1, 1),
+  (3, 40, 50, '[DriverCode_Nor]', 90, 1, 1), (4, 60, 40, '[DriverCode_Pia]', 85, 1, 2),
+  (5, 50, 50, '[DriverCode_Age]', 10, 0, NULL);
+INSERT INTO Staff_RaceEngineerDriverAssignments VALUES (6, 3, 300, 80, 1), (6, 1, 20, 10, 0);
 INSERT INTO Staff_State VALUES (1, 40), (2, 62), (3, 50), (4, 50), (5, 50), (6, 50);
 INSERT INTO Staff_Contracts VALUES (1, 0, 1, 2, 2026, 50000000), (2, 0, 1, 1, 2026, 19500000),
   (3, 0, 2, 1, 2027, 20000000), (4, 0, 2, 2, 2026, 10000000), (6, 0, 2, 1, 2026, 900000);
@@ -107,15 +149,19 @@ INSERT INTO Building_Enum_States VALUES (1, 'Constructing'), (2, 'Open');
 INSERT INTO Buildings VALUES (10, 1, '[Building_Weather0]', 0), (11, 1, '[Building_Weather1]', 1),
   (12, 1, '[Building_Weather2]', 2), (20, 2, '[Building_Design1]', 1), (21, 2, '[Building_Design2]', 2);
 INSERT INTO Buildings_HQ VALUES (11, 1, 1, 0.5, 2), (20, 2, 1, 0.9, 2), (12, 1, 2, 0.99, 2), (21, 2, 2, 1.0, 2);
-INSERT INTO Parts_Enum_Type VALUES (0, 'Engine'), (4, 'FrontWing');
-INSERT INTO Parts_Enum_Stats VALUES (7, 'LowSpeedDownforce'), (10, 'Power');
+INSERT INTO Parts_Enum_Type VALUES (0, 'Engine'), (1, 'ERS'), (2, 'Gearbox'), (4, 'FrontWing');
+INSERT INTO Parts_Enum_Stats VALUES (7, 'LowSpeedDownforce'), (10, 'Power'), (11, 'DEPRECATED_PerformanceThreshold'),
+  (15, 'Durability');
 INSERT INTO Parts_Designs VALUES (1, 0, 2000, 1, 1), (2, 4, 500, 1, 1), (3, 0, 2000, 1, 2), (4, 4, 500, 2, 2),
-  (5, 4, 500, 3, 2);
+  (5, 4, 500, 3, 2), (6, 1, 2000, 1, 1), (7, 2, 2000, 1, 1), (8, 1, 2000, 1, 2), (9, 2, 2000, 1, 2),
+  (10, 0, 2000, 1, 3), (11, 1, 2000, 1, 3), (12, 2, 2000, 1, 3);
 INSERT INTO Parts_Designs_StatValues VALUES (1, 10, 500, 90), (3, 10, 750, 95), (2, 7, 498.2, 4.0),
-  (4, 7, 548.0, 4.1), (5, 7, 597.8, 4.2);
+  (4, 7, 548.0, 4.1), (5, 7, 597.8, 4.2), (1, 11, 1000, 85), (6, 15, 600, 60), (7, 15, 400, 55), (8, 15, 100, 50),
+  (9, 15, 200, 52), (10, 10, 1000, 100), (11, 15, 700, 70), (12, 15, 650, 68);
 INSERT INTO Parts_Items VALUES (1, 1, 2000, 0.8, 1, 1), (2, 2, 500, 1.0, 1, 1), (3, 4, 500, 0.5, 1, 1),
   (4, 4, 100, 1.0, 2, NULL);
-INSERT INTO Parts_CarLoadout VALUES (1, 1, 0, 1, 1), (1, 1, 4, 2, 2), (2, 1, 0, 3, NULL), (2, 1, 4, 4, 3);
+INSERT INTO Parts_CarLoadout VALUES (1, 1, 0, 1, 1), (1, 1, 4, 2, 2), (2, 1, 0, 3, NULL), (2, 1, 4, 4, 3),
+  (1, 1, 1, 6, NULL), (1, 1, 2, 7, NULL), (2, 1, 1, 8, NULL), (2, 1, 2, 9, NULL);
 INSERT INTO Races_Tracks VALUES (1, 'AlbertPark'), (2, 'Bahrain'), (10, 'Silverstone');
 INSERT INTO Races_Enum_WeekendType VALUES (0, 'Normal'), (1, 'Sprint');
 INSERT INTO Races_Enum_State VALUES (0, 'Pending'), (1, 'InProgress'), (2, 'Complete');
@@ -125,6 +171,20 @@ INSERT INTO Races VALUES (1, 2025, 45725, 2, 2, 0, 30, 0, 0, 30, 0, 0, 30, 0, 0)
   (4, 2024, 45400, 1, 2, 0, 20, 0, 0, 20, 0, 0, 20, 0, 0);
 INSERT INTO Regulations_Enum_Changes VALUES (2, 'SpendingCap', 139200000, 139200000, 125000000, 175000000),
   (3, 'EngineLimit', 4, 4, 2, 6);
+INSERT INTO Parts_Enum_EngineManufacturers VALUES (1, 'Ferrari', 1, 1, 6, 7), (2, 'Mercedes', 99, 10, 11, 12);
+INSERT INTO Parts_TeamHistory VALUES (2025, 1, 1), (2025, 2, 2), (2024, 2, 2);
+INSERT INTO Parts_EnginePurchase_MonthlyPayments VALUES (1, 1, 4), (2, 2, 4);
+INSERT INTO Finance_Transactions VALUES (1, 45700, -1000000, 1, NULL, 1), (1, 45710, -500000, 1, NULL, 1),
+  (1, 45710, 999, 2, NULL, 0), (2, 45720, -2000000, 1, NULL, 1), (2, 45000, -7, 1, NULL, 1);
+INSERT INTO Seasons_Deadlines VALUES (2025, 1, 45658), (2025, 2, 46022);
+INSERT INTO Staff_PitCrew_PerformanceStats VALUES (1, 32, 72.5, 72.5), (1, 35, 60, 60), (2, 32, 80, 80), (2, 35, 70, 70);
+INSERT INTO Races_Results VALUES (2025, 1, 1, 3, 2, 26, 0, 1), (2025, 1, 2, 2, 1, 18, 0, 2), (2025, 1, 3, 1, 1, 15, 0, 3),
+  (2025, 1, 4, 4, 2, 0, 1, 4);
+INSERT INTO Races_DriverStandings VALUES (2025, 3, 26, 1, 1), (2025, 2, 18, 2, 1), (2025, 1, 15, 3, 1), (2025, 4, 0, 4, 1);
+INSERT INTO Races_TeamStandings VALUES (2025, 1, 33, 1, 1), (2025, 2, 26, 2, 1);
+INSERT INTO Staff_Driver_RaceRecordBeforeGameStart VALUES (1, 1, 2007, 311, 103, 197, 103, 4406, 61, 0, 1, 7);
+INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 1, 2024, 36, 0, 6, 1, 259, 1, 0, 7, 0),
+  (3, 1, 2019, 100, 5, 20, 3, 1000, 6, 1, 2, 0);
 ";
 
 fn fixture_db() -> Vec<u8> {
@@ -199,10 +259,177 @@ fn every_section_reads_the_fixture() {
         "a finished race is locked"
     );
     assert_eq!(cell(&calendar, 3, "weekend").text, "Sprint");
+    assert!(
+        cell(&calendar, 3, "date").target.is_none(),
+        "the order is fixed once the season started"
+    );
+    assert!(cell(&calendar, 3, "weather_r").target.is_some());
+    assert_eq!(cell(&calendar, 3, "weather_r").text, "Cloudy");
     assert_eq!(calendar.rows[2].label, "Round 3 Silverstone");
     let teams = career.view("teams").unwrap();
     assert_eq!(teams.rows.len(), 2);
     assert_eq!(cell(&teams, 2, "balance").text, "$2,898,454");
+    assert_eq!(cell(&teams, 2, "engine").text, "Mercedes");
+    assert!(
+        cell(&teams, 1, "engine").target.is_none(),
+        "a works team keeps its engine"
+    );
+    assert_eq!(cell(&teams, 1, "cap_spent").text, "$1,500,000");
+    assert_eq!(cell(&teams, 1, "cap_left").text, "$137,700,000");
+    let crew = career.view("pitcrew").unwrap();
+    assert_eq!(crew.rows.len(), 2);
+    assert_eq!(
+        crew.fields[crew.field("stat32").unwrap()].label,
+        "Front And Rear Jacks"
+    );
+    assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
+    let results = career.view("results").unwrap();
+    assert_eq!(results.rows[0].label, "Lando Norris");
+    assert_eq!(results.fields[results.field("race1").unwrap()].label, "1 Bahrain");
+    assert_eq!(cell(&results, 4, "race1").text, "DNF");
+    assert_eq!(cell(&results, 2, "race1").text, "2");
+    assert_eq!(cell(&results, 3, "team").text, "McLaren");
+    assert_eq!(cell(&results, 3, "wins").text, "1");
+    assert!(results.field("race2").is_none(), "a race not run has no column");
+    let constructors = career.view("constructors").unwrap();
+    assert_eq!(constructors.rows[0].label, "Ferrari");
+    assert_eq!(cell(&constructors, 1, "podiums").text, "2");
+    assert_eq!(cell(&constructors, 2, "dnfs").text, "1");
+    let records = career.view("records").unwrap();
+    assert_eq!(records.rows.len(), 2);
+    assert_eq!(records.rows[0].label, "Lewis Hamilton");
+    assert_eq!(cell(&records, 1, "wins").text, "103");
+    assert_eq!(cell(&records, 1, "starts").text, "347");
+    assert_eq!(cell(&records, 1, "best").text, "1");
+    assert_eq!(cell(&records, 1, "first").text, "2007");
+    assert!(
+        records
+            .rows
+            .iter()
+            .all(|r| r.cells.iter().all(|c| c.target.is_none()))
+    );
+}
+
+#[test]
+fn two_drivers_swap_seats_with_their_car_numbers_and_engineers() {
+    let (_, path) = fixture("swap");
+    let mut career = Career::open(&path).unwrap();
+    career.swap_drivers(1, 3).unwrap();
+    let drivers = career.view("drivers").unwrap();
+    assert_eq!(cell(&drivers, 1, "team").text, "McLaren");
+    assert_eq!(cell(&drivers, 1, "seat").value, Cell::Int(1));
+    assert_eq!(cell(&drivers, 3, "team").text, "Ferrari");
+    assert_eq!(cell(&drivers, 3, "seat").value, Cell::Int(2));
+    let db = career.db();
+    assert_eq!(
+        db.cell("Staff_DriverData", 1, "AssignedCarNumber").unwrap(),
+        Cell::Int(1)
+    );
+    assert_eq!(
+        db.cell("Staff_DriverData", 3, "AssignedCarNumber").unwrap(),
+        Cell::Int(2)
+    );
+    let current: Vec<(i64, i64)> = db
+        .conn
+        .prepare("SELECT RaceEngineerID, DriverID FROM Staff_RaceEngineerDriverAssignments WHERE IsCurrentAssignment = 1")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(current, [(6, 1)]);
+    assert!(
+        career.changes()[0]
+            .label
+            .starts_with("Lewis Hamilton and Lando Norris swap seats")
+    );
+    let err = career.swap_drivers(1, 5).unwrap_err().to_string();
+    assert!(err.contains("no race seat"), "{err}");
+    let made = career.changes().len();
+    let err = career
+        .set_field("drivers", 4, "team", "Ferrari")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("two drivers have seat 2"), "{err}");
+    assert_eq!(career.changes().len(), made);
+}
+
+#[test]
+fn the_car_compares_every_part_stat_across_the_teams() {
+    let (_, path) = fixture("car-stats");
+    let career = Career::open(&path).unwrap();
+    let stats = career.car_stats().unwrap();
+    let power = stats
+        .iter()
+        .find(|s| s.part == "Engine" && s.stat == "Power")
+        .unwrap();
+    assert_eq!(power.teams, [(1, 50.0), (2, 75.0)]);
+    assert!(stats.iter().all(|s| !s.stat.starts_with("DEPRECATED")));
+    assert!(
+        stats
+            .iter()
+            .any(|s| s.part == "Front Wing" && s.stat == "Low Speed Downforce")
+    );
+}
+
+#[test]
+fn a_new_engine_supplier_puts_its_engine_ers_and_gearbox_on_the_car() {
+    let (_, path) = fixture("engine");
+    let mut career = Career::open(&path).unwrap();
+    let made = career.set_field("teams", 2, "engine", "Ferrari").unwrap();
+    assert_eq!(made.len(), 1 + 2 + 2 + 2 + 1);
+    let db = career.db();
+    let stat = |design: i64, stat: i64| -> (f64, f64) {
+        db.conn
+            .query_row(
+                "SELECT UnitValue, Value FROM Parts_Designs_StatValues WHERE DesignID = ?1 AND PartStat = ?2",
+                [design, stat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(stat(3, 10), (90.0, 500.0));
+    assert_eq!(stat(8, 15), (60.0, 600.0));
+    assert_eq!(stat(9, 15), (55.0, 400.0));
+    assert_eq!(
+        stat(1, 10),
+        (90.0, 500.0),
+        "the supplier's own design is left alone"
+    );
+    let paying: i64 = db
+        .conn
+        .query_row(
+            "SELECT EngineManufacturerID FROM Parts_EnginePurchase_MonthlyPayments WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(paying, 1);
+    let err = career
+        .set_raw("Parts_TeamHistory", 1, "EngineManufacturer", "2")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Ferrari builds its own engines"), "{err}");
+    let past = career
+        .set_raw("Parts_TeamHistory", 3, "EngineManufacturer", "1")
+        .unwrap();
+    assert_eq!(past.len(), 1, "a past season's supplier doesn't touch the car");
+}
+
+#[test]
+fn teams_come_with_their_series_and_the_players_team() {
+    let (_, path) = fixture("teams");
+    let career = Career::open(&path).unwrap();
+    let teams = career.teams().unwrap();
+    let names: Vec<(&str, i64, bool)> = teams
+        .iter()
+        .map(|t| (t.name.as_str(), t.formula, t.player))
+        .collect();
+    assert_eq!(
+        names,
+        [("Ferrari", 1, false), ("McLaren", 1, true), ("Prema", 2, false)]
+    );
+    assert!(teams.iter().all(|t| t.colour.is_none()));
 }
 
 #[test]
@@ -215,11 +442,13 @@ fn edits_save_back_with_a_backup_and_a_fresh_description() {
     career.set_field("drivers", 1, "country", "Monaco").unwrap();
     career.set_field("teams", 2, "balance", "$150,000,000").unwrap();
     career.set_field("career", 1, "first", "Alex").unwrap();
-    career.set_field("calendar", 3, "rain_r", "75%").unwrap();
+    career
+        .set_field("calendar", 3, "weather_r", "Heavy rain")
+        .unwrap();
     career
         .set_field("facilities", 2, "level", "Level 2")
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(career.changes().len(), 7);
+    assert_eq!(career.changes().len(), 8);
     assert_eq!(career.changes()[0].label, "Lewis Hamilton: First name");
     let backup = career.save(&root).unwrap().unwrap();
     assert_eq!(std::fs::read(backup).unwrap(), before);
@@ -239,9 +468,10 @@ fn edits_save_back_with_a_backup_and_a_fresh_description() {
         Cell::Int(150_000_000)
     );
     assert_eq!(
-        cell(&again.view("calendar").unwrap(), 3, "rain_r").value,
-        Cell::Real(0.75)
+        cell(&again.view("calendar").unwrap(), 3, "weather_r").value,
+        Cell::Int(32)
     );
+    assert_eq!(again.db().cell("Races", 3, "RainRace").unwrap(), Cell::Int(1));
     let meta = again.meta().unwrap();
     assert_eq!(meta.first_name, "Alex");
     assert_eq!(
@@ -274,9 +504,15 @@ fn bad_edits_are_refused_and_change_nothing() {
     assert!(refused(&mut career, "drivers", 1, "team", "Williams").contains("not one of"));
     assert!(refused(&mut career, "drivers", 1, "age", "30").contains("can't be changed"));
     assert!(refused(&mut career, "regulations", 3, "value", "9").contains("2 to 6"));
-    assert!(refused(&mut career, "calendar", 2, "date", "2024-03-01").contains("not in 2025"));
-    assert!(refused(&mut career, "calendar", 2, "date", "2025-04-06").contains("two races"));
-    assert!(refused(&mut career, "calendar", 2, "track", "Silverstone").contains("twice"));
+    assert!(refused(&mut career, "calendar", 2, "date", "2025-04-20").contains("can't be changed"));
+    assert!(refused(&mut career, "calendar", 2, "weather_r", "Snow").contains("not one of"));
+    let raw = |c: &mut Career, t: &str, row: i64, col: &str, v: &str| {
+        c.set_raw(t, row, col, v).unwrap_err().to_string()
+    };
+    assert!(raw(&mut career, "Races", 2, "Day", "2024-03-01").contains("not in 2025"));
+    assert!(raw(&mut career, "Races", 2, "Day", "2025-04-06").contains("two races"));
+    assert!(raw(&mut career, "Races", 2, "TrackID", "10").contains("twice"));
+    assert!(raw(&mut career, "Races", 2, "WeatherStateRace", "3").contains("weather state"));
     assert!(refused(&mut career, "drivers", 1, "seat", "1").contains("two drivers have seat 1"));
     let err = career
         .set_raw("Staff_BasicData", 1, "CountryID", "77")
@@ -383,6 +619,16 @@ fn real_saves_open_in_every_section_and_save_back() {
                 .unwrap_or_else(|e| panic!("{}: {id}: {e}", listed.name));
             assert!(!view.rows.is_empty(), "{}: {id} has no rows", listed.name);
         }
+        let teams = career.teams().unwrap();
+        assert!(
+            teams
+                .iter()
+                .filter(|t| t.formula == 1)
+                .all(|t| t.colour.is_some()),
+            "{}: an F1 team has no colour",
+            listed.name
+        );
+        assert_eq!(teams.iter().filter(|t| t.player).count(), 1);
         let drivers = career.view("drivers").unwrap();
         let first = drivers.rows[0].id;
         career.set_field("drivers", first, "first", "Swofty").unwrap();

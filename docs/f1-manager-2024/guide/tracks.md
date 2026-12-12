@@ -7,48 +7,43 @@ description: Custom tracks in F1 Manager 2024 take a track slot. The free Sochi 
 
 A custom track takes one of the game's track slots. Turn its addon on in the **Library** and press **Play**: the track's level, race data, database row, name and minimap go into the build. The **Tracks** page of the in-game **SWOFTY** menu lists every custom track and its slot.
 
-```text
-Tracks
+![The SWOFTY menu's Tracks page: Bahrain Reverse, Bahrain, replaces Sochi](/screenshots/f1-manager-2024/swofty-menu-tracks.png)
 
-Bahrain Reverse                                              v0.1.0
-Bahrain  ·  replaces Sochi  ·  swofty.f1m-bahrain-reverse
-```
-
-<!-- TODO(docs): lib/menu.js words every slot "replaces <slot>", free slots too; follow it if uicore changes it. Add the in-game screenshots from /mnt/work/F1/f1m/proof/track/. -->
+<!-- TODO(docs): lib/menu.js words every slot "replaces <slot>", free slots too; follow it if uicore changes it. Screenshot proof/track/03 was taken on core 0.1.0 (its footer says core v0.1.0); retake on std 1.0.0 with the track lane's committed addon. -->
 
 ## Slots
 
 The game's database has 26 tracks. 24 have a level in the game files. **Sochi** and **Paul Ricard** are in the database with no level: a track in one of those slots races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on.
 
 ```text
-free       Sochi  PaulRicard
-stock      AlbertPark  Bahrain  Baku  Barcelona  CircuitOfTheAmericas  GillesVilleneuve  HermanosRodriguez
-           Hungaroring  Imola  Interlagos  Jeddah  MarinaBay  Miami  Monaco  Monza  Qatar  RedBullRing
-           Shanghai  Silverstone  SpaFrancorchamps  Suzuka  Vegas  YasMarina  Zandvoort
+free       sochi  paul_ricard
+stock      albert_park  bahrain  shanghai  baku  barcelona  monaco  montreal  red_bull_ring  silverstone  jeddah
+           hungaroring  spa_francorchamps  monza  marina_bay  suzuka  hermanos_rodriguez  circuit_of_the_americas
+           interlagos  yas_marina  miami  zandvoort  imola  vegas  qatar
 ```
 
-<!-- TODO(docs): the slot names follow the build ("as the game names its circuit folder"); Races_Tracks.Name says Montreal where the folder is GillesVilleneuve. Follow the track lane's track.json. -->
+<!-- TODO(docs): slot ids from the track lane's draft schema (std/schemas/track.json, uncommitted). The Tracks page shows the slot as the registry gives it; check its wording once the build writes records.track. -->
 
-Two track addons on one slot don't go together. The Library says which two, and **Play** builds neither until one is off.
+Two track addons on one slot are a [conflict](/f1-manager-2024/std/conflicts): one track takes the slot: the one you pick in the launcher, else the one its author gave the higher priority, else the one lower in the Library. The build summary names both.
 
-<!-- TODO(docs): slot conflicts are in the track lane's brief, not in the build yet. -->
+<!-- TODO(docs): the slot conflict is the build lane's (build/records.rs: track -> slot); describe where the Library shows it and how the player picks once the launch lane's conflict UI is proven, and add a screenshot. -->
 
 A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces Bahrain, also takes its slot. The launcher leaves it alone and names it in the log at **Play**. A track addon on the same slot clashes with it.
 
 ## Bahrain Reverse
 
-**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. Stock Bahrain stays on the calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
+**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. A new career races it in Bahrain's week; stock Bahrain stays in the game, out of the default calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
 
 <!-- TODO(docs): the track lane's Phase A (swofty.f1m-bahrain-reverse, local only) is in progress; check the name, the slot and what it changes when it lands, and whether it is offered in Discover. -->
 
 ## Racing a custom track
 
-A new career copies the game's database, custom tracks included, when you create it. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run.
+A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track without a week is in the database and not in a new career's calendar. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
 
-<!-- TODO(docs): confirm on the box how a custom track reaches a new career's calendar (Races_Templates row) and the DB Editor's track list. -->
+<!-- TODO(docs): the calendar field is from the track lane's draft schema (uncommitted) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 
 <!-- TODO(docs): confirm what the game does with a calendar race in an empty slot. -->
 
-To make a track addon, see [Track addons](/f1-manager-2024/addons/tracks).
+To make a track addon, see the [`track` registry](/f1-manager-2024/registries/track).

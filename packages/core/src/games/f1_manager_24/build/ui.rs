@@ -1,12 +1,14 @@
 //! The files the generated pak holds under `/Game/UIGameface/`: the in-game core under `swofty/`, then every
 //! addon's `ui/` files in load order. An addon's own files live in `swofty/addons/<id>/`; a file anywhere else
-//! outside `swofty/` overrides the game's own, and when two addons override one file the later one wins and the
-//! clash is reported.
+//! outside `swofty/` overrides the game's own, and when two addons override one file it is a conflict of the
+//! `ui.file` registry: the player's pick wins, else the later addon.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::addons::{Kind, OnAddon};
+use super::records::Picks;
+use crate::games::{Conflict, Won};
 
 /// Where the generated pak's UI files go below its mount point.
 pub const UI_ROOT: &str = "F1Manager24/Content/UIGameface";
@@ -43,29 +45,14 @@ pub struct UiFile {
     pub src: Src,
 }
 
-/// Two or more addons that put the same file over the game's own; the last one in load order wins.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Clash {
-    pub path: String,
-    pub addons: Vec<String>,
-}
-
-impl Clash {
-    pub fn text(&self) -> String {
-        let (winner, rest) = self.addons.split_last().expect("a clash has addons");
-        format!(
-            "{} is replaced by {} and {winner}; {winner} wins as it loads later",
-            self.path,
-            rest.join(", ")
-        )
-    }
-}
+/// The registry a file two addons put over the same game file is a conflict in; the target is its path.
+pub const UI_FILE: &str = "ui.file";
 
 /// The UI tree of one build, by path below `/Game/UIGameface/`.
 #[derive(Debug, Clone, Default)]
 pub struct Tree {
     pub files: BTreeMap<String, UiFile>,
-    pub clashes: Vec<Clash>,
+    pub conflicts: Vec<Conflict>,
     pub warnings: Vec<String>,
 }
 
@@ -98,10 +85,10 @@ pub fn files_under(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Whether a core file goes in the game under `swofty/`: everything but its docs and its loader, which goes over
-/// the game's own.
+/// Whether a core file goes in the game under `swofty/`: everything but its docs, its loader, which goes over the
+/// game's own, and the registries' schemas, which only the build reads.
 fn ships(rel: &str) -> bool {
-    !rel.to_ascii_lowercase().ends_with(".md") && !rel.starts_with("hook/")
+    !rel.to_ascii_lowercase().ends_with(".md") && !rel.starts_with("hook/") && !rel.starts_with("schemas/")
 }
 
 impl Tree {
@@ -134,9 +121,10 @@ impl Tree {
         }
     }
 
-    /// The `ui/` files of each addon, in load order.
-    pub fn addons(&mut self, on: &[OnAddon]) {
-        let mut overrides: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    /// The `ui/` files of each addon, in load order; of two addons' files over one game file, the one `picks`
+    /// gives it to, else the later one.
+    pub fn addons(&mut self, on: &[OnAddon], picks: &Picks) {
+        let mut overrides: BTreeMap<String, Vec<(String, PathBuf)>> = BTreeMap::new();
         for addon in on.iter().filter(|a| a.carries(Kind::Ui)) {
             let own = format!("{CORE}/addons/{}/", addon.id);
             for (rel, src) in files_under(&addon.dir.join("ui")) {
@@ -155,7 +143,8 @@ impl Tree {
                     continue;
                 }
                 if !rel.starts_with(&own) {
-                    overrides.entry(rel.clone()).or_default().push(addon.id.clone());
+                    overrides.entry(rel).or_default().push((addon.id.clone(), src));
+                    continue;
                 }
                 self.files.insert(
                     rel,
@@ -166,12 +155,36 @@ impl Tree {
                 );
             }
         }
-        self.clashes.extend(
-            overrides
-                .into_iter()
-                .filter(|(_, ids)| ids.len() > 1)
-                .map(|(path, addons)| Clash { path, addons }),
-        );
+        for (rel, mut claims) in overrides {
+            let (winner, by) = match claims.len() {
+                1 => (0, Won::LoadOrder),
+                _ => {
+                    let order: Vec<(&str, i64, usize)> = claims
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (id, _))| (id.as_str(), 0, i))
+                        .collect();
+                    super::records::settle(&order, &format!("{UI_FILE}/{rel}"), picks)
+                }
+            };
+            if claims.len() > 1 {
+                self.conflicts.push(Conflict {
+                    registry: UI_FILE.to_owned(),
+                    target: rel.clone(),
+                    addons: claims.iter().map(|(id, _)| id.clone()).collect(),
+                    winner: claims[winner].0.clone(),
+                    by,
+                });
+            }
+            let (id, src) = claims.swap_remove(winner);
+            self.files.insert(
+                rel,
+                UiFile {
+                    owner: Owner::Addon(id),
+                    src: Src::Path(src),
+                },
+            );
+        }
     }
 
     /// Puts the build's own `bytes` at `rel`, over whatever was there.

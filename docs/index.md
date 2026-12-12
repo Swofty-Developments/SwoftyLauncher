@@ -117,18 +117,18 @@ featureGames:
         link: /overcooked-2/levels/online
   - name: F1 Manager 2024
     art: /games/f1-manager-2024.png
-    summary: UI addons on Swofty Core, database and track addons, and a DB Editor for career saves.
+    summary: Addons on Swofty Std, the standard library - tracks, database changes and interface as records - and a DB Editor for career saves.
     docs: /f1-manager-2024/
     docsText: F1 Manager 2024 docs
     features:
       - icon: chip
-        title: Swofty Core
-        details: Loads with the game's interface, starts every addon and adds a <em>SWOFTY</em> menu to the main menu.
-        link: /f1-manager-2024/core
+        title: Swofty Std
+        details: Addons declare <em>records</em>, such as a track, a database change or a stock element to replace, and the standard library applies them.
+        link: /f1-manager-2024/std/
       - icon: code
-        title: UI addons
-        details: Plain <em>JavaScript</em> and <em>CSS</em> on the game's own Preact. Mount components over the race weekend and read the live race.
-        link: /f1-manager-2024/addons/
+        title: Interface addons
+        details: Replace the <em>timing tower</em> or any named stock element, or draw your own panels, with the live race in <em>std.race</em>.
+        link: /f1-manager-2024/registries/ui-element
       - icon: data
         title: DB Editor
         details: Open a <em>career save</em> and change drivers, staff, teams, facilities, the car and the calendar, with a backup before every save.
@@ -138,12 +138,12 @@ featureGames:
         details: Track addons fill the free <em>Sochi</em> and <em>Paul Ricard</em> slots or replace a stock track.
         link: /f1-manager-2024/guide/tracks
       - icon: sliders
-        title: Database addons
-        details: SQL and JSON changes to the game's database, merged in load order at <em>Play</em>.
-        link: /f1-manager-2024/addons/database
+        title: Database changes
+        details: <em>db</em> records change the game's database for new careers, merged in load order at <em>Play</em>.
+        link: /f1-manager-2024/registries/db
       - icon: layers
         title: Kept in the game
-        details: Addons stay in the game's <em>~mods</em> folder, and Steam's own Play loads them too. <em>Restore game files</em> takes them out.
+        details: Addons stay in place between sessions, and Steam's own Play loads them too. <em>Restore game files</em> takes them out.
         link: /f1-manager-2024/guide/playing#the-files-stay
 
 developers:

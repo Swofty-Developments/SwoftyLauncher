@@ -201,8 +201,18 @@ pub(crate) struct Games {
     pub(crate) art: HashMap<GameId, Option<Arc<Image>>>,
 }
 
-/// The default tabs for a game. A game with its own addon store can also have Levels after Discover.
+/// The default tabs for a game. A game with its own addon store can also have Levels after Discover; F1 Manager
+/// 2024 has its DB Editor right of Library.
 pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
+    if game == GameId::F1Manager24 {
+        return &[
+            Tab::Home,
+            Tab::Library,
+            Tab::SaveEditor,
+            Tab::Discover,
+            Tab::Store,
+        ];
+    }
     let def = games::def(game);
     match def.addons {
         None => &Tab::ALL,
@@ -217,6 +227,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
         return def.caps().levels;
+    }
+    if page == Page::SaveEditor {
+        return game == GameId::F1Manager24;
     }
     match def.addons {
         None => true,
@@ -493,7 +506,8 @@ impl Shell {
 
     /// Tidies every side game not running or starting now, off the UI thread: takes out of the game folders what
     /// sessions left there when the launcher or a game died, and brings the addon files a game keeps in its folder
-    /// up to date with its addons; then reads again what Play keeps changed on this computer for a game it changed.
+    /// up to date with its addons; then, for a game it changed, reads again what Play keeps changed on this computer
+    /// and the addons with the conflicts the new build found.
     fn tidy_games(&mut self, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
         let idle: Vec<(
@@ -535,11 +549,11 @@ impl Shell {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                let root = this.store.root.clone();
                 for (game, made) in made {
-                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game)
-                        && side.made_setup != made
-                    {
+                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.made_setup = made;
+                        side.reload(&root);
                         cx.notify();
                     }
                 }
@@ -727,7 +741,17 @@ impl Shell {
                 tr("Steam's launch option was removed"),
                 "remove the Steam launch option",
             ),
-            Setup::KeptFiles { .. } => (
+            Setup::KeptFiles { outside: true, .. } => (
+                tr("Remove addon files?"),
+                trf!(
+                    "Takes every file Swofty Launcher placed back out of {game}'s Saved folder in your app data. The game folder is never changed. Play or an addon change puts your addons back.",
+                    game = name
+                ),
+                tr("Remove"),
+                tr("The addon files were removed"),
+                "remove the addon files",
+            ),
+            Setup::KeptFiles { outside: false, .. } => (
                 tr("Restore game files?"),
                 trf!(
                     "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.",
@@ -847,6 +871,31 @@ impl Shell {
             window.notify(Notification::error(e.to_string()), cx);
         }
         self.reload_side(cx);
+    }
+
+    /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the
+    /// game folder up to date with it.
+    pub(crate) fn pick_side_conflict(
+        &mut self,
+        key: &str,
+        addon: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.store.root.clone();
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        match side.shelf.pick(&root, key, addon) {
+            Ok(()) => crate::app::app_log::note(&format!(
+                "games: {}: pick {key} = {}",
+                side.def.info.name,
+                addon.unwrap_or("(none)")
+            )),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        self.reload_side(cx);
+        self.tidy_games(cx);
     }
 
     pub(crate) fn uninstall_side_addon(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1050,10 +1099,16 @@ mod tests {
     }
 
     #[test]
-    fn f1_manager_24_has_home_library_discover_and_donate_and_no_f1_25_pages() {
+    fn f1_manager_24_has_home_library_its_db_editor_discover_and_donate_and_no_f1_25_pages() {
         assert_eq!(
             tabs_of(GameId::F1Manager24),
-            [Tab::Home, Tab::Library, Tab::Discover, Tab::Store]
+            [
+                Tab::Home,
+                Tab::Library,
+                Tab::SaveEditor,
+                Tab::Discover,
+                Tab::Store
+            ]
         );
         for page in [
             Page::News,
@@ -1073,11 +1128,28 @@ mod tests {
         ] {
             assert!(!has_page(GameId::F1Manager24, page));
         }
-        let mut config = Config::default();
-        config.game = Some("f1_manager_24".into());
+        let config = Config {
+            game: Some("f1_manager_24".into()),
+            ..Config::default()
+        };
         let root = std::env::temp_dir().join(format!("swofty-games-f1m-{}", std::process::id()));
         assert_eq!(Games::new(&root, &config).active, GameId::F1Manager24);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn f1_manager_24_has_its_db_editor_right_of_library_and_no_other_game_has_it() {
+        let tabs = tabs_of(GameId::F1Manager24);
+        assert_eq!(&tabs[..3], [Tab::Home, Tab::Library, Tab::SaveEditor]);
+        assert!(has_page(GameId::F1Manager24, Page::SaveEditor));
+        assert!(page_for(GameId::F1Manager24, Page::SaveEditor) == Page::SaveEditor);
+        for game in [GameId::F1_25, GameId::Overcooked2] {
+            assert!(!tabs_of(game).contains(&Tab::SaveEditor));
+            assert!(!has_page(game, Page::SaveEditor));
+            assert!(page_for(game, Page::SaveEditor) == Page::News);
+        }
+        assert_eq!(Page::SaveEditor.tab(), Some(Tab::SaveEditor));
+        assert!(Tab::SaveEditor.home() == Page::SaveEditor);
     }
 
     #[test]

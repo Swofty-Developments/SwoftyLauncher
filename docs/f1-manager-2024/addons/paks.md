@@ -1,11 +1,11 @@
 ---
-title: Pak addons
-description: A pak addon ships prebuilt Unreal pak files for F1 Manager 2024 in paks/. The launcher places each pak set in the game's ~mods folder as it is, under a name that keeps the Library's load order.
+title: Pak files
+description: An addon can ship prebuilt Unreal pak files for F1 Manager 2024 in paks/. The launcher places each pak set in the game's mods folder as it is, under a name that keeps the Library's load order.
 ---
 
-# Pak addons
+# Pak files
 
-A pak addon is kind `pak`: prebuilt Unreal pak files in `paks/`, such as a livery pack cooked in the Unreal editor. The launcher places each set in the game's `~mods/` folder as it is, renamed to keep the Library's load order.
+An addon can ship prebuilt Unreal pak files in `paks/`, such as a livery pack cooked in the Unreal editor. The launcher places each set in the [mods folder](/f1-manager-2024/guide/playing#the-files-stay) as it is, renamed to keep the Library's load order.
 
 ```text
 yourname.livery-pack/
@@ -24,15 +24,14 @@ yourname.livery-pack/
   "version": "1.0.0",
   "author": "Your Name",
   "description": "Ten team liveries.",
-  "kind": ["pak"],
-  "compat": { "game": "f1_manager_24" }
+  "compat": { "game": "f1_manager_24", "std": "^1" }
 }
 ```
 
 With the addon third in the Library, **Play** places:
 
 ```text
-F1Manager24/Content/Paks/~mods/
+mods folder/
 ├── zzzz_swofty_P.pak                            the generated set
 ├── zzzz_swofty_3_yourname.livery-pack_1_P.pak   paks/LiveryPack_P.*
 ├── zzzz_swofty_3_yourname.livery-pack_1_P.utoc
@@ -46,6 +45,6 @@ F1Manager24/Content/Paks/~mods/
 
 The game's base files are encrypted and compressed. A mod pak loads unencrypted and uncompressed: cook it with the game's Unreal version, 5.1.1, and pack it without encryption.
 
-For interface changes, make a [UI addon](./); for data, a [database addon](./database). Those merge with other addons. Two paks that replace one game file clash, and the later one wins.
+Prefer records: [`ui.element`](/f1-manager-2024/registries/ui-element) and [`image`](/f1-manager-2024/registries/image) for the interface, [`db`](/f1-manager-2024/registries/db) for data and [`track`](/f1-manager-2024/registries/track) for tracks. Records layer and resolve conflicts by one rule. Two paks that replace one game file clash, and the later one wins.
 
 <!-- TODO(docs): check the mount order claim (later name wins) on the box, and whether the build warns when two pak addons ship the same game path. -->

@@ -55,6 +55,7 @@ impl Root {
             .env("SWOFTY_DATA_DIR", self.0.join("data"))
             .env("SWOFTY_STEAM_ROOT_ONLY", self.0.join("steam"))
             .env("SWOFTY_OC2_CORE_DIR", self.0.join("dist"))
+            .env("SWOFTY_F1M_IGNORE_PROCESSES", "1")
             .env("SWOFTY_USAGE", "0")
             .env_remove("SWOFTY_STEAM_ROOT")
             .env_remove("LD_PRELOAD")
@@ -690,7 +691,7 @@ fn f1_manager_24_addons_build_restore_and_a_dry_run_play() {
     let e = root.fails(&with(&["apply"]));
     assert!(
         e.contains(
-            "this command is for F1 25; for F1 Manager 2024 use addons, play, build, restore or games"
+            "this command is for F1 25; for F1 Manager 2024 use addons, play, build, restore, career or games"
         ),
         "{e}"
     );
