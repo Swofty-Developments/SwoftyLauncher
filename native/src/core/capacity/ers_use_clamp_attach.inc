@@ -5,7 +5,9 @@
 // Each holds 27 entries and its builder sets the count from the vehicle list, (end - begin) / 8 & 0xff, then fills the
 // entries up to the count. With 28 cars and the safety car, entry 27 lands on the count and the byte loop index wraps
 // forever on session enter. The hooks sit on the count stores and clamp the count to 27, so the cars past 26 get no ERS
-// use entry; the entries past 26 belong to a later extension of those children.
+// use entry; the entries past 26 belong to a later extension of those children. When the ERS use data plan applied
+// (plans_ers_use_data.cpp), the 0x30-byte builders run as ports over extended entries and their thunks no longer reach
+// the bodies these hooks sit in, so only the 0x10-byte table's store is clamped.
 //
 // SWOFTY_CAP_ERS_USE_CLAMP=1 turns it on (off by default).
 namespace ers_use_clamp_attach {
@@ -33,11 +35,12 @@ struct Site {
     uintptr_t rva;
     std::span<const uint8_t> bytes;
     safetyhook::MidHookFn callback;
+    bool grown_by_plan;
 };
 constexpr std::array<Site, 3> SITES{{
-    {0xcc2685f, STORE_WIDE, clamp_count<0>},
-    {0xcc283ff, STORE_WIDE, clamp_count<1>},
-    {0xc9cf5d2, STORE_NARROW, clamp_count<2>},
+    {0xcc2685f, STORE_WIDE, clamp_count<0>, true},
+    {0xcc283ff, STORE_WIDE, clamp_count<1>, true},
+    {0xc9cf5d2, STORE_NARROW, clamp_count<2>, false},
 }};
 
 void install()
@@ -49,9 +52,15 @@ void install()
         swofty::log("[cap] %s refused: exact Steam image required", NAME);
         return;
     }
+    const bool grown = cap::applied(cap::ers_use_data::plan);
+    std::array<const Site *, SITES.size()> chosen{};
+    size_t n = 0;
+    for (const Site &site : SITES)
+        if (!grown || !site.grown_by_plan)
+            chosen[n++] = &site;
     std::array<cap::hooked::Extent, SITES.size()> extents{};
-    for (size_t i = 0; i < SITES.size(); ++i) {
-        const auto &site = SITES[i];
+    for (size_t i = 0; i < n; ++i) {
+        const auto &site = *chosen[i];
         const uintptr_t at = image_base() + site.rva;
         extents[i] = {at, static_cast<uint32_t>(site.bytes.size()), 0};
         size_t a = 0, b = 0;
@@ -64,35 +73,40 @@ void install()
     }
 
     std::array<safetyhook::MidHook, SITES.size()> staged;
-    for (size_t i = 0; i < SITES.size(); ++i) {
-        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), SITES[i].callback,
+    for (size_t i = 0; i < n; ++i) {
+        auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), chosen[i]->callback,
                                                 safetyhook::MidHook::StartDisabled);
-        if (!hook || hook->original_bytes().size() != SITES[i].bytes.size()) {
+        if (!hook || hook->original_bytes().size() != chosen[i]->bytes.size()) {
             swofty::log("[cap] %s refused: hook window differs at 0x%llx", NAME, (unsigned long long)extents[i].at);
             return;
         }
         staged[i] = std::move(*hook);
     }
     bool enabled_all = true;
-    for (auto &hook : staged)
-        if (!hook.enable()) {
+    for (size_t i = 0; i < n; ++i)
+        if (!staged[i].enable()) {
             enabled_all = false;
             break;
         }
     if (!enabled_all) {
-        for (auto &hook : staged)
-            (void)hook.disable();
+        for (size_t i = 0; i < n; ++i)
+            (void)staged[i].disable();
         // A worker can still be in a disabled hook's trampoline.
-        for (auto &hook : staged)
-            held_ready().push_back(std::move(hook));
-        swofty::log("[cap] %s refused: all three hooks must enable", NAME);
+        for (size_t i = 0; i < n; ++i)
+            held_ready().push_back(std::move(staged[i]));
+        swofty::log("[cap] %s refused: all %zu hooks must enable", NAME, n);
         return;
     }
-    for (size_t i = 0; i < SITES.size(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         claims().add(NAME, "exact Steam ERS use count store", extents[i]);
         held_ready().push_back(std::move(staged[i]));
     }
-    swofty::log("[cap] %s attached: the two 27-entry tables' builders keep their counts at 27", NAME);
+    if (grown)
+        swofty::log("[cap] %s attached: the ERS use data plan extends the 0x30-byte tables, so only the 0x10-byte "
+                    "table's builder keeps its count at 27",
+                    NAME);
+    else
+        swofty::log("[cap] %s attached: the two 27-entry tables' builders keep their counts at 27", NAME);
 }
 
 } // namespace ers_use_clamp_attach

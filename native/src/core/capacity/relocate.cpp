@@ -3,6 +3,7 @@
 #include "core/capacity/overtake_stats_logic.hpp"
 #include "core/capacity/session_bounds_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
+#include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
