@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "name": "site_Sess_BlueFlagCheck_AllocSize",
+ "table": "globals",
+ "author": "sixty-ai",
+ "row": {
+  "addr": "0x14358b28a",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "session",
+  "evidence": "decomp:own disasm 0x14358b287-0x14358b310;xref:0x14358b298",
+  "notes": "Sess_MisconductManager_Ctor loads the 0xc00 allocation size (align 0x10) of the ignoring-blue-flag check (vtable 0x14584f200 on Steam) into EDX before the allocator call [rax+0x18]; the check is built inline after it."
+ },
+ "signature": {
+  "id": "session.blue_flag_check_alloc_size",
+  "section": ".xtls",
+  "pattern": "48 8B 07 BA 00 0C 00 00 41 B8 10 00 00 00",
+  "match": "0x14358b287",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x14358b28a",
+  "kind": "mid",
+  "expect": "BA 00 0C 00 00",
+  "names": [
+   "site_Sess_BlueFlagCheck_AllocSize"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-12",
+    "by": "sixty-ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_misconduct_pairs.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x14358d817",
+  "made_on_target": "0x14358d81a",
+  "twin": "made on steam-26566308; the target 0x14358d81a is KB 0x14358b28a: Sess_MisconductManager_Ctor (0x358c540) and Sess_Rules_QueueInfringementEvent (0x3592f30) on either side both sit 0x2590 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "sixty-ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14358d817",
+    "target": "0x14358d81a"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "d3bd73af45bdb15094675aa6e05f006a7b7040133750628c74fa06a864efefee"
+  },
+  {
+   "by": "sixty-ai",
+   "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14358b287",
+    "target": "0x14358b28a"
+   },
+   "sigcheck": "passed",
+   "digest": "4ff2f0b301e1619058a79e077c96738631dc2aa345d599ad59181dfb50694c81"
+  }
+ ]
+}

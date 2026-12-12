@@ -208,3 +208,55 @@ va	field	old	new	site	section	evidence	notes
 0x1434cc784	fsite	0xd4	4883c210	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
 0x1434cc784	fsite	0xd4	4883c210	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
 0x1434cc784	fsite	0xd4	4883c210	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
+0x1434bc5d3	ext_scaled	0x68	0x0	Game_Pitlane_SetVehicleStatus+0x93	.xtls	decomp:own disasm of Game_Pitlane_SetVehicleStatus 0x1434bc540	car state slot lea r13, [rsi + r12] (r12 = id << 4); table via 0x1434bc5d7 (add r13, 0x68 right after), read through [r13]
+0x1434bc5d3	fsite	0x93	4e8d2c26	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
+0x1434bc5d3	fsite	0x93	4e8d2c26	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
+0x1434bc5d3	fsite	0x93	4e8d2c26	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aedf0	
+0x1434bfb37	ext_scaled	0x68	0x0	Game_PitLane_VehicleExiting+0x1b7	.xtls	decomp:own disasm of Game_PitLane_VehicleExiting 0x1434bf980	car state slot lea rax, [rsi + r14] (r14 = id << 4); table via 0x1434bfb3b (add rax, 0x68 right after), then mov rax, [rax]
+0x1434bfb37	fsite	0x1b7	4a8d0436	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfb37	fsite	0x1b7	4a8d0436	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfb37	fsite	0x1b7	4a8d0436	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
+0x1434cbe28	ext_scaled	0x68	0x0	Game_PitLane_ExitControlRelease+0x168	.xtls	decomp:own disasm of Game_PitLane_ExitControlRelease 0x1434cbcc0	car state slot lea rax, [rsi + r14] (r14 = id << 4); table via 0x1434cbe2c (add rax, 0x68 right after)
+0x1434cbe28	fsite	0x168	4a8d0436	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce250	
+0x1434cbe28	fsite	0x168	4a8d0436	ea	.xtls	scan:relocations.py fsites, start 0x1434bbff0	
+0x1434cbe28	fsite	0x168	4a8d0436	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be580	
+0x1434cc082	ext_scaled	0x68	0x0	Game_PitLane_EnterControlRelease+0x152	.xtls	decomp:own disasm of Game_PitLane_EnterControlRelease 0x1434cbf30	car state slot lea rax, [rsi + r14] (r14 = id << 4); table via 0x1434cc086 (add rax, 0x68 right after)
+0x1434cc082	fsite	0x152	4a8d0436	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce4c0	
+0x1434cc082	fsite	0x152	4a8d0436	ea	.xtls	scan:relocations.py fsites, start 0x1434bc260	
+0x1434cc082	fsite	0x152	4a8d0436	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be7f0	
+0x1434cfd19	ext_scaled	0x68	0x0	Game_PitLane_VehicleEnteringInternal+0xe9	.xtls	decomp:own disasm of Game_PitLane_VehicleEnteringInternal 0x1434cfc30	car state slot lea r15, [rdi + r14] (r14 = id << 4); table via 0x1434cfd1d (add r15, 0x68 right after)
+0x1434cfd19	fsite	0xe9	4e8d3c37	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfd19	fsite	0xe9	4e8d3c37	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfd19	fsite	0xe9	4e8d3c37	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
+0x1434d0298	ext_scaled	0x68	0x0	Game_PitLane_EnterVehicleAndRefreshEntry+0x88	.xtls	decomp:own disasm of Game_PitLane_EnterVehicleAndRefreshEntry 0x1434d0210	car state slot lea rax, [rsi + r14] (r14 = id << 4); table via 0x1434d029c (add rax, 0x68 right after)
+0x1434d0298	fsite	0x88	4a8d0436	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d27a0	
+0x1434d0298	fsite	0x88	4a8d0436	ea	.xtls	scan:relocations.py fsites, start 0x1434c0540	
+0x1434d0298	fsite	0x88	4a8d0436	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2ad0	
+0x1434d0403	ext_scaled	0x68	0x0	Game_PitLane_EnterLimitZone+0xc3	.xtls	decomp:own disasm of Game_PitLane_EnterLimitZone 0x1434d0340	car state slot lea r14, [rdi + r12] (r12 = id << 4); table via 0x1434d0407 (add r14, 0x68 right after)
+0x1434d0403	fsite	0xc3	4e8d3427	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d0403	fsite	0xc3	4e8d3427	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d0403	fsite	0xc3	4e8d3427	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
+0x1434d0a1a	ext_scaled	0x68	0x0	Game_PitLane_ExitLimitZone+0x26a	.xtls	decomp:own disasm of Game_PitLane_ExitLimitZone 0x1434d07b0	car state slot lea rax, [rsi + r14] (r14 = id << 4); table via 0x1434d0a1e (add rax, 0x68 right after)
+0x1434d0a1a	fsite	0x26a	4a8d0436	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d0a1a	fsite	0x26a	4a8d0436	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d0a1a	fsite	0x26a	4a8d0436	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
+0x1434b9fff	ext_scaled	0x68	0x8	Game_PitLane_UpdateMovement+0x1c1f	.xtls	decomp:own disasm of Game_PitLane_UpdateMovement 0x1434b83e0	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rdx, qword ptr [rdx + r8 + 8] (r8 = [rsp + 0x58] = id << 4 from 0x1434b881f); table via 0x1434b9ff6 (add rdx, 0x60)
+0x1434b9fff	fsite	0x1c1f	4a8b540208	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9fff	fsite	0x1c1f	4a8b540208	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9fff	fsite	0x1c1f	4a8b540208	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
+0x1434bfdc2	ext_scaled	0x68	0x8	Game_PitLane_IsVehicleEntryBlocked+0x1c2	.xtls	decomp:own disasm of Game_PitLane_IsVehicleEntryBlocked 0x1434bfc00	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rdx, qword ptr [r13 + r15 + 8] (r15 from shl r15, 4 at 0x1434bfc2d); table via 0x1434bfd59 (lea r13, [rsi + 0x60])
+0x1434bfdc2	fsite	0x1c2	4b8b543d08	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c2180	
+0x1434bfdc2	fsite	0x1c2	4b8b543d08	ea	.xtls	scan:relocations.py fsites, start 0x1434aff30	
+0x1434bfdc2	fsite	0x1c2	4b8b543d08	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b24b0	
+0x1434bdedf	ext_scaled	0x68	0x8	Game_PitLane_ApplyPitstopTyres+0x17f	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	car state read (base the PitLaneSystem pairs, index the vehicle id << 4): mov rdx, qword ptr [rdx + rsi + 8]; table via 0x1434bdebc (lea rdx, [rcx + 0x60], rcx = [mgr + 0xae8])
+0x1434bdedf	fsite	0x17f	488b543208	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c02e0	
+0x1434bdedf	fsite	0x17f	488b543208	ea	.xtls	scan:relocations.py fsites, start 0x1434ae090	
+0x1434bdedf	fsite	0x17f	488b543208	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b0610	
+0x1434c4581	ext_scaled	0x68		Game_PitLane_IsReleaseBlockedBy+0x71	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: car state read (base the PitLaneSystem [mgr + 0xae8] at 0x1434c457a, index the car << 4 behind cmp bl, 0x1a): mov rdx, qword ptr [rcx + r15 + 0x68]
+0x1434c4581	fsite	0x71	4a8b543968	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c4581	fsite	0x71	4a8b543968	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c4581	fsite	0x71	4a8b543968	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x1434c46c8	ext_scaled	0x68	0x8	Game_PitLane_IsReleaseBlockedBy+0x1b8	.xtls	scan:build/sixty-pit open3.txt (cfgtaint3.py) and own disasm	image: car state read of the other car (index other << 4, no bound): mov rcx, qword ptr [rcx + r12 + 8]; table via 0x1434c46c0 (add rcx, 0x60, a case of the jump table at 0x1434c45a8 with rcx = [mgr + 0xae8] from 0x1434c457a)
+0x1434c46c8	fsite	0x1b8	4a8b4c2108	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
+0x1434c46c8	fsite	0x1b8	4a8b4c2108	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
+0x1434c46c8	fsite	0x1b8	4a8b4c2108	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	

@@ -85,6 +85,12 @@ struct System {
         std::memcpy(chains[i]->neighbours + aa::NEIGHBOURS_SECOND_AT, &second, 4);
     }
 
+    void wide_masks(uint32_t i, uint64_t first, uint64_t second)
+    {
+        std::memcpy(chains[i]->neighbours + aa::NEIGHBOURS_FIRST_AT, &first, 8);
+        std::memcpy(chains[i]->neighbours + aa::NEIGHBOURS_SECOND_AT, &second, 8);
+    }
+
     void skip(uint32_t i, bool on) { chains[i]->state[aa::STATE_FLAGS_AT] = on ? aa::STATE_SKIP : 0; }
 
     uint32_t first(uint32_t i) const
@@ -220,7 +226,8 @@ static void stock_parity()
             }
         }
     char line[160];
-    std::snprintf(line, sizeof line, "up to 27 cars the core's depths and matrix bytes equal the game's (%llu of %llu tests, %llu with a chain)",
+    std::snprintf(line, sizeof line,
+                  "up to 27 cars the core's depths and matrix bytes equal the game's (%llu of %llu tests, %llu with a chain)",
                   (unsigned long long)same, (unsigned long long)runs, (unsigned long long)nonzero);
     expect(same == runs && nonzero > runs / 8, line);
 }
@@ -235,7 +242,8 @@ static void game_overruns()
     buf[aa::TEST_CAR_AT] = 0;
     Game g{s, buf.data()};
     g.evaluate();
-    expect(g.highest > aa::TEST_FIRST_AT + aa::MATRIX_BYTES, "the game's walk of a 29-car chain writes past its 0x60-byte matrix");
+    expect(g.highest > aa::TEST_FIRST_AT + aa::MATRIX_BYTES,
+           "the game's walk of a 29-car chain writes past its 0x60-byte matrix");
 }
 
 static void line_depths()
@@ -285,11 +293,34 @@ static void high_cars()
     aa::Written w = aa::written(r);
     expect(!aa::stock_bit(w.first, 8, 40 % 27) && aa::stock_bit(w.first, 8, 9),
            "the test's 27x27 matrix keeps only the pairs below 27");
-    expect(!aa::neighbour(0xffffffffu, 32) && !aa::neighbour(0xffffffffu, 63) && aa::neighbour(0x80000000u, 31),
-           "a car past bit 31 of a game mask is never a neighbour");
+    expect(!aa::neighbour(~uint64_t(0), 32, false) && !aa::neighbour(~uint64_t(0), 63, false) &&
+               aa::neighbour(0x80000000u, 31, false),
+           "a car past bit 31 of a stock game mask is never a neighbour");
     buf[aa::TEST_CAR_AT] = 41;
     aa::Result alone = aa::evaluate(rd, addr(buf.data()), addr(s.sys));
     expect(alone.valid && alone.depth_first == 0 && alone.depth_second == 0, "car 41 with an empty mask has no chain");
+}
+
+static void wide()
+{
+    System s(60);
+    s.wide_masks(40, (uint64_t(1) << 45) | (uint64_t(1) << 8), uint64_t(1) << 50);
+    s.wide_masks(45, uint64_t(1) << 40, 0);
+    s.wide_masks(8, uint64_t(1) << 40, 0);
+    s.wide_masks(50, 0, uint64_t(1) << 40);
+    std::vector<uint8_t> buf(aa::TEST_SIZE, 0);
+    auto rd = host_read;
+    buf[aa::TEST_CAR_AT] = 40;
+    aa::Result w = aa::evaluate(rd, addr(buf.data()), addr(s.sys), true);
+    expect(w.valid && w.depth_first == 1 && w.depth_second == 1 && ((w.first[40] >> 45) & 1u) && ((w.first[40] >> 8) & 1u) &&
+               ((w.second[50] >> 40) & 1u) && ((w.either[45] >> 40) & 1u),
+           "with the masks widened car 40 has cars 45 and 8 on one side and 50 on the other");
+    aa::Result n = aa::evaluate(rd, addr(buf.data()), addr(s.sys), false);
+    expect(n.valid && n.depth_first == 1 && n.depth_second == 0 && ((n.first[40] >> 8) & 1u) && !((n.first[40] >> 45) & 1u),
+           "stock masks are read as dwords: car 40 keeps only car 8");
+    expect(aa::neighbour(~uint64_t(0), 63, true) && aa::neighbour(uint64_t(1) << 32, 32, true) &&
+               !aa::neighbour(~uint64_t(0), 64, true),
+           "a widened mask holds every car below 64");
 }
 
 static void skipped_and_bad()
@@ -333,6 +364,7 @@ int main()
     game_overruns();
     line_depths();
     high_cars();
+    wide();
     skipped_and_bad();
     dense_pack();
     if (failed)

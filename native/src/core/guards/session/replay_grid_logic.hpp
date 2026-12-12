@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <string>
 
 namespace runtime::replay_grid {
@@ -98,6 +99,83 @@ public:
         }
         return false;
     }
+};
+
+constexpr uint64_t STATE_LIMIT = 0xffff;
+
+struct SizeRow {
+    std::atomic<uintptr_t> key{0};
+    std::atomic<uint32_t> max{0};
+    uint32_t logged = 0;
+    uint32_t vehicles = 0;
+    char name[48] = {};
+};
+
+class Sizes {
+public:
+    static constexpr size_t ROWS = 1024;
+    static constexpr uint32_t FLOOR = 0x400;
+    static constexpr uint64_t SUMMARY_MS = 60000;
+
+    size_t slot_of(uintptr_t key, bool &fresh)
+    {
+        fresh = false;
+        if (!key)
+            return ROWS;
+        size_t h = (key >> 4) % ROWS;
+        for (size_t k = 0; k < ROWS; k++) {
+            SizeRow &r = rows[(h + k) % ROWS];
+            uintptr_t expected = 0;
+            if (r.key.compare_exchange_strong(expected, key)) {
+                fresh = true;
+                return (h + k) % ROWS;
+            }
+            if (expected == key)
+                return (h + k) % ROWS;
+        }
+        return ROWS;
+    }
+    bool grows(size_t slot, uint64_t state) const
+    {
+        return slot < ROWS && state > rows[slot].max.load(std::memory_order_relaxed);
+    }
+    bool note(size_t slot, uint64_t state, uint32_t vehicles, const char *name)
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (!grows(slot, state))
+            return false;
+        SizeRow &r = rows[slot];
+        if (name && !r.name[0])
+            snprintf(r.name, sizeof r.name, "%s", name);
+        const uint32_t now = state > 0xffffffffull ? 0xffffffffu : uint32_t(state);
+        r.max.store(now, std::memory_order_relaxed);
+        r.vehicles = vehicles;
+        const bool crossed = now > STATE_LIMIT && r.logged <= STATE_LIMIT;
+        if (now < FLOOR || (r.logged && now < uint64_t(r.logged) + r.logged / 4 && !crossed))
+            return false;
+        r.logged = now;
+        return true;
+    }
+    bool summary_due(uint64_t now_ms)
+    {
+        uint64_t last = last_summary.load(std::memory_order_relaxed);
+        if (!last)
+            return last_summary.compare_exchange_strong(last, now_ms) && false;
+        return now_ms - last >= SUMMARY_MS && last_summary.compare_exchange_strong(last, now_ms);
+    }
+    template <class F> void each_big(F &&f)
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        for (const SizeRow &r : rows)
+            if (r.key.load(std::memory_order_relaxed) && r.max.load(std::memory_order_relaxed) >= FLOOR)
+                f(r);
+    }
+    const SizeRow &row(size_t slot) const { return rows[slot]; }
+
+private:
+    SizeRow rows[ROWS];
+    std::mutex lock;
+    std::atomic<uint64_t> last_summary{0};
 };
 
 inline std::atomic<int64_t> session_vehicles{-1};

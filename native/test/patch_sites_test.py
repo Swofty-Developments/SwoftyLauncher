@@ -409,6 +409,19 @@ class Generate(Fixture):
         put(self.list, LIST + RELOCATE_ENTRY)
         self.assertEqual(self.problems(), [])
 
+    def test_function_scoped_rows_may_end_with_a_frame(self):
+        self.write('core/a/relocate.cpp', RELOCATE)
+        self.write('core/a/plans.cpp', PLANS_FN.replace('.fn = {"Game_Func", AT_1}}', '.fn = {"Game_Func", AT_1}, .frame = FRAME}'))
+        self.write('core/runtime/build_proof.hpp', BUILD_PROOF)
+        put(self.list, LIST + RELOCATE_ENTRY)
+        self.assertEqual(self.problems(), [])
+        saved, ps.BUILDS = ps.BUILDS, None
+        try:
+            _, rows = self.generate()
+        finally:
+            ps.BUILDS = saved
+        self.assertEqual(rows[(KB_SHA, 'Game_Func+0x10', 'bytes')]['rva'], 0x5010)
+
     def test_function_scoped_rows_name_bindings(self):
         self.write('core/a/relocate.cpp', RELOCATE)
         self.write('core/a/plans.cpp', PLANS_FN.replace('"Game_Func", AT_1', '"Game_Nope", AT_1'))

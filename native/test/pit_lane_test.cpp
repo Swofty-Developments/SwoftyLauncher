@@ -88,8 +88,8 @@ struct PairFixture {
 
 void test_system_pair_lifetime()
 {
-    expect(pit::system_pair_offset(26) == 0 && pit::system_pair_offset(27) == 0x320 &&
-               pit::system_pair_offset(63) == 0x560 && pit::system_pair_offset(64) == 0,
+    expect(pit::system_pair_offset(26) == 0 && pit::system_pair_offset(27) == 0x320 && pit::system_pair_offset(63) == 0x560 &&
+               pit::system_pair_offset(64) == 0,
            "append-only lookup maps exactly IDs 27..63");
     PairFixture fixture;
     auto allocator = fixture.allocator();
@@ -103,15 +103,12 @@ void test_system_pair_lifetime()
                fault.what == pit::PairFailure::occupied && fault.id == 63,
            "a dirty appended pair refuses initialization before the first allocation");
     fixture.owner.back() = std::byte{};
-    expect(pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS &&
-               fixture.frees == 0 && fixture.native_request && fixture.stock_intact(),
+    expect(pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS && fixture.frees == 0 &&
+               fixture.native_request && fixture.stock_intact(),
            "initialization allocates only appended states with the native size and alignment request");
     constexpr unsigned char defaults[pit::STATE_SIZE] = {
-        0, 0, 0x80, 0x3f, 1, 0, 0, 0,
-        1, 0x7a, 0x7a, 0x7a, 0, 0, 0, 0,
-        1, 0, 0x7a, 0x7a, 0, 0, 0, 0,
-        0, 0, 0x80, 0xbf, 0x7a, 0x7a, 0x7a, 0x7a,
-        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0x80, 0x3f, 1, 0, 0,    0,    1,    0x7a, 0x7a, 0x7a, 0, 0, 0, 0, 1, 0, 0x7a, 0x7a,
+        0, 0, 0,    0,    0, 0, 0x80, 0xbf, 0x7a, 0x7a, 0x7a, 0x7a, 0, 0, 0, 0, 0, 0, 0,    0,
     };
     bool matches = true;
     for (uint32_t id = pit::STOCK_VEHICLES; id < cap::VEHICLES; ++id) {
@@ -133,8 +130,8 @@ void test_system_pair_lifetime()
            "duplicate state addresses refuse release before any native free");
     pit::write_system_pair(fixture.owner, pit::system_pair_offset(63), last);
 
-    expect(pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == pit::EXTRA_PAIRS &&
-               fixture.stock_intact() && fixture.tail_empty(),
+    expect(pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == pit::EXTRA_PAIRS && fixture.stock_intact() &&
+               fixture.tail_empty(),
            "release consumes only the complete appended table");
     bool reverse = true;
     for (size_t i = 0; i < pit::EXTRA_PAIRS; ++i)
@@ -238,10 +235,8 @@ void test_system_pair_owner_proof()
                cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 63) == 0x560,
            "the shared extension layout agrees with the stock and appended pair addresses");
     expect(cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 26 << 4, 1) + (26 << 4) + 0x68 == 0x10208 &&
-               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 27 << 4, 1) + (27 << 4) + 0x68 ==
-                   0x10328 &&
-               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 63 << 4, 1) + (63 << 4) + 0x68 ==
-                   0x10568,
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 27 << 4, 1) + (27 << 4) + 0x68 == 0x10328 &&
+               cap::scaled_base(pit::SYSTEM_PAIR_EXTENSION, extension, 0x10000, 63 << 4, 1) + (63 << 4) + 0x68 == 0x10568,
            "a car state read [sys + (id << 4) + 0x68] reads 26 in place and 27..63 in the extension, past the garage "
            "states");
     expect(pit::SYSTEM_GARAGE_END_OLD <= extension.start, "the garage states stay below the extension");
@@ -271,16 +266,16 @@ void test_system_pair_owner_proof()
            "stock allocation size cannot issue a grown owner proof");
     const auto proof = lifetime.ready(first.owner);
     const auto unrelated = separate.ready(other.owner);
-    expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() &&
-               !lifetime.ready(other.owner).owner && !lifetime.state(proof, 27),
+    expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() && !lifetime.ready(other.owner).owner &&
+               !lifetime.state(proof, 27),
            "ready records only one owner and offers no child before construction");
     pit::PairFault fault;
     expect(!lifetime.constructed(proof, other.owner.data(), first.allocator(), &fault) &&
                fault.what == pit::PairFailure::not_ready && fault.value == other.owner.data() &&
                !lifetime.constructed(unrelated, first.owner.data(), first.allocator()) && first.attempts == 0,
            "an unrelated proof or constructor result cannot allocate any appended child");
-    expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) &&
-               !lifetime.state(proof, 26) && !lifetime.state(proof, 64) && !lifetime.state(unrelated, 27) &&
+    expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) && !lifetime.state(proof, 26) &&
+               !lifetime.state(proof, 64) && !lifetime.state(unrelated, 27) &&
                lifetime.state(proof, 27) == first.states.front().bytes.data() &&
                lifetime.state(proof, 63) == first.states.back().bytes.data(),
            "matching construction enables only appended IDs of its own allocation");
@@ -289,8 +284,8 @@ void test_system_pair_owner_proof()
     expect(!lifetime.state(proof, 27) && !lifetime.release(proof) && first.frees == 0,
            "a substituted writable state cannot be returned or released as this owner's acquired child");
     pit::write_system_pair(first.owner, pit::system_pair_offset(27), pair);
-    expect(lifetime.release(proof) && !lifetime.state(proof, 27) && !lifetime.release(proof) &&
-               first.frees == pit::EXTRA_PAIRS && first.stock_intact() && first.tail_empty(),
+    expect(lifetime.release(proof) && !lifetime.state(proof, 27) && !lifetime.release(proof) && first.frees == pit::EXTRA_PAIRS &&
+               first.stock_intact() && first.tail_empty(),
            "successful release consumes its owner proof and preserves stock");
     expect(separate.release(unrelated) && other.attempts == 0 && other.frees == 0,
            "an owner released before construction never calls the child allocator");
@@ -348,6 +343,37 @@ int main()
                "and record 27 in the extension, not the manager's system link at +0xae8");
         expect(cap::scaled_base(pit::MANAGER_RECORDS, l, table, 63 << 4, 1) + (63 << 4) + 8 == mgr + l.end - 8,
                "record 63 is the extension's last word");
+    }
+    {
+        uint64_t cursor = pit::MANAGER_SIZE;
+        cap::ExtLayout records, boxes, handles;
+        char error[160] = {};
+        const bool placed =
+            cap::extension_place(pit::MANAGER_RECORDS, pit::MANAGER_SIZE, cursor, records, error, sizeof error) &&
+            cap::extension_place(pit::MANAGER_BOX_RECORDS, pit::MANAGER_SIZE, cursor, boxes, error, sizeof error) &&
+            cap::extension_place(pit::MANAGER_BOX_HANDLES, pit::MANAGER_SIZE, cursor, handles, error, sizeof error);
+        expect(placed, "the box record and box handle extensions fit the manager after its record pairs");
+        expect(boxes.start == records.end && boxes.end == boxes.start + (cap::VEHICLES - 13) * 0x90 &&
+                   handles.start == boxes.end + 8 && handles.end == handles.start + (cap::VEHICLES - 13) * 8,
+               "boxes 13..63 follow the record pairs, their handles after them at the stock handles' alignment");
+        expect(cap::slot_offset(pit::MANAGER_BOX_RECORDS, boxes, 12) == 0x40 + 12 * 0x90,
+               "box 12's record stays in place for the 13th team");
+        expect(cap::slot_offset(pit::MANAGER_BOX_RECORDS, boxes, pit::SAFETY_CAR_BOX) ==
+                   int64_t(boxes.start) + (pit::SAFETY_CAR_BOX - 13) * 0x90,
+               "the safety car's box record is in the extension");
+        expect(cap::slot_offset(pit::MANAGER_BOX_HANDLES, handles, 12) == 0x790 + 12 * 8 &&
+                   cap::slot_offset(pit::MANAGER_BOX_HANDLES, handles, 13) == handles.start,
+               "box 12's handle stays below the spline cache, box 13's starts the handle extension");
+        uint64_t mgr = 0x20000;
+        expect(cap::scaled_limit(pit::MANAGER_BOX_RECORDS, 1) == 13 * 0x90,
+               "an index scaled by 1 is the box times 0x90 (lea rax, [rax + rax*8]; shl rax, 4)");
+        expect(cap::scaled_base(pit::MANAGER_BOX_RECORDS, boxes, mgr, 12 * 0x90, 1) + 12 * 0x90 + 0x40 == mgr + 0x40 + 12 * 0x90,
+               "[mgr + rax + 0x40] reads box 12's record in place");
+        expect(cap::scaled_base(pit::MANAGER_BOX_RECORDS, boxes, mgr, 13 * 0x90, 1) + 13 * 0x90 + 0x40 == mgr + boxes.start,
+               "and box 13's in the extension, not box handle 0 at +0x790");
+        expect(cap::scaled_base(pit::MANAGER_BOX_HANDLES, handles, mgr, 13, 8) + 13 * 8 + 0x790 == mgr + handles.start,
+               "[mgr + box*8 + 0x790] for box 13 reads the handle extension, not spline seat 0 at +0x7f8");
+        expect(pit::MANAGER_BOX_RECORDS.step_at == 0xb0 - 0x40, "the box loop's walk sits at +0x70 of each record");
     }
     test_system_pair_lifetime();
     test_stock_state_alias();

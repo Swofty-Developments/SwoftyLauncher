@@ -421,12 +421,16 @@
 
 [log session/replay_grid_guard.cpp]
 [replay] holder classes of the Steam build do not match; %zu classes found by scanning this build
+[replay] sizes, %u cars now: %zu recordables of 1 KB or more
+[replay] sizes (bytes/cars): %s
+[replay] sizes: %s state %llu bytes with %u cars (holder %llu, the recorder stores at most %llu)
 %s
 %s
 [replay] a recordable the recorder could not hold has no stored state; it keeps its current state instead of reading an empty one
 [replay] read guard: %s: the hook failed: %s
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
+[replay] sizes: measuring every recordable's state (diagnostics)
 
 [log session/session_enter.cpp]
 [session] name hash decision took %llu us (memo %d hits, %d misses)
