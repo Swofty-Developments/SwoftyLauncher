@@ -156,8 +156,9 @@ pub const ART: [(&str, &str); 3] = [
 /// Where the game's own UI files are, for pictures a track takes from its base track.
 pub const GAME_UI: &str = "coui://UIGameFace/";
 
-/// Races_Tracks columns a slot takes from its base track. The slot keeps its id, name, history and feeder series.
-const TRACK_COLUMNS: &str = "CountryID, Laps, TrackLength, TypeOfTrack, FastestLap, FastestLapDriverID, \
+/// Races_Tracks columns a slot takes from its base track, the first Grand Prix and lap record included. The slot keeps
+/// its id, name, history and feeder series.
+const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrack, FastestLap, FastestLapDriverID, \
      FastestLapYear, SafetyCarChance, PitLaneTimeLoss, GreenFlagTimeLoss, SafetyCarTimeLoss, \
      StartFinishLineOffset, SprintLaps";
 

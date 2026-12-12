@@ -137,11 +137,11 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
     let c = Connection::open(&path).unwrap();
     c.execute_batch(
         "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, Name TEXT, CountryID INTEGER, Laps INTEGER,
-            TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
+            FirstRace INTEGER, TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
             SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
             StartFinishLineOffset REAL, SprintLaps INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
-         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
-         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
+         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
+         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
          CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
             TemperatureMax REAL, WeekOfYear INTEGER, TemperatureSkew REAL, WeekendType INTEGER,
             StartingWeekDay INTEGER, Disabled INTEGER NOT NULL DEFAULT 0);
@@ -190,14 +190,15 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         "db": { "SafetyCarChance": 0.5 } }),
     );
     let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
-    let row: (String, i64, i64, f64, f64, i64) = c
+    let row: (String, i64, i64, i64, f64, f64, i64) = c
         .query_row(
-            "SELECT Name, CountryID, Laps, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks WHERE TrackID = 16",
+            "SELECT Name, CountryID, Laps, FirstRace, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks \
+             WHERE TrackID = 16",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .unwrap();
-    assert_eq!(row, ("Sochi".into(), 12, 50, 5.412, 0.5, 0));
+    assert_eq!(row, ("Sochi".into(), 12, 50, 2004, 5.412, 0.5, 0));
     let templates: Vec<(i64, i64, i64)> = c
         .prepare("SELECT TrackID, WeekOfYear, Disabled FROM Races_Templates ORDER BY TrackID")
         .unwrap()

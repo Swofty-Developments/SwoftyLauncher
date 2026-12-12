@@ -207,7 +207,7 @@
       }
     },
     "db": {
-      "description": "Races_Tracks fields to set on the slot's row, by column name, on top of the base track's values (for example `{ \"SafetyCarChance\": 0.5 }`).",
+      "description": "Races_Tracks fields to set on the slot's row, by column name, on top of the base track's values (for example `{ \"SafetyCarChance\": 0.5 }` or `{ \"FirstRace\": 2026 }`).",
       "type": "object",
       "additionalProperties": {
         "type": [
