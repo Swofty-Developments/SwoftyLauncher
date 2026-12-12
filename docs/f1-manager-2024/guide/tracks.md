@@ -5,11 +5,16 @@ description: Custom tracks in F1 Manager 2024 take a track slot. The free Sochi 
 
 # Custom tracks
 
-A custom track takes one of the game's track slots. Turn its addon on in the **Library** and press **Play**: the track's level, race data, database row, name and minimap go into the build. The **Tracks** page of the in-game **SWOFTY** menu lists every custom track and its slot.
+A custom track takes one of the game's track slots. Turn its addon on in the **Library** and press **Play**: the track's level, race data, database row, name and minimap go into the build. The **Tracks** page of the in-game **SWOFTY** menu lists every custom track with its minimap, its country, its slot, its laps and length when the addon gives them, and its addon:
 
-![The SWOFTY menu's Tracks page: Bahrain Reverse, Bahrain, replaces Sochi](/screenshots/f1-manager-2024/swofty-menu-tracks.png)
+```text
+Bahrain Reverse
+Bahrain  ·  new track, Sochi slot  ·  Bahrain Reverse
+```
 
-<!-- TODO(docs): lib/menu.js words every slot "replaces <slot>", free slots too; follow it if uicore changes it. Screenshot proof/track/03 was taken on core 0.1.0 (its footer says core v0.1.0); retake on std 1.0.0 with the track lane's committed addon. -->
+A track in a stock track's slot says `replaces Imola`.
+
+<!-- TODO(docs): from the uicore lane's core.js applyTrackRecords and lib/menu.js (9a24bd655). The old screenshot (proof/track/03, core 0.1.0, "replaces Sochi") no longer matches and is removed; add a retake of the Tracks page on std 1.0.0. -->
 
 ## Slots
 
