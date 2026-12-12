@@ -410,7 +410,6 @@ impl Shell {
 
     fn mini_profile(&self, f: &Friend, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let user = &f.user;
-        let tint = super::avatar::accent(user).unwrap_or(p.accent);
         let profile = self.social.data.profiles.get(&user.id);
         let id = user.id.clone();
         let fact = |label: &'static str, value: String| {
@@ -434,7 +433,12 @@ impl Shell {
             .bg(p.chrome)
             .border_l_1()
             .border_color(p.border_variant)
-            .child(div().h(px(72.)).w_full().bg(tint.opacity(0.55)))
+            .child(
+                self.banner_fill(&super::profile::Banner::of(user, p), None, p)
+                    .h(px(72.))
+                    .w_full()
+                    .flex_shrink_0(),
+            )
             .child(
                 v_flex()
                     .px(px(16.))
