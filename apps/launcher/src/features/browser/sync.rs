@@ -29,7 +29,7 @@ pub(super) struct Fetched {
     pub(super) rooms: Option<std::result::Result<RoomListing, String>>,
 }
 
-pub(super) fn images<'a>(
+pub(crate) fn images<'a>(
     dir: &Path,
     urls: impl IntoIterator<Item = &'a String>,
     known: &BTreeSet<String>,
@@ -500,6 +500,26 @@ impl Shell {
 
     pub(super) fn open_details(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.root_focus, cx);
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
         self.browse(View::Addon(id.to_owned()), cx);
+    }
+
+    /// Opens Discover on an addon's page from a link: `<addon id>`, then optionally `:<tab>` and, for the
+    /// Comments tab, `:<comment id>` to scroll to.
+    pub(crate) fn open_addon_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        let mut parts = link.splitn(3, ':');
+        let Some(id) = parts.next().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        match (DetailTab::named(parts.next().unwrap_or_default()), parts.next()) {
+            (DetailTab::Comments, Some(comment)) => {
+                crate::features::comments::open_comment(self, id, comment, cx)
+            }
+            (tab, _) => {
+                self.discover_addon(id, cx);
+                self.browser.detail_tab = tab;
+            }
+        }
     }
 }

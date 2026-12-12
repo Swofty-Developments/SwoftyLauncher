@@ -7,6 +7,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::detail_cards::detail_about;
 use super::*;
+use crate::features::ads::Unit;
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::scale::px;
@@ -216,7 +217,11 @@ impl Shell {
         )
     }
 
-    pub(super) fn browser_detail(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn browser_detail(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let tab = self.browser.detail_tab;
+        if tab == DetailTab::Comments && !self.browser.comments.shows(id) {
+            self.load_comments(id, cx);
+        }
         let Some(listed) = self.browser.find(id) else {
             return div().into_any_element();
         };
@@ -225,23 +230,34 @@ impl Shell {
         let mono = cx.theme().mono_font_family.clone();
         let installed = self.installed_version(&a.id);
         let loading = full.is_none() && self.browser.loading.contains(id);
-        let side = v_flex()
-            .w(px(SIDE_W))
-            .flex_shrink_0()
-            .gap(px(16.))
-            .children(self.ad_addon(SIDE_W, p))
-            .children(self.published_by(listed, p, cx))
-            .children(self.more_from(listed, p, cx))
-            .child(self.browser_versions(a, installed.as_ref(), loading, &mono, p));
-        let main = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(16.))
-            .children(self.browser_gallery(a, p, cx))
-            .children(self.trend_chart(a, p))
-            .child(detail_about(a, &mono, p));
+        let content = match tab {
+            DetailTab::Overview => {
+                let side = v_flex()
+                    .w(px(SIDE_W))
+                    .flex_shrink_0()
+                    .gap(px(16.))
+                    .children(self.published_by(listed, p, cx))
+                    .children(self.more_from(listed, p, cx));
+                let main = v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(16.))
+                    .children(self.browser_gallery(a, p, cx))
+                    .children(self.trend_chart(a, p))
+                    .child(detail_about(a, &mono, p));
+                h_flex()
+                    .items_start()
+                    .gap(px(16.))
+                    .child(main)
+                    .child(side)
+                    .into_any_element()
+            }
+            DetailTab::Comments => self.comments_tab(listed, p, cx),
+            DetailTab::Versions => self
+                .browser_versions(a, installed.as_ref(), loading, &mono, p)
+                .into_any_element(),
+        };
         let body = v_flex()
-            .id("browser-detail")
             .px(px(GUTTER))
             .pt(px(18.))
             .pb(px(24.))
@@ -251,7 +267,56 @@ impl Shell {
             .children(self.browser_failure(a, installed.is_some(), cx))
             .children(self.browser_needs(listed, installed.is_some()))
             .child(self.browser_facts(listed, a, installed.as_ref(), &mono, p))
-            .child(h_flex().items_start().gap(px(16.)).child(main).child(side));
-        self.scroll_area(body, cx).into_any_element()
+            .child(self.detail_tabs(listed, a, p, cx))
+            .child(content);
+        let page = v_flex()
+            .id("browser-detail")
+            .children(self.ad_band(Unit::Addon, self.layout.content_width, p))
+            .child(body);
+        self.scroll_area(page, cx).into_any_element()
+    }
+
+    /// Overview · Comments (n) · Versions, under the facts.
+    fn detail_tabs(&self, listed: &Addon, a: &Addon, p: Palette, cx: &mut Context<Self>) -> Div {
+        let comments = self.browser.comments.count_for(listed);
+        let versions = a.listed().len();
+        let tab = |which: DetailTab, text: String| {
+            let on = self.browser.detail_tab == which;
+            div()
+                .id(SharedString::from(format!("browser-detail-tab-{which:?}")))
+                .h(px(40.))
+                .px(px(4.))
+                .mr(px(20.))
+                .flex()
+                .items_center()
+                .border_b_2()
+                .border_color(if on { p.accent } else { transparent_black() })
+                .text_size(px(14.))
+                .font_weight(if on {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if on { p.text } else { p.text_muted })
+                .cursor_pointer()
+                .hover(move |s| s.text_color(p.text))
+                .child(text)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.browser.detail_tab = which;
+                    cx.notify();
+                }))
+        };
+        h_flex()
+            .border_b_1()
+            .border_color(p.border_variant)
+            .child(tab(DetailTab::Overview, tr("Overview").to_owned()))
+            .child(tab(
+                DetailTab::Comments,
+                trf!("Comments ({count})", count = comments),
+            ))
+            .child(tab(
+                DetailTab::Versions,
+                trf!("Versions ({count})", count = versions),
+            ))
     }
 }

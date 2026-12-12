@@ -229,6 +229,7 @@ impl Shell {
             Ok(page) if page.starts_with("profile:") => {
                 shell.open_profile(Some(page.trim_start_matches("profile:").to_owned()), cx);
             }
+            Ok(page) if page.starts_with("addon:") => shell.open_addon_link(&page["addon:".len()..], cx),
             Ok(page) if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = shell

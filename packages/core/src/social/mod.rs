@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod client;
 pub mod clock;
+pub mod comments;
 pub mod events;
 pub mod mock;
 
