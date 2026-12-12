@@ -35,12 +35,27 @@ bool CapabilityDef::needs_grant(std::string_view method) const
     return false;
 }
 
+const std::vector<std::string> *CapabilityDef::method_rows(std::string_view method) const
+{
+    for (const auto &[m, rows] : methods)
+        if (m == method)
+            return &rows;
+    return nullptr;
+}
+
 const std::vector<CapabilityDef> &capability_defs()
 {
     static const std::vector<CapabilityDef> defs = [] {
         std::vector<CapabilityDef> d;
         for (const auto &c : SWOFTY_F1M_CAP_ROWS)
-            d.push_back({c.name, c.session, split(c.rows)});
+            d.push_back({c.name, c.session, split(c.rows), {}});
+        for (const auto &m : SWOFTY_F1M_METHOD_ROWS) {
+            if (!m.capability)
+                continue;
+            for (auto &c : d)
+                if (c.name == m.capability)
+                    c.methods.emplace_back(m.method, split(m.rows));
+        }
         return d;
     }();
     return defs;
@@ -57,6 +72,7 @@ const CapabilityDef *capability_def(std::string_view name)
 void CapabilityTable::compute(const TableInputs &in, const std::vector<CapabilityDef> &defs)
 {
     defs_ = defs;
+    row_missing_ = in.row_missing;
     statuses_.clear();
     for (const auto &d : defs_) {
         Status s;
@@ -87,6 +103,13 @@ Status CapabilityTable::status(std::string_view name) const
     return Status::unavailable("unknown capability " + std::string(name));
 }
 
+void CapabilityTable::set_unavailable(std::string_view name, const std::string &reason)
+{
+    for (auto &[n, s] : statuses_)
+        if (n == name && s.ok())
+            s = Status::unavailable(reason);
+}
+
 std::string CapabilityTable::json() const
 {
     swofty::json::Object o;
@@ -101,14 +124,18 @@ Status CapabilityTable::check_call(std::string_view capability, std::string_view
     Status s = status(capability);
     if (!s.ok())
         return s;
-    if (addon && !arm.allows(*addon, capability))
-        return Status::refused((addon->empty() ? std::string("the call names no addon") : *addon + " did not list " +
-                                                                                               std::string(capability) +
-                                                                                               " in its native permissions"));
     const CapabilityDef *def = nullptr;
     for (const auto &d : defs_)
         if (d.name == capability)
             def = &d;
+    if (const auto *rows = def ? def->method_rows(method) : nullptr)
+        for (const auto &row : *rows)
+            if (!row_missing_ || !row_missing_(row).empty())
+                return Status::unavailable(row);
+    if (addon && !arm.allows(*addon, capability))
+        return Status::refused((addon->empty() ? std::string("the call names no addon") : *addon + " did not list " +
+                                                                                               std::string(capability) +
+                                                                                               " in its native permissions"));
     if (def && def->needs_grant(method) && !(grant && grant->covers(capability)))
         return Status::refused(std::string(capability) + "." + std::string(method) +
                                " needs a session grant; the launcher writes one when it starts the game for a room");

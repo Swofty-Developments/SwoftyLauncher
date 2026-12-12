@@ -1,10 +1,104 @@
 #include "sites.hpp"
 
+#include <cstdio>
 #include <cstring>
 
 #include "pattern_scan.h"
 
 namespace f1m {
+
+namespace {
+
+const Section *section_of(const std::vector<Section> &sections, uintptr_t at, size_t n)
+{
+    for (const auto &s : sections) {
+        auto lo = reinterpret_cast<uintptr_t>(s.start);
+        if (at >= lo && at - lo <= s.size && s.size - (at - lo) >= n)
+            return &s;
+    }
+    return nullptr;
+}
+
+std::string hex(uintptr_t v)
+{
+    char buf[24];
+    std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(v));
+    return buf;
+}
+
+int32_t disp32(uintptr_t at)
+{
+    int32_t d;
+    std::memcpy(&d, reinterpret_cast<const void *>(at), 4);
+    return d;
+}
+
+// Resolves a row that matched once at `match`: its site and target, or why not.
+void resolve_one(const SwoftyF1mSiteRow &row, uintptr_t match, const std::vector<Section> &sections, RowResult &res)
+{
+    res.match = match;
+    switch (row.resolve) {
+    case SWOFTY_F1M_RESOLVE_ADDR:
+        res.site = res.address = match + static_cast<uintptr_t>(row.anchor);
+        break;
+    case SWOFTY_F1M_RESOLVE_RIPREL: {
+        res.site = match + static_cast<uintptr_t>(row.insn);
+        uintptr_t end = res.site + static_cast<uintptr_t>(row.len);
+        if (row.len < 5 || !section_of(sections, res.site, static_cast<size_t>(row.len))) {
+            res.why = "its rip-relative instruction does not fit in the image";
+            return;
+        }
+        res.address = end + static_cast<uintptr_t>(static_cast<intptr_t>(disp32(end - 4)));
+        break;
+    }
+    case SWOFTY_F1M_RESOLVE_REL32: {
+        res.site = match + static_cast<uintptr_t>(row.insn);
+        if (!section_of(sections, res.site, 5)) {
+            res.why = "its call does not fit in the image";
+            return;
+        }
+        uint8_t op = *reinterpret_cast<const uint8_t *>(res.site);
+        if (op != 0xE8 && op != 0xE9) {
+            res.why = "the instruction at its site is not a call or jmp";
+            return;
+        }
+        res.address = res.site + 5 + static_cast<uintptr_t>(static_cast<intptr_t>(disp32(res.site + 1)));
+        break;
+    }
+    default:
+        res.why = "unknown resolve kind " + std::to_string(row.resolve);
+        return;
+    }
+    if (!section_of(sections, res.address, 1)) {
+        res.why = "its target " + hex(res.address) + " is outside the exe's image";
+        res.address = 0;
+        return;
+    }
+    if (row.expect) {
+        int want[64];
+        int n = parse_pattern(row.expect, want, 64);
+        if (n <= 0) {
+            res.why = "its expected bytes do not parse";
+            res.address = 0;
+            return;
+        }
+        if (!section_of(sections, res.address, static_cast<size_t>(n))) {
+            res.why = "its expected bytes run past the image";
+            res.address = 0;
+            return;
+        }
+        auto *at = reinterpret_cast<const uint8_t *>(res.address);
+        for (int i = 0; i < n; i++)
+            if (want[i] >= 0 && at[i] != want[i]) {
+                res.why = "the bytes at its target are not the ones it expects";
+                res.address = 0;
+                return;
+            }
+    }
+    res.thunk = row.thunk != 0;
+}
+
+} // namespace
 
 const SwoftyF1mKnownBuild *known_build(std::string_view sha256)
 {
@@ -26,53 +120,81 @@ const SwoftyF1mKnownBuild *known_build(std::string_view sha256)
 
 std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, const std::vector<Section> &sections)
 {
-    std::vector<RowResult> out;
-    out.reserve(count);
+    std::vector<RowResult> out(count);
+    std::vector<std::vector<int>> pats(count);
+    std::vector<int> hits(count, 0);
+    std::vector<uintptr_t> first(count, 0);
+    std::vector<bool> searched(count, false);
+    std::vector<ScanPattern> scan;
     for (size_t r = 0; r < count; r++) {
-        RowResult res;
-        res.id = rows[r].id;
+        out[r].id = rows[r].id;
         if (!rows[r].pattern) {
-            res.why = "not found yet (no signature for this build)";
-            out.push_back(std::move(res));
+            out[r].why = "not found yet (no signature for this build)";
             continue;
         }
-        int pat[512];
-        int n = parse_pattern(rows[r].pattern, pat, 512);
+        pats[r].resize(512);
+        int n = parse_pattern(rows[r].pattern, pats[r].data(), 512);
         int a1, a2;
-        if (n <= 0 || !pick_anchors(pat, n, &a1, &a2)) {
-            res.why = "its signature does not parse";
-            out.push_back(std::move(res));
+        if (n <= 0 || !pick_anchors(pats[r].data(), n, &a1, &a2)) {
+            out[r].why = "its signature does not parse";
+            pats[r].clear();
             continue;
         }
-        int hits = 0;
-        uintptr_t first = 0;
-        bool searched = false;
-        for (const auto &s : sections) {
-            if (rows[r].section && s.name != rows[r].section)
+        pats[r].resize(static_cast<size_t>(n));
+    }
+    for (const auto &s : sections) {
+        std::vector<size_t> which;
+        scan.clear();
+        for (size_t r = 0; r < count; r++) {
+            if (pats[r].empty() || (rows[r].section && s.name != rows[r].section))
                 continue;
-            searched = true;
-            uintptr_t at = 0;
-            int h = scan_range(s.start, s.start + s.size, pat, n, a1, a2, &at);
-            if (h && !hits)
-                first = at;
-            hits += h;
+            searched[r] = true;
+            ScanPattern p{};
+            p.pat = pats[r].data();
+            p.n = static_cast<int>(pats[r].size());
+            pick_anchors(p.pat, p.n, &p.a1, &p.a2);
+            scan.push_back(p);
+            which.push_back(r);
         }
-        if (!searched)
-            res.why = std::string("the exe has no ") + (rows[r].section ? rows[r].section : "section") + " section";
-        else if (!hits)
-            res.why = "no match on this build";
-        else if (hits > 1)
-            res.why = std::to_string(hits) + " matches on this build (needs exactly one)";
+        if (scan.empty())
+            continue;
+        std::vector<int> h(scan.size(), 0);
+        std::vector<uintptr_t> f(scan.size(), 0);
+        MultiScan ms;
+        if (!multi_prepare(&ms, scan.data(), static_cast<int>(scan.size()))) {
+            for (size_t j = 0; j < scan.size(); j++)
+                h[j] = scan_range(s.start, s.start + s.size, scan[j].pat, scan[j].n, scan[j].a1, scan[j].a2, &f[j]);
+        } else {
+            multi_scan_range(&ms, s.start, s.start + s.size, h.data(), f.data());
+            multi_free(&ms);
+        }
+        for (size_t j = 0; j < scan.size(); j++) {
+            size_t r = which[j];
+            if (h[j] && !hits[r])
+                first[r] = f[j];
+            hits[r] += h[j];
+        }
+    }
+    for (size_t r = 0; r < count; r++) {
+        if (pats[r].empty())
+            continue;
+        if (!searched[r])
+            out[r].why = std::string("the exe has no ") + (rows[r].section ? rows[r].section : "section") + " section";
+        else if (!hits[r])
+            out[r].why = "no match on this build";
+        else if (hits[r] > 1)
+            out[r].why = std::to_string(hits[r]) + " matches on this build (needs exactly one)";
         else
-            res.address = first;
-        out.push_back(std::move(res));
+            resolve_one(rows[r], first[r], sections, out[r]);
     }
     return out;
 }
 
 std::vector<RowResult> resolve_rows(const std::vector<Section> &sections)
 {
-    return resolve_rows(SWOFTY_F1M_SITE_ROWS, sizeof SWOFTY_F1M_SITE_ROWS / sizeof *SWOFTY_F1M_SITE_ROWS, sections);
+    return resolve_rows(SWOFTY_F1M_SITE_ROWS, site_row_count(), sections);
 }
+
+size_t site_row_count() { return sizeof SWOFTY_F1M_SITE_ROWS / sizeof *SWOFTY_F1M_SITE_ROWS; }
 
 } // namespace f1m
