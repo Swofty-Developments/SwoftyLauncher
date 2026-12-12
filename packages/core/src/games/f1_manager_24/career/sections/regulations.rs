@@ -12,12 +12,11 @@ pub(super) const DOMAIN: Domain = Domain {
 fn regulations(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "e.ChangeID",
-        row_label: "e.Name".into(),
+        row_label: "char(30) || e.Name".into(),
         locked: "0",
         from: "FROM Regulations_Enum_Changes e ORDER BY e.ChangeID".into(),
         fields: Builder::new()
             .proven()
-            .show("name", "Regulation", Kind::Text, "e.Name")
             .edit(
                 "value",
                 "Value",

@@ -850,7 +850,8 @@ fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
     };
     let on = intro(&data);
     assert_eq!(on.label, "Swofty startup intro");
-    assert_eq!((on.value, on.default), (true.into(), true.into()));
+    let default = serde_json::Value::Bool(movies::ON_BY_DEFAULT);
+    assert_eq!((on.value, on.default), (default.clone(), default));
     SHELF
         .set_core_option(&data, movies::STARTUP_INTRO, false.into())
         .unwrap();

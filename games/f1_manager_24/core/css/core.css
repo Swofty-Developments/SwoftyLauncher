@@ -210,6 +210,7 @@
 }
 
 .swofty-row-icon {
+    flex-shrink: 0;
     width: 9vh;
     height: 5.4vh;
     margin-right: 2vh;
@@ -220,6 +221,9 @@
     display: flex;
     flex-direction: column;
     flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    min-width: 0;
 }
 
 .swofty-row-title {
@@ -234,34 +238,26 @@
 }
 
 .swofty-row-right {
-    font-size: 1.8vh;
-    color: rgba(255, 255, 255, 0.8);
+    flex-shrink: 0;
+    font-size: 1.5vh;
+    color: rgba(255, 255, 255, 0.5);
     margin-left: 2vh;
 }
 
 .swofty-empty {
+    display: flex;
+    flex-grow: 1;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
     font-size: 1.9vh;
     color: rgba(255, 255, 255, 0.6);
-    padding: 2vh 0;
+    padding: 2vh 10vh;
 }
 
 .swofty-about {
     display: flex;
     flex-direction: column;
-}
-
-.swofty-about-mark {
-    font-family: DisplayFont, F1Font, sans-serif;
-    font-size: 7vh;
-    font-weight: bold;
-    letter-spacing: 1vh;
-    color: #f7f4f1;
-}
-
-.swofty-about-line {
-    font-size: 2.2vh;
-    color: #e10600;
-    margin-bottom: 3vh;
 }
 
 .swofty-about-url {
@@ -359,12 +355,14 @@
 .swofty-option-control {
     display: flex;
     flex-direction: row;
+    flex-shrink: 0;
     align-items: center;
     margin-left: 2vh;
 }
 
 .swofty-option-value {
     display: flex;
+    flex-shrink: 0;
     justify-content: center;
     min-width: 12vh;
     padding: 0.6vh 1.2vh;

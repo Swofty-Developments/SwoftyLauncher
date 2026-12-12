@@ -87,7 +87,8 @@ An option has one value per player, read with `std.option(key)` and `std.options
   toggle switches on a click, a choice or a slider steps with `<` and `>`; with a controller, up/down select an
   option and left/right or A change it. That change applies **live**:
   `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
-  at once. The change holds in that view while the game runs. Gameface writes nothing to disk, so the next start
+  at once. The change holds in every view while the game runs: the main menu, team management and the race weekend
+  each pick it up within a second, with the same `option` event. Gameface writes nothing to disk, so the next start
   uses the launcher's value again: to keep a value, set it in the launcher.
 
 `std.setOption(key, value)` makes the same live change from the addon's own code, such as its menu page.

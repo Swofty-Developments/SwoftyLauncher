@@ -540,6 +540,7 @@ impl Shell {
             Place::Section(_) if open.people() && open.layout == super::Layout::Cards => {
                 self.career_people(p, cx)
             }
+            Place::Section("career") => self.career_sheet(p, cx),
             Place::Section(_) => self.career_section(p, cx),
             Place::Inbox => self.career_inbox(p, cx),
             Place::Tables => self.career_tables(p, cx),

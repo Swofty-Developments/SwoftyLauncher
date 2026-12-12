@@ -347,8 +347,8 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let (row, made) = career.add_row(&section, from)?;
-                println!("row {row} added to {section}");
                 write(root, &mut career, &made)?;
+                println!("row {row} added to {section}");
             }
             Self::RemoveRow {
                 save,

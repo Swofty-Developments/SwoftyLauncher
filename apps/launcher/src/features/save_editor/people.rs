@@ -287,7 +287,6 @@ impl Shell {
         let code = text_of(view, row, "code");
         let country = text_of(view, row, "country");
         let age = text_of(view, row, "age");
-        let seat = text_of(view, row, "seat");
         let until = text_of(view, row, "until");
         let salary = text_of(view, row, "salary");
         let avg = average(view, row);
@@ -298,9 +297,6 @@ impl Shell {
         }
         if !age.is_empty() {
             facts.push(trf!("Age {age}", age = age));
-        }
-        if !seat.is_empty() && team.is_some() {
-            facts.push(trf!("Seat {seat}", seat = seat));
         }
         if !until.is_empty() && team.is_some() {
             facts.push(trf!("Until {season}", season = until));
@@ -376,32 +372,40 @@ impl Shell {
                     })),
             )
             .child(
-                h_flex()
-                    .gap(px(8.))
+                div()
                     .text_size(px(12.))
                     .text_color(p.text_muted)
-                    .child(div().flex_1().min_w_0().truncate().child(facts.join(" · ")))
-                    .when(!salary.is_empty() && team.is_some(), |d| {
-                        d.child(salary.to_owned())
-                    }),
+                    .truncate()
+                    .child(facts.join(" · ")),
             )
             .child(
-                h_flex().justify_end().child(
-                    Button::new(SharedString::from(format!("career-compare-{id}")))
-                        .ghost()
-                        .tap_sm()
-                        .compact()
-                        .icon(if comparing {
-                            IconName::SquareCheck
-                        } else {
-                            IconName::Square
-                        })
-                        .label(tr("Compare"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.career_compare(id, cx)
-                        })),
-                ),
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(p.text_muted)
+                            .when(team.is_some(), |d| d.child(salary.to_owned())),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("career-compare-{id}")))
+                            .ghost()
+                            .tap_sm()
+                            .compact()
+                            .icon(if comparing {
+                                IconName::SquareCheck
+                            } else {
+                                IconName::Square
+                            })
+                            .label(tr("Compare"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.career_compare(id, cx)
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -533,7 +537,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn career_panel_field(
+    pub(super) fn career_panel_field(
         &self,
         view: &View,
         r: usize,

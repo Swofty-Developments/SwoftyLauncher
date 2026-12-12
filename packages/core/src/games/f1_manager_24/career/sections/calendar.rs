@@ -72,10 +72,7 @@ fn new_race(w: &mut Writer, new: &New) -> Result<i64> {
 fn races(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "r.RaceID",
-        row_label:
-            "'Round ' || (SELECT count(*) FROM Races r2 WHERE r2.SeasonID = r.SeasonID AND r2.Day <= r.Day) \
-                    || char(31) || char(30) || rt.Name"
-                .into(),
+        row_label: "char(30) || rt.Name".into(),
         locked: "r.State = 2",
         from: "FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
                WHERE r.SeasonID = (SELECT CurrentSeason FROM Player_State) ORDER BY r.Day"
