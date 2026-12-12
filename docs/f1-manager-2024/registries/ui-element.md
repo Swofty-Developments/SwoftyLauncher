@@ -98,7 +98,7 @@ define(["require", "exports"], function (require, exports) {
 - **`live`**: with `replace` and `overlay`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
 - **`when`**: applies the record only while one of the addon's options matches. See [Conditions](/f1-manager-2024/std/#conditions).
 
-<!-- TODO(docs): overlay and when are in the uicore lane's schema (d892fc7f3), not yet in core/std/elements.js; prove both in game. The build (build/records.rs) claims an element for mode replace only, so two overlays of one element don't conflict there yet: tell build/uicore (an x-target-when in the schema or a build change). -->
+<!-- TODO(docs): overlay and when are in the uicore lane's schema (d892fc7f3), not yet in core/std/elements.js; prove both in game. The build claims an element for replace and overlay (build/records.rs, 743c94bf2). -->
 
 The component gets `props.std`, `props.data`, `props.element`, the element's key, and `props.stock`, the props the game gave the stock element.
 

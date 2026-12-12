@@ -63,7 +63,7 @@ database: changed by swofty.f1m-bahrain-reverse
 placed …/zzzz_swofty_P.pak (3f2a91c0d4be)
 placed …/zzzz_swofty_P.utoc (a81c3e09f27d)
 placed …/zzzz_swofty_P.ucas (5d07b1e2c6aa)
-the game's pak folder also has files the launcher leaves alone: SepangReplaceBahrain_P.pak
+the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak
 asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212T214500
 F1 Manager 2024 started (pid 41234) after 9.8 s
 ```
@@ -124,17 +124,23 @@ Turning every addon off does the same at the next apply. Restoring while the gam
 
 ## The SWOFTY menu
 
-With Swofty Std in the build, the game's main menu has a **SWOFTY** button next to **Options** and **Credits**. It opens the **SWOFTY** menu:
+With Swofty Std in the build, the game's main menu has a **SWOFTY** button in its row of small buttons, next to **Options** and **Credits**.
+
+![The F1 Manager 2024 main menu with the SWOFTY button at the end of its bottom row](/screenshots/f1-manager-2024/main-menu-swofty.png)
+
+It opens the **SWOFTY** menu:
 
 - **Addons**: every addon that is on, with its version and author. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
-- **About**: Swofty Std's version and the launcher that built the session.
+- **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
 - A page for each addon that adds one.
 
+![The SWOFTY menu's About page: Swofty Std v1.0.0, Swofty Core v0.2.0, Swofty Launcher v1.11.4](/screenshots/f1-manager-2024/swofty-menu-about.png)
+
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it.
 
-<!-- TODO(docs): add the in-game screenshot from /mnt/work/F1/f1m/proof/uicore/ once it exists. -->
+<!-- TODO(docs): screenshots from proof/uicore/std-02 and std-05 (2026-12-12). The close button shows as a box there; retake once uicore's close-button fix (uncommitted lib/menu.js) is proven. -->
 
 ## Send Logs
 
@@ -146,13 +152,13 @@ f1_manager_24/
 ├── applied.json           the files the launcher placed for the game
 ├── applying.json          when a Play or restore stopped halfway
 ├── sessions/<stamp>/      the launcher's newest sessions
-├── logs/                  the game's two newest Unreal logs
-└── crash/<report>/        the newest crash report, without its minidump
+├── logs/                  the game's two newest Unreal logs, when it wrote any
+└── crash/<report>/        the newest crash report, with its minidump when it is under 2 MB
 ```
 
-`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files the launcher keeps for the game, the addons on and the errors in the newest Unreal log.
+`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files the launcher keeps for the game, the addons on, and the newest crash report's time and error message.
 
-The game writes its Unreal logs to `%LOCALAPPDATA%\F1Manager24\Saved\Logs` on Windows and to `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Logs` in the Steam library on Linux.
+The game as sold writes no log. A crash leaves a report in `%LOCALAPPDATA%\F1Manager24\Saved\Crashes` on Windows and in `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Crashes` in the Steam library on Linux.
 
 ## Where the files are
 
