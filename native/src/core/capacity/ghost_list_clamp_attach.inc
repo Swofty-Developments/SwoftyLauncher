@@ -7,7 +7,8 @@
 // increment, so the cars past the 27th in a list are left out of that pass; they belong to a later port of the update
 // with lists of 64.
 //
-// SWOFTY_CAP_GHOST_LIST_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_GHOST_LIST_CLAMP=1 turns it on (off by default). When the ghost lists hooks attached
+// (ghost_lists_attach.inc, SWOFTY_CAP_GHOST_LISTS=1) the lists hold 64 cars and the clamp stands down.
 namespace ghost_list_clamp_attach {
 
 constexpr const char *NAME = "vehicle ghost list clamp";
@@ -51,6 +52,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_GHOST_LIST_CLAMP"))
         return;
+    if (ghost_lists_attach::active.load(std::memory_order_acquire)) {
+        swofty::log("[cap] %s stands down: the ghost lists hooks hold %u cars per list", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{AFTER_FIRST_RVA, AFTER_FIRST}, {AFTER_SECOND_RVA, AFTER_SECOND}};
     const exact_attach::ExactHook hooks[] = {{{PUSH_FIRST_RVA, PUSH_FIRST}, push_first},
                                              {{PUSH_SECOND_RVA, PUSH_SECOND}, push_second}};

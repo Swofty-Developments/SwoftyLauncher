@@ -57,6 +57,7 @@ helper core/capacity/placement_attach.inc \breplace\(p
 helper core/capacity/ruleset_entries_attach.inc \battach\(NAME,
 helper core/capacity/session_bounds_attach.inc \battach\(NAME,
 helper core/capacity/steering_wheel_clamp_attach.inc \battach\(NAME,
+helper core/capacity/ghost_lists_attach.inc \battach\(NAME,
 helper core/capacity/ghost_list_clamp_attach.inc \battach\(NAME,
 helper core/capacity/ers_use_clamp_attach.inc \battach\(NAME,
 helper core/capacity/overtake_stats_attach.inc \battach\(NAME,
@@ -127,6 +128,8 @@ core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, hooks)) => mi
 core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, marks)) => mid image-rows steam_1_0_145 STORES
 core/capacity/steering_wheel_clamp_attach.inc: void install() => none
 core/capacity/steering_wheel_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam steering wheel shader builder loop bound")) => mid image steam_1_0_145 RVA
+core/capacity/ghost_lists_attach.inc: void install() => none
+core/capacity/ghost_lists_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam vehicle ghost update lists")) => mid image steam_1_0_145 PUSH_A_RVA PUSH_B_RVA SORT_B_RVA SORT_A_RVA READ_COUNT_RVA
 core/capacity/ghost_list_clamp_attach.inc: void install() => none
 core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam vehicle ghost update list push")) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
 core/capacity/failure_weights_attach.inc: void install() => none

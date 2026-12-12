@@ -42,10 +42,20 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         uint64_t *stray = nullptr;
     };
     std::vector<Gap> gaps(sets.size());
+    Layout layout;
+    if (!finishing_layout(p, layout))
+        return refuse(p, nullptr, "ports are placed from the plan's finish only");
     size_t count = 0;
     for (size_t k = 0; k < sets.size(); k++) {
-        if (!finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
-            return refuse(p, nullptr, "ports are placed from the plan's finish only");
+        if (sets[k].extension != NO_EXTENSION && !finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
+            return refuse(p, nullptr, "a port set names an extension the plan does not have");
+        for (const Port &pt : sets[k].ports) {
+            if (sets[k].extension == NO_EXTENSION && !pt.sites.empty())
+                return refuse(p, pt.site, "it has extension sites in a set with no extension");
+            for (const Rewrite &r : pt.rewrites)
+                if (move_of(p, r.from) < 0 || moved(p, layout, r.from) != r.to)
+                    return refuse(p, pt.site, "a rewrite does not name a field the plan moves, or not to where it moves it");
+        }
         count += sets[k].ports.size();
     }
     if (!count)
@@ -96,18 +106,21 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return refuse(p, nullptr, "no memory within rip-relative reach of the image for the ports");
     auto release = [&] { VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE); };
     std::memset(reinterpret_cast<void *>(block), 0xcc, total);
-    size_t sites = 0;
+    size_t sites = 0, rewrites = 0;
+    static constexpr Extension NONE{};
     for (const Placed &pl : placed) {
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
         const Gap &g = gaps[pl.set];
+        const size_t x = sets[pl.set].extension;
         Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
-                        to, pl.port->sites, p.extensions[sets[pl.set].extension], g.gap, reinterpret_cast<uint8_t *>(stubs),
-                        stubs, g.stray);
+                        to, pl.port->sites, x == NO_EXTENSION ? NONE : p.extensions[x], g.gap,
+                        reinterpret_cast<uint8_t *>(stubs), stubs, g.stray, pl.port->rewrites);
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);
         }
         sites += pl.port->sites.size();
+        rewrites += pl.port->rewrites.size();
     }
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void *>(block), total, PAGE_EXECUTE_READ, &old)) {
@@ -142,11 +155,11 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return false;
     }
     for (const Placed &pl : placed)
-        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites)", p.name, pl.port->site,
-                    (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at), (unsigned long long)pl.body,
-                    pl.port->sites.size());
-    swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites", p.name, placed.size(),
-                (unsigned long long)block, sites);
+        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites, %zu moved fields)", p.name,
+                    pl.port->site, (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at),
+                    (unsigned long long)pl.body, pl.port->sites.size(), pl.port->rewrites.size());
+    swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites, %zu moved fields", p.name,
+                placed.size(), (unsigned long long)block, sites, rewrites);
     return true;
 }
 

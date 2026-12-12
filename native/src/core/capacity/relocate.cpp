@@ -8,6 +8,7 @@
 #include "core/diagnostics/field_census.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_steering_wheel.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
@@ -1006,6 +1007,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/ruleset_entries_attach.inc"
 #include "core/capacity/session_bounds_attach.inc"
 #include "core/capacity/steering_wheel_clamp_attach.inc"
+#include "core/capacity/ghost_lists_attach.inc"
 #include "core/capacity/ghost_list_clamp_attach.inc"
 #include "core/capacity/failure_weights_attach.inc"
 #include "core/capacity/grid_order_attach.inc"
@@ -1050,6 +1052,7 @@ void apply_all()
     ruleset_entries_attach::install();
     session_bounds_attach::install();
     steering_wheel_clamp_attach::install();
+    ghost_lists_attach::install();
     ghost_list_clamp_attach::install();
     failure_weights_attach::install();
     grid_order_attach::install();
@@ -1135,6 +1138,15 @@ bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray
         return false;
     gap = f.layout.ext[x].gap;
     stray = f.strays;
+    return true;
+}
+
+bool finishing_layout(const Plan &p, Layout &layout)
+{
+    const Finishing &f = finishing();
+    if (f.plan != &p)
+        return false;
+    layout = f.layout;
     return true;
 }
 
