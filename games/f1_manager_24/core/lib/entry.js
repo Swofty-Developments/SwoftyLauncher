@@ -63,8 +63,10 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
             log.core.warn("MainMenu or MenuButton not found: using the fallback SWOFTY button");
             return false;
         }
-        if (Inner.prototype.render.__swofty)
+        if (Inner.prototype.render.__swofty) {
+            deps.Inner = Inner;
             return true;
+        }
         const original = Inner.prototype.render;
         const icon = base + "img/swofty.svg";
         const patched = function () {
@@ -92,15 +94,27 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         };
         patched.__swofty = true;
         Inner.prototype.render = patched;
+        deps.Inner = Inner;
         return true;
     }
 
     function refreshMainMenu() {
         try {
             const root = document.querySelector(".MainMenu_root");
+            const target = deps && deps.Inner;
             let component = root && root._component;
-            if (component && typeof component.forceUpdate === "function")
-                component.forceUpdate();
+            let refreshed = false;
+            for (let depth = 0; component && depth < 10; ++depth, component = component._component) {
+                if (target && !(component instanceof target))
+                    continue;
+                if (typeof component.forceUpdate === "function") {
+                    component.forceUpdate();
+                    refreshed = true;
+                }
+                break;
+            }
+            if (!refreshed && root && root._component && typeof root._component.forceUpdate === "function")
+                root._component.forceUpdate();
         }
         catch (e) {
             log.core.warn("cannot refresh the main menu", e);
