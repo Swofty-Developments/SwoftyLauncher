@@ -10,6 +10,7 @@ use swofty_formats::pkg::{Node, Pkg, is_pkg};
 
 use super::ailine::{self, Spacing};
 use super::grid;
+use super::instances;
 use crate::content::track_package::TrackPackage;
 use crate::{Error, Result, io_err};
 
@@ -829,6 +830,19 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             }
         }
     }
+    let mut trees = BTreeMap::new();
+    for r in file.erp.resources.iter().filter(|r| r.kind() == "WOInstances") {
+        // A layer that does not read is left to the game; this only counts.
+        if let Some(layer) = file
+            .load(r)
+            .ok()
+            .and_then(|res| res.fragments.first()?.data().ok())
+            .and_then(|data| Pkg::parse(&data).ok())
+        {
+            instances::count_layer(&layer, &mut trees);
+        }
+    }
+    placement.notes.extend(instances::note(&trees));
     match extend_grid(&file, code, input.cars, packer) {
         Ok(Some((i, res, ext))) => {
             repointed.insert(i, res);
@@ -917,7 +931,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// The file beside a placed archive that keeps what placing it found, read instead of the track's archive
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
-const KEPT_VERSION: u32 = 3;
+const KEPT_VERSION: u32 = 4;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1290,6 +1304,71 @@ mod tests {
             ailine::fixed_note(pkg.display_name(), &placement.spaced),
             "fixed the AI pit lane of Test Ring so F1 25 doesn't crash when an AI car drives it"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_tree_model_placed_too_often_is_noted_and_kept() {
+        use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, STORED};
+        let dir = std::env::temp_dir().join(format!("swofty-place-trees-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = TrackPackage::parse(crate::content::track_package::tests::OKAYAMA_LIKE.as_bytes()).unwrap();
+        let fragment = |raw: Vec<u8>| Fragment::new(*b"temp", raw.len() as u64, 0x10, STORED, raw);
+        let resource = |name: &str, kind: &str, fragments: Vec<Fragment>| Resource {
+            name: name.into(),
+            kind: swofty_formats::erp::kind(kind).unwrap(),
+            unk: vec![0; 4],
+            fragments,
+            hash: [0; 16],
+        };
+        let layer = |name: &str, model: &str, n: usize| {
+            let bytes = instances::tests::layer(instances::tests::trees(model, n))
+                .to_bytes()
+                .unwrap();
+            resource(
+                &format!("eaid://environment_package/tracks/testring/wep/{name}.woi"),
+                "WOInstances",
+                vec![fragment(bytes)],
+            )
+        };
+        let mut header = [0u8; HEADER_LEN];
+        header[..4].copy_from_slice(MAGIC);
+        header[4..8].copy_from_slice(&3u32.to_le_bytes());
+        let bytes = Erp {
+            header,
+            version: 3,
+            resources: vec![
+                resource(&world_eaid("testring", "common"), "WEP", vec![fragment(vec![0])]),
+                layer("speedtrees", "st_spruce", 3000),
+                layer("forest", "st_spruce", 1500),
+                layer("park", "st_birch", 3900),
+            ],
+        }
+        .to_bytes()
+        .unwrap();
+        std::fs::write(dir.join(&pkg.erp), bytes).unwrap();
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+        };
+        let want = "its world places the tree model st_spruce_a_01 4500 times;";
+        let placement = place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        let trees: Vec<&String> = placement
+            .notes
+            .iter()
+            .filter(|n| n.contains("tree model"))
+            .collect();
+        assert_eq!(trees.len(), 1);
+        assert!(trees[0].starts_with(want), "{}", trees[0]);
+        assert!(!trees[0].contains("st_birch"));
+        let again = place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        assert!(again.notes.iter().any(|n| n.starts_with(want)));
         std::fs::remove_dir_all(&dir).ok();
     }
 
