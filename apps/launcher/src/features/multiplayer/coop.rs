@@ -19,6 +19,16 @@ use crate::ui::theme::Palette;
 use crate::ui::{Callout, EmptyState, badge};
 
 impl Shell {
+    /// Opens the Co-op page with career `id` marked in its list, once the list has it; one it doesn't list just
+    /// opens the page.
+    pub(crate) fn open_coop_career(&mut self, id: String, cx: &mut Context<Self>) {
+        self.rooms.careers.focus = Some(id);
+        self.open_page(Page::Coop, cx);
+        if self.navigation.page != Page::Coop {
+            self.rooms.careers.focus = None;
+        }
+    }
+
     /// The Co-op page for a player Co-op isn't on for yet.
     pub(crate) fn coop_locked(&self) -> AnyElement {
         v_flex()
@@ -34,6 +44,7 @@ impl Shell {
     /// The Co-op page's main column: starting a career and joining a partner's by its invite code, and the
     /// player's careers.
     pub(crate) fn coop_column(&mut self, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        self.rooms.careers.settle_focus();
         let careers = &self.rooms.careers;
         let listing = careers.listing();
         let title = match &listing {
@@ -292,6 +303,7 @@ impl Shell {
         let busy = self.rooms.occupied() || careers.offer() != Offer::Ready;
         let starting = (self.rooms.starting.is_some() && careers.pick == Pick::Saved(id.to_owned()))
             || careers.preparing.as_deref() == Some(id);
+        let focused = careers.focus.as_deref() == Some(id);
         // Only the player who started a career records its addons, and not while a room plays it.
         let addons = career.owned.then(|| {
             let ask = id.to_owned();
@@ -337,7 +349,8 @@ impl Shell {
         } else {
             let pick = Pick::Saved(id.to_owned());
             Button::new(SharedString::from(format!("coop-continue-{id}")))
-                .outline()
+                .when(focused, |b| b.primary())
+                .when(!focused, |b| b.outline())
                 .h(px(32.))
                 .px(px(18.))
                 .label(tr("Continue"))
@@ -358,6 +371,7 @@ impl Shell {
             .gap(px(14.))
             .items_center()
             .when(!first, |d| d.border_t_1().border_color(p.border_variant))
+            .when(focused, |d| d.bg(p.accent.opacity(0.12)))
             .child(badge(icon, 36., p))
             .child(
                 v_flex()

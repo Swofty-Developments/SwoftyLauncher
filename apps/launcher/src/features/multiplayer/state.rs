@@ -375,6 +375,7 @@ impl Multiplayer {
         (self.dialog, self.error) = (dialog, error);
         if left == Page::Coop {
             self.careers.refused = None;
+            self.careers.focus = None;
         }
     }
 

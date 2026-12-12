@@ -1046,6 +1046,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let open = career.career_id.clone();
         let partner = career.partner.as_ref().map(|u| {
             let id = u.id.clone();
             h_flex()
@@ -1114,7 +1115,7 @@ impl Shell {
                     .outline()
                     .small()
                     .label(tr("Continue in Co-op"))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Coop, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_coop_career(open.clone(), cx))),
             )
             .into_any_element()
     }

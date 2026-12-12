@@ -83,6 +83,8 @@ pub(crate) struct Careers {
     pub(super) account: Option<String>,
     /// The saved career whose season addons go into its set before its room opens.
     pub(super) preparing: Option<String>,
+    /// The career a profile's Continue in Co-op asked the page to show, marked in the list while it lists it.
+    pub(super) focus: Option<String>,
 }
 
 impl Careers {
@@ -118,6 +120,21 @@ impl Careers {
     /// Whether an answer asked for with the sign-in `token` is still this account's to take.
     pub(crate) fn is_for(&self, token: &str) -> bool {
         self.account.as_deref() == Some(token)
+    }
+
+    /// Forgets the career a profile asked to show once the careers have read without it.
+    pub(super) fn settle_focus(&mut self) {
+        let keep = match self.listing() {
+            Listing::Loading => true,
+            Listing::Careers(list) => self
+                .focus
+                .as_ref()
+                .is_some_and(|id| list.iter().any(|c| &c.career_id == id)),
+            _ => false,
+        };
+        if !keep {
+            self.focus = None;
+        }
     }
 
     /// What the page shows where its careers go: the careers once any are listed, else why there are none.
