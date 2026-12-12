@@ -64,7 +64,8 @@
     },
     "hidden": {
       "type": "boolean",
-      "default": false
+      "default": false,
+      "description": "true keeps the option out of the launcher's settings: the addon still reads its value (the default unless set another way)"
     }
   },
   "allOf": [

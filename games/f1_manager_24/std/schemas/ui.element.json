@@ -21,7 +21,7 @@
     },
     "props": {
       "type": "object",
-      "description": "replace: passed to the component as props.props"
+      "description": "replace: passed to the component as props.data"
     },
     "live": {
       "type": "boolean",
