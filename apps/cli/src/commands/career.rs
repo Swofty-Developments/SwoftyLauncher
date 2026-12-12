@@ -122,7 +122,7 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
-        about = "Make a preset across the whole save (max-facilities, equal-cars) and write the save back after a backup"
+        about = "Make a preset across the whole save (max-facilities, equal-cars, underdog) and write the save back after a backup"
     )]
     Preset {
         save: String,

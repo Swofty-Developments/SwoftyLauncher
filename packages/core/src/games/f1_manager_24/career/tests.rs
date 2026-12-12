@@ -682,6 +682,37 @@ fn equal_cars_gives_every_f1_car_the_grids_average() {
 }
 
 #[test]
+fn underdog_gives_the_slowest_chassis_the_grids_best_parts() {
+    let (_, path) = fixture("underdog");
+    let mut career = Career::open(&path).unwrap();
+    career.preset("underdog").unwrap();
+    let stat = |design: i64, stat: i64| -> (f64, f64) {
+        career
+            .db()
+            .conn
+            .query_row(
+                "SELECT Value, UnitValue FROM Parts_Designs_StatValues WHERE DesignID = ?1 AND PartStat = ?2",
+                [design, stat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    let (wing, unit) = stat(2, 7);
+    assert!(
+        (wing - 548.0).abs() < 1e-6 && (unit - 4.1).abs() < 1e-9,
+        "{wing} {unit}"
+    );
+    assert_eq!(stat(4, 7), (548.0, 4.1));
+    assert_eq!(stat(1, 10), (500.0, 90.0));
+    assert!(
+        career
+            .changes()
+            .iter()
+            .all(|c| c.label == "Preset: Underdog" || c.label.starts_with("Preset: Underdog ("))
+    );
+}
+
+#[test]
 fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
     let (_, path) = fixture("grid");
     let mut career = Career::open(&path).unwrap();

@@ -30,7 +30,26 @@ pub const PRESETS: &[Preset] = &[
         proven: false,
         run: equal_cars,
     },
+    Preset {
+        id: "underdog",
+        title: "Underdog",
+        about: "The slowest F1 chassis takes the grid's best value for each stat of each of its parts (the engine, ERS \
+                and gearbox stay their supplier's).",
+        proven: false,
+        run: underdog,
+    },
 ];
+
+/// The part stats of every car fitted to an F1 team, as a query's `fitted` (DesignID, TeamID) and `stats` (the
+/// stat's rowid, the team, the part type, the stat, UnitValue, Value).
+const FITTED: &str = "fitted AS (SELECT DISTINCT l.DesignID, l.TeamID FROM Parts_CarLoadout l JOIN Teams t \
+       ON t.TeamID = l.TeamID WHERE t.Formula = 1 AND l.DesignID IS NOT NULL), \
+     stats AS (SELECT v.rowid AS id, f.TeamID AS team, d.PartType AS part, v.PartStat AS stat, v.UnitValue AS unit, \
+       v.Value AS value FROM Parts_Designs_StatValues v JOIN Parts_Designs d ON d.DesignID = v.DesignID \
+       JOIN fitted f ON f.DesignID = v.DesignID)";
+
+/// The part stats that make a car quicker, on one 0-1000 scale: all but durability and the game's retired ones.
+const PACE: &str = "stat NOT IN (11, 12, 15)";
 
 pub fn find(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id.eq_ignore_ascii_case(id))
@@ -66,20 +85,45 @@ fn max_facilities(w: &mut Writer) -> Result<()> {
 }
 
 fn equal_cars(w: &mut Writer) -> Result<()> {
-    let stats: Vec<(i64, f64, f64)> = w
-        .db()
+    let stats = targets(
+        w,
+        &format!(
+            "WITH {FITTED} SELECT DISTINCT s.id, a.unit, a.value FROM stats s JOIN (SELECT part, stat, \
+             avg(unit) AS unit, avg(value) AS value FROM (SELECT DISTINCT id, part, stat, unit, value FROM stats) \
+             GROUP BY part, stat) a ON a.part = s.part AND a.stat = s.stat ORDER BY s.id"
+        ),
+    )?;
+    put_stats(w, stats)
+}
+
+fn underdog(w: &mut Writer) -> Result<()> {
+    let stats = targets(
+        w,
+        &format!(
+            "WITH {FITTED}, chassis AS (SELECT * FROM stats WHERE part >= 3), \
+             slowest AS (SELECT team FROM chassis WHERE {PACE} GROUP BY team ORDER BY avg(value), team LIMIT 1) \
+             SELECT DISTINCT s.id, b.unit, b.value FROM chassis s JOIN (SELECT part, stat, max(unit) AS unit, \
+               max(value) AS value FROM chassis GROUP BY part, stat) b ON b.part = s.part AND b.stat = s.stat \
+             WHERE s.team = (SELECT team FROM slowest) ORDER BY s.id"
+        ),
+    )?;
+    put_stats(w, stats)
+}
+
+/// The (rowid, UnitValue, Value) a query gives for part stats.
+fn targets(w: &Writer, query: &str) -> Result<Vec<(i64, f64, f64)>> {
+    w.db()
         .conn
-        .prepare(
-            "WITH fitted AS (SELECT DISTINCT l.DesignID FROM Parts_CarLoadout l JOIN Teams t ON t.TeamID = l.TeamID \
-               WHERE t.Formula = 1 AND l.DesignID IS NOT NULL), \
-             stats AS (SELECT v.rowid AS id, d.PartType AS part, v.PartStat AS stat, v.UnitValue AS unit, \
-               v.Value AS value FROM Parts_Designs_StatValues v JOIN Parts_Designs d ON d.DesignID = v.DesignID \
-               WHERE v.DesignID IN (SELECT DesignID FROM fitted)) \
-             SELECT s.id, a.unit, a.value FROM stats s JOIN (SELECT part, stat, avg(unit) AS unit, avg(value) AS value \
-               FROM stats GROUP BY part, stat) a ON a.part = s.part AND a.stat = s.stat ORDER BY s.id",
-        )
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
-        .map_err(sql)?;
+        .prepare(query)
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .map_err(sql)
+}
+
+/// Sets each part stat's UnitValue and then its Value, leaving one the UnitValue already moved close enough.
+fn put_stats(w: &mut Writer, stats: Vec<(i64, f64, f64)>) -> Result<()> {
     for (rowid, unit, value) in stats {
         for (column, v) in [("UnitValue", unit), ("Value", value)] {
             let now = w.db().cell("Parts_Designs_StatValues", rowid, column)?.real();
