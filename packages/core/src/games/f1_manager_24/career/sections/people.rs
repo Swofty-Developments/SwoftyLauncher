@@ -72,7 +72,14 @@ fn staff(db: &Db, id: &str) -> Result<Spec> {
             "LastName",
         );
     if staff_type == 0 {
-        b = b.edit("code", "Code", Kind::Name, "d", "Staff_DriverData", "DriverCode");
+        b = b
+            .edit("code", "Code", Kind::Name, "d", "Staff_DriverData", "DriverCode")
+            .show(
+                "number",
+                "Number",
+                Kind::Int,
+                "(SELECT min(n.Number) FROM Staff_DriverNumbers n WHERE n.CurrentHolder = b.StaffID)",
+            );
     }
     b = b
         .edit(
