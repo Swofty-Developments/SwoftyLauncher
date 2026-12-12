@@ -12,6 +12,7 @@ pub mod online;
 pub mod platform;
 pub mod profile;
 pub mod session;
+pub mod social;
 pub mod store;
 pub mod tls;
 pub mod tools;

@@ -1,0 +1,550 @@
+//! Friends, presence, direct messages, notifications, room chat and addon comments: the types of the server's
+//! social API (`/v1/social/*`, `/v1/mp/lobbies/{code}/chat`, `/v1/addons/{id}/comments`), one to one with
+//! the contract. Every optional field defaults, and unknown fields and event types are ignored, so an older
+//! launcher keeps working against a newer server.
+
+use serde::{Deserialize, Serialize};
+
+/// Someone as every social list shows them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UserCard {
+    pub id: String,
+    #[serde(default)]
+    pub handle: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub badges: Vec<Badge>,
+    /// Only for the caller's friends and the caller themself.
+    #[serde(default)]
+    pub presence: Option<Presence>,
+    /// On a comment's author: `publisher` or `staff`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Badge {
+    Staff,
+    Supporter,
+    Creator,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Presence {
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub activity: Option<Activity>,
+    #[serde(default)]
+    pub since: i64,
+}
+
+/// What other people see. `Invisible` is only ever the caller's own chosen status.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Online,
+    Away,
+    Dnd,
+    Invisible,
+    #[default]
+    #[serde(other)]
+    Offline,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Activity {
+    #[serde(default)]
+    pub kind: ActivityKind,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub room: Option<RoomRef>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityKind {
+    #[default]
+    Launcher,
+    Playing,
+    Room,
+    Coop,
+    TimeTrial,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoomRef {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub members: u32,
+    #[serde(default)]
+    pub seats: u32,
+    #[serde(default)]
+    pub joinable: bool,
+}
+
+/// What the launcher tells the server it is doing (`PUT /v1/social/presence`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivityReport {
+    pub kind: ActivityKind,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub user: UserCard,
+    #[serde(default)]
+    pub bio: String,
+    #[serde(default)]
+    pub team: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub member_since: i64,
+    #[serde(default)]
+    pub showcase: Vec<String>,
+    #[serde(default)]
+    pub published: Vec<String>,
+    #[serde(default)]
+    pub stats: ProfileStats,
+    #[serde(default)]
+    pub friendship: Friendship,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub mutual: u32,
+    /// Only on the caller's own profile.
+    #[serde(default)]
+    pub privacy: Option<Privacy>,
+    /// Only on the caller's own profile: the status they chose, `Invisible` included.
+    #[serde(default)]
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileStats {
+    #[serde(default)]
+    pub friends: u32,
+    #[serde(default)]
+    pub comments: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Friendship {
+    #[serde(rename = "self")]
+    Me,
+    Friends,
+    Incoming,
+    Outgoing,
+    Blocked,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Privacy {
+    /// `everyone` or `nobody`.
+    #[serde(default = "everyone")]
+    pub requests: String,
+    /// `friends` or `nobody`.
+    #[serde(default = "friends")]
+    pub messages: String,
+    #[serde(default = "yes")]
+    pub activity: bool,
+    /// `friends` or `nobody`.
+    #[serde(default = "friends")]
+    pub room_join: String,
+}
+
+impl Default for Privacy {
+    fn default() -> Self {
+        Self {
+            requests: everyone(),
+            messages: friends(),
+            activity: true,
+            room_join: friends(),
+        }
+    }
+}
+
+fn everyone() -> String {
+    "everyone".into()
+}
+
+fn friends() -> String {
+    "friends".into()
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The fields `PATCH /v1/social/me` changes; `None` leaves a field alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ProfileEdit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    /// `Some(None)` clears the team.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub showcase: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<Privacy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unread {
+    #[serde(default)]
+    pub messages: u32,
+    #[serde(default)]
+    pub notifications: u32,
+    #[serde(default)]
+    pub requests: u32,
+}
+
+/// `GET /v1/social/me`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub profile: Profile,
+    #[serde(default)]
+    pub unread: Unread,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Friend {
+    #[serde(flatten)]
+    pub user: UserCard,
+    #[serde(default)]
+    pub since: i64,
+    #[serde(default)]
+    pub unread: u32,
+    #[serde(default)]
+    pub last_message_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FriendRequest {
+    pub id: String,
+    pub user: UserCard,
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// `GET /v1/social/friends`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Friends {
+    #[serde(default)]
+    pub friends: Vec<Friend>,
+    #[serde(default)]
+    pub incoming: Vec<FriendRequest>,
+    #[serde(default)]
+    pub outgoing: Vec<FriendRequest>,
+    #[serde(default)]
+    pub blocked: Vec<UserCard>,
+}
+
+/// One direct message. `at` is in milliseconds; ids sort by time.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    pub id: String,
+    pub from: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub at: i64,
+    #[serde(default)]
+    pub nonce: Option<String>,
+}
+
+/// `GET /v1/social/dm/{user_id}`, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DmPage {
+    #[serde(default)]
+    pub messages: Vec<Message>,
+    #[serde(default)]
+    pub more: bool,
+    #[serde(default)]
+    pub read_up_to: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Notification {
+    pub id: String,
+    #[serde(default)]
+    pub kind: NotificationKind,
+    #[serde(default)]
+    pub at: i64,
+    #[serde(default)]
+    pub read: bool,
+    #[serde(default)]
+    pub actor: Option<UserCard>,
+    #[serde(default)]
+    pub data: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationKind {
+    FriendRequest,
+    FriendAccepted,
+    RoomInvite,
+    CommentOnAddon,
+    CommentReply,
+    CommentPinned,
+    System,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// `GET /v1/social/notifications`, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Notifications {
+    #[serde(default)]
+    pub items: Vec<Notification>,
+    #[serde(default)]
+    pub unread: u32,
+}
+
+/// Who wrote a room chat line, or who a system line is about.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoomUser {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub handle: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoomMessage {
+    pub id: String,
+    #[serde(default)]
+    pub from: Option<RoomUser>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub at: i64,
+    /// `joined`, `left`, `host` or `kicked` for a line the room wrote itself.
+    #[serde(default)]
+    pub system: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoomChat {
+    #[serde(default)]
+    pub messages: Vec<RoomMessage>,
+}
+
+/// One thing that happened, from the events long poll.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Presence {
+        user: UserCard,
+    },
+    Dm {
+        message: Message,
+        user: UserCard,
+    },
+    DmRead {
+        user_id: String,
+        up_to: String,
+    },
+    Friends,
+    Notification {
+        notification: Notification,
+        #[serde(default)]
+        unread: u32,
+    },
+    RoomChat {
+        room: String,
+        message: RoomMessage,
+    },
+    Me {
+        profile: Profile,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+/// `GET /v1/social/events`. `reset` means the cursor was unknown: refetch everything.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Events {
+    #[serde(default)]
+    pub cursor: u64,
+    #[serde(default)]
+    pub events: Vec<Event>,
+    #[serde(default)]
+    pub reset: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: String,
+    #[serde(default)]
+    pub addon: String,
+    pub author: UserCard,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub at: i64,
+    #[serde(default)]
+    pub edited_at: Option<i64>,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub likes: u32,
+    #[serde(default)]
+    pub liked: bool,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub replies: u32,
+    #[serde(default)]
+    pub first_replies: Vec<Comment>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// `GET /v1/addons/{id}/comments` and `GET /v1/comments/{id}/replies`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Comments {
+    #[serde(default)]
+    pub comments: Vec<Comment>,
+    #[serde(default)]
+    pub next: Option<String>,
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub pinned: Option<Comment>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReportTarget {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub user: Option<UserCard>,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub addon: Option<String>,
+}
+
+/// A report as staff see it in Moderation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Report {
+    pub id: String,
+    #[serde(default)]
+    pub at: i64,
+    #[serde(default)]
+    pub reporter: Option<UserCard>,
+    #[serde(default)]
+    pub target: ReportTarget,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub closed_by: Option<UserCard>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reports {
+    #[serde(default)]
+    pub reports: Vec<Report>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_event_types_and_fields_are_ignored() {
+        let page: Events = serde_json::from_str(
+            r#"{"cursor":7,"events":[{"type":"friends"},{"type":"later_thing","x":1},
+            {"type":"presence","user":{"id":"1","handle":"a","presence":{"status":"brb"},"extra":true}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(page.cursor, 7);
+        assert_eq!(page.events[0], Event::Friends);
+        assert_eq!(page.events[1], Event::Unknown);
+        let Event::Presence { user } = &page.events[2] else {
+            panic!("presence")
+        };
+        assert_eq!(user.presence.as_ref().unwrap().status, Status::Offline);
+    }
+
+    #[test]
+    fn a_friend_is_a_user_card_with_counts() {
+        let friend: Friend =
+            serde_json::from_str(r#"{"id":"9","handle":"jordi","name":"Jordi","since":5,"unread":2}"#)
+                .unwrap();
+        assert_eq!(friend.user.handle, "jordi");
+        assert_eq!(friend.unread, 2);
+    }
+
+    #[test]
+    fn own_profile_reads_self_friendship_and_privacy() {
+        let me: Me = serde_json::from_str(
+            r#"{"profile":{"user":{"id":"1"},"friendship":"self","privacy":{"requests":"nobody"},"status":"invisible"}}"#,
+        )
+        .unwrap();
+        assert_eq!(me.profile.friendship, Friendship::Me);
+        assert_eq!(me.profile.privacy.unwrap().messages, "friends");
+        assert_eq!(me.profile.status, Some(Status::Invisible));
+    }
+
+    #[test]
+    fn an_edit_sends_only_what_changed() {
+        let edit = ProfileEdit {
+            bio: Some("hi".into()),
+            team: Some(None),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&edit).unwrap(),
+            r#"{"bio":"hi","team":null}"#
+        );
+    }
+}
