@@ -4,6 +4,7 @@
 
 pub mod art;
 pub mod calendar;
+pub mod compare;
 pub mod db;
 pub mod edit;
 mod game_names;
@@ -383,6 +384,18 @@ impl Career {
         };
         let label = format!("{table} row {rowid}: {}", col.name);
         self.set_cell(&at, Kind::Text, text, &label)
+    }
+
+    /// Every difference between this career's database and another's, this one's values first (see
+    /// [`compare::compare`]): `other` is a save, or a SQLite file such as one [`Career::export`] wrote. Stops at
+    /// `limit`.
+    pub fn compare(&self, other: &Path, limit: usize) -> Result<Vec<compare::Diff>> {
+        let bytes = std::fs::read(other).map_err(io_err(other))?;
+        let theirs = match bytes.starts_with(b"SQLite format 3\0") {
+            true => Db::open(&bytes)?,
+            false => Db::open(&saves::read(other)?.db)?,
+        };
+        compare::compare(&self.db, &theirs, limit)
     }
 
     /// The label of the write [`Career::undo`] would take back.

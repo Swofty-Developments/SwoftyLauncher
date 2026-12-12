@@ -836,6 +836,51 @@ fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
 }
 
 #[test]
+fn compare_names_every_cell_and_row_two_careers_hold_differently() {
+    let (data, path) = fixture("compare");
+    let (_, other) = fixture("compare-other");
+    let mut career = Career::open(&path).unwrap();
+    assert_eq!(career.compare(&other, 100).unwrap(), vec![]);
+    let before = career
+        .db()
+        .cell(
+            "Teams_RaceRecordBeforeGameStart",
+            1,
+            "TotalConstructorChampionshipWins",
+        )
+        .unwrap();
+    career.set_rows("history", &[1], "constructors", "10").unwrap();
+    let (added, _) = career.add_row("drivers", None).unwrap();
+    let diffs = career.compare(&other, 1000).unwrap();
+    assert!(
+        diffs.contains(&compare::Diff {
+            table: "Teams_RaceRecordBeforeGameStart".into(),
+            rowid: 1,
+            what: compare::Differs::Cell {
+                column: "TotalConstructorChampionshipWins".into(),
+                a: Cell::Int(10),
+                b: before,
+            },
+        }),
+        "{diffs:?}"
+    );
+    let only = |diffs: &[compare::Diff], what: compare::Differs| {
+        diffs
+            .iter()
+            .any(|d| d.table == "Staff_BasicData" && d.rowid == added && d.what == what)
+    };
+    assert!(only(&diffs, compare::Differs::OnlyA));
+    assert_eq!(career.compare(&other, 1).unwrap().len(), 1);
+
+    std::fs::create_dir_all(&data).unwrap();
+    let db = data.join("edited.db");
+    career.export(&db).unwrap();
+    let back = Career::open(&other).unwrap().compare(&db, 1000).unwrap();
+    assert_eq!(back.len(), diffs.len());
+    assert!(only(&back, compare::Differs::OnlyB));
+}
+
+#[test]
 fn undo_takes_back_the_last_write_and_only_that() {
     let (_, path) = fixture("undo");
     let mut career = Career::open(&path).unwrap();
