@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod comments;
+
 /// Someone as every social list shows them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UserCard {
