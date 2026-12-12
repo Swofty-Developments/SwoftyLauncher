@@ -11,7 +11,9 @@
 //
 // The same two loops are in Game_SessionMsg_Handle_SetClearSlotFlagBits (0x142907ce0), and the set loop again in the
 // message handler 0x14d13eb40 (run 20261212-224918-f1, +0x12e). A per-vehicle path at 0x142973dd9 and 0x142973ed3
-// sets and clears the bits of one vehicle's slot (id at [rsi+0x3b]) through the global records pointer 0x146670c28.
+// sets and clears the bits of one vehicle's slot (id at [rsi+0x3b]) through the global records pointer 0x146070c28.
+// Game_ErsSystem_Update (0x14251a3c0) sets and clears bit 0x200 of +0x44 past the record of each car by id through
+// the same pointer. The records belong to the EngineModeAvailabilityManager (0x368 bytes, 26 records; lane scan).
 // The loop hooks bound each loop count at the 26 vehicles the slots hold, and the per-vehicle hooks skip the writes
 // for a vehicle id of 26 or more, so vehicles from 26 on get no flag record until a plan grows the array.
 //
@@ -50,6 +52,19 @@ constexpr uintptr_t ONE_SET_DONE_RVA = 0x2973dfc;
 constexpr uintptr_t ONE_CLEAR_RVA = 0x2973ed3;
 constexpr uintptr_t ONE_CLEAR_FLAG_RVA = 0x2973ede;
 constexpr uintptr_t ONE_CLEAR_DONE_RVA = 0x2973ef2;
+constexpr uint8_t ERS_SET[] = {0x48, 0x8b, 0x0d, 0xe9, 0x66, 0xb5, 0x03};
+constexpr uint8_t ERS_CLEAR[] = {0x48, 0x8b, 0x0d, 0xcd, 0x66, 0xb5, 0x03};
+constexpr uint8_t ERS_ID[] = {0x0f, 0xb6, 0x80, 0xe8, 0x00, 0x00, 0x00};
+constexpr uint8_t ERS_SET_FLAG[] = {0x81, 0x4c, 0x01, 0x44, 0x00, 0x02, 0x00, 0x00};
+constexpr uint8_t ERS_CLEAR_FLAG[] = {0x81, 0x64, 0x01, 0x44, 0xff, 0xfd, 0xff, 0xff};
+constexpr uint8_t ERS_DONE[] = {0x41, 0x88, 0x7f, 0x36};
+constexpr uintptr_t ERS_SET_RVA = 0x251a538;
+constexpr uintptr_t ERS_SET_ID_RVA = 0x251a53f;
+constexpr uintptr_t ERS_SET_FLAG_RVA = 0x251a54a;
+constexpr uintptr_t ERS_CLEAR_RVA = 0x251a554;
+constexpr uintptr_t ERS_CLEAR_ID_RVA = 0x251a55b;
+constexpr uintptr_t ERS_CLEAR_FLAG_RVA = 0x251a566;
+constexpr uintptr_t ERS_DONE_RVA = 0x251a56e;
 
 std::atomic<bool> said{};
 std::atomic<bool> said_one{};
@@ -102,6 +117,16 @@ void one_clear(safetyhook::Context &c)
         c.rip = image_base() + ONE_CLEAR_DONE_RVA;
 }
 
+void ers_flag(safetyhook::Context &c)
+{
+    const uint64_t id = *reinterpret_cast<const uint8_t *>(c.rax + 0xe8);
+    if (id < VEHICLES)
+        return;
+    c.rip = image_base() + ERS_DONE_RVA;
+    if (!said_one.exchange(true))
+        swofty::log("[cap] %s: vehicle %llu has no flag record to set or clear (logged once)", NAME, (unsigned long long)id);
+}
+
 void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_SESSION_FLAG_SLOTS_CLAMP"))
@@ -116,17 +141,24 @@ void install()
                                                {ONE_SET_ID_RVA, ONE_SET_ID},
                                                {ONE_SET_DONE_RVA, ONE_DONE},
                                                {ONE_CLEAR_FLAG_RVA, ONE_CLEAR_FLAG},
-                                               {ONE_CLEAR_DONE_RVA, ONE_DONE}};
+                                               {ONE_CLEAR_DONE_RVA, ONE_DONE},
+                                               {ERS_SET_ID_RVA, ERS_ID},
+                                               {ERS_SET_FLAG_RVA, ERS_SET_FLAG},
+                                               {ERS_CLEAR_ID_RVA, ERS_ID},
+                                               {ERS_CLEAR_FLAG_RVA, ERS_CLEAR_FLAG},
+                                               {ERS_DONE_RVA, ERS_DONE}};
     const exact_attach::ExactHook hooks[] = {{{CLEAR_BOUND_RVA, CLEAR_BOUND}, clear_bound},
                                              {{SET_BOUND_RVA, SET_BOUND}, set_bound},
                                              {{MSG_CLEAR_BOUND_RVA, CLEAR_BOUND}, clear_bound},
                                              {{MSG_SET_BOUND_RVA, SET_BOUND}, set_bound},
                                              {{TWIN_SET_BOUND_RVA, SET_BOUND}, set_bound},
                                              {{ONE_SET_RVA, ONE_SET}, one_set},
-                                             {{ONE_CLEAR_RVA, ONE_CLEAR}, one_clear}};
+                                             {{ONE_CLEAR_RVA, ONE_CLEAR}, one_clear},
+                                             {{ERS_SET_RVA, ERS_SET}, ers_flag},
+                                             {{ERS_CLEAR_RVA, ERS_CLEAR}, ers_flag}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session flag record loops"))
         return;
-    swofty::log("[cap] %s attached: 5 vehicle loops stop at the %llu vehicles the flag records hold, 2 per-vehicle "
+    swofty::log("[cap] %s attached: 5 vehicle loops stop at the %llu vehicles the flag records hold, 4 per-vehicle "
                 "writes skip the vehicles past them",
                 NAME, (unsigned long long)VEHICLES);
 }
