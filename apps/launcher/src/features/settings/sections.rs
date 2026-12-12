@@ -127,15 +127,17 @@ impl Shell {
                 ),
             ));
         }
+        let no_f1_25 = self.game.detected && self.game.install.is_none() && self.game.copies.is_empty();
+        let f1_25 = (!no_f1_25).then(|| {
+            Group::new(GameId::F1_25.info().name)
+                .row(launch_mode)
+                .row(console)
+                .row(keep_mods)
+                .row(saves)
+        });
         std::iter::once(Group::new(tr("Starting the game")).row(start))
             .chain(own.into_iter().map(|(_, g)| g))
-            .chain(std::iter::once(
-                Group::new(GameId::F1_25.info().name)
-                    .row(launch_mode)
-                    .row(console)
-                    .row(keep_mods)
-                    .row(saves),
-            ))
+            .chain(f1_25)
             .chain(others.into_iter().map(|(_, g)| g))
             .collect()
     }

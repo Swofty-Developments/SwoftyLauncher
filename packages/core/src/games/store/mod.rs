@@ -62,6 +62,16 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     fn set_core_option(_root: &Path, id: &str, _value: serde_json::Value) -> Result<()> {
         Err(Error::Other(format!("this game's core has no option {id}")))
     }
+
+    /// The options of the addon `id` with their values in the data folder `root` ([`Addons::addon_options`]).
+    fn addon_options(_root: &Path, _id: &str) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets the option `key` of the addon `id` in the data folder `root` ([`Addons::set_addon_option`]).
+    fn set_addon_option(_root: &Path, id: &str, key: &str, _value: serde_json::Value) -> Result<()> {
+        Err(Error::Other(format!("{id} has no option {key}")))
+    }
 }
 
 /// A path inside the addon folder: relative, and never above it.
@@ -566,6 +576,14 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn set_core_option(&self, root: &Path, id: &str, value: serde_json::Value) -> Result<()> {
         M::set_core_option(root, id, value)
+    }
+
+    fn addon_options(&self, root: &Path, id: &str) -> Vec<CoreOption> {
+        M::addon_options(root, id)
+    }
+
+    fn set_addon_option(&self, root: &Path, id: &str, key: &str, value: serde_json::Value) -> Result<()> {
+        M::set_addon_option(root, id, key, value)
     }
 
     fn feed(&self, root: &Path) -> catalog::Feed {
