@@ -320,6 +320,27 @@ pub struct Started {
     pub placed: Vec<PathBuf>,
     /// The record of [`Started::placed`] kept until they are out, so a later start can finish the job.
     pub record: Option<PathBuf>,
+    /// What the start keeps up while the game runs, such as F1 Manager 2024's options bridge; it stops with the start.
+    pub serving: Option<Serving>,
+}
+
+/// Something a start keeps up while its game runs, stopped when dropped.
+pub struct Serving {
+    _kept: Box<dyn std::any::Any + Send>,
+}
+
+impl Serving {
+    pub fn new(kept: impl std::any::Any + Send) -> Self {
+        Self {
+            _kept: Box::new(kept),
+        }
+    }
+}
+
+impl std::fmt::Debug for Serving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Serving")
+    }
 }
 
 impl Started {
@@ -490,6 +511,12 @@ pub trait Addons: Sync {
     /// The options of the game's own core with the values the next build uses, which the launcher lists in the
     /// game's Swofty card.
     fn core_options(&self, _root: &Path) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Why Play would refuse the game's next build, such as the core missing a folder it needs, which the launcher
+    /// shows on the game's Swofty card.
+    fn core_problems(&self, _root: &Path) -> Vec<String> {
         Vec::new()
     }
 

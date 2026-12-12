@@ -32,7 +32,7 @@ With no addon installed, the Library says `No F1 Manager 2024 addons yet` and `F
 
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
-- **Settings**: select an addon. Its panel, beside the list or under its row in a narrow window, has its name, version, author and description, and its **SETTINGS**: its options, with `Changes apply the next time the game starts`, or `Changes apply once Hello Weekend is on` while it is off. **Reset to defaults** shows once one is changed. An addon with none says `Bahrain Reverse has no settings.` The values are kept in `addon-data/<id>/options.json`.
+- **Settings**: select an addon. Its panel, beside the list or under its row in a narrow window, has its name, version, author and description, and its **SETTINGS**: its options, with `Changes apply the next time the game starts`, or `Changes apply once Hello Weekend is on` while it is off. **Reset to defaults** shows once one is changed. An addon with none says `Bahrain Reverse has no settings.` The values are kept in `addon-data/<id>/options.json`. A change in the game's [**SWOFTY** menu](#the-swofty-menu) is saved there too: the game and the Library hold the same values.
 - **Conflicts**: an addon that loses a [conflict](/f1-manager-2024/std/conflicts) says so on its row, such as `Its fastest lap banner is replaced by Hello Weekend's`, with **Use this one**.
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`; in an addon's menu, that addon's folder.
 - **Uninstall**, in an addon's menu: removes the addon's folder. Its data folder, `addon-data/<id>/`, stays.
@@ -77,6 +77,8 @@ play: F1 Manager 2024 started after Play gave up, pid 41234, session …/games/f
 ```
 
 While the game runs, the play bar shows **Running · 2 addons on · pid 41234**, or **Running · No addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
+
+While the game runs, the launcher also holds the addons' option values for it, so a change in the **SWOFTY** menu reaches every screen and is saved. The log's first line is `options bridge on 127.0.0.1:47990`. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option).
 
 ```text [launcher log]
 std 1.0.0 (core 0.2.0)
@@ -215,7 +217,7 @@ With Swofty Std in the build, the game's main menu has a **SWOFTY** button in it
 
 It opens the **SWOFTY** menu:
 
-- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once in that screen, until the game closes. To keep it, change it in the launcher. An addon that failed shows its error.
+- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once in every screen and is saved with the Library's settings, so the next start keeps it. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
 - **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
@@ -226,6 +228,22 @@ It opens the **SWOFTY** menu:
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it. On the **Addons** page, up and down select an option, and left, right or **A** change it.
 
 <!-- TODO(docs): the main menu shot is proof/uicore/std-02 (2026-12-12); About is the uicore lane's run5 after 5588574d9 (proof/uicore/run5-05, cropped to the menu, which leaves out its debug line). Its Addons shot (02) shows the broadcast overlay, which stays out of the docs until swofty clears the DaniGu port: an Addons shot needs a run without it. -->
+
+## Troubleshooting
+
+Play won't start the game while the build would leave out part of an addon that is on: one of its records, its track or a database change. Nothing is placed in the game, and Play stops with:
+
+```text
+the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: example.weekend-box: registry/records.json: nope corner is left out: this launcher doesn't know the nope registry. Turn off Weekend Box in the Library to play without it.
+```
+
+The Library's **Swofty** card shows the same lines under **Play won't start the game until this is fixed**. Turn the addon off, or install a version made for this launcher. Play names five problems at most, and `build/built.json` lists them all. A movie that is left out doesn't stop Play: the log has a `warning:` line for it.
+
+`Swofty Std's schemas folder … is missing, so the build would leave the addons' records out` means the launcher's own files are incomplete. No addon causes it: reinstall the launcher.
+
+If the **SWOFTY** menu says `Changes here apply in this screen; set them in Swofty Launcher to apply everywhere.`, the game can't reach the launcher, and the log has `no options bridge, so in-game option changes stay in the screen they're made in: …`. Change the option in the Library instead.
+
+<!-- TODO(docs): the refusal is the launch lane's build/mod.rs (refusal, way_out, NAMED_PROBLEMS = 5, problems_with) and play.rs (195c509a7, e1718626f, in launch 955a3c467); the problem texts from build/records.rs and build/database.rs ("<id>: <file>: <registry> <key> is left out: <why>", "<id>/<key>: its database change is left out: …"); records::COSMETIC = ["movie"]; the Swofty card's callout is game_addons.rs side_core_card with core_problems. The example's addon and registry are made up, in the build tests' form (build/tests.rs "problems"). "Reinstall the launcher" is not in the code: the schemas folder ships with the launcher (internals.md, The registry). The no-bridge line is play.rs; the note is menu.js 8033993a1 when bridge.connected() is false. Not seen in a run yet: a refusal in the launcher's UI. -->
 
 ## Send Logs
 
@@ -253,8 +271,9 @@ $DATA/games/f1_manager_24/
 ├── enabled.json           {"enabled": ["example.weekend-box"]}
 ├── addon-data/<id>/       each addon's own folder; options.json holds its option values
 ├── build/                 the last build: zzzz_swofty_P.*, built.json
+├── bridge.json            the options bridge's port and secret
 ├── applied.json           the files the launcher placed for the game
-├── sessions/<stamp>/      session.json: the copy, the addons on and the files applied
+├── sessions/<stamp>/      session.json: the copy, the addons on and the files applied; bridge.log: the option changes the game sent
 ├── career-backups/        the DB Editor's backups
 ├── catalog.json           the Addon Browser's cache
 └── downloads/

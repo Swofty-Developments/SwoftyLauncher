@@ -594,6 +594,7 @@ fn the_windows_launch_places_only_winhttp_and_turns_doorstop_on_from_its_command
         exe: game.join("Overcooked2.exe"),
         placed,
         record: Some(placed::record_path(&t.0.join("s"))),
+        serving: None,
     };
     started.wait().unwrap();
     started.finish();

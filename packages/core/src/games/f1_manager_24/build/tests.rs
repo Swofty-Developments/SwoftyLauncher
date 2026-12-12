@@ -170,6 +170,328 @@ fn run(t: &Tree, stock: &FakeStock, core: Option<&CoreDir>) -> Built {
 }
 
 #[test]
+fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
+    let t = Tree::new("bridge");
+    let core = t.core();
+    t.addon("swofty.hello", "ui".into(), json!({}));
+    t.enable(&["swofty.hello"]);
+    let bridged = |url: Option<&str>| {
+        build(
+            &build_dir(&t.data()),
+            &super::addons::Bridged {
+                source: &Folder::new(&t.data()),
+                url: url.map(str::to_owned),
+            },
+            &FakeStock::pages(),
+            &game("stock 1"),
+            &std_of(Some(&core)),
+        )
+        .unwrap()
+    };
+    let registry_of = |built: &Built| -> registry::Registry {
+        serde_json::from_slice(&read_pak(&built.files[0].src)[&ui_path(registry::PATH)]).unwrap()
+    };
+    let none = bridged(None);
+    assert!(registry_of(&none).bridge.is_none());
+    let text = String::from_utf8(read_pak(&none.files[0].src)[&ui_path(registry::PATH)].clone()).unwrap();
+    assert!(!text.contains("bridge"), "{text}");
+
+    let url = "http://127.0.0.1:47990/swofty/f1m/0123abcd/options";
+    let first = bridged(Some(url));
+    assert!(!first.reused);
+    assert_eq!(registry_of(&first).bridge.unwrap().options, url);
+    assert!(bridged(Some(url)).reused);
+    let moved = bridged(Some("http://127.0.0.1:47991/swofty/f1m/0123abcd/options"));
+    assert!(!moved.reused);
+    assert_eq!(
+        registry_of(&moved).bridge.unwrap().options,
+        "http://127.0.0.1:47991/swofty/f1m/0123abcd/options"
+    );
+}
+
+#[test]
+fn a_std_lib_whose_schemas_folder_is_missing_or_unreadable_makes_every_build_refuse_naming_the_folder() {
+    let t = Tree::new("schemas-missing");
+    let core = t.core();
+    let folder = core.0.join(core_dir::SCHEMAS);
+    let missing = schemas_problems(&core, None, &[]);
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(
+        missing[0].contains(&folder.display().to_string()) && missing[0].contains("is missing"),
+        "{missing:?}"
+    );
+    let elsewhere = t.0.join("nowhere");
+    assert!(schemas_problems(&core, Some(&elsewhere), &[])[0].contains(&elsewhere.display().to_string()));
+
+    t.file("core/schemas/thing.json", b"{ not json");
+    t.file("core/schemas/fine.json", br#"{"type":"object"}"#);
+    let (_, warnings) = Schemas::built_in().with_dir(&folder);
+    let unreadable = schemas_problems(&core, Some(&folder), &warnings);
+    assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+    assert!(
+        unreadable[0].contains(&folder.display().to_string())
+            && unreadable[0].contains("the thing registry's schema can't be read"),
+        "{unreadable:?}"
+    );
+    std::fs::remove_file(folder.join("thing.json")).unwrap();
+    let (_, warnings) = Schemas::built_in().with_dir(&folder);
+    assert!(schemas_problems(&core, Some(&folder), &warnings).is_empty());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = std::fs::read_dir(&folder).is_err();
+        let problems = schemas_problems(&core, Some(&folder), &[]);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if locked {
+            assert!(problems[0].contains("can't be read"), "{problems:?}");
+        }
+    }
+
+    t.addon("a.on", "ui".into(), json!({}));
+    t.enable(&["a.on"]);
+    let std_lib = Std {
+        problems: missing.clone(),
+        ..std_of(Some(&core))
+    };
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    let texts = |b: &Built| b.problems.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
+    assert_eq!(texts(&built), missing);
+    assert!(built.problems[0].turn_off.is_empty());
+    let summary = build_dir(&t.data()).join(SAVED_FILE);
+    let reused = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(reused.reused);
+    assert_eq!(texts(&reused), missing);
+    let text = refusal(&built.problems, &summary);
+    assert!(
+        text.contains("isn't whole") && text.contains(&folder.display().to_string()),
+        "{text}"
+    );
+    assert!(!text.contains("Turn off"), "{text}");
+    assert_eq!(lines(&built.problems), missing);
+    assert!(run(&t, &FakeStock::pages(), Some(&core)).problems.is_empty());
+}
+
+#[test]
+fn a_build_names_every_record_it_left_out_unless_its_addon_is_off_and_play_sees_the_same_before_building() {
+    let t = Tree::new("problems");
+    let core = t.core();
+    let records = |id: &str| {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/{id}/registry/r.json"),
+            json!({ "records": [
+                { "registry": "thing", "key": "good", "data": { "n": 1 } },
+                { "registry": "thing", "key": "bad", "data": { "n": "one" } },
+                { "registry": "nope", "key": "x", "data": {} },
+                { "registry": "thing", "layer": "b.off/good", "data": { "n": 2 } }
+            ] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    t.addon("a.on", "ui".into(), json!({}));
+    t.addon("b.off", "ui".into(), json!({}));
+    records("a.on");
+    records("b.off");
+    t.enable(&["a.on", "c.gone"]);
+    let mut std_lib = std_of(Some(&core));
+    std_lib.schemas.insert(
+        "thing",
+        json!({ "type": "object", "properties": { "n": { "type": "number" } } }),
+    );
+
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    let texts: Vec<&str> = built.problems.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(texts[0].starts_with("c.gone is left out"), "{texts:?}");
+    assert!(
+        texts[1].starts_with("a.on: registry/r.json: thing bad is left out"),
+        "{texts:?}"
+    );
+    assert_eq!(
+        texts[2],
+        "a.on: registry/r.json: nope x is left out: this launcher doesn't know the nope registry"
+    );
+    let culprits: Vec<(&str, &str)> = built
+        .problems
+        .iter()
+        .flat_map(|p| p.turn_off.iter().map(|c| (c.id.as_str(), c.name.as_str())))
+        .collect();
+    assert_eq!(
+        culprits,
+        [
+            ("c.gone", "c.gone"),
+            ("a.on", "Addon a.on"),
+            ("a.on", "Addon a.on")
+        ]
+    );
+    assert!(built.problems.iter().all(|p| !p.late));
+    assert_eq!(
+        way_out(&built.problems).as_deref(),
+        Some("Turn off c.gone and Addon a.on in the Library to play without them.")
+    );
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.contains("the thing layer on b.off/good is left out: no addon on has that record")),
+        "{:?}",
+        built.warnings
+    );
+    assert!(built.problems.iter().all(|p| !p.text.contains("b.off")));
+    let dir = build_dir(&t.data());
+    assert_eq!(
+        problems_with(&Folder::new(&t.data()), &std_lib, &dir),
+        built.problems
+    );
+    let reused = run_std(&t, &FakeStock::pages(), &std_lib);
+    assert!(reused.reused);
+    assert_eq!(reused.problems, built.problems);
+
+    let many: Vec<Problem> = (1..=7)
+        .map(|i| Problem {
+            text: format!("record {i} is left out"),
+            turn_off: vec![Culprit {
+                id: "a.on".into(),
+                name: "Addon a.on".into(),
+            }],
+            late: false,
+        })
+        .collect();
+    let summary = dir.join(SAVED_FILE);
+    let text = refusal(&many, &summary);
+    assert!(
+        text.contains("record 5 is left out") && !text.contains("record 6"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(&format!(
+            "and 2 more, all listed in {}. Turn off Addon a.on in the Library to play without it.",
+            summary.display()
+        )),
+        "{text}"
+    );
+    assert_eq!(
+        lines(&many[..1]),
+        [
+            "record 1 is left out",
+            "Turn off Addon a.on in the Library to play without it."
+        ]
+    );
+
+    std::fs::remove_file(t.data().join("games/f1_manager_24/addons/a.on/registry/r.json")).unwrap();
+    t.enable(&["a.on"]);
+    assert!(problems_with(&Folder::new(&t.data()), &std_lib, &dir).is_empty());
+    assert!(run_std(&t, &FakeStock::pages(), &std_lib).problems.is_empty());
+}
+
+#[test]
+fn a_track_or_database_change_left_out_while_building_names_its_addon_and_a_movie_stays_a_warning() {
+    let t = Tree::new("late");
+    let core = t.core();
+    t.addon("a.track", "track".into(), json!({}));
+    record_file(
+        &t,
+        "a.track",
+        "track.json",
+        json!([{ "registry": "track", "key": "rev", "data": {
+            "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse" } }]),
+    );
+    t.addon("d.db", "ui".into(), json!({}));
+    record_file(
+        &t,
+        "d.db",
+        "db.json",
+        json!([
+            { "registry": "db", "key": "gone", "data": { "sql": "missing.sql" } },
+            { "registry": "db", "key": "laps", "data": { "sql": ["UPDATE Races_Tracks SET Laps = 3"] } }
+        ]),
+    );
+    t.addon("m.mov", "ui".into(), json!({}));
+    record_file(
+        &t,
+        "m.mov",
+        "movies.json",
+        json!([
+            { "registry": "movie", "key": "credits", "data": { "file": "movies/intro.mp4" } },
+            { "registry": "movie", "key": "startup", "data": { "file": "../outside.mp4" } }
+        ]),
+    );
+    t.enable(&["a.track", "d.db", "m.mov"]);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let mut std_lib = Std {
+        appliers: apply::appliers(),
+        ..std_of(Some(&core))
+    };
+    std_lib
+        .schemas
+        .insert("track", crate::read_json(&repo.join("track.json")).unwrap());
+
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    let late: Vec<(&str, Vec<&str>)> = built
+        .problems
+        .iter()
+        .map(|p| {
+            assert!(p.late, "{p:?}");
+            (
+                p.text.as_str(),
+                p.turn_off.iter().map(|c| c.name.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(late.len(), 3, "{late:#?}");
+    assert!(
+        late[0]
+            .0
+            .starts_with("a.track: registry/track.json: track rev is left out: ")
+            && late[0].1 == ["Addon a.track"],
+        "{late:#?}"
+    );
+    assert!(
+        late[1]
+            .0
+            .starts_with("d.db/gone: its database change is left out: registry/db.json: sql missing.sql")
+            && late[1].1 == ["Addon d.db"],
+        "{late:#?}"
+    );
+    assert!(
+        late[2]
+            .0
+            .starts_with("the database changes of d.db are left out: ")
+            && late[2].1 == ["Addon d.db"],
+        "{late:#?}"
+    );
+    for movie in ["movie credits is left out", "movie startup is left out"] {
+        assert!(
+            built.warnings.iter().any(|w| w.contains(movie)),
+            "no {movie:?} in {:#?}",
+            built.warnings
+        );
+        assert!(built.problems.iter().all(|p| !p.text.contains(movie)));
+    }
+    let text = refusal(&built.problems, &build_dir(&t.data()).join(SAVED_FILE));
+    assert!(
+        text.ends_with("Turn off Addon a.track and Addon d.db in the Library to play without them."),
+        "{text}"
+    );
+
+    let dir = build_dir(&t.data());
+    let card = problems_with(&Folder::new(&t.data()), &std_lib, &dir);
+    assert_eq!(card, built.problems);
+    t.enable(&["a.track", "m.mov"]);
+    let card = problems_with(&Folder::new(&t.data()), &std_lib, &dir);
+    assert_eq!(card, built.problems[..1]);
+    assert_eq!(
+        lines(&card)[1],
+        "Turn off Addon a.track in the Library to play without it."
+    );
+    t.enable(&["m.mov"]);
+    assert!(problems_with(&Folder::new(&t.data()), &std_lib, &dir).is_empty());
+    assert!(run_std(&t, &FakeStock::pages(), &std_lib).problems.is_empty());
+}
+
+#[test]
 fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
     let t = Tree::new("whole");
     let core = t.core();
@@ -452,8 +774,8 @@ fn the_folder_source_takes_enabled_addons_in_order_and_leaves_out_broken_ones() 
     assert_eq!(on[0].entry, None);
     assert_eq!(on[1].entry.as_deref(), Some("swofty/addons/a.one/start.js"));
     assert_eq!(left.len(), 2);
-    assert!(left[0].starts_with("c.other is left out"));
-    assert!(left[1].starts_with("d.missing is left out"));
+    assert!(left[0].text.starts_with("c.other is left out") && left[0].addons == ["c.other"]);
+    assert!(left[1].text.starts_with("d.missing is left out") && left[1].addons == ["d.missing"]);
 }
 
 #[test]
@@ -707,9 +1029,11 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
     t.enable(&["swofty.hello-weekend"]);
     let std_lib = Std::at(Some(core.clone()));
     assert!(std_lib.warnings.is_empty(), "{:?}", std_lib.warnings);
+    assert!(std_lib.problems.is_empty(), "{:?}", std_lib.problems);
     assert!(std_lib.schemas.get("menu.page").is_some());
     let built = run_std(&t, &FakeStock::pages(), &std_lib);
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
 
     let pak = read_pak(&built.files[0].src);
     assert!(pak.contains_key(&ui_path("swofty/core.js")));
@@ -1263,6 +1587,17 @@ fn addon_sql_cannot_reach_other_files_or_break_out_of_its_savepoint() {
         );
     }
     has(&built.warnings, "not authorized");
+    for key in ["attach", "vacuum-into", "extension", "pragma", "commit"] {
+        let start = format!("e.vil/{key}: its database change is left out:");
+        assert!(
+            built.problems.iter().any(|p| p.text.starts_with(&start)
+                && p.late
+                && p.turn_off.iter().map(|c| c.id.as_str()).eq(["e.vil"])),
+            "no {start:?} in {:#?}",
+            built.problems
+        );
+    }
+    assert_eq!(built.problems.len(), 5, "{:#?}", built.problems);
     assert!(!outside.exists(), "an addon's SQL wrote {}", outside.display());
     assert!(
         built

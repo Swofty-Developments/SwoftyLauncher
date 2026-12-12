@@ -1252,5 +1252,6 @@ pub fn start(
             .flat_map(|r| r.files.iter().map(|f| f.path.clone()))
             .collect(),
         record: record.map(|_| placed::record_path(&dir)),
+        serving: None,
     })
 }

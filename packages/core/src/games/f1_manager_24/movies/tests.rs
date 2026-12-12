@@ -357,6 +357,7 @@ fn bad_movie_records_are_left_out_with_a_warning_naming_them() {
     });
     has("movie create_a_team is left out: file is \"../other/intro.mp4\", which this registry doesn't allow");
     has("movie startup is left out: file is \"movies/intro.webm\", which doesn't match");
+    assert!(built.problems.is_empty(), "{:#?}", built.problems);
     assert_eq!(movies_in(&pak(&built)), [startup()]);
 }
 
