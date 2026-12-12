@@ -127,9 +127,12 @@ slot, it gives the stock flag of the record's `country` when a stock track has t
 ### Options and conditions
 
 Each addon's option values start from `addons[].options` in the registry (the launcher's values). A change in the
-SWOFTY menu or from `std.setOption` updates them at once, emits `option` and is stored in the view's
+SWOFTY menu or from `std.setOption` updates them at once, emits `option` and is stored in
 `localStorage` under `swofty.f1m.options` as `{ <addon>: { <key>: { value, base } } }`. A stored value is used only
-while the launcher's value still equals its `base`, so a change in the launcher drops it. Gameface keeps
+while the launcher's value still equals its `base`, so a change in the launcher drops it. Each view keeps its values
+in memory and re-reads the store every second from its poll, on `storage`, on window `focus` and when the document
+becomes visible; a key that differs is updated in place and emits `option` there too, so a change made in one view
+reaches the others (and every `when` binding in them) within a second. Gameface keeps
 `localStorage` in memory: in game nothing reaches the disk (checked on the box, 2026-12-12), so a new game start
 begins from the launcher's values. Records with `data.when` are applied through one binding that adds or removes them as the
 option changes; removing a `ui.element` record gives the game's element back on its next render.
