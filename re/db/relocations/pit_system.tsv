@@ -204,3 +204,7 @@ va	field	old	new	site	section	evidence	notes
 0x1434d1e16	fsite	0x256	488b4c0f68	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d4150	
 0x1434d1e16	fsite	0x256	488b4c0f68	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1ef0	
 0x1434d1e16	fsite	0x256	488b4c0f68	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c4480	
+0x1434cc784	ext_step	0x10		Game_PitLane_UpdateLimitZones+0xd4	.xtls	decomp:own disasm 0x1434cc6b0;xref:0x1434cc788	walk step: add rdx, 0x10 of the pit lane state count walk (reads the car state mov rsi, [rdx] at 0x1434cc78d, then its state dword +4); walk start 0x1434cc74c (lea rdx, [rcx+0x68], rcx the PitLaneSystem, the car state of pair 0); cmp r11, rsi at 0x1434cc788 ends it at the vehicle list size ([sys+0x2a0]+0x28..+0x30), not 27, so entry 27 read +0x218 (Steam crash Game_PitLane_UpdateLimitZones+0xe0, run 20261212-185304-f1)
+0x1434cc784	fsite	0xd4	4883c210	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
+0x1434cc784	fsite	0xd4	4883c210	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
+0x1434cc784	fsite	0xd4	4883c210	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
