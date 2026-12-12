@@ -1148,6 +1148,16 @@ fn latest(db: &Db, season: i64) -> Result<Option<i64>> {
     )
 }
 
+/// How many of a season's races are over.
+fn finished(db: &Db, season: i64) -> Result<i64> {
+    Ok(one(
+        db,
+        "SELECT count(*) FROM Races WHERE SeasonID = ?1 AND State = 2",
+        &[season],
+    )?
+    .unwrap_or_default())
+}
+
 /// A driver's (with his team's) part of a classification before and after the write.
 #[derive(Debug, Clone, Copy, Default)]
 struct Moved {
@@ -1499,8 +1509,9 @@ fn records(
 
 /// Puts the championships a write changed the points of back in order: points, then (for F1 in the career's
 /// seasons) the most wins, the most second places and so on, then the order they had. The change since the last
-/// race moves too when the write rewrote the season's latest race; for a season that is over, the championship
-/// counts and best places of the records follow the new order.
+/// race moves too when the write rewrote the season's latest race, unless that was its first, which the game leaves
+/// without a change of place; for a season that is over, the championship counts and best places of the records
+/// follow the new order.
 pub(super) fn follow_standings(w: &mut Writer) -> Result<()> {
     let out = {
         let db = w.db();
@@ -1539,7 +1550,7 @@ pub(super) fn follow_standings(w: &mut Writer) -> Result<()> {
         }
         let mut out = Edits::default();
         for (t, season, formula) in keys {
-            let last = latest(db, season)?.is_some_and(|r| races.contains(&r));
+            let last = latest(db, season)?.is_some_and(|r| races.contains(&r)) && finished(db, season)? > 1;
             let moves = resort(db, &mut out, t, season, formula, last)?;
             championships(db, &mut out, t, season, formula, &moves)?;
         }
@@ -1611,7 +1622,7 @@ fn resort(
                 table,
                 row.rowid,
                 "LastPositionChange",
-                old - new,
+                new - old,
                 false,
                 &label,
             )?;
