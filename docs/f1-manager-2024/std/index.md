@@ -129,10 +129,11 @@ A runtime record applies only while one of the addon's own options matches, with
 
 - **`option`**: an option key of the same addon.
 - **`is`**: the record applies while the option equals this value. **`not`**: while it differs from it. A `when` has one of the two.
+- An option changed in game, on the addon's page in the **SWOFTY** menu, switches its records at once. One changed in the launcher does at the game's next start. See [option](/f1-manager-2024/registries/option).
 - A `ui.element` record that switches off brings the stock element back.
 - `string`, `image`, `font`, `ui.element`, `menu.page` and `menu.entry` records take `when`.
 
-<!-- TODO(docs): from the uicore lane's schemas (d892fc7f3, STD.md line 44). The runtime that applies when is not in code yet; prove it, and check "live as the player changes the option" against option.md ("A changed value applies from the next start of the game"). -->
+<!-- TODO(docs): from the uicore lane's schemas (d892fc7f3, STD.md line 44) and the lead (launcher at the next start, in game live). The runtime (core.js holds/bind/setOption) is uncommitted; check it when committed and prove it in game. -->
 
 ## Code
 
