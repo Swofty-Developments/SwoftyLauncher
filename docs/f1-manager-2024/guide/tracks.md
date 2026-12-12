@@ -38,7 +38,7 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 ![A race at Bahrain Reverse, lap 1 of 57](/screenshots/f1-manager-2024/track-bahrain-reverse-race.png)
 
-<!-- TODO(docs): screenshots from proof/track/07 and 14 (new career, 2026-12-13 00:01). Run 20261212-115811-track. In it the calendar panel still said "Russian Grand Prix 2024" (stock Sochi strings: the track lane's uncommitted Volta.locres work) and the bottom bar "Russia in 11 days" (cached before Swofty Std hooks it: uicore). Retake a calendar shot once both land. Check whether the addon is offered in Discover. -->
+<!-- TODO(docs): screenshots from proof/track/07 and 14 (new career, 2026-12-13 00:01). Run 20261212-115811-track. In it the calendar panel still said "Russian Grand Prix 2024" (stock Sochi strings: the track lane's uncommitted Volta.locres work) and the bottom bar "Russia in 11 days" (cached before Swofty Std hooked it; uicore b44bfb4c5 now holds each view's app until the records apply). Retake a calendar shot once both are proven. Check whether the addon is offered in Discover. -->
 
 ## Racing a custom track
 
