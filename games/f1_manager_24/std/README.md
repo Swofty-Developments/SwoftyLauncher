@@ -327,6 +327,18 @@ std lib feature instead.
 | `std.game.hide(selector, { screen, mode })`, `std.game.cssText(css)` | A raw hide rule or stylesheet |
 | `std.game.elements()`, `std.game.registry()` | Which stock elements are replaced or hidden and by whom; a copy of the resolved registry |
 
+## Internals
+
+**The game's Preact is pure by default.** `js/common/lib/preact.js` is a Preact 8 fork. A component with no
+`shouldComponentUpdate` skips its render when every prop, state and context value is `==` to the previous one,
+and function components count too. `forceUpdate()` redraws only the component it is called on: its children still
+go through the compare. So a component that reads `std.race` or the DataStore in `render`, with nothing new in its
+props, would stay as it first drew. The std lib makes `std.h` function components always redraw (a class whose
+`shouldComponentUpdate` returns `true`). Its live wrappers (`std.ui.mount`, `ui.element`, menu pages) pass a `tick`
+prop that changes at every redraw. A component made without `std.h`, such as one from `std.game.require` or a
+class with no `shouldComponentUpdate`, still follows the game's rule. Give it a changing prop or call its
+`forceUpdate()`. [`../core/README.md`](../core/README.md) has the loader's side.
+
 ## Files
 
 The runtime is `games/f1_manager_24/core/std/` and `core/core.js` (packed with the core into the generated pak at
