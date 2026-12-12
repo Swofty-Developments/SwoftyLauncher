@@ -8,10 +8,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Friend, Friendship, Presence, Status, mock};
+use swofty_core::social::{Friend, Friendship};
 use swofty_i18n::{tr, trf};
 
 use super::profile::presence_line;
+use super::state::shows_online;
 use crate::shell::notices::Notification;
 use crate::shell::{Page, Shell};
 use crate::ui::label;
@@ -28,20 +29,13 @@ pub(crate) struct Invites {
     /// The room the popover invites to, while it is open.
     pub(crate) open: Option<String>,
     sent: HashMap<String, Instant>,
-    /// The player's friends, until the social state keeps them.
-    pub(crate) friends: Vec<Friend>,
     /// The people the player asked to be friends with here.
     requested: HashSet<String>,
-    loaded: bool,
-    error: Option<String>,
 }
 
 impl Invites {
     /// Follows a friendship change made elsewhere.
     pub(crate) fn followed(&mut self, user: &str, after: Friendship) {
-        if after != Friendship::Friends {
-            self.friends.retain(|f| f.user.id != user);
-        }
         match after {
             Friendship::Outgoing => self.requested.insert(user.to_owned()),
             _ => self.requested.remove(user),
@@ -52,20 +46,11 @@ impl Invites {
         self.requested.contains(user)
     }
 
-    pub(crate) fn is_friend(&self, user: &str) -> bool {
-        self.friends.iter().any(|f| f.user.id == user)
-    }
-
     fn invited(&self, user: &str, now: Instant) -> bool {
         self.sent
             .get(user)
             .is_some_and(|at| now.duration_since(*at) < COOLDOWN)
     }
-}
-
-/// Whether someone with `presence` can be invited now: they show as online, away or busy.
-fn reachable(presence: Option<&Presence>) -> bool {
-    presence.is_some_and(|p| matches!(p.status, Status::Online | Status::Away | Status::Dnd))
 }
 
 /// The friends the popover lists, online first and by name, leaving out who is in the room already.
@@ -78,9 +63,7 @@ pub(crate) fn invite_lists<'a>(
         .filter(|f| !in_room.contains(&f.user.id.as_str()))
         .collect();
     listed.sort_by_key(|f| f.user.name.to_lowercase());
-    listed
-        .into_iter()
-        .partition(|f| reachable(f.user.presence.as_ref()))
+    listed.into_iter().partition(|f| shows_online(&f.user))
 }
 
 impl Shell {
@@ -91,46 +74,12 @@ impl Shell {
             Some(_) => None,
             None => Some(code),
         };
-        self.load_friends(cx);
         cx.notify();
     }
 
-    /// Fetches the player's friends once, for invites and the room's player list.
-    pub(crate) fn load_friends(&mut self, cx: &mut Context<Self>) {
-        if self.social.invites.loaded {
-            return;
-        }
-        self.social.invites.loaded = true;
-        if super::mock() {
-            self.social.invites.friends = mock::friends(swofty_core::catalog::now_secs()).friends;
-            return;
-        }
-        let Some(client) = super::client(self) else {
-            return;
-        };
-        cx.spawn(async move |this, cx| {
-            let got = cx
-                .background_executor()
-                .spawn(async move { client.friends() })
-                .await;
-            this.update(cx, |s, cx| {
-                match got {
-                    Ok(friends) => {
-                        let urls = friends
-                            .friends
-                            .iter()
-                            .filter_map(|f| f.user.avatar.clone())
-                            .collect();
-                        s.social.invites.friends = friends.friends;
-                        crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
-                    }
-                    Err(e) => s.social.invites.error = Some(e.to_string()),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+    /// Whether `user` is one of the player's friends.
+    pub(crate) fn is_friend(&self, user: &str) -> bool {
+        self.social.data.friend(user).is_some()
     }
 
     /// Invites the friend `user` to the room with `code`.
@@ -237,7 +186,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let invites = &self.social.invites;
-        let (online, offline) = invite_lists(&invites.friends, in_room);
+        let (online, offline) = invite_lists(&self.social.data.friends, in_room);
         let now = Instant::now();
         let row = |f: &Friend, reachable: bool, cx: &mut Context<Self>| {
             let id = f.user.id.clone();
@@ -328,10 +277,9 @@ impl Shell {
                                 .py(px(18.))
                                 .text_size(px(13.))
                                 .text_color(p.text_muted)
-                                .child(invites.error.clone().unwrap_or_else(|| {
-                                    tr("No friends to invite yet. Add friends from their profile or the Friends page.")
-                                        .to_owned()
-                                })),
+                                .child(tr(
+                                    "No friends to invite yet. Add friends from their profile or the Friends page.",
+                                )),
                         )
                     })
                     .when(!online_rows.is_empty(), |d| {
@@ -375,15 +323,11 @@ mod tests {
     }
 
     #[test]
-    fn a_friend_who_is_removed_leaves_the_list() {
-        let mut invites = Invites {
-            friends: mock::friends(1_765_500_000).friends,
-            ..Invites::default()
-        };
-        invites.followed("100000000000000007", Friendship::None);
-        assert!(!invites.is_friend("100000000000000007"));
-        assert!(invites.is_friend(mock::JORDI));
+    fn a_request_shows_until_it_is_taken_back() {
+        let mut invites = Invites::default();
         invites.followed("u_new", Friendship::Outgoing);
         assert!(invites.requested("u_new"));
+        invites.followed("u_new", Friendship::None);
+        assert!(!invites.requested("u_new"));
     }
 }

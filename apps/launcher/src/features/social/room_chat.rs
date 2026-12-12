@@ -1,8 +1,6 @@
 //! Room chat: the column on the right of a room's page (a drawer when the window is narrow), its grouped
 //! messages and its composer.
 
-use std::collections::HashMap;
-use std::ops::Range;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -12,7 +10,6 @@ use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::MemberState;
-use swofty_core::social::clock::{self, Local};
 use swofty_core::social::{Badge, RoomMessage, RoomUser, UserCard, mock};
 use swofty_i18n::{tr, trf};
 
@@ -81,12 +78,14 @@ pub(crate) struct RoomChatView {
     pub(crate) drawer: bool,
     /// The column is folded away, while the room is wide enough for it.
     pub(crate) collapsed: bool,
-    /// Lines by room code, oldest first.
-    pub(crate) lines: HashMap<String, Vec<RoomMessage>>,
+    /// The room and the newest line the New messages and unread counts have taken in.
+    tail: Option<(String, String)>,
     /// The room being polled, and the timer that polls it.
     poll: Option<(String, Task<()>)>,
     sending: bool,
     error: Option<String>,
+    /// Why the server refused the text in the composer, until the text changes.
+    screened: Option<String>,
     blocked: Option<Blocked>,
     /// Lines that came in while the list was scrolled up.
     unseen: usize,
@@ -103,22 +102,25 @@ pub(crate) fn fits_column(content_width: f32) -> bool {
     content_width >= COLUMN_MIN
 }
 
-/// Adds `new` lines to `lines` (no repeats, in time order, the newest [`KEPT`]) and counts the added lines
-/// other people wrote.
-pub(crate) fn merge(lines: &mut Vec<RoomMessage>, new: Vec<RoomMessage>, me: &str) -> usize {
-    let mut theirs = 0;
+/// Adds `new` lines to `lines`: no repeats, in time order, the newest [`KEPT`].
+pub(crate) fn merge(lines: &mut Vec<RoomMessage>, new: Vec<RoomMessage>) {
     for m in new {
         if !lines.iter().any(|l| l.id == m.id) {
-            if m.system.is_none() && m.from.as_ref().is_none_or(|f| f.id != me) {
-                theirs += 1;
-            }
             lines.push(m);
         }
     }
     lines.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
     let over = lines.len().saturating_sub(KEPT);
     lines.drain(..over);
-    theirs
+}
+
+/// How many lines after the line `after` other people wrote; all of them when `after` is gone.
+pub(crate) fn theirs_after(lines: &[RoomMessage], after: &str, me: &str) -> usize {
+    let from = lines.iter().position(|l| l.id == after).map_or(0, |i| i + 1);
+    lines[from..]
+        .iter()
+        .filter(|m| m.system.is_none() && m.from.as_ref().is_none_or(|f| f.id != me))
+        .count()
 }
 
 /// Whether `m` continues the group `before` started: same person, both said, close in time.
@@ -144,47 +146,6 @@ pub(crate) fn system_text(m: &RoomMessage) -> String {
     }
 }
 
-/// The links in `text`, as byte ranges: words starting with `http://`, `https://` or `www.`, without the
-/// punctuation that ends a sentence.
-pub(crate) fn links(text: &str) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
-    let mut start = None;
-    for (i, c) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
-        match (c.is_whitespace(), start) {
-            (false, None) => start = Some(i),
-            (true, Some(s)) => {
-                let word = &text[s..i];
-                let lower = word.to_ascii_lowercase();
-                if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("www.")
-                {
-                    let kept =
-                        word.trim_end_matches(['.', ',', '!', '?', ')', ']', '}', '\'', '"', ':', ';']);
-                    if kept.contains('.') {
-                        found.push(s..s + kept.len());
-                    }
-                }
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    found
-}
-
-/// The address a link opens: as written, with `https://` in front of a bare `www.`.
-pub(crate) fn link_target(link: &str) -> String {
-    if link.to_ascii_lowercase().starts_with("www.") {
-        format!("https://{link}")
-    } else {
-        link.to_owned()
-    }
-}
-
-/// A line's time of day, "20:42".
-pub(crate) fn stamp(at: Local) -> String {
-    format!("{:02}:{:02}", at.hour, at.minute)
-}
-
 fn at_bottom(scroll: &ScrollHandle) -> bool {
     let max = scroll.max_offset().y;
     max <= px(1.) || scroll.offset().y <= -max + px(24.)
@@ -207,7 +168,6 @@ impl Shell {
             self.social.room_chat.poll = None;
             return;
         };
-        self.load_friends(cx);
         if self.social.room_chat.draft.is_none() {
             let draft = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -219,7 +179,10 @@ impl Shell {
                 &draft,
                 window,
                 |this: &mut Shell, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => {
+                        this.social.room_chat.screened = None;
+                        cx.notify();
+                    }
                     InputEvent::PressEnter { shift: false, .. } => this.room_chat_send(window, cx),
                     _ => {}
                 },
@@ -227,6 +190,7 @@ impl Shell {
             self.social.room_chat.draft = Some(draft);
             self.social.room_chat._subs = vec![sub];
         }
+        self.room_chat_take_in(&code);
         let visible = self.room_chat_visible();
         let chat = &mut self.social.room_chat;
         if at_bottom(&chat.scroll) {
@@ -263,14 +227,46 @@ impl Shell {
     }
 
     fn my_room_id(&self) -> String {
-        if super::mock() {
-            return mock::ME.to_owned();
-        }
-        self.account
-            .session
-            .as_ref()
-            .and_then(|s| s.id.clone())
+        self.social
+            .data
+            .me_id()
+            .map(str::to_owned)
+            .or_else(|| self.account.session.as_ref().and_then(|s| s.id.clone()))
+            .or_else(|| super::mock().then(|| mock::ME.to_owned()))
             .unwrap_or_default()
+    }
+
+    /// Counts the lines that came in since the last look, from a fetch or from the events poll: follows the
+    /// newest while the list is at the bottom, else counts them for the New messages pill, and counts them for
+    /// the Chat button while the chat is folded away.
+    fn room_chat_take_in(&mut self, code: &str) {
+        let me = self.my_room_id();
+        let visible = self.room_chat_visible();
+        let lines = self
+            .social
+            .data
+            .room_chat
+            .get(code)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let newest = lines.last().map(|m| m.id.clone());
+        let chat = &mut self.social.room_chat;
+        match (&chat.tail, &newest) {
+            (Some((room, seen)), Some(last)) if room == code && seen != last => {
+                let theirs = theirs_after(lines, seen, &me);
+                if at_bottom(&chat.scroll) {
+                    chat.scroll.scroll_to_bottom();
+                } else {
+                    chat.unseen += theirs;
+                }
+                if !visible {
+                    chat.unread += theirs;
+                }
+            }
+            (Some((room, _)), _) if room == code => {}
+            _ => chat.scroll.scroll_to_bottom(),
+        }
+        chat.tail = newest.map(|last| (code.to_owned(), last));
     }
 
     /// Whether the chat is on screen: the column while the room is wide, else the drawer.
@@ -299,7 +295,7 @@ impl Shell {
         }
         if super::mock() {
             let now = swofty_core::catalog::now_secs();
-            let first = self.social.room_chat.lines.get(&code).is_none_or(Vec::is_empty);
+            let first = self.social.data.room_chat.get(&code).is_none_or(Vec::is_empty);
             let new = if first {
                 let mut lines = mock::room_chat(&code, now).messages;
                 lines.extend(mock_extra(&code, now));
@@ -319,8 +315,8 @@ impl Shell {
         };
         let after = self
             .social
+            .data
             .room_chat
-            .lines
             .get(&code)
             .and_then(|l| l.last())
             .map(|m| m.id.clone());
@@ -353,23 +349,9 @@ impl Shell {
         .detach();
     }
 
-    /// Takes in lines from the server: follows the newest while the list is at the bottom, else counts them
-    /// for the New messages pill, and counts them for the Chat button while the chat is folded away.
+    /// Keeps lines from the server with the room's chat; the next render counts them in.
     fn room_chat_arrive(&mut self, code: String, new: Vec<RoomMessage>, cx: &mut Context<Self>) {
-        let me = self.my_room_id();
-        let visible = self.room_chat_visible();
-        let chat = &mut self.social.room_chat;
-        let lines = chat.lines.entry(code).or_default();
-        let first = lines.is_empty();
-        let theirs = merge(lines, new, &me);
-        if first || at_bottom(&chat.scroll) {
-            chat.scroll.scroll_to_bottom();
-        } else {
-            chat.unseen += theirs;
-        }
-        if !first && !visible {
-            chat.unread += theirs;
-        }
+        merge(self.social.data.room_chat.entry(code).or_default(), new);
         cx.notify();
     }
 
@@ -384,15 +366,24 @@ impl Shell {
         if body.is_empty() || body.chars().count() > BODY_MAX {
             return;
         }
-        draft.update(cx, |d, cx| d.set_value("", window, cx));
         let chat = &mut self.social.room_chat;
         chat.error = None;
-        chat.unseen = 0;
-        chat.scroll.scroll_to_bottom();
+        chat.screened = None;
         let nonce = format!("n{}", rand_seed());
         if super::mock() {
+            if body.contains("BLOCKME") {
+                self.social.room_chat.screened = Some(
+                    tr("This breaks the community rules (slurs or threats), so it wasn't sent.").to_owned(),
+                );
+                cx.notify();
+                return;
+            }
+            draft.update(cx, |d, cx| d.set_value("", window, cx));
+            let chat = &mut self.social.room_chat;
+            chat.unseen = 0;
+            chat.scroll.scroll_to_bottom();
             let me = self.my_room_id();
-            let lines = self.social.room_chat.lines.entry(code).or_default();
+            let lines = self.social.data.room_chat.entry(code).or_default();
             let at = lines
                 .last()
                 .map_or(0, |l| l.at + 1)
@@ -409,7 +400,7 @@ impl Shell {
                 at,
                 system: None,
             };
-            merge(lines, vec![line], &me);
+            merge(lines, vec![line]);
             cx.notify();
             return;
         }
@@ -418,24 +409,27 @@ impl Shell {
         };
         self.social.room_chat.sending = true;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let room = code.clone();
             let sent = cx
                 .background_executor()
                 .spawn(async move { client.send_room_chat(&room, &body, &nonce) })
                 .await;
-            this.update(cx, |s, cx| {
-                let me = s.my_room_id();
-                let chat = &mut s.social.room_chat;
-                chat.sending = false;
+            this.update_in(cx, |s, window, cx| {
+                s.social.room_chat.sending = false;
                 match sent {
                     Ok(line) => {
-                        merge(chat.lines.entry(code).or_default(), vec![line], &me);
+                        merge(s.social.data.room_chat.entry(code).or_default(), vec![line]);
+                        draft.update(cx, |d, cx| d.set_value("", window, cx));
+                        let chat = &mut s.social.room_chat;
+                        chat.screened = None;
+                        chat.unseen = 0;
                         chat.scroll.scroll_to_bottom();
                     }
+                    Err(e) if e.status() == 422 => s.social.room_chat.screened = Some(e.to_string()),
                     Err(e) => match blocked_by(e.status(), &e.to_string()) {
-                        Some(blocked) => chat.blocked = Some(blocked),
-                        None => chat.error = Some(e.to_string()),
+                        Some(blocked) => s.social.room_chat.blocked = Some(blocked),
+                        None => s.social.room_chat.error = Some(e.to_string()),
                     },
                 }
                 cx.notify();
@@ -507,16 +501,12 @@ impl Shell {
 
     /// Someone the launcher knows more about than the chat says: a friend, or a debug build's made-up person.
     fn known_card(&self, id: &str) -> Option<UserCard> {
-        self.social
-            .invites
-            .friends
-            .iter()
-            .find(|f| f.user.id == id)
+        let data = &self.social.data;
+        data.friend(id)
             .map(|f| f.user.clone())
+            .or_else(|| data.profiles.get(id).map(|p| p.user.clone()))
             .or_else(|| {
-                self.social
-                    .profile
-                    .shown
+                data.me
                     .as_ref()
                     .filter(|p| p.user.id == id)
                     .map(|p| p.user.clone())
@@ -534,7 +524,13 @@ impl Shell {
     ) -> Div {
         let chat = &self.social.room_chat;
         let code = self.chat_room_code().unwrap_or_default();
-        let lines = chat.lines.get(&code).map(Vec::as_slice).unwrap_or_default();
+        let lines = self
+            .social
+            .data
+            .room_chat
+            .get(&code)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let me = self.my_room_id();
         let online = members.iter().filter(|m| m.connected).count();
         let host = lines
@@ -732,6 +728,22 @@ impl Shell {
                         .on_click(cx.listener(|this, _, window, cx| this.room_chat_send(window, cx))),
                 ),
         )
+        .children(chat.screened.clone().map(|why| {
+            h_flex()
+                .gap(px(6.))
+                .items_start()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(p.error)
+                .child(
+                    Icon::new(IconName::CircleAlert)
+                        .size(px(13.))
+                        .mt(px(1.5))
+                        .flex_shrink_0()
+                        .text_color(p.error),
+                )
+                .child(div().flex_1().min_w_0().child(why))
+        }))
         .child(
             h_flex()
                 .gap(px(8.))
@@ -779,7 +791,7 @@ impl Shell {
             Some(_) => accent_colour(accent.as_deref(), p),
             None => crate::ui::face_color(&from.id, p),
         };
-        let time = stamp(clock::local(m.at.div_euclid(1000)));
+        let time = super::format::clock_time(m.at);
         let open = from.id.clone();
         let report = ReportTarget::room_message(&m.id, &from.name);
         let gutter = if place.follows {
@@ -900,46 +912,17 @@ impl Shell {
                     .min_w_0()
                     .gap(px(2.))
                     .when(!place.follows, |d| d.child(name_row))
-                    .child(message_body(&m.id, &m.body, p)),
+                    .child(div().pr(px(18.)).child(self.message_body(
+                        &format!("room-chat-text-{}", m.id),
+                        &m.body,
+                        p.text,
+                        p,
+                        cx,
+                    ))),
             )
             .children(flag)
             .into_any_element()
     }
-}
-
-/// A message's words, with its links underlined and opening in the browser.
-fn message_body(id: &str, body: &str, p: Palette) -> AnyElement {
-    let found = links(body);
-    let text = div()
-        .text_size(px(13.))
-        .line_height(px(19.))
-        .text_color(p.text)
-        .pr(px(18.));
-    if found.is_empty() {
-        return text.child(body.to_owned()).into_any_element();
-    }
-    let targets: Vec<String> = found.iter().map(|r| link_target(&body[r.clone()])).collect();
-    let style = HighlightStyle {
-        color: Some(p.accent),
-        underline: Some(UnderlineStyle {
-            thickness: px(1.),
-            color: Some(p.accent),
-            wavy: false,
-        }),
-        ..HighlightStyle::default()
-    };
-    let styled = StyledText::new(body.to_owned()).with_highlights(found.iter().map(|r| (r.clone(), style)));
-    text.child(
-        InteractiveText::new(SharedString::from(format!("room-chat-text-{id}")), styled).on_click(
-            found,
-            move |i, _, cx| {
-                if let Some(url) = targets.get(i) {
-                    cx.open_url(url);
-                }
-            },
-        ),
-    )
-    .into_any_element()
 }
 
 fn empty_chat(p: Palette) -> Div {
@@ -1058,21 +1041,31 @@ mod tests {
     }
 
     #[test]
-    fn merge_skips_repeats_and_counts_other_peoples_lines() {
-        let mut lines = vec![said("c_1", "a", "hi", 1, None)];
-        let added = merge(
+    fn merge_skips_repeats_and_keeps_order() {
+        let mut lines = vec![said("c_2", "a", "hi", 2, None)];
+        merge(
             &mut lines,
             vec![
-                said("c_1", "a", "hi", 1, None),
-                said("c_2", "me", "mine", 2, None),
+                said("c_2", "a", "hi", 2, None),
+                said("c_1", "me", "first", 1, None),
                 said("c_3", "b", "", 3, Some("joined")),
-                said("c_4", "b", "hello", 4, None),
             ],
-            "me",
         );
-        assert_eq!(added, 1);
-        assert_eq!(lines.len(), 4);
-        assert_eq!(lines.last().map(|l| l.id.as_str()), Some("c_4"));
+        let ids: Vec<&str> = lines.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(ids, ["c_1", "c_2", "c_3"]);
+    }
+
+    #[test]
+    fn only_other_peoples_words_count_as_new() {
+        let lines = vec![
+            said("c_1", "a", "hi", 1, None),
+            said("c_2", "me", "mine", 2, None),
+            said("c_3", "b", "", 3, Some("joined")),
+            said("c_4", "b", "hello", 4, None),
+        ];
+        assert_eq!(theirs_after(&lines, "c_1", "me"), 1);
+        assert_eq!(theirs_after(&lines, "c_4", "me"), 0);
+        assert_eq!(theirs_after(&lines, "gone", "me"), 2);
     }
 
     #[test]
@@ -1081,7 +1074,7 @@ mod tests {
         let many = (0..250)
             .map(|i| said(&format!("c_{i:03}"), "u", "x", i, None))
             .collect();
-        merge(&mut lines, many, "me");
+        merge(&mut lines, many);
         assert_eq!(lines.len(), KEPT);
         assert_eq!(lines[0].id, "c_050");
     }
@@ -1105,21 +1098,6 @@ mod tests {
         assert_eq!(system_text(&kicked), "Jordi was removed");
         let told = said("c", "Jordi", "Jordi left the room", 0, Some("left"));
         assert_eq!(system_text(&told), "Jordi left the room");
-    }
-
-    #[test]
-    fn links_are_found_without_trailing_punctuation() {
-        let text = "see https://swofty.net/docs, or www.example.com. not http:// alone";
-        let found: Vec<&str> = links(text).into_iter().map(|r| &text[r]).collect();
-        assert_eq!(found, ["https://swofty.net/docs", "www.example.com"]);
-        assert_eq!(link_target("www.example.com"), "https://www.example.com");
-        assert!(links("no links here").is_empty());
-    }
-
-    #[test]
-    fn stamps_read_as_a_time_of_day() {
-        assert_eq!(stamp(clock::at_offset(1_765_500_000, 0)), "00:40");
-        assert_eq!(stamp(clock::at_offset(1_765_500_000, 10 * 3600)), "10:40");
     }
 
     #[test]

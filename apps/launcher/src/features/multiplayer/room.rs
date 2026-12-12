@@ -452,7 +452,7 @@ impl Shell {
             (career.unwrap_or(word), tone)
         });
         let open = m.id.clone();
-        let add = (!m.me && !self.social.invites.is_friend(&m.id)).then(|| {
+        let add = (!m.me && !self.is_friend(&m.id)).then(|| {
             let user = m.id.clone();
             let requested = self.social.invites.requested(&m.id);
             div()
