@@ -1397,7 +1397,7 @@ impl Shell {
     ) -> Option<AnyElement> {
         let addon = self.browser.find(id)?;
         let name = addon.name.clone();
-        let author = Some(addon.author.clone()).filter(|a| !a.is_empty());
+        let author = Some(addon.author_name().to_owned()).filter(|a| !a.is_empty());
         let summary = addon.summary.clone();
         let downloads = addon.downloads;
         let icon = self
@@ -1446,6 +1446,7 @@ impl Shell {
                             .text_size(px(12.))
                             .line_height(px(17.))
                             .text_color(p.text_muted)
+                            .text_ellipsis()
                             .line_clamp(2)
                             .child(summary),
                     )
