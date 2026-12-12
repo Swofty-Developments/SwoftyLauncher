@@ -86,7 +86,7 @@ The launcher log names the addons that changed the database: `database: changed 
 
 The merged database must be no larger than the game's own: the build then warns `the changed database is … bytes, more than the … the game's own holds` and leaves the database changes out. The launcher runs `VACUUM` after the changes.
 
-<!-- TODO(docs): the size limit goes once the formats lane's zen package writer lands; drop this section then. -->
+<!-- TODO(docs): must not ship. The formats lane's zen writer (swofty_formats::unreal::zen, replace_byte_array resizes the export) is written; once the build lane's volta.rs uses it and its tests pass on the box, drop this section and say a database addon can add rows. -->
 
 ## Finding tables
 
