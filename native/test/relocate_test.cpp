@@ -209,6 +209,63 @@ static void grow_tail_tests()
            "a u32[27] that ends the 0xf0-byte overtake test grows in place to VEHICLES slots, the owner to 0x190");
 }
 
+// The AiManager's vehicle masks (Steam 1.0.145 Ai_Manager_Update): `mov r8d, [rsi+0x88]` (44 8b 86 88 00 00 00) widens
+// in place by its REX byte, `and [rsi+0x98], edx` (21 96 98 00 00 00) has none and takes a hook.
+static void wide_tests()
+{
+    static constexpr cap::Accessor MASKS[] = {
+        {"site_load", cap::Field::wide, 32},
+        {"site_and", cap::Field::wide, 32},
+        {"site_ctor_width", cap::Field::imm, 0x20, 0},
+    };
+    const cap::Plan masks{.name = "ai masks", .owner = cap::Owner::heap("site_size", 0xf8), .moves = {}, .accessors = MASKS};
+    expect(cap::code_only(masks), "a plan of wide accessors and fixed immediates changes code only");
+    cap::Layout l = cap::layout(masks);
+    expect(l.ok && l.size == 0xf8, "a code-only plan lays out with its owner's stock size");
+    expect(!cap::needs_ready(masks), "a code-only plan needs no ready hook");
+
+    static constexpr cap::Accessor DERIVED[] = {{"site_load", cap::Field::wide, 32}, {"site_size", cap::Field::imm, 0xf8}};
+    const cap::Plan derived{.name = "derived", .owner = cap::Owner::heap("site_size", 0xf8), .moves = {}, .accessors = DERIVED};
+    expect(!cap::code_only(derived) && !cap::layout(derived).ok, "an accessor that derives its value needs a move");
+
+    cap::Decoded load;
+    load.length = 7;
+    load.disp_size = 4;
+    load.disp_offset = 3;
+    load.disp = 0x88;
+    load.operand_width = 32;
+    load.widens_in_place = true;
+    load.rex_offset = 0;
+    load.rex_wide = 0x4c;
+    const cap::Where w{0x140605562, 0x140000000, 0, 0};
+    cap::Patch p = cap::patch(masks, l, MASKS[0], load, w);
+    expect(p.ok && !p.hooked && p.offset == 0 && p.size == 1 && p.bytes == 0x4c && p.from == 32 && p.to == 64,
+           "a wide accessor with a REX prefix writes its REX byte with W set");
+    cap::Decoded and_mem = load;
+    and_mem.length = 6;
+    and_mem.disp_offset = 2;
+    and_mem.disp = 0x98;
+    and_mem.widens_in_place = false;
+    p = cap::patch(masks, l, MASKS[1], and_mem, w);
+    expect(p.ok && p.hooked && p.size == 0, "a wide accessor without a REX prefix is hooked");
+    cap::Decoded rip = and_mem;
+    rip.rip_relative = true;
+    p = cap::patch(masks, l, MASKS[1], rip, w);
+    expect(!p.ok && std::strstr(p.error, "rip-relative"), "a rip-relative one that cannot widen in place is refused");
+    rip.widens_in_place = true;
+    rip.rex_wide = 0x48;
+    p = cap::patch(masks, l, MASKS[1], rip, w);
+    expect(p.ok && !p.hooked, "a rip-relative one widens in place when it has a REX prefix");
+    cap::Decoded wide64 = load;
+    wide64.operand_width = 64;
+    p = cap::patch(masks, l, MASKS[0], wide64, w);
+    expect(!p.ok && std::strstr(p.error, "32-bit"), "a 64-bit operation is not a wide accessor");
+    p = cap::patch(masks, l, {"site_load", cap::Field::wide, 64}, load, w);
+    expect(!p.ok && std::strstr(p.error, "old value 32"), "a wide accessor names old value 32");
+    p = cap::patch(masks, l, MASKS[2], imm(0x20, 4, 32), w);
+    expect(p.ok && p.bytes == 0 && p.size == 4, "a code-only plan's fixed immediate is written in place");
+}
+
 static void ready_zero_tests()
 {
     constexpr cap::Move TAIL[] = {{.from = 0x178, .to = 0x410, .size = 0x410 - 0x178}};
@@ -337,6 +394,7 @@ int main()
     after_tests();
     ready_zero_tests();
     grow_tail_tests();
+    wide_tests();
 
     if (failed) {
         std::printf("%d failed\n", failed);
