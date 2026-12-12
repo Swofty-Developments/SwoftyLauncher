@@ -5,9 +5,10 @@
 use serde_json::json;
 
 use super::{
-    Activity, ActivityKind, Badge, Comment, Comments, DmPage, Friend, FriendRequest, Friends, Friendship, Me,
-    Message, Notification, NotificationKind, Notifications, Presence, Privacy, Profile, ProfileStats, Report,
-    ReportTarget, Reports, RoomChat, RoomMessage, RoomRef, RoomUser, Status, Unread, UserCard,
+    Activity, ActivityKind, Badge, Comment, Comments, DmPage, Event, Friend, FriendRequest, Friends,
+    Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence, Privacy,
+    Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomChat, RoomMessage, RoomRef,
+    RoomUser, Status, Unread, UserCard,
 };
 
 /// The signed-in player in mock mode.
@@ -314,11 +315,8 @@ pub fn profile(id: &str, now: i64) -> Option<Profile> {
 }
 
 /// People matching `query` the way the server's search does: handle prefix first, then name contains.
-pub fn search(query: &str) -> Vec<UserCard> {
-    let q = query.trim().trim_start_matches('@').to_lowercase();
-    if q.chars().count() < 2 {
-        return Vec::new();
-    }
+/// People who aren't friends and haven't asked: found by search, met in rooms.
+fn strangers() -> [UserCard; 3] {
     let stranger = |id: &str, handle: &str, name: &str| UserCard {
         id: id.into(),
         handle: handle.into(),
@@ -326,16 +324,24 @@ pub fn search(query: &str) -> Vec<UserCard> {
         accent: Some("#7ba6ff".into()),
         ..Default::default()
     };
+    [
+        stranger("200000000000000001", "jordan_gp", "Jordan"),
+        stranger("200000000000000002", "joaquin", "Joaquín"),
+        stranger("200000000000000003", "max_attack", "Max"),
+    ]
+}
+
+pub fn search(query: &str) -> Vec<UserCard> {
+    let q = query.trim().trim_start_matches('@').to_lowercase();
+    if q.chars().count() < 2 {
+        return Vec::new();
+    }
     let mut pool: Vec<UserCard> = PEOPLE
         .iter()
         .filter(|p| p.id != ME && p.handle != "lap_spammer")
         .map(card_of)
         .collect();
-    pool.extend([
-        stranger("200000000000000001", "jordan_gp", "Jordan"),
-        stranger("200000000000000002", "joaquin", "Joaquín"),
-        stranger("200000000000000003", "max_attack", "Max"),
-    ]);
+    pool.extend(strangers());
     let mut hits: Vec<UserCard> = pool
         .iter()
         .filter(|u| u.handle.starts_with(&q))
@@ -409,6 +415,95 @@ pub fn conversation(user_id: &str, now: i64) -> DmPage {
         more: user_id == JORDI,
         read_up_to,
     }
+}
+
+/// The people the player was in rooms with, newest first: strangers, one asked already, one who asked, friends.
+pub fn recent(now: i64) -> Vec<RecentPlayer> {
+    let people = [
+        (
+            "200000000000000001",
+            25 * MIN,
+            "Monza sprint night",
+            PlayedKind::Race,
+            Friendship::None,
+        ),
+        (
+            "200000000000000003",
+            2 * HOUR,
+            "Monza sprint night",
+            PlayedKind::Race,
+            Friendship::None,
+        ),
+        (
+            "theo",
+            5 * HOUR,
+            "Theo's 1990 career",
+            PlayedKind::Coop,
+            Friendship::Outgoing,
+        ),
+        (
+            JORDI,
+            7 * HOUR,
+            "Swofty League R3",
+            PlayedKind::Race,
+            Friendship::Friends,
+        ),
+        (
+            "carlos55",
+            26 * HOUR,
+            "Swofty League R3",
+            PlayedKind::Race,
+            Friendship::Incoming,
+        ),
+        (
+            "200000000000000002",
+            30 * HOUR,
+            "Co-op with Joaquín",
+            PlayedKind::Coop,
+            Friendship::None,
+        ),
+        (
+            "ashton_r",
+            4 * DAY,
+            "Wet Spa practice",
+            PlayedKind::Race,
+            Friendship::Friends,
+        ),
+    ];
+    people
+        .into_iter()
+        .filter_map(|(who, ago, room, kind, friendship)| {
+            let user = card(who).or_else(|| strangers().into_iter().find(|u| u.id == who))?;
+            Some(RecentPlayer {
+                user,
+                last_at: (now - ago) * 1000,
+                room_name: room.into(),
+                kind,
+                friendship,
+            })
+        })
+        .collect()
+}
+
+/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton.
+pub fn arriving(now: i64) -> Vec<Event> {
+    let ashton = "100000000000000003";
+    let user = friends(now)
+        .friends
+        .into_iter()
+        .find(|f| f.user.id == ashton)
+        .map(|f| f.user)
+        .unwrap_or_default();
+    vec![Event::Dm {
+        message: Message {
+            id: format!("m_{ashton}_live"),
+            from: ashton.into(),
+            body: "you around for a Monza TT battle later?".into(),
+            at: now * 1000,
+            nonce: None,
+        },
+        user,
+    }]
 }
 
 /// One notification of every kind, newest first.
@@ -721,6 +816,35 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_765_500_000;
+
+    #[test]
+    fn recent_players_mix_kinds_and_friendships_newest_first() {
+        let players = recent(NOW);
+        assert_eq!(players.len(), 7);
+        assert!(players.windows(2).all(|w| w[0].last_at > w[1].last_at));
+        assert!(
+            players
+                .iter()
+                .all(|p| !p.user.id.is_empty() && !p.user.handle.is_empty())
+        );
+        let kinds: std::collections::HashSet<PlayedKind> = players.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds.len(), 2);
+        let outgoing = players.iter().find(|p| p.friendship == Friendship::Outgoing);
+        let asked = friends(NOW).outgoing;
+        assert!(outgoing.is_some_and(|p| asked.iter().any(|r| r.user.id == p.user.id)));
+    }
+
+    #[test]
+    fn the_live_message_comes_from_a_friend_after_the_conversation() {
+        let events = arriving(NOW);
+        let Some(Event::Dm { message, user }) = events.first() else {
+            panic!("expected a message, got {events:?}");
+        };
+        assert_eq!(user.id, message.from);
+        assert!(friends(NOW).friends.iter().any(|f| f.user.id == user.id));
+        let last = conversation(&user.id, NOW).messages.last().map(|m| m.id.clone());
+        assert!(last.is_some_and(|id| id < message.id));
+    }
 
     #[test]
     fn the_mock_has_every_state_the_screens_show() {
