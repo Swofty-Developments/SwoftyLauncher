@@ -275,3 +275,18 @@ fn recent_players_carry_where_and_when_and_a_server_without_the_list_is_unavaila
         seen[0]
     );
 }
+
+#[test]
+fn a_screened_message_is_blocked_with_the_servers_sentence() {
+    let (client, t) = serve(vec![(
+        "422 Unprocessable Entity",
+        r#"{"error":"blocked","reason":"threat","message":"This breaks the community rules (slurs or threats), so it wasn't sent."}"#,
+    )]);
+    let err = client.send_dm("9", "text", "n1").unwrap_err();
+    assert_eq!(
+        err,
+        SocialError::Blocked("This breaks the community rules (slurs or threats), so it wasn't sent.".into())
+    );
+    assert_eq!(err.status(), 422);
+    t.join().unwrap();
+}
