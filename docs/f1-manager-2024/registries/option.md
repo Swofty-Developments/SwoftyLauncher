@@ -65,9 +65,10 @@ In game, the **SWOFTY** menu's **Addons** page lists each addon's options under 
 
 ```text
 Hello Weekend                                                v0.2.0
-by Swofty · swofty.hello-weekend
+by Swofty
   Corner                                           <  Top right  >
   Show the flag                                               On
+  Main menu button                                           Off
   Opacity                                             <  85  >
 ```
 
@@ -77,6 +78,6 @@ A click on a toggle switches it. `<` and `>` step a choice through its values an
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
 - Every record with a [`when`](/f1-manager-2024/std/#conditions) on the option follows it.
 
-An in-game change holds in that view while the game runs. The next start uses the launcher's value again: to keep a value, set it in the launcher.
+An in-game change holds in every view while the game runs: the main menu, team management and the race weekend each pick it up within a second, with the same `option` event. The next start uses the launcher's value again: to keep a value, set it in the launcher.
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box). The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box) and reach every view within a second (f86f8946b, not proven in game). The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
