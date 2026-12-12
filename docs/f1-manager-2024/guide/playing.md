@@ -157,8 +157,6 @@ f1_manager_24/
 
 The game writes its Unreal logs to `%LOCALAPPDATA%\F1Manager24\Saved\Logs` on Windows and to `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Logs` in the Steam library on Linux.
 
-<!-- TODO(docs): Send Logs for F1 Manager 2024 is in the launch lane's working tree, not committed yet; check the folder names and the summary section against it. -->
-
 ## Where the files are
 
 ```text
