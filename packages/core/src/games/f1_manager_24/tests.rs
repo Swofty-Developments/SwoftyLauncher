@@ -808,6 +808,8 @@ fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off()
     let game = game(&t);
     let stock = snapshot(&game);
     let store = addons::Store::new(&data);
+    assert_eq!(addons::anything_on(&store), movies::ON_BY_DEFAULT);
+    addons::set_core_option(&store, movies::STARTUP_INTRO, true.into()).unwrap();
     assert!(store.on().is_empty() && addons::anything_on(&store));
     let mods = applied::mods_dir(&game);
     let dry = play::dry_run(&data, &game, Default::default()).unwrap();
