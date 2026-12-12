@@ -148,7 +148,8 @@ game text, and `ko`, `fi`, `sv`, `nb`, `da`, `th`, `hu` and `cs` are the game's 
 reads the player's language from the game (`System.getLanguage()`, which tells Simplified from Traditional Chinese;
 the game's own short codes, `cz` for Czech and `zh` for both Chinese, are not used) and looks for that culture, then
 its parent (`es-MX` -> `es`), then `en`. The game reports Latin American Spanish as Spanish, so `es-MX` is picked
-when the game's locale is Mexico, Argentina, Chile or Colombia.
+when the game's locale is a Latin American country (the game's locale list has Mexico, Argentina, Chile and
+Colombia; any other Spanish-speaking Latin American country is matched too if the game ever reports one).
 
 ### Image keys
 

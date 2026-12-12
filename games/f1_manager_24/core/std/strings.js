@@ -8,7 +8,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     const CULTURES = ["en", "ja", "de", "fr", "es", "pt", "ru", "ko", "it", "nl", "fi", "sv", "nb", "da", "pl", "zh-Hans", "zh-Hant", "th", "tr", "hu", "cs"];
     const CODES = { cz: "cs", no: "nb", zh: "zh-Hans" };
-    const LATIN_AMERICA = ["Argentina", "Chile", "Colombia", "Mexico"];
+    const LATIN_AMERICA = ["Argentina", "Bolivia", "Chile", "Colombia", "CostaRica", "Cuba", "DominicanRepublic", "Ecuador", "ElSalvador", "Guatemala", "Honduras", "Mexico", "Nicaragua", "Panama", "Paraguay", "Peru", "PuertoRico", "Uruguay", "Venezuela"];
     const CULTURE_MS = 2000;
     let cached = { culture: "en", at: -Infinity };
 
