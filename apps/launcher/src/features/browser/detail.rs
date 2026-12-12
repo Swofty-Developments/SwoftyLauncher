@@ -231,15 +231,15 @@ impl Shell {
             .gap(px(16.))
             .children(self.ad_addon(SIDE_W, p))
             .children(self.published_by(listed, p, cx))
-            .children(self.more_from(listed, p, cx))
-            .child(self.browser_versions(a, installed.as_ref(), loading, &mono, p));
+            .children(self.more_from(listed, p, cx));
         let main = v_flex()
             .flex_1()
             .min_w_0()
             .gap(px(16.))
             .children(self.browser_gallery(a, p, cx))
             .children(self.trend_chart(a, p))
-            .child(detail_about(a, &mono, p));
+            .child(detail_about(a, &mono, p))
+            .child(self.browser_versions(a, installed.as_ref(), loading, &mono, p));
         let body = v_flex()
             .id("browser-detail")
             .px(px(GUTTER))
