@@ -176,6 +176,7 @@ UNITS = [
     Unit('pit_lane', 'Pit lane capacity hooks unit test'),
     Unit('placement_requests', 'High placement request ownership unit test'),
     Unit('overtake_stats', 'Offline Grand Prix overtake bounds unit test'),
+    Unit('session_bounds', 'Offline Grand Prix speed trap and extra time bounds unit test'),
     Unit('rip_scan', 'Capacity scanned accessor and vehicle table unit test',
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),
     Unit('session_loader', 'Load-stall report session loader section unit test'),
