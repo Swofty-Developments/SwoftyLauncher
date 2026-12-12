@@ -326,8 +326,6 @@ fn first_difference(a: &str, b: &str) -> String {
     )
 }
 
-/// The stock lines don't link `previous_edge` by one rule (some nodes take their own edge, some the one before), so
-/// the round trip leaves it out.
 #[test]
 fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
     let mut report = Vec::new();
@@ -339,17 +337,9 @@ fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
         let mut incidents = line.incidents.clone();
         incidents.sort_by_key(|(k, _)| *k);
         assert!(made.nodes.iter().all(|n| idx(n.previous_edge) < made.edges.len()));
-        let differ: Vec<usize> = (0..line.nodes.len())
-            .filter(|&k| {
-                let (a, b) = (made.nodes[k], line.nodes[k]);
-                Node {
-                    previous_edge: 0,
-                    ..a
-                } != Node {
-                    previous_edge: 0,
-                    ..b
-                }
-            })
+        let differ: Vec<(usize, i32, i32)> = (0..line.nodes.len())
+            .filter(|&k| made.nodes[k] != line.nodes[k])
+            .map(|k| (k, made.nodes[k].previous_edge, line.nodes[k].previous_edge))
             .collect();
         if !differ.is_empty() {
             report.push(format!("{}: nodes {differ:?}", slot.key));

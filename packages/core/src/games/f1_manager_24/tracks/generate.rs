@@ -42,6 +42,33 @@ pub struct Point {
     /// The track's width either side of the line (inside, outside) in metres, for a point without edges.
     pub width: Option<[f32; 2]>,
     pub incident: Option<[u8; 11]>,
+    /// The edge the line this one follows links the node back to (its `previous_edge`); `None`, or one no longer
+    /// there, links the node by the usual rule.
+    pub previous: Option<Previous>,
+}
+
+/// A node's `previous_edge` as a line has it: the edge `rank` of the node `back` nodes before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Previous {
+    pub back: usize,
+    pub rank: usize,
+    pub edge: Edge,
+}
+
+impl Previous {
+    /// Node `k`'s previous edge in `line`, when it is on that node or one before it on the same part of the line.
+    fn of(line: &Component, k: usize) -> Option<Previous> {
+        let at = idx(line.nodes[k].previous_edge);
+        let edge = *line.edges.get(at)?;
+        let (n, t) = (idx(edge.node), line.track_nodes as usize);
+        let back = match (k < t, n < t) {
+            (true, true) => (k + t - n) % t,
+            (false, false) if n <= k => k - n,
+            _ => return None,
+        };
+        let rank = line.edges[..at].iter().filter(|e| e.node == edge.node).count();
+        Some(Previous { back, rank, edge })
+    }
 }
 
 /// Where a mark goes on the line.
@@ -357,6 +384,27 @@ pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
     let corners = number(&mut nodes, &fresh, &starts, draft.finish, t);
     let (edges, last_race) = edges(draft, t);
     previous_edges(&mut nodes, &edges, t, last_race);
+    for (k, q) in draft.lap.iter().chain(&draft.pit).enumerate() {
+        let Some(was) = q.previous else { continue };
+        let n = match k < t {
+            true => (k + t - was.back % t) % t,
+            false if k >= t + was.back => k - was.back,
+            false => continue,
+        };
+        let at = (0..edges.len())
+            .filter(|&i| idx(edges[i].node) == n)
+            .nth(was.rank)
+            .filter(|&i| {
+                edges[i]
+                    == Edge {
+                        node: edges[i].node,
+                        ..was.edge
+                    }
+            });
+        if let Some(i) = at {
+            nodes[k].previous_edge = i as i32;
+        }
+    }
 
     let lap_nodes: Vec<usize> = (0..t).collect();
     let pit_nodes: Vec<usize> = (t..t + p).collect();
@@ -801,6 +849,7 @@ pub fn splice(base: &Component, spec: &Splice) -> Result<Draft> {
                 edges: kept_edges(k, leaves[k]),
                 width: None,
                 incident: incident.get(&k).copied(),
+                previous: Previous::of(base, k),
             });
         }
         for (c, (from, to)) in spec.cuts.iter().zip(&ends) {
@@ -930,6 +979,7 @@ pub fn splice(base: &Component, spec: &Splice) -> Result<Draft> {
             edges: kept_edges(t + j, if j == pit_keep { pit_leaves } else { None }),
             width: None,
             incident: incident.get(&(t + j)).copied(),
+            previous: Previous::of(base, t + j),
         })
         .collect();
     let pit_exit = match &exit_cut {
