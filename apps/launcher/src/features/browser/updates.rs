@@ -189,7 +189,7 @@ impl Shell {
             || (matches!(state, PlayState::Ready | PlayState::Crashed(_)) && !self.addon_updates().is_empty())
     }
 
-    pub(super) fn update_addons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn update_addons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(
             self.play_state(),
             PlayState::Running | PlayState::Elsewhere(_) | PlayState::Launching | PlayState::Preparing
