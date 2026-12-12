@@ -571,7 +571,7 @@ bool matches(uintptr_t rva, std::span<const uint8_t> bytes)
 
 bool switched_on(const char *env)
 {
-    char value[2] = {};
+    char value[16] = {};
     return GetEnvironmentVariableA(env, value, sizeof value) == 1 && value[0] == '1';
 }
 
