@@ -277,7 +277,7 @@ pub(crate) struct BulkEdit {
 }
 
 /// Whether a box run has shown the game takes a field set on many rows at once; the section bar offers it only then.
-pub(crate) const BULK_PROVEN: bool = false;
+pub(crate) const BULK_PROVEN: bool = true;
 
 pub(crate) struct SaveEditor {
     pub(crate) folder: Option<PathBuf>,
