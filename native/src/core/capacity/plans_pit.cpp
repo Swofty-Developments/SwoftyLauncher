@@ -30,6 +30,9 @@
 // the two builds the plan applies to. The ready hook follows the allocation in Game_GameConfig_AddAllSystems, checked
 // against the call to Game_PitLane_Ctor after it, and zeroes the extension; the constructor hook (pit_lane.cpp) then
 // makes the car states of vehicles 27 and up through the allocator of the stock ones, and the release hook frees them.
+// Its finish ports the body of Game_PitLane_IsBoxSafeToCross (ports_pit_system.inc), the check of the box next to a car
+// leaving its own, which stock looks only at boxes up to 11 and cars up to id 26: the port checks every team box and
+// reads the cars' states from the pair extension.
 //
 // The manager plan keeps the 27 stock {allocator, vehicle record} pairs at +0x930 where they are and puts the pairs of
 // vehicles 27 to VEHICLES - 1 in an extension past the manager's stock 0xca0 bytes (extension_logic.hpp). Its rows come
@@ -104,6 +107,9 @@ using port::PortImm;
 using port::PortSet;
 
 #include "core/capacity/ports_pit_manager.inc"
+#include "core/capacity/ports_pit_system.inc"
+
+constexpr size_t SYSTEM_PAIRS_X = 0;
 
 // The hooks of the manager plan's finish, exact image sites: after Game_PitLane_UpdateMovement's unrolled writer calls
 // for boxes 0..12 (UpdateMovement +0x3a5b, vmovaps xmm7, [rsi + 0x40], rsi the manager), and at the first of
@@ -379,9 +385,28 @@ bool finish_manager(uint64_t, uint64_t)
     return true;
 }
 
+bool finish_system(uint64_t, uint64_t)
+{
+    const Build running = runtime::running_build();
+    if (running != Build::kb && running != Build::steam_1_0_145) {
+        swofty::log("[cap] pit system: no port of Game_PitLane_IsBoxSafeToCross for this build, so a car leaving its box "
+                    "checks the box next to it only up to box 11 and that box's cars only up to id 26");
+        return true;
+    }
+    const PortSet sets[] = {
+        {SYSTEM_PAIRS_X, running == Build::kb ? std::span<const Port>(SAFE_PORTS_KB) : std::span<const Port>(SAFE_PORTS_STEAM)}};
+    if (!port::apply_ports(system_plan, sets))
+        return false;
+    swofty::log("[cap] pit system: a car leaving its box checks the box next to it up to box %u and that box's cars up to "
+                "id %u (Game_PitLane_IsBoxSafeToCross ported)",
+                LAST_TEAM_BOX, LAST_ID);
+    return true;
+}
+
 }
 
 constexpr cap::Extension SYSTEM_EXTENSIONS[] = {SYSTEM_PAIR_EXTENSION};
+static_assert(std::size(SYSTEM_EXTENSIONS) == SYSTEM_PAIRS_X + 1);
 
 constexpr cap::Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS, MANAGER_BOX_RECORDS, MANAGER_BOX_HANDLES, MANAGER_BOX_SPLINES};
 static_assert(std::size(MANAGER_EXTENSIONS) == MANAGER_BOX_SPLINES_X + 1 && MANAGER_RECORDS_X == 0);
@@ -390,6 +415,7 @@ constexpr cap::Plan system_plan{.name = "pit system",
                                 .env = "SWOFTY_CAP_PIT_SYSTEM",
                                 .owner = cap::Owner::heap("site_Game_PitLane_SystemAllocSize", SYSTEM_SIZE),
                                 .accessors = SYSTEM_ALL_ACCESSORS,
+                                .finish = finish_system,
                                 .extensions = SYSTEM_EXTENSIONS,
                                 .ready = "site_Game_PitLane_SystemAllocSize",
                                 .prepare = prepare_system,
