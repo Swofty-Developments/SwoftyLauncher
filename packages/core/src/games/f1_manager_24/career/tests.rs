@@ -685,7 +685,15 @@ fn equal_cars_gives_every_f1_car_the_grids_average() {
 fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
     let (_, path) = fixture("grid");
     let mut career = Career::open(&path).unwrap();
+    career
+        .db
+        .conn
+        .execute_batch(
+            "INSERT INTO Staff_Contracts VALUES (5, 0, 3, 1, 2026, 100000), (5, 0, 1, 3, 2026, 100000)",
+        )
+        .unwrap();
     let grid = career.grid().unwrap();
+    assert_eq!(grid.seats.iter().filter(|s| s.staff == 5).count(), 2);
     let json = grid.to_json().unwrap();
     assert_eq!(grid::Grid::from_json(&json).unwrap(), grid);
     let lewis = grid.seats.iter().find(|s| s.staff == 1).unwrap();
@@ -755,6 +763,24 @@ fn a_grid_goes_out_as_json_and_puts_everyone_back_in_their_seat() {
     let (notes, made) = career.import_grid(&grid).unwrap();
     assert!(notes.is_empty() && made.is_empty());
     assert_eq!(career.edits(), edits);
+
+    let mut reserve = grid.clone();
+    for s in reserve.seats.iter_mut().filter(|s| s.team == 1) {
+        match (s.staff, s.pos) {
+            (2, _) => s.pos = 3,
+            (5, _) => s.pos = 1,
+            _ => {}
+        }
+    }
+    let (notes, made) = career.import_grid(&reserve).unwrap();
+    assert!(made.is_empty());
+    assert_eq!(
+        notes,
+        [
+            "Free Agent has seats in two series, so Charles Leclerc doesn't move to Ferrari seat 3",
+            "Free Agent has seats in two series, so Free Agent doesn't move to Ferrari seat 1"
+        ]
+    );
 
     let mut twice = grid.clone();
     twice.seats.push(grid.seats[0].clone());

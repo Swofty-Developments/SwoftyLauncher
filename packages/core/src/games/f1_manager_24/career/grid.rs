@@ -1,6 +1,7 @@
 //! A grid as JSON: who holds every seat of every team, with their contract terms and race number, to move a grid
 //! from one career to another or share it. People and teams are matched by id and name, so a grid moves between
-//! careers of one game; anyone the other career doesn't have is left out and named.
+//! careers of one game; anyone the other career doesn't have is left out and named. A person with seats in two
+//! series at once (an F1 reserve who races in F2) keeps them: the seat moves only take people with one seat.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -106,12 +107,8 @@ pub(super) fn import(w: &mut Writer, grid: &Grid) -> Result<Vec<String>> {
             grid.game
         )));
     }
-    let mut people = HashSet::new();
     let mut places = HashSet::new();
     for s in &grid.seats {
-        if !people.insert(s.staff) {
-            return Err(Error::Other(format!("{} is in the grid twice", s.name)));
-        }
         if !places.insert((s.team, s.job, s.pos)) {
             return Err(Error::Other(format!(
                 "{} seat {} is in the grid twice",
@@ -126,8 +123,22 @@ pub(super) fn import(w: &mut Writer, grid: &Grid) -> Result<Vec<String>> {
             notes.push(why);
             continue;
         }
+        let twice = |db: &Db, staff: i64| -> Result<bool> {
+            Ok(seats(db, staff)? > 1 || grid.seats.iter().filter(|o| o.staff == staff).count() > 1)
+        };
         match holder(w.db(), s)? {
             Some(q) if q == s.staff => placed.push(s),
+            Some(q) if twice(w.db(), s.staff)? || twice(w.db(), q)? => {
+                let who = if twice(w.db(), s.staff)? {
+                    s.name.clone()
+                } else {
+                    transfer::name(w.db(), q)
+                };
+                notes.push(format!(
+                    "{who} has seats in two series, so {} doesn't move to {} seat {}",
+                    s.name, s.team_name, s.pos
+                ));
+            }
             Some(q) => match transfer::swap(w.db(), s.staff, q) {
                 Ok((label, edits)) => {
                     w.label(format!("Grid: {label}"));
@@ -173,6 +184,17 @@ fn missing(db: &Db, s: &Seat) -> Result<Option<String>> {
     }
     let here = transfer::kind(db, s.staff).ok() == Some(s.job) && transfer::name(db, s.staff) == s.name;
     Ok((!here).then(|| format!("{} isn't in this career, so is left out", s.name)))
+}
+
+/// How many seats `staff` holds now.
+fn seats(db: &Db, staff: i64) -> Result<i64> {
+    db.conn
+        .query_row(
+            "SELECT COUNT(*) FROM Staff_Contracts WHERE StaffID = ?1 AND ContractType = 0",
+            [staff],
+            |r| r.get(0),
+        )
+        .map_err(sql)
 }
 
 /// Who holds the seat `s` names now.
