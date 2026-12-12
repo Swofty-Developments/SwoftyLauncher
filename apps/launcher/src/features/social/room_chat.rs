@@ -10,7 +10,8 @@ use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::MemberState;
-use swofty_core::social::{Badge, Event, RoomMessage, RoomUser, mock};
+use swofty_core::social::client::{Muted, SocialError};
+use swofty_core::social::{Badge, Event, RoomMessage, RoomUser, clock, mock};
 use swofty_i18n::{tr, trf};
 
 use super::people::Person;
@@ -36,28 +37,32 @@ const FACE: f32 = 24.;
 const GUTTER: f32 = 34.;
 
 /// Why the composer is off.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Blocked {
-    Muted,
+    /// A speaking ban whose end the server said.
+    Muted(Muted),
     NotMember,
     SignedOut,
 }
 
 impl Blocked {
-    fn text(self) -> &'static str {
+    /// What the shut composer says; `now` is unix seconds and `offset` the clock's seconds ahead of UTC.
+    pub(crate) fn text(&self, now: i64, offset: i64) -> String {
         match self {
-            Self::Muted => tr("You're muted, so you can't chat for now."),
-            Self::NotMember => tr("Only players in this room can chat."),
-            Self::SignedOut => tr("Log in to chat with the room."),
+            Self::Muted(m) => match super::format::ends(m.until, now, offset) {
+                Some(ends) => trf!("You're muted {ends}, so you can't chat.", ends = ends),
+                None => m.message.clone(),
+            },
+            Self::NotMember => tr("Only players in this room can chat.").to_owned(),
+            Self::SignedOut => tr("Log in to chat with the room.").to_owned(),
         }
     }
 }
 
-/// What a failed send says about the composer: muted, or not in the room.
+/// What a failed send or read says about the composer: not in the room.
 pub(crate) fn blocked_by(status: u16, message: &str) -> Option<Blocked> {
     let message = message.to_lowercase();
     match status {
-        403 if message.contains("mute") => Some(Blocked::Muted),
         403 if message.contains("not_in_room") || message.contains("not in") => Some(Blocked::NotMember),
         _ => None,
     }
@@ -204,7 +209,7 @@ impl Shell {
             chat.unread = 0;
         }
         if chat.opened.as_ref() != Some(&code) {
-            if chat.blocked != Some(Blocked::Muted) {
+            if !matches!(chat.blocked, Some(Blocked::Muted(_))) {
                 chat.blocked = None;
             }
             chat.opened = Some(code.clone());
@@ -293,13 +298,29 @@ impl Shell {
     }
 
     fn room_chat_blocked(&self) -> Option<Blocked> {
+        let now = swofty_core::time::now_secs();
         if mock_muted() {
-            return Some(Blocked::Muted);
+            return Some(Blocked::Muted(mock::mute(now)));
         }
         if self.account.session.is_none() && !super::mock() {
             return Some(Blocked::SignedOut);
         }
-        self.social.room_chat.blocked
+        self.social
+            .room_chat
+            .blocked
+            .clone()
+            .filter(|b| !matches!(b, Blocked::Muted(m) if !m.lasts(now)))
+    }
+
+    /// A speaking ban met the text, which stays in the composer: shut with its end, or its sentence under the box
+    /// when the server didn't say when it ends.
+    fn room_chat_muted(&mut self, muted: Muted) {
+        let chat = &mut self.social.room_chat;
+        if muted.lasts(swofty_core::time::now_secs()) {
+            chat.blocked = Some(Blocked::Muted(muted));
+        } else {
+            chat.screened = Some(muted.message);
+        }
     }
 
     fn room_chat_fetch(&mut self, code: String, cx: &mut Context<Self>) {
@@ -365,6 +386,11 @@ impl Shell {
         chat.screened = None;
         let nonce = format!("n{}", rand_seed());
         if super::mock() {
+            if body.contains("MUTEME") {
+                self.room_chat_muted(mock::mute(swofty_core::time::now_secs()));
+                cx.notify();
+                return;
+            }
             if body.contains("BLOCKME") {
                 self.social.room_chat.screened = Some(
                     tr("This breaks the community rules (slurs or threats), so it wasn't sent.").to_owned(),
@@ -415,6 +441,7 @@ impl Shell {
                         chat.unseen = 0;
                         chat.scroll.scroll_to_bottom();
                     }
+                    Err(SocialError::Muted(muted)) => s.room_chat_muted(muted),
                     Err(e) if e.status() == 422 => s.social.room_chat.screened = Some(e.to_string()),
                     Err(e) => match blocked_by(e.status(), &e.to_string()) {
                         Some(blocked) => s.social.room_chat.blocked = Some(blocked),
@@ -673,14 +700,17 @@ impl Shell {
                     .text_color(p.text_muted)
                     .child(
                         Icon::new(match blocked {
-                            Blocked::Muted => IconName::MessageSquareOff,
+                            Blocked::Muted(_) => IconName::MessageSquareOff,
                             Blocked::NotMember | Blocked::SignedOut => IconName::Lock,
                         })
                         .size(px(14.))
                         .flex_shrink_0()
                         .text_color(p.text_placeholder),
                     )
-                    .child(div().flex_1().min_w_0().child(blocked.text())),
+                    .child(div().flex_1().min_w_0().child({
+                        let now = swofty_core::time::now_secs();
+                        blocked.text(now, clock::offset(now))
+                    })),
             );
         }
         let typed = chat
@@ -1103,6 +1133,7 @@ impl Shell {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+    use swofty_core::online::server::sign_in::Ends;
 
     fn said(id: &str, from: &str, body: &str, at: i64, system: Option<&str>) -> RoomMessage {
         RoomMessage {
@@ -1180,9 +1211,29 @@ mod tests {
 
     #[test]
     fn send_errors_say_why_the_composer_is_off() {
-        assert_eq!(blocked_by(403, "muted"), Some(Blocked::Muted));
         assert_eq!(blocked_by(403, "not_in_room"), Some(Blocked::NotMember));
+        assert_eq!(blocked_by(403, "You can't post until tomorrow."), None);
         assert_eq!(blocked_by(429, "slow down"), None);
+        let now = 1_765_500_000;
+        let offset = 12 * 3600;
+        let muted = |until| {
+            Blocked::Muted(Muted {
+                message: "You can't post until Saturday 13 December, 00:40 UTC.".into(),
+                until,
+            })
+        };
+        assert_eq!(
+            muted(Ends::At(now + 86_400)).text(now, offset),
+            "You're muted until tomorrow at 12:40, so you can't chat."
+        );
+        assert_eq!(
+            muted(Ends::Never).text(now, offset),
+            "You're muted permanently, so you can't chat."
+        );
+        assert_eq!(
+            muted(Ends::Unsaid).text(now, offset),
+            "You can't post until Saturday 13 December, 00:40 UTC."
+        );
     }
 
     #[test]

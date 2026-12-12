@@ -242,6 +242,7 @@ impl Shell {
 
     fn comment_composer(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let c = &self.browser.comments;
+        let shut = c.muted_line().is_some();
         let text = c.composer.read(cx).value();
         let name = self.account.display_name().unwrap_or_default();
         let me = self.comment_me().unwrap_or_default();
@@ -260,7 +261,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(8.))
-                    .child(Textarea::new(&c.composer).disabled(c.sending))
+                    .child(Textarea::new(&c.composer).disabled(c.sending || shut))
                     .children(self.refusal(&c.composer, p))
                     .child(
                         h_flex()
@@ -283,7 +284,7 @@ impl Shell {
                                     .tap_sm()
                                     .label(tr("Post"))
                                     .loading(c.sending && c.replying.is_none() && c.editing.is_none())
-                                    .disabled(!postable(&text, MAX_BODY) || c.sending)
+                                    .disabled(!postable(&text, MAX_BODY) || c.sending || shut)
                                     .on_click(cx.listener(|this, _, _, cx| this.send_comment(None, cx))),
                             ),
                     ),
@@ -382,12 +383,13 @@ impl Shell {
 
     fn reply_box(&self, parent: &str, p: Palette, cx: &mut Context<Self>) -> Div {
         let c = &self.browser.comments;
+        let shut = c.muted_line().is_some();
         let text = c.reply.read(cx).value();
         let target = parent.to_owned();
         v_flex()
             .pl(px(REPLY_INDENT))
             .gap(px(8.))
-            .child(Textarea::new(&c.reply).disabled(c.sending))
+            .child(Textarea::new(&c.reply).disabled(c.sending || shut))
             .children(self.refusal(&c.reply, p))
             .child(
                 h_flex()
@@ -414,7 +416,7 @@ impl Shell {
                             .tap_sm()
                             .label(tr("Reply"))
                             .loading(c.sending)
-                            .disabled(!postable(&text, MAX_BODY) || c.sending)
+                            .disabled(!postable(&text, MAX_BODY) || c.sending || shut)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.send_comment(Some(target.clone()), cx)
@@ -558,11 +560,12 @@ impl Shell {
 
     fn edit_box(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let c = &self.browser.comments;
+        let shut = c.muted_line().is_some();
         let text = c.edit.read(cx).value();
         v_flex()
             .pt(px(2.))
             .gap(px(8.))
-            .child(Textarea::new(&c.edit).disabled(c.sending))
+            .child(Textarea::new(&c.edit).disabled(c.sending || shut))
             .children(self.refusal(&c.edit, p))
             .child(
                 h_flex()
@@ -589,20 +592,26 @@ impl Shell {
                             .tap_sm()
                             .label(tr("Save"))
                             .loading(c.sending)
-                            .disabled(!postable(&text, MAX_BODY) || c.sending)
+                            .disabled(!postable(&text, MAX_BODY) || c.sending || shut)
                             .on_click(cx.listener(|this, _, _, cx| this.save_edit(cx))),
                     ),
             )
     }
 
-    /// Why the screening refused the text in `input`, in red under it, until the text changes.
+    /// Under a box: how long a speaking ban keeps it shut, or why the screening refused its text, in red, until
+    /// the text changes.
     fn refusal(&self, input: &Entity<TextareaState>, p: Palette) -> Option<Div> {
-        let (_, message) = self
-            .browser
-            .comments
-            .refused
-            .as_ref()
-            .filter(|(id, _)| *id == input.entity_id())?;
+        let c = &self.browser.comments;
+        if let Some(line) = c.muted_line() {
+            return Some(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .text_color(p.text_muted)
+                    .child(line),
+            );
+        }
+        let (_, message) = c.refused.as_ref().filter(|(id, _)| *id == input.entity_id())?;
         Some(
             div()
                 .text_size(px(12.))

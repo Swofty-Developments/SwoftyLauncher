@@ -3,9 +3,9 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use swofty_core::online::server::api::ApiError;
+use swofty_core::social::client::SocialError;
 use swofty_core::social::comments::Sort;
-use swofty_core::social::mock::card;
+use swofty_core::social::mock::{self as social_mock, card};
 use swofty_core::social::{Comment, Comments};
 
 use super::thread::Thread;
@@ -15,6 +15,8 @@ pub(super) use swofty_core::social::mock::ME;
 
 /// Text containing this is refused as the server's screening would refuse a slur or a threat.
 const BLOCKED_WORD: &str = "BLOCKME";
+/// Text containing this meets a day-long speaking ban.
+const MUTED_WORD: &str = "MUTEME";
 
 pub(super) use swofty_core::time::now_secs as now;
 
@@ -86,15 +88,15 @@ pub(super) fn replies(parent: &str) -> Comments {
     }
 }
 
-/// Whether the screening refuses `body`, and with what the server would say.
-pub(super) fn screened(body: &str) -> Result<(), ApiError> {
-    if !body.contains(BLOCKED_WORD) {
-        return Ok(());
+/// Whether the screening or a speaking ban refuses `body`, and with what the server would say.
+pub(super) fn screened(body: &str) -> Result<(), SocialError> {
+    if body.contains(MUTED_WORD) {
+        return Err(SocialError::Muted(social_mock::mute(now())));
     }
-    Err(ApiError::from_body(
-        422,
-        r#"{"error":"blocked","reason":"slur","message":"This breaks the community rules (slurs or threats), so it wasn't sent."}"#,
-    ))
+    if body.contains(BLOCKED_WORD) {
+        return Err(SocialError::Blocked(social_mock::BLOCKED.into()));
+    }
+    Ok(())
 }
 
 /// The comment the server would send back for `body` posted by `me`.

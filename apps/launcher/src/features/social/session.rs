@@ -191,10 +191,7 @@ impl Social {
 
     /// The speaking ban that keeps the composer shut now: one with a known end that hasn't come yet.
     pub(crate) fn muted_now(&self) -> Option<&Muted> {
-        self.ui
-            .muted
-            .as_ref()
-            .filter(|m| m.until != Ends::Unsaid && !m.until.passed(now_secs()))
+        self.ui.muted.as_ref().filter(|m| m.lasts(now_secs()))
     }
 }
 

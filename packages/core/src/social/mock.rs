@@ -553,10 +553,7 @@ pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Me
         return Err(SocialError::Blocked(BLOCKED.into()));
     }
     if body.contains("MUTEME") {
-        return Err(SocialError::Muted(Muted {
-            message: "You can't post until tomorrow.".into(),
-            until: Ends::At(now_ms / 1000 + DAY),
-        }));
+        return Err(SocialError::Muted(mute(now_ms / 1000)));
     }
     Ok(Message {
         id: format!("m_{user_id}_s{now_ms}"),
@@ -566,6 +563,14 @@ pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Me
         nonce: Some(nonce.into()),
         removed: false,
     })
+}
+
+/// The day-long speaking ban that text with `MUTEME` in it meets in mock mode.
+pub fn mute(now: i64) -> Muted {
+    Muted {
+        message: "You can't post until tomorrow.".into(),
+        until: Ends::At(now + DAY),
+    }
 }
 
 /// The ban a mock session run with `SWOFTY_SOCIAL_MOCK=banned` meets: a week long, given an hour ago.
@@ -921,6 +926,15 @@ mod tests {
             panic!("expected a mute");
         };
         assert_eq!(muted.until, Ends::At(5 + DAY));
+        assert!(muted.lasts(5) && !muted.lasts(5 + DAY));
+        assert!(!Muted::default().lasts(5), "an unsaid end never keeps a box shut");
+        assert!(
+            Muted {
+                until: Ends::Never,
+                ..Muted::default()
+            }
+            .lasts(i64::MAX)
+        );
     }
 
     #[test]
