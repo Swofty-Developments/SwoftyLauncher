@@ -77,7 +77,7 @@ Box corner: top-right, flag shown.
 - **`std.option`** reads an option: the player's value, or the default.
 - **`std.css`** adds `main.css` from the addon's folder, and **`std.ui.mount`** puts the box in a corner of the race weekend view. See [std.ui](/f1-manager-2024/runtime/ui).
 - **`std.race`** is the live race: the session's kind, lap, flag and fastest lap, and the drivers and teams. See [std.race](/f1-manager-2024/runtime/race).
-- **`std.events.on`** listens to `lap`, `flag` and `session:start`. See [std.events](/f1-manager-2024/runtime/events).
+- **`std.events.on`** listens to `lap`, `flag` and `session:start`, and to `option`: a new **Corner** in the **SWOFTY** menu moves the box at once. **Show the flag** applies on the next draw. See [std.events](/f1-manager-2024/runtime/events).
 - **`std.log`** writes to the **Log** page, tagged `swofty.hello-weekend`.
 
 ## Sharing it
