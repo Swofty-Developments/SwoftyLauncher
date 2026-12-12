@@ -924,13 +924,13 @@ impl Shell {
         let wide = width >= RAIL_FROM;
         let content = match tab {
             ProfileTab::Overview if f1 => self.profile_overview(profile, &tt_id, &tabs, wide, p, cx),
-            ProfileTab::Overview => self.side_overview(profile, &theirs, width, p, cx),
+            ProfileTab::Overview => self.side_overview(profile, &theirs, p, cx),
             ProfileTab::TimeTrial => self.tt_full(&tt_id, p, cx),
             ProfileTab::Coop => self
                 .coop_cards(profile, &profile.coop, if wide { 3 } else { 2 }, p, cx)
                 .into_any_element(),
             ProfileTab::Levels => self
-                .profile_levels(profile, &theirs, width, false, p, cx)
+                .profile_levels(profile, &theirs, self.layout.content_width, false, p, cx)
                 .into_any_element(),
         };
         v_flex()
@@ -1110,10 +1110,10 @@ impl Shell {
         &self,
         profile: &Profile,
         theirs: &[&Level],
-        width: f32,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let column = self.layout.content_width - LEFT_W - 24.;
         h_flex()
             .gap(px(24.))
             .items_start()
@@ -1123,7 +1123,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(24.))
-                    .child(self.profile_levels(profile, theirs, width - LEFT_W - 24., true, p, cx))
+                    .child(self.profile_levels(profile, theirs, column, true, p, cx))
                     .child(self.profile_showcase(profile, p, cx)),
             )
             .into_any_element()
