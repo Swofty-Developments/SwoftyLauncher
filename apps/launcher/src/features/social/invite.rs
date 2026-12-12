@@ -8,8 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::json;
-use swofty_core::social::{Friend, Friends, Friendship, Presence, Status, UserCard};
+use swofty_core::social::{Friend, Friendship, Presence, Status, mock};
 use swofty_i18n::{tr, trf};
 
 use super::profile::presence_line;
@@ -103,16 +102,16 @@ impl Shell {
         }
         self.social.invites.loaded = true;
         if super::mock() {
-            self.social.invites.friends = mock_friends();
+            self.social.invites.friends = mock::friends(swofty_core::catalog::now_secs()).friends;
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
-                .spawn(async move { api.get_json::<Friends>("/v1/social/friends") })
+                .spawn(async move { client.friends() })
                 .await;
             this.update(cx, |s, cx| {
                 match got {
@@ -125,7 +124,7 @@ impl Shell {
                         s.social.invites.friends = friends.friends;
                         crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
                     }
-                    Err(e) => s.social.invites.error = Some(e.message),
+                    Err(e) => s.social.invites.error = Some(e.to_string()),
                 }
                 cx.notify();
             })
@@ -146,21 +145,21 @@ impl Shell {
         if super::mock() {
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let body = json!({ "to": user, "room_code": code });
+            let to = user.clone();
             let done = cx
                 .background_executor()
-                .spawn(async move { api.post_value("/v1/social/invites", &body) })
+                .spawn(async move { client.invite(&to, &code) })
                 .await;
             this.update(cx, |s, cx| {
                 if let Err(e) = done {
-                    if e.status != 429 {
+                    if e.status() != 429 {
                         s.social.invites.sent.remove(&user);
                     }
-                    s.account.toasts.push(Notification::warning(e.message));
+                    s.account.toasts.push(Notification::warning(e.to_string()));
                     cx.notify();
                 }
             })
@@ -347,67 +346,18 @@ impl Shell {
     }
 }
 
-fn friend(id: &str, handle: &str, name: &str, accent: &str, presence: Option<Presence>) -> Friend {
-    Friend {
-        user: UserCard {
-            id: id.into(),
-            handle: handle.into(),
-            name: name.into(),
-            accent: Some(accent.into()),
-            presence,
-            ..UserCard::default()
-        },
-        since: 1_741_000_000,
-        ..Friend::default()
-    }
-}
-
-fn seen(status: Status, text: &str) -> Option<Presence> {
-    Some(Presence {
-        status,
-        activity: (!text.is_empty()).then(|| swofty_core::social::Activity {
-            text: text.into(),
-            ..Default::default()
-        }),
-        since: 1_765_500_000,
-    })
-}
-
-/// The friends a debug build shows with `SWOFTY_SOCIAL_MOCK`.
-pub(crate) fn mock_friends() -> Vec<Friend> {
-    vec![
-        friend(
-            "u_jordi",
-            "jordi",
-            "Jordi",
-            "#4fd1b4",
-            seen(Status::Online, "In a race room · 6/10"),
-        ),
-        friend(
-            "u_kenji",
-            "kenji",
-            "Kenji",
-            "#7ba6ff",
-            seen(Status::Online, "In F1 25 · Time Trial"),
-        ),
-        friend("u_lena", "lena", "Lena", "#ff8a3d", seen(Status::Away, "")),
-        friend("u_priya", "priya", "Priya", "#e64980", seen(Status::Dnd, "")),
-        friend("u_tom", "tom", "Tom", "#6bcf86", seen(Status::Offline, "")),
-        friend("u_oscar", "oscar", "Oscar", "#f4b942", seen(Status::Offline, "")),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn lists_put_reachable_friends_first_and_skip_the_room() {
-        let friends = mock_friends();
-        let (online, offline) = invite_lists(&friends, &["u_jordi"]);
+        let friends = mock::friends(1_765_500_000).friends;
+        let (online, offline) = invite_lists(&friends, &[mock::JORDI]);
         let names = |v: &[&Friend]| v.iter().map(|f| f.user.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&online), ["Kenji", "Lena", "Priya"]);
-        assert_eq!(names(&offline), ["Oscar", "Tom"]);
+        assert_eq!(names(&online), ["Ashton", "Kenji", "Lena", "Mia"]);
+        assert_eq!(names(&offline).len(), 8);
+        assert_eq!(names(&offline).first().map(String::as_str), Some("Dani"));
     }
 
     #[test]
@@ -423,12 +373,12 @@ mod tests {
     #[test]
     fn a_friend_who_is_removed_leaves_the_list() {
         let mut invites = Invites {
-            friends: mock_friends(),
+            friends: mock::friends(1_765_500_000).friends,
             ..Invites::default()
         };
-        invites.followed("u_tom", Friendship::None);
-        assert!(!invites.is_friend("u_tom"));
-        assert!(invites.is_friend("u_jordi"));
+        invites.followed("100000000000000007", Friendship::None);
+        assert!(!invites.is_friend("100000000000000007"));
+        assert!(invites.is_friend(mock::JORDI));
         invites.followed("u_new", Friendship::Outgoing);
         assert!(invites.requested("u_new"));
     }

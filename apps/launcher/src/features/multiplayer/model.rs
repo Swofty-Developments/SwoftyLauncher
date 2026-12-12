@@ -728,21 +728,18 @@ pub(crate) fn followed(was: Option<Page>, home: Option<Page>, page: Page, away: 
     }
 }
 
-/// Where a player on `page` goes when access to the rooms or to Co-op is given or taken away (`access`, `coop`
-/// are what the account has now): nowhere from a page that is still theirs. From one that went with the access
-/// they go with the room they were looking at there, to the page it lives under now (`was` and `home` are its
-/// page before and after), and without one to Time Trial.
+/// Where a player on `page` goes when the session or access to the rooms or to Co-op is given or taken away
+/// (`signed_in`, `access` are what the account has now): with the room they were looking at there to the page it
+/// lives under now (`was` and `home` are its page before and after), else nowhere from a page that is still
+/// theirs, and from one that went with the access to Time Trial, or Home once signed out.
 pub(crate) fn after_access_change(
-    (access, coop): (bool, bool),
+    (signed_in, access): (bool, bool),
     page: Page,
     (was, home): (Option<Page>, Option<Page>),
     away: bool,
 ) -> Page {
-    let allowed = |page: Page| after_access(access, coop, page);
-    match allowed(page) {
-        same if same == page => page,
-        gone => followed(was, home, page, away).map_or(gone, allowed),
-    }
+    let allowed = |page: Page| after_access(signed_in, access, page);
+    followed(was, home, page, away).map_or_else(|| allowed(page), allowed)
 }
 
 /// The strip over a page's list while this launcher is in a room: its headline and what its button says. On the

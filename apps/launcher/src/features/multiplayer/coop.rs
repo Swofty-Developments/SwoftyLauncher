@@ -15,9 +15,19 @@ use crate::shell::{Page, Shell};
 use crate::ui::format::capitalised;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, badge};
+use crate::ui::{Callout, EmptyState, badge};
 
 impl Shell {
+    /// The Co-op page for a player Co-op isn't on for yet.
+    pub(crate) fn coop_locked(&self) -> AnyElement {
+        EmptyState::new(IconName::Handshake, tr("Co-op is rolling out in waves"))
+            .body(tr(
+                "Two Player Career is on for some players while we test it. It shows up here as soon as it's on \
+                 for your account.",
+            ))
+            .into_any_element()
+    }
+
     /// The Co-op page's main column: starting a career and joining a partner's by its invite code, and the
     /// player's careers.
     pub(crate) fn coop_column(&mut self, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {

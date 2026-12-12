@@ -23,6 +23,7 @@ mod tiles;
 mod tracks;
 mod updates;
 
+pub(crate) use authors::View;
 pub(crate) use state::Browser;
 pub(crate) use sync::avatar_dir;
 

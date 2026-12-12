@@ -7,9 +7,10 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::{Value, json};
-use swofty_core::online::server::api::{Api, ApiError};
-use swofty_core::social::{Badge, Friendship, Presence, Profile, Status, UserCard};
+use swofty_core::social::client::{Client, Requested, SocialError, Target};
+use swofty_core::social::{
+    Badge, FriendRequest, Friendship, Presence, Profile, Status, UserCard, clock, mock,
+};
 use swofty_i18n::{tr, trf, trn};
 
 use super::profile_edit::{country_name, flag};
@@ -19,7 +20,7 @@ use crate::shell::{Page, Shell};
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
-use crate::ui::{EmptyState, back_button, back_row, badge, label};
+use crate::ui::{EmptyState, back_row, badge, label};
 
 const BANNER_H: f32 = 150.;
 const AVATAR: f32 = 104.;
@@ -46,17 +47,17 @@ pub(crate) const ACCENTS: &[&str] = &[
     "#8b7fd6", "#7ba6ff", "#4fd1b4", "#f4b942", "#ff8a3d", "#f27b6b", "#e64980", "#6bcf86",
 ];
 
-/// What the Profile page holds: the profile on screen, and where Back goes.
+/// What the Profile page holds: the profile on screen and what is on its way.
 #[derive(Default)]
 pub(crate) struct ProfileView {
     pub(crate) shown: Option<Profile>,
     /// The handle or id being fetched.
     pub(crate) loading: Option<String>,
     pub(crate) error: Option<String>,
-    /// The page the profile was opened from.
-    pub(crate) from: Option<Page>,
     /// A friend action is on its way to the server.
     pub(crate) busy: bool,
+    /// The editor opens as soon as the player's own profile is in.
+    pub(crate) edit_when_loaded: bool,
 }
 
 /// A friendship change the Profile page and the room's player list can ask for.
@@ -82,19 +83,15 @@ impl PersonAction {
         }
     }
 
-    fn call(&self, api: &Api, user: &str) -> Result<Value, ApiError> {
+    fn call(&self, client: &Client, user: &str) -> Result<Option<Requested>, SocialError> {
         match self {
-            Self::Add => api.post_value("/v1/social/friends/requests", &json!({ "user_id": user })),
-            Self::Cancel(id) => api.call_json("DELETE", &format!("/v1/social/friends/requests/{id}"), None),
-            Self::Accept(id) => {
-                api.post_value(&format!("/v1/social/friends/requests/{id}/accept"), &json!({}))
-            }
-            Self::Decline(id) => {
-                api.post_value(&format!("/v1/social/friends/requests/{id}/decline"), &json!({}))
-            }
-            Self::Remove => api.call_json("DELETE", &format!("/v1/social/friends/{user}"), None),
-            Self::Block => api.post_value(&format!("/v1/social/blocks/{user}"), &json!({})),
-            Self::Unblock => api.call_json("DELETE", &format!("/v1/social/blocks/{user}"), None),
+            Self::Add => client.request(Target::Id(user)).map(Some),
+            Self::Cancel(id) => client.cancel(id).map(|()| None),
+            Self::Accept(id) => client.accept(id).map(|f| Some(Requested::Friend(f))),
+            Self::Decline(id) => client.decline(id).map(|()| None),
+            Self::Remove => client.remove(user).map(|()| None),
+            Self::Block => client.block(user).map(|()| None),
+            Self::Unblock => client.unblock(user).map(|()| None),
         }
     }
 }
@@ -161,18 +158,11 @@ pub(crate) fn presence_dot(status: Status, size: f32, ring: f32, chrome: Hsla, p
     }
 }
 
-/// The month and year of a unix time, "October 2024".
+/// The month and year of a unix time on the computer's clock, "October 2024".
 pub(crate) fn month_year(ts: i64) -> String {
-    let days = ts.div_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let name = match month {
+    let at = clock::local(ts);
+    let year = at.year;
+    let name = match at.month {
         1 => tr("January"),
         2 => tr("February"),
         3 => tr("March"),
@@ -283,9 +273,6 @@ impl Shell {
 
     /// Opens the Profile page on `target` (a handle or id), or on the player's own profile.
     pub(crate) fn open_profile(&mut self, target: Option<String>, cx: &mut Context<Self>) {
-        if self.navigation.page != Page::Profile {
-            self.social.profile.from = Some(self.navigation.page);
-        }
         let mine = target.is_none();
         self.social.profile_target = target.clone();
         let view = &mut self.social.profile;
@@ -301,14 +288,14 @@ impl Shell {
         self.open_page(Page::Profile, cx);
     }
 
-    fn profile_back(&mut self, cx: &mut Context<Self>) {
-        let to = self.social.profile.from.take().unwrap_or(Page::News);
-        self.open_page(to, cx);
-    }
-
     fn load_profile(&mut self, key: String, mine: bool, cx: &mut Context<Self>) {
         if super::mock() {
-            let found = mock_profile(if mine { "swofty" } else { &key });
+            let now = swofty_core::catalog::now_secs();
+            let found = if mine {
+                Some(mock::me(now).profile)
+            } else {
+                mock::profile(&key, now)
+            };
             let view = &mut self.social.profile;
             view.error = found
                 .is_none()
@@ -316,7 +303,7 @@ impl Shell {
             view.shown = found;
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             self.social.profile.error = Some(tr("Log in to see profiles.").to_owned());
             return;
         };
@@ -326,15 +313,11 @@ impl Shell {
             let got = cx
                 .background_executor()
                 .spawn(async move {
-                    let path = if mine {
-                        "/v1/social/me".to_owned()
+                    if mine {
+                        client.me().map(|me| me.profile)
                     } else {
-                        format!("/v1/social/users/{wanted}")
-                    };
-                    api.get_json::<Value>(&path).and_then(|v| {
-                        serde_json::from_value::<Profile>(v.get("profile").cloned().unwrap_or(Value::Null))
-                            .map_err(|e| ApiError::network(e.to_string()))
-                    })
+                        client.user(&wanted)
+                    }
                 })
                 .await;
             this.update(cx, |s, cx| {
@@ -350,10 +333,13 @@ impl Shell {
                         view.error = None;
                         crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
                     }
-                    Err(e) if e.status == 404 => {
+                    Err(SocialError::Unavailable) => {
+                        view.error = Some(tr("Profiles aren't available on this server yet.").to_owned())
+                    }
+                    Err(e) if e.status() == 404 => {
                         view.error = Some(tr("That player doesn't exist.").to_owned())
                     }
-                    Err(e) => view.error = Some(e.message),
+                    Err(e) => view.error = Some(e.to_string()),
                 }
                 cx.notify();
             })
@@ -364,31 +350,34 @@ impl Shell {
 
     /// Asks the server for a friendship change with `user`, and follows it on the profile on screen.
     pub(crate) fn person_act(&mut self, user: String, action: PersonAction, cx: &mut Context<Self>) {
-        let after = action.after();
+        let planned = action.after();
         let who = user.clone();
-        let follow = move |s: &mut Shell, answer: &Value| {
+        let follow = move |s: &mut Shell, answer: Option<Requested>| {
+            let after = match answer {
+                Some(Requested::Friend(_)) => Friendship::Friends,
+                _ => planned,
+            };
             if let Some(shown) = s.social.profile.shown.as_mut().filter(|p| p.user.id == who) {
                 shown.friendship = after;
-                shown.request_id = match after {
-                    Friendship::Outgoing => answer
-                        .get("request")
-                        .and_then(|r| r.get("id"))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                shown.request_id = match answer {
+                    Some(Requested::Request(r)) => Some(r.id),
                     _ => None,
                 };
-                if answer.get("friend").is_some() {
-                    shown.friendship = Friendship::Friends;
-                }
             }
             s.social.invites.followed(&who, after);
         };
         if super::mock() {
-            follow(self, &json!({ "request": { "id": format!("r_{user}") } }));
+            let answer = (action == PersonAction::Add).then(|| {
+                Requested::Request(FriendRequest {
+                    id: format!("r_{user}"),
+                    ..FriendRequest::default()
+                })
+            });
+            follow(self, answer);
             cx.notify();
             return;
         }
-        let Some(api) = super::api(self) else {
+        let Some(client) = super::client(self) else {
             return;
         };
         self.social.profile.busy = true;
@@ -396,13 +385,13 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move { action.call(&api, &user) })
+                .spawn(async move { action.call(&client, &user) })
                 .await;
             this.update(cx, |s, cx| {
                 s.social.profile.busy = false;
                 match done {
-                    Ok(answer) => follow(s, &answer),
-                    Err(e) => s.account.toasts.push(Notification::error(e.message)),
+                    Ok(answer) => follow(s, answer),
+                    Err(e) => s.account.toasts.push(Notification::error(e.to_string())),
                 }
                 cx.notify();
             })
@@ -411,17 +400,32 @@ impl Shell {
         .detach();
     }
 
-    /// Opens the conversation with `user` on the Friends page.
-    fn profile_message(&mut self, user: &str, cx: &mut Context<Self>) {
-        self.social.profile_target = Some(user.to_owned());
-        cx.notify();
+    /// Opens the player's own profile, with its editor when `edit`.
+    pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
+        self.social.profile.edit_when_loaded = edit;
+        self.open_profile(None, cx);
     }
 }
 
 /// The Profile page.
-pub(crate) fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let p = crate::ui::theme::palette(cx);
-    let back = back_button("profile-back").on_click(cx.listener(|this, _, _, cx| this.profile_back(cx)));
+    let view = &shell.social.profile;
+    if view.shown.is_none() && view.loading.is_none() && view.error.is_none() {
+        let target = shell.social.profile_target.clone();
+        let mine = target.is_none();
+        shell.load_profile(target.unwrap_or_default(), mine, cx);
+    }
+    let own = shell
+        .social
+        .profile
+        .shown
+        .as_ref()
+        .is_some_and(|s| s.friendship == Friendship::Me);
+    if own && std::mem::take(&mut shell.social.profile.edit_when_loaded) {
+        shell.open_profile_editor(window, cx);
+    }
+    let back = shell.page_back_button(cx);
     let view = &shell.social.profile;
     let place = view
         .shown
@@ -608,7 +612,7 @@ impl Shell {
                     .primary()
                     .icon(IconName::MessageCircle)
                     .label(tr("Message"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.profile_message(&to, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| super::Social::open_chat(this, &to, cx)))
             }),
             Friendship::Incoming => row
                 .child(
@@ -914,137 +918,6 @@ impl Shell {
     }
 }
 
-fn card(
-    id: &str,
-    handle: &str,
-    name: &str,
-    accent: &str,
-    badges: Vec<Badge>,
-    presence: Option<Presence>,
-) -> UserCard {
-    UserCard {
-        id: id.into(),
-        handle: handle.into(),
-        name: name.into(),
-        avatar: None,
-        accent: Some(accent.into()),
-        badges,
-        presence,
-        role: None,
-    }
-}
-
-fn online(text: &str, kind: swofty_core::social::ActivityKind) -> Option<Presence> {
-    Some(Presence {
-        status: Status::Online,
-        activity: Some(swofty_core::social::Activity {
-            kind,
-            text: text.into(),
-            room: None,
-        }),
-        since: 1_765_500_000,
-    })
-}
-
-/// The made-up people a debug build shows with `SWOFTY_SOCIAL_MOCK`, by handle.
-pub(crate) fn mock_profile(key: &str) -> Option<Profile> {
-    use swofty_core::social::ActivityKind as K;
-    let base = |user: UserCard| Profile {
-        user,
-        member_since: 1_729_000_000,
-        ..Profile::default()
-    };
-    let profile = match key {
-        "swofty" | "873815509097918504" => Profile {
-            bio: "Building the launcher. Ask me about the career editor.".into(),
-            team: Some("mclaren".into()),
-            country: Some("AU".into()),
-            showcase: vec![
-                "swofty.career-editor".into(),
-                "swofty.swofty-seasons-progressive".into(),
-                "kizi.ai-tweaks".into(),
-                "swofty.swofty-seasons-2021".into(),
-            ],
-            published: vec![
-                "swofty.career-editor".into(),
-                "swofty.swofty-seasons-progressive".into(),
-            ],
-            stats: swofty_core::social::ProfileStats {
-                friends: 14,
-                comments: 31,
-            },
-            friendship: Friendship::Me,
-            status: Some(Status::Online),
-            privacy: Some(Default::default()),
-            ..base(card(
-                "873815509097918504",
-                "swofty",
-                "Swofty",
-                "#8b7fd6",
-                vec![Badge::Staff, Badge::Supporter, Badge::Creator],
-                online("In the launcher", K::Launcher),
-            ))
-        },
-        "jordi" | "u_jordi" => Profile {
-            bio: "Wet races only. Ferrari since 2004.".into(),
-            team: Some("ferrari".into()),
-            country: Some("ES".into()),
-            showcase: vec!["swofty.swofty-seasons-2021".into(), "kizi.ai-tweaks".into()],
-            stats: swofty_core::social::ProfileStats {
-                friends: 22,
-                comments: 4,
-            },
-            friendship: Friendship::Friends,
-            mutual: 3,
-            member_since: 1_741_000_000,
-            ..base(card(
-                "u_jordi",
-                "jordi",
-                "Jordi",
-                "#4fd1b4",
-                vec![Badge::Supporter],
-                online("In a race room · 6/10", K::Room),
-            ))
-        },
-        "ashton" | "u_ashton" => Profile {
-            bio: "League racer, Thursday nights.".into(),
-            team: Some("williams".into()),
-            country: Some("GB".into()),
-            stats: swofty_core::social::ProfileStats {
-                friends: 8,
-                comments: 0,
-            },
-            mutual: 1,
-            member_since: 1_752_000_000,
-            ..base(card("u_ashton", "ashton", "Ashton", "#f4b942", Vec::new(), None))
-        },
-        "maya" | "u_maya" => Profile {
-            bio: "I make liveries and track addons.".into(),
-            team: Some("red_bull".into()),
-            country: Some("NZ".into()),
-            showcase: vec!["swofty.swofty-seasons-2020".into()],
-            published: vec!["swofty.swofty-seasons-2020".into()],
-            stats: swofty_core::social::ProfileStats {
-                friends: 41,
-                comments: 12,
-            },
-            friendship: Friendship::Incoming,
-            request_id: Some("r_maya".into()),
-            mutual: 2,
-            ..base(card(
-                "u_maya",
-                "maya",
-                "Maya",
-                "#e64980",
-                vec![Badge::Creator],
-                None,
-            ))
-        },
-        _ => return None,
-    };
-    Some(profile)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1052,7 +925,7 @@ mod tests {
     #[test]
     fn month_year_reads_a_unix_time() {
         assert_eq!(month_year(1_729_000_000), "October 2024");
-        assert_eq!(month_year(0), "January 1970");
+        assert_eq!(month_year(1_000_000), "January 1970");
         assert_eq!(month_year(1_765_500_000), "December 2025");
         assert_eq!(month_year(951_782_400), "February 2000");
     }
@@ -1083,7 +956,15 @@ mod tests {
 
     #[test]
     fn presence_line_prefers_the_activity_while_online() {
-        let mut presence = online("In F1 25", swofty_core::social::ActivityKind::Playing).unwrap();
+        let mut presence = Presence {
+            status: Status::Online,
+            activity: Some(swofty_core::social::Activity {
+                kind: swofty_core::social::ActivityKind::Playing,
+                text: "In F1 25".into(),
+                room: None,
+            }),
+            since: 0,
+        };
         assert_eq!(presence_line(&presence), "In F1 25");
         presence.status = Status::Offline;
         assert_eq!(presence_line(&presence), "Offline");
