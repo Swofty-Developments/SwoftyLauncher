@@ -9,8 +9,6 @@ Hello Weekend puts a box in the race weekend view with the session, the lap and 
 
 An F1 Manager 2024 UI addon is plain JavaScript and CSS. Nothing builds it.
 
-<!-- TODO(docs): switch the three blocks below to <<< includes of games/f1_manager_24/examples/hello-weekend/ once the uicore lane is merged into feat/f1-manager-24. -->
-
 ## The files
 
 ```text
@@ -21,170 +19,11 @@ hello-weekend/
     └── main.css
 ```
 
-```json [swofty.json]
-{
-  "id": "swofty.hello-weekend",
-  "name": "Hello Weekend",
-  "version": "0.1.0",
-  "author": "Swofty",
-  "description": "A small box in the race weekend view with the session, the lap and the flag, and a page in the SWOFTY menu. The example the core's tests load.",
-  "license": "MIT",
-  "kind": ["ui"],
-  "compat": { "game": "f1_manager_24", "core": ">=0.1.0" },
-  "entry": "swofty/addons/swofty.hello-weekend/main.js",
-  "options": [
-    {
-      "id": "corner",
-      "type": "choice",
-      "label": "Corner",
-      "description": "Where the box sits in the race weekend view.",
-      "values": [
-        { "value": "top-right", "label": "Top right" },
-        { "value": "top-left", "label": "Top left" },
-        { "value": "bottom-left", "label": "Bottom left" },
-        { "value": "bottom-right", "label": "Bottom right" }
-      ],
-      "default": "top-right"
-    },
-    {
-      "id": "show_flag",
-      "type": "toggle",
-      "label": "Show the flag",
-      "description": "Show the current flag under the lap.",
-      "default": true
-    }
-  ]
-}
-```
+<<< @/../games/f1_manager_24/examples/hello-weekend/swofty.json{json} [swofty.json]
 
-```js [ui/swofty/addons/swofty.hello-weekend/main.js]
-define(["require", "exports"], function (require, exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
+<<< @/../games/f1_manager_24/examples/hello-weekend/ui/swofty/addons/swofty.hello-weekend/main.js{js} [ui/swofty/addons/swofty.hello-weekend/main.js]
 
-    const CORNERS = ["top-right", "top-left", "bottom-left", "bottom-right"];
-
-    function sessionLabel(session) {
-        switch (session.kind) {
-            case "practice": return "Practice";
-            case "qualifying": return "Qualifying";
-            case "sprint-qualifying": return "Sprint Qualifying";
-            case "sprint": return "Sprint";
-            case "race": return "Race";
-            default: return session.stageName || "Race weekend";
-        }
-    }
-
-    function lapLabel(session) {
-        if (session.lap === null)
-            return "-";
-        return session.totalLaps ? session.lap + " / " + session.totalLaps : String(session.lap);
-    }
-
-    exports.load = function (api) {
-        const h = api.h;
-        const corner = CORNERS.indexOf(api.option("corner")) >= 0 ? api.option("corner") : "top-right";
-        const showFlag = api.option("show_flag", true) !== false;
-        let laps = 0;
-        let lastFlag = "None";
-
-        api.css("main.css");
-
-        const box = () => {
-            const s = api.session;
-            return h("div", { className: "hello-weekend" },
-                h("div", { className: "hello-weekend-title" }, "HELLO WEEKEND"),
-                h("div", { className: "hello-weekend-row" },
-                    h("span", { className: "hello-weekend-label" }, sessionLabel(s)),
-                    h("span", { className: "hello-weekend-value" }, "Lap " + lapLabel(s))),
-                showFlag ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flagName }, s.flagName) : null);
-        };
-        api.slots.mount("weekend." + corner, () => api.ui.ticker(250, box));
-
-        api.on("lap", () => { laps++; });
-        api.on("flag", (e) => {
-            lastFlag = e.name;
-            api.log.info("flag " + e.previousName + " -> " + e.name);
-        });
-        api.on("session:start", (e) => api.log.info("session " + e.name + " (" + e.kind + ") started"));
-
-        api.menu.addPage({
-            id: "hello",
-            title: "Hello",
-            render: () => h("div", { className: "hello-weekend-page" },
-                h("div", { className: "hello-weekend-page-title" }, "Hello from " + api.addon.name + " " + api.addon.version),
-                h("div", null, "Box corner: " + corner + ", flag " + (showFlag ? "shown" : "hidden") + "."),
-                h("div", null, laps + " laps completed by all cars since the view loaded; last flag " + lastFlag + ".")),
-        });
-
-        api.log.info("loaded in " + api.screen.view + ", box in weekend." + corner);
-    };
-});
-```
-
-```css [ui/swofty/addons/swofty.hello-weekend/main.css]
-.hello-weekend {
-    display: flex;
-    flex-direction: column;
-    min-width: 26vh;
-    padding: 1.2vh 1.6vh;
-    margin-top: 8vh;
-    background-color: rgba(14, 16, 24, 0.86);
-    border-left: 0.4vh solid var(--f1Red, #e10600);
-    font-family: F1Font, sans-serif;
-    color: var(--whiteColor, #ffffff);
-}
-
-.hello-weekend-title {
-    font-family: DisplayFont, F1Font, sans-serif;
-    font-size: 1.4vh;
-    letter-spacing: 0.2vh;
-    color: rgba(255, 255, 255, 0.6);
-    margin-bottom: 0.6vh;
-}
-
-.hello-weekend-row {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    font-size: 1.9vh;
-}
-
-.hello-weekend-value {
-    margin-left: 2vh;
-}
-
-.hello-weekend-flag {
-    margin-top: 0.6vh;
-    font-size: 1.5vh;
-    color: rgba(255, 255, 255, 0.8);
-}
-
-.hello-weekend-flag-YellowFlag,
-.hello-weekend-flag-SafetyCarStart,
-.hello-weekend-flag-SafetyCarEndingSoon,
-.hello-weekend-flag-VirtualSafetyCarStart,
-.hello-weekend-flag-VirtualSafetyCarEndingSoon {
-    color: #ffd400;
-}
-
-.hello-weekend-flag-RedFlag {
-    color: #ff3b30;
-}
-
-.hello-weekend-page {
-    display: flex;
-    flex-direction: column;
-    font-size: 1.9vh;
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.hello-weekend-page-title {
-    font-size: 2.4vh;
-    color: var(--whiteColor, #ffffff);
-    margin-bottom: 1.2vh;
-}
-```
+<<< @/../games/f1_manager_24/examples/hello-weekend/ui/swofty/addons/swofty.hello-weekend/main.css{css} [ui/swofty/addons/swofty.hello-weekend/main.css]
 
 ## Install and play
 
