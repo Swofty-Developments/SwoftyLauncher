@@ -206,9 +206,10 @@ enum Removes {
     With(fn(&mut Writer, i64) -> Result<()>),
 }
 
-/// What a new row starts from: the section row it copies, and the row of the parent section a child list hangs
-/// under.
+/// What a new row starts from: the section it goes in (its path, for a child list), the section row it copies,
+/// and the row of the parent section a child list hangs under.
 pub(super) struct New {
+    pub section: String,
     pub from: Option<i64>,
     pub parent: Option<i64>,
 }
@@ -506,6 +507,7 @@ pub(super) fn add_row(w: &mut Writer, id: &str, from: Option<i64>) -> Result<i64
     };
     w.label(label);
     let new = New {
+        section: id.to_string(),
         from,
         parent: s.parent,
     };

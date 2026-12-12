@@ -38,11 +38,12 @@ const CAP_TO: &str =
 /// The current season's spending cap.
 const CAP_LIMIT: &str = "SELECT CurrentValue FROM Regulations_Enum_Changes WHERE Name = 'SpendingCap'";
 
-/// What the team `t` spent this season that counts against the cost cap.
+/// What the team `t` spent this season that counts against the cost cap: its costs only, as the game counts them.
+/// Money coming in under a capped type (the engine payments every team gets back) doesn't lower it.
 fn cap_spent() -> String {
     format!(
         "(SELECT -coalesce(sum(x.Value), 0) FROM Finance_Transactions x WHERE x.TeamID = t.TeamID \
-         AND x.AffectsCostCap = 1 AND x.Day >= {CAP_FROM} AND x.Day < {CAP_TO})"
+         AND x.AffectsCostCap = 1 AND x.Value < 0 AND x.Day >= {CAP_FROM} AND x.Day < {CAP_TO})"
     )
 }
 
