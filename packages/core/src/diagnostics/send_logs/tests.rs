@@ -3585,6 +3585,15 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
     );
     put(&saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"), "MDMP");
     put(&saved.join("Crashes/UECC-Windows-1/CrashReportClient.ini"), "[x]");
+    put(
+        &saved.join("Swofty/loader.log"),
+        "00:00:00.000 armed: race.read\n",
+    );
+    put(
+        &saved.join("Swofty/native.log"),
+        "00:00:01.000 race.read: unavailable: ue.objects\n",
+    );
+    put(&saved.join("Swofty/notes.txt"), "not a log");
     let mut found = report(&game);
     found.f1_manager_24 = Some(crate::games::Found {
         game: crate::game::GameId::F1Manager24,
@@ -3610,6 +3619,8 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
         want.insert("f1_manager_24/logs/F1Manager24.log".into());
         want.insert("f1_manager_24/crash/UECC-Windows-1/CrashContext.runtime-xml".into());
         want.insert("f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".into());
+        want.insert("f1_manager_24/native/loader.log".into());
+        want.insert("f1_manager_24/native/native.log".into());
     }
     assert_eq!(listing, want);
     let addons: Value = serde_json::from_slice(
