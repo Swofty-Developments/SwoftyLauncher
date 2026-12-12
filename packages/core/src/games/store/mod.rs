@@ -13,7 +13,7 @@ use swofty_addon::game::GameInfo;
 
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage, Version};
-use crate::games::{Addons, Installed, Listing, Unreadable};
+use crate::games::{Addons, Conflict, Installed, Listing, Unreadable};
 use crate::manifest::AddonManifest;
 use crate::{Error, Result, io_err};
 
@@ -24,6 +24,8 @@ pub const ADDON_DATA_DIR: &str = "addon-data";
 pub const SESSIONS_DIR: &str = "sessions";
 pub const CATALOG_FILE: &str = "catalog.json";
 pub const DOWNLOADS_DIR: &str = "downloads";
+/// The player's picks for conflicts between addons, by [`Conflict::key`].
+pub const PICKS_FILE: &str = "picks.json";
 
 /// An addon's `swofty.json` as its game reads it.
 pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
@@ -44,6 +46,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     /// It adds content custom levels use, so a level can list it.
     fn level_content(&self) -> bool {
         false
+    }
+
+    /// The conflicts between the addons that the last build of the game's folder in the data folder, `dir`, found.
+    fn conflicts(_dir: &Path) -> Vec<Conflict> {
+        Vec::new()
     }
 }
 
@@ -93,6 +100,12 @@ pub fn stamp(secs: i64) -> String {
 struct Enabled {
     #[serde(default)]
     enabled: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Picks {
+    #[serde(default)]
+    picks: std::collections::BTreeMap<String, String>,
 }
 
 /// One installed addon with its manifest, as the session and the launcher read it.
@@ -191,6 +204,40 @@ impl<M> Store<M> {
         crate::read_json::<Enabled>(&self.enabled_path())
             .map(|e| e.enabled)
             .unwrap_or_default()
+    }
+
+    pub fn picks_path(&self) -> PathBuf {
+        self.dir.join(PICKS_FILE)
+    }
+
+    /// The player's picks: for each conflict's [`Conflict::key`], the id of the addon that gets the target.
+    pub fn picks(&self) -> std::collections::BTreeMap<String, String> {
+        crate::read_json::<Picks>(&self.picks_path())
+            .map(|p| p.picks)
+            .unwrap_or_default()
+    }
+
+    /// Gives the conflict kept under `key` to the installed addon `addon`, or, with `None`, forgets the pick.
+    pub fn set_pick(&self, key: &str, addon: Option<&str>) -> Result<()> {
+        let mut picks = self.picks();
+        match addon {
+            Some(id) => {
+                if !self
+                    .addons_dir()
+                    .join(id)
+                    .join(crate::manifest::MANIFEST_FILE)
+                    .is_file()
+                {
+                    return Err(Error::Other(format!("no addon named {id} is installed")));
+                }
+                picks.insert(key.to_owned(), id.to_owned());
+            }
+            None => {
+                picks.remove(key);
+            }
+        }
+        std::fs::create_dir_all(&self.dir).map_err(io_err(&self.dir))?;
+        crate::write_json(&self.picks_path(), &Picks { picks })
     }
 
     fn save_enabled(&self, ids: Vec<String>) -> Result<()> {
@@ -309,6 +356,7 @@ impl<M: Shelved> Store<M> {
         Listing {
             addons: addons.iter().map(installed).collect(),
             unreadable,
+            conflicts: M::conflicts(&self.dir),
         }
     }
 
@@ -496,6 +544,10 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn uninstall(&self, root: &Path, id: &str) -> Result<()> {
         Store::<M>::new(root).uninstall(id)
+    }
+
+    fn pick(&self, root: &Path, key: &str, addon: Option<&str>) -> Result<()> {
+        Store::<M>::new(root).set_pick(key, addon)
     }
 
     fn feed(&self, root: &Path) -> catalog::Feed {
