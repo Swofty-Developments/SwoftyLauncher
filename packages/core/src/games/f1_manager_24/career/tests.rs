@@ -68,6 +68,10 @@ CREATE TABLE Parts_CarLoadout (TeamID INTEGER NOT NULL, LoadoutID INTEGER NOT NU
   DesignID INTEGER DEFAULT NULL, ItemID INTEGER DEFAULT NULL, PRIMARY KEY (TeamID, LoadoutID, PartType),
   FOREIGN KEY (DesignID) REFERENCES Parts_Designs (DesignID), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
 CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
+CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY NOT NULL, RainMin decimal (4, 3) NOT NULL,
+  RainMax decimal (4, 3) NOT NULL, TemperatureMin decimal (3, 1) NOT NULL, TemperatureMax decimal (3, 1) NOT NULL,
+  WeekOfYear INTEGER NOT NULL, WeekendType INTEGER NOT NULL, StartingWeekDay NOT NULL DEFAULT 4,
+  FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
 CREATE TABLE Races_Enum_WeekendType (Type INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
 CREATE TABLE Races_Enum_State (State INTEGER PRIMARY KEY NOT NULL, Name TEXT NOT NULL);
 CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, SeasonID INTEGER NOT NULL, Day INTEGER NOT NULL,
@@ -100,7 +104,7 @@ CREATE TABLE Staff_PitCrew_PerformanceStats (TeamID INTEGER NOT NULL, StatID INT
   FOREIGN KEY (StatID) REFERENCES Staff_Enum_PerformanceStatTypes (Value), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
 CREATE TABLE Races_Results (Season INTEGER NOT NULL, RaceID INTEGER NOT NULL, FinishingPos INTEGER NOT NULL,
   DriverID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Points INTEGER NOT NULL, DNF INTEGER NOT NULL,
-  StartingPos INTEGER NOT NULL);
+  StartingPos INTEGER NOT NULL, FOREIGN KEY (RaceID) REFERENCES Races (RaceID));
 CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL,
   Position INTEGER NOT NULL, RaceFormula INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (SeasonID, DriverID, RaceFormula));
 CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Points INTEGER NOT NULL,
@@ -163,7 +167,10 @@ INSERT INTO Parts_Items VALUES (1, 1, 2000, 0.8, 1, 1), (2, 2, 500, 1.0, 1, 1), 
   (4, 4, 100, 1.0, 2, NULL);
 INSERT INTO Parts_CarLoadout VALUES (1, 1, 0, 1, 1), (1, 1, 4, 2, 2), (2, 1, 0, 3, NULL), (2, 1, 4, 4, 3),
   (1, 1, 1, 6, NULL), (1, 1, 2, 7, NULL), (2, 1, 1, 8, NULL), (2, 1, 2, 9, NULL);
-INSERT INTO Races_Tracks VALUES (1, 'AlbertPark'), (2, 'Bahrain'), (10, 'Silverstone');
+INSERT INTO Races_Tracks VALUES (1, 'AlbertPark'), (2, 'Bahrain'), (6, 'Monaco'), (8, 'PaulRicard'), (10, 'Silverstone'),
+  (11, 'Jeddah');
+INSERT INTO Races_Templates VALUES (1, 0.2, 0.2, 10, 31, 11, 0, 4), (2, 0, 0, 20, 30, 10, 0, 4), (6, 0.1, 0.1, 20, 26, 20, 0, 4),
+  (10, 0.4, 0.4, 15, 24, 13, 1, 4), (11, 0, 0, 23, 32, 9, 0, 3);
 INSERT INTO Races_Enum_WeekendType VALUES (0, 'Normal'), (1, 'Sprint');
 INSERT INTO Races_Enum_State VALUES (0, 'Pending'), (1, 'InProgress'), (2, 'Complete');
 INSERT INTO Races VALUES (1, 2025, 45725, 2, 2, 0, 30, 0, 0, 30, 0, 0, 30, 0, 0),
@@ -452,6 +459,127 @@ fn a_future_deal_changes_like_the_current_one() {
     assert_eq!(cell(&drivers, 2, "next_team").text, "Ferrari");
     assert_eq!(cell(&drivers, 2, "team").text, "Ferrari");
     assert_eq!(cell(&drivers, 2, "salary").text, "$19,500,000");
+}
+
+fn calendar(career: &Career) -> Vec<(i64, i64, i64)> {
+    career
+        .db
+        .conn
+        .prepare("SELECT RaceID, TrackID, Day FROM Races WHERE SeasonID = 2025 ORDER BY RaceID")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+
+#[test]
+fn races_go_on_and_off_the_calendar_before_the_first_race() {
+    let (root, path) = fixture("calendar");
+    let mut career = Career::open(&path).unwrap();
+    let refused = |r: Result<Vec<Change>>| r.unwrap_err().to_string();
+    assert!(career.calendar_locked().unwrap().unwrap().contains("has started"));
+    assert!(refused(career.add_race(6, None)).contains("has started"));
+    career
+        .db
+        .conn
+        .execute_batch("UPDATE Races SET State = 0 WHERE RaceID = 1")
+        .unwrap();
+    assert!(
+        career
+            .calendar_locked()
+            .unwrap()
+            .unwrap()
+            .contains("Races_Results already has rows")
+    );
+    career.db.conn.execute_batch("DELETE FROM Races_Results").unwrap();
+    assert_eq!(career.calendar_locked().unwrap(), None);
+    assert_eq!(
+        career.addable_tracks().unwrap(),
+        vec![(11, "Jeddah".to_owned()), (6, "Monaco".to_owned())]
+    );
+
+    let made = career.add_race(6, None).unwrap();
+    assert_eq!(made[0].label, "Calendar: Monaco added on 2025-05-25");
+    let made = career.add_race(11, None).unwrap();
+    assert_eq!(made[0].label, "Calendar: Jeddah added on 2025-03-29");
+    assert_eq!(
+        calendar(&career),
+        vec![
+            (5, 2, 45725),
+            (6, 1, 45739),
+            (7, 11, 45745),
+            (8, 10, 45753),
+            (9, 6, 45802)
+        ]
+    );
+    assert_eq!(
+        career.db().cell("Races", 7, "WeatherStateRace").unwrap(),
+        Cell::Int(1)
+    );
+    assert_eq!(
+        career.db().cell("Races", 7, "TemperatureRace").unwrap(),
+        Cell::Real(27.5)
+    );
+    assert_eq!(
+        career.db().cell("Races", 9, "WeatherStatePractice").unwrap(),
+        Cell::Int(2)
+    );
+    assert!(refused(career.add_race(6, None)).contains("already on the 2025 calendar"));
+    assert!(refused(career.add_race(8, None)).contains("no race weekend for Paul Ricard"));
+    assert!(refused(career.add_race(99, None)).contains("no track 99"));
+    assert!(refused(career.remove_race(4)).contains("only the 2025 calendar changes"));
+    career
+        .db
+        .conn
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 19) \
+             INSERT INTO Races SELECT 100 + i, 2025, 45900 + 7 * i, 2, 0, 0, 20, 1, 0, 20, 1, 0, 20, 1, 0 FROM n",
+        )
+        .unwrap();
+    assert!(refused(career.add_race(8, None)).contains("24 races, the most the game runs"));
+    career
+        .db
+        .conn
+        .execute_batch("DELETE FROM Races WHERE RaceID > 100")
+        .unwrap();
+
+    let made = career.remove_race(6).unwrap();
+    assert_eq!(made[0].label, "Calendar: Albert Park taken off");
+    assert_eq!(made[0].before, Cell::Int(1));
+    assert_eq!(
+        calendar(&career),
+        vec![(5, 2, 45725), (6, 11, 45745), (7, 10, 45753), (8, 6, 45802)]
+    );
+    assert!(refused(career.add_race(1, Some(45750))).contains("less than 6 days"));
+    assert!(refused(career.add_race(1, Some(45730))).contains("gone by"));
+    career.add_race(1, Some(45760)).unwrap();
+    career.set_field("calendar", 9, "date", "2025-03-23").unwrap();
+    assert_eq!(
+        calendar(&career),
+        vec![
+            (5, 2, 45725),
+            (6, 6, 45739),
+            (7, 11, 45745),
+            (8, 10, 45753),
+            (9, 1, 45760)
+        ]
+    );
+    assert!(refused(career.set_field("calendar", 7, "date", "2025-04-07")).contains("days apart"));
+    assert_eq!(career.changes().len(), 5);
+
+    career.save(&root).unwrap();
+    let again = Career::open(&path).unwrap();
+    assert_eq!(calendar(&again), calendar(&career));
+    let seq: i64 = again
+        .db
+        .conn
+        .query_row("SELECT seq FROM sqlite_sequence WHERE name = 'Races'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(seq, 9);
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]

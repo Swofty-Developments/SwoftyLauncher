@@ -22,8 +22,11 @@ const COUNTRIES: Choices = Choices::of(
     "SELECT CountryID, EnumName FROM Countries ORDER BY EnumName",
     Label::Spaced,
 );
+/// The tracks a race can be on: the ones the game has a race weekend for, and any a race is on already.
 const TRACKS: Choices = Choices::of(
-    "SELECT TrackID, Name FROM Races_Tracks ORDER BY Name",
+    "SELECT t.TrackID, t.Name FROM Races_Tracks t \
+     WHERE EXISTS (SELECT 1 FROM Races_Templates rt WHERE rt.TrackID = t.TrackID) \
+     OR EXISTS (SELECT 1 FROM Races r WHERE r.TrackID = t.TrackID) ORDER BY t.Name",
     Label::Spaced,
 );
 const WEEKENDS: Choices = Choices::of(

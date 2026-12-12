@@ -121,6 +121,12 @@ const TABLE_RULES: &[(&str, &str)] = &[
          HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
     ),
     (
+        "Races",
+        "SELECT 'two races of ' || a.SeasonID || ' are ' || abs(a.Day - b.Day) || ' days apart' FROM Races a \
+         JOIN Races b ON b.SeasonID = a.SeasonID AND b.RaceID > a.RaceID \
+         WHERE abs(a.Day - b.Day) BETWEEN 1 AND 5 ORDER BY a.SeasonID DESC LIMIT 1",
+    ),
+    (
         "Parts_TeamHistory",
         "SELECT t.TeamName || ' builds its own engines' FROM Parts_TeamHistory th \
          JOIN Parts_Enum_EngineManufacturers em ON em.TeamID = th.TeamID JOIN Teams t ON t.TeamID = th.TeamID \
@@ -464,11 +470,9 @@ pub fn apply(
     }
     let tables: Vec<String> = checked.iter().map(|e| e.table.clone()).collect();
     let names: Vec<&str> = tables.iter().map(String::as_str).collect();
-    let kept = broken_rules(db, &names)?;
-    let mut changes = Vec::new();
-    let mut queue: Vec<(Edit, bool)> = checked.into_iter().map(|e| (e, true)).collect();
-    db.conn.execute_batch("SAVEPOINT career_edit").map_err(sql)?;
-    let result = (|| -> Result<()> {
+    guarded(db, links, &names, |db| {
+        let mut changes = Vec::new();
+        let mut queue: Vec<(Edit, bool)> = checked.into_iter().map(|e| (e, true)).collect();
         let mut i = 0;
         while i < queue.len() {
             let (e, first) = queue[i].clone();
@@ -499,21 +503,36 @@ pub fn apply(
             });
             i += 1;
         }
+        Ok(changes)
+    })
+}
+
+/// Runs `change` in one transaction, rolled back when it fails, leaves a foreign key pointing at nothing that
+/// `links` didn't have, or breaks a rule of `tables` the database kept before.
+pub(super) fn guarded<T>(
+    db: &mut Db,
+    links: &[(String, i64, String)],
+    tables: &[&str],
+    change: impl FnOnce(&mut Db) -> Result<T>,
+) -> Result<T> {
+    let kept = broken_rules(db, tables)?;
+    db.conn.execute_batch("SAVEPOINT career_edit").map_err(sql)?;
+    let result = change(db).and_then(|out| {
         let now = db.broken_links()?;
         if let Some((table, rowid, parent)) = now.iter().find(|l| !links.contains(l)) {
             return Err(Error::Other(format!(
                 "{table} row {rowid} would point at a row {parent} doesn't have"
             )));
         }
-        if let Some(broken) = broken_rules(db, &names)?.into_iter().find(|b| !kept.contains(b)) {
+        if let Some(broken) = broken_rules(db, tables)?.into_iter().find(|b| !kept.contains(b)) {
             return Err(Error::Other(format!("not saved: {broken}")));
         }
-        Ok(())
-    })();
+        Ok(out)
+    });
     match result {
-        Ok(()) => {
+        Ok(out) => {
             db.conn.execute_batch("RELEASE career_edit").map_err(sql)?;
-            Ok(changes)
+            Ok(out)
         }
         Err(e) => {
             db.conn

@@ -3,6 +3,7 @@
 //! writes the save back, after a backup.
 
 pub mod art;
+pub mod calendar;
 pub mod db;
 pub mod edit;
 pub mod names;
@@ -89,8 +90,42 @@ impl Career {
     pub fn apply(&mut self, edits: &[Edit]) -> Result<Vec<Change>> {
         let label = |e: &Edit| format!("{} row {}: {}", e.table, e.rowid, e.column);
         let made = edit::apply(&mut self.db, edits, &self.links, &label)?;
+        self.record(made)
+    }
+
+    /// Keeps `made`, and the current season's race ids in the order of its days when a race day moved.
+    fn record(&mut self, made: Vec<Change>) -> Result<Vec<Change>> {
         self.changes.extend(made.iter().cloned());
+        if made
+            .iter()
+            .any(|c| c.edit.table == "Races" && c.edit.column == "Day")
+        {
+            calendar::keep_order(&mut self.db, &self.links)?;
+        }
         Ok(made)
+    }
+
+    /// Why races can't be put on or taken off the current season's calendar now, or nothing when they can.
+    pub fn calendar_locked(&self) -> Result<Option<String>> {
+        calendar::locked(&self.db)
+    }
+
+    /// The tracks that can go on the current season's calendar, by name.
+    pub fn addable_tracks(&self) -> Result<Vec<(i64, String)>> {
+        calendar::addable(&self.db)
+    }
+
+    /// Puts `track` on the current season's calendar before its first race: on `day`, or on the free weekend
+    /// nearest its usual one.
+    pub fn add_race(&mut self, track: i64, day: Option<i64>) -> Result<Vec<Change>> {
+        let made = calendar::add(&mut self.db, &self.links, track, day)?;
+        self.record(vec![made])
+    }
+
+    /// Takes the race `race` off the current season's calendar before its first race.
+    pub fn remove_race(&mut self, race: i64) -> Result<Vec<Change>> {
+        let made = calendar::remove(&mut self.db, &self.links, race)?;
+        self.record(vec![made])
     }
 
     /// Swaps the race seats of drivers `a` and `b`, of one series: each takes the other's team, seat, car number and
@@ -105,8 +140,7 @@ impl Career {
         let made = edit::apply(&mut self.db, &edits, &self.links, &|e: &Edit| {
             format!("{label} ({}.{})", e.table, e.column)
         })?;
-        self.changes.extend(made.iter().cloned());
-        Ok(made)
+        self.record(made)
     }
 
     /// Sets the cell `at` from text a player typed, read the way a field of `kind` reads; `label` names the change.
@@ -133,8 +167,7 @@ impl Career {
                 false => format!("{label} ({})", e.column),
             },
         )?;
-        self.changes.extend(made.iter().cloned());
-        Ok(made)
+        self.record(made)
     }
 
     /// Sets a field of a section's row from typed text: `field` is the field's key, `row` the row's id.
