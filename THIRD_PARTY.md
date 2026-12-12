@@ -160,6 +160,14 @@ Python is Copyright (c) 2001 Python Software Foundation; All Rights Reserved.
 
 Releases include `dxc/`: dxc, dxcompiler and dxil built by `.github/workflows/dxc.yml` from <https://github.com/microsoft/DirectXShaderCompiler> at the tag in `tools/dxc/version`. They compile addons' post-process passes. `dxc/LICENSE.txt` (University of Illinois/NCSA Open Source License, with MIT-licensed parts) and `dxc/ThirdPartyNotices.txt` are copied from that tag.
 
+## SQLite
+
+The launcher reads and writes F1 Manager 2024's game database and saves with SQLite, compiled in by rusqlite's `bundled` feature, <https://github.com/rusqlite/rusqlite> (MIT). SQLite, <https://sqlite.org/>, is in the public domain.
+
+## Swofty Core for F1 Manager 2024
+
+Releases include `cores/f1_manager_24/`, the files of `games/f1_manager_24/core/` as they are. A Play puts them in the game's own generated pak with the stock pages that load them; those pages are read from the player's copy of the game when the launcher builds and are never shipped.
+
 ## Swofty Core for Overcooked 2
 
 Releases include `cores/overcooked_2/`, built by `games/overcooked_2/build.sh`:
