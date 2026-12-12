@@ -46,12 +46,18 @@ impl Shell {
             self.list_body(highlight.cloned(), p, cx)
         };
         v_flex()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
-            .gap(px(8.))
-            .children(bulk)
             .child(body)
+            .children(bulk.map(|bar| {
+                bar.absolute()
+                    .left(px(16.))
+                    .right(px(16.))
+                    .bottom(px(16.))
+                    .occlude()
+            }))
             .into_any_element()
     }
 
@@ -334,7 +340,7 @@ impl Shell {
                 )
                 .flex_1()
                 .min_h_0()
-                .pb(px(6.)),
+                .pb(px(if self.addons.selection.is_empty() { 6. } else { 76. })),
             )
             .children(self.inline_back(p, cx))
             .child(self.addons.smooth.overlay(&self.addons.scroll, cx))
