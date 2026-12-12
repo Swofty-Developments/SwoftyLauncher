@@ -8,11 +8,12 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::data::space::{self as data_usage, KEEP_FOR, KEEP_SESSIONS};
+use swofty_core::game::GameId;
 use swofty_core::install::Source;
 use swofty_core::session::{LaunchMode, UiMode};
 use swofty_core::updates::release as update;
 use swofty_core::updates::updater;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 use super::group::Group;
 use crate::shell::Shell;
@@ -60,56 +61,83 @@ impl Shell {
         let console = Switch::new("settings-console")
             .checked(self.console.is_some())
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_console(*on, window, cx)));
-        let mut groups = vec![
-            Group::new(tr("Starting the game"))
-                .row(
-                    SettingRow::new(start_label)
-                        .description(tr("When you press Play"))
-                        .control(start),
+        let start = SettingRow::new(start_label)
+            .description(tr("When you press Play"))
+            .control(start);
+        let launch_mode = SettingRow::new(tr("Launch mode"))
+            .description(trf!(
+                "How Play starts the game for the {profile} profile. The Play menu changes it too.",
+                profile = profile.name
+            ))
+            .control(segmented(
+                "settings-launch-mode",
+                vec![
+                    mode(tr("Play"), LaunchMode::Normal),
+                    mode(tr("Play in VR"), LaunchMode::Vr),
+                ],
+                p,
+            ));
+        let console = SettingRow::new(tr("Console window"))
+            .description(tr("Shows the game's log in its own window while you play. Play with console in the Play menu turns it on too."))
+            .control(console);
+        let keep_mods = SettingRow::new(tr("Keep mods applied between sessions"))
+            .description(tr("After a clean exit, keep the profile's files in the F1 25 folder. Play reuses them when the profile and game files still match. Use Restore before starting the game outside Swofty."))
+            .control(
+                Switch::new("settings-keep-mods-applied")
+                    .checked(self.store.config().launch.keep_mods_applied)
+                    .on_click(cx.listener(|this, on: &bool, window, cx| {
+                        this.set_keep_mods_applied(*on, window, cx)
+                    })),
+            );
+        let saves = SettingRow::new(tr("Use launcher saves"))
+            .description(if vanilla {
+                tr("The vanilla profile always plays on the game's own saves.").to_owned()
+            } else {
+                trf!(
+                    "The {profile} profile plays on its own saves, kept by the launcher, instead of the game's. The Saves page and the Play menu change it too.",
+                    profile = profile.name
                 )
-                .row(
-                    SettingRow::new(tr("Launch mode"))
+            })
+            .control(saves);
+        let setups = self.settings_game_setups(cx);
+        let Some(active) = self.games.side().map(|s| s.game()) else {
+            return [
+                Group::new(tr("Starting the game"))
+                    .row(start)
+                    .row(launch_mode)
+                    .row(console)
+                    .row(keep_mods),
+                Group::new(tr("Saves")).row(saves),
+            ]
+            .into_iter()
+            .chain(setups.into_iter().map(|(_, g)| g))
+            .collect();
+        };
+        let (mut own, others): (Vec<_>, Vec<_>) = setups.into_iter().partition(|(game, _)| *game == active);
+        if own.is_empty() && active == GameId::F1Manager24 {
+            own.push((
+                active,
+                Group::new(active.info().name).row(
+                    SettingRow::new(tr("Addon files"))
                         .description(trf!(
-                            "How Play starts the game for the {profile} profile. The Play menu changes it too.",
-                            profile = profile.name
+                            "None kept yet. Turning an addon on or pressing Play puts them in {game}'s Saved folder in your app data, where the game loads mods from. The game folder itself is never changed.",
+                            game = active.info().name
                         ))
-                        .control(segmented(
-                            "settings-launch-mode",
-                            vec![mode(tr("Play"), LaunchMode::Normal), mode(tr("Play in VR"), LaunchMode::Vr)],
-                            p,
-                        )),
-                )
-                .row(
-                    SettingRow::new(tr("Console window"))
-                        .description(tr("Shows the game's log in its own window while you play. Play with console in the Play menu turns it on too."))
-                        .control(console),
-                )
-                .row(
-                    SettingRow::new(tr("Keep mods applied between sessions"))
-                        .description(tr("After a clean exit, keep the profile's files in the F1 25 folder. Play reuses them when the profile and game files still match. Use Restore before starting the game outside Swofty."))
-                        .control(
-                            Switch::new("settings-keep-mods-applied")
-                                .checked(self.store.config().launch.keep_mods_applied)
-                                .on_click(cx.listener(|this, on: &bool, window, cx| {
-                                    this.set_keep_mods_applied(*on, window, cx)
-                                })),
-                        ),
+                        .control(ValuePill::new(tr("None"))),
                 ),
-            Group::new(tr("Saves")).row(
-                SettingRow::new(tr("Use launcher saves"))
-                    .description(if vanilla {
-                        tr("The vanilla profile always plays on the game's own saves.").to_owned()
-                    } else {
-                        trf!(
-                            "The {profile} profile plays on its own saves, kept by the launcher, instead of the game's. The Saves page and the Play menu change it too.",
-                            profile = profile.name
-                        )
-                    })
-                    .control(saves),
-            ),
-        ];
-        groups.extend(self.settings_game_setups(cx));
-        groups
+            ));
+        }
+        std::iter::once(Group::new(tr("Starting the game")).row(start))
+            .chain(own.into_iter().map(|(_, g)| g))
+            .chain(std::iter::once(
+                Group::new(GameId::F1_25.info().name)
+                    .row(launch_mode)
+                    .row(console)
+                    .row(keep_mods)
+                    .row(saves),
+            ))
+            .chain(others.into_iter().map(|(_, g)| g))
+            .collect()
     }
 
     pub(super) fn settings_addons(&self, cx: &mut Context<Self>) -> Vec<Group> {
@@ -130,8 +158,18 @@ impl Shell {
             })
             .disabled(rechecking_addons || self.updating_addons() || self.data_move_locked())
             .on_click(cx.listener(|this, _, window, cx| this.recheck_addon_updates(window, cx)));
+        let profiles = match self.games.side() {
+            Some(side) => {
+                let text = trf!(
+                    "Profiles are for F1 25. {game} has one set of addons, which you turn on and off in its Library.",
+                    game = side.def.info.name
+                );
+                Group::new(tr("Profiles")).item(text.clone(), Notice::note(text))
+            }
+            None => Group::new(tr("Profiles")),
+        };
         vec![
-            Group::new(tr("Profiles")).row(
+            profiles.row(
                 SettingRow::new(tr("Use profiles"))
                     .description(tr("Turned off, the launcher hides every profile and works on the one that is active now, or on your first modded profile if that is vanilla. Your other profiles are kept untouched and come back when you turn this on."))
                     .control(use_profiles),
@@ -481,7 +519,7 @@ impl Shell {
 
     /// A section for each side game whose Play changed something on this computer, such as Overcooked 2's Steam
     /// launch option or the addon files F1 Manager 2024's Play keeps in its folder, with a way to take it back.
-    fn settings_game_setups(&self, cx: &mut Context<Self>) -> Vec<Group> {
+    fn settings_game_setups(&self, cx: &mut Context<Self>) -> Vec<(GameId, Group)> {
         self.games
             .sides
             .iter()
@@ -501,8 +539,8 @@ impl Shell {
                         tr("Restore game files"),
                         tr("Addon files in the game folder"),
                         trf!(
-                            "Swofty Launcher keeps {files} addon files in {game}'s folder, so the game has your addons however it starts. Restoring takes them out and leaves only the game's own files and yours; Play or an addon change puts them back.",
-                            files = files,
+                            "Swofty Launcher keeps {files} in {game}'s folder, so the game has your addons however it starts. Restoring takes them out and leaves only the game's own files and yours; Play or an addon change puts them back.",
+                            files = trn(*files, "{count} addon file", "{count} addon files"),
                             game = side.def.info.name
                         ),
                     ),
@@ -510,8 +548,8 @@ impl Shell {
                         tr("Remove addon files"),
                         tr("Addon files"),
                         trf!(
-                            "Swofty Launcher keeps {files} addon files in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder itself is never changed. Removing takes them out; Play or an addon change puts them back.",
-                            files = files,
+                            "Swofty Launcher keeps {files} in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder itself is never changed. Removing takes them out; Play or an addon change puts them back.",
+                            files = trn(*files, "{count} addon file", "{count} addon files"),
                             game = side.def.info.name
                         ),
                     ),
@@ -520,7 +558,11 @@ impl Shell {
                     .outline()
                     .label(label)
                     .on_click(cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)));
-                Some(Group::new(side.def.info.name).row(SettingRow::new(row).description(description).control(undo)))
+                Some((
+                    game,
+                    Group::new(side.def.info.name)
+                        .row(SettingRow::new(row).description(description).control(undo)),
+                ))
             })
             .collect()
     }
