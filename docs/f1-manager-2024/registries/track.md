@@ -5,7 +5,7 @@ description: A track record puts a custom track in one of F1 Manager 2024's slot
 
 # track
 
-A `track` record puts a custom track in a slot. The standard library builds everything the game needs from it: the level, the race simulation's data, the database row, the strings, the minimaps and the art.
+A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, and the strings and images for its names and art.
 
 ```json [registry/track.json]
 {
@@ -18,56 +18,74 @@ A `track` record puts a custom track in a slot. The standard library builds ever
         "base": "bahrain",
         "layout": "reverse",
         "name": "Bahrain Reverse",
+        "race_name": "Bahrain Reverse Grand Prix",
         "country": "Bahrain",
+        "city": "Sakhir",
         "laps": 57,
         "length_km": 5.412,
         "minimap": {
-          "small-light": "track/minimap-small-light.svg",
-          "small-dark": "track/minimap-small-dark.svg",
-          "medium": "track/minimap-medium.svg",
-          "large": "track/minimap-large.svg",
-          "large-dark": "track/minimap-large-dark.svg",
-          "minimap": "track/minimap.svg",
-          "sectors": "track/minimap-sectors.svg",
-          "speed": "track/minimap-speed.svg",
-          "background": "track/minimap-background.svg"
+          "small_light": "art/minimap-small-light.svg",
+          "small_dark": "art/minimap-small-dark.svg",
+          "medium": "art/minimap-medium.svg",
+          "large": "art/minimap-large.svg",
+          "large_dark": "art/minimap-large-dark.svg",
+          "minimap": "art/minimap.svg",
+          "sectors": "art/minimap-sectors.svg",
+          "speed": "art/minimap-speed.svg",
+          "background": "art/minimap-background.svg"
         },
         "art": {
-          "thumbnail": "track/thumbnail.png",
-          "header": "track/header.png",
-          "loading": "track/loading.png"
+          "thumbnail": "art/thumbnail.png",
+          "header": "art/header.png",
+          "loading": "art/loading.png",
+          "flag": "art/flag.svg"
         },
-        "db": { "PitLaneTimeLoss": 22, "SafetyCarChance": 0.71, "SprintLaps": 19 }
+        "db": { "PitLaneTimeLoss": 22, "SafetyCarChance": 0.71 }
       }
     }
   ]
 }
 ```
 
-- **`slot`**: where the track goes. `sochi` and `paul_ricard` are free: the game has their rows but no level. A stock track's id, such as `bahrain`, replaces that track.
-- **`base`**: the stock track whose level the track is built from, such as `bahrain`. The standard library copies the player's own copy of it at **Play**. No game file ships in the addon.
-- **`layout`**: the racing line. `"reverse"` drives the base the other way. A path names a race-sim file in the addon.
-- **`name`**, **`country`**: the track's name and country in the game and on the SWOFTY menu's **Tracks** page.
-- **`laps`**, **`length_km`**: the race distance and the lap length.
-- **`minimap`**: an SVG for each of the game's minimap variants, the same as the [image keys](/f1-manager-2024/catalogues/images) `track.<track>.minimap.<variant>`.
-- **`art`**: PNGs for the track's thumbnail, its header and its loading screen.
-- **`db`**: more `Races_Tracks` fields of the slot's row, by column name.
+`slot`, `base` and `name` are required. Every other field left out takes the base track's value, or the slot's own.
 
-<!-- TODO(docs): every field is from STD.md's registry table; the slot and base ids (sochi, paul_ricard, bahrain), the art keys (STD.md: thumbnail, header, loading; the image catalogue has banner and background), the race-sim file format for layout and the paths (relative to the addon folder here) come from the track lane's schema (games/f1_manager_24/std/schemas/track.json). Check all of them. -->
+- **`slot`**: the slot the track takes. `sochi` and `paul_ricard` are free. Any other track id replaces that track. See [Slots](#slots).
+- **`base`**: the stock track whose level the track is built from: scenery, cameras, crowds and lighting. Its race data, database row and art are the defaults. No game file ships in the addon.
+- **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon with a `RaceSimTrackComponent` export's bytes.
+- **`name`**: the track's name, wherever the game shows one (`TRACK_NAME_<id>`).
+- **`race_name`**: the Grand Prix name (`RACE_NAME_<id>`), `<name> Grand Prix` unless given.
+- **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the slot's own show.
+- **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
+- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. Without `calendar`, a free slot is in no new career's calendar, and a replaced stock track keeps its week.
+- **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
+- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own.
+- **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
+- Paths are from the addon's folder.
+
+<!-- TODO(docs): from the track lane's draft schema (games/f1_manager_24/std/schemas/track.json) and tracks/, uncommitted (read 2026-12-12 ~22:40). The schema says art.loading is not applied yet (the Sochi slot shows the game's generic loading image). Check every field when committed, and the Bahrain Reverse values (laps, length, db) against the track lane's addon. notes/track.md says Bahrain Reverse writes a Races_Templates row; the schema says a free slot without calendar is in no new career's calendar: check which. -->
 
 ## Slots
 
-| Slot | TrackID | In the game |
-|---|---|---|
-| `sochi` | 16 | free: a row, no level, no art |
-| `paul_ricard` | 8 | free: a row and its art, no level |
-| a stock track | 1-26 | replaced while the addon is on |
+| Slot | TrackID | Slot | TrackID |
+|---|---|---|---|
+| `albert_park` | 1 | `marina_bay` | 15 |
+| `bahrain` | 2 | `sochi` | 16, free |
+| `shanghai` | 3 | `suzuka` | 17 |
+| `baku` | 4 | `hermanos_rodriguez` | 18 |
+| `barcelona` | 5 | `circuit_of_the_americas` | 19 |
+| `monaco` | 6 | `interlagos` | 20 |
+| `montreal` | 7 | `yas_marina` | 21 |
+| `paul_ricard` | 8, free | `miami` | 22 |
+| `red_bull_ring` | 9 | `zandvoort` | 23 |
+| `silverstone` | 10 | `imola` | 24 |
+| `jeddah` | 11 | `vegas` | 25 |
+| `hungaroring` | 12 | `qatar` | 26 |
+| `spa_francorchamps` | 13 | | |
+| `monza` | 14 | | |
 
-One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): one applies, and the launcher shows the other on its addon.
+`sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
 
-A track in a free slot reaches a new career's calendar through its database row. See [Scopes](/f1-manager-2024/std/scopes).
-
-<!-- TODO(docs): confirm on the box how a free-slot track gets onto a new career's calendar (Races_Templates row, Create a Season) and how the player races it in an existing career. -->
+One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order.
 
 ## Changing a track
 

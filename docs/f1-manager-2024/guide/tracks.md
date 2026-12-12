@@ -21,13 +21,13 @@ Bahrain  ·  replaces Sochi  ·  swofty.f1m-bahrain-reverse
 The game's database has 26 tracks. 24 have a level in the game files. **Sochi** and **Paul Ricard** are in the database with no level: a track in one of those slots races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on.
 
 ```text
-free       Sochi  PaulRicard
-stock      AlbertPark  Bahrain  Baku  Barcelona  CircuitOfTheAmericas  GillesVilleneuve  HermanosRodriguez
-           Hungaroring  Imola  Interlagos  Jeddah  MarinaBay  Miami  Monaco  Monza  Qatar  RedBullRing
-           Shanghai  Silverstone  SpaFrancorchamps  Suzuka  Vegas  YasMarina  Zandvoort
+free       sochi  paul_ricard
+stock      albert_park  bahrain  shanghai  baku  barcelona  monaco  montreal  red_bull_ring  silverstone  jeddah
+           hungaroring  spa_francorchamps  monza  marina_bay  suzuka  hermanos_rodriguez  circuit_of_the_americas
+           interlagos  yas_marina  miami  zandvoort  imola  vegas  qatar
 ```
 
-<!-- TODO(docs): the slot names follow the build ("as the game names its circuit folder"); Races_Tracks.Name says Montreal where the folder is GillesVilleneuve. Follow the track lane's track.json. -->
+<!-- TODO(docs): slot ids from the track lane's draft schema (std/schemas/track.json, uncommitted). The Tracks page shows the slot as the registry gives it; check its wording once the build writes records.track. -->
 
 Two track addons on one slot are a [conflict](/f1-manager-2024/std/conflicts): one track takes the slot: the one you pick in the launcher, else the one its author gave the higher priority, else the one lower in the Library. The build summary names both.
 
@@ -43,9 +43,9 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 ## Racing a custom track
 
-A new career copies the game's database, custom tracks included, when you create it. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run.
+A track addon can put its track in the calendar new careers start with, in the week of a stock race. A track in a free slot without one is in no new career's calendar. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
 
-<!-- TODO(docs): confirm on the box how a custom track reaches a new career's calendar (Races_Templates row) and the DB Editor's track list. -->
+<!-- TODO(docs): the calendar field is from the track lane's draft schema; confirm on the box that a new career gets the track in that week, and that the DB Editor's track list has it. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 
