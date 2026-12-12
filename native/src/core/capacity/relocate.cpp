@@ -6,6 +6,7 @@
 #include "core/capacity/grid_order_logic.hpp"
 #include "core/capacity/team_list_logic.hpp"
 #include "core/diagnostics/field_census.hpp"
+#include "core/capacity/wide_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
 #include "core/capacity/plans_ers_use_data.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
@@ -217,6 +218,9 @@ bool extension_stub(cap::Field f)
     return f == cap::Field::ext_index || f == cap::Field::ext_scaled || f == cap::Field::ext_step;
 }
 
+// A hooked accessor whose stub is built whole (extension and wide stubs), with its jump back at stub.back.
+bool built_stub(cap::Field f) { return extension_stub(f) || f == cap::Field::wide; }
+
 // True when the heap owner's instance global (an image global, checked readable before the freeze) holds an object. A
 // plain read, so it runs with the other threads held.
 bool owner_made(uint64_t instance)
@@ -272,6 +276,10 @@ bool decode_insn(uint64_t at, cap::Decoded &d)
     d.imm_relative = i.raw.imm[0].is_relative;
     d.imm = i.raw.imm[0].value.u;
     d.operand_width = i.operand_width;
+    cap::wide::Flip f = cap::wide::flip(buf, sizeof buf);
+    d.widens_in_place = f.ok;
+    d.rex_offset = f.offset;
+    d.rex_wide = f.rex;
     return true;
 }
 
@@ -376,7 +384,8 @@ bool freeze()
 
 // Fills x.encoded (or x.stub for an extension site) and x.span for a hooked accessor, or says in x.patch.error why it
 // cannot be hooked. key is the plan's step tag key.
-bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64_t *stray, Pending &x)
+bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64_t *stray, Pending &x,
+                  std::span<const uint64_t> wides)
 {
     uint8_t buf[cap::hooked::MAX_INSN];
     if (!swofty::mem::readable(uintptr_t(x.at), sizeof buf)) {
@@ -403,7 +412,7 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
             return false;
         }
         x.encoded.original = x.stub.original;
-    } else {
+    } else if (x.accessor.field != cap::Field::wide) {
         bool disp = x.accessor.field == cap::Field::disp8 || x.accessor.field == cap::Field::ext_count;
         x.encoded =
             disp ? cap::hooked::with_disp(buf, sizeof buf, x.patch.to) : cap::hooked::with_imm(buf, sizeof buf, x.patch.to);
@@ -450,7 +459,38 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
         std::snprintf(x.patch.error, sizeof x.patch.error, "its span holds the binding %s", inside.c_str());
         return false;
     }
+    if (x.accessor.field == cap::Field::wide) {
+        size_t avail = std::min<size_t>(cap::wide::run_bytes(x.span.length), size_t(end - x.at));
+        if (!swofty::mem::readable(uintptr_t(x.at), avail)) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "its span is not readable");
+            return false;
+        }
+        x.stub = cap::wide::run(reinterpret_cast<const uint8_t *>(x.at), avail, x.at, x.span.length, wides);
+        if (!x.stub.ok) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.stub.error);
+            return false;
+        }
+        x.encoded.original = x.stub.original;
+        if (x.stub.original > x.span.length) {
+            const uint64_t past = x.at + x.span.length, run_end = x.at + x.stub.original;
+            if (cap::hooked::lands(reinterpret_cast<const uint8_t *>(begin), begin, end, past, run_end)) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "a branch of its function lands in its run past the span");
+                return false;
+            }
+            std::string held = runtime::loader::bindings().resolved_inside(uintptr_t(past), uintptr_t(run_end));
+            if (!held.empty()) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "its run past the span holds the binding %s", held.c_str());
+                return false;
+            }
+        }
+    }
     return true;
+}
+
+// The bytes a hooked accessor takes from the game: its span, or its wide run when that goes on past the span.
+uint32_t hooked_extent(const Pending &x)
+{
+    return std::max<uint32_t>(x.span.length, x.accessor.field == cap::Field::wide ? x.encoded.original : 0u);
 }
 
 // True when the instruction ending at `at` is a call.
@@ -533,10 +573,12 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
         return "the inline hook could not be created";
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
-    if (!tramp || orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)
+    const bool past = x.accessor.field == cap::Field::wide && x.encoded.original > orig.size();
+    const size_t copied = past ? orig.size() : x.encoded.original;
+    if (!tramp || orig.size() < copied || std::memcmp(tramp, orig.data(), copied) != 0)
         return "the trampoline does not start with the site's instruction";
-    uint64_t back = reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
-    if (extension_stub(x.accessor.field)) {
+    uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
+    if (built_stub(x.accessor.field)) {
         std::memcpy(stub, x.stub.bytes, x.stub.length);
         std::memcpy(stub + x.stub.back, &back, sizeof back);
     } else {
@@ -591,7 +633,7 @@ const char *measure(std::vector<Pending> &pending, const std::vector<safetyhook:
             return buffer;
         }
         x.span = longer;
-        extents[i].span = longer.length;
+        extents[i].span = hooked_extent(x);
         grew = true;
     }
     if (!grew)
@@ -690,7 +732,7 @@ bool apply(const cap::Plan &p)
     }
     // An image owner's block keeps the owner's alignment mod 16, so each move keeps the alignment it has in the image.
     uint64_t base = 0, block = 0;
-    if (image) {
+    if (image && !p.moves.empty()) {
         base = allocate_near(l.size + 16);
         if (!base)
             return refuse(p, nullptr, "no free block within rip-relative reach of the image");
@@ -700,12 +742,17 @@ bool apply(const cap::Plan &p)
     uint64_t key = p.extensions.empty() ? 0 : step_key(state_count);
     strays[state_count] = 0;
     strays_logged[state_count].store(false);
+    std::vector<uint64_t> wides;
+    for (const Pending &x : pending)
+        if (x.accessor.field == cap::Field::wide)
+            wides.push_back(x.at);
     for (Pending &x : pending) {
         cap::Decoded d;
         decode_insn(x.at, d);
         w.site = x.at;
         x.patch = cap::patch(p, l, x.accessor, d, w);
-        if (x.patch.ok && x.patch.hooked && !check_hooked(p, l, key, &strays[state_count], x))
+        if (x.patch.ok && x.patch.hooked && x.accessor.field != cap::Field::wide &&
+            !check_hooked(p, l, key, &strays[state_count], x, wides))
             x.patch.ok = false;
         if (!x.patch.ok) {
             if (base)
@@ -713,11 +760,43 @@ bool apply(const cap::Plan &p)
             return refuse(p, x.accessor.site, x.patch.error);
         }
     }
+    // A hooked wide accessor's stub widens every wide accessor its jump covers, so those leave the list: lowest site
+    // first, each hook taking the ones after it in its span.
+    std::vector<size_t> order;
+    for (size_t i = 0; i < pending.size(); i++)
+        if (pending[i].accessor.field == cap::Field::wide)
+            order.push_back(i);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return pending[a].at < pending[b].at; });
+    std::vector<bool> absorbed(pending.size(), false);
+    size_t runs = 0, in_runs = 0;
+    for (size_t k = 0; k < order.size(); k++) {
+        Pending &x = pending[order[k]];
+        if (absorbed[order[k]] || !x.patch.hooked)
+            continue;
+        if (!check_hooked(p, l, key, &strays[state_count], x, wides)) {
+            if (base)
+                VirtualFree(reinterpret_cast<void *>(base), 0, MEM_RELEASE);
+            return refuse(p, x.accessor.site, x.patch.error);
+        }
+        runs++;
+        for (size_t j = k + 1; j < order.size() && pending[order[j]].at < x.at + x.encoded.original; j++) {
+            absorbed[order[j]] = true;
+            in_runs++;
+        }
+    }
+    if (in_runs) {
+        std::vector<Pending> kept;
+        kept.reserve(pending.size() - in_runs);
+        for (size_t i = 0; i < pending.size(); i++)
+            if (!absorbed[i])
+                kept.push_back(std::move(pending[i]));
+        pending = std::move(kept);
+    }
     size_t hooked = 0;
     std::vector<cap::hooked::Extent> extents(pending.size());
     for (size_t i = 0; i < pending.size(); i++) {
         hooked += pending[i].patch.hooked ? 1 : 0;
-        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? pending[i].span.length : 0u};
+        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? hooked_extent(pending[i]) : 0u};
     }
     size_t clash_hooked = 0, clash_other = 0;
     if (cap::hooked::clash(extents, clash_hooked, clash_other)) {
@@ -984,6 +1063,14 @@ bool apply(const cap::Plan &p)
     }
     states[state_count++] = {&p, l, block};
     claim();
+    if (cap::code_only(p)) {
+        size_t wide = counts[size_t(cap::Field::wide)];
+        swofty::log("[cap] %s: applied: code only, %zu accessors (%zu wide: %zu in place, %zu hooked runs widening %zu more; "
+                    "%zu imm, %zu disp), %zu threads held",
+                    p.name, written, wide, wide - runs, runs, in_runs, counts[size_t(cap::Field::imm)],
+                    counts[size_t(cap::Field::disp)], threads);
+        return true;
+    }
     unsigned long long where = block;
     const char *what = image ? "block" : "owner";
     uint32_t was = image ? 0 : p.owner.size;
@@ -1014,6 +1101,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/team_list_attach.inc"
 #include "core/capacity/yellow_list_attach.inc"
 #include "core/capacity/yellow_reasons_attach.inc"
+#include "core/capacity/marshal_zone_clamp_attach.inc"
 
 void apply_all()
 {
@@ -1060,6 +1148,7 @@ void apply_all()
     team_list_attach::install();
     yellow_list_attach::install();
     yellow_reasons_attach::install();
+    marshal_zone_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
@@ -1132,6 +1221,8 @@ bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
     f.hooks.add(p.name, site, e);
     return true;
 }
+
+bool in_finish(const Plan &p) { return finishing().plan == &p; }
 
 bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
 {
