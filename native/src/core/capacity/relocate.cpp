@@ -20,6 +20,7 @@
 #include "core/capacity/plans_car_physics_slots.hpp"
 #include "core/capacity/plans_engine_modes.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
+#include "core/capacity/plans_track_surface.hpp"
 #include "core/capacity/plans_yellow_flags.hpp"
 #include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"

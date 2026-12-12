@@ -9,7 +9,8 @@
 // Game_TrackInformationGameSystem_VSlot11 (0x1437cd090) fills the surface pointers for every car of the table, so car
 // 32's pointer would land on the field at +0xf28; the hook on that store skips it for the cars from 32 on.
 //
-// SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP=1 turns it on (off by default).
+// SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP=1 turns it on (off by default). When the track surface plan applied
+// (plans_track_surface.cpp, SWOFTY_CAP_TRACK_SURFACE=1) the arrays hold VEHICLES cars and the clamp stands down.
 namespace track_surface_cars_clamp_attach {
 
 constexpr const char *NAME = "track surface cars clamp";
@@ -62,6 +63,10 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_TRACK_SURFACE_CARS_CLAMP"))
         return;
+    if (cap::applied(cap::track_surface::plan)) {
+        swofty::log("[cap] %s stands down: the track surface plan holds %u cars", NAME, cap::VEHICLES);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {{CAR_READ_RVA, CAR_READ},           {SURFACE_READ_RVA, SURFACE_READ},
                                                {WHEEL_STRIDE_RVA, WHEEL_STRIDE},   {WALK_DONE_RVA, WALK_DONE},
                                                {POINTER_FETCH_RVA, POINTER_FETCH}, {POINTER_NEXT_RVA, POINTER_NEXT}};

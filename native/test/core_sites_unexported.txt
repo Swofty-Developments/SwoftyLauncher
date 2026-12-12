@@ -33,3 +33,5 @@ site_Sess_Flags_AllocSize	Author-verified prototype site. Dev bindings and SWOFT
 site_Sess_Flags_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_YELLOW_FLAG_ARRAYS=1 are required.
 site_Game_EngineModeAvailabilityManager_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_ENGINE_MODES=1 are required.
 site_Game_EngineModeAvailabilityManager_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_ENGINE_MODES=1 are required.
+site_Game_TrackInformationGameSystem_AllocSize	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TRACK_SURFACE=1 are required.
+site_Game_TrackInformationGameSystem_Allocated	Author-verified prototype site. Dev bindings and SWOFTY_CAP_TRACK_SURFACE=1 are required.
