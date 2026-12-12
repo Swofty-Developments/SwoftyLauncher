@@ -12,5 +12,7 @@ std::string box_option_apply(size_t rule, const std::string &setting);
 int box_option_put_back(size_t rule);
 // Drops every remembered index without touching the options.
 void box_options_forget();
+// True only when the live options store confirms Formation Lap is off.
+bool box_formation_disabled();
 
 }

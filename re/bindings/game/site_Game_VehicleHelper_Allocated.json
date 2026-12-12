@@ -1,0 +1,88 @@
+{
+ "schema": 1,
+ "name": "site_Game_VehicleHelper_Allocated",
+ "table": "globals",
+ "author": "exit-ai",
+ "row": {
+  "addr": "0x1407e77e3",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:re/decomp/1407e5420.c;xref:0x1407e77e0,0x1407e77f4",
+  "notes": "Immediately after VehicleHelperSystem allocation, RAX holds the owner before its constructor."
+ },
+ "signature": {
+  "id": "game.vehicle_helper_allocated",
+  "section": ".xtls",
+  "pattern": "BA B8 07 00 00 41 B8 08 00 00 00 FF 50 18 49 89 C6 48 85 C0 74 0B 4C 89 F1 48 89 FA",
+  "match": "0x1407e77d5",
+  "anchor": "0xe",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1407e77e3",
+  "kind": "mid",
+  "names": [
+   "site_Game_VehicleHelper_Allocated"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   },
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_vehicle_helper.cpp"
+  ],
+  "expect": "49 89 C6"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407e7815",
+    "target": "0x1407e7823"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "43738f5a1534bc14f3108607eaf1497993c37ae6091ffef84ac49593807aeb23"
+  },
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407e77d5",
+    "target": "0x1407e77e3"
+   },
+   "sigcheck": "passed",
+   "digest": "5a64990c6649dcbe614417d2f755c677e04bb8b3432019bb172a82a161721519"
+  }
+ ]
+}

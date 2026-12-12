@@ -1,10 +1,17 @@
 #include "core/boxes/picker/picker.hpp"
 
+#include "core/apply/moments.hpp"
+#include "core/capacity/capacity.hpp"
+#include "core/capacity/plans_vehicle_helper.hpp"
+#include "core/capacity/plans_vehicle_system.hpp"
+#include "core/capacity/relocate.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/guards/session/replay_grid_logic.hpp"
 
 #include <safetyhook.hpp>
+#include <windows.h>
 
 #include <algorithm>
 #include <iterator>
@@ -159,20 +166,58 @@ void session_trace(const std::string &where, int64_t vehicles)
         swofty::log("[era] %s", mismatch.c_str());
 }
 
+namespace {
+
+bool extended_grand_prix_components(uintptr_t ctx, uintptr_t begin, uintptr_t end, size_t count)
+{
+    namespace cap = swofty_core::capacity;
+    namespace moments = swofty_core::apply::moments;
+    static const bool enabled = [] {
+        char value[2] = {};
+        return GetEnvironmentVariableA("SWOFTY_CAP_OFFLINE_GP_COMPONENTS", value, sizeof value) == 1 && value[0] == '1';
+    }();
+    if (!enabled || !ctx || !begin || end <= begin || count <= logic::TT_TABLE || count >= cap::VEHICLES ||
+        end - begin != count * logic::VEHICLE_SLOT || !cap::block_of(cap::vehicle_table_plan) ||
+        !cap::ext::latest(cap::vehicle_system::plan) || !cap::ext::latest(cap::vehicle_helper::plan) ||
+        !cap::applied(cap::vehicle_helper::channel_plan) || moments::room_boot() || runtime::online_career_in_room())
+        return false;
+
+    uintptr_t holder = 0, name = 0, setup = 0, list = 0, entrants_begin = 0, entrants_end = 0;
+    std::string mode;
+    if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + MODE_NAME, name) ||
+        !mem::c_string(name, mode, 64) || mode != "grand_prix_23" || !mem::read(holder + SETUP_MODES, setup) || !setup ||
+        !mem::read(setup + SELECTED_LIST, list) || !list ||
+        !mem::read(setup + logic::MGR_SESSION_BEGIN, entrants_begin) ||
+        !mem::read(setup + logic::MGR_SESSION_END, entrants_end))
+        return false;
+
+    // The module span contains the race cars. Leave one slot in the raised table for the safety car.
+    return logic::entrant_count(entrants_begin, entrants_end) == int64_t(count) &&
+           list_cars(reinterpret_cast<const void *>(list)).cars == int64_t(count) && mem::readable(begin, end - begin);
+}
+
+}
+
 void vehicles_entry(void *module)
 {
     auto *m = static_cast<uint8_t *>(module);
     uintptr_t begin = at<uintptr_t>(m, MODULE_VEHICLES_BEGIN), end = at<uintptr_t>(m, MODULE_VEHICLES_END);
-    session_trace("Sess_Setup_VehicleComponents", int64_t(logic::session_vehicles(begin, end)));
-    runtime::replay_grid::session_vehicles.store(int64_t(logic::session_vehicles(begin, end)));
+    size_t count = logic::session_vehicles(begin, end);
+    session_trace("Sess_Setup_VehicleComponents", int64_t(count));
+    runtime::replay_grid::session_vehicles.store(int64_t(count));
     uintptr_t within = logic::vehicles_end_within_table(begin, end);
     if (within == end)
         return vehicle_guard.orig(module);
+    uintptr_t ctx = at<uintptr_t>(m, MODULE_MODE_CONTEXT);
+    if (extended_grand_prix_components(ctx, begin, end, count)) {
+        if (vehicle_guard.lines.note())
+            swofty::log("[cap] offline Grand Prix vehicle components: setting up all %zu entrants in the raised table", count);
+        return vehicle_guard.orig(module);
+    }
     if (vehicle_guard.lines.note())
         swofty::log("[era] the session holds %zu vehicles and its vehicle table %zu; setting up the first %zu (the "
                     "session's %s)",
-                    logic::session_vehicles(begin, end), logic::TT_TABLE, logic::TT_TABLE,
-                    session_list(at<uintptr_t>(m, MODULE_MODE_CONTEXT)).c_str());
+                    count, logic::TT_TABLE, logic::TT_TABLE, session_list(ctx).c_str());
     ref<uintptr_t>(m, MODULE_VEHICLES_END) = within;
     vehicle_guard.orig(module);
     if (at<uintptr_t>(m, MODULE_VEHICLES_END) == within)

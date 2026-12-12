@@ -607,6 +607,14 @@ static void schemas()
           teams::vehicle_overrides.at_major() == "team.vehicle_override@1");
     teams::VehicleOverride swap_rec;
     CHECK(swap_rec.when.year == 0 && swap_rec.drivers.empty() && swap_rec.when.session_types.empty());
+    std::string groups = teams::select_groups.schema();
+    CHECK(groups.find("\"x-registry\":\"team.select_group\"") != std::string::npos &&
+          groups.find("\"x-applies\":\"read\"") != std::string::npos);
+    CHECK(groups.find("\"x-ref\":\"content.package\"") != std::string::npos &&
+          groups.find("\"x-ref\":\"team.identity\"") != std::string::npos &&
+          teams::select_groups.at_major() == "team.select_group@1");
+    teams::SelectGroup group_rec;
+    CHECK(group_rec.order == 0 && group_rec.lists.empty() && group_rec.members.empty());
     std::string box_ui = content::package_ui.schema();
     CHECK(box_ui.find("\"x-registry\":\"ui.per_package\"") != std::string::npos &&
           box_ui.find("\"x-applies\":\"content\"") != std::string::npos);

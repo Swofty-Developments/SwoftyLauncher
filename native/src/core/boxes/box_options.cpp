@@ -163,6 +163,19 @@ int box_option_put_back(size_t rule)
     return forced[rule].put_back(option, get_index, set_index);
 }
 
+bool box_formation_disabled()
+{
+    std::lock_guard<std::mutex> g(lock);
+    std::string why;
+    void *option = find_option("formation_lap", why);
+    if (!option)
+        return false;
+    auto names = value_names(option);
+    stock_names("formation_lap", names);
+    int index = get_index(option);
+    return index >= 0 && size_t(index) < names.size() && names[size_t(index)] == "off";
+}
+
 void box_options_forget()
 {
     std::lock_guard<std::mutex> g(lock);

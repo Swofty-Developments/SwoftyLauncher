@@ -74,7 +74,7 @@ bool box_worlds_on()
     return box_world::enabled(n && n < sizeof v ? std::string_view(v, n) : std::string_view());
 }
 
-// Boxes whose content.package names a world get it (box_world.hpp, choose_named) only with SWOFTY_BOX_OWN_WORLDS=1.
+// The development override for every named world. Individual worlds can opt in through content.package.
 bool own_worlds_on()
 {
     char v[8] = {};
@@ -1401,9 +1401,9 @@ void collect_packages(Packages &p)
 
 }
 
-std::optional<std::vector<std::string>> box_world_tracks(const std::string &name)
+std::optional<std::vector<std::string>> box_world_tracks(const std::string &name, bool auto_enable)
 {
-    if (!box_worlds_on() || !own_worlds_on())
+    if (!box_worlds_on() || !(auto_enable || own_worlds_on()))
         return std::nullopt;
     return world_tracks_on_disk(name);
 }
@@ -1478,6 +1478,18 @@ size_t seats_for_box(const std::string &entrant_list)
     Packages p;
     collect_packages(p);
     return package_seats(entrant_list, p.list);
+}
+
+std::string world_name_for_box(const std::string &entrant_list)
+{
+    Packages p;
+    collect_packages(p);
+    for (const auto &[id, rec] : p.list)
+        if (rec && (*rec)["entrant_list"].is_string() && (*rec)["entrant_list"].as_string() == entrant_list) {
+            const Value &name = (*rec)["world"]["name"];
+            return name.is_string() ? std::string(name.as_string()) : std::string();
+        }
+    return {};
 }
 
 Composed composed_lists(const std::string &entrant_list)

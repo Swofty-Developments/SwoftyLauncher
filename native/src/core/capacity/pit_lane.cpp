@@ -1,18 +1,24 @@
 #include "core/capacity/pit_lane_logic.hpp"
 #include "core/capacity/plans_pit.hpp"
+#include "core/capacity/pit_system_pairs.hpp"
 #include "core/capacity/relocate.hpp"
+#include "core/runtime/build.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
 
 #include <safetyhook.hpp>
+#include <swofty/game_mem.hpp>
 #include <swofty/mem.hpp>
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <span>
 
 // The hooks the pit lane plans need besides their accessors (plans_pit.hpp; lanes/pit.md "Raise design" in the GT3
 // repo). They go on before the plans apply, so a build where one cannot go on never applies the plans, and each one
@@ -45,6 +51,8 @@ constexpr const char *CTOR = "Game_PitLane_Ctor";
 constexpr const char *CREW_READY = "Game_PitLane_SetPitCrewReady";
 constexpr const char *RELEASE = "Game_PitLaneSystem_Release";
 constexpr size_t FREE_SLOT = 7;
+constexpr char ALLOC_SIZE[] = "site_Game_PitLane_SystemAllocSize";
+constexpr char PAIR_PROBE[] = "SWOFTY_QA_PIT_SYSTEM_PAIRS";
 
 safetyhook::InlineHook h_ctor;
 safetyhook::InlineHook h_crew;
@@ -53,6 +61,99 @@ pl::CrewReadyShape shape;
 bool shaped = false;
 std::atomic<bool> said_vehicle{false};
 std::atomic<bool> said_slot{false};
+
+// Keep one proof per simultaneously live owner. A refused release leaves its slot quarantined because the
+// native destructor still runs and the object address may be reused. The probe never admits high native IDs.
+struct PairOwner {
+    pit::SystemPairLifetime lifetime;
+    pit::SystemPairOwnerProof proof;
+    uint32_t size = 0;
+    bool quarantined = false;
+};
+std::array<PairOwner, 4> pair_owners;
+std::mutex pair_owner_mutex;
+
+bool prepare_pair_probe()
+{
+    char setting[2]{};
+    if (GetEnvironmentVariableA(PAIR_PROBE, setting, sizeof setting) != 1 || setting[0] != '1')
+        return false;
+    if (runtime::running_build() != runtime::build_proof::Build::steam_1_0_145 || !h_ctor || !h_release) {
+        swofty::log("[pit] pair owner probe needs the Steam 26566308 build and native constructor and release hooks");
+        return false;
+    }
+    return true;
+}
+
+void pair_owner_ready(void *owner, uint32_t size)
+{
+    std::scoped_lock lock(pair_owner_mutex);
+    for (const auto &slot : pair_owners)
+        if (slot.proof.owner == owner) {
+            swofty::log("[pit] pair owner probe: duplicate allocation witness for %p", owner);
+            return;
+        }
+    for (auto &slot : pair_owners) {
+        if (slot.proof.owner || slot.quarantined)
+            continue;
+        slot.proof = slot.lifetime.ready({static_cast<std::byte *>(owner), size});
+        if (slot.proof.owner)
+            slot.size = size;
+        return;
+    }
+    swofty::log("[pit] pair owner probe: no lifetime slot for %p", owner);
+}
+
+void *allocate_pair(void *allocator, size_t size, size_t alignment)
+{
+    return swofty::game_mem::alloc(size, alignment, allocator);
+}
+
+void release_pair(void *allocator, void *state) { swofty::game_mem::free(state, allocator); }
+
+bool pair_writable(void *address, size_t size)
+{
+    return runtime::pages::writable_in_region(reinterpret_cast<uintptr_t>(address), size);
+}
+
+void pair_owner_constructed(void *owner, void *made)
+{
+    std::scoped_lock lock(pair_owner_mutex);
+    for (auto &slot : pair_owners) {
+        if (slot.proof.owner != owner)
+            continue;
+        if (!runtime::pages::readable_now(reinterpret_cast<uintptr_t>(owner), pit::SYSTEM_SIZE))
+            return;
+        const auto whole = std::span{static_cast<const std::byte *>(owner), size_t(slot.size)};
+        void *allocator = pit::stock_pair_allocator(whole);
+        const bool live = allocator && slot.lifetime.constructed(slot.proof, made,
+                                                                {allocator, allocate_pair, release_pair, pair_writable});
+        if (live)
+            swofty::log("[pit] pair owner probe: constructed %zu appended states for %p (generation %llu)", pit::EXTRA_PAIRS,
+                        owner, (unsigned long long)slot.proof.generation);
+        else
+            swofty::log("[pit] pair owner probe: refused appended states for %p (native result %p, allocator %p)", owner,
+                        made, allocator);
+        return;
+    }
+    swofty::log("[pit] pair owner probe: no matching allocation at constructor of %p", owner);
+}
+
+void pair_owner_release(void *owner)
+{
+    std::scoped_lock lock(pair_owner_mutex);
+    for (auto &slot : pair_owners) {
+        if (slot.proof.owner != owner)
+            continue;
+        const bool released = slot.lifetime.release(slot.proof);
+        swofty::log("[pit] pair owner probe: %s %p (generation %llu)", released ? "released" : "release refused for",
+                    owner, (unsigned long long)slot.proof.generation);
+        slot.quarantined = !released;
+        slot.proof = {};
+        slot.size = 0;
+        return;
+    }
+}
 
 uint8_t *bytes(void *p) { return static_cast<uint8_t *>(p); }
 
@@ -82,8 +183,12 @@ const pl::CrewReadyShape &crew_shape()
 
 void *ctor_entry(void *self, void *alloc)
 {
-    if (!self || !cap::applied(pit::system_plan))
-        return h_ctor.call<void *>(self, alloc);
+    if (!self || !cap::applied(pit::system_plan)) {
+        void *made = h_ctor.call<void *>(self, alloc);
+        if (self && cap::applied(pit::pair_owner_probe))
+            pair_owner_constructed(self, made);
+        return made;
+    }
     uint32_t grown = cap::layout(pit::system_plan).size;
     std::memset(bytes(self) + pit::SYSTEM_SIZE, 0, grown - pit::SYSTEM_SIZE);
     void *made = h_ctor.call<void *>(self, alloc);
@@ -101,6 +206,8 @@ void free_with(void *alloc, void *p)
 
 void release_entry(void *sys)
 {
+    if (sys && cap::applied(pit::pair_owner_probe))
+        pair_owner_release(sys);
     if (sys && cap::applied(pit::system_plan)) {
         uint32_t pairs = cap::offset_of(pit::system_plan, pit::SYSTEM_PAIRS_OLD);
         for (uint32_t v = pl::STOCK_RECORDS; v < cap::VEHICLES; v++) {
@@ -167,6 +274,29 @@ bool place(safetyhook::InlineHook &h, const char *what, void *detour)
         swofty::log("[pit] capacity hooks: %s", r.why.c_str());
     return bool(r);
 }
+
+}
+
+namespace swofty_core::capacity::pit {
+namespace {
+
+constexpr Accessor PAIR_PROBE_ACCESSORS[] = {{ALLOC_SIZE, Field::imm, SYSTEM_SIZE}};
+
+}
+
+const Plan pair_owner_probe{
+    .name = "pit system pair owner probe",
+    .env = PAIR_PROBE,
+    .owner = Owner::heap(ALLOC_SIZE, SYSTEM_SIZE, SYSTEM_PAIRS_END),
+    .moves = {},
+    .accessors = PAIR_PROBE_ACCESSORS,
+    .ready = ALLOC_SIZE,
+    .prepare = prepare_pair_probe,
+    // V240007: relative to the resolved size instruction, allocate through [rax+0x18] at +0x0b, then call
+    // Game_PitLane_Ctor with the returned object at +0x1c. The relocation transaction checks the Steam code.
+    .ready_handoff = {0x0b, 0x1c, CTOR},
+    .owner_ready = pair_owner_ready,
+};
 
 }
 

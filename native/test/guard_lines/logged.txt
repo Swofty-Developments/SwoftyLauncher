@@ -19,6 +19,10 @@
 [ai] ers corner guard off: needs %s and %s, which this build does not resolve
 
 [log ai/ai_line_set_guard.cpp]
+[ai] gt3%s: %s uses %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names armed
 [ai] vehicle slot %u has no AI line or tables of its own (its name is in none of the AI maps); %u of its pointers borrow another car's, %u have no donor, %u earlier cars backfilled; brake line settings %s%s
 
 [log ai/ai_marker_cap_guard.cpp]
@@ -328,7 +332,13 @@
 [garage] a setup names an owner that is not in the garage list, so its row has no owner name%s
 
 [log garage/garage_slots.cpp]
+[garage] Time Trial: could not narrow garage assignment (%s)
+[garage] Time Trial: no human entrant with selected team %08x and vehicle %08x among %llu candidates
+[garage] Time Trial: assigned selected human team %08x and vehicle %08x to garage 0 seat %u
+[garage] Time Trial: selected human team %08x and vehicle %08x did not receive a garage 0 seat
 [garage] slots: a team at position %llu of the team order has no garage, the world has %llu; teams past the garage count get no garage slot, their cars still race
+[garage] lighting probe %llu unavailable in a %llu-entry set; using probe %llu
+[garage] lighting probe %llu has no available fallback
 
 [log garage/pit_box.cpp]
 [pit] box 13: the pit lane resolves box 12 from PitBox13's placement instead of the safety car's spot

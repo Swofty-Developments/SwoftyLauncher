@@ -26,8 +26,8 @@ void undress_teams(const char *why);
 std::string worn_team(uint16_t stat);
 
 // The track codes whose folder in the game holds environment_package/tracks/<code>/wep/<code>_<name>.erp, the world a
-// content.package names (box_world.hpp); nullopt while box worlds or SWOFTY_BOX_OWN_WORLDS are off.
-std::optional<std::vector<std::string>> box_world_tracks(const std::string &name);
+// content.package names (box_world.hpp); nullopt unless box worlds are on and the world or environment opts in.
+std::optional<std::vector<std::string>> box_world_tracks(const std::string &name, bool auto_enable);
 
 // The DRS group the box with this entrant list runs: the label of its content.package's rules.drs group if the
 // boot apply added it (empty otherwise), and the line to log. host names the setup mode the rules go into in that line,
@@ -93,6 +93,7 @@ bool any_video_redirect();
 // The drivers of the content.package of the box with this entrant list (0 when it has none): how far past 22 cars the
 // era picker raises its grid.
 size_t seats_for_box(const std::string &entrant_list);
+std::string world_name_for_box(const std::string &entrant_list);
 // The entrant lists the box with this entrant list is made of when it is pressed (content.package 1.10 from_lists),
 // read from the record as it is now, so a layer that changes them while the game runs takes effect at the next press,
 // and whether each composed seat keeps the driver of the box's own entrant in that seat (1.11 drivers_by_seat).

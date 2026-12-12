@@ -69,50 +69,60 @@ const runtime::Sig S_UPDATE_VEHICLE{
     "29 84 24 D0 00 00 00 C5 F8 29 BC 24 C0 00 00 00 C5 F8 29 B4 24 B0 00 00 00 48 89 CF 44 0F B6 FA 48 8B 81 10 01 00 00 48 8B "
     "89 18 01 00 00",
     0x2e93110};
-constexpr size_t SYSTEM_LIST = 0x110, SYSTEM_LIST_END = 0x118, SYSTEM_LIST_CAP = 0x120, COUNT_IDS = 32;
+constexpr size_t SYSTEM_LIST = 0x110, SYSTEM_LIST_END = 0x118, COUNT_IDS = tmod::MAX_LIST;
 std::atomic<uint32_t> update_counts[COUNT_IDS];
 std::atomic<uintptr_t> update_system{0};
 safetyhook::InlineHook update_hook_handle;
 bool update_counting = false;
+bool startup_trace = false;
+std::atomic<unsigned> startup_samples{0};
 
 uint32_t session = 0;
-std::atomic<uint32_t> list_extra_total{0}, list_extra_mask{0};
+std::atomic<uint32_t> list_extra_total{0};
+std::atomic<uint64_t> list_extra_mask{0};
 std::atomic<bool> list_fix{true};
 std::atomic<uint32_t> seen_max{0}, seen_calls{0}, learned{0};
 std::atomic<int> list_logged{0};
 
-void update_extras(void *system, float dt, void *camera, float scale, uint32_t cam)
+tmod::ListBounds read_update_list(uintptr_t system, uintptr_t &begin)
 {
-    uintptr_t sys = uintptr_t(system), begin = 0, end = 0;
-    if (!mem::read(sys + SYSTEM_LIST, begin) || !mem::read(sys + SYSTEM_LIST_END, end) || !begin || end <= begin)
-        return;
-    uint64_t count = (end - begin) / sizeof(uintptr_t);
-    if (count > tmod::MAX_LIST)
+    uintptr_t end = 0;
+    if (!system || !mem::read(system + SYSTEM_LIST, begin) || !mem::read(system + SYSTEM_LIST_END, end))
+        return {};
+    return tmod::list_bounds(begin, end);
+}
+
+void update_extras(void *system, uint32_t bound, float dt, void *camera, float scale, uint32_t cam)
+{
+    uintptr_t begin = 0;
+    const auto list = read_update_list(uintptr_t(system), begin);
+    if (!list.valid || !bound || bound >= list.count)
         return;
     bool has_car[tmod::MAX_LIST] = {};
-    for (uint64_t i = learned.load(); i < count; i++) {
+    for (size_t i = bound; i < list.count; i++) {
         uintptr_t entry = 0, car = 0;
         has_car[i] = mem::read(begin + i * sizeof(uintptr_t), entry) && entry && mem::read(entry + TC_CAR, car) && car;
     }
     uint32_t todo[tmod::MAX_LIST];
-    size_t n = tmod::extra_updates(count, learned.load(), has_car, todo, tmod::MAX_LIST);
+    size_t n = tmod::extra_updates(list.count, bound, has_car, todo, tmod::MAX_LIST);
     for (size_t k = 0; k < n; k++) {
         update_hook_handle.call<void>(system, uint8_t(todo[k]), dt, camera, scale, cam);
         uintptr_t entry = 0, car = 0, live = 0;
         uint8_t id = 0xff;
         if (mem::read(begin + todo[k] * sizeof(uintptr_t), entry) && mem::read(entry + TC_CAR, car) &&
-            mem::read(car + CAR_LIVE, live) && live && mem::read(live + LIVE_VEHICLE_ID, id) && id < 32)
-            list_extra_mask.fetch_or(1u << id, std::memory_order_relaxed);
+            mem::read(car + CAR_LIVE, live) && live && mem::read(live + LIVE_VEHICLE_ID, id))
+            list_extra_mask.fetch_or(tmod::vehicle_bit(id), std::memory_order_relaxed);
         list_extra_total.fetch_add(1, std::memory_order_relaxed);
     }
     if (n && list_logged.exchange(1) == 0) {
         std::string ids;
-        for (unsigned v = 0; v < 32; v++)
-            if (list_extra_mask.load() & (1u << v))
+        uint64_t mask = list_extra_mask.load(std::memory_order_relaxed);
+        for (uint8_t v = 0; v < COUNT_IDS; v++)
+            if (mask & tmod::vehicle_bit(v))
                 ids += (ids.empty() ? "" : ", ") + std::to_string(v);
         swofty::log("[tyres] list fix, session %u: the caller updates %u of %llu tyre system entries; %zu more are updated after "
                     "it (vehicle(s) %s)",
-                    session, learned.load(), (unsigned long long)count, n, ids.c_str());
+                    session, bound, (unsigned long long)list.count, n, ids.c_str());
     }
 }
 
@@ -121,7 +131,16 @@ void update_vehicle_hook(void *system, uint8_t idx, float dt, void *camera, floa
     update_system.store(uintptr_t(system), std::memory_order_relaxed);
     if (update_counting && idx < COUNT_IDS)
         update_counts[idx].fetch_add(1, std::memory_order_relaxed);
+    bool sampled = startup_trace && startup_samples.fetch_add(1, std::memory_order_relaxed) < 8;
+    if (sampled) {
+        uintptr_t begin = 0;
+        const auto list = read_update_list(uintptr_t(system), begin);
+        swofty::log("[tyres] native update enter: index %u, list valid %d, %zu entries", unsigned(idx), list.valid,
+                    list.count);
+    }
     update_hook_handle.call<void>(system, idx, dt, camera, scale, cam);
+    if (sampled)
+        swofty::log("[tyres] native update returned: index %u", unsigned(idx));
     if (!list_fix.load(std::memory_order_relaxed))
         return;
     uint32_t top = seen_max.load(std::memory_order_relaxed);
@@ -134,7 +153,7 @@ void update_vehicle_hook(void *system, uint8_t idx, float dt, void *camera, floa
         learned.store(bound);
     }
     if (tmod::is_last_vehicle(bound, idx))
-        update_extras(system, dt, camera, scale, cam);
+        update_extras(system, bound, dt, camera, scale, cam);
 }
 
 std::string env_value(const char *name)
@@ -292,7 +311,7 @@ tmod::Car check_car(uintptr_t car_list, uintptr_t row)
 
 void log_update_counts(const char *when, uintptr_t car_list)
 {
-    uintptr_t sys = update_system.load(), begin = 0, end = 0, cap = 0;
+    uintptr_t sys = update_system.load(), begin = 0;
     std::string counts;
     unsigned seen = 0;
     for (size_t i = 0; i < COUNT_IDS; i++) {
@@ -303,14 +322,13 @@ void log_update_counts(const char *when, uintptr_t car_list)
         seen += n != 0;
     }
     swofty::log("[tyres] UpdateVehicle calls (%s), session %u: %s (%u vehicle(s) updated)", when, session, counts.c_str(), seen);
-    if (!sys || !mem::read(sys + SYSTEM_LIST, begin) || !mem::read(sys + SYSTEM_LIST_END, end) ||
-        !mem::read(sys + SYSTEM_LIST_CAP, cap)) {
+    const auto list = read_update_list(sys, begin);
+    if (!list.valid) {
         swofty::log("[tyres] tyre system list (%s): the system %p could not be read", when, (void *)sys);
         return;
     }
-    swofty::log("[tyres] tyre system list (%s): %p, %llu entr(ies), capacity %llu", when, (void *)sys,
-                (unsigned long long)((end - begin) / sizeof(uintptr_t)), (unsigned long long)((cap - begin) / sizeof(uintptr_t)));
-    for (uint64_t i = 0; begin && end > begin && i < tmod::MAX_LIST && i < (end - begin) / sizeof(uintptr_t); i++) {
+    swofty::log("[tyres] tyre system list (%s): %p, %zu entr(ies)", when, (void *)sys, list.count);
+    for (size_t i = 0; i < list.count; i++) {
         uintptr_t entry = 0, car = 0, live = 0;
         uint8_t id = 0xff;
         mem::read(begin + i * sizeof(uintptr_t), entry);
@@ -322,7 +340,7 @@ void log_update_counts(const char *when, uintptr_t car_list)
     swofty::log("[tyres] list fix (%s): bound %u, %u extra update(s) so far", when, learned.load(), list_extra_total.load());
     for (uint8_t v = 22; v < 26; v++) {
         uintptr_t entry = 0, comp = tyre_component_of(car_list, v), parent = 0;
-        bool in = begin && v < (end - begin) / sizeof(uintptr_t) && mem::read(begin + v * sizeof(uintptr_t), entry);
+        bool in = v < list.count && mem::read(begin + v * sizeof(uintptr_t), entry);
         if (entry)
             mem::read(entry + TC_CAR, parent);
         swofty::log("[tyres] tyre system list (%s): vehicle %u entry %s%p, car list component %p, entry car %p", when,
@@ -378,6 +396,7 @@ void on_start(void *c)
     seen_calls = 0;
     learned = 0;
     list_logged = 0;
+    startup_samples = 0;
     stage = 0;
 }
 
@@ -414,6 +433,7 @@ static void tyre_models_commit()
         "[tyres] model check %s",
         loader::install_state(core_mixins_active(MIXIN), "armed: fitted tyre models are read 10 s and 60 s into each session"));
     bool count_on = !tmod::switched_off(env_value("SWOFTY_TYRE_UPDATE_COUNT").c_str());
+    startup_trace = env_value("SWOFTY_TYRE_START_TRACE") == "1";
     list_fix = !tmod::switched_off(env_value("SWOFTY_TYRE_LIST_FIX").c_str());
     update_counting = false;
     if (count_on || list_fix) {

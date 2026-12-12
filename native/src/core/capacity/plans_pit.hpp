@@ -35,6 +35,17 @@ inline constexpr uint32_t MANAGER_SYSTEM = 0xae8;
 inline constexpr uint32_t BOX_RECORD = 0x90;
 inline constexpr uint32_t PAIR = 0x10;
 
+// Diagnostic only. The unbounded stock lookup would interpret these manager fields as record pointers. Return
+// zero for normal pairs or IDs whose calculated slot lies outside the allocation; callers never probe those.
+constexpr uint32_t stock_manager_header_alias(uint32_t id)
+{
+    constexpr uint32_t first = MANAGER_PAIRS_OLD + 8;
+    constexpr uint32_t last = (MANAGER_SIZE - first - 8) / PAIR;
+    return id >= STOCK_VEHICLES && id <= last ? first + id * PAIR : 0;
+}
+
+static_assert(stock_manager_header_alias(27) == MANAGER_SYSTEM);
+
 // Where layout() puts each move: past the owner's 16-aligned end, in order, each keeping its offset mod 16.
 constexpr uint32_t place(uint32_t cursor, uint32_t from) { return cursor + ((from - cursor) & 15); }
 
@@ -51,5 +62,7 @@ static_assert(MGR_BOXES == 0xca0 && MGR_HANDLES == 0x1f30 && MGR_SPLINES == 0x20
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
+// QA lifecycle probe. Only the owner allocation grows. Native high-slot consumers are still a separate prerequisite.
+extern const Plan pair_owner_probe;
 
 }

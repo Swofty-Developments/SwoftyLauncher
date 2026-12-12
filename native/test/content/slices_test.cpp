@@ -1,3 +1,4 @@
+#include "core/apply/content/png_straight.hpp"
 #include "core/apply/content/slices.hpp"
 #include "core/apply/content/svg_raster.hpp"
 
@@ -7,6 +8,7 @@
 #include <set>
 
 using swofty::json::Value;
+namespace png = swofty_core::apply::content::png;
 namespace slices = swofty_core::apply::content::slices;
 namespace svg = swofty_core::apply::content::svg;
 
@@ -124,8 +126,20 @@ int main(int argc, char **argv)
     std::string bad_rgba;
     check(!svg::decode("not svg at all", bad_rgba, w, h, why) && !why.empty() && !svg::decode("", bad_rgba, w, h, why),
           "text that is not an svg is refused with a reason");
-    check(svg::is_svg("logo.SVG", "") && svg::is_svg("logo", "<?xml?><svg ") && !svg::is_svg("logo.png", "\x89PNG"),
+    check(svg::is_svg("logo.SVG", vector_art) && svg::is_svg("logo", vector_art) && svg::is_svg("logo", "<?xml?><svg "),
           "svg is told apart by extension or content");
+    // A one-pixel PNG with a caBX ancillary chunk containing the same SVG marker as its source artwork.
+    constexpr char png_with_svg_metadata[] =
+        "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00"
+        "\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90\x77\x53\xde\x00\x00\x00"
+        "\x04\x63\x61\x42\x58\x3c\x73\x76\x67\x1a\x8d\xab\x96\x00\x00\x00\x0c\x49"
+        "\x44\x41\x54\x78\x9c\x63\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92"
+        "\xef\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+    const std::string_view raster(png_with_svg_metadata, sizeof png_with_svg_metadata - 1);
+    check(!svg::is_svg("logo.png", raster) && !svg::is_svg("logo.svg", raster),
+          "the PNG signature wins over markup found in metadata and over the extension");
+    check(png::decode(raster, rgba, w, h, why) && w == 1 && h == 1 && rgba == std::string("\xff\0\0\xff", 4),
+          "the PNG with SVG metadata decodes to its original pixel");
 
     auto cs = lower({{"mod.a/era", rec("overrides.home_screen.tiles_solo_6x6", "cs_f1_2017", "a.png")}}, files);
     const char *TILES = "#overrides.home_screen.tiles_solo_6x6";

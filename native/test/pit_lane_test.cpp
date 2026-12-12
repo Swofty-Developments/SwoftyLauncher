@@ -2,9 +2,13 @@
 // Built and run by native/test/run_tests.sh pit_lane.
 
 #include "core/capacity/pit_lane_logic.hpp"
+#include "core/capacity/pit_system_pairs.hpp"
 #include "core/capacity/plans_pit.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 
 namespace pl = swofty_core::capacity::pit_lane;
@@ -20,6 +24,233 @@ static void expect(bool ok, const char *what)
         failed++;
 }
 
+namespace {
+
+struct PairFixture {
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::SYSTEM_PAIRS_END> owner{};
+    struct alignas(pit::STATE_ALIGNMENT) State {
+        std::array<std::byte, pit::STATE_SIZE> bytes;
+    };
+    std::array<State, pit::EXTRA_PAIRS> states{};
+    std::array<void *, pit::EXTRA_PAIRS> freed{};
+    size_t attempts = 0;
+    size_t frees = 0;
+    size_t limit = pit::EXTRA_PAIRS;
+    size_t stock_reuse_at = pit::EXTRA_PAIRS;
+    void *stock_state = nullptr;
+    bool native_request = true;
+
+    PairFixture()
+    {
+        std::fill_n(owner.begin(), pit::SYSTEM_SIZE, std::byte{0xa5});
+        for (auto &state : states)
+            state.bytes.fill(std::byte{0x7a});
+    }
+
+    static void *allocate(void *owner, size_t size, size_t alignment)
+    {
+        auto &self = *static_cast<PairFixture *>(owner);
+        self.native_request = self.native_request && size == pit::STATE_SIZE && alignment == pit::STATE_ALIGNMENT;
+        const size_t index = self.attempts++;
+        if (index == self.stock_reuse_at)
+            return self.stock_state;
+        return index < self.limit ? self.states[index].bytes.data() : nullptr;
+    }
+
+    static void release(void *owner, void *state)
+    {
+        auto &self = *static_cast<PairFixture *>(owner);
+        self.freed[self.frees++] = state;
+    }
+
+    static bool writable(void *address, size_t size)
+    {
+        return address && (size == pit::STATE_SIZE || size == pit::EXTRA_PAIRS * pit::PAIR);
+    }
+
+    pit::PairAllocator allocator() { return {this, allocate, release, writable}; }
+
+    bool stock_intact() const
+    {
+        return std::all_of(owner.begin(), owner.begin() + pit::SYSTEM_SIZE,
+                           [](std::byte value) { return value == std::byte{0xa5}; });
+    }
+
+    bool tail_empty() const
+    {
+        return std::all_of(owner.begin() + pit::SYSTEM_SIZE, owner.end(), [](std::byte value) { return value == std::byte{}; });
+    }
+};
+
+void test_system_pair_lifetime()
+{
+    expect(pit::system_pair_offset(26) == 0 && pit::system_pair_offset(27) == 0x320 &&
+               pit::system_pair_offset(63) == 0x560 && pit::system_pair_offset(64) == 0,
+           "append-only lookup maps exactly IDs 27..63");
+    PairFixture fixture;
+    auto allocator = fixture.allocator();
+    expect(!pit::initialize_system_pairs(std::span{fixture.owner}.first(pit::SYSTEM_SIZE), allocator) &&
+               fixture.attempts == 0 && fixture.stock_intact(),
+           "a stock-size owner is refused before the first allocation");
+
+    fixture.owner.back() = std::byte{1};
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 0,
+           "a dirty appended pair refuses initialization before the first allocation");
+    fixture.owner.back() = std::byte{};
+    expect(pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS &&
+               fixture.frees == 0 && fixture.native_request && fixture.stock_intact(),
+           "initialization allocates only appended states with the native size and alignment request");
+    constexpr unsigned char defaults[pit::STATE_SIZE] = {
+        0, 0, 0x80, 0x3f, 1, 0, 0, 0,
+        1, 0x7a, 0x7a, 0x7a, 0, 0, 0, 0,
+        1, 0, 0x7a, 0x7a, 0, 0, 0, 0,
+        0, 0, 0x80, 0xbf, 0x7a, 0x7a, 0x7a, 0x7a,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    bool matches = true;
+    for (uint32_t id = pit::STOCK_VEHICLES; id < cap::VEHICLES; ++id) {
+        auto pair = pit::read_system_pair(fixture.owner, pit::system_pair_offset(id));
+        const auto &state = fixture.states[id - pit::STOCK_VEHICLES].bytes;
+        matches = matches && pair.allocator == &fixture && pair.state == state.data() &&
+                  std::memcmp(state.data(), defaults, sizeof defaults) == 0;
+    }
+    expect(matches, "every appended pair owns one state with the exact observed constructor bytes");
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == pit::EXTRA_PAIRS,
+           "a live appended owner cannot allocate the states twice");
+
+    const auto last = pit::read_system_pair(fixture.owner, pit::system_pair_offset(63));
+    pit::write_system_pair(fixture.owner, pit::system_pair_offset(63), {});
+    expect(!pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == 0,
+           "a partial pair table refuses release before any native free");
+    pit::write_system_pair(fixture.owner, pit::system_pair_offset(63), {last.allocator, fixture.states.front().bytes.data()});
+    expect(!pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == 0,
+           "duplicate state addresses refuse release before any native free");
+    pit::write_system_pair(fixture.owner, pit::system_pair_offset(63), last);
+
+    expect(pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == pit::EXTRA_PAIRS &&
+               fixture.stock_intact() && fixture.tail_empty(),
+           "release consumes only the complete appended table");
+    bool reverse = true;
+    for (size_t i = 0; i < pit::EXTRA_PAIRS; ++i)
+        reverse = reverse && fixture.freed[i] == fixture.states[pit::EXTRA_PAIRS - i - 1].bytes.data();
+    expect(reverse && pit::release_system_pairs(fixture.owner, allocator) && fixture.frees == pit::EXTRA_PAIRS,
+           "release frees in native reverse order once");
+
+    PairFixture ordinary_alignment;
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::SYSTEM_PAIRS_END + alignof(pit::SystemPair)> storage{};
+    auto eight_aligned = std::span{storage}.subspan(alignof(pit::SystemPair));
+    expect(pit::initialize_system_pairs(eight_aligned, ordinary_alignment.allocator()) &&
+               pit::release_system_pairs(eight_aligned, ordinary_alignment.allocator()),
+           "the native owner can be 8-byte aligned while its car states are 16-byte aligned");
+
+    PairFixture failure;
+    failure.limit = 3;
+    expect(!pit::initialize_system_pairs(failure.owner, failure.allocator()) && failure.attempts == 4 && failure.frees == 3 &&
+               failure.freed[0] == failure.states[2].bytes.data() && failure.freed[1] == failure.states[1].bytes.data() &&
+               failure.freed[2] == failure.states[0].bytes.data() && failure.stock_intact() && failure.tail_empty(),
+           "allocation failure rolls back acquired states in reverse without publishing any pair");
+}
+
+void test_stock_state_alias()
+{
+    PairFixture fixture;
+    PairFixture::State stock;
+    stock.bytes.fill(std::byte{0x33});
+    fixture.stock_state = stock.bytes.data();
+    fixture.stock_reuse_at = 2;
+    const auto allocator = fixture.allocator();
+    constexpr size_t stock_pair = pit::SYSTEM_PAIRS_OLD + (pit::STOCK_VEHICLES - 1) * pit::PAIR;
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
+    const auto snapshot = fixture.owner;
+    const auto stock_before = stock.bytes;
+    expect(!pit::initialize_system_pairs(fixture.owner, allocator) && fixture.attempts == 3 && fixture.frees == 2 &&
+               fixture.freed[0] == fixture.states[1].bytes.data() && fixture.freed[1] == fixture.states[0].bytes.data() &&
+               fixture.owner == snapshot && stock.bytes == stock_before,
+           "allocation rejects aliasing a stock state without freeing or initializing it");
+
+    fixture.attempts = 0;
+    fixture.frees = 0;
+    fixture.stock_reuse_at = pit::EXTRA_PAIRS;
+    pit::SystemPairLifetime lifetime;
+    const auto proof = lifetime.ready(fixture.owner);
+    const bool constructed = lifetime.constructed(proof, fixture.owner.data(), allocator);
+    void *high_state = lifetime.state(proof, 27);
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, high_state});
+    expect(constructed && high_state && !lifetime.release(proof) && fixture.frees == 0,
+           "teardown leaves a high state alone while stock also claims it");
+    pit::write_system_pair(fixture.owner, stock_pair, {allocator.instance, fixture.stock_state});
+    expect(lifetime.release(proof) && fixture.frees == pit::EXTRA_PAIRS && fixture.owner == snapshot,
+           "teardown succeeds once each stock and appended state has distinct ownership");
+}
+
+void test_stock_allocator_witness()
+{
+    PairFixture fixture;
+    const auto allocator = fixture.allocator();
+    for (size_t id = 0; id < pit::STOCK_VEHICLES; ++id)
+        pit::write_system_pair(fixture.owner, pit::SYSTEM_PAIRS_OLD + id * pit::PAIR,
+                               {allocator.instance, fixture.states[id].bytes.data()});
+    expect(pit::stock_pair_allocator(fixture.owner) == allocator.instance,
+           "all native stock states identify the same allocator after construction");
+    constexpr size_t last = pit::SYSTEM_PAIRS_OLD + (pit::STOCK_VEHICLES - 1) * pit::PAIR;
+    auto pair = pit::read_system_pair(fixture.owner, last);
+    pit::write_system_pair(fixture.owner, last, {fixture.states.data(), pair.state});
+    expect(!pit::stock_pair_allocator(fixture.owner), "an inconsistent native allocator refuses append");
+    pit::write_system_pair(fixture.owner, last, {allocator.instance, nullptr});
+    expect(!pit::stock_pair_allocator(fixture.owner), "an incomplete native constructor refuses append");
+}
+
+void test_system_pair_owner_proof()
+{
+    uint64_t cursor = pit::SYSTEM_SIZE;
+    cap::ExtLayout extension;
+    char error[cap::ERROR_SIZE] = {};
+    expect(cap::extension_place(pit::SYSTEM_PAIR_EXTENSION, pit::SYSTEM_SIZE, cursor, extension, error, sizeof error) &&
+               extension.start == 0x320 && extension.end == 0x570 && extension.gap == 0x110 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 26) == 0x200 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 27) == 0x320 &&
+               cap::slot_offset(pit::SYSTEM_PAIR_EXTENSION, extension, 63) == 0x560,
+           "the shared extension layout agrees with the stock and appended pair addresses");
+
+    PairFixture first, other;
+    pit::SystemPairLifetime lifetime, separate;
+    expect(!lifetime.ready(std::span{first.owner}.first(pit::SYSTEM_SIZE)).owner,
+           "stock allocation size cannot issue a grown owner proof");
+    const auto proof = lifetime.ready(first.owner);
+    const auto unrelated = separate.ready(other.owner);
+    expect(proof.owner == first.owner.data() && unrelated.owner == other.owner.data() &&
+               !lifetime.ready(other.owner).owner && !lifetime.state(proof, 27),
+           "ready records only one owner and offers no child before construction");
+    expect(!lifetime.constructed(proof, other.owner.data(), first.allocator()) &&
+               !lifetime.constructed(unrelated, first.owner.data(), first.allocator()) && first.attempts == 0,
+           "an unrelated proof or constructor result cannot allocate any appended child");
+    expect(lifetime.constructed(proof, first.owner.data(), first.allocator()) &&
+               !lifetime.state(proof, 26) && !lifetime.state(proof, 64) && !lifetime.state(unrelated, 27) &&
+               lifetime.state(proof, 27) == first.states.front().bytes.data() &&
+               lifetime.state(proof, 63) == first.states.back().bytes.data(),
+           "matching construction enables only appended IDs of its own allocation");
+    const auto pair = pit::read_system_pair(first.owner, pit::system_pair_offset(27));
+    pit::write_system_pair(first.owner, pit::system_pair_offset(27), {pair.allocator, other.states.front().bytes.data()});
+    expect(!lifetime.state(proof, 27) && !lifetime.release(proof) && first.frees == 0,
+           "a substituted writable state cannot be returned or released as this owner's acquired child");
+    pit::write_system_pair(first.owner, pit::system_pair_offset(27), pair);
+    expect(lifetime.release(proof) && !lifetime.state(proof, 27) && !lifetime.release(proof) &&
+               first.frees == pit::EXTRA_PAIRS && first.stock_intact() && first.tail_empty(),
+           "successful release consumes its owner proof and preserves stock");
+    expect(separate.release(unrelated) && other.attempts == 0 && other.frees == 0,
+           "an owner released before construction never calls the child allocator");
+
+    first.attempts = 0;
+    first.frees = 0;
+    const auto reused = lifetime.ready(first.owner);
+    expect(reused.owner == proof.owner && reused.generation != proof.generation &&
+               lifetime.constructed(reused, first.owner.data(), first.allocator()) && !lifetime.state(proof, 27) &&
+               !lifetime.release(proof) && first.frees == 0 && lifetime.release(reused),
+           "reusing the same native address cannot revive a stale generation");
+}
+
+}
+
 int main()
 {
     static_assert(pl::garage_slot(0, 12) == 0 && pl::garage_slot(25, 12) == 12 && pl::garage_slot(99, 32) == 32);
@@ -28,7 +259,7 @@ int main()
     {
         pl::CrewReadyShape stock;
         pl::CrewReadyStep s = pl::crew_ready_record(stock, 26);
-        expect(s.record && s.record_at == 0x938 + 26 * 0x10, "the stock handler reads record 26 at +0xae8");
+        expect(s.record && s.record_at == 0x938 + 26 * 0x10, "the stock handler reads record 26 at +0xad8");
         expect(!pl::crew_ready_record(stock, 27).record, "the stock shape stops at 27 records");
         s = pl::crew_ready_slot(stock, s, 99);
         expect(s.garage && s.slot == 12, "the stock safety car writes slot 12");
@@ -53,6 +284,16 @@ int main()
         expect(s.garage && s.slot == 32, "the safety car writes its own slot past the teams");
         expect(s.slot * 4 + 4 <= (pit::BOXES + 1) * 4, "the safety car's garage state word lies inside the moved states");
     }
+    expect(pit::stock_manager_header_alias(26) == 0, "the last stock record is not a header alias");
+    expect(pit::stock_manager_header_alias(27) == pit::MANAGER_SYSTEM, "stock ID 27 aliases the manager's system link");
+    expect(pit::stock_manager_header_alias(28) == 0xaf8, "stock ID 28 aliases the next header word at +0xaf8");
+    expect(pit::stock_manager_header_alias(54) == pit::MANAGER_SIZE - 8, "the diagnostic can read the final header word");
+    expect(pit::stock_manager_header_alias(55) == 0 && pit::stock_manager_header_alias(UINT32_MAX) == 0,
+           "the diagnostic never computes a lookup outside the manager allocation");
+    test_system_pair_lifetime();
+    test_stock_state_alias();
+    test_system_pair_owner_proof();
+    test_stock_allocator_witness();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }

@@ -105,6 +105,25 @@ inline bool switched_off(const char *value) { return value && (!strcmp(value, "0
 
 constexpr size_t MAX_LIST = 64;
 
+struct ListBounds {
+    size_t count;
+    bool valid;
+};
+
+// The verified native list exposes begin and end only. A null pair is empty before the list is allocated.
+constexpr ListBounds list_bounds(uintptr_t begin, uintptr_t end)
+{
+    constexpr size_t stride = sizeof(uintptr_t);
+    if ((!begin && end) || end < begin || begin % stride || end % stride || (end - begin) / stride > MAX_LIST)
+        return {};
+    return {(end - begin) / stride, true};
+}
+
+constexpr uint64_t vehicle_bit(uint8_t id)
+{
+    return id < MAX_LIST ? uint64_t{1} << id : 0;
+}
+
 constexpr uint32_t LEARN_CALLS = 1000;
 
 inline uint32_t learned_bound(uint32_t max_seen, uint32_t calls) { return calls >= LEARN_CALLS ? max_seen + 1 : 0; }

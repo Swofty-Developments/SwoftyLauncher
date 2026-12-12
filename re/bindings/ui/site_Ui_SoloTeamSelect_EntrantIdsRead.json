@@ -1,0 +1,63 @@
+{
+ "schema": 1,
+ "name": "site_Ui_SoloTeamSelect_EntrantIdsRead",
+ "table": "globals",
+ "author": "swofty",
+ "row": {
+  "addr": "0x141bf93ac",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ui",
+  "evidence": "decomp:re/decomp/141bf7980.c;xref:0x141bf93a7,0x141bf93ac",
+  "notes": "In Vm_HomeSoloTeamSelect_Update 0x141bf7980 right after Sess_Get_SelectedEntrantIds (call 0x141bf93a7, rdx = rsp+0x220): the u32 team handles of the selected list are at [rsp+0x228]..[rsp+0x230) and r13 = the view model. The loop from here builds one tile per handle (Team_Build_PlayerSelectTile 0x1418688f0) and the tile-to-team array vm+0x868 (read by Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant). Handle = kind byte | u16 index << 16 into [vm+0x680]+0x2c8+kind*0x10 (16-byte entries, team object at +8, name char* at object+0x18)."
+ },
+ "signature": {
+  "id": "ui.solo_team_select_entrant_ids_read",
+  "section": ".xtls",
+  "pattern": "4C 8B A4 24 28 02 00 00 48 8B 84 24 30 02 00 00",
+  "match": "0x141bf93ac",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x141bf93ac",
+  "kind": "mid",
+  "expect": "4C 8B A4 24 28 02 00 00",
+  "names": [
+   "site_Ui_SoloTeamSelect_EntrantIdsRead"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-10",
+    "by": "swofty",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/frontend/team_groups.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "swofty",
+   "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141bf93ac",
+    "target": "0x141bf93ac"
+   },
+   "sigcheck": "passed",
+   "digest": "3935460bf0b8e624de9c24f506ef4394abb44d6315801eb0f72dc67eb95efa00"
+  }
+ ]
+}

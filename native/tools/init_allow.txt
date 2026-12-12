@@ -77,6 +77,7 @@ src/core/diagnostics/tyre_models.cpp: static loader::FunctionSet tyre_models_cor
 src/core/garage/garage_placement.cpp: static loader::FunctionSet garage_placement_core_set{loader::CoreSetId::garage_placement, garage_placement_mixins};
 src/core/frontend/home_tiles.cpp: swofty_core::guards::SiteGuard world_guard{runtime::loader::CoreSetId::f1_world_tiles,
 src/core/frontend/showroom_tiles.cpp: ShowroomTiles guard;
+src/core/frontend/team_groups.cpp: TeamGroups guard;
 src/core/guards/ai/ai_corner_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_corner_guard,
 src/core/guards/ai/ai_line_set_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_line_set,
 src/core/guards/ai/ai_marker_cap_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_marker_cap,
@@ -152,6 +153,8 @@ src/core/frontend/main_menu.cpp: MainMenu menu;
 src/core/frontend/mfd.cpp: MfdTest mfd_test;
 src/core/frontend/player_name.cpp: TimeTrialName tt_name;
 src/core/frontend/popup.cpp: MessageSystem messages;
+src/core/frontend/team_groups.cpp: State st;
+src/core/frontend/team_groups.cpp: ProbeState pr;
 src/core/frontend/ui.cpp: ScreenLoader loader;
 src/core/frontend/view_state.cpp: ViewState view_state;
 src/core/guards/career/myteam_vehicle_keep.cpp: mk::Shadows shadows;

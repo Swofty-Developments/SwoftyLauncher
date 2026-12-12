@@ -331,6 +331,14 @@ int main()
                "so the guard leaves out a track whose folder lacks it");
         expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held).own_world.empty(),
                "without the live database the season, and so the world, stays unread");
+        named["world"]["auto_enable"] = true;
+        ai_labels["track_data.track_layers#TrackLayer|swofty_world_gt3_world"] = 12;
+        db["track_data.track_layers.TrackLayer_12.worldEri"] = "eaid://stock";
+        expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held, live).own_world.empty(),
+               "an opted-in box using its stock fallback layer does not filter tracks by the named archive");
+        db["track_data.track_layers.TrackLayer_12.worldEri"] = swofty_core::apply::content::box_world::world_eri("gt3");
+        expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held, live).world_checked,
+               "an opted-in box with the live named world layer checks which tracks have its archive");
         db["entrants.entrant_lists.entrant_list_5.season"] = "season_2016";
         expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held, live).own_world.empty(),
                "and a list in another season keeps the box off its world");

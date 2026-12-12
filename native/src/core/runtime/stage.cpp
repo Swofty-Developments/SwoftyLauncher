@@ -39,7 +39,8 @@ const Feature FEATURES[] = {{"group", true},
                             {"loading_skip_session_intro_video", false},
                             {"loading_skip_grid_rundown", false},
                             {"loading_skip_talking_points", false},
-                            {"loading_log_settings", false}};
+                            {"loading_log_settings", false},
+                            {"loading_compile_missing_pipelines", false}};
 
 std::once_flag config_once;
 json::Value config_doc;

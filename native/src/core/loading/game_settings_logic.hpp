@@ -65,7 +65,10 @@ constexpr uint32_t of_i32(int32_t v) { return std::bit_cast<uint32_t>(v); }
 // neither +0xea3 nor bit 1 of +0xcc9 is, or `snapshot` in its place when the mode is a GameModeChampionship with component
 // 0x146062fc0 and byte [[[0x146075a78]+0x20]+0xd8]+6 is 0. The reader record
 // (re/bindings/game/Game_SessionStateTalkingPoints_ParseParams_Thunk.json) holds the blind-verified notes.
-inline constexpr std::array<Override, 5> OVERRIDES{{
+// Renderer.Gfx.jitPsoCreation makes ResolveDrawPipelineState compile an unseen pipeline using the
+// bound draw formats. With it off, a cache miss on the verified Steam build can call Ne_FatalAbort
+// before the renderer tries to compile. Keep this opt-in so other profiles keep their release defaults.
+inline constexpr std::array<Override, 6> OVERRIDES{{
     {"loading_skip_minimum_time", "Game.IgnoreMinimumLoadingTime", Type::boolean, of_bool(true),
      "the 3 s minimum of the track load and story hub loading screens is dropped",
      reader_bit(TRACK_LOAD) | reader_bit(STORY_HUB)},
@@ -78,6 +81,8 @@ inline constexpr std::array<Override, 5> OVERRIDES{{
     {"loading_skip_talking_points", "Game.SkipTalkingPoints", Type::boolean, of_bool(true),
      "the talking points before a race or practice session generate no broadcast sequence and leave by their skipped "
      "link, or snapshot in a championship mode, on their next update"},
+    {"loading_compile_missing_pipelines", "Renderer.Gfx.jitPsoCreation", Type::boolean, of_bool(true),
+     "the renderer may compile an unseen pipeline at its first draw"},
 }};
 
 // The features on for every player since 1.10, stable in runtime/stage.cpp's feature list. SwoftyMod's PLAYER_OPTION

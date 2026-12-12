@@ -1,8 +1,12 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
+#include "core/capacity/overtake_stats_logic.hpp"
+#include "core/capacity/placement_requests.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
 #include "core/runtime/build.hpp"
+#include "core/apply/moments.hpp"
+#include "core/guards/session/replay_grid_logic.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -22,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -64,8 +69,7 @@ struct State {
 constinit State states[MAX_PLANS];
 constinit size_t state_count = 0;
 
-// What a plan's ready hook needs, filled before the hook is enabled: each new owner's bytes past the stock size are
-// zeroed and each stepped table's tag is written (extension_logic.hpp, step_tag).
+// What a plan's ready hook needs: clear newly allocated bytes and any in-place table growth before construction.
 struct Ready {
     const cap::Plan *plan = nullptr;
     cap::Layout layout;
@@ -93,17 +97,22 @@ void on_ready(size_t slot, uint64_t owner)
         return;
     uint32_t stock = r.plan->owner.size;
     std::memset(reinterpret_cast<void *>(owner + stock), 0, r.layout.size - stock);
+    const cap::ReadyZero &zero = r.plan->ready_zero;
+    if (zero.to)
+        std::memset(reinterpret_cast<void *>(owner + zero.from), 0, zero.to - zero.from);
     for (size_t x = 0; x < r.plan->extensions.size(); x++)
         if (r.layout.ext[x].tag) {
             uint64_t tag = cap::step_tag(r.plan->extensions[x], owner, r.key);
             std::memcpy(reinterpret_cast<void *>(owner + r.layout.ext[x].tag), &tag, sizeof tag);
         }
     latest[slot].store(owner, std::memory_order_release);
+    if (r.plan->owner_ready)
+        r.plan->owner_ready(reinterpret_cast<void *>(owner), r.layout.size);
     uint64_t n = made_owners[slot].fetch_add(1, std::memory_order_relaxed) + 1;
     if (n <= OWNERS_LOGGED)
-        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its "
-                    "extensions zeroed",
-                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock);
+        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its %s zeroed",
+                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock,
+                    zero.to ? "capacity storage" : "extensions");
 }
 
 // A per-plan key for the step tags with its top bit set (extension_logic.hpp): not secret, only unlike game data.
@@ -394,11 +403,26 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
     }
     DWORD64 base = 0;
     PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(x.at), &base, nullptr);
+    uint64_t begin = f ? base + f->BeginAddress : 0, end = f ? base + f->EndAddress : 0;
     if (!f) {
-        std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function");
-        return false;
+        for (const cap::LeafSpan &leaf : p.leaves) {
+            const uint64_t entry = swofty::api->resolve(leaf.entry), limit = entry + leaf.bytes.size();
+            if (!entry || x.at < entry || x.at + x.length > limit)
+                continue;
+            if (!swofty::mem::readable(uintptr_t(entry), leaf.bytes.size()) ||
+                std::memcmp(reinterpret_cast<const void *>(entry), leaf.bytes.data(), leaf.bytes.size()) != 0) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "does not match the declared leaf body");
+                return false;
+            }
+            begin = entry;
+            end = limit;
+            break;
+        }
+        if (!begin) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function or declared leaf body");
+            return false;
+        }
     }
-    uint64_t begin = base + f->BeginAddress, end = base + f->EndAddress;
     if (!swofty::mem::readable(uintptr_t(begin), size_t(end - begin))) {
         std::snprintf(x.patch.error, sizeof x.patch.error, "its function is not readable");
         return false;
@@ -441,6 +465,32 @@ uint64_t function_of(uint64_t at)
     return f ? base + f->BeginAddress : 0;
 }
 
+uint64_t handoff_return(const cap::ReadyHandoff &witness, uint64_t anchor)
+{
+    // The checked owner is allocated through the native allocator virtual slot +0x18.
+    constexpr uint8_t allocation[] = {0xff, 0x50, 0x18};
+    constexpr uint8_t near_call = 0xe8;
+    if (!anchor || !witness.allocator_call ||
+        witness.constructor_call <= witness.allocator_call + sizeof(allocation) ||
+        anchor > UINT64_MAX - witness.constructor_call - 5)
+        return 0;
+    const uint64_t alloc_at = anchor + witness.allocator_call;
+    const uint64_t ctor_at = anchor + witness.constructor_call;
+    const uint64_t function = function_of(anchor);
+    if (!function || function_of(alloc_at) != function || function_of(ctor_at) != function ||
+        !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
+        !swofty::mem::readable(uintptr_t(ctor_at), 5) ||
+        std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)) ||
+        *reinterpret_cast<const uint8_t *>(ctor_at) != near_call)
+        return 0;
+    int32_t relative;
+    std::memcpy(&relative, reinterpret_cast<const void *>(ctor_at + 1), sizeof(relative));
+    const uint64_t constructor = swofty::api->resolve(witness.constructor);
+    if (!constructor || ctor_at + 5 + int64_t(relative) != constructor)
+        return 0;
+    return alloc_at + sizeof(allocation);
+}
+
 // Why a plan's ready site at `at` is refused (item 11 amendment 5): it must follow a call, in the function of the
 // owner's size site (the imm row that takes the grown size). Null when it is fine.
 const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, uint64_t at)
@@ -451,7 +501,7 @@ const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, 
             x.accessor.old_value == int64_t(p.owner.size) && x.accessor.value == cap::DERIVE)
             size_at = x.at;
     if (!size_at)
-        return "an extension plan needs its owner's size site among its accessors";
+        return "a ready hook needs its owner's size site among the accessors";
     if (!function_of(at) || function_of(at) != function_of(size_at))
         return "is not in the function of the owner's size site";
     if (!call_before(at))
@@ -674,9 +724,14 @@ bool apply(const cap::Plan &p)
     cap::hooked::Extent ready_bytes = {};
     size_t slot = state_count;
     std::optional<safetyhook::MidHook> ready;
-    if (!p.extensions.empty()) {
+    if (cap::needs_ready(p)) {
         uint64_t at = p.ready ? swofty::api->resolve(p.ready) : 0;
-        const char *why = !p.ready ? "an extension plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        const char *why = !p.ready ? "the plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        if (!why && p.ready_handoff.constructor) {
+            at = handoff_return(p.ready_handoff, at);
+            if (!at)
+                why = "allocator and constructor handoff does not match the running build";
+        }
         if (!why)
             why = ready_site(p, pending, at);
         if (!why) {
@@ -927,6 +982,9 @@ bool apply(const cap::Plan &p)
     return true;
 }
 
+#include "core/capacity/placement_attach.inc"
+#include "core/capacity/overtake_stats_attach.inc"
+
 void apply_all()
 {
     char value[16] = {};
@@ -959,12 +1017,53 @@ void apply_all()
         ok[i] = apply(*list[i]);
         done += ok[i];
     }
+    placement_attach::install();
+    overtake_stats_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
 }
 
 namespace swofty_core::capacity {
+
+void placement_close_registration()
+{
+    placement_attach::registration_open.store(0, std::memory_order_release);
+}
+
+const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
+                            bool formation_disabled)
+{
+    using namespace placement_attach;
+    if (!attached.load(std::memory_order_acquire))
+        return "the exact Steam placement transaction is unavailable";
+    gp::FixtureScope scope{mode, list, track, entrants, true, formation_disabled, true};
+    if (!gp::fixture_scope(scope))
+        return "the 60-car fixture requires a single-player GT3 Bahrain Grand Prix with Formation Lap off";
+    constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype", "pit crew", "pit system",
+                                        "pit manager"};
+    for (const char *need : required) {
+        auto live = std::span(states, state_count);
+        if (std::none_of(live.begin(), live.end(), [&](const State &s) { return !std::strcmp(s.plan->name, need); })) {
+            swofty::log("[cap] GT3 placement admission refused: plan %s is unavailable", need);
+            return "the native vehicle and pit capacity prerequisites have not all applied";
+        }
+    }
+    if (!overtake_stats_attach::live.load(std::memory_order_acquire))
+        return "the offline overtake bounds guard has not applied";
+    const uintptr_t placement = owner();
+    if (!swofty::mem::readable(placement, gp::EXPANDED_SIZE))
+        return "the enlarged placement owner is unavailable";
+    std::lock_guard<std::mutex> lock(scope_lock);
+    const auto entries = requests(placement);
+    if (std::any_of(entries.begin(), entries.end(), [](uintptr_t p) { return p != 0; }))
+        return "an earlier placement world still holds high-slot requests";
+    admitted = gp::FixtureSession::admit(scope, placement, ++generation);
+    registration_open.store(1, std::memory_order_release);
+    swofty::log("[cap] GT3 Bahrain placement admitted: %zu racers in world generation %llu", entrants,
+                (unsigned long long)generation);
+    return nullptr;
+}
 
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
 

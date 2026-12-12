@@ -1083,6 +1083,8 @@ inline constexpr address<"Game_PassiveObjectives_MyTeamAttributeModifier"> Game_
 using Game_PauseAvailabilityVM_OnActivate_t = void(void *vm);
 inline constexpr fn<"Game_PauseAvailabilityVM_OnActivate", Game_PauseAvailabilityVM_OnActivate_t> Game_PauseAvailabilityVM_OnActivate{}; // L2 experimental
 inline constexpr address<"Game_PelvisHeightModifier_Init"> Game_PelvisHeightModifier_Init{}; // L2 experimental
+using Game_PerCarValueBucket_PostChangeMessage_t = void(void *self, uint8_t vehicle_id);
+inline constexpr fn<"Game_PerCarValueBucket_PostChangeMessage", Game_PerCarValueBucket_PostChangeMessage_t> Game_PerCarValueBucket_PostChangeMessage{}; // L2 experimental
 inline constexpr address<"Game_PhotoModeHelper_CaptureFrame"> Game_PhotoModeHelper_CaptureFrame{}; // L2 experimental
 using Game_PhotoMode_InitDependencies_t = int(void *self, void *serviceProvider);
 inline constexpr fn<"Game_PhotoMode_InitDependencies", Game_PhotoMode_InitDependencies_t> Game_PhotoMode_InitDependencies{}; // L2 experimental
@@ -1368,6 +1370,7 @@ inline constexpr address<"Game_SocialHubFriendsVM_OnFriendSelected"> Game_Social
 inline constexpr address<"Game_SocialHubFriendsVM_OnInviteResult"> Game_SocialHubFriendsVM_OnInviteResult{}; // L2 experimental
 inline constexpr address<"Game_SocialNotifications_Update"> Game_SocialNotifications_Update{}; // L2 experimental
 inline constexpr address<"Game_Social_OnFriendSearchDone"> Game_Social_OnFriendSearchDone{}; // L2 experimental
+inline constexpr address<"Game_SoloTeamSelectVm_HandleCommand"> Game_SoloTeamSelectVm_HandleCommand{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_AdjustHeap"> Game_Sort_SponsorEntries_AdjustHeap{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_Introsort"> Game_Sort_SponsorEntries_Introsort{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_MedianPivot"> Game_Sort_SponsorEntries_MedianPivot{}; // L2 experimental
@@ -1662,6 +1665,8 @@ inline constexpr site<"site_Game_TrackInfoBin_HeightTileCopy"> site_Game_TrackIn
 inline constexpr site<"site_Game_TrackInfoHeightBlockAlloc"> site_Game_TrackInfoHeightBlockAlloc{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightBlockClear"> site_Game_TrackInfoHeightBlockClear{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightTileGrowLimit"> site_Game_TrackInfoHeightTileGrowLimit{}; // L2 experimental
+inline constexpr site<"site_Game_TrackRecord_LoadGarageProbe"> site_Game_TrackRecord_LoadGarageProbe{}; // L2 experimental
+inline constexpr site<"site_Game_TrackRecord_NoGarageProbe"> site_Game_TrackRecord_NoGarageProbe{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_AllocSize"> site_Game_VehicleSystem_AllocSize{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_Allocated"> site_Game_VehicleSystem_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_CarsStateBitCount"> site_Game_VehicleSystem_CarsStateBitCount{}; // L2 experimental

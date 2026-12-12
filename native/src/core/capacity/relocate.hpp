@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace swofty_core::capacity {
 
@@ -12,6 +13,11 @@ std::span<const Plan *const> plans();
 
 // True once the plan was applied in this process.
 bool applied(const Plan &p);
+
+// Disarm new high registrations. The existing admitted world keeps its cleanup authorization.
+void placement_close_registration();
+const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
+                            bool formation_disabled);
 
 // For a plan's finish, once it put a hook at `at` whose jump covers `length` bytes: records them with the bytes every
 // applied plan patched or hooked. False, logged, when any of them is another plan's, one of this plan's accessors or

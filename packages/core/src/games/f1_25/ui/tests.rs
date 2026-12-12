@@ -2309,6 +2309,7 @@ fn write_stock_frontend(
         writer,
         true,
         &places,
+        false,
         &ArchiveWriter::new(&Packer::default()),
     )
     .unwrap();
@@ -2729,9 +2730,17 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
         &writer,
     )
     .unwrap();
-    let written =
-        track_select_gp::write_container(&input, &none, &out, true, &mut lines, &mut warnings, &writer)
-            .unwrap();
+    let written = track_select_gp::write_container(
+        &input,
+        &none,
+        &out,
+        true,
+        false,
+        &mut lines,
+        &mut warnings,
+        &writer,
+    )
+    .unwrap();
     assert_eq!(written, [track_select_gp::ARCHIVES[1]], "{warnings:?}");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(lines.last().unwrap().contains("in 2 archive(s)"), "{lines:?}");

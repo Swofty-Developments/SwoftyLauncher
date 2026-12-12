@@ -13,7 +13,9 @@
 #include <mutex>
 #include <thread>
 
+#include "core/apply/content/appliers.hpp"
 #include "core/apply/moments.hpp"
+#include "core/boxes/era/time_trial.hpp"
 #include "core/testing/direct_start_logic.hpp"
 #include "core/testing/direct_start_tt.hpp"
 #include "core/runtime/json.hpp"
@@ -1218,6 +1220,18 @@ ds::Setup new_grand_prix(std::string &why)
                     held.c_str());
         return ds::Setup::failed;
     }
+    if (list_name == "swy_gt3") {
+        namespace grid = runtime::era;
+        uintptr_t begin = 0, end = 0;
+        uintptr_t at = reinterpret_cast<uintptr_t>(list);
+        const bool read = swofty::mem::read(at + grid::LIST_ENTRANTS_BEGIN, begin) &&
+                          swofty::mem::read(at + grid::LIST_ENTRANTS_END, end);
+        const int64_t entrants = read ? grid::entrant_count(begin, end) : -1;
+        if (swofty_core::apply::content::world_name_for_box(list_name) == "gt3_capacity" || entrants < 0 || entrants > 32) {
+            why = "the experimental GT3 capacity world requires the normal Grand Prix menu and verified entrants";
+            return ds::Setup::failed;
+        }
+    }
     // 2. The game setup mode from E's setup modes (vt+0x1d0: a vector at +8..+0x10): the requested one, else the
     // one that offers the list (entrant setup modes at +0x10, count +0x70; their lists at +0x130, count +0x230).
     auto **evt = *reinterpret_cast<void ***>(e);
@@ -1327,6 +1341,11 @@ ds::Setup new_grand_prix(std::string &why)
 
 ds::Setup set_up_target(std::string &why)
 {
+    if (swofty_core::apply::content::world_name_for_box("swy_gt3") == "gt3_capacity" ||
+        swofty_core::apply::content::world_name_for_box(request["box"].str(DEFAULT_BOX)) == "gt3_capacity") {
+        why = "the installed GT3 capacity fixture requires the normal Grand Prix menu";
+        return ds::Setup::failed;
+    }
     if (driver.target.name == "session" && request["mode"].str() == "time_trial") {
         if (!time_trial_setup) {
             why = "no Time Trial setup is registered (direct_start_tt.cpp)";
