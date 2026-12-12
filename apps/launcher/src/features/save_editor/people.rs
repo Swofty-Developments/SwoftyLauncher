@@ -521,11 +521,15 @@ impl Shell {
             .as_ref()
             .and_then(|o| o.section())
             .unwrap_or_default();
-        let at = cell.target.as_ref().map(|_| EditAt::Field {
-            section,
-            row: row.id,
-            field: field.key.clone(),
-        });
+        let at = cell
+            .target
+            .as_ref()
+            .filter(|_| field.proven)
+            .map(|_| EditAt::Field {
+                section,
+                row: row.id,
+                field: field.key.clone(),
+            });
         let choices = view.choices(r, f).is_some().then_some((r, f));
         let id = SharedString::from(format!("career-panel-{}-{}", row.id, field.key));
         h_flex()
@@ -566,11 +570,15 @@ impl Shell {
             .as_ref()
             .and_then(|o| o.section())
             .unwrap_or_default();
-        let at = cell.target.as_ref().map(|_| EditAt::Field {
-            section,
-            row: row.id,
-            field: field.key.clone(),
-        });
+        let at = cell
+            .target
+            .as_ref()
+            .filter(|_| field.proven)
+            .map(|_| EditAt::Field {
+                section,
+                row: row.id,
+                field: field.key.clone(),
+            });
         let v = value.unwrap_or(0).clamp(0, 100);
         let colour = rating_colour(v, p);
         let id = SharedString::from(format!("career-rating-{}-{}", row.id, field.key));
@@ -806,7 +814,7 @@ pub(crate) fn person_face(
 mod tests {
     use super::*;
     use core::prelude::v1::test;
-    use swofty_core::games::f1_manager_24::career::{CellView, FieldView, Kind};
+    use swofty_core::games::f1_manager_24::career::{CellView, FieldView, Kind, RowOps};
 
     fn field(key: &str, kind: Kind) -> FieldView {
         FieldView {
@@ -814,6 +822,7 @@ mod tests {
             label: key.into(),
             kind,
             editable: true,
+            proven: true,
             choices: None,
         }
     }
@@ -867,6 +876,8 @@ mod tests {
                 person(4, Some(1), true, [40, 40]),
                 person(5, Some(9), false, [60, 60]),
             ],
+            row_ops: RowOps::default(),
+            children: Vec::new(),
         }
     }
 

@@ -332,6 +332,24 @@ impl Db {
             })
     }
 
+    /// Every column of the row `rowid` of `table`, by name.
+    pub(crate) fn row(&self, table: &str, rowid: i64) -> Result<Vec<(String, Cell)>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("SELECT * FROM {} WHERE rowid = ?1", quote(table)))
+            .map_err(sql)?;
+        let names: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        stmt.query_row([rowid], |r| {
+            (0..names.len())
+                .map(|i| r.get_ref(i).map(|v| (names[i].clone(), Cell::of(v))))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Error::Other(format!("{table} has no row {rowid}")),
+            e => sql(e),
+        })
+    }
+
     /// Whether a foreign key of any table points at `table`.
     pub(crate) fn referenced(&self, table: &str) -> Result<bool> {
         self.conn

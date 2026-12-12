@@ -277,11 +277,15 @@ impl Shell {
                 .enumerate()
                 .map(|(f, field)| {
                     let cell = &row.cells[f];
-                    let at = cell.target.as_ref().map(|_| EditAt::Field {
-                        section,
-                        row: row.id,
-                        field: field.key.clone(),
-                    });
+                    let at = cell
+                        .target
+                        .as_ref()
+                        .filter(|_| field.proven)
+                        .map(|_| EditAt::Field {
+                            section,
+                            row: row.id,
+                            field: field.key.clone(),
+                        });
                     let id = SharedString::from(format!("career-cell-{section}-{}-{}", row.id, field.key));
                     let choices =
                         (field.kind == Kind::Choice && view.choices(r, f).is_some()).then_some((r, f));

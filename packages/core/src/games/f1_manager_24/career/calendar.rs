@@ -4,7 +4,7 @@
 use rusqlite::{OptionalExtension, params};
 
 use super::db::{Cell, Db, quote, sql};
-use super::edit::{self, Change, Edit};
+use super::edit::Writer;
 use super::names;
 use crate::{Error, Result};
 
@@ -244,23 +244,20 @@ pub(super) fn renumber(db: &Db, season: i64) -> Result<()> {
     Ok(())
 }
 
-/// Puts the race days of the current season back in the order of its ids, when they can still change.
-pub(super) fn keep_order(db: &mut Db, links: &[(String, i64, String)]) -> Result<()> {
+/// Puts the race ids of the current season back in the order of its days, when they can still change.
+pub(super) fn keep_order(db: &Db) -> Result<()> {
     let season = current_season(db)?;
     if fixed(db, season)?.is_some() {
         return Ok(());
     }
-    edit::guarded(db, links, &["Races"], |db| renumber(db, season))
+    renumber(db, season)
 }
 
 /// Puts `track` on the current season's calendar, on `day`, or on the free weekend nearest its usual one when
 /// `day` is `None`, with the weather of the game's template for it.
-pub(super) fn add(
-    db: &mut Db,
-    links: &[(String, i64, String)],
-    track: i64,
-    day: Option<i64>,
-) -> Result<Change> {
+/// Gives the race's id.
+pub(super) fn add(w: &mut Writer, track: i64, day: Option<i64>) -> Result<i64> {
+    let db = w.db();
     let season = current_season(db)?;
     if let Some(why) = fixed(db, season)? {
         return Err(Error::Other(why));
@@ -313,43 +310,49 @@ pub(super) fn add(
                 })?
         }
     };
+    let next: i64 = db
+        .conn
+        .query_row("SELECT coalesce(max(RaceID), 0) + 1 FROM Races", [], |r| r.get(0))
+        .map_err(sql)?;
     let state = sky(t.rain);
-    let rain = i64::from(state >= 8);
-    let temperature = (t.temperature * 10.0).round() / 10.0;
-    let race = edit::guarded(db, links, &["Races"], |db| {
-        db.conn
-            .execute(
-                "INSERT INTO Races (RaceID, SeasonID, Day, TrackID, State, RainPractice, TemperaturePractice, \
-                 WeatherStatePractice, RainQualifying, TemperatureQualifying, WeatherStateQualifying, RainRace, \
-                 TemperatureRace, WeatherStateRace, WeekendType) \
-                 VALUES ((SELECT coalesce(max(RaceID), 0) + 1 FROM Races), ?1, ?2, ?3, 0, ?4, ?5, ?6, ?4, ?5, ?6, \
-                 ?4, ?5, ?6, ?7)",
-                params![season, day, track, rain, temperature, state, t.weekend],
-            )
-            .map_err(sql)?;
-        renumber(db, season)?;
-        db.conn
-            .query_row(
-                "SELECT RaceID FROM Races WHERE SeasonID = ?1 AND TrackID = ?2",
-                [season, track],
-                |r| r.get::<_, i64>(0),
-            )
-            .map_err(sql)
-    })?;
-    Ok(Change {
-        edit: Edit {
-            table: "Races".into(),
-            rowid: race,
-            column: "TrackID".into(),
-            value: Cell::Int(track),
-        },
-        before: Cell::Null,
-        label: format!("Calendar: {name} added on {}", names::date(day)),
-    })
+    let rain = Cell::Int(i64::from(state >= 8));
+    let temperature = Cell::Real((t.temperature * 10.0).round() / 10.0);
+    let state = Cell::Int(state);
+    w.label(format!("Calendar: {name} added on {}", names::date(day)));
+    w.insert(
+        "Races",
+        &[
+            ("RaceID", Cell::Int(next)),
+            ("SeasonID", Cell::Int(season)),
+            ("Day", Cell::Int(day)),
+            ("TrackID", Cell::Int(track)),
+            ("State", Cell::Int(0)),
+            ("RainPractice", rain.clone()),
+            ("TemperaturePractice", temperature.clone()),
+            ("WeatherStatePractice", state.clone()),
+            ("RainQualifying", rain.clone()),
+            ("TemperatureQualifying", temperature.clone()),
+            ("WeatherStateQualifying", state.clone()),
+            ("RainRace", rain),
+            ("TemperatureRace", temperature),
+            ("WeatherStateRace", state),
+            ("WeekendType", Cell::Int(t.weekend)),
+        ],
+    )?;
+    renumber(w.db(), season)?;
+    w.db()
+        .conn
+        .query_row(
+            "SELECT RaceID FROM Races WHERE SeasonID = ?1 AND TrackID = ?2",
+            [season, track],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(sql)
 }
 
 /// Takes the race `race` off the current season's calendar.
-pub(super) fn remove(db: &mut Db, links: &[(String, i64, String)], race: i64) -> Result<Change> {
+pub(super) fn remove(w: &mut Writer, race: i64) -> Result<()> {
+    let db = w.db();
     let (season, track): (i64, i64) = db
         .conn
         .query_row(
@@ -379,22 +382,9 @@ pub(super) fn remove(db: &mut Db, links: &[(String, i64, String)], race: i64) ->
         return Err(Error::Other(format!("the {season} calendar needs a race")));
     }
     let name = track_name(db, track)?;
-    edit::guarded(db, links, &["Races"], |db| {
-        db.conn
-            .execute("DELETE FROM Races WHERE RaceID = ?1", [race])
-            .map_err(sql)?;
-        renumber(db, season)
-    })?;
-    Ok(Change {
-        edit: Edit {
-            table: "Races".into(),
-            rowid: race,
-            column: "TrackID".into(),
-            value: Cell::Null,
-        },
-        before: Cell::Int(track),
-        label: format!("Calendar: {name} taken off"),
-    })
+    w.label(format!("Calendar: {name} taken off"));
+    w.delete("Races", race)?;
+    renumber(w.db(), season)
 }
 
 #[cfg(test)]

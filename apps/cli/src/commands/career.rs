@@ -1,6 +1,7 @@
 //! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
-//! section or a table, change a cell, put races on and off the calendar, and export or import the whole database.
-//! Every write backs the save up first.
+//! section or a table, change a cell, add and remove a section's rows, put races on and off the calendar, and export
+//! or import the whole database. Every write backs the save up first. The CLI makes edits the launcher doesn't offer
+//! yet (no box run has shown the game takes them), for those box runs.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -8,7 +9,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
-use swofty_core::games::f1_manager_24::career::{Career, Change, SECTIONS, View, names};
+use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::saves;
 
 use crate::commands::{Execute, Invocation};
@@ -62,6 +63,27 @@ pub(crate) enum CareerCommand {
         row: i64,
         field: String,
         value: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Add a row to a section, or to a list under a row (section/list/row id): a copy of row --from, or a fresh one; then write the save back after a backup"
+    )]
+    AddRow {
+        save: String,
+        section: String,
+        #[arg(long, help = "The row id to copy")]
+        from: Option<i64>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Remove a row from a section, or from a list under a row (section/list/row id), and write the save back after a backup"
+    )]
+    RemoveRow {
+        save: String,
+        section: String,
+        row: i64,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -186,7 +208,7 @@ impl Execute for CareerCommand {
                         }
                         println!(
                             "sections: {}",
-                            SECTIONS.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")
+                            sections::list().map(|s| s.id).collect::<Vec<_>>().join(", ")
                         );
                         for t in career.db().tables()? {
                             println!("{:48} {:>7} rows", t.name, t.rows);
@@ -223,7 +245,37 @@ impl Execute for CareerCommand {
             } => {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
+                let view = career.view(&section)?;
+                if let Some(f) = view.field(&field).map(|i| &view.fields[i]).filter(|f| !f.proven) {
+                    eprintln!(
+                        "note: no box run has shown F1 Manager 2024 takes a change of {} yet",
+                        f.label
+                    );
+                }
                 let made = career.set_field(&section, row, &field, &value)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::AddRow {
+                save,
+                section,
+                from,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let (row, made) = career.add_row(&section, from)?;
+                println!("row {row} added to {section}");
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRow {
+                save,
+                section,
+                row,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_row(&section, row)?;
                 write(root, &mut career, &made)?;
             }
             Self::AddRace {
@@ -322,7 +374,11 @@ fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
         );
     }
     for c in made {
-        println!("{}: {} -> {}", c.label, c.before.text(), c.edit.value.text());
+        match c.did {
+            Did::Set => println!("{}: {} -> {}", c.label, c.before.text(), c.edit.value.text()),
+            Did::Insert => println!("{}: added {} row {}", c.label, c.edit.table, c.edit.rowid),
+            Did::Delete => println!("{}: took away {} row {}", c.label, c.edit.table, c.edit.rowid),
+        }
     }
     match career.save(root)? {
         Some(backup) => println!("saved {} (backup {})", career.path.display(), backup.display()),
@@ -354,9 +410,10 @@ fn view_text(view: &View) -> String {
     let keys: Vec<String> = view
         .fields
         .iter()
-        .map(|f| match f.editable {
-            true => format!("{}*", f.key),
-            false => f.key.clone(),
+        .map(|f| match (f.editable, f.proven) {
+            (true, true) => format!("{}*", f.key),
+            (true, false) => format!("{}?", f.key),
+            (false, _) => f.key.clone(),
         })
         .collect();
     out.push_str(&format!("{:>6} | {:28} | {}\n", "id", "row", keys.join(" | ")));
@@ -365,6 +422,28 @@ fn view_text(view: &View) -> String {
         out.push_str(&format!("{:>6} | {:28} | {}\n", r.id, r.label, cells.join(" | ")));
     }
     out.push_str("* can be changed with career edit <save> <section> <id> <field> <value>\n");
+    if view.fields.iter().any(|f| f.editable && !f.proven) {
+        out.push_str("? can be changed the same way, but no box run has shown the game takes it yet\n");
+    }
+    let ops = view.row_ops;
+    if ops.add || ops.remove {
+        let what = match (ops.add, ops.remove) {
+            (true, true) => "added (career add-row) and removed (career remove-row)",
+            (true, false) => "added (career add-row)",
+            _ => "removed (career remove-row)",
+        };
+        let proven = match ops.proven {
+            true => "",
+            false => ", not shown in a box run yet",
+        };
+        out.push_str(&format!("rows can be {what}{proven}\n"));
+    }
+    for c in &view.children {
+        out.push_str(&format!(
+            "list {} under each row: --section {}/{}/<id>\n",
+            c.title, view.id, c.key
+        ));
+    }
     out
 }
 
