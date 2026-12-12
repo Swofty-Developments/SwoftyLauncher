@@ -666,6 +666,20 @@ fn a_story_saves_back_and_reads_again() {
 }
 
 #[test]
+fn the_f1_drivers_come_by_team_with_their_names() {
+    let (_t, c) = fixture("news-people");
+    let people = people(c.db()).unwrap();
+    assert_eq!(
+        people,
+        [Person {
+            id: 1,
+            name: "Lando Norris".into(),
+            team: 2
+        }]
+    );
+}
+
+#[test]
 fn a_preview_shows_the_sender_headline_and_date() {
     let (_t, c) = fixture("news-preview");
     let story = Story {

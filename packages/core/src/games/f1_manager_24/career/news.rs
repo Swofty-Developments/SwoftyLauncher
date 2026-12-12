@@ -257,6 +257,47 @@ pub struct Story {
     pub categories: Vec<Category>,
 }
 
+/// A driver a story can come from or show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Person {
+    pub id: i64,
+    pub name: String,
+    pub team: i64,
+}
+
+/// The F1 drivers under contract, by team and seat.
+pub fn people(db: &Db) -> Result<Vec<Person>> {
+    let mut stmt = db
+        .conn
+        .prepare(
+            "SELECT c.StaffID, b.FirstName, b.LastName, c.TeamID FROM Staff_Contracts c \
+             JOIN Staff_GameData g ON g.StaffID = c.StaffID JOIN Staff_BasicData b ON b.StaffID = c.StaffID \
+             JOIN Teams t ON t.TeamID = c.TeamID \
+             WHERE c.ContractType = 0 AND g.StaffType = 0 AND t.Formula = 1 ORDER BY c.TeamID, c.PosInTeam",
+        )
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })
+        .map_err(sql)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(sql)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, first, last, team)| Person {
+            id,
+            name: loc::plain(&format!("[StaffName_FullName:Forename={first}:Surname={last}]")),
+            team,
+        })
+        .collect())
+}
+
 /// The pictures of the game a story can show, as (path, what it is).
 pub fn pictures() -> Vec<(String, String)> {
     let mut out = Vec::new();
