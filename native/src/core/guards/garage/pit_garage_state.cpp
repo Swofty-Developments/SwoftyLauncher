@@ -40,8 +40,8 @@
 // for .data1. A build that matches no pattern leaves that store as it is.
 //
 // Once the pit lane system plan has applied (capacity/plans_pit.hpp), the .xtls stores hold the displacement the plan
-// wrote and, with the manager plan, its safety car slot; the guard then looks for exactly that form (and only it) and
-// takes the grown garage state count as its bound. The .data1 store keeps its stock form and bound.
+// wrote; the guard then looks for exactly that form (and only it) and takes the grown garage state count as its bound.
+// The .data1 store keeps its stock form and bound.
 //
 // SWOFTY_PIT_GARAGE_STATE_GUARD=0 turns it off.
 
@@ -164,7 +164,7 @@ bool arm(size_t n)
     namespace cap = swofty_core::capacity;
     namespace pit = swofty_core::capacity::pit;
     if (cap::applied(pit::system_plan) && std::string(s.sig.section) == ".xtls") {
-        uint32_t sc = cap::applied(pit::manager_plan) ? pit::SAFETY_CAR_BOX : 0;
+        uint32_t sc = 0;
         uint32_t disp = cap::offset_of(pit::system_plan, pit::SYSTEM_GARAGE_OLD);
         std::string pattern = pgs::relocated_pattern(s.sig.pattern, disp, sc);
         if (pattern.size() >= sizeof patterns[n])

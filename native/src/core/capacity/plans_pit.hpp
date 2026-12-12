@@ -4,14 +4,13 @@
 
 #include <cstdint>
 
-// The pit lane's capacity plans (plans_pit.cpp; lanes/pit.md "Raise design" in the GT3 repo). The PitLaneSystem (0x320
-// bytes, made by Game_GameConfig_AddAllSystems) keeps 27 {allocator, car state} pairs at +0x60 and one garage state word
-// per team garage at +0x210; its PitLaneMovementManager (0xca0 bytes, made in Game_PitLane_Ctor, kept at system +0x48)
-// keeps 13 box records of 0x90 bytes at +0x40, 13 box handles at +0x790, a spline cache of 24 seats at +0x7f8 and 27
-// {allocator, vehicle record} pairs at +0x930. Both plans move those arrays past the owner's old end at their full
-// size: VEHICLES pairs, BOXES boxes and garage states (the team boxes and the safety car's at SAFETY_CAR_BOX), two
-// seats per box. The old places stay allocated: the pair arrays keep a mirror of the stock vehicles for the .data1
-// code that still reads them there (pit_lane.cpp).
+// The pit lane's capacity plans (plans_pit.cpp; lanes/pit.md "Raise design" and lanes/sixty-pit.md in the GT3 repo).
+// The PitLaneSystem (0x320 bytes, made by Game_GameConfig_AddAllSystems) keeps 27 {allocator, car state} pairs at +0x60
+// and one garage state word per team garage at +0x210; its PitLaneMovementManager (0xca0 bytes, made in
+// Game_PitLane_Ctor, kept at system +0x48) keeps 13 box records of 0x90 bytes at +0x40, 13 box handles at +0x790, a
+// spline cache of 24 seats at +0x7f8 and 27 {allocator, vehicle record} pairs at +0x930. The system plan moves its
+// arrays past the owner's old end at their full size (VEHICLES pairs, BOXES garage states); it is not listed. The
+// manager plan keeps the 27 stock record pairs in place and appends the pairs of vehicles 27 and up (an extension).
 namespace swofty_core::capacity::pit {
 
 inline constexpr uint32_t STOCK_VEHICLES = 27;
@@ -34,6 +33,8 @@ inline constexpr uint32_t MANAGER_PAIRS_END_OLD = 0xae0;
 inline constexpr uint32_t MANAGER_SYSTEM = 0xae8;
 inline constexpr uint32_t BOX_RECORD = 0x90;
 inline constexpr uint32_t PAIR = 0x10;
+// Game_PitLane_Ctor allocates the manager through [rax+0x18] this far past its size site (mov edx, 0xca0).
+inline constexpr uint32_t MANAGER_ALLOCATOR_CALL = 0x0e;
 
 // Diagnostic only. The unbounded stock lookup would interpret these manager fields as record pointers. Return
 // zero for normal pairs or IDs whose calculated slot lies outside the allocation; callers never probe those.
@@ -45,6 +46,10 @@ constexpr uint32_t stock_manager_header_alias(uint32_t id)
 }
 
 static_assert(stock_manager_header_alias(27) == MANAGER_SYSTEM);
+
+// The manager plan's extension: the record pairs of vehicles 27 to VEHICLES - 1, past the manager's stock bytes.
+inline constexpr Extension MANAGER_RECORDS{
+    .name = "vehicle records", .base = MANAGER_PAIRS_OLD, .stride = PAIR, .cap = STOCK_VEHICLES};
 
 // Where layout() puts each move: past the owner's 16-aligned end, in order, each keeping its offset mod 16.
 constexpr uint32_t place(uint32_t cursor, uint32_t from) { return cursor + ((from - cursor) & 15); }
@@ -62,6 +67,10 @@ static_assert(MGR_BOXES == 0xca0 && MGR_HANDLES == 0x1f30 && MGR_SPLINES == 0x20
 
 extern const Plan system_plan;
 extern const Plan manager_plan;
+// pit_lane.cpp: whether the manager plan's release hook went on, and the plan's owner_ready, which remembers the grown
+// manager for that hook.
+bool manager_hooks_ready();
+void manager_owner_ready(void *owner, uint32_t size);
 // QA lifecycle probe. Only the owner allocation grows. Native high-slot consumers are still a separate prerequisite.
 extern const Plan pair_owner_probe;
 

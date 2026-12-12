@@ -290,6 +290,26 @@ int main()
     expect(pit::stock_manager_header_alias(54) == pit::MANAGER_SIZE - 8, "the diagnostic can read the final header word");
     expect(pit::stock_manager_header_alias(55) == 0 && pit::stock_manager_header_alias(UINT32_MAX) == 0,
            "the diagnostic never computes a lookup outside the manager allocation");
+    {
+        uint64_t cursor = pit::MANAGER_SIZE;
+        cap::ExtLayout l;
+        char error[160] = {};
+        expect(cap::extension_place(pit::MANAGER_RECORDS, pit::MANAGER_SIZE, cursor, l, error, sizeof error),
+               "the manager's record extension fits its owner");
+        expect(l.start == pit::MANAGER_SIZE && l.gap == 0x1c0 && l.end == 0xca0 + 37 * 0x10,
+               "records 27..63 follow the stock 0xca0 bytes, 0x1c0 past the stock end");
+        expect(cap::slot_offset(pit::MANAGER_RECORDS, l, 26) == 0xad0, "record pair 26 stays in place");
+        expect(cap::slot_offset(pit::MANAGER_RECORDS, l, 27) == 0xca0, "record pair 27 is the first extension slot");
+        expect(cap::slot_offset(pit::MANAGER_RECORDS, l, 64) < 0, "there is no record pair 64");
+        uint64_t mgr = 0x10000, table = mgr + pit::MANAGER_PAIRS_OLD;
+        expect(cap::scaled_limit(pit::MANAGER_RECORDS, 1) == 0x1b0, "an index scaled by 1 is the id times 0x10");
+        expect(cap::scaled_base(pit::MANAGER_RECORDS, l, table, 26 << 4, 1) + (26 << 4) + 8 == mgr + 0xad8,
+               "the link loop's [r11 + r9 + 8] reads record 26 in place");
+        expect(cap::scaled_base(pit::MANAGER_RECORDS, l, table, 27 << 4, 1) + (27 << 4) + 8 == mgr + 0xca8,
+               "and record 27 in the extension, not the manager's system link at +0xae8");
+        expect(cap::scaled_base(pit::MANAGER_RECORDS, l, table, 63 << 4, 1) + (63 << 4) + 8 == mgr + l.end - 8,
+               "record 63 is the extension's last word");
+    }
     test_system_pair_lifetime();
     test_stock_state_alias();
     test_system_pair_owner_proof();

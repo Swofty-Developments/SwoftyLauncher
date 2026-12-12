@@ -114,10 +114,10 @@ void note(int kind, void *stream, uintptr_t before)
                 (unsigned long long)at<uint64_t>(stream, 0x18), (unsigned long long)at<uint64_t>(stream, 0x20), chain);
 }
 
-uint32_t records_at()
+void *record_of(void *mgr, uint32_t v)
 {
-    return cap::applied(pit::manager_plan) ? cap::offset_of(pit::manager_plan, pit::MANAGER_PAIRS_OLD + 8)
-                                           : pit::MANAGER_PAIRS_OLD + 8;
+    auto *pair = static_cast<uint8_t *>(cap::ext::slot(pit::manager_plan, 0, reinterpret_cast<uint64_t>(mgr), v));
+    return pair ? at<void *>(pair, 8) : nullptr;
 }
 
 uint32_t crew_flags(uint8_t *sys)
@@ -125,10 +125,9 @@ uint32_t crew_flags(uint8_t *sys)
     void *mgr = at<void *>(sys, SYSTEM_MANAGER);
     if (!mgr)
         return 0;
-    uint32_t records = records_at();
     uint32_t flags = 0;
     for (uint32_t v = 0; v < RECORDS; v++) {
-        void *record = at<void *>(mgr, records + v * pit::PAIR);
+        void *record = record_of(mgr, v);
         if (record && at<uint8_t>(record, CREW_READY))
             flags |= 1u << v;
     }
@@ -150,12 +149,11 @@ void field(uint8_t *sys)
         return;
     uint32_t count = uint32_t((at<uintptr_t>(list, 0x30) - at<uintptr_t>(list, 0x28)) >> 4);
     uint32_t n = cap::applied(pit::manager_plan) ? cap::VEHICLES : RECORDS;
-    uint32_t records = records_at();
     int32_t garage[cap::VEHICLES];
     int safety_car = -1;
     uint64_t key = count;
     for (uint32_t v = 0; v < n; v++) {
-        void *record = at<void *>(mgr, records + v * pit::PAIR);
+        void *record = record_of(mgr, v);
         garage[v] = record ? at<int32_t>(record, GARAGE_INDEX) : -1;
         if (garage[v] == SAFETY_CAR_GARAGE)
             safety_car = int(v);

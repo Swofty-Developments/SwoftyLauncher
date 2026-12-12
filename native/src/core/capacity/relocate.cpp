@@ -472,17 +472,21 @@ uint64_t handoff_return(const cap::ReadyHandoff &witness, uint64_t anchor)
     // The checked owner is allocated through the native allocator virtual slot +0x18.
     constexpr uint8_t allocation[] = {0xff, 0x50, 0x18};
     constexpr uint8_t near_call = 0xe8;
-    if (!anchor || !witness.allocator_call ||
-        witness.constructor_call <= witness.allocator_call + sizeof(allocation) ||
-        anchor > UINT64_MAX - witness.constructor_call - 5)
+    const bool inline_owner = !witness.constructor;
+    if (!anchor || !witness.allocator_call || anchor > UINT64_MAX - witness.allocator_call - sizeof(allocation) ||
+        (!inline_owner && (witness.constructor_call <= witness.allocator_call + sizeof(allocation) ||
+                           anchor > UINT64_MAX - witness.constructor_call - 5)))
         return 0;
     const uint64_t alloc_at = anchor + witness.allocator_call;
-    const uint64_t ctor_at = anchor + witness.constructor_call;
     const uint64_t function = function_of(anchor);
-    if (!function || function_of(alloc_at) != function || function_of(ctor_at) != function ||
+    if (!function || function_of(alloc_at) != function ||
         !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
-        !swofty::mem::readable(uintptr_t(ctor_at), 5) ||
-        std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)) ||
+        std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)))
+        return 0;
+    if (inline_owner)
+        return alloc_at + sizeof(allocation);
+    const uint64_t ctor_at = anchor + witness.constructor_call;
+    if (function_of(ctor_at) != function || !swofty::mem::readable(uintptr_t(ctor_at), 5) ||
         *reinterpret_cast<const uint8_t *>(ctor_at) != near_call)
         return 0;
     int32_t relative;
@@ -729,10 +733,11 @@ bool apply(const cap::Plan &p)
     if (cap::needs_ready(p)) {
         uint64_t at = p.ready ? swofty::api->resolve(p.ready) : 0;
         const char *why = !p.ready ? "the plan needs a ready site" : !at ? "does not resolve" : nullptr;
-        if (!why && p.ready_handoff.constructor) {
+        if (!why && p.ready_handoff.allocator_call) {
             at = handoff_return(p.ready_handoff, at);
             if (!at)
-                why = "allocator and constructor handoff does not match the running build";
+                why = p.ready_handoff.constructor ? "allocator and constructor handoff does not match the running build"
+                                                  : "allocator handoff does not match the running build";
         }
         if (!why)
             why = ready_site(p, pending, at);
