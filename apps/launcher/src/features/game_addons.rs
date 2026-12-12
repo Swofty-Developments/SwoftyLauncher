@@ -1,5 +1,6 @@
 //! The Library of a game that keeps its addons in its own store: each addon with its switch, its folder and
-//! Uninstall, installs from a file, a folder or a drop, and a clean page when there are none.
+//! Uninstall, the conflicts it loses with a way to pick it, installs from a file, a folder or a drop, and a clean page
+//! when there are none.
 
 use crate::shell::Shell;
 use crate::ui::scale::px;
@@ -9,10 +10,10 @@ use crate::ui::{EmptyState, PageHeader, Toggle, badge};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::Installed;
+use swofty_core::games::{Conflict, Installed, Won};
 use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
@@ -167,6 +168,7 @@ impl Shell {
             None => badge(IconName::Puzzle, 34., p).into_any_element(),
         };
         let author = (!m.author.is_empty()).then(|| trf!("by {author}", author = m.author));
+        let conflicts = self.side_conflict_lines(&id, p, cx);
         let used = crate::features::levels::used_text(self.levels_using(&m.id));
         let toggle = {
             let id = id.clone();
@@ -244,11 +246,75 @@ impl Shell {
                                     .text_color(p.text_muted)
                                     .truncate()
                                     .child(d)
-                            })),
+                            }))
+                            .children(conflicts),
                     )
                     .child(menu)
                     .child(toggle),
             )
             .into_any_element()
+    }
+
+    /// A line for each conflict the addon `id` loses in the last build, with a button that gives it the target, and
+    /// for each one it has because the player picked it, with a button that takes the pick back.
+    fn side_conflict_lines(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        let name_of = |addon: &str| {
+            side.listing
+                .addons
+                .iter()
+                .find(|a| a.manifest.id == addon)
+                .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
+        };
+        let mine = |c: &&Conflict| c.lost_by(id) || (c.winner == id && c.by == Won::Pick);
+        side.listing
+            .conflicts
+            .iter()
+            .filter(mine)
+            .enumerate()
+            .map(|(n, c)| {
+                let lost = c.lost_by(id);
+                let (text, label, pick) = match lost {
+                    true => (
+                        trf!(
+                            "Loses {target} ({registry}) to {winner}",
+                            target = c.target,
+                            registry = c.registry,
+                            winner = name_of(&c.winner)
+                        ),
+                        tr("Use this one"),
+                        Some(id.to_owned()),
+                    ),
+                    false => (
+                        trf!(
+                            "Has {target} ({registry}) because you picked it",
+                            target = c.target,
+                            registry = c.registry
+                        ),
+                        tr("Undo pick"),
+                        None,
+                    ),
+                };
+                let key = c.key();
+                let button = Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
+                    .ghost()
+                    .xsmall()
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.pick_side_conflict(&key, pick.as_deref(), window, cx)
+                    }));
+                h_flex()
+                    .gap(px(6.))
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .text_color(if lost { p.warning } else { p.text_muted })
+                    .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
+                    .child(div().min_w_0().truncate().child(text))
+                    .child(button)
+                    .into_any_element()
+            })
+            .collect()
     }
 }
