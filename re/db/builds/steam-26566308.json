@@ -11199,6 +11199,12 @@
   "site_Game_MyTeamVehicleBases_SaveRecord": {
    "match": "0x2508cb3"
   },
+  "site_Game_ParameterStudioSystem_VehicleLoopNext": {
+   "match": "0x45ab7f0"
+  },
+  "site_Game_ParameterStudioSystem_VehicleSlotIndex": {
+   "match": "0x45ab818"
+  },
   "site_Game_PitLane_BoxPoseFalse": {
    "match": "0x34c6767"
   },

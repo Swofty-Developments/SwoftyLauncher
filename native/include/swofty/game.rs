@@ -25340,6 +25340,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_ParameterStudioSystem_VehicleLoopNext: Binding = Binding {
+        id: "site_Game_ParameterStudioSystem_VehicleLoopNext",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_ParameterStudioSystem_VehicleSlotIndex: Binding = Binding {
+        id: "site_Game_ParameterStudioSystem_VehicleSlotIndex",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PhysicsWorldConfigOverrides: Binding = Binding {
         id: "site_Game_PhysicsWorldConfigOverrides",
         kind: "site",

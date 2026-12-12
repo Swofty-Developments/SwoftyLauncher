@@ -250,6 +250,8 @@
 
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
+[vfx] parameter studio slot guard stands down: the parameter studio slots plan grows the studio to %u slots
+[vfx] parameter studio slot guard stands down: no car passes the game's %u slots on the Steam image (%s)
 
 [log engine/phys_nonfinite_guard.cpp]
 %s

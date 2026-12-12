@@ -184,6 +184,7 @@ UNITS = [
     Unit('result_rows', 'Session result rows past 26 rows unit test'),
     Unit('minimap_markers', 'Minimap car markers past 26 unit test'),
     Unit('broadcast_rundown_cards', 'Broadcast grid rundown cards past 26 unit test'),
+    Unit('param_studio_slots', 'Parameter studio vehicle slots past 32 unit test'),
     Unit('renderer_car_slots', 'Renderer car effects slots past 27 unit test'),
     Unit('virtual_entrant_pit', 'Virtual session entrant pit steps past 26 unit test'),
     Unit('ruleset_entries', 'Ruleset per-vehicle entries past 26 unit test'),

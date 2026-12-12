@@ -10,7 +10,9 @@
 // Three hooks: after the fill (0x14080c8a6, also reached with no renderer or no cars) the core finds the component of
 // each car from 27 up to the parameter studio's vehicle slots and keeps it in a side table for that renderer; Slot58's
 // clamp takes the count up to the same limit, so the instance pools and the walk cover those cars; the walk's slot load
-// takes a car from 27 on from the side table. A session of 27 cars or fewer runs the game's code unchanged.
+// takes a car from 27 on from the side table. A session of 27 cars or fewer runs the game's code unchanged. The limit
+// is the studio's 32 slots, or VEHICLES when the parameter studio slots plan (param_studio_slots_attach.inc, installed
+// first) attached.
 //
 // The vehicle table plan (vehicle_table.hpp) points the fill's count read and table load and Slot58's count read at its
 // block, so each of those three reads may target either the game's global or the block; the core reads the cars where
@@ -68,6 +70,7 @@ constexpr VehicleRead VEHICLE_READS[] = {{"fill count", FILL_COUNT_RVA, VEHICLE_
 
 constinit rs::Extras extras;
 constinit uint64_t vehicle_count = 0, vehicle_table = 0;
+constinit size_t record_slots = runtime::param_studio_slots::GAME_SLOTS;
 std::atomic<bool> filled_reported{}, walk_reported{};
 
 bool reads_cars(const VehicleRead &r, const cap::VehicleTable &live)
@@ -109,7 +112,7 @@ void fill_done(safetyhook::Context &c)
     if (!renderer)
         return;
     const size_t cars = *reinterpret_cast<const uint8_t *>(vehicle_count);
-    const size_t slots = rs::cars_for(cars);
+    const size_t slots = rs::cars_for(cars, record_slots);
     const auto *table = reinterpret_cast<const uint64_t *>(vehicle_table);
     size_t found = 0;
     for (size_t index = rs::STOCK_SLOTS; index < slots; index++) {
@@ -125,13 +128,13 @@ void fill_done(safetyhook::Context &c)
 void walk_count(safetyhook::Context &c)
 {
     const size_t cars = uint8_t(c.rcx);
-    const size_t walked = rs::cars_for(cars);
+    const size_t walked = rs::cars_for(cars, record_slots);
     c.rax = walked;
     c.rip = image_base() + WALK_RESERVE_RVA;
     if (cars > rs::STOCK_SLOTS && !walk_reported.exchange(true))
         swofty::log("[cap] %s: per-car effects for %zu of %zu cars, the parameter studio keeps %zu vehicle slots (logged "
                     "once)",
-                    NAME, walked, cars, rs::RECORD_SLOTS);
+                    NAME, walked, cars, record_slots);
 }
 
 void walk_slot(safetyhook::Context &c)
@@ -156,6 +159,8 @@ void install()
         for (const VehicleRead &r : VEHICLE_READS)
             if (!reads_cars(r, live))
                 return;
+    record_slots =
+        runtime::param_studio_slots::slots_for(runtime::param_studio_slots::plan_attached.load(std::memory_order_acquire));
     vehicle_count = live.count ? live.count : image_base() + VEHICLE_COUNT_RVA;
     vehicle_table = live.table ? live.table : image_base() + VEHICLE_TABLE_RVA;
     const exact_attach::ExactHook hooks[] = {{{FILL_DONE_RVA, FILL_DONE}, fill_done},
@@ -164,7 +169,7 @@ void install()
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots"))
         return;
     swofty::log("[cap] %s attached: per-car effects for up to %zu cars, the slots past the renderer's %zu kept beside it", NAME,
-                rs::LIMIT, rs::STOCK_SLOTS);
+                rs::limit_for(record_slots), rs::STOCK_SLOTS);
 }
 
 } // namespace renderer_car_slots_attach

@@ -11,17 +11,22 @@
 // renderer module slots (+0xd78..+0xe50), filled for min(cars, 27) cars, and Game_GameRendererModule_Slot58 runs the
 // per-car effects (wipers, wheel and tyre instances, wheel parameter records, lap stats) for the same min(cars, 27)
 // cars, each into the parameter studio's vehicle slot of its index. The core keeps the slots of the cars from 27 on in
-// a side table and runs the effects for every car up to the parameter studio's vehicle slots.
+// a side table and runs the effects for every car up to the parameter studio's vehicle slots: the game's 32, or
+// VEHICLES once the parameter studio slots plan grew them.
 namespace swofty_core::capacity::renderer_car_slots {
 
 inline constexpr size_t STOCK_SLOTS = 27;
-inline constexpr size_t RECORD_SLOTS = runtime::param_studio_slots::GAME_SLOTS;
-inline constexpr size_t LIMIT = RECORD_SLOTS < VEHICLES ? RECORD_SLOTS : VEHICLES;
-static_assert(LIMIT > STOCK_SLOTS);
+static_assert(runtime::param_studio_slots::GAME_SLOTS > STOCK_SLOTS);
 
-inline constexpr size_t cars_for(size_t cars) { return cars < LIMIT ? cars : LIMIT; }
+inline constexpr size_t limit_for(size_t record_slots) { return record_slots < VEHICLES ? record_slots : VEHICLES; }
 
-inline constexpr bool extra(size_t index) { return index >= STOCK_SLOTS && index < LIMIT; }
+inline constexpr size_t cars_for(size_t cars, size_t record_slots)
+{
+    const size_t limit = limit_for(record_slots);
+    return cars < limit ? cars : limit;
+}
+
+inline constexpr bool extra(size_t index) { return index >= STOCK_SLOTS && index < VEHICLES; }
 
 class Extras {
 public:
@@ -48,7 +53,7 @@ public:
 
 private:
     std::atomic<uint64_t> owner_{0};
-    std::atomic<uint64_t> slots_[LIMIT - STOCK_SLOTS] = {};
+    std::atomic<uint64_t> slots_[VEHICLES - STOCK_SLOTS] = {};
 };
 
 } // namespace swofty_core::capacity::renderer_car_slots
