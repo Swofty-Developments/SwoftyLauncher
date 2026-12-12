@@ -9,6 +9,7 @@ pub mod career;
 pub mod manifest;
 pub mod play;
 pub mod saves;
+pub mod tracks;
 pub mod volta;
 
 #[cfg(test)]
