@@ -106,6 +106,35 @@ fn the_slots_are_the_schemas_in_id_order() {
 }
 
 #[test]
+fn the_schema_takes_cooked_levels_by_package_name() {
+    use crate::games::f1_manager_24::build::schema::check;
+    let schema = schema();
+    let with =
+        |levels: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "levels": levels });
+    let jerez = "/Game/SwoftyTracks/Jerez/Lvl_Jerez";
+    assert_eq!(check(&schema, &with(json!({ "add": [jerez] }))), Ok(()));
+    assert_eq!(
+        check(&schema, &with(json!({ "add": [jerez], "keep": [] }))),
+        Ok(())
+    );
+    assert!(check(&schema, &with(json!({ "add": [] }))).is_err());
+    assert!(check(&schema, &with(json!({ "keep": ["Lighting"] }))).is_err());
+    assert!(
+        check(
+            &schema,
+            &with(json!({ "add": ["/Game/Swofty.Tracks/Lvl_Jerez"] }))
+        )
+        .is_err()
+    );
+    assert!(check(&schema, &with(json!({ "add": ["/Engine/Lvl_Jerez"] }))).is_err());
+    let track: Track = serde_json::from_value(with(json!({ "add": [jerez] }))).unwrap();
+    assert_eq!(
+        track.levels.unwrap().keep(),
+        ["Lighting_High", "Lighting_Mobile", "/FullScreenMap/"]
+    );
+}
+
+#[test]
 fn a_slot_names_its_level() {
     let s = Slot::by_key("montreal").unwrap();
     assert_eq!(

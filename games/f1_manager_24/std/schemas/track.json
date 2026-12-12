@@ -271,6 +271,17 @@
       "db": {
         "SafetyCarChance": 0.4
       }
+    },
+    {
+      "slot": "paul_ricard",
+      "base": "bahrain",
+      "layout": "lines/jerez.bin",
+      "name": "Jerez",
+      "levels": {
+        "add": [
+          "/Game/SwoftyTracks/Jerez/Lvl_Jerez"
+        ]
+      }
     }
   ]
 }
