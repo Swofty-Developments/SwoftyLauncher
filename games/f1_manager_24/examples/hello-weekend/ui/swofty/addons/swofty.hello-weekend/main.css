@@ -1,0 +1,61 @@
+.hello-weekend {
+    display: flex;
+    flex-direction: column;
+    min-width: 26vh;
+    padding: 1.2vh 1.6vh;
+    margin-top: 8vh;
+    background-color: rgba(14, 16, 24, 0.86);
+    border-left: 0.4vh solid var(--f1Red, #e10600);
+    font-family: F1Font, sans-serif;
+    color: var(--whiteColor, #ffffff);
+}
+
+.hello-weekend-title {
+    font-family: DisplayFont, F1Font, sans-serif;
+    font-size: 1.4vh;
+    letter-spacing: 0.2vh;
+    color: rgba(255, 255, 255, 0.6);
+    margin-bottom: 0.6vh;
+}
+
+.hello-weekend-row {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    font-size: 1.9vh;
+}
+
+.hello-weekend-value {
+    margin-left: 2vh;
+}
+
+.hello-weekend-flag {
+    margin-top: 0.6vh;
+    font-size: 1.5vh;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.hello-weekend-flag-YellowFlag,
+.hello-weekend-flag-SafetyCarStart,
+.hello-weekend-flag-SafetyCarEndingSoon,
+.hello-weekend-flag-VirtualSafetyCarStart,
+.hello-weekend-flag-VirtualSafetyCarEndingSoon {
+    color: #ffd400;
+}
+
+.hello-weekend-flag-RedFlag {
+    color: #ff3b30;
+}
+
+.hello-weekend-page {
+    display: flex;
+    flex-direction: column;
+    font-size: 1.9vh;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.hello-weekend-page-title {
+    font-size: 2.4vh;
+    color: var(--whiteColor, #ffffff);
+    margin-bottom: 1.2vh;
+}
