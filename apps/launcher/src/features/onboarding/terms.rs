@@ -86,9 +86,9 @@ fn overcooked_2_terms(p: Palette) -> Div {
 fn f1_manager_24_terms(p: Palette) -> Div {
     paragraph(
         tr(
-            "For F1 Manager 2024, the launcher keeps your addons in the game's Saved folder in your app \
-            data, where the game loads mods from, so they stay between sessions. The game's own files are \
-            never changed, and Settings can take the addons back out at any time.",
+            "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game \
+            loads mods from, so they stay between sessions. The game's own files are never changed, and \
+            Settings can take the addons back out at any time.",
         ),
         p,
     )
