@@ -146,9 +146,11 @@ OR A DRIVER   any of the 20 race drivers
 HEADLINE      Verstappen: we are ready for Bahrain
 STORY         The story. A blank line starts a new paragraph.
 PICTURE       No picture · Team principal · Starting grid · Headquarters · FIA logo · F1 logo
-              Add the sender's card
+              Add the sender's card (a driver) · Add the team's card (a team)
               Important: the game waits until it's read
 ```
+
+![The News desk: News article or Mail, the sender, headline, story, picture and Important](/screenshots/f1-manager-2024/db-editor-news-desk.png)
 
 A driver's face or a team's logo shows on the mail in the game. **Add to the inbox** puts the story in the career, `Added to the inbox. Save to write it into the career.`, and **Save** writes it into the save.
 
@@ -174,7 +176,7 @@ swofty --game f1_manager_24 career news cleanup --yes                     # move
 
 `--from` takes `swofty`, `fia`, `board`, `team:<TeamID>`, `staff:<StaffID>` or `name:<any name>`. `--important` makes the game wait until it is read, and `--dry-run` shows the story and writes nothing.
 
-<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). A launcher shot of the Inbox and the News desk is still wanted. Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
+<!-- TODO(docs): pinning is left out (editor-news may hide the Pin button). The Inbox and News desk are the editor-news lane's core career/news.rs and launcher save_editor/desk.rs, offered in 3368c8eda (PROVEN), race drivers only 5f7be4148; proven in run 20261212-142836-editor-news (six mails, cards, pictures, read, restore, one day advanced). The in-game shots are proof/editor-news/20261212-142836-editor-news/03 and 04 (sample career). The News desk shot is preview d087deafb/d-04-composer (sample career, cropped above the mail list and bottom bar); the card checkbox shows only for a driver or a team (desk.rs card_label). A launcher shot of the Inbox waits on the mail subject fix (the sample career's welcome mail shows its raw key). Text with | [ ] is refused until the string-route proof (5c6d52a9e, not in feat). -->
 
 ## Change a value
 
