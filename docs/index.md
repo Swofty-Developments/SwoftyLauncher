@@ -2,7 +2,7 @@
 layout: false
 title: Swofty Launcher
 titleTemplate: Addons and mods on Windows and Linux
-description: Swofty Launcher brings mod support to F1 25 and Overcooked 2 on Windows and Linux. In F1 25, addons change the game's data and engine, mods and community tracks drop onto the Mods page, and profiles keep separate setups.
+description: Swofty Launcher brings mod support to F1 25, Overcooked 2 and F1 Manager 2024 on Windows and Linux. In F1 25, addons change the game's data and engine, mods and community tracks drop onto the Mods page, and profiles keep separate setups.
 
 screenshots:
   hero:
@@ -34,7 +34,7 @@ links:
   - { icon: github, text: Source Code, link: https://github.com/Swofty-Developments/SwoftyLauncher }
   - { icon: tag, text: Releases, link: https://github.com/Swofty-Developments/SwoftyLauncher/releases }
 
-intro: Swofty Launcher is a <em>launcher and mod loader</em> for <em>F1 25</em> and <em>Overcooked 2</em> on <em>Windows and Linux</em>. Pick a game in the corner of the launcher, install its <em>addons</em> and <em>mods</em>, and press <em>Play</em>. Modded F1 25 is <em>offline only</em>, and launching from Steam stays vanilla.
+intro: Swofty Launcher is a <em>launcher and mod loader</em> for <em>F1 25</em>, <em>Overcooked 2</em> and <em>F1 Manager 2024</em> on <em>Windows and Linux</em>. Pick a game in the corner of the launcher, install its <em>addons</em> and <em>mods</em>, and press <em>Play</em>. Modded F1 25 is <em>offline only</em>, and launching from Steam stays vanilla.
 
 platforms:
   - { icon: windows, text: Windows 10 and 11 }
@@ -115,6 +115,36 @@ featureGames:
         title: Play together
         details: The host's custom level loads for <em>every player on Swofty Launcher</em>, and the lobby shows who is missing an addon.
         link: /overcooked-2/levels/online
+  - name: F1 Manager 2024
+    art: /games/f1-manager-2024.png
+    summary: UI addons on Swofty Core, database and track addons, and a DB Editor for career saves.
+    docs: /f1-manager-2024/
+    docsText: F1 Manager 2024 docs
+    features:
+      - icon: chip
+        title: Swofty Core
+        details: Loads with the game's interface, starts every addon and adds a <em>SWOFTY</em> menu to the main menu.
+        link: /f1-manager-2024/core
+      - icon: code
+        title: UI addons
+        details: Plain <em>JavaScript</em> and <em>CSS</em> on the game's own Preact. Mount components over the race weekend and read the live race.
+        link: /f1-manager-2024/addons/
+      - icon: data
+        title: DB Editor
+        details: Open a <em>career save</em> and change drivers, staff, teams, facilities, the car and the calendar, with a backup before every save.
+        link: /f1-manager-2024/guide/db-editor
+      - icon: flag
+        title: Custom tracks
+        details: Track addons fill the free <em>Sochi</em> and <em>Paul Ricard</em> slots or replace a stock track.
+        link: /f1-manager-2024/guide/tracks
+      - icon: sliders
+        title: Database addons
+        details: SQL and JSON changes to the game's database, merged in load order at <em>Play</em>.
+        link: /f1-manager-2024/addons/database
+      - icon: layers
+        title: Kept in the game
+        details: Addons stay in the game's <em>~mods</em> folder, and Steam's own Play loads them too. <em>Restore game files</em> takes them out.
+        link: /f1-manager-2024/guide/playing#the-files-stay
 
 developers:
   text: Swofty Launcher is <em>open source</em>, with a hook system built for modders. Addons <em>hook game functions by name</em>, with <em>priorities</em> and <em>chaining</em> so several addons can change the same function.
