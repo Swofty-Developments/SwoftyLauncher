@@ -84,10 +84,11 @@ pub fn options(store: &Store, a: &Stored) -> Map<String, Value> {
     values
 }
 
-/// What the files Play places are made from, as one line: the copy, the addons on in load order with their
-/// versions, the time their manifests and option values last changed, and the launcher. Apply compares it with the
+/// What the files Play places are made from, as one line: the copy and the folder `dir` they go in, the player's
+/// picks, the addons on in load order with their versions, the time their manifests and option values last changed,
+/// and the launcher. Apply compares it with the
 /// one it last applied to see whether the addons changed.
-pub fn inputs(store: &Store, game_dir: &Path, launcher: &str) -> String {
+pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> String {
     let changed = |p: &Path| {
         std::fs::metadata(p)
             .and_then(|m| m.modified())
@@ -99,10 +100,7 @@ pub fn inputs(store: &Store, game_dir: &Path, launcher: &str) -> String {
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
         format!("picks {}", changed(&store.picks_path())),
-        format!(
-            "into {}",
-            super::files_dir(game_dir).map_or_else(|e| e.to_string(), |d| d.display().to_string())
-        ),
+        format!("into {}", dir.display()),
     ];
     for a in store.on() {
         let id = &a.manifest.id;

@@ -180,11 +180,17 @@ fn launcher() -> String {
     crate::updates::release::current_version().to_string()
 }
 
-/// Builds the addons on in `root` and applies the build to the copy in `game_dir`; with no addon on, takes every
-/// file the launcher placed back out. Gives a line for what it built and each change.
+/// Builds the addons on in `root` and applies the build to the copy in `game_dir`, in the folder Play keeps the
+/// files in; with no addon on, takes every file the launcher placed back out. Gives a line for what it built and
+/// each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
+    apply_into(root, game_dir, &super::files_dir(game_dir)?)
+}
+
+/// [`apply_now`] into the folder `dir`; files kept in another folder come out of it.
+pub fn apply_into(root: &Path, game_dir: &Path, dir: &Path) -> Result<Vec<String>> {
     let store = Store::new(root);
-    let inputs = addons::inputs(&store, game_dir, &launcher());
+    let inputs = addons::inputs(&store, game_dir, dir, &launcher());
     if store.on().is_empty() {
         return match Applied::read(&store) {
             Some(_) => applied::restore(&store, &inputs),
@@ -202,8 +208,7 @@ pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
             src: p.src,
         })
         .collect();
-    let dir = super::files_dir(game_dir)?;
-    lines.extend(applied::apply(&store, game_dir, &dir, &wanted, &inputs)?);
+    lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
     Ok(lines)
 }
 
@@ -326,11 +331,16 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 /// the player's picks or the copy changed since the last apply (and takes everything out when no addon is on). Gives
 /// a line for each thing done.
 pub fn tidy(root: &Path) -> Vec<String> {
-    tidy_with(root, &running(), play_copy(root).as_deref())
+    tidy_with(
+        root,
+        &running(),
+        play_copy(root).as_deref(),
+        super::Place::current(),
+    )
 }
 
-/// [`tidy`] with the processes `running` and the copy Play uses, `copy`.
-pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>) -> Vec<String> {
+/// [`tidy`] with the processes `running`, the copy Play uses, `copy`, and the place it keeps the files in.
+pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: super::Place) -> Vec<String> {
     let store = Store::new(root);
     if !running.is_empty() {
         return Vec::new();
@@ -348,11 +358,18 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>) -> Vec<S
     if before.is_none() && store.on().is_empty() {
         return lines;
     }
-    let inputs = addons::inputs(&store, copy, &launcher());
+    let dir = match place.dir(copy) {
+        Ok(dir) => dir,
+        Err(e) => {
+            lines.push(format!("could not apply the addons to {}: {e}", copy.display()));
+            return lines;
+        }
+    };
+    let inputs = addons::inputs(&store, copy, &dir, &launcher());
     if before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy) {
         return lines;
     }
-    match apply_now(root, copy) {
+    match apply_into(root, copy, &dir) {
         Ok(done) => lines.extend(done),
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
     }
@@ -370,7 +387,10 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
     }
     let store = Store::new(root);
     let inputs = play_copy(root)
-        .map(|copy| addons::inputs(&store, &copy, &launcher()))
+        .and_then(|copy| {
+            let dir = super::files_dir(&copy).ok()?;
+            Some(addons::inputs(&store, &copy, &dir, &launcher()))
+        })
         .unwrap_or_default();
     let _held = applying();
     applied::restore(&store, &inputs)
