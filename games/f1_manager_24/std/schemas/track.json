@@ -234,7 +234,7 @@
       }
     },
     "time_of_day": {
-      "description": "When the slot's sessions run, which the game's sky and weather follow. `day` runs them all in daylight. `night` keeps the base track's night sessions, and on a base raced by day it runs practice 2, qualifying and the race at night the way Bahrain does. Left out, the sessions run when the base track's do: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar are raced at night.",
+      "description": "When the slot's sessions run, which the game's lighting follows. `day` runs them all in daylight. `night` keeps the base track's night sessions, and on a base raced by day it runs practice 2, qualifying and the race at night the way Bahrain does. Left out, the sessions run when the base track's do: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar are raced at night.",
       "enum": [
         "day",
         "night"

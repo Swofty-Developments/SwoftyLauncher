@@ -196,7 +196,7 @@ pub struct Track {
     pub translations: BTreeMap<String, Names>,
     #[serde(default)]
     pub levels: Option<Levels>,
-    /// When the slot's sessions run, which the game's sky follows; the base track's sessions when left out.
+    /// When the slot's sessions run, which the game's lighting follows; the base track's sessions when left out.
     #[serde(default)]
     pub time_of_day: Option<TimeOfDay>,
 }
