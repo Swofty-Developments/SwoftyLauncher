@@ -174,6 +174,7 @@ The game reads the energy a car may deploy per lap (`DeployLimitMGUK` in the han
 ```
 
 - A profile holds only while its track is raced and only in sessions of its setup mode (`f1_26` or `f1`), so other tracks and the cars of other setup modes keep their own limit. Without the keys nothing is written.
+- A season's cars run their own setup mode, and the launcher can't tell which generation's values they use. To reach them, give a key an object of setup modes instead of a number: `"DeployLimitMGUK": { "f1_26": 64000000, "swofty_f1": 12000000 }` writes one profile per mode. A setup mode named twice, in one key and the other, fails the build.
 - The keys need the in-game core; a build without it leaves the limit alone.
 - A value that isn't an energy above 0 and at most 100 MJ fails the build and names the track and the key.
 - The battery (`EnergyStoreCapacity`) is not changed, so a higher deploy limit only pays off when the track's harvest limit lets the car recover the energy within the lap.
