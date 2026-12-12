@@ -32,6 +32,8 @@ With no addon installed, the Library says `No F1 Manager 2024 addons yet` and `F
 
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
+- **Settings**: select an addon. Its panel, beside the list or under its row in a narrow window, has its name, version, author and description, and its **SETTINGS**: its options, with `Changes apply the next time the game starts`, or `Changes apply once Hello Weekend is on` while it is off. **Reset to defaults** shows once one is changed. An addon with none says `Bahrain Reverse has no settings.` The values are kept in `addon-data/<id>/options.json`.
+- **Conflicts**: an addon that loses a [conflict](/f1-manager-2024/std/conflicts) says so on its row, such as `Its fastest lap banner is replaced by Hello Weekend's`, with **Use this one**.
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`; in an addon's menu, that addon's folder.
 - **Uninstall**, in an addon's menu: removes the addon's folder. Its data folder, `addon-data/<id>/`, stays.
 
@@ -167,7 +169,7 @@ F1 Manager 2024 started while the addons were being built; they apply when it cl
 
 **Remove addon files** takes every file the launcher placed back out of `Saved/Paks`, and the folder when it is empty. The game then loads only its own files and yours.
 
-Open **Settings → Game**. With F1 Manager 2024 picked, its group comes after **Starting the game** and before the **F1 25** settings:
+Open **Settings → Game**. With F1 Manager 2024 picked, its group comes after **Starting the game** and before the **F1 25** settings, which show only when the launcher finds F1 25:
 
 ```text
 F1 Manager 2024
@@ -203,7 +205,7 @@ With nothing placed, it says `restored: nothing of the launcher's is left in …
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog); the Settings → Game order, the None row and the Profiles note from the polish lane's 97776e93c, the empty Library from ef5f1b416, No addons on from 371dbba52 (sections.rs, game_addons.rs, play_bar/side.rs; not in a screenshot yet). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The `game arguments:` line and the track addon's lines are from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/play-143637.log, lines of its broadcast overlay addon left out). The dry-run's `-dx12` start line is from launch 8b691cf57's play.rs, not a run: replace it with the preview's final run's ~/preview-run/dry-run.log (copied into proof/preview/<commit>/). -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog); the Settings → Game order, the None row and the Profiles note from the polish lane's 97776e93c, the empty Library from ef5f1b416, No addons on from 371dbba52, the F1 25 group hidden without F1 25 from 80e538c8b, the addon panel and conflict lines from 061519a73 (sections.rs, game_addons.rs, play_bar/side.rs; not in a screenshot yet). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The `game arguments:` line and the track addon's lines are from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/play-143637.log, lines of its broadcast overlay addon left out). The dry-run's `-dx12` start line is from launch 8b691cf57's play.rs, not a run: replace it with the preview's final run's ~/preview-run/dry-run.log (copied into proof/preview/<commit>/). -->
 
 ## The SWOFTY menu
 
