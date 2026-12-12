@@ -19,6 +19,9 @@ use swofty_core::addons::import::{self, Route};
 use swofty_core::profile::VANILLA;
 use swofty_i18n::{fill, tr, trf, trn};
 
+/// The list column width below which the toolbar's dropdowns show only their icons.
+const COMPACT_AT: f32 = 800.;
+
 impl Shell {
     pub(crate) fn pick_addons(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
@@ -171,13 +174,13 @@ impl Shell {
         let flagged = self.fix_bar(p, cx);
         let mut query = self.addons.search.read(cx).value().trim().to_lowercase();
         let highlight = self.sync_highlight(&mut query, cx);
+        self.keep_panel_addon(&query);
         let subtitle = self.addons_subtitle();
         let actions = self.header_actions(cx);
         let pending = self.pending_note(p);
         let saves = self.saves_banner(false, p, cx);
         let tracks = self.tracks_note(p, cx);
         let updates = self.updates_strip(p, cx).or_else(|| self.vanilla_note(p, cx));
-        let toolbar = self.toolbar(&query, p, cx);
         let split = self.layout.content_width >= SPLIT_AT;
         let selected = self.navigation.open_addon.clone().filter(|id| {
             self.library
@@ -214,6 +217,16 @@ impl Shell {
                 )
                 .into_any_element()
         });
+        let side = match detail {
+            Some(_) => super::panel_fit::panel_width(self.layout.content_width) + 20.,
+            None => 0.,
+        };
+        let toolbar = self.toolbar(
+            &query,
+            self.layout.content_width - 2. * GUTTER - side < COMPACT_AT,
+            p,
+            cx,
+        );
         v_flex()
             .size_full()
             .child(self.header(Page::Addons.label(), subtitle, actions, p))
@@ -222,7 +235,6 @@ impl Shell {
             .children(flagged)
             .children(updates)
             .children(tracks)
-            .child(toolbar)
             .child(
                 h_flex()
                     .flex_1()
@@ -231,7 +243,15 @@ impl Shell {
                     .px(px(GUTTER))
                     .pb(px(20.))
                     .gap(px(20.))
-                    .child(list)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(toolbar)
+                            .child(self.notch_anchor(cx))
+                            .child(div().flex_1().min_h_0().flex().child(list)),
+                    )
                     .children(detail),
             )
             .into_any_element()

@@ -7,7 +7,6 @@ use crate::shell::Shell;
 use crate::ui::scale::px;
 use crate::ui::side_scroll;
 use crate::ui::theme::{Palette, palette};
-use crate::ui::tokens::space::GUTTER;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -98,8 +97,9 @@ impl Shell {
     }
 
     /// Over the list: the search with the Type, Source and Sort pills and New folder beside it, then
-    /// one row of chips: the state segments and a chip for each category.
-    pub(super) fn toolbar(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// one row of chips: the state segments and a chip for each category. `compact` leaves the pills
+    /// and New folder only their icons.
+    pub(super) fn toolbar(&self, query: &str, compact: bool, p: Palette, cx: &mut Context<Self>) -> Div {
         let vanilla = self.vanilla();
         let search = div().flex_1().min_w(px(220.)).max_w(px(560.)).child(
             Styled::h(Input::new(&self.addons.search).cleanable(true), px(SEARCH_H))
@@ -115,10 +115,9 @@ impl Shell {
             .gap(px(8.))
             .items_center()
             .child(search)
-            .child(div().flex_1())
-            .child(self.type_pill(query, p, cx))
-            .child(self.source_pill(query, p, cx))
-            .child(self.sort_pill(p, cx))
+            .child(div().ml_auto().child(self.type_pill(query, compact, p, cx)))
+            .child(self.source_pill(query, compact, p, cx))
+            .child(self.sort_pill(compact, p, cx))
             .when(!vanilla, |d| {
                 d.child(
                     Button::new("new-folder")
@@ -126,12 +125,14 @@ impl Shell {
                         .h(px(CHIP_H))
                         .rounded(px(CHIP_H / 2.))
                         .icon(IconName::FolderPlus)
-                        .label(tr("New folder"))
+                        .map(|b| match compact {
+                            true => b.tooltip(tr("New folder")),
+                            false => b.label(tr("New folder")),
+                        })
                         .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
                 )
             });
         v_flex()
-            .px(px(GUTTER))
             .pb(px(12.))
             .gap(px(10.))
             .flex_shrink_0()
@@ -319,7 +320,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn type_pill(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn type_pill(&self, query: &str, compact: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let options: Vec<(Facet, usize, bool)> = Type::ALL
             .into_iter()
             .map(Facet::Type)
@@ -339,6 +340,7 @@ impl Shell {
             IconName::Shapes,
             select_label(tr("Type"), &current),
             !current.is_empty(),
+            compact,
             p,
         )
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -375,7 +377,7 @@ impl Shell {
         .into_any_element()
     }
 
-    fn source_pill(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn source_pill(&self, query: &str, compact: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let current = chosen(&self.addons.facets, Group::Source);
         let options: Vec<(Facet, usize, bool)> = Source::ALL
             .into_iter()
@@ -388,6 +390,7 @@ impl Shell {
             IconName::HardDriveDownload,
             select_label(tr("Source"), &current),
             !current.is_empty(),
+            compact,
             p,
         )
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -429,7 +432,7 @@ impl Shell {
         .into_any_element()
     }
 
-    fn sort_pill(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn sort_pill(&self, compact: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let sort = self.addons.sort;
         let shell = cx.entity().downgrade();
         pill(
@@ -437,6 +440,7 @@ impl Shell {
             IconName::ArrowUpDown,
             sort.label().to_owned(),
             sort != Sort::LoadOrder,
+            compact,
             p,
         )
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -467,16 +471,19 @@ impl Shell {
     }
 }
 
-/// A dropdown that looks like a chip: rounded, an icon, its value and a caret, tinted while it
-/// filters.
-fn pill(id: &'static str, icon: IconName, label: String, active: bool, p: Palette) -> Button {
+/// A dropdown that looks like a chip: rounded, an icon, its value (only as a tooltip when
+/// `compact`) and a caret, tinted while it filters.
+fn pill(id: &'static str, icon: IconName, label: String, active: bool, compact: bool, p: Palette) -> Button {
     Button::new(id)
         .outline()
         .h(px(CHIP_H))
         .px(px(12.))
         .rounded(px(CHIP_H / 2.))
         .icon(Icon::new(icon).size(px(14.)))
-        .label(label)
+        .map(|b| match compact {
+            true => b.w(px(56.)).tooltip(label),
+            false => b.label(label),
+        })
         .dropdown_caret(true)
         .when(active, |b| {
             b.bg(p.accent.opacity(0.14))

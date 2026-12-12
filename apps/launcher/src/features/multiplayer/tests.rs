@@ -82,6 +82,7 @@ fn room(members: u32, max: u32, digest: Option<&str>) -> RoomSummary {
             ..RoomAddons::default()
         }),
         created_at: 0,
+        players: Vec::new(),
     }
 }
 
@@ -385,6 +386,17 @@ fn a_poll_already_running_is_not_due_again() {
         ..Lobby::default()
     };
     assert!(!lobby.game_due(now) && !lobby.rooms_due(now) && !lobby.print_due());
+}
+
+#[test]
+fn a_previewed_room_list_is_never_polled_over() {
+    let now = Instant::now();
+    let mut lobby = Lobby {
+        rooms_previewed: true,
+        ..Lobby::default()
+    };
+    lobby.refresh();
+    assert!(!lobby.rooms_due(now));
 }
 
 #[test]

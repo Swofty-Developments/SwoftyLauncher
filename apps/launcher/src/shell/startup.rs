@@ -187,9 +187,11 @@ impl Shell {
                 highlight: None,
                 transition: 0,
                 profile_from: Page::News,
+                profile_outside: false,
                 frost: false,
                 frost_seq: 0,
                 notice_tab: Default::default(),
+                notch: Default::default(),
             },
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);
@@ -222,12 +224,12 @@ impl Shell {
                 shell.open_page(Page::Moderation, cx);
                 shell.tt.view = crate::features::time_trial::View::Reports;
             }
-            Ok("profile") => shell.open_profile(None, cx),
+            Ok("profile") => shell.open_profile_outside(None, cx),
             Ok(page) if page.starts_with("join:") => {
                 shell.join_from_invite(page.trim_start_matches("join:").to_owned(), false, window, cx);
             }
             Ok(page) if page.starts_with("profile:") => {
-                shell.open_profile(Some(page.trim_start_matches("profile:").to_owned()), cx);
+                shell.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);
             }
             Ok(page) if page.starts_with("addon:") => shell.open_addon_link(&page["addon:".len()..], cx),
             Ok(page) if page.starts_with("section:") => {

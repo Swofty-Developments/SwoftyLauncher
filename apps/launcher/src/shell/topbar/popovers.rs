@@ -157,9 +157,20 @@ impl Shell {
                 }))
         });
         let game_busy = self.game_busy();
+        let banner = self.social.data.me.as_ref().map(|me| {
+            self.banner_fill(
+                &crate::features::social::profile::Banner::of(&me.user, p),
+                None,
+                p,
+            )
+            .h(px(44.))
+            .mb(px(4.))
+            .rounded(px(6.))
+        });
         self.panel(p)
             .w(px(260.))
             .p(px(8.))
+            .children(banner)
             .child(header)
             .child(rule())
             .children(status_rows)

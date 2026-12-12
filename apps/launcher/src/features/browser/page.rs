@@ -1,7 +1,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
@@ -10,16 +9,27 @@ use super::Browser;
 use super::authors::View;
 use crate::features::ads::Unit;
 use crate::shell::Shell;
-use crate::ui::PageHeader;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
+use crate::ui::tokens::space::GUTTER;
 
-/// The widest the search field in Discover's header grows.
-const SEARCH_W: f32 = 560.;
+/// The share of the page's width the search takes.
+const SEARCH_SHARE: f32 = 0.6;
+const SEARCH_MIN: f32 = 560.;
+const SEARCH_MAX: f32 = 900.;
+/// The room the title and the count, and Creators, each keep beside a centred search.
+const SEARCH_SIDE: f32 = 250.;
 /// How far the top bar's sub-row reaches down over the top of the page.
 const SUB_ROW_OVERLAP: f32 = 20.;
-/// The narrowest page that names the star sync beside its icon.
-const STARS_TEXT_MIN: f32 = 1400.;
+/// The gap between the sub-row and a search in the title row under it.
+const SUB_ROW_GAP: f32 = 12.;
+
+/// How wide the search is on a page `content` wide, and whether it fits centred in the title row; otherwise it takes
+/// a row of its own under the title.
+pub(super) fn search_fit(content: f32) -> (f32, bool) {
+    let width = (content * SEARCH_SHARE).clamp(SEARCH_MIN, SEARCH_MAX);
+    (width, content - width >= SEARCH_SIDE * 2.)
+}
 
 impl Shell {
     pub(crate) fn browser_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -50,7 +60,8 @@ impl Shell {
                 self.browser_grid(p, cx),
             ),
         };
-        let filters_open = grid && self.browser.filters_open;
+        let header = self.discover_header(grid, band.is_some(), p, cx);
+        let filters = grid.then(|| self.filter_row(p, cx));
         v_flex()
             .size_full()
             .children(band.map(|band| div().pt(px(SUB_ROW_OVERLAP)).child(band)))
@@ -59,70 +70,80 @@ impl Shell {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .child(self.discover_header(grid, p, cx))
-                    .when(grid, |d| d.children(self.active_filters(p, cx)))
-                    .children(self.trouble_banner(p, cx))
+                    .child(header)
+                    .children(filters)
                     .children(back)
                     .child(content)
                     .when(self.browser.activity_open, |d| {
                         d.child(self.activity_panel(p, cx))
-                    })
-                    .when(filters_open, |d| d.child(self.filters_popover(p, cx))),
+                    }),
             )
             .into_any_element()
     }
 
-    /// Discover's title row: the title and count on the left, the search centred, and the filters and icon
-    /// buttons on the right. Only All addons searches and filters.
-    fn discover_header(&self, grid: bool, p: Palette, cx: &mut Context<Self>) -> PageHeader {
-        let search = grid.then(|| {
-            div().flex_1().max_w(px(SEARCH_W)).min_w(px(180.)).child(
-                Input::new(&self.browser.search).cleanable(true).prefix(
-                    Icon::new(IconName::Search)
-                        .size(px(14.))
-                        .text_color(p.text_placeholder),
-                ),
-            )
+    /// The count line under the title: how many addons the filters show while any are on.
+    fn discover_count(&self) -> String {
+        let b = &self.browser;
+        let shown = b.grid_cache.as_ref().and_then(|cache| {
+            let filtering = !cache.query.is_empty() || !b.facets.is_empty() || b.tab.is_some() || b.hide_code;
+            filtering.then_some(cache.shown.len())
         });
-        let icon = |id: &'static str, icon: IconName, tip: &'static str, on: bool| {
-            Button::new(id)
-                .map(|b| if on { b.outline() } else { b.ghost() })
-                .tap_sm()
-                .icon(icon)
-                .tooltip(tip)
-        };
-        let actions = h_flex()
-            .gap(px(6.))
-            .when(grid, |d| d.child(self.filters_button(p, cx)))
-            .child(self.stars_status(self.layout.content_width >= STARS_TEXT_MIN, p, cx))
-            .child(
-                icon(
-                    "browser-creators",
-                    IconName::Users,
-                    tr("Creators"),
-                    *self.browser.trail.view() == View::Creators,
+        b.subtitle(shown)
+    }
+
+    /// Discover's title row: the title and count on the left, the search centred and Creators on the right, clear of
+    /// the sub-row above. On a narrow page the search and Creators take a row of their own under the title. Only All
+    /// addons searches.
+    fn discover_header(
+        &mut self,
+        grid: bool,
+        banded: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let creators = Button::new("browser-creators")
+            .map(|b| {
+                if *self.browser.trail.view() == View::Creators {
+                    b.outline()
+                } else {
+                    b.ghost()
+                }
+            })
+            .tap_sm()
+            .icon(IconName::Users)
+            .label(tr("Creators"))
+            .on_click(cx.listener(|this, _, _, cx| this.browse_creators(cx)));
+        let count = self.discover_count();
+        if !grid {
+            return self.header(tr("Discover"), count, creators, p).into_any_element();
+        }
+        let search = self.discover_search(p, cx);
+        let top = if banded { 6. } else { SUB_ROW_OVERLAP };
+        let (width, beside) = search_fit(self.layout.content_width);
+        if beside {
+            return div()
+                .flex_shrink_0()
+                .pt(px(top + if banded { 0. } else { SUB_ROW_GAP }))
+                .child(
+                    self.header(tr("Discover"), count, creators, p)
+                        .middle(Some(div().w(px(width)).child(search))),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.browse_creators(cx))),
-            )
+                .into_any_element();
+        }
+        v_flex()
+            .flex_shrink_0()
+            .pt(px(top))
+            .child(self.header(tr("Discover"), count, div(), p))
             .child(
-                icon(
-                    "browser-activity",
-                    IconName::Activity,
-                    tr("Activity"),
-                    self.browser.activity_open,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.browser.activity_open = !this.browser.activity_open;
-                    cx.notify();
-                })),
+                h_flex()
+                    .px(px(GUTTER))
+                    .pb(px(4.))
+                    .gap(px(16.))
+                    .items_center()
+                    .justify_between()
+                    .child(div().flex_1().child(search))
+                    .child(creators),
             )
-            .child(
-                icon("browser-refresh", IconName::RefreshCw, tr("Refresh"), false)
-                    .loading(self.browser.feed.fetching)
-                    .disabled(self.browser.feed.fetching)
-                    .on_click(cx.listener(|this, _, _, cx| Browser::fetch_catalog(this, cx))),
-            );
-        self.header(tr("Discover"), self.browser.subtitle(), actions, p)
-            .middle(search)
+            .into_any_element()
     }
 }

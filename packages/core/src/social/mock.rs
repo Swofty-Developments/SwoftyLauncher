@@ -1,20 +1,28 @@
 //! Made-up social data for debug builds run with `SWOFTY_SOCIAL_MOCK=1`: friends in every state, requests, a two
-//! day conversation, notifications of every kind, profiles, addon comments, room chat and reports, all relative
+//! day conversation, notifications of every kind, profiles, addon comments and reports, all relative
 //! to `now` (unix seconds) so every screen can be shown without a server.
 
 use serde_json::json;
 
+use super::client::{Muted, SocialError};
+use crate::online::server::sign_in::{Ban, Ends};
+
 use super::{
-    Activity, ActivityKind, Badge, Comment, Comments, DmPage, Event, Friend, FriendRequest, Friends,
-    Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence, Privacy,
-    Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomChat, RoomMessage, RoomRef,
-    RoomUser, Status, Unread, UserCard,
+    Activity, ActivityKind, Badge, Comment, Comments, CoopCareer, DmPage, Event, Friend, FriendRequest,
+    Friends, Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence,
+    Privacy, Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomRef, Status, Unread,
+    UserCard,
 };
 
 /// The signed-in player in mock mode.
 pub const ME: &str = "100000000000000001";
 /// The friend whose conversation is long.
 pub const JORDI: &str = "100000000000000002";
+/// Someone who is no one's friend.
+pub const STRANGER: &str = "100000000000000019";
+/// The banner picture of the friend with a Discord banner.
+const BANNER: &str = "https://cdn.swofty.net/media/swofty.f1-broadcast-overlay/1210503d7708c6e2f6fc3e393130dcd7b25c72f6f6c07a97b3f6fe615f297360.jpg";
+const LENA: &str = "100000000000000006";
 
 const MIN: i64 = 60;
 const HOUR: i64 = 60 * MIN;
@@ -27,7 +35,7 @@ struct Person {
     accent: &'static str,
 }
 
-const PEOPLE: [Person; 18] = [
+const PEOPLE: [Person; 19] = [
     person(ME, "swofty", "Swofty", "#8b7fd6"),
     person(JORDI, "jordi", "Jordi", "#4fd1b4"),
     person("100000000000000003", "ashton_r", "Ashton", "#f4b942"),
@@ -46,6 +54,7 @@ const PEOPLE: [Person; 18] = [
     person("100000000000000016", "hana_k", "Hana", "#7ba6ff"),
     person("100000000000000017", "theo", "Theo", "#4fd1b4"),
     person("100000000000000018", "lap_spammer", "Free Coins", "#f27b6b"),
+    person(STRANGER, "apex_hunter", "Apex Hunter", "#ff8a3d"),
 ];
 
 const fn person(id: &'static str, handle: &'static str, name: &'static str, accent: &'static str) -> Person {
@@ -68,6 +77,11 @@ fn card_of(p: &Person) -> UserCard {
         "ashton_r" => vec![Badge::Creator],
         _ => Vec::new(),
     };
+    let (banner_url, banner_color) = match p.handle {
+        "jordi" => (Some(BANNER.into()), Some("#2b6b5e".into())),
+        "ashton_r" => (None, Some("#b8862b".into())),
+        _ => (None, None),
+    };
     UserCard {
         id: p.id.into(),
         handle: p.handle.into(),
@@ -77,6 +91,8 @@ fn card_of(p: &Person) -> UserCard {
         badges,
         presence: None,
         role: None,
+        banner_url,
+        banner_color,
     }
 }
 
@@ -272,14 +288,18 @@ fn profile_of(id: &str, now: i64) -> Profile {
         showcase: match user.handle.as_str() {
             "swofty" => vec![
                 "swofty.f1-1990".into(),
-                "swofty.progressive-career".into(),
-                "swofty.my-team-existing-team".into(),
+                "swofty.swofty-seasons-progressive".into(),
+                "swofty.my-team-existing".into(),
+                "swofty.career-editor".into(),
             ],
             "jordi" => vec!["swofty.f1-1990".into()],
             _ => Vec::new(),
         },
         published: match user.handle.as_str() {
-            "swofty" => vec!["swofty.f1-1990".into(), "swofty.progressive-career".into()],
+            "swofty" => vec![
+                "swofty.f1-1990".into(),
+                "swofty.swofty-seasons-progressive".into(),
+            ],
             _ => Vec::new(),
         },
         stats: ProfileStats {
@@ -300,10 +320,40 @@ fn profile_of(id: &str, now: i64) -> Profile {
             _ => None,
         },
         mutual: 3,
+        coop: match user.handle.as_str() {
+            "jordi" => coop_careers(now, false).into_iter().take(2).collect(),
+            "swofty" => coop_careers(now, true),
+            _ => Vec::new(),
+        },
         privacy: None,
         status: None,
         user,
     }
+}
+
+/// The Co-op careers the signed-in player plays: two with Jordi, one with Lena. `own` names each partner, as only
+/// the player's own profile does.
+fn coop_careers(now: i64, own: bool) -> Vec<CoopCareer> {
+    let career = |id: &str, kind: &str, name: &str, season: u32, partner: &str, ago: i64| CoopCareer {
+        career_id: id.into(),
+        kind: kind.into(),
+        name: name.into(),
+        season: Some(season),
+        last_played_at: (now - ago) * 1000,
+        partner: own.then(|| card(partner)).flatten(),
+        ..Default::default()
+    };
+    vec![
+        CoopCareer {
+            addons: Some(7),
+            ..career("4127", "progressive", "Progressive", 2012, JORDI, 2 * DAY)
+        },
+        CoopCareer {
+            addons: Some(3),
+            ..career("4188", "f1_2026", "F1 2026", 2026, JORDI, 6 * DAY)
+        },
+        career("3920", "standard_2025", "Standard 2025", 2025, LENA, 19 * DAY),
+    ]
 }
 
 /// Anyone's profile by id or handle; the signed-in player's is [`me`].
@@ -395,7 +445,11 @@ pub fn conversation(user_id: &str, now: i64) -> DmPage {
             (true, 1310, "show off"),
             (false, 1311, "ghost is on the board if you want it"),
         ],
-        "100000000000000006" => vec![(true, 1200, "ready for round 3?"), (false, 1270, "after lunch!")],
+        "100000000000000006" => vec![
+            (true, 1200, "ready for round 3?"),
+            (false, 1270, "after lunch!"),
+            (false, 1271, REMOVED),
+        ],
         _ => Vec::new(),
     };
     let messages: Vec<Message> = lines
@@ -407,6 +461,7 @@ pub fn conversation(user_id: &str, now: i64) -> DmPage {
             body: (*body).into(),
             at: ms(start + minute * MIN) + i as i64,
             nonce: None,
+            removed: *body == REMOVED,
         })
         .collect();
     let read_up_to = messages.iter().rev().find(|m| m.from == ME).map(|m| m.id.clone());
@@ -458,7 +513,7 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
         (
             "200000000000000002",
             30 * HOUR,
-            "Co-op with Joaquín",
+            "Joaquín's 2008 career",
             PlayedKind::Coop,
             Friendship::None,
         ),
@@ -485,25 +540,78 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
         .collect()
 }
 
-/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton.
+/// The sentence the server answers a screened message with.
+pub const BLOCKED: &str = "This breaks the community rules (slurs or threats), so it wasn't sent.";
+
+/// The body the server puts in place of a message staff removed.
+pub const REMOVED: &str = "Message removed by staff";
+
+/// Sends a message in mock mode: one with `BLOCKME` in it is screened out the way the server blocks a slur or a
+/// threat, one with `MUTEME` meets a day-long speaking ban; any other comes back as stored.
+pub fn send_dm(user_id: &str, body: &str, nonce: &str, now_ms: i64) -> Result<Message, SocialError> {
+    if body.contains("BLOCKME") {
+        return Err(SocialError::Blocked(BLOCKED.into()));
+    }
+    if body.contains("MUTEME") {
+        return Err(SocialError::Muted(Muted {
+            message: "You can't post until tomorrow.".into(),
+            until: Ends::At(now_ms / 1000 + DAY),
+        }));
+    }
+    Ok(Message {
+        id: format!("m_{user_id}_s{now_ms}"),
+        from: ME.into(),
+        body: body.into(),
+        at: now_ms,
+        nonce: Some(nonce.into()),
+        removed: false,
+    })
+}
+
+/// The ban a mock session run with `SWOFTY_SOCIAL_MOCK=banned` meets: a week long, given an hour ago.
+pub fn ban(now: i64) -> Ban {
+    Ban {
+        reason: "Slurs in room chat".into(),
+        by: Some("Swofty".into()),
+        at: u64::try_from(now - HOUR).ok(),
+        until: Ends::At(now + 7 * DAY),
+    }
+}
+
+/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton, and
+/// staff removing Jordi's last message.
 pub fn arriving(now: i64) -> Vec<Event> {
     let ashton = "100000000000000003";
-    let user = friends(now)
-        .friends
-        .into_iter()
-        .find(|f| f.user.id == ashton)
-        .map(|f| f.user)
-        .unwrap_or_default();
-    vec![Event::Dm {
+    let friend = |id: &str| {
+        friends(now)
+            .friends
+            .into_iter()
+            .find(|f| f.user.id == id)
+            .map(|f| f.user)
+            .unwrap_or_default()
+    };
+    let mut events = vec![Event::Dm {
         message: Message {
             id: format!("m_{ashton}_live"),
             from: ashton.into(),
             body: "you around for a Monza TT battle later?".into(),
             at: now * 1000,
             nonce: None,
+            removed: false,
         },
-        user,
-    }]
+        user: friend(ashton),
+    }];
+    if let Some(last) = conversation(JORDI, now).messages.pop() {
+        events.push(Event::Dm {
+            message: Message {
+                body: REMOVED.into(),
+                removed: true,
+                ..last
+            },
+            user: friend(JORDI),
+        });
+    }
+    events
 }
 
 /// One notification of every kind, newest first.
@@ -558,7 +666,7 @@ pub fn notifications(now: i64) -> Notifications {
             false,
             Some("miacodes"),
             json!({
-                "addon": "swofty.progressive-career",
+                "addon": "swofty.swofty-seasons-progressive",
                 "addon_name": "Progressive Career",
                 "comment_id": "k_mock_9",
                 "parent_id": "k_mock_8",
@@ -729,40 +837,6 @@ pub fn comments(addon: &str, now: i64) -> Comments {
     }
 }
 
-/// The chat of any room: joins, a host change and a few lines, oldest first.
-pub fn room_chat(code: &str, now: i64) -> RoomChat {
-    let user = |id: &str| {
-        card(id).map(|c| RoomUser {
-            id: c.id,
-            name: c.name,
-            handle: c.handle,
-            avatar: c.avatar,
-        })
-    };
-    let line = |n: u32, who: &str, body: &str, ago: i64, system: Option<&str>| RoomMessage {
-        id: format!("c_{code}_{n:03}"),
-        from: user(who),
-        body: body.into(),
-        at: (now - ago) * 1000,
-        system: system.map(Into::into),
-    };
-    RoomChat {
-        messages: vec![
-            line(1, JORDI, "Jordi joined", 20 * MIN, Some("joined")),
-            line(2, "ashton_r", "Ashton joined", 18 * MIN, Some("joined")),
-            line(3, JORDI, "quali first, then a 50% race", 17 * MIN, None),
-            line(4, "ashton_r", "sounds good", 16 * MIN, None),
-            line(5, "miacodes", "Mia joined", 12 * MIN, Some("joined")),
-            line(6, "miacodes", "hi all! first time in a room", 11 * MIN, None),
-            line(7, JORDI, "welcome 👋 assists are up to you", 10 * MIN, None),
-            line(8, "tommaso23", "Tommaso left", 6 * MIN, Some("left")),
-            line(9, ME, "Swofty is the host now", 5 * MIN, Some("host")),
-            line(10, ME, "starting in 2 min, check your setups", 4 * MIN, None),
-            line(11, "ashton_r", "ready", MIN, None),
-        ],
-    }
-}
-
 /// Open and closed reports for the moderation page.
 pub fn reports(now: i64) -> Reports {
     let report = |id: &str, kind: &str, who: &str, text: &str, reason: &str, ago: i64, closed: bool| Report {
@@ -835,6 +909,36 @@ mod tests {
     }
 
     #[test]
+    fn a_mock_send_is_blocked_only_with_the_marker() {
+        let sent = send_dm(JORDI, "gg", "n1", 5_000).unwrap();
+        assert_eq!((sent.from.as_str(), sent.nonce.as_deref()), (ME, Some("n1")));
+        assert!(sent.id > conversation(JORDI, NOW).messages.last().unwrap().id);
+        assert_eq!(
+            send_dm(JORDI, "you BLOCKME", "n2", 5_000),
+            Err(SocialError::Blocked(BLOCKED.into()))
+        );
+        let Err(SocialError::Muted(muted)) = send_dm(JORDI, "MUTEME", "n3", 5_000) else {
+            panic!("expected a mute");
+        };
+        assert_eq!(muted.until, Ends::At(5 + DAY));
+    }
+
+    #[test]
+    fn staff_removals_keep_the_message_and_swap_its_text() {
+        let lena = conversation(LENA, NOW);
+        let removed: Vec<&Message> = lena.messages.iter().filter(|m| m.removed).collect();
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].body, REMOVED);
+        let last = conversation(JORDI, NOW).messages.pop().unwrap();
+        let swapped = arriving(NOW).into_iter().find_map(|e| match e {
+            Event::Dm { message, .. } if message.removed => Some(message),
+            _ => None,
+        });
+        assert!(swapped.is_some_and(|m| m.id == last.id && m.at == last.at && m.body == REMOVED));
+        assert!(!ban(NOW).until.passed(NOW));
+    }
+
+    #[test]
     fn the_live_message_comes_from_a_friend_after_the_conversation() {
         let events = arriving(NOW);
         let Some(Event::Dm { message, user }) = events.first() else {
@@ -869,13 +973,17 @@ mod tests {
         let kinds: std::collections::HashSet<_> = notifications(NOW).items.iter().map(|n| n.kind).collect();
         assert_eq!(kinds.len(), 7);
         assert_eq!(me(NOW).profile.friendship, Friendship::Me);
+        let own = me(NOW).profile.coop;
+        assert_eq!(own.len(), 3);
+        assert!(own.iter().all(|c| c.partner.is_some()));
+        let shared = profile(JORDI, NOW).unwrap().coop;
+        assert_eq!(shared.len(), 2);
+        assert!(shared.iter().all(|c| c.partner.is_none()));
+        let stranger = profile(STRANGER, NOW).unwrap();
+        assert_eq!(stranger.friendship, Friendship::None);
+        assert!(stranger.coop.is_empty());
+        assert!(card(JORDI).unwrap().banner_url.is_some());
         assert!(comments("any.addon", NOW).pinned.is_some());
-        assert!(
-            room_chat("F1-ABC123", NOW)
-                .messages
-                .iter()
-                .any(|m| m.system.is_some())
-        );
     }
 
     #[test]

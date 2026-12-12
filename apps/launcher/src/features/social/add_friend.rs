@@ -16,7 +16,7 @@ use crate::ui::Overlay;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette};
 
-const WIDTH: f32 = 420.;
+const WIDTH: f32 = 500.;
 
 /// What the row of a search match offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,13 @@ impl Shell {
         };
         let shell = cx.entity().downgrade();
         let card = v_flex()
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "escape" {
+                    this.social.ui.add_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .w(px(WIDTH))
             .max_w_full()
             .gap(px(14.))

@@ -12,6 +12,7 @@ use super::{
     Notifications, Profile, ProfileEdit, RecentPlayer, Report, Reports, RoomChat, RoomMessage, UserCard,
 };
 use crate::online::server::api::{Api, ApiError};
+use crate::online::server::sign_in::{Ban, Ends};
 
 /// How long the events long poll asks the server to hold an empty answer, in seconds.
 pub const EVENTS_WAIT: u64 = 25;
@@ -23,13 +24,31 @@ pub const EVENTS_TIMEOUT: Duration = Duration::from_secs(35);
 pub enum SocialError {
     /// The server has no social API yet: it answered 404 on `/v1/social/me`.
     Unavailable,
+    /// Screening turned the text down as a slur or a threat (422); the server's sentence says so.
+    Blocked(String),
+    /// Staff took away the right to post for a while or for good (`403 muted`).
+    Muted(Muted),
+    /// The account is banned from the launcher (`403 banned`).
+    Banned(Ban),
     Api(ApiError),
+}
+
+/// A speaking ban as the server answers it: its sentence and when it ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Muted {
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub until: Ends,
 }
 
 impl fmt::Display for SocialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable => f.write_str("friends aren't available on this server yet"),
+            Self::Blocked(message) => f.write_str(message),
+            Self::Muted(m) => f.write_str(&m.message),
+            Self::Banned(b) => write!(f, "this account is banned: {}", b.reason),
             Self::Api(e) => f.write_str(&e.message),
         }
     }
@@ -39,11 +58,31 @@ impl std::error::Error for SocialError {}
 
 impl From<ApiError> for SocialError {
     fn from(e: ApiError) -> Self {
-        Self::Api(e)
+        match e.status {
+            422 => Self::Blocked(e.message),
+            _ => Self::Api(e),
+        }
     }
 }
 
 impl SocialError {
+    /// Reads a refusal: a mute or a ban with its end, a screening block, or any other error.
+    fn refused(status: u16, retry_after: Option<u64>, body: &str) -> Self {
+        let code = serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|doc| doc.get("error").and_then(Value::as_str).map(str::to_owned));
+        let typed = match code.as_deref() {
+            Some("muted") => serde_json::from_str(body).ok().map(Self::Muted),
+            Some("banned") => serde_json::from_str(body).ok().map(Self::Banned),
+            _ => None,
+        };
+        typed.unwrap_or_else(|| {
+            let mut e = ApiError::from_body(status, body);
+            e.retry_after = e.retry_after.or(retry_after);
+            Self::from(e)
+        })
+    }
+
     /// Whether the server couldn't be reached at all.
     pub fn offline(&self) -> bool {
         matches!(self, Self::Api(e) if e.status == 0)
@@ -57,6 +96,8 @@ impl SocialError {
     pub fn status(&self) -> u16 {
         match self {
             Self::Unavailable => 404,
+            Self::Blocked(_) => 422,
+            Self::Muted(_) | Self::Banned(_) => 403,
             Self::Api(e) => e.status,
         }
     }
@@ -152,10 +193,11 @@ impl Client {
     /// The caller's own profile and unread counts. A server without the social API answers
     /// [`SocialError::Unavailable`].
     pub fn me(&self) -> Result<Me> {
-        self.api.get_json("/v1/social/me").map_err(|e| match e.status {
-            404 => SocialError::Unavailable,
-            _ => SocialError::Api(e),
-        })
+        self.call("GET", "/v1/social/me", None)
+            .map_err(|e| match e.status() {
+                404 => SocialError::Unavailable,
+                _ => e,
+            })
     }
 
     pub fn patch_me(&self, edit: &ProfileEdit) -> Result<Profile> {
@@ -342,7 +384,22 @@ impl Client {
     }
 
     fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
-        Ok(self.api.call_json("POST", path, Some(body))?)
+        self.call("POST", path, Some(body))
+    }
+
+    fn call<T: DeserializeOwned>(&self, method: &str, path: &str, body: Option<&Value>) -> Result<T> {
+        let (status, retry_after, text) = self.api.call_raw(method, path, body)?;
+        if !(200..300).contains(&status) {
+            return Err(SocialError::refused(status, retry_after, &text));
+        }
+        let text = if text.trim().is_empty() { "null" } else { &text };
+        serde_json::from_str(text).map_err(|e| {
+            SocialError::Api(ApiError {
+                status,
+                message: format!("the server's answer to {method} {path} is not valid: {e}"),
+                retry_after: None,
+            })
+        })
     }
 
     fn delete(&self, path: &str) -> Result<()> {

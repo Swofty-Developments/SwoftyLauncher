@@ -148,7 +148,8 @@ impl Shell {
             return;
         }
         let page = match self.navigation.page {
-            Page::Profile if self.current_tab() == Some(tab) => self.navigation.profile_from,
+            Page::Profile if self.profile_origin_tab() == Some(tab) => self.navigation.profile_from,
+            Page::Profile => self.tab_home(tab),
             page if self.current_tab() == Some(tab) => page,
             _ => self.tab_home(tab),
         };
@@ -277,6 +278,10 @@ impl Shell {
 
     pub(crate) fn nav_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.reset_scale_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.navigation.page == Page::Browser && self.discover_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }

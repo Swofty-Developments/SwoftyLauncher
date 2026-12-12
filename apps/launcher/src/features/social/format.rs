@@ -1,6 +1,7 @@
 //! The words and stamps the social screens show: status names, "Last seen", clock times, day separators and how
 //! messages group.
 
+use swofty_core::online::server::sign_in::Ends;
 use swofty_core::social::clock::{self, Local};
 use swofty_core::social::{Message, Status, UserCard};
 use swofty_i18n::{tr, trf};
@@ -105,6 +106,28 @@ pub(crate) fn day_label(day: Local, today: Local) -> String {
                 format!("{weekday} {} {month} {}", day.day_of_month, day.year)
             }
         }
+    }
+}
+
+/// A moment ahead on this clock, for when a ban or a mute ends: "today at 14:05", "tomorrow at 09:00" or
+/// "Friday 19 December at 14:05". `at` and `now` are unix seconds, `offset` the clock's seconds ahead of UTC.
+pub(crate) fn when(at: i64, now: i64, offset: i64) -> String {
+    let day = clock::at_offset(at, offset);
+    let today = clock::at_offset(now, offset);
+    let time = format!("{:02}:{:02}", day.hour, day.minute);
+    match day.day - today.day {
+        0 => trf!("today at {time}", time = time),
+        1 => trf!("tomorrow at {time}", time = time),
+        _ => trf!("{day} at {time}", day = day_label(day, today), time = time),
+    }
+}
+
+/// How long a ban or a mute lasts: "until today at 14:05" or "permanently", nothing when the server didn't say.
+pub(crate) fn ends(until: Ends, now: i64, offset: i64) -> Option<String> {
+    match until {
+        Ends::At(at) => Some(trf!("until {when}", when = when(at, now, offset))),
+        Ends::Never => Some(tr("permanently").to_owned()),
+        Ends::Unsaid => None,
     }
 }
 

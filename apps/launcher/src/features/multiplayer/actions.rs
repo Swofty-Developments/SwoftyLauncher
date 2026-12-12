@@ -392,7 +392,24 @@ impl Multiplayer {
             .flat_map(|s| &s.members)
             .filter_map(|x| x.avatar.as_ref());
         let hosts = m.lobby.rooms.iter().filter_map(|r| r.host.avatar.as_ref());
-        let wanted: Vec<String> = members.chain(hosts).cloned().collect();
+        let players = m
+            .lobby
+            .rooms
+            .iter()
+            .flat_map(|r| &r.players)
+            .filter_map(|x| x.avatar.as_ref());
+        let partners = m
+            .careers
+            .list
+            .iter()
+            .flat_map(|c| &c.members)
+            .filter_map(|x| x.avatar.as_ref());
+        let wanted: Vec<String> = members
+            .chain(hosts)
+            .chain(players)
+            .chain(partners)
+            .cloned()
+            .collect();
         Self::load_faces(host, wanted, cx);
     }
 

@@ -47,31 +47,14 @@ struct Posted {
     comment: Comment,
 }
 
-/// Why a comment is reported, as [`super::NewReport::reason`] names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    Spam,
-    Harassment,
-    Inappropriate,
-    Other,
-}
-
-impl Reason {
-    pub const ALL: [Reason; 4] = [Self::Spam, Self::Harassment, Self::Inappropriate, Self::Other];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Spam => "spam",
-            Self::Harassment => "harassment",
-            Self::Inappropriate => "inappropriate",
-            Self::Other => "other",
-        }
-    }
-}
-
 /// Whether `e` means the server has no comments to give: it is unreachable, or too old to have them.
 pub fn unavailable(e: &ApiError) -> bool {
     e.status == 0 || e.status == 404
+}
+
+/// Whether `e` is the content screening refusing the text: a slur or a threat, so nothing was stored.
+pub fn blocked(e: &ApiError) -> bool {
+    e.status == 422
 }
 
 /// The path of a page of `addon`'s comments, sorted by `sort`, after `cursor`.
@@ -210,6 +193,21 @@ mod tests {
     }
 
     #[test]
+    fn a_screened_comment_says_why() {
+        let e = ApiError::from_body(
+            422,
+            r#"{"error":"blocked","reason":"threat","message":"This breaks the community rules (slurs or threats), so it wasn't sent."}"#,
+        );
+        assert!(blocked(&e));
+        assert_eq!(
+            e.message,
+            "This breaks the community rules (slurs or threats), so it wasn't sent."
+        );
+        assert!(!blocked(&ApiError::from_body(403, r#"{"error":"muted"}"#)));
+        assert!(!blocked(&ApiError::network("offline")));
+    }
+
+    #[test]
     fn answers_read_with_missing_fields() {
         let liked: Liked = serde_json::from_str(r#"{"likes":3}"#).unwrap();
         assert_eq!(
@@ -232,11 +230,5 @@ mod tests {
         assert_eq!(page.count, 5);
         assert_eq!(page.comments[0].author.role.as_deref(), Some("publisher"));
         assert_eq!(page.comments[0].first_replies[0].parent.as_deref(), Some("k_2"));
-    }
-
-    #[test]
-    fn reasons_have_the_servers_names() {
-        let keys: Vec<_> = Reason::ALL.iter().map(|r| r.key()).collect();
-        assert_eq!(keys, ["spam", "harassment", "inappropriate", "other"]);
     }
 }

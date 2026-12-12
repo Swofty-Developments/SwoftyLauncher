@@ -7,7 +7,8 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Badge, Friend, FriendRequest, UserCard};
+use swofty_core::online::server::sign_in::Ban;
+use swofty_core::social::{Badge, Friend, FriendRequest, UserCard, clock};
 use swofty_i18n::{tr, trf};
 
 use super::format;
@@ -45,6 +46,17 @@ pub(super) fn display_name(user: &UserCard) -> String {
     }
 }
 
+/// What the Friends page says under a ban: how long it lasts and why, as far as the server said.
+pub(super) fn banned_line(ban: &Ban, now: i64, offset: i64) -> String {
+    let ends = format::ends(ban.until, now, offset).map(|ends| trf!("Banned {ends}.", ends = ends));
+    let reason = (!ban.reason.is_empty()).then(|| trf!("Reason: {reason}", reason = ban.reason));
+    let line = [ends, reason].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    match line.is_empty() {
+        true => tr("Friends, messages and invites are off while it lasts.").to_owned(),
+        false => line,
+    }
+}
+
 fn matches(user: &UserCard, query: &str) -> bool {
     query.is_empty() || user.name.to_lowercase().contains(query) || user.handle.to_lowercase().contains(query)
 }
@@ -67,8 +79,20 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.social_retry_load(cx))),
                 )
                 .into_any_element(),
-            Load::Off => EmptyState::new(IconName::Users, tr("Log in to see your friends"))
+            Load::Banned(ban) if !ban.until.passed(now_secs()) => {
+                EmptyState::new(IconName::CircleX, tr("Your account is banned"))
+                    .body(banned_line(&ban, now_secs(), clock::offset(now_secs())))
+                    .into_any_element()
+            }
+            Load::Off | Load::Banned(_) => EmptyState::new(IconName::Users, tr("Log in to see your friends"))
                 .body(tr("Add friends, chat and invite them to rooms."))
+                .action(
+                    Button::new("friends-log-in")
+                        .primary()
+                        .icon(IconName::LogIn)
+                        .label(tr("Log in"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx))),
+                )
                 .into_any_element(),
         };
         div()
@@ -371,28 +395,40 @@ impl Shell {
                             .bg(p.surface)
                             .border_1()
                             .border_color(p.border_variant)
-                            .children(
-                                self.social
-                                    .data
-                                    .me
-                                    .as_ref()
-                                    .map(|m| self.social_face(&m.user, 44., p)),
-                            )
                             .child(
-                                v_flex()
+                                h_flex()
+                                    .id("friends-own-card")
                                     .flex_1()
                                     .min_w_0()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(15.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(format!("@{handle}")),
+                                    .gap(px(14.))
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .children(
+                                        self.social
+                                            .data
+                                            .me
+                                            .as_ref()
+                                            .map(|m| self.social_face(&m.user, 44., p)),
                                     )
-                                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
-                                        "Friends can add you with @{handle}",
-                                        handle = handle.clone()
-                                    ))),
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap(px(2.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(15.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(format!("@{handle}")),
+                                            )
+                                            .child(div().text_size(px(13.)).text_color(p.text_muted).child(
+                                                trf!(
+                                                    "Friends can add you with @{handle}",
+                                                    handle = handle.clone()
+                                                ),
+                                            )),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_profile(None, cx))),
                             )
                             .child(
                                 Button::new("friends-copy-handle")
@@ -410,7 +446,6 @@ impl Shell {
 
     fn mini_profile(&self, f: &Friend, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let user = &f.user;
-        let tint = super::avatar::accent(user).unwrap_or(p.accent);
         let profile = self.social.data.profiles.get(&user.id);
         let id = user.id.clone();
         let fact = |label: &'static str, value: String| {
@@ -434,7 +469,12 @@ impl Shell {
             .bg(p.chrome)
             .border_l_1()
             .border_color(p.border_variant)
-            .child(div().h(px(72.)).w_full().bg(tint.opacity(0.55)))
+            .child(
+                self.banner_fill(&super::profile::Banner::of(user, p), None, p)
+                    .h(px(72.))
+                    .w_full()
+                    .flex_shrink_0(),
+            )
             .child(
                 v_flex()
                     .px(px(16.))

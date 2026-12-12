@@ -4,17 +4,21 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::online::multiplayer::types::CareerKind;
 use swofty_core::social::client::{Client, Requested, SocialError, Target};
 use swofty_core::social::{
-    Badge, FriendRequest, Friendship, Presence, Profile, Status, UserCard, clock, mock,
+    Badge, CoopCareer, FriendRequest, Friendship, Presence, Profile, Status, UserCard, clock, mock,
 };
 use swofty_i18n::{tr, trf, trn};
 
 use super::profile_edit::{country_name, flag};
 use super::report::ReportTarget;
+use crate::features::multiplayer::kind_name;
+use crate::features::online::{Driver, TtLaps};
 use crate::shell::notices::Notification;
 use crate::shell::{Page, Shell};
 use crate::ui::scale::px;
@@ -22,11 +26,17 @@ use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{EmptyState, back_row, badge, label};
 
-const BANNER_H: f32 = 150.;
+/// The banner's height at its narrowest and widest; in between it follows the page's width.
+const BANNER_MIN: f32 = 168.;
+const BANNER_MAX: f32 = 220.;
 const AVATAR: f32 = 104.;
 const RING: f32 = 4.;
-const LEFT_W: f32 = 320.;
-const SHOWCASE_W: f32 = 920.;
+const LEFT_W: f32 = 340.;
+/// The Time Trial rail beside the overview on a page this wide or wider.
+const RAIL_FROM: f32 = 1700.;
+const RAIL_W: f32 = 460.;
+/// How many Co-op careers the overview lists before the Co-op tab takes over.
+const COOP_OVERVIEW: usize = 2;
 
 /// The ten 2025 teams a player can pick as their favourite: key, name and colour.
 pub(crate) const TEAMS: &[(&str, &str, u32)] = &[
@@ -58,6 +68,147 @@ pub(crate) struct ProfileView {
     pub(crate) busy: bool,
     /// The editor opens as soon as the player's own profile is in.
     pub(crate) edit_when_loaded: bool,
+    /// The Time Trial driver the page was opened on, which it shows when they have no launcher profile.
+    pub(crate) driver: Option<Driver>,
+    pub(crate) tab: ProfileTab,
+}
+
+/// The parts of a profile, one at a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ProfileTab {
+    #[default]
+    Overview,
+    TimeTrial,
+    Coop,
+}
+
+impl ProfileTab {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Overview => tr("Overview"),
+            Self::TimeTrial => tr("Time Trial"),
+            Self::Coop => tr("Co-op"),
+        }
+    }
+}
+
+/// The tabs a profile has: Overview, Time Trial once the boards have laps (or while it loads for a page opened
+/// on it), and Co-op when there are more careers than the overview lists.
+pub(crate) fn profile_tabs(tt: &TtLaps, chosen: ProfileTab, careers: usize) -> Vec<ProfileTab> {
+    let tt = match tt {
+        TtLaps::Laps => true,
+        TtLaps::Loading | TtLaps::Failed(_) => chosen == ProfileTab::TimeTrial,
+        TtLaps::Nothing => false,
+    };
+    let mut tabs = vec![ProfileTab::Overview];
+    tabs.extend(tt.then_some(ProfileTab::TimeTrial));
+    tabs.extend((careers > COOP_OVERVIEW).then_some(ProfileTab::Coop));
+    tabs
+}
+
+/// The tab on screen: the chosen one while the profile has it, else the overview.
+pub(crate) fn shown_tab(tabs: &[ProfileTab], chosen: ProfileTab) -> ProfileTab {
+    if tabs.contains(&chosen) {
+        chosen
+    } else {
+        ProfileTab::Overview
+    }
+}
+
+/// The ids the signed-in player goes by on the paths to their profile: their account's, their social profile's id
+/// and handle, and their Time Trial driver's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Myself {
+    pub(crate) account: Option<String>,
+    pub(crate) social: Option<(String, String)>,
+    pub(crate) driver: Option<String>,
+}
+
+impl Myself {
+    /// Whether `target`, an id or a handle, names the signed-in player.
+    pub(crate) fn is(&self, target: &str) -> bool {
+        let target = target.trim_start_matches('@');
+        !target.is_empty()
+            && (self.account.as_deref() == Some(target)
+                || self.driver.as_deref() == Some(target)
+                || self
+                    .social
+                    .as_ref()
+                    .is_some_and(|(id, handle)| id == target || handle.eq_ignore_ascii_case(target)))
+    }
+
+    /// The profile to open for `target`: none, the player's own, whenever it names them.
+    pub(crate) fn target(&self, target: Option<String>) -> Option<String> {
+        target.filter(|t| !self.is(t))
+    }
+
+    /// The id the player's laps are under on the boards.
+    pub(crate) fn driver_id(&self) -> Option<&str> {
+        self.driver
+            .as_deref()
+            .or(self.account.as_deref())
+            .or(self.social.as_ref().map(|(id, _)| id.as_str()))
+    }
+}
+
+/// The id a profile's laps are under on the boards: the signed-in player's driver on their own profile, else the
+/// profile's account id.
+pub(crate) fn tt_id_of(profile: &Profile, me: &Myself) -> String {
+    match (profile.friendship, me.driver_id()) {
+        (Friendship::Me, Some(id)) => id.to_owned(),
+        _ => profile.user.id.clone(),
+    }
+}
+
+/// The banner's height on a page `width` wide.
+fn banner_height(width: f32) -> f32 {
+    (width * 0.116).clamp(BANNER_MIN, BANNER_MAX)
+}
+
+/// What a profile's banner is drawn from: their Discord banner over their banner colour, else their accent.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Banner {
+    pub(crate) picture: Option<String>,
+    pub(crate) colour: Option<Hsla>,
+    pub(crate) accent: Hsla,
+}
+
+impl Banner {
+    pub(crate) fn of(user: &UserCard, p: Palette) -> Self {
+        Self {
+            picture: user
+                .banner_url
+                .clone()
+                .filter(|u| u.starts_with("https://") || u.starts_with("http://")),
+            colour: hex_colour(user.banner_color.as_deref()),
+            accent: accent_colour(user.accent.as_deref(), p),
+        }
+    }
+}
+
+/// A Co-op career's name as its card says it, "Progressive · 2012".
+pub(crate) fn coop_title(career: &CoopCareer) -> String {
+    match (CareerKind::of(Some(&career.kind)), career.season) {
+        (Some(CareerKind::Progressive), Some(season)) => {
+            trf!("Progressive \u{b7} {season}", season = season)
+        }
+        (Some(kind), _) => kind_name(kind).to_owned(),
+        (None, _) if !career.name.is_empty() => career.name.clone(),
+        (None, _) => crate::ui::format::capitalised(&career.kind.replace('_', " ")),
+    }
+}
+
+/// A Co-op career's addons and last save, "7 addons · Last played 2 days ago".
+pub(crate) fn coop_line(career: &CoopCareer, now: i64) -> String {
+    let mut parts = Vec::new();
+    if let Some(n) = career.addons {
+        parts.push(trn(n, "{count} addon", "{count} addons"));
+    }
+    if career.last_played_at > 0 {
+        let ago = crate::ui::format::ago((now - career.last_played_at / 1000) as f64);
+        parts.push(trf!("Last played {ago}", ago = ago));
+    }
+    parts.join(" \u{b7} ")
 }
 
 /// A friendship change the Profile page and the room's player list can ask for.
@@ -96,12 +247,17 @@ impl PersonAction {
     }
 }
 
-/// A `#rrggbb` colour, or the launcher's accent when there is none or it doesn't read.
-pub(crate) fn accent_colour(hex: Option<&str>, p: Palette) -> Hsla {
+/// A `#rrggbb` colour, when it reads as one.
+fn hex_colour(hex: Option<&str>) -> Option<Hsla> {
     hex.and_then(|h| h.strip_prefix('#'))
         .filter(|h| h.len() == 6)
         .and_then(|h| u32::from_str_radix(h, 16).ok())
-        .map_or(p.accent, |v| rgb(v).into())
+        .map(|v| rgb(v).into())
+}
+
+/// A `#rrggbb` colour, or the launcher's accent when there is none or it doesn't read.
+pub(crate) fn accent_colour(hex: Option<&str>, p: Palette) -> Hsla {
+    hex_colour(hex).unwrap_or(p.accent)
 }
 
 pub(crate) fn team(key: &str) -> Option<(&'static str, Hsla)> {
@@ -273,6 +429,41 @@ impl Shell {
 
     /// Opens the Profile page on `target` (a handle or id), or on the player's own profile.
     pub(crate) fn open_profile(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        self.open_profile_at(target, None, ProfileTab::Overview, cx);
+    }
+
+    /// Opens the Profile page of a driver picked on the Time Trial boards, on its Time Trial tab. Their driver id
+    /// is their launcher account's id, so it is their social profile too when they have one.
+    pub(crate) fn open_driver(&mut self, driver: Driver, cx: &mut Context<Self>) {
+        let id = driver.id.clone();
+        self.open_profile_at(Some(id), Some(driver), ProfileTab::TimeTrial, cx);
+    }
+
+    /// The ids the signed-in player goes by, none while signed out.
+    pub(crate) fn myself(&self) -> Myself {
+        if !self.signed_in() {
+            return Myself::default();
+        }
+        Myself {
+            account: self.account.session.as_ref().and_then(|s| s.id.clone()),
+            social: self
+                .social
+                .data
+                .me
+                .as_ref()
+                .map(|m| (m.user.id.clone(), m.user.handle.clone())),
+            driver: self.tt_my_driver(),
+        }
+    }
+
+    fn open_profile_at(
+        &mut self,
+        target: Option<String>,
+        driver: Option<Driver>,
+        tab: ProfileTab,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.myself().target(target);
         let mine = target.is_none();
         self.social.profile_target = target.clone();
         let view = &mut self.social.profile;
@@ -284,8 +475,20 @@ impl Shell {
             view.shown = None;
         }
         view.error = None;
+        view.driver = driver;
+        view.tab = tab;
         self.load_profile(target.unwrap_or_default(), mine, cx);
         self.open_page(Page::Profile, cx);
+    }
+
+    fn load_profile_art(&mut self, profile: &Profile, cx: &mut Context<Self>) {
+        let urls = [&profile.user]
+            .into_iter()
+            .chain(profile.coop.iter().filter_map(|c| c.partner.as_ref()))
+            .flat_map(|u| u.avatar.iter().chain(&u.banner_url))
+            .cloned()
+            .collect();
+        crate::features::multiplayer::Multiplayer::load_faces(self, urls, cx);
     }
 
     fn load_profile(&mut self, key: String, mine: bool, cx: &mut Context<Self>) {
@@ -296,6 +499,9 @@ impl Shell {
             } else {
                 mock::profile(&key, now)
             };
+            if let Some(profile) = &found {
+                self.load_profile_art(profile, cx);
+            }
             let view = &mut self.social.profile;
             view.error = found
                 .is_none()
@@ -328,10 +534,9 @@ impl Shell {
                 view.loading = None;
                 match got {
                     Ok(profile) => {
-                        let urls = profile.user.avatar.iter().cloned().collect();
-                        view.shown = Some(profile);
                         view.error = None;
-                        crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
+                        s.load_profile_art(&profile, cx);
+                        s.social.profile.shown = Some(profile);
                     }
                     Err(SocialError::Unavailable) => {
                         view.error = Some(tr("Profiles aren't available on this server yet.").to_owned())
@@ -404,7 +609,32 @@ impl Shell {
     pub(crate) fn open_own_profile(&mut self, edit: bool, cx: &mut Context<Self>) {
         self.navigation.popover = None;
         self.social.profile.edit_when_loaded = edit;
-        self.open_profile(None, cx);
+        self.open_profile_outside(None, cx);
+    }
+
+    /// Opens a profile from outside the pages (the account menu, Settings, a link), with Friends lit under it.
+    pub(crate) fn open_profile_outside(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        self.open_profile(target, cx);
+        self.navigation.profile_outside = true;
+    }
+}
+
+/// A section's heading on the profile.
+fn section_heading(title: String, p: Palette) -> Div {
+    div()
+        .text_size(px(15.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .child(title)
+}
+
+/// The Co-op heading: the careers a friend plays with you, or on your own profile all of yours.
+fn coop_heading(profile: &Profile) -> String {
+    let count = profile.coop.len();
+    if profile.friendship == Friendship::Me {
+        trf!("Co-op careers \u{b7} {count}", count = count)
+    } else {
+        trf!("Co-op careers together \u{b7} {count}", count = count)
     }
 }
 
@@ -426,20 +656,34 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
     if own && std::mem::take(&mut shell.social.profile.edit_when_loaded) {
         shell.open_profile_editor(window, cx);
     }
+    let me = shell.myself();
+    let view = &shell.social.profile;
+    let tt_id = match (&view.shown, &view.driver) {
+        (Some(s), _) => Some(tt_id_of(s, &me)),
+        (None, Some(d)) => Some(d.id.clone()),
+        (None, None) if shell.social.profile_target.is_none() => me.driver_id().map(str::to_owned),
+        (None, None) => None,
+    };
+    if let Some(id) = tt_id {
+        shell.tt_ensure(&id, cx);
+    }
+    let width = shell.layout.content_width - 2. * GUTTER;
     let back = shell.page_back_button(cx);
     let view = &shell.social.profile;
-    let place = view
-        .shown
-        .as_ref()
-        .map_or_else(|| tr("Profile").to_owned(), |s| s.user.name.clone());
+    let place = match (&view.shown, &view.driver) {
+        (Some(s), _) => s.user.name.clone(),
+        (None, Some(d)) => d.name.clone(),
+        (None, None) => tr("Profile").to_owned(),
+    };
     let bar = div().px(px(GUTTER)).pt(px(16.)).pb(px(12.)).child(back_row(
         back,
         [div().text_color(p.text).child(place).into_any_element()],
         p,
     ));
-    let body = match (&view.shown, &view.error, view.loading.is_some()) {
-        (Some(profile), _, _) => shell.profile_body(&profile.clone(), p, cx),
-        (None, Some(error), _) => EmptyState::new(IconName::UserX, tr("Couldn't open this profile"))
+    let body = match (&view.shown, &view.error, &view.driver) {
+        (Some(profile), _, _) => shell.profile_body(&profile.clone(), width, p, cx),
+        (None, Some(_), Some(driver)) => shell.driver_body(&driver.clone(), width, p, cx),
+        (None, Some(error), None) => EmptyState::new(IconName::UserX, tr("Couldn't open this profile"))
             .body(error.clone())
             .into_any_element(),
         _ => h_flex()
@@ -458,70 +702,147 @@ pub(crate) fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
                 .min_h_0()
                 .scroll_y("profile-page")
                 .pb(px(32.))
-                .child(body),
+                .child(div().w_full().px(px(GUTTER)).child(body)),
         )
         .into_any_element()
 }
 
 impl Shell {
-    fn profile_body(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let accent = accent_colour(profile.user.accent.as_deref(), p);
-        let stripe = profile.team.as_deref().and_then(team).map(|(_, c)| c);
-        let banner = div()
+    /// A banner filling its box: the Discord banner cover-fit with a shade at the bottom, over the banner colour,
+    /// else the accent as a diagonal wash; the favourite team's colour as a thin line along the bottom when `stripe`
+    /// is set.
+    pub(crate) fn banner_fill(&self, banner: &Banner, stripe: Option<Hsla>, p: Palette) -> Div {
+        let picture = banner.picture.as_deref().and_then(|u| self.fetched_image(u));
+        let base = match banner.colour {
+            Some(c) => div().absolute().inset_0().bg(linear_gradient(
+                160.,
+                linear_color_stop(c, 0.),
+                linear_color_stop(Hsla { l: c.l * 0.55, ..c }, 1.),
+            )),
+            None => div()
+                .absolute()
+                .inset_0()
+                .bg(linear_gradient(
+                    135.,
+                    linear_color_stop(banner.accent.opacity(0.4), 0.),
+                    linear_color_stop(p.background, 1.),
+                ))
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    135.,
+                    linear_color_stop(banner.accent, 0.),
+                    linear_color_stop(banner.accent.opacity(0.), 0.6),
+                ))),
+        };
+        div()
             .relative()
-            .mx(px(GUTTER))
-            .h(px(BANNER_H))
+            .overflow_hidden()
+            .child(base)
+            .children(picture.map(|image| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(img(image).size_full().object_fit(ObjectFit::Cover))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        180.,
+                        linear_color_stop(black().opacity(0.), 0.45),
+                        linear_color_stop(black().opacity(0.55), 1.),
+                    )))
+            }))
+            .children(stripe.map(|c| div().absolute().left_0().right_0().bottom_0().h(px(3.)).bg(c)))
+    }
+
+    fn profile_banner(&self, banner: &Banner, stripe: Option<Hsla>, width: f32, p: Palette) -> Div {
+        self.banner_fill(banner, stripe, p)
+            .h(px(banner_height(width)))
             .flex_shrink_0()
             .rounded(px(10.))
-            .overflow_hidden()
             .border_1()
             .border_color(p.border_variant)
-            .bg(linear_gradient(
-                135.,
-                linear_color_stop(accent.opacity(0.4), 0.),
-                linear_color_stop(p.background, 1.),
-            ))
-            .child(div().absolute().inset_0().bg(linear_gradient(
-                135.,
-                linear_color_stop(accent, 0.),
-                linear_color_stop(accent.opacity(0.), 0.6),
-            )))
-            .children(stripe.map(|c| {
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right_0()
-                    .gap(px(4.))
-                    .child(div().w(px(4.)).h_full().bg(c.opacity(0.55)))
-                    .child(div().w(px(12.)).h_full().bg(c))
-            }));
+    }
+
+    /// The Time Trial rank chip in a profile's header, which opens the Time Trial tab.
+    fn rank_chip(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let line = self.tt_rank_line(id)?;
+        Some(
+            h_flex()
+                .id("profile-tt-rank")
+                .h(px(22.))
+                .px(px(8.))
+                .gap(px(5.))
+                .items_center()
+                .flex_shrink_0()
+                .rounded(px(999.))
+                .bg(p.accent.opacity(0.14))
+                .border_1()
+                .border_color(p.accent.opacity(0.35))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.accent_hover)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.accent.opacity(0.24)))
+                .tooltip(|window, cx| Tooltip::new(tr("Time Trial global rank")).build(window, cx))
+                .child(
+                    Icon::new(IconName::Timer)
+                        .size(px(12.))
+                        .text_color(p.accent_hover),
+                )
+                .child(line)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.social.profile.tab = ProfileTab::TimeTrial;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The avatar in its background ring, overlapping the banner, with the presence dot.
+    fn profile_avatar(&self, face: Div, presence: Option<&Presence>, p: Palette) -> Div {
         let ring = AVATAR + 2. * RING;
-        let dot = 24.;
-        let avatar = div()
+        div()
             .relative()
             .flex_shrink_0()
             .size(px(ring))
             .rounded_full()
             .bg(p.background)
             .p(px(RING))
-            .child(self.person_face(
+            .child(face)
+            .children(presence.map(|pr| {
+                div().absolute().right(px(6.)).bottom(px(6.)).child(presence_dot(
+                    pr.status,
+                    24.,
+                    RING,
+                    p.background,
+                    p,
+                ))
+            }))
+    }
+
+    /// The signed-in account's picture, the one the top bar shows.
+    fn account_picture(&self) -> Option<&std::sync::Arc<Image>> {
+        self.account
+            .avatar
+            .as_ref()
+            .filter(|_| self.account.session.as_ref().is_some_and(|s| s.avatar.is_some()))
+    }
+
+    fn profile_body(&self, profile: &Profile, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let stripe = profile.team.as_deref().and_then(team).map(|(_, c)| c);
+        let banner = self.profile_banner(&Banner::of(&profile.user, p), stripe, width, p);
+        let ring = AVATAR + 2. * RING;
+        let own = profile.friendship == Friendship::Me;
+        let face = match self.account_picture().filter(|_| own) {
+            Some(picture) => crate::ui::face(Some(picture), &profile.user.id, &profile.user.name, AVATAR, p),
+            None => self.person_face(
                 &profile.user.id,
                 &profile.user.name,
                 profile.user.avatar.as_deref(),
                 profile.user.accent.as_deref(),
                 AVATAR,
                 p,
-            ))
-            .children(profile.user.presence.as_ref().map(|pr| {
-                div().absolute().right(px(6.)).bottom(px(6.)).child(presence_dot(
-                    pr.status,
-                    dot,
-                    RING,
-                    p.background,
-                    p,
-                ))
-            }));
+            ),
+        };
+        let avatar = self.profile_avatar(face, profile.user.presence.as_ref(), p);
+        let tt_id = tt_id_of(profile, &self.myself());
         let activity = profile.user.presence.as_ref().map(|pr| {
             h_flex()
                 .gap(px(6.))
@@ -561,29 +882,307 @@ impl Shell {
                     .flex_wrap()
                     .items_center()
                     .children(badge_chips(&profile.user.badges, p))
+                    .children(self.rank_chip(&tt_id, p, cx))
                     .children(activity),
             );
+        let overlap = ring * 0.45;
         let head = h_flex()
-            .px(px(GUTTER + 24.))
-            .mt(px(-ring * 0.45))
+            .px(px(24.))
+            .mt(px(-overlap))
             .gap(px(20.))
-            .items_end()
-            .child(avatar)
-            .child(who)
-            .child(self.profile_actions(profile, p, cx));
-        let left = self.profile_facts(profile, p);
-        let right = self.profile_showcase(profile, p, cx);
-        let columns = h_flex()
-            .px(px(GUTTER))
-            .mt(px(24.))
-            .gap(px(24.))
             .items_start()
-            .child(left)
-            .child(right);
+            .child(avatar)
+            .child(who.pt(px(overlap + 12.)))
+            .child(self.profile_actions(profile, p, cx).pt(px(overlap + 10.)));
+        let tt = self.tt_laps(&tt_id);
+        let tabs = profile_tabs(&tt, self.social.profile.tab, profile.coop.len());
+        let tab = shown_tab(&tabs, self.social.profile.tab);
+        let wide = width >= RAIL_FROM;
+        let content = match tab {
+            ProfileTab::Overview => self.profile_overview(profile, &tt_id, &tabs, wide, p, cx),
+            ProfileTab::TimeTrial => self.tt_full(&tt_id, p, cx),
+            ProfileTab::Coop => self
+                .coop_cards(profile, &profile.coop, if wide { 3 } else { 2 }, p, cx)
+                .into_any_element(),
+        };
         v_flex()
             .child(banner)
             .child(head)
-            .child(columns)
+            .children((tabs.len() > 1).then(|| self.profile_tab_bar(&tabs, tab, p, cx)))
+            .child(
+                div()
+                    .mt(px(if tabs.len() > 1 { 20. } else { 24. }))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+
+    /// The page of a Time Trial driver with no launcher profile to show: their board name and picture, and their
+    /// laps.
+    fn driver_body(&self, driver: &Driver, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let banner = Banner {
+            picture: None,
+            colour: None,
+            accent: crate::ui::face_color(&driver.id, p),
+        };
+        let ring = AVATAR + 2. * RING;
+        let hint = if self.signed_in() {
+            tr("Time Trial driver")
+        } else {
+            tr("Log in to add friends and see their full profile.")
+        };
+        let who = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(6.))
+            .pb(px(4.))
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(p.text)
+                    .truncate()
+                    .child(driver.name.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .flex_wrap()
+                    .items_center()
+                    .children(self.rank_chip(&driver.id, p, cx))
+                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(hint)),
+            );
+        v_flex()
+            .child(self.profile_banner(&banner, None, width, p))
+            .child(
+                h_flex()
+                    .px(px(24.))
+                    .mt(px(-ring * 0.45))
+                    .gap(px(20.))
+                    .items_start()
+                    .child(self.profile_avatar(self.tt_driver_face(driver, AVATAR, p), None, p))
+                    .child(who.pt(px(ring * 0.45 + 12.))),
+            )
+            .child(div().mt(px(24.)).child(self.tt_full(&driver.id, p, cx)))
+            .into_any_element()
+    }
+
+    fn profile_tab_bar(
+        &self,
+        tabs: &[ProfileTab],
+        shown: ProfileTab,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        h_flex()
+            .mt(px(18.))
+            .px(px(4.))
+            .gap(px(28.))
+            .border_b_1()
+            .border_color(p.border_variant)
+            .children(tabs.iter().map(|&tab| {
+                let on = tab == shown;
+                div()
+                    .id(SharedString::from(format!("profile-tab-{tab:?}")))
+                    .pb(px(10.))
+                    .pt(px(4.))
+                    .mb(px(-1.))
+                    .border_b_2()
+                    .border_color(if on { p.accent } else { transparent_black() })
+                    .text_size(px(14.))
+                    .font_weight(if on {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if on { p.text } else { p.text_muted })
+                    .cursor_pointer()
+                    .when(!on, |d| d.hover(move |s| s.text_color(p.text)))
+                    .child(tab.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.social.profile.tab = tab;
+                        cx.notify();
+                    }))
+            }))
+    }
+
+    /// The overview: who they are on the left, then their Time Trial, Co-op careers and showcase; on a wide page
+    /// the Time Trial card is a rail on the right.
+    fn profile_overview(
+        &self,
+        profile: &Profile,
+        tt_id: &str,
+        tabs: &[ProfileTab],
+        wide: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tt = self.tt_summary(
+            tt_id,
+            |this, cx| {
+                this.social.profile.tab = ProfileTab::TimeTrial;
+                cx.notify();
+            },
+            p,
+            cx,
+        );
+        let coop = (!profile.coop.is_empty()).then(|| {
+            let shown = &profile.coop[..profile.coop.len().min(COOP_OVERVIEW)];
+            let more = tabs.contains(&ProfileTab::Coop);
+            v_flex()
+                .gap(px(12.))
+                .child(
+                    h_flex()
+                        .gap(px(10.))
+                        .items_center()
+                        .child(section_heading(coop_heading(profile), p))
+                        .child(div().flex_1())
+                        .when(more, |d| {
+                            d.child(
+                                h_flex()
+                                    .id("profile-coop-all")
+                                    .gap(px(4.))
+                                    .items_center()
+                                    .text_size(px(13.))
+                                    .text_color(p.accent_hover)
+                                    .cursor_pointer()
+                                    .hover(move |s| s.text_color(p.text))
+                                    .child(trf!("All {count} careers", count = profile.coop.len()))
+                                    .child(Icon::new(IconName::ChevronRight).size(px(14.)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.social.profile.tab = ProfileTab::Coop;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
+                .child(self.coop_grid(profile, shown, 2, p, cx))
+        });
+        let column = || v_flex().flex_1().min_w_0().gap(px(24.));
+        let showcase = self.profile_showcase(profile, p, cx);
+        let row = h_flex()
+            .gap(px(24.))
+            .items_start()
+            .child(self.profile_facts(profile, p));
+        match tt {
+            Some(tt) if wide => row
+                .child(column().children(coop).child(showcase))
+                .child(div().w(px(RAIL_W)).flex_shrink_0().child(tt)),
+            tt => row.child(column().children(tt).children(coop).child(showcase)),
+        }
+        .into_any_element()
+    }
+
+    /// Every Co-op career of the profile, under its heading: the Co-op tab.
+    fn coop_cards(
+        &self,
+        profile: &Profile,
+        careers: &[CoopCareer],
+        cols: u16,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        v_flex()
+            .gap(px(12.))
+            .child(section_heading(coop_heading(profile), p))
+            .child(self.coop_grid(profile, careers, cols, p, cx))
+    }
+
+    fn coop_grid(
+        &self,
+        profile: &Profile,
+        careers: &[CoopCareer],
+        cols: u16,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let now = swofty_core::catalog::now_secs();
+        div()
+            .w_full()
+            .grid()
+            .grid_cols(cols)
+            .gap(px(12.))
+            .children(careers.iter().map(|c| self.coop_card(profile, c, now, p, cx)))
+    }
+
+    fn coop_card(
+        &self,
+        profile: &Profile,
+        career: &CoopCareer,
+        now: i64,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let partner = career.partner.as_ref().map(|u| {
+            let id = u.id.clone();
+            h_flex()
+                .id(SharedString::from(format!("coop-partner-{}", career.career_id)))
+                .gap(px(6.))
+                .items_center()
+                .min_w_0()
+                .text_size(px(13.))
+                .text_color(p.text_muted)
+                .cursor_pointer()
+                .hover(move |s| s.text_color(p.text))
+                .child(tr("With"))
+                .child(self.person_face(&u.id, &u.name, u.avatar.as_deref(), u.accent.as_deref(), 20., p))
+                .child(
+                    div()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text)
+                        .child(u.name.clone()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.open_profile(Some(id.clone()), cx)))
+        });
+        let own = profile.friendship == Friendship::Me;
+        h_flex()
+            .min_w_0()
+            .p(px(16.))
+            .gap(px(14.))
+            .items_center()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.border_variant)
+            .bg(p.surface)
+            .child(badge(IconName::Trophy, 40., p))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(coop_title(career)),
+                    )
+                    .children(partner)
+                    .when(career.partner.is_none() && !own, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(p.text_muted)
+                                .truncate()
+                                .child(trf!("With you and {name}", name = profile.user.name.clone())),
+                        )
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(p.text_placeholder)
+                            .child(coop_line(career, now)),
+                    ),
+            )
+            .child(
+                Button::new(SharedString::from(format!("coop-continue-{}", career.career_id)))
+                    .outline()
+                    .small()
+                    .label(tr("Continue in Co-op"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Coop, cx))),
+            )
             .into_any_element()
     }
 
@@ -595,7 +1194,7 @@ impl Shell {
                 this.person_act(user.clone(), action.clone(), cx);
             }
         };
-        let row = h_flex().gap(px(8.)).pb(px(8.)).flex_shrink_0();
+        let row = h_flex().gap(px(8.)).flex_shrink_0();
         let request = profile.request_id.clone().unwrap_or_default();
         let row = match profile.friendship {
             Friendship::Me => {
@@ -705,7 +1304,7 @@ impl Shell {
     }
 
     fn profile_facts(&self, profile: &Profile, p: Palette) -> Div {
-        let block = |title: &'static str, value: AnyElement| {
+        let block = |title: &str, value: AnyElement| {
             v_flex()
                 .gap(px(6.))
                 .child(label(title.to_uppercase(), p))
@@ -766,7 +1365,7 @@ impl Shell {
                     )))
                     .into_any_element()
             };
-            block("Mutual friends", value)
+            block(tr("Mutual friends"), value)
         });
         v_flex()
             .w(px(LEFT_W))
@@ -777,41 +1376,46 @@ impl Shell {
             .border_1()
             .border_color(p.border_variant)
             .bg(p.surface)
-            .child(block("About", about))
-            .child(block("Favourite team", team))
-            .child(block("Country", country))
+            .child(block(tr("About"), about))
+            .child(block(tr("Favourite team"), team))
+            .child(block(tr("Country"), country))
             .child(
                 h_flex()
                     .gap(px(24.))
                     .child(block(
-                        "Member since",
+                        tr("Member since"),
                         text(month_year(profile.member_since), false),
                     ))
-                    .child(block("Friends", text(profile.stats.friends.to_string(), false))),
+                    .child(block(
+                        tr("Friends"),
+                        text(profile.stats.friends.to_string(), false),
+                    )),
             )
             .children(mutual)
     }
 
+    /// The addons they show off and the ones they published, those the catalog has.
     fn profile_showcase(&self, profile: &Profile, p: Palette, cx: &mut Context<Self>) -> Div {
-        let heading = |title: String| {
-            div()
-                .text_size(px(15.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(title)
+        let heading = |title: String| section_heading(title, p);
+        let listed = |ids: &[String]| -> Vec<String> {
+            ids.iter()
+                .filter(|id| self.browser.find(id).is_some())
+                .cloned()
+                .collect()
         };
+        let showcase = listed(&profile.showcase);
+        let published = listed(&profile.published);
         let cards = |ids: &[String], key: &'static str, cx: &mut Context<Self>| {
             div()
                 .w_full()
-                .max_w(px(SHOWCASE_W))
                 .grid()
                 .grid_cols(2)
                 .gap(px(12.))
-                .children(ids.iter().map(|id| self.showcase_card(id, key, p, cx)))
+                .children(ids.iter().filter_map(|id| self.showcase_card(id, key, p, cx)))
         };
         let mut col = v_flex().flex_1().min_w_0().gap(px(14.));
         col = col.child(heading(tr("Showcase").to_owned()));
-        col = if profile.showcase.is_empty() {
+        col = if showcase.is_empty() {
             col.child(div().text_size(px(14.)).text_color(p.text_placeholder).child(
                 if profile.friendship == Friendship::Me {
                     tr("Pick up to four addons to show here in Edit profile.")
@@ -820,16 +1424,16 @@ impl Shell {
                 },
             ))
         } else {
-            col.child(cards(&profile.showcase, "showcase", cx))
+            col.child(cards(&showcase, "showcase", cx))
         };
-        if !profile.published.is_empty() {
+        if !published.is_empty() {
             col = col
                 .child(div().h(px(8.)))
                 .child(heading(trf!(
                     "Published addons · {count}",
-                    count = profile.published.len()
+                    count = published.len()
                 )))
-                .child(cards(&profile.published, "published", cx));
+                .child(cards(&published, "published", cx));
         }
         col.child(div().h(px(8.))).child(
             h_flex()
@@ -849,73 +1453,79 @@ impl Shell {
         )
     }
 
-    fn showcase_card(&self, id: &str, key: &'static str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let addon = self.browser.find(id);
-        let name = addon.map_or_else(|| id.to_owned(), |a| a.name.clone());
-        let author = addon.map(|a| a.author.clone()).filter(|a| !a.is_empty());
-        let summary = addon.map(|a| a.summary.clone()).unwrap_or_default();
-        let downloads = addon.map(|a| a.downloads);
+    /// An addon's card on a profile, from its catalog entry; none for an addon the catalog doesn't list.
+    fn showcase_card(
+        &self,
+        id: &str,
+        key: &'static str,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let addon = self.browser.find(id)?;
+        let name = addon.name.clone();
+        let author = Some(addon.author.clone()).filter(|a| !a.is_empty());
+        let summary = addon.summary.clone();
+        let downloads = addon.downloads;
         let icon = self
             .catalog_icon_of(id, 44., p)
             .unwrap_or_else(|| badge(IconName::Package, 44., p));
         let open = id.to_owned();
-        v_flex()
-            .id(SharedString::from(format!("profile-{key}-{id}")))
-            .w_full()
-            .min_w_0()
-            .h(px(136.))
-            .p(px(14.))
-            .gap(px(10.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&open, cx)))
-            .child(
-                h_flex().gap(px(12.)).items_center().child(icon).child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(name),
-                        )
-                        .children(author.map(|a| {
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.text_muted)
-                                .truncate()
-                                .child(trf!("by {author}", author = a))
-                        })),
-                ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
-                    .h(px(34.))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .text_color(p.text_muted)
-                    .line_clamp(2)
-                    .child(summary),
-            )
-            .children(downloads.map(|n| {
-                h_flex()
-                    .mt_auto()
-                    .gap(px(4.))
-                    .text_size(px(11.))
-                    .text_color(p.text_placeholder)
-                    .child(Icon::new(IconName::Download).size(px(11.)))
-                    .child(crate::ui::format::compact(n))
-            }))
-            .into_any_element()
+        Some(
+            v_flex()
+                .id(SharedString::from(format!("profile-{key}-{id}")))
+                .w_full()
+                .min_w_0()
+                .p(px(14.))
+                .gap(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.border)
+                .bg(p.surface)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover))
+                .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&open, cx)))
+                .child(
+                    h_flex().gap(px(12.)).items_center().child(icon).child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(name),
+                            )
+                            .children(author.map(|a| {
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_muted)
+                                    .truncate()
+                                    .child(trf!("by {author}", author = a))
+                            })),
+                    ),
+                )
+                .when(!summary.trim().is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(p.text_muted)
+                            .line_clamp(2)
+                            .child(summary),
+                    )
+                })
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .text_size(px(11.))
+                        .text_color(p.text_placeholder)
+                        .child(Icon::new(IconName::Download).size(px(11.)))
+                        .child(crate::ui::format::compact(downloads)),
+                )
+                .into_any_element(),
+        )
     }
 }
 
@@ -954,6 +1564,148 @@ mod tests {
         assert_eq!(TEAMS.len(), 10);
         assert_eq!(team("mclaren").map(|t| t.0), Some("McLaren"));
         assert!(team("lotus").is_none());
+    }
+
+    fn career(kind: &str, season: Option<u32>) -> CoopCareer {
+        CoopCareer {
+            career_id: "1".into(),
+            kind: kind.into(),
+            season,
+            ..CoopCareer::default()
+        }
+    }
+
+    #[test]
+    fn every_path_to_your_own_profile_gives_the_same_page() {
+        let account = "873815509097918504";
+        let me = Myself {
+            account: Some(account.into()),
+            social: Some((mock::ME.into(), "swofty".into())),
+            driver: None,
+        };
+        let own = Profile {
+            user: UserCard {
+                id: mock::ME.into(),
+                handle: "swofty".into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Me,
+            coop: vec![career("progressive", Some(2012)); 3],
+            ..Profile::default()
+        };
+        let menu = me.target(None);
+        let tt_id = tt_id_of(&own, &me);
+        let menu_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::Overview, own.coop.len());
+        for path in [account, mock::ME, "swofty", "@Swofty"] {
+            assert_eq!(me.target(Some(path.into())), menu, "{path}");
+            let board_tabs = profile_tabs(&TtLaps::Laps, ProfileTab::TimeTrial, own.coop.len());
+            assert_eq!(board_tabs, menu_tabs, "{path}");
+        }
+        assert_eq!(
+            menu_tabs,
+            [ProfileTab::Overview, ProfileTab::TimeTrial, ProfileTab::Coop]
+        );
+        assert_eq!(tt_id, account);
+        let boards = Myself {
+            driver: Some("2137".into()),
+            ..me.clone()
+        };
+        assert_eq!(tt_id_of(&own, &boards), "2137");
+        assert!(boards.is("2137"));
+        assert_eq!(me.target(Some(mock::JORDI.into())).as_deref(), Some(mock::JORDI));
+        assert!(!Myself::default().is(mock::ME));
+        let friend = Profile {
+            user: UserCard {
+                id: mock::JORDI.into(),
+                ..UserCard::default()
+            },
+            friendship: Friendship::Friends,
+            ..Profile::default()
+        };
+        assert_eq!(tt_id_of(&friend, &me), mock::JORDI);
+    }
+
+    #[test]
+    fn the_banner_grows_with_the_page_between_its_limits() {
+        assert_eq!(banner_height(1000.), BANNER_MIN);
+        assert!((200. ..=BANNER_MAX).contains(&banner_height(1852.)));
+        assert_eq!(banner_height(4000.), BANNER_MAX);
+    }
+
+    #[test]
+    fn tabs_follow_what_the_profile_has() {
+        use ProfileTab::*;
+        assert_eq!(profile_tabs(&TtLaps::Nothing, Overview, 0), [Overview]);
+        assert_eq!(profile_tabs(&TtLaps::Laps, Overview, 2), [Overview, TimeTrial]);
+        assert_eq!(
+            profile_tabs(&TtLaps::Laps, Overview, 3),
+            [Overview, TimeTrial, Coop]
+        );
+        assert_eq!(profile_tabs(&TtLaps::Loading, Overview, 0), [Overview]);
+        assert_eq!(
+            profile_tabs(&TtLaps::Loading, TimeTrial, 0),
+            [Overview, TimeTrial]
+        );
+        let down = TtLaps::Failed("offline".into());
+        assert_eq!(profile_tabs(&down, TimeTrial, 0), [Overview, TimeTrial]);
+        assert_eq!(profile_tabs(&TtLaps::Nothing, TimeTrial, 0), [Overview]);
+        assert_eq!(shown_tab(&[Overview], TimeTrial), Overview);
+        assert_eq!(shown_tab(&[Overview, Coop], Coop), Coop);
+    }
+
+    #[test]
+    fn a_banner_takes_the_picture_then_the_colour_then_the_accent() {
+        let p = crate::ui::theme::Palette::dark();
+        let mut user = UserCard {
+            accent: Some("#4fd1b4".into()),
+            banner_url: Some("https://cdn.discordapp.com/banners/1/a.gif".into()),
+            banner_color: Some("#123456".into()),
+            ..UserCard::default()
+        };
+        let banner = Banner::of(&user, p);
+        assert!(banner.picture.is_some());
+        assert_eq!(banner.colour, Some(rgb(0x123456).into()));
+        user.banner_url = Some("file:///etc/passwd".into());
+        user.banner_color = Some("blue".into());
+        let banner = Banner::of(&user, p);
+        assert_eq!((banner.picture, banner.colour), (None, None));
+        assert_eq!(banner.accent, rgb(0x4fd1b4).into());
+    }
+
+    #[test]
+    fn coop_cards_name_the_kind_and_the_last_save() {
+        assert_eq!(
+            coop_title(&career("progressive", Some(2012))),
+            "Progressive \u{b7} 2012"
+        );
+        assert_eq!(coop_title(&career("progressive", None)), "Progressive");
+        assert_eq!(coop_title(&career("f1_2026", Some(2026))), "F1 2026");
+        assert_eq!(coop_title(&career("standard_2025", Some(2025))), "Standard 2025");
+        let later = CoopCareer {
+            name: "Legends".into(),
+            ..career("legends", None)
+        };
+        assert_eq!(coop_title(&later), "Legends");
+        let now = 1_765_500_000;
+        let played = CoopCareer {
+            addons: Some(7),
+            last_played_at: (now - 2 * 86_400) * 1000,
+            ..career("progressive", Some(2012))
+        };
+        assert_eq!(coop_line(&played, now), "7 addons \u{b7} Last played 2 days ago");
+        assert_eq!(coop_line(&career("f1_2026", None), now), "");
+    }
+
+    #[test]
+    fn the_coop_heading_says_together_on_a_friend() {
+        let mut profile = Profile {
+            coop: vec![career("f1_2026", None)],
+            friendship: Friendship::Friends,
+            ..Profile::default()
+        };
+        assert_eq!(coop_heading(&profile), "Co-op careers together \u{b7} 1");
+        profile.friendship = Friendship::Me;
+        assert_eq!(coop_heading(&profile), "Co-op careers \u{b7} 1");
     }
 
     #[test]

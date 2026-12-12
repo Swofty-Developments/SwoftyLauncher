@@ -5,7 +5,7 @@ use swofty_core::catalog::{Addon, Stage, Update, Version};
 
 use super::ACTIVITY_KEPT;
 use super::detail::shown_versions;
-use super::featured::{Strip, featured, strip};
+use super::featured::{Strip, strip};
 use super::host;
 use super::jobs::{RetryAction, installed_version, requested_version_available, retry_action, riders};
 use super::model::{Activity, Batch, Job, Op, Progress, Verb};
@@ -606,17 +606,13 @@ fn names(addons: &[Addon], picked: &[usize]) -> Vec<String> {
 }
 
 #[test]
-fn the_landing_features_the_months_most_downloaded_and_trending_follows_them() {
+fn trending_puts_the_months_most_downloaded_first() {
     let addons: Vec<Addon> = (0..20)
         .map(|i| listed(&format!("a{i:02}"), if i == 19 { 0 } else { 100 + i }, "", ""))
         .collect();
     let shown: Vec<usize> = (0..addons.len()).filter(|&i| i != 18).collect();
-    assert_eq!(
-        names(&addons, &featured(&addons, &shown)),
-        ["a17", "a16", "a15", "a14", "a13"]
-    );
     let trending = names(&addons, &strip(&addons, &shown, Strip::Trending));
-    assert_eq!(trending.first().map(String::as_str), Some("a12"));
+    assert_eq!(trending.first().map(String::as_str), Some("a17"));
     assert_eq!(trending.len(), 12);
     assert!(
         !trending.contains(&"a19".to_owned()),
@@ -641,5 +637,4 @@ fn the_landing_rows_put_the_latest_first() {
         names(&addons, &strip(&addons, &shown, Strip::New)),
         ["newest", "fresh", "old"]
     );
-    assert!(featured(&[], &[]).is_empty());
 }

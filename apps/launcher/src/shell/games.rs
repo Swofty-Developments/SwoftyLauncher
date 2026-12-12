@@ -327,13 +327,25 @@ impl Shell {
         }
     }
 
-    /// The tab lit in the bar: the open page's, or under a profile the tab of the page it was opened from.
+    /// The tab lit in the bar: the open page's. Under a profile it is the tab of the page the profile was opened
+    /// from, or Friends when it was opened from outside the pages or from a page with no tab.
     pub(crate) fn current_tab(&self) -> Option<Tab> {
-        let page = match self.navigation.page {
-            Page::Profile => self.navigation.profile_from,
-            page => page,
-        };
-        page.tab_with_tools(self.has_installed_tools())
+        match self.navigation.page {
+            Page::Profile => self
+                .profile_origin_tab()
+                .or_else(|| self.signed_in().then_some(Tab::Friends)),
+            page => page.tab_with_tools(self.has_installed_tools()),
+        }
+    }
+
+    /// The tab of the page the open profile was opened from, when it was opened from a page with one.
+    pub(crate) fn profile_origin_tab(&self) -> Option<Tab> {
+        if self.navigation.profile_outside {
+            return None;
+        }
+        self.navigation
+            .profile_from
+            .tab_with_tools(self.has_installed_tools())
     }
 
     /// The library the Addon Browser compares the catalog with: the active game's.

@@ -8,7 +8,7 @@ use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::social::clock;
-use swofty_core::social::{Friend, Message, UserCard};
+use swofty_core::social::{Friend, Message, Status, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::format::{self, Line, Part};
@@ -67,6 +67,7 @@ impl Shell {
             .filter(|r| r.joinable)
             .and_then(|r| r.code.clone())
             .filter(|_| !self.rooms.in_room());
+        let invite = self.invite_target(user);
         let id = user.id.clone();
         let menu_open = self.social.ui.menu;
         h_flex()
@@ -119,6 +120,16 @@ impl Shell {
                         this.social_join_room(code.clone(), window, cx);
                     }))
             }))
+            .children(invite.map(|(code, sent)| {
+                let to = id.clone();
+                Button::new("chat-invite")
+                    .outline()
+                    .tap_sm()
+                    .icon(if sent { IconName::Check } else { IconName::Send })
+                    .label(if sent { tr("Invited") } else { tr("Invite to room") })
+                    .disabled(sent)
+                    .on_click(cx.listener(move |this, _, _, cx| this.invite(to.clone(), code.clone(), cx)))
+            }))
             .child(
                 Button::new("chat-profile")
                     .outline()
@@ -143,11 +154,29 @@ impl Shell {
                                 cx.notify();
                             })),
                     )
-                    .when(menu_open, |d| d.child(self.friend_menu(&id, p, cx))),
+                    .when(menu_open, |d| d.child(self.friend_menu(user, p, cx))),
             )
     }
 
-    fn friend_menu(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The room code to invite `user` to and whether they were just invited: only while this launcher is in a
+    /// room they aren't in, and they show as online, away or busy.
+    fn invite_target(&self, user: &UserCard) -> Option<(String, bool)> {
+        let code = self.rooms.room_state()?.room.as_ref()?.code.clone();
+        let presence = user.presence.as_ref()?;
+        let theirs = presence
+            .activity
+            .as_ref()
+            .and_then(|a| a.room.as_ref())
+            .and_then(|r| r.code.as_deref());
+        let reachable = matches!(presence.status, Status::Online | Status::Away | Status::Dnd);
+        (reachable && theirs != Some(code.as_str())).then(|| {
+            let sent = self.social.invites.invited(&user.id, std::time::Instant::now());
+            (code, sent)
+        })
+    }
+
+    fn friend_menu(&self, user: &UserCard, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let id = user.id.as_str();
         let item = |key: &'static str, icon: IconName, label: &'static str, danger: bool| {
             h_flex()
                 .id(key)
@@ -166,6 +195,7 @@ impl Shell {
         };
         let remove = id.to_owned();
         let block = id.to_owned();
+        let report = (id.to_owned(), super::friends::display_name(user));
         v_flex()
             .id("friend-menu")
             .absolute()
@@ -188,9 +218,13 @@ impl Shell {
             )
             .child(
                 item("menu-report", IconName::Flag, tr("Report"), true).on_click(cx.listener(
-                    |this, _, _, cx| {
+                    move |this, _, window, cx| {
                         this.social.ui.menu = false;
-                        cx.notify();
+                        this.open_report(
+                            super::report::ReportTarget::user(&report.0, &report.1),
+                            window,
+                            cx,
+                        );
                     },
                 )),
             )
@@ -308,7 +342,16 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let body = self.message_body(&format!("msg-{i}"), &m.body, p.text, p, cx);
+        let body = match m.removed {
+            true => div()
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .italic()
+                .text_color(p.text_placeholder)
+                .child(tr("Message removed by staff"))
+                .into_any_element(),
+            false => self.message_body(&format!("msg-{i}"), &m.body, p.text, p, cx),
+        };
         let time = format::clock_time(m.at);
         h_flex()
             .id(SharedString::from(format!("msg-row-{i}")))
@@ -506,6 +549,16 @@ impl Shell {
 
     fn composer(&self, user: &UserCard, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let allowed = self.social_can_message(&user.id);
+        let now = super::session::now_secs();
+        let shut = match allowed {
+            false => Some(tr("You can only message friends.").to_owned()),
+            true => self
+                .social
+                .muted_now()
+                .and_then(|m| format::ends(m.until, now, clock::offset(now)))
+                .map(|ends| trf!("You're muted {ends}, so you can't send messages.", ends = ends)),
+        };
+        let open = shut.is_none();
         let text = self.social.ui.composer.read(cx).value();
         let count = text.chars().count();
         let over = count > MAX_BODY;
@@ -514,8 +567,8 @@ impl Shell {
             .px(px(20.))
             .pb(px(16.))
             .gap(px(4.))
-            .child(match allowed {
-                true => h_flex()
+            .child(match shut {
+                None => h_flex()
                     .w_full()
                     .items_end()
                     .gap(px(8.))
@@ -539,7 +592,7 @@ impl Shell {
                             .on_click(cx.listener(|this, _, window, cx| this.social_send(window, cx))),
                     )
                     .into_any_element(),
-                false => div()
+                Some(line) => div()
                     .w_full()
                     .p(px(12.))
                     .rounded(px(8.))
@@ -548,10 +601,29 @@ impl Shell {
                     .border_color(p.border_variant)
                     .text_size(px(13.))
                     .text_color(p.text_muted)
-                    .child(tr("You can only message friends."))
+                    .child(line)
                     .into_any_element(),
             })
-            .when(allowed && count > COUNTER_FROM, |d| {
+            .when_some(
+                self.social
+                    .ui
+                    .blocked
+                    .as_ref()
+                    .filter(|b| allowed && b.conversation == user.id)
+                    .map(|b| b.message.clone()),
+                |d, message| {
+                    d.child(
+                        h_flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .text_size(px(12.))
+                            .text_color(p.error)
+                            .child(Icon::new(IconName::CircleAlert).size(px(13.)))
+                            .child(message),
+                    )
+                },
+            )
+            .when(open && count > COUNTER_FROM, |d| {
                 d.child(
                     div()
                         .text_size(px(11.))

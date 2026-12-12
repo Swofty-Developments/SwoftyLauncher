@@ -5,7 +5,8 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::*;
-use swofty_core::social::client::{Client, Requested, SocialError, Target};
+use swofty_core::online::server::sign_in::Ends;
+use swofty_core::social::client::{Client, Muted, Requested, SocialError, Target};
 use swofty_core::social::events::{Poll, Update};
 use swofty_core::social::{
     FriendRequest, Friends, Friendship, Me, Message, Notifications, PlayedKind, ProfileEdit, RecentPlayer,
@@ -189,6 +190,15 @@ impl Social {
         self.recent = None;
         self.ui.drafts.clear();
         self.ui.add_requested.clear();
+        self.ui.muted = None;
+    }
+
+    /// The speaking ban that keeps the composer shut now: one with a known end that hasn't come yet.
+    pub(crate) fn muted_now(&self) -> Option<&Muted> {
+        self.ui
+            .muted
+            .as_ref()
+            .filter(|m| m.until != Ends::Unsaid && !m.until.passed(now_secs()))
     }
 }
 
@@ -197,10 +207,16 @@ impl Shell {
     pub(crate) fn social_follow_account(&mut self, cx: &mut Context<Self>) {
         let token = self.account.session.as_ref().map(|s| s.token.clone());
         if self.social.mock {
-            if self.social.load == Load::Off {
-                self.social_fill_mock();
-                self.social_mock_arrivals(cx);
-                cx.notify();
+            match std::env::var("SWOFTY_SOCIAL_MOCK").as_deref() {
+                Ok("offline") => self.social.load = Load::Unavailable,
+                Ok("banned") => self.social.load = Load::Banned(mock::ban(now_secs())),
+                _ if self.social.load == Load::Off => {
+                    self.social_fill_mock();
+                    self.social_load_faces(cx);
+                    self.social_mock_arrivals(cx);
+                    cx.notify();
+                }
+                _ => {}
             }
             return;
         }
@@ -208,9 +224,16 @@ impl Shell {
             return;
         }
         self.social.clear();
-        if let Some(token) = token {
-            self.social.token = Some(token);
-            self.social_fetch(cx);
+        match token {
+            Some(token) => {
+                self.social.token = Some(token);
+                self.social_fetch(cx);
+            }
+            None => {
+                if let Some(ban) = self.account.ban.clone() {
+                    self.social.load = Load::Banned(ban);
+                }
+            }
         }
         cx.notify();
     }
@@ -292,6 +315,11 @@ impl Shell {
         let s = &mut self.social;
         match fetched.me {
             Ok(me) => s.data.took_me(me),
+            Err(SocialError::Banned(ban)) => {
+                s.load = Load::Banned(ban);
+                cx.notify();
+                return;
+            }
             Err(e) => {
                 if !matches!(e, SocialError::Unavailable) {
                     eprintln!("swofty-launcher: couldn't load friends: {e}");
@@ -379,11 +407,15 @@ impl Shell {
                 if refetch_friends {
                     self.social_refetch_friends(cx);
                 }
+                if self.social.offline {
+                    self.room_chat_resync(cx);
+                }
                 self.social.offline = false;
             }
             Update::Reset => {
                 self.social.offline = false;
                 self.social_fetch(cx);
+                self.room_chat_resync(cx);
             }
             Update::Offline => self.social.offline = true,
             Update::Unavailable => {
@@ -435,7 +467,7 @@ impl Shell {
             .chain(d.incoming.iter().chain(&d.outgoing).map(|r| &r.user))
             .chain(d.me.iter().map(|p| &p.user))
             .chain(self.social.recent.iter().flatten().map(|p| &p.user))
-            .filter_map(|u| u.avatar.clone())
+            .flat_map(|u| u.avatar.iter().chain(&u.banner_url).cloned())
             .collect();
         crate::features::multiplayer::Multiplayer::load_faces(self, urls, cx);
     }
@@ -456,7 +488,9 @@ impl Shell {
                 .unwrap_or_default();
             let placeholder = trf!("Message @{handle}", handle = handle);
             s.ui.composer.update(cx, |c, cx| {
+                let end = next.len();
                 c.set_value(next, window, cx);
+                c.set_selected_range(end..end, cx);
                 c.set_placeholder(placeholder, window, cx);
             });
             s.selected = Some(id.to_owned());
@@ -561,7 +595,11 @@ impl Shell {
             return;
         };
         let body = self.social.ui.composer.read(cx).value().trim().to_owned();
-        if body.is_empty() || body.chars().count() > super::chat::MAX_BODY || !self.social_can_message(&id) {
+        if body.is_empty()
+            || body.chars().count() > super::chat::MAX_BODY
+            || !self.social_can_message(&id)
+            || self.social.muted_now().is_some()
+        {
             return;
         }
         self.social
@@ -582,19 +620,8 @@ impl Shell {
 
     fn social_deliver(&mut self, id: String, body: String, nonce: String, cx: &mut Context<Self>) {
         if self.social.mock {
-            let me = mock::ME.to_owned();
-            let c = self.social.data.conversation(&id);
-            let message = Message {
-                id: format!("m_{id}_{}", now_ms()),
-                from: me,
-                body,
-                at: now_ms(),
-                nonce: Some(nonce),
-            };
-            c.add(message);
-            if let Some(f) = self.social.data.friends.iter_mut().find(|f| f.user.id == id) {
-                f.last_message_at = Some(now_ms());
-            }
+            let result = mock::send_dm(&id, &body, &nonce, now_ms());
+            self.social_sent(id, nonce, result, cx);
             return;
         }
         let user = id.clone();
@@ -602,21 +629,111 @@ impl Shell {
         self.social.call(
             cx,
             move |c| c.send_dm(&user, &body, &sent),
-            move |shell, result, _| {
-                let c = shell.social.data.conversation(&id);
-                match result {
-                    Ok(message) => {
-                        let at = message.at;
-                        c.add(message);
-                        if let Some(f) = shell.social.data.friends.iter_mut().find(|f| f.user.id == id) {
-                            f.last_message_at = Some(at);
-                        }
-                    }
-                    Err(e) => c.failed(&nonce, e.to_string()),
-                }
-                shell.social.ui.messages.scroll_to_bottom();
-            },
+            move |shell, result, cx| shell.social_sent(id, nonce, result, cx),
         );
+    }
+
+    /// What the server said to a message: stored, blocked by screening, or refused for another reason.
+    fn social_sent(
+        &mut self,
+        id: String,
+        nonce: String,
+        result: Result<Message, SocialError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(message) => {
+                let at = message.at;
+                self.social.data.conversation(&id).add(message);
+                if let Some(f) = self.social.data.friends.iter_mut().find(|f| f.user.id == id) {
+                    f.last_message_at = Some(at);
+                }
+                self.social.ui.messages.scroll_to_bottom();
+            }
+            Err(SocialError::Blocked(message)) => {
+                self.social.on_shell(cx, move |s, window, cx| {
+                    s.social_blocked(id, &nonce, message, window, cx)
+                });
+            }
+            Err(SocialError::Muted(muted)) => {
+                self.social.on_shell(cx, move |s, window, cx| {
+                    s.social_muted(id, &nonce, muted, window, cx)
+                });
+            }
+            Err(e) => {
+                self.social.data.conversation(&id).failed(&nonce, e.to_string());
+                self.social.ui.messages.scroll_to_bottom();
+            }
+        }
+        cx.notify();
+    }
+
+    /// Screening blocked a message: it leaves the thread and its text goes back in the composer (or the draft
+    /// when another conversation is open), with the server's sentence under it.
+    fn social_blocked(
+        &mut self,
+        id: String,
+        nonce: &str,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = self.social_put_back(&id, nonce, window, cx) else {
+            return;
+        };
+        self.social.ui.blocked = Some(super::Blocked {
+            conversation: id,
+            text,
+            message,
+        });
+        cx.notify();
+    }
+
+    /// A speaking ban met the message: its text goes back, and the composer shuts until the ban ends. A server that
+    /// doesn't say when gets its sentence shown the way a blocked message is.
+    fn social_muted(
+        &mut self,
+        id: String,
+        nonce: &str,
+        muted: Muted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if muted.until == Ends::Unsaid {
+            self.social_blocked(id, nonce, muted.message, window, cx);
+            return;
+        }
+        if self.social_put_back(&id, nonce, window, cx).is_some() {
+            self.social.ui.muted = Some(muted);
+            cx.notify();
+        }
+    }
+
+    /// Takes a refused message out of the thread and puts its text back in the composer, or in the draft when
+    /// another conversation is open.
+    fn social_put_back(
+        &mut self,
+        id: &str,
+        nonce: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let text = self.social.data.conversation(id).withdrawn(nonce)?;
+        let ui = &mut self.social.ui;
+        if self.social.selected.as_deref() == Some(id) {
+            if ui.composer.read(cx).value().trim().is_empty() {
+                ui.composer.update(cx, |c, cx| {
+                    c.set_value(text.clone(), window, cx);
+                    c.set_selected_range(text.len()..text.len(), cx);
+                });
+            }
+        } else {
+            let draft = ui.drafts.entry(id.to_owned()).or_default();
+            if draft.trim().is_empty() {
+                draft.clone_from(&text);
+            }
+        }
+        Some(text)
     }
 
     pub(crate) fn social_retry(&mut self, id: &str, nonce: &str, cx: &mut Context<Self>) {
@@ -731,9 +848,8 @@ impl Shell {
 
     /// Opens someone's profile over the page that is open.
     pub(crate) fn social_view_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.social.profile_target = Some(id.to_owned());
         self.social.ui.menu = false;
-        self.open_page(Page::Profile, cx);
+        self.open_profile(Some(id.to_owned()), cx);
     }
 
     /// Any input from the player: ends the away the launcher set.

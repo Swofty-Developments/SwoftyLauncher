@@ -10,9 +10,10 @@ use gpui_kit::component::{Disableable, Icon, Selectable, Sizable, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::MemberState;
-use swofty_core::social::{Badge, RoomMessage, RoomUser, UserCard, mock};
+use swofty_core::social::{Badge, Event, RoomMessage, RoomUser, mock};
 use swofty_i18n::{tr, trf};
 
+use super::people::Person;
 use super::profile::accent_colour;
 use super::report::ReportTarget;
 use crate::shell::Shell;
@@ -27,7 +28,8 @@ const BODY_MAX: usize = 300;
 /// From this many characters the composer shows how many are used.
 const COUNT_FROM: usize = 250;
 const KEPT: usize = 200;
-const POLL: Duration = Duration::from_secs(4);
+/// How often a debug build's made-up lines come in.
+const MOCK_FEED: Duration = Duration::from_secs(4);
 /// Lines from one person this close together share a name and face.
 const GROUP_MS: i64 = 5 * 60 * 1000;
 const FACE: f32 = 24.;
@@ -80,8 +82,10 @@ pub(crate) struct RoomChatView {
     pub(crate) collapsed: bool,
     /// The room and the newest line the New messages and unread counts have taken in.
     tail: Option<(String, String)>,
-    /// The room being polled, and the timer that polls it.
-    poll: Option<(String, Task<()>)>,
+    /// The room whose lines were fetched when it opened.
+    opened: Option<String>,
+    /// A debug build's made-up lines coming in while its room is open.
+    feed: Option<Task<()>>,
     sending: bool,
     error: Option<String>,
     /// Why the server refused the text in the composer, until the text changes.
@@ -92,8 +96,6 @@ pub(crate) struct RoomChatView {
     /// Lines that came in while the chat was folded away.
     unread: usize,
     scroll: ScrollHandle,
-    /// How many of a debug build's made-up later lines have come in.
-    fed: usize,
     _subs: Vec<Subscription>,
 }
 
@@ -161,11 +163,13 @@ fn mock_quiet() -> bool {
 }
 
 impl Shell {
-    /// Makes the chat's composer and keeps the room's lines polled while the player is in a room; the room pages
+    /// Makes the chat's composer and fetches the room's lines once when the player opens a room; the room pages
     /// call it.
     pub(crate) fn room_chat_prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(code) = self.chat_room_code() else {
-            self.social.room_chat.poll = None;
+            let chat = &mut self.social.room_chat;
+            chat.opened = None;
+            chat.feed = None;
             return;
         };
         if self.social.room_chat.draft.is_none() {
@@ -190,7 +194,7 @@ impl Shell {
             self.social.room_chat.draft = Some(draft);
             self.social.room_chat._subs = vec![sub];
         }
-        self.room_chat_take_in(&code);
+        self.room_chat_take_in(&code, cx);
         let visible = self.room_chat_visible();
         let chat = &mut self.social.room_chat;
         if at_bottom(&chat.scroll) {
@@ -199,26 +203,22 @@ impl Shell {
         if visible {
             chat.unread = 0;
         }
-        if chat.poll.as_ref().is_none_or(|(room, _)| *room != code) {
+        if chat.opened.as_ref() != Some(&code) {
             if chat.blocked != Some(Blocked::Muted) {
                 chat.blocked = None;
             }
+            chat.opened = Some(code.clone());
             self.room_chat_fetch(code.clone(), cx);
-            let room = code.clone();
-            let task = cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(POLL).await;
-                    let polled = this.update(cx, |s, cx| {
-                        if s.chat_room_code().as_deref() == Some(room.as_str()) {
-                            s.room_chat_fetch(room.clone(), cx);
-                        }
-                    });
-                    if polled.is_err() {
-                        break;
-                    }
-                }
-            });
-            self.social.room_chat.poll = Some((code, task));
+            if super::mock() && !mock_quiet() {
+                self.social.room_chat.feed = Some(self.room_chat_mock_feed(code, cx));
+            }
+        }
+    }
+
+    /// Fetches what the room said while the events poll was away, once it reconnects or starts over.
+    pub(crate) fn room_chat_resync(&mut self, cx: &mut Context<Self>) {
+        if let Some(code) = self.chat_room_code() {
+            self.room_chat_fetch(code, cx);
         }
     }
 
@@ -239,7 +239,7 @@ impl Shell {
     /// Counts the lines that came in since the last look, from a fetch or from the events poll: follows the
     /// newest while the list is at the bottom, else counts them for the New messages pill, and counts them for
     /// the Chat button while the chat is folded away.
-    fn room_chat_take_in(&mut self, code: &str) {
+    fn room_chat_take_in(&mut self, code: &str, cx: &mut Context<Self>) {
         let me = self.my_room_id();
         let visible = self.room_chat_visible();
         let lines = self
@@ -250,6 +250,16 @@ impl Shell {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let newest = lines.last().map(|m| m.id.clone());
+        let from = match &self.social.room_chat.tail {
+            Some((room, seen)) if room == code => {
+                lines.iter().position(|l| l.id == *seen).map_or(0, |i| i + 1)
+            }
+            _ => 0,
+        };
+        let faces: Vec<String> = lines[from..]
+            .iter()
+            .filter_map(|m| m.from.as_ref().and_then(|f| f.avatar.clone()))
+            .collect();
         let chat = &mut self.social.room_chat;
         match (&chat.tail, &newest) {
             (Some((room, seen)), Some(last)) if room == code && seen != last => {
@@ -267,6 +277,9 @@ impl Shell {
             _ => chat.scroll.scroll_to_bottom(),
         }
         chat.tail = newest.map(|last| (code.to_owned(), last));
+        if !faces.is_empty() {
+            crate::features::multiplayer::Multiplayer::load_faces(self, faces, cx);
+        }
     }
 
     /// Whether the chat is on screen: the column while the room is wide, else the drawer.
@@ -294,19 +307,13 @@ impl Shell {
             return;
         }
         if super::mock() {
-            let now = swofty_core::catalog::now_secs();
-            let first = self.social.data.room_chat.get(&code).is_none_or(Vec::is_empty);
-            let new = if first {
-                let mut lines = mock::room_chat(&code, now).messages;
-                lines.extend(mock_extra(&code, now));
-                lines
-            } else {
-                let fed = self.social.room_chat.fed;
-                self.social.room_chat.fed += 1;
-                mock_feed(&code, fed, now).into_iter().collect()
-            };
-            if !new.is_empty() {
-                self.room_chat_arrive(code, new, cx);
+            if self.social.data.room_chat.get(&code).is_none_or(Vec::is_empty) {
+                let lines = mock_chat(
+                    &code,
+                    &self.room_chat_mock_cast(),
+                    swofty_core::catalog::now_secs(),
+                );
+                self.room_chat_arrive(code, lines, cx);
             }
             return;
         }
@@ -327,22 +334,13 @@ impl Shell {
                 .spawn(async move { client.room_chat(&room, after.as_deref()) })
                 .await;
             this.update(cx, |s, cx| match got {
-                Ok(chat) if !chat.messages.is_empty() => {
-                    let urls = chat
-                        .messages
-                        .iter()
-                        .filter_map(|m| m.from.as_ref().and_then(|f| f.avatar.clone()))
-                        .collect();
-                    s.room_chat_arrive(code, chat.messages, cx);
-                    crate::features::multiplayer::Multiplayer::load_faces(s, urls, cx);
-                }
+                Ok(chat) => s.room_chat_arrive(code, chat.messages, cx),
                 Err(e) => {
                     if let Some(blocked) = blocked_by(e.status(), &e.to_string()) {
                         s.social.room_chat.blocked = Some(blocked);
                         cx.notify();
                     }
                 }
-                Ok(_) => {}
             })
             .ok();
         })
@@ -382,7 +380,7 @@ impl Shell {
             let chat = &mut self.social.room_chat;
             chat.unseen = 0;
             chat.scroll.scroll_to_bottom();
-            let me = self.my_room_id();
+            let me = self.room_chat_mock_me();
             let lines = self.social.data.room_chat.entry(code).or_default();
             let at = lines
                 .last()
@@ -390,12 +388,7 @@ impl Shell {
                 .max(swofty_core::catalog::now_secs() * 1000);
             let line = RoomMessage {
                 id: format!("c_local_{at}"),
-                from: mock::card(&me).map(|c| RoomUser {
-                    id: c.id,
-                    name: c.name,
-                    handle: c.handle,
-                    avatar: c.avatar,
-                }),
+                from: Some(me),
                 body,
                 at,
                 system: None,
@@ -500,20 +493,6 @@ impl Shell {
     }
 
     /// Someone the launcher knows more about than the chat says: a friend, or a debug build's made-up person.
-    fn known_card(&self, id: &str) -> Option<UserCard> {
-        let data = &self.social.data;
-        data.friend(id)
-            .map(|f| f.user.clone())
-            .or_else(|| data.profiles.get(id).map(|p| p.user.clone()))
-            .or_else(|| {
-                data.me
-                    .as_ref()
-                    .filter(|p| p.user.id == id)
-                    .map(|p| p.user.clone())
-            })
-            .or_else(|| super::mock().then(|| mock::card(id)).flatten())
-    }
-
     /// The room chat panel: its header, its lines and the composer. `drawer` closes it instead of folding it.
     pub(crate) fn room_chat_panel(
         &self,
@@ -533,12 +512,17 @@ impl Shell {
             .unwrap_or_default();
         let me = self.my_room_id();
         let online = members.iter().filter(|m| m.connected).count();
-        let host = lines
+        let host = members
             .iter()
-            .rev()
-            .find(|m| m.system.as_deref() == Some("host"))
-            .and_then(|m| m.from.as_ref().map(|f| f.id.clone()))
-            .or_else(|| members.iter().find(|m| m.host).map(|m| m.id.clone()));
+            .find(|m| m.host)
+            .map(|m| if m.me { me.clone() } else { m.id.clone() })
+            .or_else(|| {
+                lines
+                    .iter()
+                    .rev()
+                    .find(|m| m.system.as_deref() == Some("host"))
+                    .and_then(|m| m.from.as_ref().map(|f| f.id.clone()))
+            });
         let head = h_flex()
             .h(px(52.))
             .flex_shrink_0()
@@ -601,7 +585,10 @@ impl Shell {
                     follows: i > 0 && continues(&lines[i - 1], m),
                     ends: lines.get(i + 1).is_none_or(|next| !continues(m, next)),
                     mine: from == Some(me.as_str()),
-                    hosting: from.is_some() && from == host.as_deref(),
+                    hosting: m
+                        .from
+                        .as_ref()
+                        .is_some_and(|f| f.host || Some(f.id.as_str()) == host.as_deref()),
                 };
                 self.chat_line(m, place, p, cx)
             })
@@ -786,13 +773,18 @@ impl Shell {
         let from = m.from.clone().unwrap_or_default();
         let known = self.known_card(&from.id);
         let accent = known.as_ref().and_then(|c| c.accent.clone());
-        let staff = known.as_ref().is_some_and(|c| c.badges.contains(&Badge::Staff));
+        let staff = from.badges.contains(&Badge::Staff)
+            || known.as_ref().is_some_and(|c| c.badges.contains(&Badge::Staff));
         let name_colour = match &accent {
             Some(_) => accent_colour(accent.as_deref(), p),
             None => crate::ui::face_color(&from.id, p),
         };
         let time = super::format::clock_time(m.at);
-        let open = from.id.clone();
+        let who = Person {
+            me: place.mine,
+            ..Person::from(&from)
+        };
+        let key = format!("room-chat-{}", m.id);
         let report = ReportTarget::room_message(&m.id, &from.name);
         let gutter = if place.follows {
             div()
@@ -810,24 +802,7 @@ impl Shell {
                 .w(px(GUTTER))
                 .flex_shrink_0()
                 .pt(px(2.))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("room-chat-face-{}", m.id)))
-                        .size(px(FACE))
-                        .cursor_pointer()
-                        .child(self.person_face(
-                            &from.id,
-                            &from.name,
-                            from.avatar.as_deref(),
-                            accent.as_deref(),
-                            FACE,
-                            p,
-                        ))
-                        .on_click(cx.listener({
-                            let open = open.clone();
-                            move |this, _, _, cx| this.open_profile(Some(open.clone()), cx)
-                        })),
-                )
+                .child(self.person_avatar(&key, &who, FACE, p, cx))
                 .into_any_element()
         };
         let chip = |text: &'static str, icon: IconName, colour: Hsla| {
@@ -850,17 +825,8 @@ impl Shell {
             .items_center()
             .min_w_0()
             .child(
-                div()
-                    .id(SharedString::from(format!("room-chat-name-{}", m.id)))
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(name_colour)
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
-                    .child(from.name.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_profile(Some(open.clone()), cx))),
+                self.person_name(&key, &who, (13., name_colour), p, cx)
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .when(place.hosting, |d| {
                 d.child(chip(tr("Host"), IconName::Crown, p.warning))
@@ -968,57 +934,173 @@ fn rand_seed() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 
-fn mock_line(code: &str, n: &str, who: &str, body: &str, at: i64, system: Option<&str>) -> RoomMessage {
+/// Who says one of a debug build's made-up lines.
+#[derive(Clone, Copy)]
+enum Who {
+    /// The room's `n`th member other than the player.
+    Other(usize),
+    Host,
+    /// The host handing over, in a busy room.
+    NewHost,
+    /// Someone no longer in the room, by mock handle, in a busy room.
+    Gone(&'static str),
+}
+
+/// A debug build's made-up chat until the room opens: who, what, how many seconds ago, and the system kind.
+const MOCK_CHAT: [(Who, &str, i64, Option<&str>); 15] = [
+    (Who::Other(0), "", 22 * 60, Some("joined")),
+    (Who::Other(0), "evening! sorting my setup", 21 * 60, None),
+    (Who::Other(1), "", 20 * 60, Some("joined")),
+    (Who::Other(2), "", 18 * 60, Some("joined")),
+    (Who::Other(1), "quali first, then a 50% race", 17 * 60, None),
+    (Who::Other(2), "sounds good", 16 * 60, None),
+    (Who::Other(3), "", 12 * 60, Some("joined")),
+    (Who::Other(3), "hi all! first time in a room", 11 * 60, None),
+    (Who::Other(1), "welcome! assists are up to you", 10 * 60, None),
+    (Who::Gone("tommaso23"), "", 6 * 60, Some("left")),
+    (Who::NewHost, "", 5 * 60, Some("host")),
+    (Who::Host, "starting in 2 min, check your setups", 4 * 60, None),
+    (Who::Other(0), "ready", 60, None),
+    (
+        Who::Other(3),
+        "quick question before we start: do I need the 2026 cars pack for this room, or is the base game \
+         enough? the setup guide at https://launcher.swofty.net/docs/rooms says the host picks, so I wasn't sure.",
+        50,
+        None,
+    ),
+    (Who::Gone("lap_spammer"), "", 40, Some("kicked")),
+];
+
+/// A debug build's lines that come in later as events, so the pill and the badge can be seen.
+const MOCK_LATER: [(Who, &str); 6] = [
+    (Who::Other(1), "base game is fine, the launcher builds the rest"),
+    (Who::Other(1), "and yes, wet. obviously."),
+    (Who::Other(2), "can someone set the race to 50%? it's on 25%"),
+    (Who::Other(4), "made it, one sec, updating"),
+    (Who::Other(0), "ok, in the lobby now"),
+    (Who::Other(3), "thanks! ready when you are"),
+];
+
+/// The people of a debug build's room: its members other than the player, and its host.
+struct Cast {
+    others: Vec<RoomUser>,
+    host: Option<RoomUser>,
+}
+
+impl Cast {
+    fn who(&self, who: Who) -> Option<RoomUser> {
+        let busy = self.others.len() >= 3;
+        match who {
+            Who::Other(n) => self.others.get(n).cloned(),
+            Who::Host => self.host.clone(),
+            Who::NewHost => self.host.clone().filter(|_| busy),
+            Who::Gone(handle) => busy.then(|| mock_user(handle, "", false)),
+        }
+    }
+}
+
+/// A debug build's chat author for `key` (an id or a mock handle): their made-up card where there is one, else
+/// the room's `name` for them.
+fn mock_user(key: &str, name: &str, host: bool) -> RoomUser {
+    let card = mock::card(key);
+    RoomUser {
+        id: card.as_ref().map_or_else(|| key.to_owned(), |c| c.id.clone()),
+        name: card.as_ref().map_or_else(|| name.to_owned(), |c| c.name.clone()),
+        handle: card.as_ref().map(|c| c.handle.clone()).unwrap_or_default(),
+        avatar: None,
+        badges: card.map(|c| c.badges).unwrap_or_default(),
+        host,
+    }
+}
+
+fn mock_message(id: String, from: RoomUser, body: &str, at_secs: i64, system: Option<&str>) -> RoomMessage {
     RoomMessage {
-        id: format!("c_{code}_{n}"),
-        from: mock::card(who).map(|c| RoomUser {
-            id: c.id,
-            name: c.name,
-            handle: c.handle,
-            avatar: c.avatar,
-        }),
-        body: body.into(),
-        at: at * 1000,
+        id,
+        from: Some(from),
+        body: body.to_owned(),
+        at: at_secs * 1000,
         system: system.map(str::to_owned),
     }
 }
 
-/// A debug build's lines after the shared made-up chat: a long message with a link, and a removed player.
-fn mock_extra(code: &str, now: i64) -> Vec<RoomMessage> {
-    vec![
-        mock_line(
-            code,
-            "x01",
-            "miacodes",
-            "quick question before we start: do I need the 2026 cars pack for this room, or is the base game \
-             enough? the setup guide at https://launcher.swofty.net/docs/rooms says the host picks, so I wasn't sure.",
-            now - 50,
-            None,
-        ),
-        mock_line(
-            code,
-            "x02",
-            "lap_spammer",
-            "Free Coins was removed",
-            now - 40,
-            Some("kicked"),
-        ),
-    ]
+/// A debug build's made-up chat for a room of `cast`, oldest first: only people the room has say anything.
+fn mock_chat(code: &str, cast: &Cast, now: i64) -> Vec<RoomMessage> {
+    MOCK_CHAT
+        .iter()
+        .enumerate()
+        .filter_map(|(n, (who, body, ago, system))| {
+            let from = cast.who(*who)?;
+            Some(mock_message(
+                format!("c_{code}_{n:03}"),
+                from,
+                body,
+                now - ago,
+                *system,
+            ))
+        })
+        .collect()
 }
 
-/// The `n`th of a debug build's lines that come in later, one each poll, so the pill and the badge can be seen.
-fn mock_feed(code: &str, n: usize, now: i64) -> Option<RoomMessage> {
-    let lines = [
-        ("jordi", "base game is fine, the launcher builds the rest"),
-        ("jordi", "and yes, wet. obviously."),
-        ("ashton_r", "can someone set the race to 50%? it's on 25%"),
-        ("kenji", "Kenji joined"),
-        ("kenji", "made it, one sec, updating"),
-        ("miacodes", "thanks! ready when you are"),
-    ];
-    let (who, body) = lines.get(n)?;
-    let system = (n == 3).then_some("joined");
-    Some(mock_line(code, &format!("f{n:02}"), who, body, now, system))
+/// The `n`th of a debug build's later lines, when the room has someone to say it.
+fn mock_later(code: &str, cast: &Cast, n: usize, now: i64) -> Option<RoomMessage> {
+    let (who, body) = MOCK_LATER.get(n)?;
+    let from = cast.who(*who)?;
+    Some(mock_message(format!("c_{code}_l{n:02}"), from, body, now, None))
+}
+
+impl Shell {
+    /// The player as a debug build's chat writes them.
+    fn room_chat_mock_me(&self) -> RoomUser {
+        let member = self.rooms.room_members().iter().find(|m| m.me);
+        mock_user(
+            &self.my_room_id(),
+            member.map_or("", |m| m.name.as_str()),
+            member.is_some_and(|m| m.host),
+        )
+    }
+
+    fn room_chat_mock_cast(&self) -> Cast {
+        let members = self.rooms.room_members();
+        Cast {
+            others: members
+                .iter()
+                .filter(|m| !m.me)
+                .map(|m| mock_user(&m.id, &m.name, m.host))
+                .collect(),
+            host: members.iter().find(|m| m.host).map(|m| {
+                if m.me {
+                    self.room_chat_mock_me()
+                } else {
+                    mock_user(&m.id, &m.name, true)
+                }
+            }),
+        }
+    }
+
+    /// Brings a debug build's later lines into the room `code` one at a time, the way the events poll would.
+    fn room_chat_mock_feed(&self, code: String, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            for n in 0..MOCK_LATER.len() {
+                cx.background_executor().timer(MOCK_FEED).await;
+                let fed = this.update(cx, |s, cx| {
+                    let cast = s.room_chat_mock_cast();
+                    if let Some(message) = mock_later(&code, &cast, n, swofty_core::catalog::now_secs()) {
+                        s.social.data.apply(
+                            Event::RoomChat {
+                                room: code.clone(),
+                                message,
+                            },
+                            None,
+                        );
+                        cx.notify();
+                    }
+                });
+                if fed.is_err() {
+                    break;
+                }
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1105,6 +1187,42 @@ mod tests {
         assert_eq!(blocked_by(403, "muted"), Some(Blocked::Muted));
         assert_eq!(blocked_by(403, "not_in_room"), Some(Blocked::NotMember));
         assert_eq!(blocked_by(429, "slow down"), None);
+    }
+
+    #[test]
+    fn the_made_up_chat_only_has_the_room_talking() {
+        let user = |id: &str| RoomUser {
+            id: id.into(),
+            name: id.into(),
+            ..RoomUser::default()
+        };
+        let talkers = |cast: &Cast| {
+            let mut ids: Vec<String> = mock_chat("F1-X", cast, 0)
+                .iter()
+                .filter(|m| m.system.is_none())
+                .filter_map(|m| m.from.as_ref().map(|f| f.id.clone()))
+                .collect();
+            ids.sort();
+            ids.dedup();
+            ids
+        };
+        let pair = Cast {
+            others: vec![user("max")],
+            host: Some(user("me")),
+        };
+        assert_eq!(talkers(&pair), ["max", "me"]);
+        assert!(
+            mock_chat("F1-X", &pair, 0)
+                .iter()
+                .all(|m| m.system.as_deref() == Some("joined") || m.system.is_none())
+        );
+        let busy = Cast {
+            others: ["a", "b", "c", "d", "e"].map(user).to_vec(),
+            host: Some(user("me")),
+        };
+        assert_eq!(talkers(&busy), ["a", "b", "c", "d", "me"]);
+        assert!(mock_later("F1-X", &busy, 3, 0).is_some_and(|m| m.from.is_some_and(|f| f.id == "e")));
+        assert!(mock_later("F1-X", &pair, 3, 0).is_none());
     }
 
     #[test]
