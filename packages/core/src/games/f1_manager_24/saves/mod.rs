@@ -192,6 +192,12 @@ fn hex(d: &[u8; 16]) -> String {
     crate::game_folder::baseline::hex(d)
 }
 
+/// Whether F1 Manager 2024 runs on this computer. It keeps the career it has loaded in memory, so a save written
+/// while it runs is replaced by its next save.
+pub fn game_running() -> bool {
+    !crate::platform::process::running_named(swofty_addon::game::F1_MANAGER_24.exe()).is_empty()
+}
+
 /// The game's saves folder on this computer: `%LOCALAPPDATA%` on Windows, the Steam copy's Proton prefix elsewhere.
 pub fn folder() -> Option<PathBuf> {
     match cfg!(windows) {

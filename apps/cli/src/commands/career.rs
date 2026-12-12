@@ -1,0 +1,312 @@
+//! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
+//! section or a table, change a cell, and export or import the whole database. Every write backs the save up first.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::Subcommand;
+use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24::career::{Career, Change, SECTIONS, View, names};
+use swofty_core::games::f1_manager_24::saves;
+
+use crate::commands::{Execute, Invocation};
+
+const PAGE: i64 = 50;
+
+#[derive(Subcommand)]
+pub(crate) enum CareerCommand {
+    #[command(about = "List the career saves, newest first")]
+    List {
+        #[arg(
+            long,
+            help = "Saves folder (default: the game's, found through Steam or %LOCALAPPDATA%)"
+        )]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Show a save: its career and sections, or one section's rows (--section) or a table's (--table)"
+    )]
+    Show {
+        save: String,
+        #[arg(long, help = "A section: career, drivers, teams, calendar, regulations, ...")]
+        section: Option<String>,
+        #[arg(long, help = "A table of the career database")]
+        table: Option<String>,
+        #[arg(long, help = "Only rows with this text")]
+        search: Option<String>,
+        #[arg(long, default_value_t = 0, help = "Rows of a table to skip")]
+        offset: i64,
+        #[arg(long, help = "Print JSON")]
+        json: bool,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "Set a cell of a table by its rowid, check it, and write the save back after a backup")]
+    Set {
+        save: String,
+        table: String,
+        rowid: i64,
+        field: String,
+        value: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Set a field of a section's row (by the row id `show --section` prints) and write the save back after a backup"
+    )]
+    Edit {
+        save: String,
+        section: String,
+        row: i64,
+        field: String,
+        value: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Swap two drivers' race seats (by the row ids `show --section drivers` prints): teams, seats, car numbers and race engineers"
+    )]
+    Swap {
+        save: String,
+        a: i64,
+        b: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "Write a save's career database out as a SQLite file")]
+    Export {
+        save: String,
+        db: PathBuf,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "Put a SQLite file's database into a save, after a backup")]
+    Import {
+        save: String,
+        db: PathBuf,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "List the backups the editor kept, newest first")]
+    Backups,
+}
+
+impl Execute for CareerCommand {
+    fn execute(self, invocation: &Invocation) -> Result<ExitCode> {
+        if invocation.game.info.game != GameId::F1Manager24 {
+            bail!(
+                "{} has no DB Editor for saves here; it is for F1 Manager 2024: swofty --game f1_manager_24 career",
+                invocation.game.info.name
+            );
+        }
+        let root = &invocation.store.root;
+        match self {
+            Self::List { dir } => {
+                let dir = folder(dir)?;
+                let listed = saves::list(&dir);
+                if listed.is_empty() {
+                    println!("no career saves in {}", dir.display());
+                }
+                for l in listed {
+                    let career = l.meta.as_ref().map_or_else(String::new, describe);
+                    println!("{:12} {}  {career}", l.name, stamp(l.modified));
+                }
+            }
+            Self::Show {
+                save,
+                section,
+                table,
+                search,
+                offset,
+                json,
+                dir,
+            } => {
+                let career = Career::open(&locate(&save, dir)?)?;
+                match (section, table) {
+                    (Some(s), _) => {
+                        let mut view = career.view(&s)?;
+                        if let Some(q) = search.as_deref().map(str::to_lowercase) {
+                            view.rows.retain(|r| {
+                                r.label.to_lowercase().contains(&q)
+                                    || r.cells.iter().any(|c| c.text.to_lowercase().contains(&q))
+                            });
+                        }
+                        match json {
+                            true => println!("{}", serde_json::to_string_pretty(&view)?),
+                            false => print!("{}", view_text(&view)),
+                        }
+                    }
+                    (None, Some(t)) => {
+                        let page = career.db().rows(&t, search.as_deref(), offset, PAGE)?;
+                        if json {
+                            println!("{}", serde_json::to_string_pretty(&page)?);
+                        } else {
+                            let names: Vec<&str> = page.columns.iter().map(|c| c.name.as_str()).collect();
+                            println!(
+                                "{} · {} rows · rowid | {}",
+                                page.table,
+                                page.total,
+                                names.join(" | ")
+                            );
+                            for r in &page.rows {
+                                let cells: Vec<String> = r.cells.iter().map(|c| c.text()).collect();
+                                println!("{:>6} | {}", r.rowid, cells.join(" | "));
+                            }
+                            if page.total > offset + PAGE {
+                                println!("… --offset {} for more", offset + PAGE);
+                            }
+                        }
+                    }
+                    (None, None) => {
+                        if let Some(m) = career.meta() {
+                            println!("{}", describe(&m));
+                        }
+                        println!(
+                            "sections: {}",
+                            SECTIONS.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")
+                        );
+                        for t in career.db().tables()? {
+                            println!("{:48} {:>7} rows", t.name, t.rows);
+                        }
+                    }
+                }
+            }
+            Self::Set {
+                save,
+                table,
+                rowid,
+                field,
+                value,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.set_raw(&table, rowid, &field, &value)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::Swap { save, a, b, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.swap_drivers(a, b)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::Edit {
+                save,
+                section,
+                row,
+                field,
+                value,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.set_field(&section, row, &field, &value)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::Export { save, db, dir } => {
+                Career::open(&locate(&save, dir)?)?.export(&db)?;
+                println!("wrote {}", db.display());
+            }
+            Self::Import { save, db, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                career.import(&db)?;
+                write(root, &mut career, &[])?;
+            }
+            Self::Backups => {
+                for b in saves::backups(root) {
+                    println!("{}", b.display());
+                }
+            }
+        }
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn folder(dir: Option<PathBuf>) -> Result<PathBuf> {
+    dir.or_else(saves::folder)
+        .context("F1 Manager 2024's saves folder wasn't found; pass --dir <folder>")
+}
+
+/// A save named by its path, or by its name in the saves folder (`save0`, `autosave.sav`).
+fn locate(save: &str, dir: Option<PathBuf>) -> Result<PathBuf> {
+    let as_path = Path::new(save);
+    if as_path.is_file() {
+        return Ok(as_path.to_path_buf());
+    }
+    let dir = folder(dir)?;
+    [dir.join(save), dir.join(format!("{save}.sav"))]
+        .into_iter()
+        .find(|p| p.is_file())
+        .with_context(|| {
+            format!(
+                "no save {save} in {}; see swofty --game f1_manager_24 career list",
+                dir.display()
+            )
+        })
+}
+
+fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
+    if saves::game_running() {
+        bail!(
+            "close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace this one"
+        );
+    }
+    for c in made {
+        println!("{}: {} -> {}", c.label, c.before.text(), c.edit.value.text());
+    }
+    match career.save(root)? {
+        Some(backup) => println!("saved {} (backup {})", career.path.display(), backup.display()),
+        None => println!("saved {}", career.path.display()),
+    }
+    Ok(())
+}
+
+fn describe(m: &saves::Meta) -> String {
+    format!(
+        "{} {} · {} · {} · race {} of {}",
+        m.first_name,
+        m.last_name,
+        names::pretty(&m.team),
+        names::date(m.day),
+        m.current_race,
+        m.races_in_season
+    )
+}
+
+fn stamp(secs: i64) -> String {
+    let date = names::date(secs.div_euclid(86_400) + 25_569);
+    let rem = secs.rem_euclid(86_400);
+    format!("{date} {:02}:{:02}", rem / 3600, rem % 3600 / 60)
+}
+
+fn view_text(view: &View) -> String {
+    let mut out = format!("{} · {} rows\n", view.title, view.rows.len());
+    let keys: Vec<String> = view
+        .fields
+        .iter()
+        .map(|f| match f.editable {
+            true => format!("{}*", f.key),
+            false => f.key.clone(),
+        })
+        .collect();
+    out.push_str(&format!("{:>6} | {:28} | {}\n", "id", "row", keys.join(" | ")));
+    for r in &view.rows {
+        let cells: Vec<&str> = r.cells.iter().map(|c| c.text.as_str()).collect();
+        out.push_str(&format!("{:>6} | {:28} | {}\n", r.id, r.label, cells.join(" | ")));
+    }
+    out.push_str("* can be changed with career edit <save> <section> <id> <field> <value>\n");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modified_times_read_as_utc() {
+        assert_eq!(stamp(0), "1970-01-01 00:00");
+        assert_eq!(stamp(1_765_500_000), "2025-12-12 00:40");
+    }
+}

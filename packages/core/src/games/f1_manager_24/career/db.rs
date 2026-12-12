@@ -332,6 +332,18 @@ impl Db {
             })
     }
 
+    /// Whether a foreign key of any table points at `table`.
+    pub(crate) fn referenced(&self, table: &str) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master m, pragma_foreign_key_list(m.name) f \
+                 WHERE m.type = 'table' AND f.\"table\" = ?1 COLLATE NOCASE)",
+                [table],
+                |r| r.get(0),
+            )
+            .map_err(sql)
+    }
+
     /// Every foreign key that points at nothing, as (table, rowid, parent table).
     pub(crate) fn broken_links(&self) -> Result<Vec<(String, i64, String)>> {
         self.conn

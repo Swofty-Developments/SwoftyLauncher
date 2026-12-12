@@ -106,6 +106,7 @@ impl Render for Shell {
             Page::Browser => self.browser_page(p, cx),
             Page::Modpacks => self.modpacks_page(p, cx),
             Page::Levels => self.levels_page(p, cx),
+            Page::SaveEditor => self.save_editor_page(p, cx),
             Page::Downloads => self.downloads_page(p, cx),
             Page::Shaders => self.shaders.clone().into_any_element(),
             Page::Database => self.db_page(p, cx),
