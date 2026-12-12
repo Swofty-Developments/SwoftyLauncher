@@ -19,7 +19,6 @@ use super::addons::Store;
 use super::core_dir::{self, CoreDir};
 use super::launch::{self, Build, LINUX_EXE, Os, WINDOWS_EXE};
 use super::{placed, session};
-use crate::game_folder::copies::same_dir;
 use crate::games::{Exec, Followed, How, Note, Process, Setup, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, LaunchOptionsChange, client};
@@ -49,10 +48,7 @@ pub fn steam_copy(game_dir: &Path) -> Option<GameInstall> {
 }
 
 pub fn steam_copy_in(game_dir: &Path, roots: &[PathBuf]) -> Option<GameInstall> {
-    roots
-        .iter()
-        .filter_map(|r| steam::find_app_in(r, APP_ID))
-        .find(|g| same_dir(&g.dir, game_dir))
+    steam::copy_in(APP_ID, game_dir, roots)
 }
 
 /// The `sh` script Overcooked 2's launch option runs the CLI with: the CLI when it is there, else Steam's command
@@ -876,14 +872,6 @@ fn preload_step(core: &CoreDir) -> [String; 4] {
 
 const PRELOAD_SCRIPT: &str = r#"export LD_PRELOAD="$0${LD_PRELOAD:+:$LD_PRELOAD}"; exec "$@""#;
 
-/// Whether Steam's own program is here to ask for `-applaunch`: a `steam://` link can't give the game arguments.
-fn can_applaunch(steam_root: &Path) -> bool {
-    matches!(
-        client::starter(&[steam_root]),
-        Some(client::Starter::Exe(_) | client::Starter::Flatpak(_))
-    )
-}
-
 /// The first of `paths` that still has a space in its Windows short form ([`crate::platform::disk::spaceless`]):
 /// Steam splits the arguments `-applaunch` gives the game at spaces.
 pub fn spaced(paths: &[PathBuf]) -> Option<PathBuf> {
@@ -924,7 +912,7 @@ pub fn route(root: &Path, game_dir: &Path, core: &CoreDir, os: Os, how: How) -> 
             "this copy of Overcooked 2 isn't one Steam installed".into(),
         )));
     };
-    if !can_applaunch(&install.steam_root) {
+    if !client::can_applaunch(&install.steam_root) {
         return Ok(Route::Direct(Some(
             "Steam's program wasn't found on this computer".into(),
         )));
@@ -958,7 +946,7 @@ pub fn setup(root: &Path, game_dir: &Path) -> Result<Option<Setup>> {
     if Os::here() != Os::Linux {
         return Ok(None);
     }
-    let Some(install) = steam_copy(game_dir).filter(|i| can_applaunch(&i.steam_root)) else {
+    let Some(install) = steam_copy(game_dir).filter(|i| client::can_applaunch(&i.steam_root)) else {
         return Ok(None);
     };
     let mut client = HereClient {
@@ -1097,15 +1085,8 @@ impl Computer for Here {
     }
 
     fn applaunch(&mut self, args: &[String]) -> Result<()> {
-        let starter = client::starter(&[&self.install.steam_root])
-            .ok_or_else(|| Error::Other("Steam was not found on this computer".into()))?;
-        let mut all = vec!["-applaunch".to_owned(), APP_ID.to_string()];
-        all.extend(args.iter().cloned());
-        let mut child = starter
-            .spawn(&all)
-            .map_err(|e| Error::Other(format!("could not ask Steam to start Overcooked 2: {e}")))?;
-        std::thread::spawn(move || child.wait().ok());
-        Ok(())
+        client::applaunch(&self.install.steam_root, APP_ID, args)
+            .map_err(|e| Error::Other(format!("could not ask Steam to start Overcooked 2: {e}")))
     }
 
     fn find(&mut self, session: &Path, shown: &str, since: SystemTime) -> Option<(u32, &'static str)> {
