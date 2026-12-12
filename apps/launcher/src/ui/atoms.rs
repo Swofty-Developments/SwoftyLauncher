@@ -7,7 +7,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 use std::sync::{Arc, LazyLock};
-use swofty_core::profile::VANILLA;
 use swofty_i18n::{tr, trf};
 
 pub(crate) fn tag(label: impl Into<SharedString>, _: Palette) -> Pill {
@@ -105,14 +104,6 @@ pub(crate) fn monogram(text: &str, size: f32, p: Palette) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_muted)
         .child(letter)
-}
-
-pub(crate) fn avatar(name: &str, size: f32, p: Palette) -> Div {
-    if name == VANILLA {
-        badge(IconName::ShieldCheck, size, p)
-    } else {
-        monogram(name, size, p)
-    }
 }
 
 /// A colour of the accent's family picked by `id`, the same one each time.

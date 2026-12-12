@@ -182,7 +182,7 @@ impl Shell {
                 page: Page::News,
                 cursor: None,
                 popover: None,
-                profiles_open: true,
+                profiles_open: false,
                 open_addon: None,
                 highlight: None,
                 transition: 0,
