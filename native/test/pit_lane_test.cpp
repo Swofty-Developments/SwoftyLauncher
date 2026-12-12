@@ -39,6 +39,7 @@ struct PairFixture {
     size_t stock_reuse_at = pit::EXTRA_PAIRS;
     void *stock_state = nullptr;
     bool native_request = true;
+    std::byte *chunk = nullptr;
 
     PairFixture()
     {
@@ -54,6 +55,8 @@ struct PairFixture {
         const size_t index = self.attempts++;
         if (index == self.stock_reuse_at)
             return self.stock_state;
+        if (self.chunk)
+            return self.chunk + index * pit::STATE_SIZE;
         return index < self.limit ? self.states[index].bytes.data() : nullptr;
     }
 
@@ -144,6 +147,23 @@ void test_system_pair_lifetime()
     expect(pit::initialize_system_pairs(eight_aligned, ordinary_alignment.allocator()) &&
                pit::release_system_pairs(eight_aligned, ordinary_alignment.allocator()),
            "the native owner can be 8-byte aligned while its car states are 16-byte aligned");
+
+    PairFixture pooled;
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::EXTRA_PAIRS * pit::STATE_SIZE + 8> pool{};
+    pooled.chunk = pool.data() + 8;
+    expect(pit::initialize_system_pairs(pooled.owner, pooled.allocator()) &&
+               pit::read_system_pair(pooled.owner, pit::system_pair_offset(28)).state == pooled.chunk + pit::STATE_SIZE &&
+               pit::release_system_pairs(pooled.owner, pooled.allocator()) && pooled.frees == pit::EXTRA_PAIRS,
+           "a pool that hands out 0x28-byte chunks back to back, 8-aligned, gives every appended state");
+
+    PairFixture odd;
+    alignas(pit::STATE_ALIGNMENT) std::array<std::byte, pit::EXTRA_PAIRS * pit::STATE_SIZE + 8> odd_pool{};
+    odd.chunk = odd_pool.data() + 4;
+    pit::PairFault odd_fault;
+    expect(!pit::initialize_system_pairs(odd.owner, odd.allocator(), &odd_fault) && odd.attempts == 1 && odd.frees == 1 &&
+               odd.freed[0] == odd.chunk && odd_fault.what == pit::PairFailure::allocation && odd_fault.id == 27 &&
+               odd.tail_empty(),
+           "a return below 8-byte alignment is refused and given back, with no pair published");
 
     PairFixture failure;
     failure.limit = 3;

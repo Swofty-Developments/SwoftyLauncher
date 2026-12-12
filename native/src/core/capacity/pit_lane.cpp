@@ -135,13 +135,16 @@ void pair_owner_constructed(void *owner, void *made)
             return;
         }
         pit::PairFault fault;
+        const size_t aligned = pit::stock_states_aligned(whole, pit::STATE_ALIGNMENT);
         if (slot.lifetime.constructed(slot.proof, made, {allocator, allocate_pair, release_pair, pair_writable}, &fault))
-            swofty::log("[pit] capacity: made %zu car states for vehicles 27 and up in the system %p", pit::EXTRA_PAIRS,
-                        owner);
+            swofty::log("[pit] capacity: made %zu car states for vehicles 27 and up in the system %p (%zu of the %u stock "
+                        "states are 16-aligned)",
+                        pit::EXTRA_PAIRS, owner, aligned, pit::STOCK_VEHICLES);
         else
             swofty::log("[pit] capacity: no car states for vehicles 27 and up in the system %p: %s (vehicle %u, %p; "
-                        "constructor result %p, allocator %p)",
-                        owner, pit::failure_text(fault.what), fault.id, fault.value, made, allocator);
+                        "constructor result %p, allocator %p, %zu of the %u stock states 16-aligned)",
+                        owner, pit::failure_text(fault.what), fault.id, fault.value, made, allocator, aligned,
+                        pit::STOCK_VEHICLES);
         return;
     }
     swofty::log("[pit] capacity: the system %p was constructed without its allocation seen; vehicles 27 and up get no "
