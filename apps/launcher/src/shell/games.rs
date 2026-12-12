@@ -491,29 +491,63 @@ impl Shell {
         })
     }
 
-    /// Takes out of the game folders what sessions left there when the launcher or a game died, for every side
-    /// game not running or starting now, off the UI thread.
+    /// Tidies every side game not running or starting now, off the UI thread: takes out of the game folders what
+    /// sessions left there when the launcher or a game died, and brings the addon files a game keeps in its folder
+    /// up to date with its addons; then, for a game it changed, reads again what Play keeps changed on this computer
+    /// and the addons with the conflicts the new build found.
     fn tidy_games(&mut self, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
-        let idle: Vec<(&'static str, &'static dyn swofty_core::games::Launch)> = self
+        let idle: Vec<(
+            GameId,
+            &'static str,
+            &'static dyn swofty_core::games::Launch,
+            Option<PathBuf>,
+        )> = self
             .games
             .sides
             .iter()
             .filter(|s| s.run.is_none() && !s.starting)
-            .filter_map(|s| Some((s.def.info.name, s.def.launch?)))
+            .filter_map(|s| {
+                Some((
+                    s.game(),
+                    s.def.info.name,
+                    s.def.launch?,
+                    s.copy().map(|c| c.dir.clone()),
+                ))
+            })
             .collect();
         if idle.is_empty() {
             return;
         }
-        cx.background_executor()
-            .spawn(async move {
-                for (name, launch) in idle {
-                    for line in launch.tidy(&root) {
-                        crate::app::app_log::note(&format!("games: {name}: {line}"));
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    idle.into_iter()
+                        .filter_map(|(game, name, launch, copy)| {
+                            let lines = launch.tidy(&root);
+                            for line in &lines {
+                                crate::app::app_log::note(&format!("games: {name}: {line}"));
+                            }
+                            (!lines.is_empty())
+                                .then(|| (game, copy.and_then(|dir| launch.made_setup(&root, &dir))))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let root = this.store.root.clone();
+                for (game, made) in made {
+                    if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
+                        side.made_setup = made;
+                        side.reload(&root);
+                        cx.notify();
                     }
                 }
             })
-            .detach();
+            .ok();
+        })
+        .detach();
     }
 
     /// Play for the side game: writes the session and starts the game with its core, off the UI thread.
@@ -636,7 +670,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Setup::SteamLaunchOption { restarts } = setup;
+        let Setup::SteamLaunchOption { restarts } = setup else {
+            return;
+        };
         crate::app::app_log::note(&format!("play: {name} needs its Steam launch option set; asking"));
         let text = match restarts {
             true => trf!(
@@ -673,7 +709,7 @@ impl Shell {
         let Some(side) = self.games.sides.iter().find(|s| s.game() == game) else {
             return;
         };
-        let (Some(launch), Some(copy), Some(Setup::SteamLaunchOption { .. })) = (
+        let (Some(launch), Some(copy), Some(setup)) = (
             side.def.launch,
             side.copy().map(|c| c.dir.clone()),
             side.made_setup.clone(),
@@ -681,18 +717,36 @@ impl Shell {
             return;
         };
         let name = side.def.info.name;
-        let text = trf!(
-            "Steam's own Play starts {game} without Swofty Core again, and Play here asks to set the launch option again. When Steam is running, it restarts once.",
-            game = name
-        );
+        let (title, text, ok, done, action) = match setup {
+            Setup::SteamLaunchOption { .. } => (
+                tr("Remove the Steam launch option?"),
+                trf!(
+                    "Steam's own Play starts {game} without Swofty Core again, and Play here asks to set the launch option again. When Steam is running, it restarts once.",
+                    game = name
+                ),
+                tr("Remove"),
+                tr("Steam's launch option was removed"),
+                "remove the Steam launch option",
+            ),
+            Setup::KeptFiles { .. } => (
+                tr("Restore game files?"),
+                trf!(
+                    "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.",
+                    game = name
+                ),
+                tr("Restore"),
+                tr("The game files were restored"),
+                "restore the game files",
+            ),
+        };
         let shell = cx.entity().downgrade();
         let root = self.store.root.clone();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, root, copy) = (shell.clone(), root.clone(), copy.clone());
             alert
-                .title(tr("Remove the Steam launch option?"))
+                .title(title)
                 .description(text.clone())
-                .ok_text(tr("Remove"))
+                .ok_text(ok)
                 .show_cancel(true)
                 .on_ok(move |_, window, cx| {
                     window.close_dialog(cx);
@@ -721,16 +775,10 @@ impl Shell {
                                             {
                                                 side.made_setup = None;
                                             }
-                                            window.notify(
-                                                Notification::success(tr(
-                                                    "Steam's launch option was removed",
-                                                )),
-                                                cx,
-                                            );
+                                            window.notify(Notification::success(done), cx);
                                         }
                                         Err(e) => {
-                                            crate::app::app_log::action("remove the Steam launch option")
-                                                .failed(&e);
+                                            crate::app::app_log::action(action).failed(&e);
                                             window.notify(Notification::error(e.to_string()), cx);
                                         }
                                     }
@@ -800,6 +848,31 @@ impl Shell {
             window.notify(Notification::error(e.to_string()), cx);
         }
         self.reload_side(cx);
+    }
+
+    /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the
+    /// game folder up to date with it.
+    pub(crate) fn pick_side_conflict(
+        &mut self,
+        key: &str,
+        addon: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.store.root.clone();
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        match side.shelf.pick(&root, key, addon) {
+            Ok(()) => crate::app::app_log::note(&format!(
+                "games: {}: pick {key} = {}",
+                side.def.info.name,
+                addon.unwrap_or("(none)")
+            )),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        self.reload_side(cx);
+        self.tidy_games(cx);
     }
 
     pub(crate) fn uninstall_side_addon(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1003,6 +1076,37 @@ mod tests {
     }
 
     #[test]
+    fn f1_manager_24_has_home_library_discover_and_donate_and_no_f1_25_pages() {
+        assert_eq!(
+            tabs_of(GameId::F1Manager24),
+            [Tab::Home, Tab::Library, Tab::Discover, Tab::Store]
+        );
+        for page in [
+            Page::News,
+            Page::Addons,
+            Page::Browser,
+            Page::Store,
+            Page::Settings,
+        ] {
+            assert!(has_page(GameId::F1Manager24, page));
+        }
+        for page in [
+            Page::Levels,
+            Page::Shaders,
+            Page::Careers,
+            Page::Database,
+            Page::Multiplayer,
+        ] {
+            assert!(!has_page(GameId::F1Manager24, page));
+        }
+        let mut config = Config::default();
+        config.game = Some("f1_manager_24".into());
+        let root = std::env::temp_dir().join(format!("swofty-games-f1m-{}", std::process::id()));
+        assert_eq!(Games::new(&root, &config).active, GameId::F1Manager24);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn a_copy_names_its_store() {
         assert_eq!(store_label(Some(StoreId::Steam { app_id: 728_880 })), "STEAM");
         assert_eq!(
@@ -1022,7 +1126,10 @@ mod tests {
         config.game = Some("overcooked_2".into());
         let games = Games::new(&root, &config);
         assert_eq!(games.active, GameId::Overcooked2);
-        assert_eq!(games.offered(), [GameId::F1_25, GameId::Overcooked2]);
+        assert_eq!(
+            games.offered(),
+            [GameId::F1_25, GameId::Overcooked2, GameId::F1Manager24]
+        );
         assert!(games.side().is_some_and(|s| s.state() == SideState::Detecting));
         config.game = Some("minecraft".into());
         assert_eq!(Games::new(&root, &config).active, GameId::F1_25);

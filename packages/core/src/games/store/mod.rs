@@ -1,0 +1,575 @@
+//! A game's own addon store: `<data>/games/<id>/addons/<id>/`, the ones on in `enabled.json`, each addon's own data
+//! folder, and installs from a file, a folder or the Addon Browser. Each game reads its addons' `swofty.json` its own
+//! way, through [`Shelved`].
+
+pub mod folders;
+
+use std::marker::PhantomData;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::{Deserialize, Serialize};
+use swofty_addon::game::GameInfo;
+
+use crate::catalog::requires::Event;
+use crate::catalog::{self, Addon, Stage, Version};
+use crate::games::{Addons, Conflict, Installed, Listing, Unreadable};
+use crate::manifest::AddonManifest;
+use crate::{Error, Result, io_err};
+
+pub const GAMES_DIR: &str = "games";
+pub const ADDONS_DIR: &str = "addons";
+pub const ENABLED_FILE: &str = "enabled.json";
+pub const ADDON_DATA_DIR: &str = "addon-data";
+pub const SESSIONS_DIR: &str = "sessions";
+pub const CATALOG_FILE: &str = "catalog.json";
+pub const DOWNLOADS_DIR: &str = "downloads";
+/// The player's picks for conflicts between addons, by [`Conflict::key`].
+pub const PICKS_FILE: &str = "picks.json";
+
+/// An addon's `swofty.json` as its game reads it.
+pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
+    /// The game the addons are for; the store is `<data>/games/<its id>/`.
+    const GAME: &'static GameInfo;
+
+    /// Reads and checks the `swofty.json` in `dir`.
+    fn load(dir: &Path) -> Result<Self>;
+    fn id(&self) -> &str;
+    fn name(&self) -> &str;
+    fn version(&self) -> &semver::Version;
+    /// The addon's icon file inside its folder.
+    fn icon(&self) -> Option<&str>;
+    /// The files the manifest names that `dir` lacks.
+    fn missing(&self, dir: &Path) -> Vec<&str>;
+    /// The addon as the catalog, the Addon Browser and the requirement checks read an addon.
+    fn listing(&self) -> AddonManifest;
+    /// It adds content custom levels use, so a level can list it.
+    fn level_content(&self) -> bool {
+        false
+    }
+
+    /// The conflicts between the addons that the last build of the game's folder in the data folder, `dir`, found.
+    fn conflicts(_dir: &Path) -> Vec<Conflict> {
+        Vec::new()
+    }
+}
+
+/// A path inside the addon folder: relative, and never above it.
+pub fn inside(rel: &str) -> bool {
+    let path = Path::new(rel);
+    !rel.is_empty()
+        && !rel.contains('\\')
+        && path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+/// An id the addon's folder can be named after.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !id.starts_with('.')
+        && !id.ends_with('.')
+        && !windows_device(id)
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// Whether Windows takes a folder named `name` for a device (`con`, `nul`, `com1`, ... with any extension), so an
+/// addon folder of that name can't be made there.
+fn windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| n.len() == 1 && n.chars().all(|c| c.is_ascii_digit()))
+        })
+}
+
+/// `20261129-001502` for the UTC time `secs`: the name of a session folder.
+pub fn stamp(secs: i64) -> String {
+    let iso = crate::catalog::iso(secs);
+    iso.chars()
+        .filter(|c| c.is_ascii_digit() || *c == 'T')
+        .collect::<String>()
+        .replace('T', "-")
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Enabled {
+    #[serde(default)]
+    enabled: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Picks {
+    #[serde(default)]
+    picks: std::collections::BTreeMap<String, String>,
+}
+
+/// One installed addon with its manifest, as the session and the launcher read it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stored<M> {
+    pub manifest: M,
+    pub dir: PathBuf,
+    pub enabled: bool,
+}
+
+/// The folder of the game `M` is for in the data folder.
+pub struct Store<M> {
+    pub dir: PathBuf,
+    manifest: PhantomData<fn() -> M>,
+}
+
+impl<M> Clone for Store<M> {
+    fn clone(&self) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            manifest: PhantomData,
+        }
+    }
+}
+
+impl<M> PartialEq for Store<M> {
+    fn eq(&self, other: &Self) -> bool {
+        self.dir == other.dir
+    }
+}
+
+impl<M> Eq for Store<M> {}
+
+impl<M> std::fmt::Debug for Store<M> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Store").field("dir", &self.dir).finish()
+    }
+}
+
+impl<M: Shelved> Store<M> {
+    /// The store of the data folder `root`.
+    pub fn new(root: &Path) -> Self {
+        Self::at(root.join(GAMES_DIR).join(M::GAME.id))
+    }
+}
+
+impl<M> Store<M> {
+    /// The store whose game folder is `dir`.
+    pub fn at(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            manifest: PhantomData,
+        }
+    }
+
+    pub fn addons_dir(&self) -> PathBuf {
+        self.dir.join(ADDONS_DIR)
+    }
+
+    pub fn addon_data_dir(&self, id: &str) -> PathBuf {
+        self.dir.join(ADDON_DATA_DIR).join(id)
+    }
+
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.dir.join(SESSIONS_DIR)
+    }
+
+    pub fn catalog_path(&self) -> PathBuf {
+        self.dir.join(CATALOG_FILE)
+    }
+
+    pub fn downloads_dir(&self) -> PathBuf {
+        self.dir.join(DOWNLOADS_DIR)
+    }
+
+    /// The next unused session folder for the UTC time `secs`, as an absolute path.
+    pub fn next_session_dir(&self, secs: i64) -> PathBuf {
+        let sessions = self.sessions_dir();
+        let base = stamp(secs);
+        let dir = (1..)
+            .map(|n| match n {
+                1 => sessions.join(&base),
+                n => sessions.join(format!("{base}-{n}")),
+            })
+            .find(|d| !d.exists())
+            .expect("an unused session folder");
+        std::path::absolute(&dir).unwrap_or(dir)
+    }
+
+    fn enabled_path(&self) -> PathBuf {
+        self.dir.join(ENABLED_FILE)
+    }
+
+    /// The ids on, in the order the core loads them.
+    pub fn enabled(&self) -> Vec<String> {
+        crate::read_json::<Enabled>(&self.enabled_path())
+            .map(|e| e.enabled)
+            .unwrap_or_default()
+    }
+
+    pub fn picks_path(&self) -> PathBuf {
+        self.dir.join(PICKS_FILE)
+    }
+
+    /// The player's picks: for each conflict's [`Conflict::key`], the id of the addon that gets the target.
+    pub fn picks(&self) -> std::collections::BTreeMap<String, String> {
+        crate::read_json::<Picks>(&self.picks_path())
+            .map(|p| p.picks)
+            .unwrap_or_default()
+    }
+
+    /// Gives the conflict kept under `key` to the installed addon `addon`, or, with `None`, forgets the pick.
+    pub fn set_pick(&self, key: &str, addon: Option<&str>) -> Result<()> {
+        let mut picks = self.picks();
+        match addon {
+            Some(id) => {
+                if !self
+                    .addons_dir()
+                    .join(id)
+                    .join(crate::manifest::MANIFEST_FILE)
+                    .is_file()
+                {
+                    return Err(Error::Other(format!("no addon named {id} is installed")));
+                }
+                picks.insert(key.to_owned(), id.to_owned());
+            }
+            None => {
+                picks.remove(key);
+            }
+        }
+        std::fs::create_dir_all(&self.dir).map_err(io_err(&self.dir))?;
+        crate::write_json(&self.picks_path(), &Picks { picks })
+    }
+
+    fn save_enabled(&self, ids: Vec<String>) -> Result<()> {
+        std::fs::create_dir_all(&self.dir).map_err(io_err(&self.dir))?;
+        crate::write_json(&self.enabled_path(), &Enabled { enabled: ids })
+    }
+
+    pub fn set_enabled(&self, id: &str, on: bool) -> Result<()> {
+        let mut ids = self.enabled();
+        if on {
+            if !self
+                .addons_dir()
+                .join(id)
+                .join(crate::manifest::MANIFEST_FILE)
+                .is_file()
+            {
+                return Err(Error::Other(format!("no addon named {id} is installed")));
+            }
+            if !ids.iter().any(|i| i == id) {
+                ids.push(id.to_owned());
+            }
+        } else {
+            ids.retain(|i| i != id);
+        }
+        self.save_enabled(ids)
+    }
+
+    /// Deletes the addon and takes it off; its data folder is kept.
+    pub fn uninstall(&self, id: &str) -> Result<()> {
+        if !valid_id(id) {
+            return Err(Error::Other(format!("{id:?} is not an addon id")));
+        }
+        let dir = self.addons_dir().join(id);
+        if !dir.is_dir() {
+            return Err(Error::Other(format!("no addon named {id} is installed")));
+        }
+        folders::remove(&dir)?;
+        let mut ids = self.enabled();
+        ids.retain(|i| i != id);
+        self.save_enabled(ids)
+    }
+
+    /// An installed addon whose id is `id` in another case.
+    fn case_twin(&self, id: &str) -> Option<String> {
+        std::fs::read_dir(self.addons_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .find(|name| name != id && name.eq_ignore_ascii_case(id))
+    }
+
+    fn unpack(&self, archive: &Path) -> Result<Scratch> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = self
+            .downloads_dir()
+            .join(format!(".unpack-{}-{n}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+        let scratch = Scratch(dir);
+        crate::addons::import::unpack(archive, &scratch.0)?;
+        Ok(scratch)
+    }
+}
+
+impl<M: Shelved> Store<M> {
+    /// Every installed addon, by name, and the folders that can't be read.
+    pub fn read(&self) -> (Vec<Stored<M>>, Vec<Unreadable>) {
+        let enabled = self.enabled();
+        let mut addons = Vec::new();
+        let mut unreadable = Vec::new();
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(self.addons_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir() && !hidden(p))
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            let id = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match M::load(&dir) {
+                Ok(m) if m.id() != id => unreadable.push(Unreadable {
+                    id,
+                    reason: format!("its swofty.json names {}", m.id()),
+                }),
+                Ok(m) => addons.push(Stored {
+                    enabled: enabled.iter().any(|e| e == m.id()),
+                    manifest: m,
+                    dir,
+                }),
+                Err(e) => unreadable.push(Unreadable {
+                    id,
+                    reason: e.to_string(),
+                }),
+            }
+        }
+        addons.sort_by_key(|a| (a.manifest.name().to_lowercase(), a.manifest.id().to_owned()));
+        (addons, unreadable)
+    }
+
+    /// The addons on that are installed and whole, in load order.
+    pub fn on(&self) -> Vec<Stored<M>> {
+        let (addons, _) = self.read();
+        self.enabled()
+            .iter()
+            .filter_map(|id| addons.iter().find(|a| a.manifest.id() == id))
+            .filter(|a| a.manifest.missing(&a.dir).is_empty())
+            .cloned()
+            .collect()
+    }
+
+    pub fn listing(&self) -> Listing {
+        let (addons, unreadable) = self.read();
+        Listing {
+            addons: addons.iter().map(installed).collect(),
+            unreadable,
+            conflicts: M::conflicts(&self.dir),
+        }
+    }
+
+    /// Every addon the folder, zip or rar at `src` holds, installed and on.
+    pub fn install(&self, src: &Path) -> Vec<Result<Stored<M>>> {
+        if !src.exists() {
+            return vec![Err(Error::Other(format!("{} is not there", src.display())))];
+        }
+        if src.is_dir() {
+            let root = crate::addons::import::addon_root(src).unwrap_or_else(|| src.to_path_buf());
+            return vec![self.install_folder(&root, None)];
+        }
+        let scratch = match self.unpack(src) {
+            Ok(s) => s,
+            Err(e) => return vec![Err(e)],
+        };
+        let found = crate::addons::import::found_addons(&scratch.0);
+        if found.is_empty() {
+            return vec![Err(Error::Other(format!(
+                "{} has no {}",
+                src.display(),
+                crate::manifest::MANIFEST_FILE
+            )))];
+        }
+        found.iter().map(|dir| self.install_folder(dir, None)).collect()
+    }
+
+    /// Installs the addon folder `src`; `listed` is the id and version the catalog says it holds.
+    pub fn install_folder(&self, src: &Path, listed: Option<(&str, &semver::Version)>) -> Result<Stored<M>> {
+        let m = M::load(src)?;
+        if let Some((id, version)) = listed
+            && (m.id() != id || m.version() != version)
+        {
+            return Err(Error::Other(format!(
+                "the registry lists {id} {version}, the download holds {} {}",
+                m.id(),
+                m.version()
+            )));
+        }
+        let missing = m.missing(src);
+        if !missing.is_empty() {
+            return Err(Error::Other(format!(
+                "{} lists {} but the addon doesn't have it",
+                m.name(),
+                missing.join(", ")
+            )));
+        }
+        let addons = self.addons_dir();
+        std::fs::create_dir_all(&addons).map_err(io_err(&addons))?;
+        let dest = addons.join(m.id());
+        let staging = addons.join(format!(".staging-{}", m.id()));
+        std::fs::remove_dir_all(&staging).ok();
+        copy_dir(src, &staging).inspect_err(|_| {
+            std::fs::remove_dir_all(&staging).ok();
+        })?;
+        if let Some(other) = self.case_twin(m.id()) {
+            std::fs::remove_dir_all(&staging).ok();
+            return Err(Error::Other(format!(
+                "{} can't be installed beside {other}: their ids differ only in case, which Windows can't keep apart",
+                m.id()
+            )));
+        }
+        folders::swap_in(&staging, &dest).inspect_err(|_| {
+            std::fs::remove_dir_all(&staging).ok();
+        })?;
+        self.set_enabled(m.id(), true)?;
+        Ok(Stored {
+            manifest: m,
+            dir: dest,
+            enabled: true,
+        })
+    }
+
+    /// Downloads `v` of `addon`, checks its size and SHA-256 against the catalog and installs it.
+    pub fn install_listed(
+        &self,
+        root: &Path,
+        addon: &Addon,
+        v: &Version,
+        progress: &dyn Fn(Event),
+    ) -> Result<Vec<AddonManifest>> {
+        progress(Event::Addon(addon, v));
+        let downloads = self.downloads_dir();
+        std::fs::create_dir_all(&downloads).map_err(io_err(&downloads))?;
+        let file = downloads.join(catalog::file_name(addon, v));
+        catalog::download_resumable(v, &file, root, &|s| progress(Event::Stage(s)))?;
+        progress(Event::Stage(Stage::Installing));
+        let installed = self.unpack(&file).and_then(|scratch| {
+            let found = crate::addons::import::found_addons(&scratch.0);
+            match found.as_slice() {
+                [one] => self.install_folder(one, Some((&addon.id, &v.version))),
+                _ => Err(Error::Other(format!(
+                    "the download of {} holds {} addons, not one",
+                    addon.id,
+                    found.len()
+                ))),
+            }
+        });
+        std::fs::remove_file(&file).ok();
+        let listing = installed?.manifest.listing();
+        progress(Event::Installed(&listing));
+        Ok(vec![listing])
+    }
+}
+
+fn hidden(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'))
+}
+
+/// The addon as the games seam lists it.
+pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
+    Installed {
+        manifest: a.manifest.listing(),
+        icon: a.manifest.icon().map(|i| a.dir.join(i)).filter(|p| p.is_file()),
+        dir: a.dir.clone(),
+        enabled: a.enabled,
+        level_content: a.manifest.level_content(),
+    }
+}
+
+fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
+    std::fs::create_dir_all(dest).map_err(io_err(dest))?;
+    for entry in std::fs::read_dir(src).map_err(io_err(src))? {
+        let entry = entry.map_err(io_err(src))?;
+        let to = dest.join(entry.file_name());
+        let kind = entry.file_type().map_err(io_err(entry.path()))?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &to)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &to).map_err(io_err(&to))?;
+        }
+    }
+    Ok(())
+}
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+/// The addon store of the game `M` is for, as the games seam offers it.
+pub struct Shelf<M>(PhantomData<fn() -> M>);
+
+impl<M> Shelf<M> {
+    pub const fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<M> Default for Shelf<M> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<M: Shelved> Addons for Shelf<M> {
+    fn dir(&self, root: &Path) -> PathBuf {
+        Store::<M>::new(root).dir
+    }
+
+    fn addons_dir(&self, root: &Path) -> PathBuf {
+        Store::<M>::new(root).addons_dir()
+    }
+
+    fn list(&self, root: &Path) -> Listing {
+        Store::<M>::new(root).listing()
+    }
+
+    fn install(&self, root: &Path, src: &Path) -> Vec<Result<Installed>> {
+        Store::<M>::new(root)
+            .install(src)
+            .into_iter()
+            .map(|r| r.map(|a| installed(&a)))
+            .collect()
+    }
+
+    fn set_enabled(&self, root: &Path, id: &str, on: bool) -> Result<()> {
+        Store::<M>::new(root).set_enabled(id, on)
+    }
+
+    fn uninstall(&self, root: &Path, id: &str) -> Result<()> {
+        Store::<M>::new(root).uninstall(id)
+    }
+
+    fn pick(&self, root: &Path, key: &str, addon: Option<&str>) -> Result<()> {
+        Store::<M>::new(root).set_pick(key, addon)
+    }
+
+    fn feed(&self, root: &Path) -> catalog::Feed {
+        catalog::Feed::game(M::GAME.id, Store::<M>::new(root).catalog_path())
+    }
+
+    fn install_listed(
+        &self,
+        root: &Path,
+        addon: &Addon,
+        v: &Version,
+        progress: &dyn Fn(Event),
+    ) -> Result<Vec<AddonManifest>> {
+        if !v.game.is_empty() && v.game != M::GAME.id {
+            return Err(Error::Other(format!(
+                "the registry lists {} {} for {}, not {}",
+                addon.id,
+                v.version,
+                v.game,
+                M::GAME.name
+            )));
+        }
+        Store::<M>::new(root).install_listed(root, addon, v, progress)
+    }
+}

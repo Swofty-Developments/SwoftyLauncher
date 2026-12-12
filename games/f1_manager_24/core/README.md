@@ -20,6 +20,7 @@ needs to read or patch a stock file to load the core.
 
 | Path | What it is |
 |---|---|
+| `core.json` | The core's version (`{ "core": "0.1.0" }`), which the build writes into the registry; keep it equal to `VERSION` in `core.js` |
 | `hook/RequireConfig.js` | The RequireJS config every view loads first: `baseUrl`, `paths.swofty`, `deps: ['swofty/core']` |
 | `core.js` | The entry module (`swofty/core`): boot, registry, addon loading, the per-addon API |
 | `api.js` | The core's own API object for addon modules that are not the entry module |

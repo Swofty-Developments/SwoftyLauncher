@@ -266,6 +266,7 @@ impl Bundle {
         }
         let overcooked_2 = &from.overcooked_2;
         line("Overcooked 2", &overcooked_2.line());
+        line("F1 Manager 2024", &from.f1_manager_24.line());
         line("Data folder", &store.root.display().to_string());
         let moving = |name: &str| {
             self.entries
@@ -453,6 +454,13 @@ impl Bundle {
         if overcooked_2.used() && !overcooked_2_first {
             s.push('\n');
             s.push_str(&overcooked_2_section());
+        }
+        if from.f1_manager_24.used() {
+            s.push_str("\nF1 Manager 2024\n");
+            for l in from.f1_manager_24.section() {
+                s.push_str(&l);
+                s.push('\n');
+            }
         }
         s.push_str("\nAddons\n");
         s.push_str(&from.addon_lines());
