@@ -1,0 +1,448 @@
+//! Edits to a career database: one cell each, by table, rowid and column. Each is checked against the column's
+//! type and the values the game takes, and a batch is applied in one transaction that is rolled back when it leaves
+//! a foreign key pointing at nothing or breaks a rule of the season.
+
+use serde::{Deserialize, Serialize};
+
+use super::db::{Affinity, Cell, Column, Db, quote, sql};
+use super::names;
+use crate::{Error, Result};
+
+/// One cell to change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Edit {
+    pub table: String,
+    pub rowid: i64,
+    pub column: String,
+    #[serde(with = "cell_json")]
+    pub value: Cell,
+}
+
+/// An applied edit and the value it replaced.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Change {
+    pub edit: Edit,
+    pub before: Cell,
+    /// What the change is to a player, such as `Lewis Hamilton: Cornering`.
+    pub label: String,
+}
+
+/// What the game takes in a column beyond its SQL type.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Check {
+    /// A number from the first to the second.
+    Range(f64, f64),
+    /// A number between the values of two other columns of the same row.
+    Between(&'static str, &'static str),
+    /// A name: a key, or text the game shows as it is.
+    Name,
+    /// 0 or 1.
+    Bool,
+    /// Text that isn't empty.
+    Filled,
+    /// A game day in the year in another column of the same row.
+    DayIn(&'static str),
+}
+
+/// How a value typed by a player reads: the field's kind on the editor's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    Plain,
+    /// `YYYY-MM-DD` or a day number.
+    Day,
+    /// A name written as the game's literal.
+    Name,
+    Bool,
+    /// A percentage, kept as a fraction: 55 or 55% is 0.55.
+    Percent,
+}
+
+const RULES: &[(&str, &str, Check)] = &[
+    ("Player", "FirstName", Check::Filled),
+    ("Player", "LastName", Check::Filled),
+    ("Board_Confidence", "Confidence", Check::Range(0.0, 100.0)),
+    ("Staff_BasicData", "FirstName", Check::Name),
+    ("Staff_BasicData", "LastName", Check::Name),
+    ("Staff_BasicData", "DOB", Check::Range(0.0, 80_000.0)),
+    ("Staff_DriverData", "DriverCode", Check::Name),
+    ("Staff_DriverData", "Improvability", Check::Range(0.0, 100.0)),
+    ("Staff_DriverData", "Aggression", Check::Range(0.0, 100.0)),
+    ("Staff_DriverData", "Marketability", Check::Range(0.0, 100.0)),
+    (
+        "Staff_DriverData",
+        "TargetMarketability",
+        Check::Range(0.0, 100.0),
+    ),
+    ("Staff_DriverData", "HasSuperLicense", Check::Bool),
+    ("Staff_PerformanceStats", "Val", Check::Range(0.0, 100.0)),
+    ("Staff_PerformanceStats", "Max", Check::Range(0.0, 100.0)),
+    ("Staff_GameData", "Retired", Check::Bool),
+    ("Staff_GameData", "RetirementAge", Check::Range(16.0, 90.0)),
+    ("Staff_State", "Mentality", Check::Range(0.0, 100.0)),
+    ("Staff_Contracts", "Salary", Check::Range(0.0, 1e10)),
+    ("Staff_Contracts", "StartingBonus", Check::Range(0.0, 1e10)),
+    ("Staff_Contracts", "RaceBonus", Check::Range(0.0, 1e10)),
+    ("Staff_Contracts", "EndSeason", Check::Range(2000.0, 2100.0)),
+    ("Staff_Contracts", "PosInTeam", Check::Range(1.0, 20.0)),
+    ("Finance_TeamBalance", "Balance", Check::Range(-1e12, 1e12)),
+    ("Buildings_HQ", "DegradationValue", Check::Range(0.0, 1.0)),
+    ("Parts_Items", "Condition", Check::Range(0.0, 1.0)),
+    ("Races", "Day", Check::DayIn("SeasonID")),
+    ("Races", "RainPractice", Check::Range(0.0, 1.0)),
+    ("Races", "RainQualifying", Check::Range(0.0, 1.0)),
+    ("Races", "RainRace", Check::Range(0.0, 1.0)),
+    ("Races", "TemperaturePractice", Check::Range(-10.0, 60.0)),
+    ("Races", "TemperatureQualifying", Check::Range(-10.0, 60.0)),
+    ("Races", "TemperatureRace", Check::Range(-10.0, 60.0)),
+    (
+        "Regulations_Enum_Changes",
+        "CurrentValue",
+        Check::Between("MinValue", "MaxValue"),
+    ),
+];
+
+/// Rules a table keeps after an edit: each query names the first thing that breaks it, or nothing. An edit fails
+/// when it breaks one the database kept before.
+const TABLE_RULES: &[(&str, &str)] = &[
+    (
+        "Races",
+        "SELECT 'two races of ' || SeasonID || ' are on ' || Day FROM Races GROUP BY SeasonID, Day \
+         HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
+    ),
+    (
+        "Races",
+        "SELECT 'a track is on the calendar of ' || SeasonID || ' twice' FROM Races GROUP BY SeasonID, TrackID \
+         HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
+    ),
+    (
+        "Staff_Contracts",
+        "SELECT 'two drivers have seat ' || c.PosInTeam || ' of ' || t.TeamName FROM Staff_Contracts c \
+         JOIN Staff_GameData g ON g.StaffID = c.StaffID JOIN Teams t ON t.TeamID = c.TeamID \
+         WHERE c.ContractType = 0 AND g.StaffType = 0 AND c.PosInTeam IN (1, 2) \
+         GROUP BY c.TeamID, c.PosInTeam HAVING count(*) > 1 LIMIT 1",
+    ),
+];
+
+/// The game's rule for a column, when the editor knows one.
+pub fn rule(table: &str, column: &str) -> Option<Check> {
+    RULES
+        .iter()
+        .find(|(t, c, _)| t.eq_ignore_ascii_case(table) && c.eq_ignore_ascii_case(column))
+        .map(|&(_, _, r)| r)
+}
+
+/// Reads a value typed for `column`.
+pub fn parse(column: &Column, check: Option<Check>, hint: Hint, text: &str) -> Result<Cell> {
+    let t = text.trim();
+    let bad = |what: &str| Error::Other(format!("{}: {t:?} is not {what}", column.name));
+    if t.is_empty() || t.eq_ignore_ascii_case("null") {
+        if check == Some(Check::Name) || check == Some(Check::Filled) {
+            return Err(Error::Other(format!("{} can't be empty", column.name)));
+        }
+        return Ok(Cell::Null);
+    }
+    if check == Some(Check::Name) || hint == Hint::Name {
+        return match t.starts_with('[') && t.ends_with(']') {
+            true => Ok(Cell::Text(t.to_owned())),
+            false if names::literal_ok(t) => Ok(Cell::Text(names::literal(t))),
+            false => Err(bad("a name (no | [ or ])")),
+        };
+    }
+    if check == Some(Check::Bool) || hint == Hint::Bool {
+        return match t.to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => Ok(Cell::Int(1)),
+            "0" | "false" | "no" | "off" => Ok(Cell::Int(0)),
+            _ => Err(bad("yes or no")),
+        };
+    }
+    if hint == Hint::Day || matches!(check, Some(Check::DayIn(_))) {
+        if let Some(day) = names::day(t) {
+            return Ok(Cell::Int(day));
+        }
+    }
+    let number = t.replace([',', '_', ' ', '$'], "");
+    if hint == Hint::Percent {
+        let n: f64 = number
+            .trim_end_matches('%')
+            .parse()
+            .map_err(|_| bad("a percentage"))?;
+        return Ok(Cell::Real(n / 100.0));
+    }
+    match column.affinity {
+        Affinity::Text => Ok(Cell::Text(t.to_owned())),
+        Affinity::Blob => Err(Error::Other(format!("{} holds binary data", column.name))),
+        Affinity::Integer => number.parse().map(Cell::Int).map_err(|_| bad("a whole number")),
+        Affinity::Real => number.parse().map(Cell::Real).map_err(|_| bad("a number")),
+        Affinity::Numeric => match (number.parse::<i64>(), number.parse::<f64>()) {
+            (Ok(i), _) => Ok(Cell::Int(i)),
+            (_, Ok(r)) if r.is_finite() => Ok(Cell::Real(r)),
+            _ if column.decl.to_ascii_uppercase().contains("DATE") => Ok(Cell::Text(t.to_owned())),
+            _ => Err(bad("a number")),
+        },
+    }
+}
+
+/// Checks `edit` against the database's tables and the game's rules, without changing anything; gives the edit
+/// with the table and column named as the database names them.
+pub fn check(db: &Db, edit: &Edit) -> Result<Edit> {
+    let table = db.table_name(&edit.table)?;
+    let columns = db.columns(&table)?;
+    let column = columns
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(&edit.column))
+        .ok_or_else(|| Error::Other(format!("{table} has no column {}", edit.column)))?;
+    let at = format!("{table}.{}", column.name);
+    if column.key {
+        return Err(Error::Other(format!(
+            "{at} is part of the table's key, which other rows point at; the editor doesn't change it"
+        )));
+    }
+    if column.affinity == Affinity::Blob || matches!(edit.value, Cell::Blob(_)) {
+        return Err(Error::Other(format!(
+            "{at} holds binary data, which the editor leaves alone"
+        )));
+    }
+    let v = &edit.value;
+    let fits = match (column.affinity, v) {
+        (_, Cell::Null) => !column.not_null,
+        (Affinity::Integer, Cell::Int(_)) | (Affinity::Text, Cell::Text(_)) => true,
+        (Affinity::Real, Cell::Int(_) | Cell::Real(_)) => true,
+        (Affinity::Numeric, _) => true,
+        _ => false,
+    };
+    if !fits {
+        return Err(Error::Other(match v {
+            Cell::Null => format!("{at} can't be empty"),
+            _ => format!("{at} doesn't take {:?}", v.text()),
+        }));
+    }
+    let row = |col: &str| db.cell(&table, edit.rowid, col);
+    row(&column.name)?;
+    let out_of = |lo: f64, hi: f64| {
+        Error::Other(format!(
+            "{at} takes {} to {}, not {}",
+            trim(lo),
+            trim(hi),
+            v.text()
+        ))
+    };
+    match rule(&table, &column.name) {
+        Some(Check::Range(lo, hi)) => {
+            if v.real().is_some_and(|n| !(lo..=hi).contains(&n)) {
+                return Err(out_of(lo, hi));
+            }
+        }
+        Some(Check::Between(lo, hi)) => {
+            if let (Some(lo), Some(hi), Some(n)) = (row(lo)?.real(), row(hi)?.real(), v.real())
+                && !(lo..=hi).contains(&n)
+            {
+                return Err(out_of(lo, hi));
+            }
+        }
+        Some(Check::Bool) => {
+            if !matches!(v, Cell::Int(0 | 1) | Cell::Null) {
+                return Err(Error::Other(format!("{at} takes 0 or 1, not {}", v.text())));
+            }
+        }
+        Some(Check::Name) => {
+            let Cell::Text(t) = v else {
+                return Err(Error::Other(format!("{at} takes a name")));
+            };
+            if !(t.starts_with('[') && t.ends_with(']')) {
+                return Err(Error::Other(format!(
+                    "{at} takes a name key or the game's literal, such as {}",
+                    names::literal("Lewis")
+                )));
+            }
+        }
+        Some(Check::Filled) => {
+            if v.text().trim().is_empty() {
+                return Err(Error::Other(format!("{at} can't be empty")));
+            }
+        }
+        Some(Check::DayIn(year)) => {
+            if let (Some(day), Some(year)) = (v.int(), row(year)?.int())
+                && !names::date(day).starts_with(&format!("{year:04}-"))
+            {
+                return Err(Error::Other(format!(
+                    "{at}: {} is not in {year}",
+                    names::date(day)
+                )));
+            }
+        }
+        None => {}
+    }
+    Ok(Edit {
+        table,
+        rowid: edit.rowid,
+        column: column.name.clone(),
+        value: v.clone(),
+    })
+}
+
+fn trim(n: f64) -> String {
+    match n.fract() == 0.0 && n.abs() < 1e15 {
+        true => format!("{}", n as i64),
+        false => format!("{n}"),
+    }
+}
+
+/// Edits that keep a changed cell's partners in step: a car part's stat `Value` moves with its `UnitValue`, along
+/// the line the save's other designs of that stat lie on.
+fn follow(db: &Db, edit: &Edit, before: &Cell) -> Result<Vec<Edit>> {
+    if edit.table != "Parts_Designs_StatValues" || edit.column != "UnitValue" {
+        return Ok(Vec::new());
+    }
+    let (Some(new), Some(old)) = (edit.value.real(), before.real()) else {
+        return Ok(Vec::new());
+    };
+    let points: Vec<(f64, f64)> = db
+        .conn
+        .prepare(
+            "SELECT v.UnitValue, v.Value FROM Parts_Designs_StatValues v JOIN Parts_Designs d ON d.DesignID = v.DesignID \
+             JOIN Parts_Designs_StatValues me ON me.rowid = ?1 JOIN Parts_Designs md ON md.DesignID = me.DesignID \
+             WHERE v.PartStat = me.PartStat AND min(d.PartType, 3) = min(md.PartType, 3) AND v.rowid <> me.rowid",
+        )
+        .and_then(|mut s| s.query_map([edit.rowid], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    let Some(slope) = line(&points) else {
+        return Ok(Vec::new());
+    };
+    let value = db.cell(&edit.table, edit.rowid, "Value")?;
+    let Some(value) = value.real() else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![Edit {
+        table: edit.table.clone(),
+        rowid: edit.rowid,
+        column: "Value".into(),
+        value: Cell::Real(value + slope * (new - old)),
+    }])
+}
+
+/// The slope of the line `points` lie on, when they lie on one.
+fn line(points: &[(f64, f64)]) -> Option<f64> {
+    let n = points.len() as f64;
+    if points.len() < 2 {
+        return None;
+    }
+    let (mx, my) = points
+        .iter()
+        .fold((0.0, 0.0), |(x, y), p| (x + p.0 / n, y + p.1 / n));
+    let sxx: f64 = points.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    let syy: f64 = points.iter().map(|p| (p.1 - my).powi(2)).sum();
+    let sxy: f64 = points.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    if sxx <= f64::EPSILON || syy <= f64::EPSILON {
+        return None;
+    }
+    let r2 = sxy * sxy / (sxx * syy);
+    (r2 > 0.999).then_some(sxy / sxx)
+}
+
+fn broken_rules(db: &Db, tables: &[&str]) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for (table, query) in TABLE_RULES {
+        if !tables.iter().any(|t| t.eq_ignore_ascii_case(table)) {
+            continue;
+        }
+        let found: Option<String> = match db.conn.query_row(query, [], |r| r.get(0)) {
+            Ok(v) => Some(v),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(sql(e)),
+        };
+        out.extend(found);
+    }
+    Ok(out)
+}
+
+/// Applies `edits` in one transaction: every edit is checked first, and the transaction is rolled back when the
+/// result has a foreign key pointing at nothing that `links` (the database's broken links before) didn't have, or
+/// breaks a table rule it kept. Gives each applied edit with the value it replaced; `label` names one for a player.
+pub fn apply(
+    db: &mut Db,
+    edits: &[Edit],
+    links: &[(String, i64, String)],
+    label: &dyn Fn(&Edit) -> String,
+) -> Result<Vec<Change>> {
+    let mut checked = Vec::with_capacity(edits.len());
+    for e in edits {
+        checked.push(check(db, e)?);
+    }
+    let tables: Vec<String> = checked.iter().map(|e| e.table.clone()).collect();
+    let names: Vec<&str> = tables.iter().map(String::as_str).collect();
+    let kept = broken_rules(db, &names)?;
+    let mut changes = Vec::new();
+    let mut queue: Vec<(Edit, bool)> = checked.into_iter().map(|e| (e, true)).collect();
+    db.conn.execute_batch("SAVEPOINT career_edit").map_err(sql)?;
+    let result = (|| -> Result<()> {
+        let mut i = 0;
+        while i < queue.len() {
+            let (e, first) = queue[i].clone();
+            let before = db.cell(&e.table, e.rowid, &e.column)?;
+            db.conn
+                .execute(
+                    &format!(
+                        "UPDATE {} SET {} = ?1 WHERE rowid = ?2",
+                        quote(&e.table),
+                        quote(&e.column)
+                    ),
+                    rusqlite::params![e.value.sql(), e.rowid],
+                )
+                .map_err(sql)?;
+            if first {
+                queue.extend(follow(db, &e, &before)?.into_iter().map(|f| (f, false)));
+            }
+            changes.push(Change {
+                label: label(&e),
+                edit: e,
+                before,
+            });
+            i += 1;
+        }
+        let now = db.broken_links()?;
+        if let Some((table, rowid, parent)) = now.iter().find(|l| !links.contains(l)) {
+            return Err(Error::Other(format!(
+                "{table} row {rowid} would point at a row {parent} doesn't have"
+            )));
+        }
+        if let Some(broken) = broken_rules(db, &names)?.into_iter().find(|b| !kept.contains(b)) {
+            return Err(Error::Other(format!("not saved: {broken}")));
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            db.conn.execute_batch("RELEASE career_edit").map_err(sql)?;
+            Ok(changes)
+        }
+        Err(e) => {
+            db.conn
+                .execute_batch("ROLLBACK TO career_edit; RELEASE career_edit")
+                .map_err(sql)?;
+            Err(e)
+        }
+    }
+}
+
+mod cell_json {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::Cell;
+
+    pub fn serialize<S: Serializer>(c: &Cell, s: S) -> Result<S::Ok, S::Error> {
+        c.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Cell, D::Error> {
+        Ok(match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Null => Cell::Null,
+            serde_json::Value::Bool(b) => Cell::Int(b.into()),
+            serde_json::Value::Number(n) => match n.as_i64() {
+                Some(i) => Cell::Int(i),
+                None => Cell::Real(n.as_f64().unwrap_or_default()),
+            },
+            serde_json::Value::String(s) => Cell::Text(s),
+            other => Cell::Text(other.to_string()),
+        })
+    }
+}

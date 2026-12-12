@@ -64,6 +64,14 @@ The homepage in `docs/.vitepress/theme/components/Landing.vue` and `docs/.vitepr
 
 `packages/formats/src/nefs.rs` reads the NeFS 1.6 archive layout that NefsEdit documents, <https://github.com/victorbush/ego.nefsedit>. It is written from scratch and contains no NefsEdit code.
 
+## SQLite
+
+The launcher reads and edits F1 Manager 2024 career databases with rusqlite, <https://github.com/rusqlite/rusqlite> (MIT), and the SQLite it bundles through libsqlite3-sys, <https://sqlite.org/> (public domain, <https://sqlite.org/copyright.html>).
+
+## F1 Manager save layout
+
+`packages/core/src/games/f1_manager_24/saves/` reads the career save layout that IUrreta's DatabaseEditor documents, <https://github.com/IUrreta/DatabaseEditor>, checked against real saves. It is written from scratch and contains no DatabaseEditor code.
+
 ## Simplified Suite
 
 The built-in Team Simplified addon, `addons/simplified`, reads the `.serps` package format of the Simplified Suite by Team Simplified, <https://github.com/TeamSimplified/simplified-suite>. Its `mod.serps` reader (`src/serps.rs`) and its package root, content root and entry path checks (`src/package.rs`) are ported from `ModManifest.cs`, `ModImport.cs` and `ModStaging.cs` of the Simplified Launcher, with Team Simplified's permission. The texture array layout and slice merge behind the `erp.merge-slices` operation (`packages/formats/src/texarray.rs`, used by `packages/core/src/erpbuild.rs`) are ported from `src/texarray.rs` of the Team Simplified addon for Swofty Launcher, which ports them from `merge_resources.py` of the Simplified Launcher and `LogoBaker.cs` and `LogoSource.cs` of the Simplified Team Editor. The Simplified Suite is licensed under the GNU General Public License version 3, which section 13 lets this AGPL-3.0-or-later program combine with.
@@ -159,6 +167,14 @@ Python is Copyright (c) 2001 Python Software Foundation; All Rights Reserved.
 ## DirectX Shader Compiler
 
 Releases include `dxc/`: dxc, dxcompiler and dxil built by `.github/workflows/dxc.yml` from <https://github.com/microsoft/DirectXShaderCompiler> at the tag in `tools/dxc/version`. They compile addons' post-process passes. `dxc/LICENSE.txt` (University of Illinois/NCSA Open Source License, with MIT-licensed parts) and `dxc/ThirdPartyNotices.txt` are copied from that tag.
+
+## SQLite
+
+The launcher reads and writes F1 Manager 2024's game database and saves with SQLite, compiled in by rusqlite's `bundled` feature, <https://github.com/rusqlite/rusqlite> (MIT). SQLite, <https://sqlite.org/>, is in the public domain.
+
+## Swofty Core for F1 Manager 2024
+
+Releases include `cores/f1_manager_24/`, the files of `games/f1_manager_24/core/` as they are. A Play puts them in the game's own generated pak with the stock pages that load them; those pages are read from the player's copy of the game when the launcher builds and are never shipped.
 
 ## Swofty Core for Overcooked 2
 
