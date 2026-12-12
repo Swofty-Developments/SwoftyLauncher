@@ -3,7 +3,8 @@
 #              [-Substitutions <json> -Substitutes <json> -GameAssets <json> -Catalog <json>]
 #              [-ScriptObjects <json> -Usmap <file> -Classes A,B] [-Engine <UE 5.1 folder>]
 # 1. gen_project.py writes C:\f1m\F1Manager24 (again each run: it holds no state but Content).
-# 2. editor/placeholders.py makes stand-ins for the game assets the level references (-GameAssets).
+# 2. substitutes.py picks the game's assets for port-export's stock placements (unless -Substitutes is given), and
+#    editor/placeholders.py makes stand-ins for the game assets the level references.
 # 3. editor/import_track.py builds /Game/SwoftyTracks/<Name>/ and its level; its report lands in C:\f1m\out\<Name>.
 # 4. cook.ps1 cooks and checks the set into C:\f1m\out\<Name>.
 param(
@@ -42,6 +43,14 @@ if ($Classes) {
     Step 'build the editor target for the stubs'
     & (Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat') F1Manager24Editor Win64 Development "-Project=$Project" -WaitMutex
     if ($LASTEXITCODE -ne 0) { throw 'stub build failed' }
+}
+if ($Substitutions -and -not $Substitutes) {
+    if (-not $Catalog) { throw '-Substitutions needs -Substitutes or -Catalog' }
+    Step 'pick game assets for the stock placements'
+    & $Python -I "$Tools\substitutes.py" $Substitutions $Catalog "$Out\substitutes"
+    if ($LASTEXITCODE -ne 0) { throw 'substitutes failed' }
+    $Substitutes = "$Out\substitutes\substitutes.json"
+    if (-not $GameAssets) { $GameAssets = "$Out\substitutes\game-assets.json" }
 }
 if ($GameAssets) {
     Step 'stand-ins for game assets'
