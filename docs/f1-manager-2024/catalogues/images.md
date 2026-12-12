@@ -7,12 +7,21 @@ description: The images of F1 Manager 2024 that an image record can replace, by 
 
 An [`image`](/f1-manager-2024/registries/image) record names a game image by its key. `<track>` is a [TrackID](/f1-manager-2024/registries/track#slots), 1 to 26, and `<team>` a team's id.
 
-```text
-track.<track>.thumbnail     a track's thumbnail
-team.logo.<team>            a team's logo
-```
+| Key | What it is |
+|---|---|
+| `track.<track>.minimap.<variant>` | a minimap of the track, an SVG |
+| `track.<track>.banner` | the circuit banner, also in the race info panel |
+| `track.<track>.background` | the large background of the circuit screens and Create a Season |
+| `track.<track>.flag` | the track's country flag |
+| `track.<track>.scenario` | the track's scenario image |
+| `track.<track>.scenario-deluxe` | the track's scenario image, deluxe edition |
+| `team.<team>.logo-small` | the team's small logo |
+| `team.<team>.logo` | the team's logo |
+| `team.<team>.logo-large` | the team's large logo |
 
-<!-- TODO(docs): STD.md names track.16.thumbnail and team.logo.<id> as examples; the uicore lane keeps the catalogue. Candidates from notes/TRACKDATA.md: the ten minimap variants (img/minimap/minimap<Country><Type>.svg), the circuit banner (UITextures/Tracks/<Country>), the circuit screens' background (Loading/Tracks/...), the flag (UITextures/Flags/flag<Country>) and the scenario image. List each key the catalogue has, with its size. -->
+The minimap variants: `small-light`, `small-dark`, `medium`, `large`, `large-dark`, `minimap`, `sectors`, `speed` and `background`.
+
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/images.js (uncommitted, read 2026-12-12 ~22:45: TrackUtil and TeamLogoConfig wrapped by key); the descriptions from notes/TRACKDATA.md. Check the sizes, and regenerate when images.js changes. -->
 
 The game's teams, by id:
 
@@ -23,4 +32,4 @@ The game's teams, by id:
 
 These are the names in the game's database, `Teams.TeamName`.
 
-<!-- TODO(docs): confirm team.logo keys take Teams.TeamID, and check the names the game shows for 8 and 9 (RB, Stake/Kick Sauber in 2024) against Teams.TeamNameLocKey. -->
+<!-- TODO(docs): confirm the team keys take Teams.TeamID (TeamLogoConfig's ids), and check the names the game shows for 8 and 9 against Teams.TeamNameLocKey. -->
