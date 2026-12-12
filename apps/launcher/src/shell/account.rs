@@ -380,6 +380,7 @@ impl Host<Account> for Shell {
 
     fn changed(&mut self, change: AccountChange, cx: &mut Context<Self>) {
         self.overlays.login_sheet = false;
+        self.navigation.frost = false;
         crate::features::store::StorePage::sync(self, cx);
         if matches!(change, AccountChange::Left) {
             self.room_leave(cx);

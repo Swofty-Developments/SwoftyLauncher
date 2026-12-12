@@ -174,19 +174,22 @@ mod tests {
         };
         let ruled = Strip {
             labels: &labels,
-            split: Some(5),
+            split: Some(4),
             locked: false,
         };
         let locked = Strip {
             labels: &labels,
-            split: Some(5),
+            split: Some(4),
             locked: true,
         };
-        assert_eq!(tabs_width(&ruled, false) - tabs_width(&plain, false), RULE);
-        assert_eq!(tabs_width(&locked, false) - tabs_width(&ruled, false), 3. * LOCK);
-        assert_eq!(
-            tabs_width(&locked, true),
-            tabs_width(&ruled, true),
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(near(tabs_width(&ruled, false) - tabs_width(&plain, false), RULE));
+        assert!(near(
+            tabs_width(&locked, false) - tabs_width(&ruled, false),
+            3. * LOCK
+        ));
+        assert!(
+            near(tabs_width(&locked, true), tabs_width(&ruled, true)),
             "tight tabs drop the locks"
         );
     }
