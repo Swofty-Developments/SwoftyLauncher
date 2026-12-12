@@ -195,7 +195,10 @@ impl Shell {
     fn side_status(&self, side: &Side, p: Palette) -> AnyElement {
         let dot = |c: Hsla| div().size(px(7.)).rounded_full().bg(c).flex_shrink_0();
         let row = status_row();
-        let addons = trn(side.on(), "{count} addon on", "{count} addons on");
+        let addons = match side.on() {
+            0 => tr("No addons on").to_owned(),
+            on => trn(on, "{count} addon on", "{count} addons on"),
+        };
         let line = |row: Div, colour: Hsla, text: String| {
             row.text_color(p.text_muted)
                 .child(dot(colour))
