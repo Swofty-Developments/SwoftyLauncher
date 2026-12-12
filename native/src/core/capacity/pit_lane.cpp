@@ -42,7 +42,17 @@
 // then the record, each through its own allocator's slot 7) and clears those pairs. It only touches a manager the
 // plan's ready hook saw allocated.
 //
-// SWOFTY_CAP_PIT_SYSTEM=0 turns the system hooks off (and both plans with them); the manager's hook goes on only with
+// The pit lane system's replay recordable (slots 4, 5 and 8 of its base vtable at system +0x20): the writer
+// (Game_PitLane_Serialize_StateToStream) stores the 27 stock car states and records, the reader
+// (Game_PitLane_Deserialize_StateFromStream) restores them on a flashback or replay, posting each car state's status
+// change and resetting each record's linked car, and the interpolate slot restores two record bytes. With the manager
+// plan applied on a grown system and manager, the writer's hook appends a tail for vehicles 27 and up
+// (pit_lane_logic.hpp) after the stock state, and the reader's and the interpolate slot's hooks read it back the same
+// way, so a flashback restores every car's pit lane state. A state with no tail (another session's) reads as stock.
+// The three are exact image sites on the KB build and Steam 1.0.145; when one does not go on, flashback leaves
+// vehicles 27 and up as they are.
+//
+// SWOFTY_CAP_PIT_SYSTEM=0 turns the system hooks off (and both plans with them); the manager's hooks go on only with
 // SWOFTY_CAP_PIT_MANAGER=1, which its plan needs.
 
 namespace {
@@ -62,6 +72,9 @@ safetyhook::InlineHook h_ctor;
 safetyhook::InlineHook h_crew;
 safetyhook::InlineHook h_release;
 safetyhook::InlineHook h_unsubscribe;
+safetyhook::InlineHook h_serialize;
+safetyhook::InlineHook h_deserialize;
+safetyhook::InlineHook h_interpolate;
 std::atomic<bool> said_vehicle{false};
 std::atomic<bool> said_slot{false};
 
@@ -297,6 +310,260 @@ uint64_t crew_ready_entry(void *mgr, const void *msg)
     return 0;
 }
 
+// The pit lane recordable's slots and what its reader calls, exact image sites: the writer's, the reader's and the
+// interpolate slot's first instruction, and in the reader (+0x127, +0x192, +0x1bb, +0x3e6) the status message's
+// vtable, the message bus global, Ne_Post_BusMessage and Game_Pitlane_ApplyVehicleResetState.
+constexpr uint32_t SERIALIZE_KB = 0x34ce100, SERIALIZE_STEAM = 0x34d0690;
+constexpr uint32_t DESERIALIZE_KB = 0x34ce470, DESERIALIZE_STEAM = 0x34d0a00;
+constexpr uint32_t INTERPOLATE_KB = 0x34ce870, INTERPOLATE_STEAM = 0x34d0e00;
+constexpr cap::FnAt SERIALIZE[] = {{cap::Build::kb, SERIALIZE_KB, "48 8b 42 08"},
+                                   {cap::Build::steam_1_0_145, SERIALIZE_STEAM, "48 8b 42 08"}};
+constexpr cap::FnAt DESERIALIZE[] = {{cap::Build::kb, DESERIALIZE_KB, "41 57"},
+                                     {cap::Build::steam_1_0_145, DESERIALIZE_STEAM, "41 57"}};
+constexpr cap::FnAt INTERPOLATE[] = {{cap::Build::kb, INTERPOLATE_KB, "41 b8 e4 01 00 00"},
+                                     {cap::Build::steam_1_0_145, INTERPOLATE_STEAM, "41 b8 e4 01 00 00"}};
+constexpr cap::FnAt STATUS_VTABLE[] = {{cap::Build::kb, 0x34ce597, "4c 8d 3d 22 73 37 02"},
+                                       {cap::Build::steam_1_0_145, 0x34d0b27, "4c 8d 3d f2 6e 37 02"}};
+constexpr cap::FnAt BUS[] = {{cap::Build::kb, 0x34ce602, "48 8b 15 af cd cb 02"},
+                             {cap::Build::steam_1_0_145, 0x34d0b92, "48 8b 15 1f c8 cb 02"}};
+constexpr cap::FnAt POST[] = {{cap::Build::kb, 0x34ce62b, "e8 90 90 4b 00"},
+                              {cap::Build::steam_1_0_145, 0x34d0bbb, "e8 90 90 4b 00"}};
+constexpr cap::FnAt RESET[] = {{cap::Build::kb, 0x34ce856, "e8 65 1b ff ff"},
+                               {cap::Build::steam_1_0_145, 0x34d0de6, "e8 55 1b ff ff"}};
+static_assert(cap::fn_table_ok(SERIALIZE) && cap::fn_table_ok(DESERIALIZE) && cap::fn_table_ok(INTERPOLATE) &&
+              cap::fn_table_ok(STATUS_VTABLE) && cap::fn_table_ok(BUS) && cap::fn_table_ok(POST) && cap::fn_table_ok(RESET));
+
+constexpr uint32_t STREAM_THIS = 0x20, STREAM_CURSOR = 8, STREAM_START = 0x10, STREAM_SIZE = 0x18;
+constexpr uint32_t SYSTEM_MANAGER = 0x48;
+constexpr uint64_t STATE_LIMIT = 0xff00;
+constexpr uint8_t TAIL_FIRST = uint8_t(pit::STOCK_VEHICLES), TAIL_COUNT = uint8_t(cap::VEHICLES - pit::STOCK_VEHICLES);
+constexpr uint32_t TAIL = pl::tail_size(TAIL_COUNT);
+constexpr uint32_t RECORD_STATUS = 0xd4, RECORD_SEAT = 0xe0, RECORD_DWELL = 0xe4, RECORD_LINKED = 0x10a, RECORD_POSE = 0x10;
+constexpr uint32_t RECORD_SPLINE = 0x118, RECORD_PIT_SPLINE = 0x10, STATUS_DONE = 6;
+constexpr int LOG_LINES = 2;
+static_assert(cap::VEHICLES <= 0xff && TAIL <= STATE_LIMIT - pl::STREAM_STOCK_SIZE);
+
+struct StatusMessage {
+    void *vtable = nullptr;
+    uint64_t zero = 0;
+    uint8_t vehicle = 0;
+    uint32_t was = 0;
+    uint32_t now = 0;
+    uint32_t pad = 0;
+};
+static_assert(offsetof(StatusMessage, vehicle) == 0x10 && offsetof(StatusMessage, was) == 0x14 &&
+              offsetof(StatusMessage, now) == 0x18 && sizeof(StatusMessage) == 0x20);
+
+using PostFn = void(void *bus, void *message);
+using ResetFn = void(void *mgr, void *spline, uint64_t vehicle, uint32_t status, void *pose);
+
+PostFn *post_message = nullptr;
+ResetFn *reset_state = nullptr;
+void *status_vtable = nullptr;
+void **message_bus = nullptr;
+std::atomic<int> tail_writes{0}, tail_reads{0}, tail_misses{0}, tail_full{0};
+
+uint64_t rip_target(const cap::FnAt (&rows)[2])
+{
+    const cap::FnResolved r = cap::running_fn_site(cap::FnSite{cap::IMAGE, rows});
+    if (r.error || r.length < 5)
+        return 0;
+    int32_t rel = 0;
+    std::memcpy(&rel, reinterpret_cast<const void *>(r.at + r.length - 4), sizeof rel);
+    return r.at + r.length + uint64_t(int64_t(rel));
+}
+
+bool tail_owners(void *self, void *&sys, void *&mgr)
+{
+    if (!self || !cap::applied(pit::system_plan) || !cap::applied(pit::manager_plan))
+        return false;
+    sys = bytes(self) - STREAM_THIS;
+    if (cap::ext::latest(pit::system_plan) != reinterpret_cast<uint64_t>(sys))
+        return false;
+    mgr = read<void *>(sys, SYSTEM_MANAGER);
+    return pit::manager_grown(mgr);
+}
+
+void *pair_object(const cap::Plan &plan, void *owner, uint32_t id)
+{
+    void *pair = cap::ext::slot(plan, 0, reinterpret_cast<uint64_t>(owner), id);
+    return pair ? read<void *>(pair, 8) : nullptr;
+}
+
+uint8_t *tail_at(void *stream)
+{
+    uint8_t *at = read<uint8_t *>(stream, STREAM_CURSOR);
+    uint8_t *start = read<uint8_t *>(stream, STREAM_START);
+    const uint32_t size = read<uint32_t>(stream, STREAM_SIZE);
+    if (!at || !start || at < start || at > start + size)
+        return nullptr;
+    const uint64_t remaining = uint64_t(start + size - at);
+    if (remaining < TAIL || !swofty::mem::readable(reinterpret_cast<uintptr_t>(at), TAIL))
+        return nullptr;
+    return pl::tail_header_ok(at, remaining, TAIL_FIRST, TAIL_COUNT) ? at : nullptr;
+}
+
+void serialize_entry(void *self, void *stream)
+{
+    h_serialize.call<void>(self, stream);
+    void *sys = nullptr, *mgr = nullptr;
+    if (!stream || !tail_owners(self, sys, mgr))
+        return;
+    uint8_t *at = read<uint8_t *>(stream, STREAM_CURSOR);
+    uint8_t *start = read<uint8_t *>(stream, STREAM_START);
+    if (!at || !start || at < start || uint64_t(at - start) + TAIL > STATE_LIMIT) {
+        if (tail_full.fetch_add(1) < 1)
+            swofty::log("[pit] stream tail: the pit lane state is %llu bytes, no room for the %u-byte tail of vehicles %u "
+                        "and up; this frame keeps only the stock vehicles",
+                        (unsigned long long)(at && start ? at - start : 0), TAIL, TAIL_FIRST);
+        return;
+    }
+    pl::write_tail_header(at, TAIL_FIRST, TAIL_COUNT);
+    uint8_t *e = at + pl::TAIL_HEADER;
+    uint32_t states = 0, records = 0;
+    for (uint32_t id = TAIL_FIRST; id < cap::VEHICLES; id++, e += pl::TAIL_ENTRY) {
+        std::memset(e, 0, pl::TAIL_ENTRY);
+        if (void *state = pair_object(pit::system_plan, sys, id)) {
+            pl::pack(bytes(state), pl::CAR_STATE_FIELDS, e + pl::TAIL_CAR_STATE_AT);
+            e[0] |= pl::TAIL_CAR_STATE;
+            states++;
+        }
+        if (void *record = pair_object(pit::manager_plan, mgr, id)) {
+            pl::pack(bytes(record), pl::RECORD_FIELDS, e + pl::TAIL_RECORD_AT);
+            e[0] |= pl::TAIL_RECORD;
+            records++;
+        }
+    }
+    write<uint8_t *>(stream, STREAM_CURSOR, at + TAIL);
+    if (tail_writes.fetch_add(1) < LOG_LINES)
+        swofty::log("[pit] stream tail: wrote %u bytes after the %llu-byte stock state, vehicles %u to %u: %u car states, %u "
+                    "records",
+                    TAIL, (unsigned long long)(at - start), TAIL_FIRST, cap::VEHICLES - 1, states, records);
+}
+
+void reset_linked(void *mgr, void *record)
+{
+    const uint8_t linked = read<uint8_t>(record, RECORD_LINKED);
+    void *other = linked < cap::VEHICLES ? pair_object(pit::manager_plan, mgr, linked) : nullptr;
+    if (!reset_state || !other)
+        return;
+    const uint32_t status = read<uint32_t>(other, RECORD_STATUS);
+    if (status == STATUS_DONE || read<int32_t>(other, RECORD_SEAT) > int32_t(cap::VEHICLES - 1))
+        return;
+    void *spline = read<void *>(other, RECORD_SPLINE + (status - 2 < 3 ? RECORD_PIT_SPLINE : 0));
+    reset_state(mgr, spline, linked, status, bytes(other) + RECORD_POSE);
+}
+
+void post_status(uint32_t id, uint32_t was, uint32_t now)
+{
+    void *owner = message_bus ? *message_bus : nullptr;
+    void *bus = owner ? read<void *>(owner, 8) : nullptr;
+    if (!post_message || !status_vtable || !bus)
+        return;
+    StatusMessage m;
+    m.vtable = status_vtable;
+    m.vehicle = uint8_t(id);
+    m.was = was;
+    m.now = now;
+    post_message(bus, &m);
+}
+
+void deserialize_entry(void *self, void *stream)
+{
+    h_deserialize.call<void>(self, stream);
+    void *sys = nullptr, *mgr = nullptr;
+    if (!stream || !tail_owners(self, sys, mgr))
+        return;
+    uint8_t *at = tail_at(stream);
+    if (!at) {
+        if (tail_misses.fetch_add(1) < 1)
+            swofty::log("[pit] stream tail: a pit lane state with no tail for vehicles %u and up; they keep their state",
+                        TAIL_FIRST);
+        return;
+    }
+    const uint8_t *first = at + pl::TAIL_HEADER;
+    const uint8_t *e = first;
+    for (uint32_t id = TAIL_FIRST; id < cap::VEHICLES; id++, e += pl::TAIL_ENTRY) {
+        void *state = e[0] & pl::TAIL_CAR_STATE ? pair_object(pit::system_plan, sys, id) : nullptr;
+        if (!state)
+            continue;
+        const uint32_t was = read<uint32_t>(state, 4);
+        pl::unpack(bytes(state), pl::CAR_STATE_FIELDS, e + pl::TAIL_CAR_STATE_AT);
+        post_status(id, was, read<uint32_t>(state, 4));
+    }
+    e = first;
+    for (uint32_t id = TAIL_FIRST; id < cap::VEHICLES; id++, e += pl::TAIL_ENTRY) {
+        void *record = e[0] & pl::TAIL_RECORD ? pair_object(pit::manager_plan, mgr, id) : nullptr;
+        if (!record)
+            continue;
+        pl::unpack(bytes(record), pl::RECORD_FIELDS, e + pl::TAIL_RECORD_AT);
+        write<uint32_t>(record, RECORD_DWELL, 0);
+        reset_linked(mgr, record);
+    }
+    write<uint8_t *>(stream, STREAM_CURSOR, at + TAIL);
+    if (tail_reads.fetch_add(1) < LOG_LINES)
+        swofty::log("[pit] stream tail: restored vehicles %u to %u from the tail", TAIL_FIRST, cap::VEHICLES - 1);
+}
+
+void interpolate_entry(void *self, void *stream)
+{
+    h_interpolate.call<void>(self, stream);
+    void *sys = nullptr, *mgr = nullptr;
+    uint8_t *at = stream && tail_owners(self, sys, mgr) ? tail_at(stream) : nullptr;
+    if (!at)
+        return;
+    const uint8_t *e = at + pl::TAIL_HEADER;
+    for (uint32_t id = TAIL_FIRST; id < cap::VEHICLES; id++, e += pl::TAIL_ENTRY) {
+        void *record = e[0] & pl::TAIL_RECORD ? pair_object(pit::manager_plan, mgr, id) : nullptr;
+        if (!record)
+            continue;
+        for (uint16_t field : pl::INTERPOLATED)
+            write<uint8_t>(record, field, e[pl::TAIL_RECORD_AT + pl::field_place(pl::RECORD_FIELDS, field)]);
+    }
+    write<uint8_t *>(stream, STREAM_CURSOR, at + TAIL);
+}
+
+bool place_image(safetyhook::InlineHook &h, const cap::FnAt (&rows)[2], const char *what, void *detour)
+{
+    const cap::FnResolved site = cap::running_fn_site(cap::FnSite{cap::IMAGE, rows});
+    if (site.error) {
+        swofty::log("[pit] stream tail: %s: %s", what, site.error);
+        return false;
+    }
+    const runtime::loader::Installed r = runtime::loader::install(h, site.at, what, detour);
+    if (!r)
+        swofty::log("[pit] stream tail: %s", r.why.c_str());
+    return bool(r);
+}
+
+void stream_tail_setup()
+{
+    post_message = reinterpret_cast<PostFn *>(rip_target(POST));
+    reset_state = reinterpret_cast<ResetFn *>(rip_target(RESET));
+    status_vtable = reinterpret_cast<void *>(rip_target(STATUS_VTABLE));
+    message_bus = reinterpret_cast<void **>(rip_target(BUS));
+    if (!post_message || !reset_state || !status_vtable || !message_bus) {
+        swofty::log("[pit] stream tail off: the pit lane reader's calls are not the ones this build should have; a flashback "
+                    "leaves vehicles %u and up as they are",
+                    TAIL_FIRST);
+        return;
+    }
+    if (!place_image(h_serialize, SERIALIZE, "Game_PitLane_Serialize_StateToStream",
+                     reinterpret_cast<void *>(&serialize_entry)) ||
+        !place_image(h_deserialize, DESERIALIZE, "Game_PitLane_Deserialize_StateFromStream",
+                     reinterpret_cast<void *>(&deserialize_entry)) ||
+        !place_image(h_interpolate, INTERPOLATE, "the pit lane interpolate slot", reinterpret_cast<void *>(&interpolate_entry))) {
+        h_serialize = {};
+        h_deserialize = {};
+        h_interpolate = {};
+        swofty::log("[pit] stream tail off: a flashback leaves vehicles %u and up as they are", TAIL_FIRST);
+        return;
+    }
+    swofty::log("[pit] stream tail hooks placed on the pit lane recordable's writer, reader and interpolate slot; with the "
+                "pit manager plan they carry vehicles %u to %u in a %u-byte tail",
+                TAIL_FIRST, cap::VEHICLES - 1, TAIL);
+}
+
 void plans_off(const char *why)
 {
     SetEnvironmentVariableA("SWOFTY_CAP_PIT_SYSTEM", "off");
@@ -358,6 +625,7 @@ void pit_lane_capacity_setup()
                         UNSUBSCRIBE);
         else
             swofty::log("[pit] capacity hook on %s did not go on; the pit manager plan stays off", UNSUBSCRIBE);
+        stream_tail_setup();
     }
     char v[16] = {};
     DWORD n = GetEnvironmentVariableA("SWOFTY_CAP_PIT_SYSTEM", v, sizeof v);

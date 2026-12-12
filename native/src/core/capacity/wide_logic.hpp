@@ -112,8 +112,7 @@ inline bool is_widened(const ZydisDecodedInstruction &a, const ZydisDecodedOpera
             break;
         case ZYDIS_OPERAND_TYPE_MEMORY:
             if (x.mem.base != y.mem.base || x.mem.index != y.mem.index || x.mem.scale != y.mem.scale ||
-                x.mem.segment != y.mem.segment || x.mem.disp.value != y.mem.disp.value ||
-                y.size != (x.size == 32 ? 64 : x.size))
+                x.mem.segment != y.mem.segment || x.mem.disp.value != y.mem.disp.value || y.size != (x.size == 32 ? 64 : x.size))
                 return false;
             break;
         case ZYDIS_OPERAND_TYPE_IMMEDIATE: {

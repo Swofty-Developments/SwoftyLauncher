@@ -8,6 +8,8 @@
 #include "core/capacity/result_rows_logic.hpp"
 #include "core/capacity/minimap_markers_logic.hpp"
 #include "core/capacity/broadcast_rundown_cards_logic.hpp"
+#include "core/capacity/renderer_car_slots_logic.hpp"
+#include "core/capacity/virtual_entrant_pit_logic.hpp"
 #include "core/diagnostics/field_census.hpp"
 #include "core/capacity/wide_logic.hpp"
 #include "core/capacity/placement_requests.hpp"
@@ -20,7 +22,9 @@
 #include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
 #include "core/diagnostics/field_census.hpp"
 #include "core/apply/moments.hpp"
 #include "core/guards/session/replay_grid_logic.hpp"
@@ -589,8 +593,7 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
     const bool past = x.accessor.field == cap::Field::wide && x.encoded.original >= orig.size();
-    if (!tramp || (!past && (orig.size() < x.encoded.original ||
-                             std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
+    if (!tramp || (!past && (orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
         return "the trampoline does not start with the site's instruction";
     uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
     if (built_stub(x.accessor.field)) {
@@ -1119,11 +1122,18 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/marshal_zone_clamp_attach.inc"
 #include "core/capacity/broadcast_rundown_clamp_attach.inc"
 #include "core/capacity/misconduct_pairs_clamp_attach.inc"
+#include "core/capacity/pit_entering_clamp_attach.inc"
+#include "core/capacity/pit_follow_clamp_attach.inc"
+#include "core/capacity/car_physics_slot_clamp_attach.inc"
+#include "core/capacity/session_flag_slots_clamp_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
 #include "core/capacity/minimap_markers_attach.inc"
 #include "core/capacity/broadcast_rundown_cards_attach.inc"
+#include "core/capacity/auto_reset_clamp_attach.inc"
+#include "core/capacity/renderer_car_slots_attach.inc"
+#include "core/capacity/virtual_entrant_pit_attach.inc"
 
 void apply_all()
 {
@@ -1173,11 +1183,18 @@ void apply_all()
     marshal_zone_clamp_attach::install();
     broadcast_rundown_clamp_attach::install();
     misconduct_pairs_clamp_attach::install();
+    pit_entering_clamp_attach::install();
+    pit_follow_clamp_attach::install();
+    car_physics_slot_clamp_attach::install();
+    session_flag_slots_clamp_attach::install();
     strategy_replay_bound_attach::install();
     replay_chunks_attach::install();
     result_rows_attach::install();
     minimap_markers_attach::install();
     broadcast_rundown_cards_attach::install();
+    auto_reset_clamp_attach::install();
+    renderer_car_slots_attach::install();
+    virtual_entrant_pit_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 

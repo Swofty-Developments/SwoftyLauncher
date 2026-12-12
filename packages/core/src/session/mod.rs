@@ -410,6 +410,10 @@ fn is_yes(on: &bool) -> bool {
 /// loading a single DLL. Build-shell variables are not part of running a
 /// game, so they are dropped, and whatever remains is trimmed to fit.
 ///
+/// The launcher's own `SWOFTY_` variables are never build-shell variables,
+/// whatever their names end in (`SWOFTY_CAP_YELLOW_FLAGS` once went missing
+/// as a `*FLAGS` one).
+///
 /// The launcher's own [`COMPAT_LAYER`] is dropped too: Windows applies the
 /// layers it names to every program started with it, and with one set (such
 /// as `DetectorsAppHealth`) F1 25 has held System32's version.dll instead of
@@ -419,6 +423,7 @@ pub fn game_env(
     overrides: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
     const LIMIT: usize = 30_000; // under the 32767 block limit, names included
+    const LAUNCHER_PREFIX: &str = "SWOFTY_";
 
     fn is_build_shell_var(name: &str) -> bool {
         const EXACT: &[&str] = &[
@@ -476,6 +481,9 @@ pub fn game_env(
         ];
         const PREFIXES: &[&str] = &["NIX_", "NIXPKGS_", "CMAKE_", "deps", "propagated"];
         const SUFFIX: &str = "FLAGS";
+        if name.starts_with(LAUNCHER_PREFIX) {
+            return false;
+        }
         EXACT.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p)) || name.ends_with(SUFFIX)
     }
 

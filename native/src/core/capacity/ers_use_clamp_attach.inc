@@ -5,10 +5,9 @@
 // Each holds 27 entries and its builder sets the count from the vehicle list, (end - begin) / 8 & 0xff, then fills the
 // entries up to the count. With 28 cars and the safety car, entry 27 lands on the count and the byte loop index wraps
 // forever on session enter. The hooks sit on the count stores and clamp the count to 27, so the cars past 26 get no ERS
-// use entry; the entries past 26 belong to a later extension of those children. When the ERS use data plan applied
-// (plans_ers_use_data.cpp), the 0x30-byte builders run as ports over extended entries and their thunks no longer reach
-// the bodies these hooks sit in, so only the 0x10-byte table's store is clamped. The 0x10-byte table's child (owner
-// +0x2e8) has a message handler (Steam 0x1425226b0) that finds a car pair's first car with a walk bounded by the count,
+// use entry. When the ERS use data plan applied (plans_ers_use_data.cpp), every table has an extension of 64 entries:
+// the 0x30-byte builders run as ports, the 0x10-byte builder, countdown and message walks run in core
+// (ers_event_monitors.inc), so the clamp stands down. The 0x10-byte table's child (owner +0x2e8) has a message handler (Steam 0x1425226b0) that finds a car pair's first car with a walk bounded by the count,
 // then its second car (message +0x18) with no bound; a car past the clamped entries walks off the table into the count
 // (run 20261212-212350-f1, 66 s after the start). A hook on that second walk looks the car up below the count and
 // leaves the message alone when the car has no entry.
@@ -71,41 +70,28 @@ void pair_second(safetyhook::Context &c)
 constexpr uint8_t STORE_WIDE[] = {0x89, 0x8e, 0x40, 0x05, 0x00, 0x00};
 constexpr uint8_t STORE_NARROW[] = {0x89, 0x8e, 0xd8, 0x01, 0x00, 0x00};
 constexpr uint8_t PAIR_SECOND_READ[] = {0x44, 0x0f, 0xb6, 0x52, 0x18};
-struct Site {
-    uintptr_t rva;
-    std::span<const uint8_t> bytes;
-    safetyhook::MidHookFn callback;
-    bool grown_by_plan;
-};
-constexpr std::array<Site, 4> SITES{{
-    {0xcc2685f, STORE_WIDE, clamp_count<0>, true},
-    {0xcc283ff, STORE_WIDE, clamp_count<1>, true},
-    {0xc9cf5d2, STORE_NARROW, clamp_count<2>, false},
-    {0x2522724, PAIR_SECOND_READ, pair_second, false},
+constexpr std::array<exact_attach::ExactHook, 4> SITES{{
+    {{0xcc2685f, STORE_WIDE}, clamp_count<0>},
+    {{0xcc283ff, STORE_WIDE}, clamp_count<1>},
+    {{0xc9cf5d2, STORE_NARROW}, clamp_count<2>},
+    {{0x2522724, PAIR_SECOND_READ}, pair_second},
 }};
 
 void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_ERS_USE_CLAMP"))
         return;
-    const bool grown = cap::applied(cap::ers_use_data::plan);
-    std::array<exact_attach::ExactHook, SITES.size()> hooks{};
-    size_t n = 0;
-    for (const Site &site : SITES)
-        if (!grown || !site.grown_by_plan)
-            hooks[n++] = {{site.rva, site.bytes}, site.callback};
+    if (cap::applied(cap::ers_use_data::plan)) {
+        swofty::log("[cap] %s stands down: the ERS use data plan extends every table it would clamp", NAME);
+        return;
+    }
     const exact_attach::ExactBytes checks[] = {
         {PAIR_DONE_RVA, PAIR_DONE}, {PAIR_FIRST_COUNT_RVA, PAIR_FIRST_COUNT}, {PAIR_SECOND_WALK_RVA, PAIR_SECOND_WALK}};
-    if (!exact_attach::attach(NAME, checks, std::span(hooks.data(), n), "exact Steam ERS use count store"))
+    if (!exact_attach::attach(NAME, checks, SITES, "exact Steam ERS use count store"))
         return;
-    if (grown)
-        swofty::log("[cap] %s attached: the ERS use data plan extends the 0x30-byte tables, so only the 0x10-byte "
-                    "table's builder keeps its fill at 26 and its append at 27, and its pair handler skips cars without an entry",
-                    NAME);
-    else
-        swofty::log("[cap] %s attached: the 0x30-byte tables' builders keep their counts at 27, the 0x10-byte table's "
-                    "its fill at 26 and its append at 27, and its pair handler skips cars without an entry",
-                    NAME);
+    swofty::log("[cap] %s attached: the 0x30-byte tables' builders keep their counts at 27, the 0x10-byte table's "
+                "its fill at 26 and its append at 27, and its pair handler skips cars without an entry",
+                NAME);
 }
 
 } // namespace ers_use_clamp_attach

@@ -25,4 +25,7 @@ using Readable = bool (*)(uintptr_t a, size_t n);
 int walk(CONTEXT *ctx, uintptr_t lo, uintptr_t hi, int max, Lookup lookup, Readable readable, uint64_t *rip, uint64_t *rsp,
          bool *faulted, Kept *kept = nullptr);
 
+// Runs fn(arg) under the same SEH guard, for a walker of its own (reach_sample.cpp): false when it faulted.
+bool guarded(void (*fn)(void *), void *arg);
+
 }

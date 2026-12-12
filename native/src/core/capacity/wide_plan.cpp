@@ -1,0 +1,69 @@
+#include "core/capacity/wide_plan.hpp"
+
+#include "core/capacity/relocate.hpp"
+
+#include <swofty/mixin.hpp>
+
+#include <windows.h>
+
+#include <cstdio>
+#include <cstring>
+#include <utility>
+
+namespace swofty_core::capacity::wide_plan {
+
+bool steam_only(const Plan &p)
+{
+    char value[2] = {};
+    if (GetEnvironmentVariableA(p.env, value, sizeof value) != 1 || value[0] != '1')
+        return false;
+    if (runtime::running_build() != Build::steam_1_0_145) {
+        swofty::log("[cap] %s: Steam 1.0.145 only, so the plan is refused", p.name);
+        return false;
+    }
+    return true;
+}
+
+std::optional<safetyhook::MidHook> mid(const Plan &p, const runtime::Sig &sig, size_t length, safetyhook::MidHookFn fn)
+{
+    const uint64_t base = swofty::api->module_base();
+    const uintptr_t at = runtime::find(sig, p.name, "cap");
+    if (!at || at != base + sig.rva)
+        return std::nullopt;
+    auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn, safetyhook::MidHook::StartDisabled);
+    if (!hook || hook->original_bytes().size() != length || !claim_hook(p, sig.what, at, length)) {
+        swofty::log("[cap] %s: the hook at %s (0x%llx) did not install over %zu bytes", p.name, sig.what, (unsigned long long)at,
+                    length);
+        return std::nullopt;
+    }
+    return std::move(*hook);
+}
+
+bool keep(std::span<safetyhook::MidHook> hooks)
+{
+    for (safetyhook::MidHook &h : hooks)
+        if (!h.enable())
+            return false;
+    for (safetyhook::MidHook &h : hooks)
+        new safetyhook::MidHook(std::move(h));
+    return true;
+}
+
+void zero_upper(const Plan &p, uint64_t owner, std::span<const uint32_t> at, std::atomic<bool> &seen, const char *what)
+{
+    if (!owner)
+        return;
+    for (uint32_t offset : at)
+        std::memset(reinterpret_cast<uint8_t *>(owner) + offset, 0, sizeof(uint32_t));
+    if (seen.exchange(true))
+        return;
+    char offsets[96] = {};
+    size_t len = 0;
+    for (size_t i = 0; i < at.size() && len < sizeof offsets; i++) {
+        int n = std::snprintf(offsets + len, sizeof offsets - len, "%s+0x%x", i ? ", " : "", at[i]);
+        len += n > 0 ? size_t(n) : 0;
+    }
+    swofty::log("[cap] %s: %s 0x%llx: upper halves %s zeroed (logged once)", p.name, what, (unsigned long long)owner, offsets);
+}
+
+}
