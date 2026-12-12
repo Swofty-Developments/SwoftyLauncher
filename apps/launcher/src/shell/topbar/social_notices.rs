@@ -128,7 +128,7 @@ pub(super) fn words(n: &Notification) -> Option<Words> {
                 detail: body,
             });
         }
-        NotificationKind::Other => return None,
+        NotificationKind::GameInvite | NotificationKind::Other => return None,
     };
     Some(Words {
         actor,
@@ -146,7 +146,7 @@ pub(super) fn acts(kind: NotificationKind) -> &'static [Act] {
         NotificationKind::CommentOnAddon
         | NotificationKind::CommentReply
         | NotificationKind::CommentPinned => &[Act::View],
-        NotificationKind::System | NotificationKind::Other => &[],
+        NotificationKind::GameInvite | NotificationKind::System | NotificationKind::Other => &[],
     }
 }
 

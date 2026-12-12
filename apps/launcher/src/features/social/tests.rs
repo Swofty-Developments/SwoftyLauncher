@@ -93,6 +93,7 @@ fn status_lines_show_activity_status_or_last_seen() {
             kind: ActivityKind::Playing,
             text: "In F1 25".into(),
             room: None,
+            game: None,
         }),
         since: NOW,
     });

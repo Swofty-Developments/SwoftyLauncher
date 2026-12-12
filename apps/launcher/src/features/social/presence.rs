@@ -25,6 +25,7 @@ pub(crate) fn activity(running: bool, time_trial: bool, room: Option<&RoomNow>) 
         kind,
         text,
         room_code: room.map(|r| r.code.clone()),
+        game: None,
     };
     match (running, room) {
         (true, Some(r)) if r.coop => report(ActivityKind::Coop, tr("In a Co-op career").to_owned(), room),

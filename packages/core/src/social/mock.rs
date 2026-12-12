@@ -116,6 +116,7 @@ fn doing(kind: ActivityKind, text: &str, room: Option<RoomRef>) -> Option<Activi
         kind,
         text: text.into(),
         room,
+        game: None,
     })
 }
 

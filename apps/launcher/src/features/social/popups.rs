@@ -131,7 +131,9 @@ pub(crate) fn popup_for(
                     trf!("Pinned your comment on {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
-                NotificationKind::System | NotificationKind::Other => return None,
+                NotificationKind::GameInvite | NotificationKind::System | NotificationKind::Other => {
+                    return None;
+                }
             };
             on.then(|| Popup {
                 kind,

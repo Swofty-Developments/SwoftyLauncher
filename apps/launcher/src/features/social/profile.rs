@@ -1651,6 +1651,7 @@ mod tests {
                 kind: swofty_core::social::ActivityKind::Playing,
                 text: "In F1 25".into(),
                 room: None,
+                game: None,
             }),
             since: 0,
         };
