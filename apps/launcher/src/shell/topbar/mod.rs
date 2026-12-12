@@ -280,6 +280,10 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
+        if self.navigation.page == Page::Browser && self.discover_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let key = ev.keystroke.key.as_str();
         let plain = !ev.keystroke.modifiers.control && !ev.keystroke.modifiers.platform;
         if key == "escape" && self.navigation.page == Page::Addons && cx.stop_active_drag(window) {
