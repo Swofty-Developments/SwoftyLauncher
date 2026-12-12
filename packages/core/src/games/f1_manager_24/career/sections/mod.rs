@@ -664,15 +664,20 @@ fn show(kind: Kind, value: &Cell, today: i64, choices: Option<&[(i64, String)]>)
             .real()
             .map(|r| format!("{:.1}%", r * 100.0))
             .unwrap_or_else(|| v.text()),
-        (Kind::Real, Cell::Real(r)) => {
-            let s = format!("{r:.2}");
-            s.trim_end_matches('0').trim_end_matches('.').to_owned()
-        }
+        (Kind::Real, v) => v.real().map(decimal).unwrap_or_else(|| v.text()),
         (Kind::Choice, v) => v
             .int()
             .and_then(|i| choices?.iter().find(|(id, _)| *id == i).map(|(_, l)| l.clone()))
             .unwrap_or_else(|| v.text()),
         (_, v) => v.text(),
+    }
+}
+
+/// A measure with one decimal, or two below 10, where the second still tells values apart: `19.3`, `24.0`, `3.85`.
+fn decimal(r: f64) -> String {
+    match r.abs() < 10.0 {
+        true => format!("{r:.2}"),
+        false => format!("{r:.1}"),
     }
 }
 

@@ -286,7 +286,7 @@ fn every_section_reads_the_fixture() {
     );
     assert!(cell(&calendar, 3, "weather_r").target.is_some());
     assert_eq!(cell(&calendar, 3, "weather_r").text, "Cloudy");
-    assert_eq!(calendar.rows[2].label, "Round 3 Silverstone");
+    assert_eq!(calendar.rows[2].label, "Silverstone");
     let teams = career.view("teams").unwrap();
     assert_eq!(teams.rows.len(), 2);
     assert_eq!(cell(&teams, 2, "balance").text, "$2,898,454");
@@ -301,7 +301,7 @@ fn every_section_reads_the_fixture() {
     assert_eq!(crew.rows.len(), 2);
     assert_eq!(
         crew.fields[crew.field("stat32").unwrap()].label,
-        "Front And Rear Jacks"
+        "Front and Rear Jacks"
     );
     assert_eq!(cell(&crew, 1, "stat32").text, "72.5");
     let results = career.view("results").unwrap();
