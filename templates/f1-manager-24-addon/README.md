@@ -28,7 +28,8 @@ At the next Play the launcher builds the addon into its generated pak. The addon
 * Do everything in `load(api)` or in handlers it registers. An exception there, or a rejected promise it returns, fails only this addon: Swofty Core removes its slots, styles, hide rules, menu pages, listeners and timers, and lists it as failed in the SWOFTY menu.
 * Never ship a stock game file. To change the game's UI, hide the stock element with `api.hide(selector)` and mount your own component in a slot.
 * Keep every file under `ui/swofty/addons/<id>/`. Paths elsewhere under `ui/` override stock files and clash with other addons.
-* Gameface lays out with flexbox only and uses the game's fonts (`F1Font`, `DisplayFont`).
+* Build every element with `api.h`, never the game's own `preact.h`. The game's Preact has no error boundaries: a component that throws while rendering freezes the whole screen until the game restarts. Components made with `api.h` are guarded, so an error is logged and the component renders nothing.
+* Gameface lays out with flexbox only. The game's fonts are `F1Font`, `DisplayFont` and `ParagraphFont`; add your own with `api.fonts.register(family, path, { weight, style })`.
 
 The core's API is documented in `games/f1_manager_24/core/README.md` in the Swofty Launcher repository.
 
