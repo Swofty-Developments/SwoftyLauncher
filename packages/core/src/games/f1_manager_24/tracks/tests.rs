@@ -144,6 +144,26 @@ fn the_schema_takes_cooked_levels_by_package_name() {
 }
 
 #[test]
+fn a_track_runs_its_sessions_by_day_or_night() {
+    use crate::games::f1_manager_24::build::schema::check;
+    let schema = schema();
+    let with =
+        |time: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "time_of_day": time });
+    let read = |v: Value| serde_json::from_value::<Track>(v).unwrap().time_of_day;
+    for (time, want) in [("day", TimeOfDay::Day), ("night", TimeOfDay::Night)] {
+        assert_eq!(check(&schema, &with(json!(time))), Ok(()), "{time}");
+        assert_eq!(read(with(json!(time))), Some(want));
+    }
+    for bad in [json!("dusk"), json!("Day"), json!(true)] {
+        assert!(check(&schema, &with(bad.clone())).is_err(), "{bad}");
+    }
+    assert_eq!(
+        read(json!({ "slot": "sochi", "base": "bahrain", "name": "X" })),
+        None
+    );
+}
+
+#[test]
 fn a_slot_names_its_level() {
     let s = Slot::by_key("montreal").unwrap();
     assert_eq!(
@@ -985,7 +1005,7 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
     let r = record(
         &on[0],
         json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
-        "levels": { "add": [ours] } }),
+        "levels": { "add": [ours] }, "time_of_day": "day" }),
     );
     let resolved = Resolved::default();
     let cx = Ctx {
@@ -1005,6 +1025,29 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
         "{:?}",
         out.lines
     );
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.ends_with("runs its sessions in daylight")),
+        "{:?}",
+        out.lines
+    );
+    let (slot, base) = (
+        Slot::by_key("paul_ricard").unwrap(),
+        Slot::by_key("bahrain").unwrap(),
+    );
+    let day = assets::track_data(
+        &paks.package(assets::TRACK_DATA).unwrap(),
+        &[(slot, base)],
+        &[(slot, TimeOfDay::Day)],
+    )
+    .unwrap();
+    let built = out
+        .packages
+        .iter()
+        .find(|p| p.path == assets::TRACK_DATA)
+        .unwrap();
+    assert!(built.data == day);
     assert_eq!(
         out.packages[0].path,
         "F1Manager24/Content/Circuits/PaulRicard/Lvl_PaulRicard.umap"
