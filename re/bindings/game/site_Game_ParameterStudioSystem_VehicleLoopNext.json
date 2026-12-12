@@ -38,7 +38,18 @@
    "native/src/core/guards/engine/param_studio_slots_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-12",
+   "verifier": "sixty-helper",
+   "kind": "global",
+   "item": "site_Game_ParameterStudioSystem_VehicleLoopNext",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1445ab6c0-0x1445abc40 (Steam 26566308, Game_ParameterStudioSystem_UpdateVehicles_QueueRenderRecords);xref:0x1445ab7f0,0x1445ab80e,0x1445ab816,0x1445ab830",
+   "notes": "gh:sixty-helper re-derived on Steam: inc r12; add r14,0x290; add r15,8; cmp rbx,r12; je exit at 0x1445ab7f0 is the next iteration of the per-vehicle loop (r12 table index, r14 = system+0x250+index*0x290, r15 table cursor), the target of the count check 0x1445ab80e, the null car 0x1445ab816 and the empty lights node 0x1445ab830"
+  }
+ ],
  "proofs": [
   {
    "by": "vtable",
@@ -62,6 +73,25 @@
   {
    "by": "vtable",
    "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1445ab7f0",
+    "target": "0x1445ab7f0"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "bb9b35ab28d9fdf1fd79f6968f68bea54824ee4d8ed80b59c058d0dc07a416a0"
+  },
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",

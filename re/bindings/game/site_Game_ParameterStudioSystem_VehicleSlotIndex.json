@@ -38,7 +38,18 @@
    "native/src/core/guards/engine/param_studio_slots_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-12",
+   "verifier": "sixty-helper",
+   "kind": "global",
+   "item": "site_Game_ParameterStudioSystem_VehicleSlotIndex",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1445ab6c0-0x1445abc40 (Steam 26566308, Game_ParameterStudioSystem_UpdateVehicles_QueueRenderRecords);xref:0x1445ab820,0x1445ab818,0x1445ab827",
+   "notes": "gh:sixty-helper re-derived on Steam: the vehicle loop reads movzx eax,[r13+0xe8] (car id) at 0x1445ab818, imul rbp,rax,0x290 at 0x1445ab820 is the slot offset, and cmp qword [rsi+rbp+0xa8],0 at 0x1445ab827 tests the slot lights node (je to the loop next 0x1445ab7f0); the ctor 0x1545aa5d0 lays 32 slots of 0x290 at +0xa0 up to +0x52a0"
+  }
+ ],
  "proofs": [
   {
    "by": "vtable",
@@ -62,6 +73,25 @@
   {
    "by": "vtable",
    "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1445ab818",
+    "target": "0x1445ab820"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "6b9bcdd7a042854a80a50d925b5577dcb59d91426d06202d9ecbd27ad406fd92"
+  },
+  {
+   "by": "sixty-helper",
+   "date": "2026-12-12",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
