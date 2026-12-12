@@ -152,6 +152,7 @@ pub fn build(
 ) -> Result<Built> {
     let (on, left) = source.on();
     let picks = source.picks();
+    let strings = source.strings();
     let core_options = source.core_options();
     let core = std_lib.core.as_ref();
     let stamp = format!(
@@ -161,10 +162,11 @@ pub fn build(
         game.culture.as_deref().unwrap_or("-")
     );
     let extra = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
         serde_json::to_string(&picks).unwrap_or_default(),
-        serde_json::Value::Object(core_options.clone())
+        serde_json::Value::Object(core_options.clone()),
+        serde_json::to_string(&strings).unwrap_or_default()
     );
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
@@ -251,6 +253,10 @@ pub fn build(
         tree.put(&rel, bytes);
     }
 
+    if !strings.is_empty() {
+        built.lines.push(format!("db editor texts: {}", strings.len()));
+    }
+    out.records.extend(strings);
     let registry = registry::Registry::new(
         registry::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_owned(),

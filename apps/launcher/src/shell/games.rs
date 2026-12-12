@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
@@ -27,6 +27,8 @@ use crate::shell::{Page, Shell};
 const TICK: Duration = Duration::from_secs(1);
 /// How often the copies of the games are looked for again.
 const REDISCOVER: Duration = Duration::from_secs(20);
+/// How long after a Play gave up waiting for its game the launcher still looks for the game starting late.
+const FOLLOW_FOR: Duration = Duration::from_secs(30 * 60);
 
 /// A game the launcher started and follows until it closes.
 pub(crate) struct Run {
@@ -90,6 +92,11 @@ pub(crate) struct Side {
     pub(crate) waits: bool,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
+    /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
+    /// late.
+    pub(crate) gave_up: Option<SystemTime>,
+    /// A look for a game whose Play gave up runs off the UI thread now.
+    following: bool,
 }
 
 impl Side {
@@ -111,6 +118,8 @@ impl Side {
             made_setup: None,
             waits: false,
             core_options: Vec::new(),
+            gave_up: None,
+            following: false,
         };
         side.reload(root);
         side
@@ -506,6 +515,7 @@ impl Shell {
                     if ended {
                         this.update_discord_presence();
                     }
+                    this.follow_games(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
                     }
@@ -590,6 +600,70 @@ impl Shell {
         .detach();
     }
 
+    /// Follows, off the UI thread, a side game whose Play gave up waiting for it and that started after all, as if
+    /// Play had found it: the Library shows it running and its error goes.
+    fn follow_games(&mut self, cx: &mut Context<Self>) {
+        let root = self.store.root.clone();
+        for side in &mut self.games.sides {
+            let Some(since) = side.gave_up else {
+                continue;
+            };
+            if side.run.is_some() || side.starting || side.following {
+                continue;
+            }
+            if since.elapsed().is_ok_and(|e| e >= FOLLOW_FOR) {
+                side.gave_up = None;
+                continue;
+            }
+            let (Some(launch), Some(copy)) = (side.def.launch, side.copy().map(|c| c.dir.clone())) else {
+                continue;
+            };
+            side.following = true;
+            let game = side.game();
+            let name = side.def.info.name;
+            let root = root.clone();
+            cx.spawn(async move |this, cx| {
+                let found = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let started = launch.follow(&root, &copy, since)?;
+                        let report = usage::Session::start(&root, game, &copy, None);
+                        Some((started, report))
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
+                        return;
+                    };
+                    side.following = false;
+                    let Some((started, report)) = found else {
+                        return;
+                    };
+                    if side.run.is_some() || side.starting {
+                        return;
+                    }
+                    crate::app::app_log::note(&format!(
+                        "play: {name} started after Play gave up, pid {}, session {}; following it",
+                        started.pid(),
+                        started.session.display()
+                    ));
+                    side.gave_up = None;
+                    side.notice = None;
+                    side.run = Some(Run {
+                        started,
+                        at: crate::services::game::now_secs() as u64,
+                        stopping: false,
+                        usage: report,
+                    });
+                    this.update_discord_presence();
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
     /// Play for the side game: writes the session and starts the game with its core, off the UI thread.
     pub(crate) fn play_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.start_side(Opening::Game, window, cx);
@@ -632,6 +706,7 @@ impl Shell {
             copy.display()
         ));
         let asked = opening.clone();
+        let pressed = SystemTime::now();
         cx.spawn_in(window, async move |this, cx| {
             let (started, report) = cx
                 .background_executor()
@@ -674,6 +749,7 @@ impl Shell {
                         if set_up {
                             side.made_setup = Some(Setup::SteamLaunchOption { restarts: false });
                         }
+                        side.gave_up = None;
                         side.run = Some(Run {
                             started,
                             at: crate::services::game::now_secs() as u64,
@@ -685,6 +761,7 @@ impl Shell {
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
+                        side.gave_up = side.gave_up.or(Some(pressed));
                         side.notice = Some(e.to_string());
                         window.notify(
                             Notification::error(e.to_string())

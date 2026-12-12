@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::{Builder, Domain, Kind, Section, Spec};
+use super::{Builder, Choices, Domain, Kind, Label, Section, Spec};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::{Cell, Db, sql};
 use crate::games::f1_manager_24::career::names;
@@ -14,6 +14,15 @@ pub(super) const DOMAIN: Domain = Domain {
     ],
     after: &[],
 };
+
+const PART_TYPES: Choices = Choices::of(
+    "SELECT Value, Name FROM Parts_Enum_Type ORDER BY Value",
+    Label::Spaced,
+);
+const PART_STATS: Choices = Choices::of(
+    "SELECT Value, Name FROM Parts_Enum_Stats ORDER BY Value",
+    Label::Spaced,
+);
 
 fn car(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
@@ -31,9 +40,11 @@ fn car(_: &Db, _: &str) -> Result<Spec> {
         fields: Builder::new()
             .proven()
             .show("team", "Team", Kind::Text, "t.TeamName")
-            .show("part", "Part", Kind::Text, "pt.Name")
+            .show("part", "Part", Kind::Choice, "d.PartType")
+            .choose(PART_TYPES)
             .show("design", "Design", Kind::Int, "d.DesignNumber")
-            .show("stat", "Stat", Kind::Text, "ps.Name")
+            .show("stat", "Stat", Kind::Choice, "v.PartStat")
+            .choose(PART_STATS)
             .edit(
                 "rating",
                 "Rating",
@@ -68,7 +79,8 @@ fn parts(_: &Db, _: &str) -> Result<Spec> {
         fields: Builder::new()
             .proven()
             .show("team", "Team", Kind::Text, "t.TeamName")
-            .show("part", "Part", Kind::Text, "pt.Name")
+            .show("part", "Part", Kind::Choice, "d.PartType")
+            .choose(PART_TYPES)
             .show("design", "Design", Kind::Int, "d.DesignNumber")
             .show("number", "Number", Kind::Int, "i.ManufactureNumber")
             .show("car", "On car", Kind::Int, "i.AssociatedCar")
