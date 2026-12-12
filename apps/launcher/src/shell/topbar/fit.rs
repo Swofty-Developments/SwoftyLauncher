@@ -284,6 +284,25 @@ mod tests {
     }
 
     #[test]
+    fn overcooked_2s_bar_with_friends_stays_whole_at_every_window_width() {
+        let tabs = crate::shell::games::tabs_of(swofty_core::game::GameId::Overcooked2);
+        let labels: Vec<&str> = tabs.iter().map(|t| t.label()).collect();
+        for who in WHO {
+            let strip = Strip {
+                labels: &labels,
+                split: group_split(tabs),
+                locked: if who.is_none() { 1 } else { 0 },
+            };
+            assert!(strip.split.is_some(), "Friends sits past the rule");
+            assert_eq!(choose(1600., &strip, who), Step::Full, "{who:?}");
+            for width in MIN_WINDOW..=2560 {
+                let bar = bar_width(width as f32, WINDOWS_BUTTONS);
+                assert!(!choose(bar, &strip, who).collapsed(), "{width} {who:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_narrow_window_drops_the_status_line_then_the_name() {
         assert_eq!(Step::Full.account(), Account::Full);
         assert_eq!(Step::SmallAccount.account(), Account::Small);

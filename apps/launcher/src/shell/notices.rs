@@ -79,6 +79,7 @@ pub(crate) enum ToastKind {
     Message,
     FriendRequest,
     RoomInvite,
+    GameInvite,
     FriendAccepted,
     Comment,
     FriendOnline,
@@ -89,7 +90,7 @@ impl ToastKind {
         Duration::from_secs(match self {
             Self::Message | Self::FriendAccepted | Self::Comment => 6,
             Self::FriendRequest => 10,
-            Self::RoomInvite => 20,
+            Self::RoomInvite | Self::GameInvite => 20,
             Self::FriendOnline => 4,
         })
     }
@@ -101,6 +102,7 @@ impl ToastKind {
             Self::Message => IconName::MessageCircle,
             Self::FriendRequest | Self::FriendAccepted => IconName::UserPlus,
             Self::RoomInvite => IconName::Flag,
+            Self::GameInvite => IconName::Gamepad2,
             Self::Comment => IconName::MessageSquareText,
             Self::FriendOnline => IconName::Users,
         }
