@@ -6,6 +6,7 @@
 pub mod assets;
 pub mod component;
 pub mod reverse;
+pub mod strings;
 pub mod tables;
 
 #[cfg(test)]
@@ -188,7 +189,39 @@ pub struct Track {
     pub art: BTreeMap<String, String>,
     #[serde(default)]
     pub db: BTreeMap<String, Value>,
+    /// The names in other languages, by the game's culture code.
+    #[serde(default)]
+    pub translations: BTreeMap<String, Names>,
 }
+
+/// A track's names in one language; a name left out is the English one.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Names {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub race_name: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+}
+
+/// One of a track's names in a language.
+type Field = fn(&Names) -> Option<&String>;
+
+/// Text key prefixes with a track's text for each.
+pub type Keyed = Vec<(&'static str, Option<String>)>;
+
+/// The game's text keys for a track's names, `<prefix>_<id>`, and the record field each shows.
+const KEYS: [(&str, Field); 6] = [
+    ("TRACK_NAME", |n| n.name.as_ref()),
+    ("TRACK_NAME_SHORT", |n| n.name.as_ref()),
+    ("TRACK_NAME_CIRCUIT_LIST", |n| n.name.as_ref()),
+    ("RACE_NAME", |n| n.race_name.as_ref()),
+    ("TRACK_COUNTRY", |n| n.country.as_ref()),
+    ("TRACK_CITY", |n| n.city.as_ref()),
+];
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Calendar {
@@ -209,6 +242,33 @@ pub enum Layout {
 }
 
 impl Track {
+    /// The English names; the race name defaults to `<name> Grand Prix`.
+    pub fn names(&self) -> Names {
+        Names {
+            name: Some(self.name.clone()),
+            race_name: Some(
+                self.race_name
+                    .clone()
+                    .unwrap_or_else(|| format!("{} Grand Prix", self.name)),
+            ),
+            country: self.country.clone(),
+            city: self.city.clone(),
+        }
+    }
+
+    /// Each text key's prefix and the record's text for it in `culture`, the English when it has none there, `None`
+    /// for a country or city it leaves out.
+    pub fn keyed(&self, culture: &str) -> Keyed {
+        let en = self.names();
+        let local = self.translations.get(culture);
+        KEYS.iter()
+            .map(|(prefix, field)| {
+                let text = local.and_then(field).or_else(|| field(&en)).cloned();
+                (*prefix, text)
+            })
+            .collect()
+    }
+
     pub fn layout(&self) -> Layout {
         match self.layout.as_deref() {
             None | Some("base") => Layout::Base,
@@ -278,6 +338,14 @@ impl Applier for Tracks {
                     .retain(|pkg| !built.iter().any(|p| pkg.path == p.slot.level()));
                 return;
             }
+        }
+        let named: Vec<strings::Named> = built.iter().map(|p| (&p.track, p.slot.id, p.base.id)).collect();
+        match strings::localized(&named, cx.stock) {
+            Ok(files) => out.files.extend(files),
+            Err(e) => out.warnings.push(format!(
+                "track names: the game's own text keeps its names, so its mails and some screens show the slots' \
+                 stock names: {e}"
+            )),
         }
         for p in &built {
             pictures(p, out);
@@ -523,30 +591,32 @@ fn runtime(p: &Planned, n: usize, registry: &str, key: String, data: Value) -> R
     r
 }
 
-/// The track's names as `string` records.
+/// The track's names as `string` records, with the record's translations.
 fn names(p: &Planned, out: &mut Out) {
     let id = p.slot.id;
-    let race = p
+    let local: Vec<(&String, Keyed)> = p
         .track
-        .race_name
-        .clone()
-        .unwrap_or_else(|| format!("{} Grand Prix", p.track.name));
-    let mut strings = vec![
-        (format!("TRACK_NAME_{id}"), p.track.name.clone()),
-        (format!("TRACK_NAME_SHORT_{id}"), p.track.name.clone()),
-        (format!("TRACK_NAME_CIRCUIT_LIST_{id}"), p.track.name.clone()),
-        (format!("RACE_NAME_{id}"), race),
-    ];
-    if let Some(country) = &p.track.country {
-        strings.push((format!("TRACK_COUNTRY_{id}"), country.clone()));
-    }
-    if let Some(city) = &p.track.city {
-        strings.push((format!("TRACK_CITY_{id}"), city.clone()));
+        .translations
+        .keys()
+        .map(|culture| (culture, p.track.keyed(culture)))
+        .collect();
+    let mut strings = Vec::new();
+    for (i, (prefix, en)) in p.track.keyed("en").into_iter().enumerate() {
+        let Some(en) = en else { continue };
+        let mut data = serde_json::Map::new();
+        for (culture, keyed) in &local {
+            if let Some(text) = &keyed[i].1
+                && *text != en
+            {
+                data.insert((*culture).clone(), json!(text));
+            }
+        }
+        data.insert("en".into(), json!(en));
+        strings.push((format!("{prefix}_{id}"), Value::Object(data)));
     }
     let start = out.records.len();
-    for (n, (key, text)) in strings.into_iter().enumerate() {
-        out.records
-            .push(runtime(p, start + n, "string", key, json!({ "en": text })));
+    for (n, (key, data)) in strings.into_iter().enumerate() {
+        out.records.push(runtime(p, start + n, "string", key, data));
     }
 }
 

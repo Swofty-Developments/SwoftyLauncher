@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use swofty_formats::unreal::iostore::StoreEntry;
+use swofty_formats::unreal::locres::{Entry, LocRes};
 use swofty_formats::unreal::zen::Package as Zen;
 
 use super::*;
@@ -286,7 +288,8 @@ fn names_and_pictures_become_runtime_records() {
         &on,
         json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
         "country": "Bahrain", "minimap": { "medium": "art/medium.svg" },
-        "art": { "flag": "art/flag.svg", "header": "../outside.png" } }),
+        "art": { "flag": "art/flag.svg", "header": "../outside.png" },
+        "translations": { "fr": { "name": "Bahreïn Inversé", "country": "Bahrain" } } }),
     );
     let p = planned(&r, &on);
     let mut out = Out::default();
@@ -300,7 +303,7 @@ fn names_and_pictures_become_runtime_records() {
     assert!(got.contains(&(
         "string".into(),
         "TRACK_NAME_16".into(),
-        json!({ "en": "Bahrain Reverse" })
+        json!({ "en": "Bahrain Reverse", "fr": "Bahreïn Inversé" })
     )));
     assert!(got.contains(&(
         "string".into(),
@@ -341,6 +344,195 @@ fn names_and_pictures_become_runtime_records() {
     );
 }
 
+/// Stock files by path, for the game text: only `file` has anything.
+#[derive(Default)]
+struct Files(BTreeMap<String, Vec<u8>>);
+
+impl Stock for Files {
+    fn size(&self, rel: &str) -> crate::Result<u64> {
+        Err(crate::Error::Other(format!("{rel}: no sizes here")))
+    }
+
+    fn file(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        self.0
+            .get(rel)
+            .cloned()
+            .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
+    }
+
+    fn package(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        Err(crate::Error::Other(format!("{rel}: no packages here")))
+    }
+
+    fn store_entry(&self, rel: &str) -> crate::Result<StoreEntry> {
+        Err(crate::Error::Other(format!("{rel}: no store entries here")))
+    }
+}
+
+fn fstring(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as i32 + 1).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+    out.push(0);
+}
+
+fn locmeta(cultures: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for m in [0xa14c_ee4f_u32, 0x8355_4868, 0xbd46_4c6c, 0x7c50_da70] {
+        out.extend_from_slice(&m.to_le_bytes());
+    }
+    out.push(1);
+    fstring(&mut out, "en");
+    fstring(&mut out, "en/Volta.locres");
+    out.extend_from_slice(&(cultures.len() as i32).to_le_bytes());
+    for c in cultures {
+        fstring(&mut out, c);
+    }
+    out
+}
+
+fn text_entry(key: &str, text: &str) -> Entry {
+    Entry {
+        namespace: String::new(),
+        namespace_hash: 0x1234,
+        key: key.into(),
+        key_hash: key.bytes().map(u32::from).sum(),
+        source_hash: 0x5678,
+        text: text.into(),
+    }
+}
+
+fn locres(entries: &[(&str, &str)]) -> Vec<u8> {
+    LocRes {
+        version: 3,
+        entries: entries.iter().map(|(k, t)| text_entry(k, t)).collect(),
+    }
+    .to_bytes()
+    .unwrap()
+}
+
+fn texts(files: &[(String, Vec<u8>)], culture: &str) -> LocRes {
+    let path = format!("{}/{culture}/Volta.locres", strings::TARGET);
+    let (_, bytes) = files.iter().find(|(p, _)| *p == path).unwrap();
+    LocRes::parse(bytes).unwrap()
+}
+
+#[test]
+fn the_names_go_into_every_culture_of_the_game_text() {
+    let mut stock = Files::default();
+    let target = strings::TARGET;
+    stock.0.insert(
+        format!("{target}/Volta.locmeta"),
+        locmeta(&["en", "fr", "zh-Hans"]),
+    );
+    stock.0.insert(
+        format!("{target}/en/Volta.locres"),
+        locres(&[
+            ("TRACK_NAME_2", "BAHRAIN INTERNATIONAL CIRCUIT"),
+            ("TRACK_COUNTRY_2", "Bahrain"),
+            ("TRACK_CITY_2", "Sakhir"),
+            ("TRACK_NAME_16", "SOCHI AUTODROM"),
+            ("TRACK_NAME_SHORT_16", "Sochi"),
+            ("TRACK_NAME_CIRCUIT_LIST_16", "SOCHI AUTODROM"),
+            ("RACE_NAME_16", "RUSSIAN GRAND PRIX"),
+            ("TRACK_COUNTRY_16", "Russia"),
+            ("TRACK_CITY_16", "Russia"),
+            ("RACE_NAME_YEAR", "{Race} {Year}"),
+        ]),
+    );
+    stock.0.insert(
+        format!("{target}/fr/Volta.locres"),
+        locres(&[
+            ("TRACK_COUNTRY_2", "Bahreïn"),
+            ("TRACK_CITY_2", "Sakhir"),
+            ("TRACK_NAME_16", "AUTODROME DE SOTCHI"),
+            ("TRACK_NAME_SHORT_16", "Sotchi"),
+            ("TRACK_NAME_CIRCUIT_LIST_16", "AUTODROME DE SOTCHI"),
+            ("RACE_NAME_16", "GRAND PRIX DE RUSSIE"),
+            ("TRACK_COUNTRY_16", "Russie"),
+            ("TRACK_CITY_16", "Russie"),
+        ]),
+    );
+    stock.0.insert(
+        format!("{target}/zh-Hans/Volta.locres"),
+        locres(&[
+            ("TRACK_COUNTRY_2", "巴林"),
+            ("TRACK_NAME_SHORT_16", "索契"),
+            ("TRACK_COUNTRY_16", "俄罗斯"),
+            ("TRACK_CITY_16", "俄罗斯"),
+        ]),
+    );
+    let track: Track = serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "translations": { "fr": { "name": "Bahreïn Inversé", "race_name": "Grand Prix de Bahreïn Inversé" } } }))
+    .unwrap();
+    let files = strings::localized(&[(&track, 16, 2)], &stock).unwrap();
+    let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "F1Manager24/Content/Localization/Volta/en/Volta.locres",
+            "F1Manager24/Content/Localization/Volta/fr/Volta.locres",
+            "F1Manager24/Content/Localization/Volta/zh-Hans/Volta.locres",
+        ]
+    );
+    let text = |culture: &str, key: &str| texts(&files, culture).get("", key).map(|e| e.text.clone());
+    for (key, en, fr, zh) in [
+        (
+            "TRACK_NAME_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "TRACK_NAME_SHORT_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "TRACK_NAME_CIRCUIT_LIST_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "RACE_NAME_16",
+            "Bahrain Reverse Grand Prix",
+            "Grand Prix de Bahreïn Inversé",
+            "Bahrain Reverse Grand Prix",
+        ),
+        ("TRACK_COUNTRY_16", "Bahrain", "Bahreïn", "巴林"),
+        ("TRACK_CITY_16", "Sakhir", "Sakhir", "Sakhir"),
+    ] {
+        assert_eq!(text("en", key).as_deref(), Some(en), "{key}");
+        assert_eq!(text("fr", key).as_deref(), Some(fr), "{key}");
+        assert_eq!(text("zh-Hans", key).as_deref(), Some(zh), "{key}");
+    }
+    assert_eq!(
+        text("en", "TRACK_NAME_2").as_deref(),
+        Some("BAHRAIN INTERNATIONAL CIRCUIT")
+    );
+    assert_eq!(text("en", "RACE_NAME_YEAR").as_deref(), Some("{Race} {Year}"));
+    assert_eq!(text("fr", "RACE_NAME_YEAR"), None);
+    let zh = texts(&files, "zh-Hans");
+    let added = zh.get("", "RACE_NAME_16").unwrap();
+    assert_eq!(
+        added,
+        &Entry {
+            text: "Bahrain Reverse Grand Prix".into(),
+            ..text_entry("RACE_NAME_16", "")
+        }
+    );
+    assert_eq!(zh.entries.len(), 7);
+}
+
+#[test]
+fn a_copy_without_the_game_text_is_an_error() {
+    let track: Track =
+        serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse" }))
+            .unwrap();
+    assert!(strings::localized(&[(&track, 16, 2)], &Files::default()).is_err());
+}
+
 /// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder
 /// holding the track lane's Python prototype output (`Lvl_Sochi.umap`, `RaceTrackDataAsset.uasset`,
 /// `AutogeneratedRaceTrackDataAsset.uasset`), the race-sim assets must match it byte for byte, and the level its names
@@ -368,6 +560,29 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.files.len(), 14);
+    let stock_en = LocRes::parse(
+        &paks
+            .file(&format!("{}/en/Volta.locres", strings::TARGET))
+            .unwrap(),
+    )
+    .unwrap();
+    let en = texts(&out.files, "en");
+    assert_eq!(en.get("", "TRACK_NAME_16").unwrap().text, "Bahrain Reverse");
+    assert_eq!(
+        en.get("", "RACE_NAME_16").unwrap().text,
+        "Bahrain Reverse Grand Prix"
+    );
+    assert_eq!(
+        en.get("", "TRACK_COUNTRY_16").unwrap().text,
+        stock_en.get("", "TRACK_COUNTRY_2").unwrap().text
+    );
+    assert_eq!(en.entries.len(), stock_en.entries.len());
+    let zh = texts(&out.files, "zh-Hans");
+    assert_eq!(
+        zh.get("", "RACE_NAME_16").unwrap().key_hash,
+        stock_en.get("", "RACE_NAME_16").unwrap().key_hash
+    );
     let paths: Vec<&str> = out.packages.iter().map(|p| p.path.as_str()).collect();
     assert_eq!(
         paths,
