@@ -129,6 +129,7 @@ A runtime record applies only while one of the addon's own options matches, with
 
 - **`option`**: an option key of the same addon.
 - **`is`**: the record applies while the option equals this value. **`not`**: while it differs from it. A `when` has one of the two.
+- `when` can also sit beside `data`, like `priority`. The build moves it into `data`.
 - An option changed in game, on the addon's page in the **SWOFTY** menu, switches its records at once. One changed in the launcher does at the game's next start. See [option](/f1-manager-2024/registries/option).
 - A `ui.element` record that switches off brings the stock element back.
 - `string`, `image`, `font`, `ui.element`, `menu.page` and `menu.entry` records take `when`.

@@ -63,7 +63,7 @@ database: changed by swofty.f1m-bahrain-reverse
 placed …/zzzz_swofty_P.pak (3f2a91c0d4be)
 placed …/zzzz_swofty_P.utoc (a81c3e09f27d)
 placed …/zzzz_swofty_P.ucas (5d07b1e2c6aa)
-the game's pak folder also has files the launcher leaves alone: SepangReplaceBahrain_P.pak
+the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak
 asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212T214500
 F1 Manager 2024 started (pid 41234) after 9.8 s
 ```

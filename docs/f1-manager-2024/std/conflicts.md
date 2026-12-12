@@ -5,7 +5,7 @@ description: When two records want one target, such as two tracks in one slot or
 
 # Conflicts
 
-Some registries have one target: one [`track`](/f1-manager-2024/registries/track) per slot, one replacement per [stock element](/f1-manager-2024/registries/ui-element), one [`string`](/f1-manager-2024/registries/string), [`image`](/f1-manager-2024/registries/image) or [`font`](/f1-manager-2024/registries/font) per key. When two addons that are on want the same target, one rule picks the record that applies:
+Some registries have one target: one [`track`](/f1-manager-2024/registries/track) per slot, one replacement or overlay per [stock element](/f1-manager-2024/registries/ui-element), one [`string`](/f1-manager-2024/registries/string), [`image`](/f1-manager-2024/registries/image) or [`font`](/f1-manager-2024/registries/font) per key. When two addons that are on want the same target, one rule picks the record that applies:
 
 1. The player's pick in the launcher, when they made one.
 2. Else the higher `priority`.
