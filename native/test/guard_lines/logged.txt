@@ -203,6 +203,7 @@
 [damage] terminal damage: the game holds %llu records, so vehicle %u's goes to the system's extension, which the game reads (#%d)%s
 [damage] terminal damage: the game holds %llu records, so the core keeps vehicle %u's (#%d)%s
 [damage] terminal damage: the game holds %llu records and vehicle %u is %s, so it gets none (#%d)%s
+[damage] terminal damage: vehicle %u is terminally damaged and its message is posted, as the safety car handler runs as a port onto the helper's cache extension (logged once per car)
 [damage] terminal damage: vehicle %u is terminally damaged and its message is not posted, as the game's subscribers hold 27 vehicles (logged once per car)
 [damage] check on (%s): the terminal damage ports also work out every car below the records' capacity and compare it with the game's code
 [damage] check: %llu AI pit states and %llu repair queues compared, %llu differ
@@ -350,16 +351,27 @@
 [garage] lighting probe %llu has no available fallback
 
 [log garage/pit_box.cpp]
+[pit] native IDs: session init refused an unreadable or invalid vehicle list (system %p, manager %p)
+[pit] native IDs: session init: %u entry(s), %u decoded, %u refused, max ID %d, %u at or above stock pair capacity %u (system %p, manager %p)
+[pit] manager assign #%u %s: high ID %u link %d safety %d reads extension pair +0x%llx: record %p (readable %d), +0xe0 0x%x (readable %d)
+[pit] manager assign #%u %s: high ID %u link %d safety %d would read header +0x%x alias %p (readable %d); target first word %p (readable %d), +0xe0 0x%x (readable %d)
+[pit] manager assign #%u enter: mgr %p sys %p linked %d list valid %d decoded %u/%u highest %d above stock %u
+[pit] manager assign #%u inputs: link vector valid %d entries %u; safety vector valid %d decoded %u/%u max %d
+[pit] manager assign #%u returned: manager back-pointer still matches %d
 [pit] box 13: the pit lane resolves box 12 from PitBox13's placement instead of the safety car's spot
 [pit] guard: a car in the garage has pit box %d, which has no spline slot; it is not aligned%s
 [pit] race tyre change rule off (SWOFTY_RACE_TYRE_RULE=%s)
 [pit] race tyre change rule off: this build does not resolve %s
 [pit] box 13 redirect off (SWOFTY_PIT_BOX_13=%s)
 [pit] box 13 redirect off: this build does not resolve %s and %s
+[pit] manager assign trace unavailable: %s did not resolve
+[pit] session init observation unavailable: %s did not resolve
 [pit] box guard off (SWOFTY_PIT_BOX_GUARD=%s)
 [pit] box guard off: needs %s and %s, which this build does not resolve
 [pit] race tyre change rule %s
 [pit] census sources %s
+[pit] session init observation %s
+[pit] manager assign trace %s
 [pit] box 13 redirect %s
 [pit] box guard %s
 

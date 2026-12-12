@@ -30,8 +30,6 @@ static void steam_calls_are_checked_before_cleanup()
 
     placement::FixtureScope scope{
         .mode = "grand_prix",
-        .entrant_list = "swy_gt3",
-        .track = "bahrain",
         .entrants = 60,
         .opted_in = true,
         .formation_disabled = true,
@@ -46,16 +44,20 @@ static void steam_calls_are_checked_before_cleanup()
     assert(placement::capacity_archive_ready("bahrain", bahrain_world));
     assert(!placement::capacity_archive_ready("bahrain", {}));
     assert(!placement::capacity_archive_ready("suzuka", bahrain_world));
+    assert(!placement::capacity_archive_ready({}, bahrain_world));
     auto refused_scope = scope;
     refused_scope.mode = "online_career";
     assert(!placement::fixture_scope(refused_scope));
     refused_scope.mode = "split_screen";
     assert(!placement::fixture_scope(refused_scope));
     refused_scope = scope;
-    refused_scope.entrants = 24;
+    refused_scope.entrants = 32;
     assert(!placement::fixture_scope(refused_scope));
-    refused_scope = scope;
-    refused_scope.track = "suzuka";
+    refused_scope.entrants = 33;
+    assert(placement::fixture_scope(refused_scope));
+    refused_scope.entrants = 64;
+    assert(placement::fixture_scope(refused_scope));
+    refused_scope.entrants = 65;
     assert(!placement::fixture_scope(refused_scope));
     refused_scope = scope;
     refused_scope.formation_disabled = false;
