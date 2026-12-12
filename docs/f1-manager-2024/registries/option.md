@@ -77,6 +77,6 @@ A click on a toggle switches it. `<` and `>` step a choice through its values an
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
 - Every record with a [`when`](/f1-manager-2024/std/#conditions) on the option follows it.
 
-The game keeps an in-game change in every view and in later sessions. A change to the same option in the launcher replaces it.
+An in-game change holds in that view while the game runs. The next start uses the launcher's value again: to keep a value, set it in the launcher.
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff. The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box). The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
