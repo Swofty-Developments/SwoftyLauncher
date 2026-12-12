@@ -1,11 +1,12 @@
-//! The DB Editor's Inbox: the career's mail, newest first, to read, mark read or unread, pin, delete and restore, and
-//! the News desk that writes new mail and news articles into it. Mail the game still waits on can't be deleted.
+//! The DB Editor's Inbox: the career's mail, newest first, to read, mark read or unread, delete and restore, and the
+//! News desk that writes new mail and news articles into it. Mail the game still waits on can't be deleted. Pinning
+//! stays in the CLI: the game's inbox shows no pin, so a Pin button would change nothing a player can see.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Disableable, Icon, Selectable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Selectable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::inbox::{Binned, Letter, Mail, Wait};
@@ -99,7 +100,7 @@ fn wait_note(m: &Mail) -> Option<&'static str> {
 }
 
 fn mail_matches(m: &Mail, words: &[String]) -> bool {
-    let hay = format!("{}\n{}\n{}", m.subject, m.from, m.date).to_lowercase();
+    let hay = format!("{}\n{}\n{}\n{}", m.subject, m.from, m.date, names::shown(m.day)).to_lowercase();
     words.iter().all(|w| hay.contains(w.as_str()))
 }
 
@@ -404,7 +405,6 @@ impl Shell {
                 .and_then(|o| o.pictures.faces.get(&s))
         });
         let unread = m.unread;
-        let pinned = m.pinned;
         let kept = m.kept.clone();
         let tags: Vec<AnyElement> = m
             .categories
@@ -444,16 +444,13 @@ impl Shell {
                             .text_color(p.text_muted)
                             .child(m.from.clone())
                             .child("·")
-                            .child(m.date.clone())
+                            .child(names::shown(m.day))
                             .children(
                                 wait_note(m).map(|w| div().text_color(p.warning).child(format!("· {w}"))),
                             ),
                     ),
             )
             .child(h_flex().gap(px(4.)).children(tags))
-            .when(pinned, |d| {
-                d.child(Icon::new(IconName::Pin).size(px(14.)).text_color(p.accent))
-            })
             .child(
                 h_flex()
                     .gap(px(2.))
@@ -475,18 +472,6 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.inbox_change(|c, _| c.mark_read(&[id], unread), cx);
-                            })),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("inbox-pin-{id}")))
-                            .ghost()
-                            .tap_sm()
-                            .icon(if pinned { IconName::PinOff } else { IconName::Pin })
-                            .tooltip(if pinned { tr("Unpin") } else { tr("Pin") })
-                            .disabled(!editable)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.inbox_change(|c, _| c.pin(&[id], !pinned), cx);
                             })),
                     )
                     .child(

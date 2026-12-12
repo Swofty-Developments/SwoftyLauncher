@@ -5,7 +5,7 @@ description: Hello Weekend, the example F1 Manager 2024 addon on Swofty Std. Rec
 
 # Your first addon
 
-Hello Weekend puts a box in the race view with the session, the lap and the flag, draws its own fastest lap banner in place of the game's, and adds a **Hello** page to the **SWOFTY** menu with a button for it on the main menu. Its page, its button and its banner are records; its entry module draws them.
+Hello Weekend puts a box in the race view with the session, the lap and the flag, draws its own fastest lap banner in place of the game's, and adds a **Hello** page to the **SWOFTY** menu, with an optional button for it on the main menu. Its page, its button and its banner are records; its entry module draws them.
 
 An F1 Manager 2024 addon is JSON, JavaScript and CSS. Nothing builds it.
 
@@ -36,21 +36,23 @@ swofty --game f1_manager_24 addons install games/f1_manager_24/examples/hello-we
 swofty --game f1_manager_24 play
 ```
 
-**Play** in the launcher, with F1 Manager 2024 picked, does the same. Start a race weekend: the box sits in the top-right corner of the race view.
+**Play** in the launcher, with F1 Manager 2024 picked, does the same. Start a race weekend: the box sits in the top-right corner of the race view, clear of the game's panels.
 
 ```text
 HELLO WEEKEND
 Race                 Lap 12 / 57
-yellow
+Yellow flag
 ```
+
+The last line shows while a flag or a safety car is out: `Yellow flag`, `Safety car`, `Safety car in this lap`, `Virtual safety car`, `VSC ending`, `Red flag` or `Chequered flag`.
 
 A new fastest lap shows the addon's banner, with the driver and the time, where the game's was.
 
-**HELLO** on the main menu, next to **SWOFTY**, opens the **SWOFTY** menu on the **Hello** page:
+The **SWOFTY** menu has the **Hello** page. With **Main menu button** on, **HELLO** on the main menu, next to **SWOFTY**, opens it too:
 
 ```text
 Hello from Hello Weekend 0.2.0
-Box corner: top-right, flag shown.
+Box: Top right, flag shown.
 0 laps completed by all cars since the view loaded; last flag none.
 ```
 
@@ -70,8 +72,8 @@ Box corner: top-right, flag shown.
 
 ## What each part does
 
-- **`swofty.json`** names the addon and its entry module, asks for Swofty Std 1 in `compat.std`, and lists two options the player sets in the Library. See [swofty.json](./manifest) and [`option`](/f1-manager-2024/registries/option).
-- **`registry/hello.json`** holds three records: a [`menu.page`](/f1-manager-2024/registries/menu-page) for the **Hello** page, a [`menu.entry`](/f1-manager-2024/registries/menu-entry) for its button, and a [`ui.element`](/f1-manager-2024/registries/ui-element) that replaces the game's fastest lap banner, `race.fastest_lap`. See [Records and registries](/f1-manager-2024/std/).
+- **`swofty.json`** names the addon and its entry module, asks for Swofty Std 1 in `compat.std`, and lists three options the player sets in the Library. See [swofty.json](./manifest) and [`option`](/f1-manager-2024/registries/option).
+- **`registry/hello.json`** holds three records: a [`menu.page`](/f1-manager-2024/registries/menu-page) for the **Hello** page, a [`menu.entry`](/f1-manager-2024/registries/menu-entry) for its button, shown while the `menu_button` option is on, and a [`ui.element`](/f1-manager-2024/registries/ui-element) that replaces the game's fastest lap banner, `race.fastest_lap`. See [Records and registries](/f1-manager-2024/std/).
 - **`main.js`** is an AMD module that exports `load` and the components the records name, `HelloPage` and `FastestLapBanner`. Swofty Std calls `load` once in every view of the game: the main menu, the team hub and the race weekend are separate pages. See [load(std)](/f1-manager-2024/runtime/).
 - Every component gets `props.std`. Components the records name and mounted ones draw again four times a second.
 - **`std.option`** reads an option: the player's value, or the default.

@@ -45,8 +45,13 @@ const DOMAINS: &[Domain] = &[
 
 /// The game's present day, for ages.
 const TODAY: &str = "(SELECT Day FROM Player_State LIMIT 1)";
+/// A team's name as the game shows it, for a query with the team as `t`: a custom team's own name, or the key of
+/// the name the game shows for its other teams, which a label reads as that name.
+const TEAM_NAME: &str =
+    "(CASE WHEN t.IsCustomTeam = 1 AND t.TeamName <> 'CustomTeam' THEN t.TeamName ELSE t.TeamNameLocKey END)";
 const TEAMS: Choices = Choices::of(
-    "SELECT TeamID, TeamName FROM Teams ORDER BY Formula, TeamID",
+    "SELECT TeamID, CASE WHEN IsCustomTeam = 1 AND TeamName <> 'CustomTeam' THEN TeamName ELSE TeamNameLocKey END \
+     FROM Teams ORDER BY Formula, TeamID",
     Label::Plain,
 );
 const COUNTRIES: Choices = Choices::of(
@@ -376,14 +381,6 @@ impl Builder {
         self
     }
 
-    /// The field before waits for a box run, though the fields around it are proven.
-    fn unproven(mut self) -> Self {
-        if let Some(f) = self.fields.last_mut() {
-            f.proven = false;
-        }
-        self
-    }
-
     fn show(mut self, key: &str, label: &str, kind: Kind, expr: &str) -> Self {
         self.fields.push(Field {
             key: key.into(),
@@ -675,10 +672,11 @@ fn show(kind: Kind, value: &Cell, today: i64, choices: Option<&[(i64, String)]>)
     }
 }
 
-/// A measure with one decimal, or two below 10, where the second still tells values apart: `19.3`, `24.0`, `3.85`.
+/// A measure with one decimal, or two below 10 when the second tells values apart: `19.3`, `24.0`, `3.85`, `0.0`.
 fn decimal(r: f64) -> String {
-    match r.abs() < 10.0 {
-        true => format!("{r:.2}"),
+    let two = format!("{r:.2}");
+    match r.abs() < 10.0 && !two.ends_with('0') {
+        true => two,
         false => format!("{r:.1}"),
     }
 }

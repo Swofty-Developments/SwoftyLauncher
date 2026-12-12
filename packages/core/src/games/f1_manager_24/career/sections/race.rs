@@ -1,7 +1,8 @@
 //! Sessions, weekends, results and rules: the Weather director over the season's weekends, and the work after a
 //! write to a classification (the championships and the records follow it).
 
-use super::{After, Builder, Choices, Domain, Kind, Label, Section, Spec};
+use super::calendar::{WEATHER, WEEKENDS};
+use super::{After, Builder, Domain, Kind, Section, Spec};
 use crate::Result;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::career::history;
@@ -20,17 +21,6 @@ pub(super) const DOMAIN: Domain = Domain {
     ],
 };
 
-/// The skies the game rolls for a day of a weekend, as the flags it stores.
-const SKIES: Choices = Choices::of(
-    "SELECT 1, 'Sunny' UNION ALL SELECT 2, 'Partly cloudy' UNION ALL SELECT 4, 'Cloudy' \
-     UNION ALL SELECT 8, 'Light rain' UNION ALL SELECT 16, 'Rain' UNION ALL SELECT 32, 'Heavy rain'",
-    Label::Plain,
-);
-const WEEKENDS: Choices = Choices::of(
-    "SELECT Type, Name FROM Races_Enum_WeekendType ORDER BY Type",
-    Label::Spaced,
-);
-
 /// Every weekend of the current season with the sky and temperature of its three days, which the game reads when
 /// the weekend starts. A weekend under way or run keeps its weather.
 fn weather(_: &Db, _: &str) -> Result<Spec> {
@@ -43,7 +33,8 @@ fn weather(_: &Db, _: &str) -> Result<Spec> {
             "Chance of rain",
             Kind::Percent,
             "(SELECT (t.RainMin + t.RainMax) / 2.0 FROM Races_Templates t WHERE t.TrackID = r.TrackID)",
-        );
+        )
+        .proven();
     for (day, label) in [
         ("Practice", "Practice"),
         ("Qualifying", "Qualifying"),
@@ -59,7 +50,7 @@ fn weather(_: &Db, _: &str) -> Result<Spec> {
                 "Races",
                 state_column(day),
             )
-            .choose(SKIES)
+            .choose(WEATHER)
             .edit(
                 &format!("temp_{key}"),
                 &format!("{label} °C"),

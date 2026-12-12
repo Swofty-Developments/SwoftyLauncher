@@ -94,6 +94,11 @@ pub(crate) struct Side {
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
     pub(crate) core_problems: Vec<String>,
+    /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
+    /// options has none here.
+    pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
+    /// The addon whose panel the Library shows, once the player picked one.
+    pub(crate) open: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -121,6 +126,8 @@ impl Side {
             waits: false,
             core_options: Vec::new(),
             core_problems: Vec::new(),
+            addon_options: HashMap::new(),
+            open: None,
             gave_up: None,
             following: false,
         };
@@ -137,6 +144,18 @@ impl Side {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
         self.core_problems = self.shelf.core_problems(root);
+        self.addon_options = self
+            .listing
+            .addons
+            .iter()
+            .map(|a| {
+                (
+                    a.manifest.id.clone(),
+                    self.shelf.addon_options(root, &a.manifest.id),
+                )
+            })
+            .filter(|(_, options)| !options.is_empty())
+            .collect();
         let items = self
             .listing
             .addons
@@ -1003,6 +1022,42 @@ impl Shell {
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);
+    }
+
+    /// Sets the option `key` of the side game's addon `addon`; the game's files follow at the next tidy, once the
+    /// game is closed.
+    pub(crate) fn set_side_addon_option(
+        &mut self,
+        addon: &str,
+        key: &str,
+        value: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.store.root.clone();
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        match side.shelf.set_addon_option(&root, addon, key, value.clone()) {
+            Ok(()) => crate::app::app_log::note(&format!(
+                "games: {}: {addon} option {key} = {value}",
+                side.def.info.name
+            )),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        self.reload_side(cx);
+        self.tidy_or_check_games(false, cx);
+    }
+
+    /// Opens the panel of the side game's addon `id` in the Library, or closes it when it is open.
+    pub(crate) fn open_side_addon(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(side) = self.games.side_mut() {
+            side.open = match side.open.as_deref() == Some(id) {
+                true => None,
+                false => Some(id.to_owned()),
+            };
+        }
+        cx.notify();
     }
 
     /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the

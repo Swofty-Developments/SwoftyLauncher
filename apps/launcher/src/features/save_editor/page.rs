@@ -151,7 +151,7 @@ fn describe(l: &Listed) -> (String, String, String) {
             names::spaced(&names::pretty(&m.team)),
             trf!(
                 "{date} · Race {round} of {races}",
-                date = names::date(m.day),
+                date = names::shown(m.day),
                 round = m.current_race,
                 races = m.races_in_season
             ),
@@ -387,7 +387,7 @@ impl Shell {
                     save = open.name,
                     manager = manager.trim(),
                     team = names::spaced(&names::pretty(&m.team)),
-                    date = names::date(m.day)
+                    date = names::shown(m.day)
                 )
             }
             None => open.name.clone(),

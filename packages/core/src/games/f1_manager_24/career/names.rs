@@ -1,5 +1,7 @@
 //! The game's name keys and days as a player reads them.
 
+use super::game_names::{NAMES, TEAMS};
+
 /// The day the game counts from, as days since the Unix epoch: day 25569 is 1 January 1970, the way spreadsheets
 /// count, so 45737 is 21 March 2025.
 const EPOCH_DAY: i64 = 25_569;
@@ -7,8 +9,8 @@ const EPOCH_DAY: i64 = 25_569;
 /// How the game writes a name that is text rather than a key: `[STRING_LITERAL:Value=|Custom|]`.
 const LITERAL: (&str, &str) = ("[STRING_LITERAL:Value=|", "|]");
 
-/// The text a name key such as `[StaffName_Forename_Male_Lewis]` stands for, near enough: its last part, with a
-/// driver code in capitals. A literal comes back as its text, and text that isn't a key as it is.
+/// The text a name key such as `[StaffName_Forename_Male_Lewis]` stands for: the game's spelling when it differs
+/// from the key, else its last part, with a driver code in capitals. A literal comes back as its text, and text that isn't a key as it is.
 pub fn pretty(key: &str) -> String {
     if let Some(text) = key
         .strip_prefix(LITERAL.0)
@@ -23,8 +25,16 @@ pub fn pretty(key: &str) -> String {
     if inner.starts_with("DriverCode_") {
         return last.to_uppercase();
     }
+    if inner.starts_with("TeamName_")
+        && let Ok(i) = TEAMS.binary_search_by(|(k, _)| (*k).cmp(inner))
+    {
+        return TEAMS[i].1.to_owned();
+    }
     if !inner.starts_with("StaffName_") {
         return last.to_owned();
+    }
+    if let Ok(i) = NAMES.binary_search_by(|(k, _)| (*k).cmp(inner)) {
+        return NAMES[i].1.to_owned();
     }
     let name = match last.trim_end_matches(|c: char| c.is_ascii_digit()) {
         "" => last,
@@ -49,6 +59,36 @@ pub fn literal_ok(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains(['|', '[', ']'])
 }
 
+/// Text in lower case with its accents taken off, so that `perez` finds Pérez.
+pub fn folded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            'ß' => {
+                out.push_str("ss");
+                continue;
+            }
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'é' | 'è' | 'ê' | 'ë' | 'ě' | 'ē' | 'ę' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'ī' | 'ı' => 'i',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ō' | 'ø' | 'ő' => 'o',
+            'ś' | 'š' | 'ş' => 's',
+            'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ž' | 'ź' | 'ż' => 'z',
+            'ł' => 'l',
+            'ř' => 'r',
+            'ť' => 't',
+            'ď' => 'd',
+            c => c,
+        };
+        out.push(plain);
+    }
+    out
+}
+
 /// Words a name keeps in lower case after its first word.
 const SMALL_WORDS: [&str; 7] = ["and", "of", "the", "de", "del", "da", "la"];
 
@@ -59,6 +99,75 @@ const PROPER: [(&str, &str); 2] = [
 ];
 
 /// `FrontWingAndNose` as `Front Wing and Nose`, `CircuitOfTheAmericas` as `Circuit of the Americas`.
+/// The game's own labels for the staff stats (`STAFF_STAT_<id>` in its English string table), by stat id.
+const STAT_LABELS: [&str; 44] = [
+    "Chassis",
+    "Front Wing",
+    "Cornering",
+    "Braking",
+    "Control",
+    "Smoothness",
+    "Adaptability",
+    "Overtaking",
+    "Defending",
+    "Reactions",
+    "Accuracy",
+    "Training",
+    "Pit Crew Management",
+    "Communication",
+    "Rear Wing",
+    "Sidepods",
+    "Underfloor",
+    "Suspension",
+    "Roll Reduction",
+    "Cooling",
+    "DRS Delta",
+    "Improved Development",
+    "Aptitude",
+    "Leadership",
+    "Processes",
+    "Feedback",
+    "High Speed Downforce",
+    "Medium Speed Downforce",
+    "Low Speed Downforce",
+    "Drag Reduction",
+    "Airflow Management",
+    "Airflow Sensitivity",
+    "Front and Rear Jacks",
+    "Tyre Changes",
+    "Wing Adjustment",
+    "Car Release",
+    "Speed",
+    "Consistency",
+    "Fatigue",
+    "Car Setup",
+    "Wheel Gun",
+    "Wheel Off",
+    "Wheel On",
+    "Composure",
+];
+
+/// A staff stat's label as the game's screens show it, or its enum name spaced out for an id the game has no label
+/// for.
+pub fn stat(id: i64, name: &str) -> String {
+    usize::try_from(id)
+        .ok()
+        .and_then(|i| STAT_LABELS.get(i))
+        .map_or_else(|| spaced(name), |l| (*l).to_owned())
+}
+
+/// A pit crew stat's label as the game's pit crew screens show it (`TM_PITCREW_*`), where they differ from the
+/// staff labels.
+pub fn crew_stat(id: i64, name: &str) -> String {
+    match id {
+        32 => "Jacks".to_owned(),
+        39 => "Car Building".to_owned(),
+        41 => "Used Tyres Off".to_owned(),
+        42 => "New Tyres On".to_owned(),
+        _ => stat(id, name),
+    }
+}
+
 pub fn spaced(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 4);
     let chars: Vec<char> = name.chars().collect();
@@ -108,6 +217,16 @@ pub fn date(day: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// A game day as the game's top bar writes it: `18 Feb, 2024`.
+pub fn shown(day: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let iso = date(day);
+    let n = |r: std::ops::Range<usize>| iso[r].parse::<usize>().unwrap_or(1);
+    format!("{} {}, {}", n(8..10), MONTHS[n(5..7).clamp(1, 12) - 1], &iso[..4])
+}
+
 /// The game day a `YYYY-MM-DD` date is.
 pub fn day(date: &str) -> Option<i64> {
     let mut parts = date.trim().splitn(3, '-');
@@ -147,14 +266,27 @@ mod tests {
         assert_eq!(pretty("[StaffName_Surname_Hamilton]"), "Hamilton");
         assert_eq!(pretty("[TeamName_F1_McLaren]"), "McLaren");
         assert_eq!(pretty("[DriverCode_Ham]"), "HAM");
-        assert_eq!(pretty("[StaffName_Surname_Perez1]"), "Perez");
-        assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Theo");
+        assert_eq!(pretty("[StaffName_Surname_Perez1]"), "Pérez");
+        assert_eq!(pretty("[StaffName_Surname_Hulkenberg1]"), "Hülkenberg");
+        assert_eq!(pretty("[StaffName_Surname_Marti1]"), "Martí");
+        assert_eq!(pretty("[StaffName_Surname_deVries]"), "de Vries");
+        assert_eq!(pretty("[StaffName_Forename_Male_AndreaKimi]"), "Andrea Kimi");
+        assert_eq!(pretty("[StaffName_Forename_Male_Theo1]"), "Théo");
+        assert_eq!(pretty("[StaffName_Forename_Male_Theo2]"), "Theo");
+        assert!(NAMES.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(pretty("[TeamName_F1_AlphaTauri]"), "RB");
+        assert_eq!(pretty("[TeamName_F1_AlfaRomeoRacing]"), "Kick Sauber");
+        assert_eq!(pretty("[TeamName_F2_RodinCarlin]"), "Rodin Motorsport");
+        assert_eq!(pretty("[TeamName_F2_Unknown]"), "Unknown");
+        assert!(super::TEAMS.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(pretty("[StaffName_Surname_OWard]"), "O'Ward");
         assert_eq!(pretty("[StaffName_Forename_Male_Oliver]"), "Oliver");
         assert_eq!(pretty("Jacob"), "Jacob");
         assert_eq!(pretty("[STRING_LITERAL:Value=|Custom|]"), "Custom");
         assert_eq!(pretty(&literal("Max Verstappen")), "Max Verstappen");
         assert!(literal_ok("Kimi") && !literal_ok("a|b") && !literal_ok(" "));
+        assert_eq!(folded("Sergio PÉREZ"), "sergio perez");
+        assert_eq!(folded("Timo Groß, Bölükbaşı"), "timo gross, bolukbasi");
         assert_eq!(spaced("FrontWingAndNose"), "Front Wing and Nose");
         assert_eq!(spaced("CircuitOfTheAmericas"), "Circuit of the Americas");
         assert_eq!(spaced("HermanosRodriguez"), "Hermanos Rodríguez");
@@ -171,6 +303,8 @@ mod tests {
     fn game_days_are_spreadsheet_days() {
         assert_eq!(date(45737), "2025-03-21");
         assert_eq!(date(31054), "1985-01-07");
+        assert_eq!(shown(day("2024-02-18").unwrap()), "18 Feb, 2024");
+        assert_eq!(shown(31054), "7 Jan, 1985");
         assert_eq!(day("2025-03-21"), Some(45737));
         assert_eq!(day("1985-01-07"), Some(31054));
         assert_eq!(day("2025-02-30"), None);
