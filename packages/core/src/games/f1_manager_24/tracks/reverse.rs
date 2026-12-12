@@ -11,17 +11,17 @@ const FLAT_OUT: f64 = 400.0;
 const NEAR: f64 = 1e-4;
 
 /// Distances along a line, in metres, from its node positions.
-struct Line {
+pub(super) struct Line {
     t: usize,
     p: usize,
-    lap_len: Vec<f64>,
+    pub(super) lap_len: Vec<f64>,
     pit_len: Vec<f64>,
-    lap_at: Vec<f64>,
-    pit_at: Vec<f64>,
-    lap: f64,
+    pub(super) lap_at: Vec<f64>,
+    pub(super) pit_at: Vec<f64>,
+    pub(super) lap: f64,
 }
 
-fn metres(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(super) fn metres(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() / 100.0
 }
 
@@ -34,7 +34,7 @@ fn cumulative(lens: &[f64]) -> Vec<f64> {
 }
 
 impl Line {
-    fn new(pos: &[[f64; 3]], t: usize, p: usize) -> Self {
+    pub(super) fn new(pos: &[[f64; 3]], t: usize, p: usize) -> Self {
         let lap_len: Vec<f64> = (0..t).map(|k| metres(pos[k], pos[(k + 1) % t])).collect();
         let mut pit_len: Vec<f64> = (0..p - 1).map(|j| metres(pos[t + j], pos[t + j + 1])).collect();
         pit_len.push(0.0);
@@ -55,14 +55,14 @@ impl Line {
         n >= self.t
     }
 
-    fn seg_len(&self, n: usize) -> f64 {
+    pub(super) fn seg_len(&self, n: usize) -> f64 {
         match self.is_pit(n) {
             true => self.pit_len[n - self.t],
             false => self.lap_len[n],
         }
     }
 
-    fn next(&self, n: usize) -> usize {
+    pub(super) fn next(&self, n: usize) -> usize {
         match self.is_pit(n) {
             true if n + 1 < self.t + self.p => n + 1,
             true => n,
@@ -71,7 +71,7 @@ impl Line {
     }
 
     /// How far along the lap (or the pit lane, for a pit node) a point is.
-    fn arc(&self, n: usize, d: f64, clamp: bool) -> f64 {
+    pub(super) fn arc(&self, n: usize, d: f64, clamp: bool) -> f64 {
         let d = if clamp { d.min(self.seg_len(n)) } else { d };
         match self.is_pit(n) {
             true => self.pit_at[n - self.t] + d,
@@ -79,7 +79,7 @@ impl Line {
         }
     }
 
-    fn at_arc(&self, s: f64) -> (usize, f64) {
+    pub(super) fn at_arc(&self, s: f64) -> (usize, f64) {
         let s = s.rem_euclid(self.lap);
         let k = self
             .lap_at
@@ -89,7 +89,7 @@ impl Line {
         (k, s - self.lap_at[k])
     }
 
-    fn at_pit_arc(&self, s: f64) -> (usize, f64) {
+    pub(super) fn at_pit_arc(&self, s: f64) -> (usize, f64) {
         let s = s.clamp(0.0, self.pit_at[self.p]);
         let j = self
             .pit_at
@@ -100,7 +100,7 @@ impl Line {
     }
 
     /// From `a` on to `b` along the lap.
-    fn fwd(&self, a: usize, b: usize) -> f64 {
+    pub(super) fn fwd(&self, a: usize, b: usize) -> f64 {
         (self.lap_at[b] - self.lap_at[a]).rem_euclid(self.lap)
     }
 }
@@ -113,7 +113,7 @@ struct Reverser<'a> {
     p: usize,
 }
 
-fn idx(n: i32) -> usize {
+pub(super) fn idx(n: i32) -> usize {
     n.max(0) as usize
 }
 

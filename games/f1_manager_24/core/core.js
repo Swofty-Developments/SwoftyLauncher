@@ -733,6 +733,13 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return base !== null && base !== id ? base : null;
     }
 
+    function photoSourceOf(d, id) {
+        if (d.levels)
+            return null;
+        const base = slotId(d.base);
+        return base !== null && base !== id ? base : null;
+    }
+
     function applyTrackRecords() {
         const ids = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null);
         if (!ids.length || status.view !== "Frontend")
@@ -835,6 +842,9 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             const source = id === null ? null : flagSourceOf(d, id);
             if (source !== null)
                 own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));
+            const photos = id === null ? null : photoSourceOf(d, id);
+            if (photos !== null)
+                own(rec.addon + "#records", bind(rec, () => images.photosFrom(id, photos, rec.addon)));
         }
         race.setTeamImage((id) => teamLogos(id));
         race.setText(strings.display);
