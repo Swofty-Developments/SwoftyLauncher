@@ -528,8 +528,13 @@ impl play::Host for FakeHost {
         Ok(())
     }
 
-    fn applaunch(&mut self, install: &crate::platform::steam::GameInstall) -> crate::Result<()> {
-        self.asked.push(format!("applaunch {}", install.dir.display()));
+    fn applaunch(
+        &mut self,
+        install: &crate::platform::steam::GameInstall,
+        args: &[String],
+    ) -> crate::Result<()> {
+        self.asked
+            .push(format!("applaunch {} {}", install.dir.display(), args.join(" ")));
         self.running = std::mem::take(&mut self.starts);
         Ok(())
     }
@@ -592,7 +597,14 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
     .unwrap();
     assert_eq!(
         host.asked,
-        ["bring up".to_owned(), format!("applaunch {}", game.display())]
+        [
+            "bring up".to_owned(),
+            format!(
+                "applaunch {} {}",
+                game.display(),
+                play::steam_args(cfg!(target_os = "linux"), &[]).join(" ")
+            )
+        ]
     );
     assert_eq!(started.pid(), 42);
     assert_eq!(started.exe, game.join(play::INNER_EXE));
@@ -606,6 +618,19 @@ fn play_applies_writes_the_session_asks_steam_and_follows_the_games_own_exe() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("already running (pid 41)"), "{e}");
+}
+
+#[test]
+fn play_asks_steam_for_d3d12_on_linux_unless_the_players_launch_options_choose() {
+    assert_eq!(play::steam_args(true, &[]), ["-dx12"]);
+    assert_eq!(
+        play::steam_args(true, &["gamemoderun %command%".into()]),
+        ["-dx12"]
+    );
+    assert!(play::steam_args(true, &["%command% -dx11".into()]).is_empty());
+    assert!(play::steam_args(true, &["PROTON_LOG=1 %command% -D3D12".into()]).is_empty());
+    assert!(play::steam_args(true, &["".into(), "%command% --vulkan".into()]).is_empty());
+    assert!(play::steam_args(false, &[]).is_empty());
 }
 
 #[test]

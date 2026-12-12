@@ -101,8 +101,8 @@ pub trait Host {
     fn running(&mut self) -> Vec<Running>;
     /// Brings the Steam that installed the copy up and signed in.
     fn bring_up(&mut self, install: &GameInstall, start_store: bool, note: Note<'_>) -> Result<()>;
-    /// Asks that Steam to start the game.
-    fn applaunch(&mut self, install: &GameInstall) -> Result<()>;
+    /// Asks that Steam to start the game with `args`.
+    fn applaunch(&mut self, install: &GameInstall, args: &[String]) -> Result<()>;
     /// Starts the copy's root exe itself.
     fn spawn(&mut self, game_dir: &Path) -> Result<()>;
     fn wait(&self) -> client::Wait {
@@ -135,8 +135,8 @@ impl Host for Here {
         }
     }
 
-    fn applaunch(&mut self, install: &GameInstall) -> Result<()> {
-        client::applaunch(&install.steam_root, APP_ID, &[])
+    fn applaunch(&mut self, install: &GameInstall, args: &[String]) -> Result<()> {
+        client::applaunch(&install.steam_root, APP_ID, args)
             .map_err(|e| Error::Other(format!("could not ask Steam to start F1 Manager 2024: {e}")))
     }
 
@@ -148,6 +148,35 @@ impl Host for Here {
         std::thread::spawn(move || child.wait().ok());
         Ok(())
     }
+}
+
+/// Why Play starts the game on D3D12 under Proton.
+pub const D3D12_WHY: &str = "on Linux F1 Manager 2024 runs on D3D12 through vkd3d-proton: its default D3D11 through \
+    DXVK crashes loading a race weekend";
+
+/// What Play asks Steam to give the game: on Linux (`linux`) `-dx12`, unless the player's own Steam launch options
+/// for the game, `options`, already choose how it draws, since the game refuses two of those at once.
+pub fn steam_args(linux: bool, options: &[String]) -> Vec<String> {
+    let chooses = |o: &String| {
+        o.split_whitespace().any(|w| {
+            matches!(
+                w.trim_start_matches('-').to_ascii_lowercase().as_str(),
+                "dx11" | "d3d11" | "dx12" | "d3d12" | "vulkan" | "opengl" | "sm5" | "sm6"
+            )
+        })
+    };
+    match linux && !options.iter().any(chooses) {
+        true => vec!["-dx12".to_owned()],
+        false => Vec::new(),
+    }
+}
+
+/// The launch options each user of the Steam that installed the copy set for the game.
+fn player_options(install: &GameInstall) -> Vec<String> {
+    steam::app_launch_options(&install.steam_root, APP_ID)
+        .into_iter()
+        .map(|(_, o)| o)
+        .collect()
 }
 
 /// How Play starts a copy.
@@ -296,8 +325,15 @@ pub fn start_with(
                 "asking Steam to start F1 Manager 2024 for the session {}",
                 dir.display()
             )));
+            let args = steam_args(cfg!(target_os = "linux"), &player_options(install));
+            if !args.is_empty() {
+                note(ClientNote::Log(format!(
+                    "game arguments: {} ({D3D12_WHY})",
+                    args.join(" ")
+                )));
+            }
             note(ClientNote::Stage("Waiting for Steam to start F1 Manager 2024…"));
-            host.applaunch(install)?;
+            host.applaunch(install, &args)?;
         }
         Route::Direct => {
             note(ClientNote::Log(format!(
@@ -486,10 +522,14 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
         }
     }
     lines.push(match route(game_dir, how) {
-        Ok(Route::Steam(install)) => format!(
-            "start steam -applaunch {APP_ID} ({})",
-            install.steam_root.display()
-        ),
+        Ok(Route::Steam(install)) => {
+            let args = steam_args(cfg!(target_os = "linux"), &player_options(&install));
+            let args: String = args.iter().map(|a| format!(" {a}")).collect();
+            format!(
+                "start steam -applaunch {APP_ID}{args} ({})",
+                install.steam_root.display()
+            )
+        }
         Ok(Route::Direct) => format!("start {}", game_dir.join(EXE).display()),
         Err(e) => format!("can't start it: {e}"),
     });
