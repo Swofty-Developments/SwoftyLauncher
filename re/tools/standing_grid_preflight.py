@@ -72,6 +72,16 @@ GARAGE_REQUESTS = (
 # Game_PitLane_HoldInGarage holds a car past 31 at a default pose unless its type-5 request is in the tail.
 HOLD_IN_GARAGE_BOUND = (0x1434c06eb, bytes.fromhex('80 fb 1f'))
 HOLD_IN_GARAGE_REQUEST = (0x1434c06fb, bytes.fromhex('4a 8b bc f9 38 05 00 00'))
+# Game_VehicleSpawning_ObjectPreCreation spawns a car past 31 at the session's identity transform, the world origin,
+# unless its type-5 request is in the tail.
+SPAWN_BOUNDS = (
+    (0x142f408b2, bytes.fromhex('48 83 f8 1f')),
+    (0x142f408d4, bytes.fromhex('48 83 f8 1f')),
+)
+SPAWN_REQUESTS = (
+    (0x142f408bf, bytes.fromhex('48 8b 94 c1 38 05 00 00')),
+    (0x142f408e5, bytes.fromhex('4c 8b b4 c1 38 05 00 00')),
+)
 FORMATION_FIND_OWNER = (0x14361511f, bytes.fromhex('b9 88 09 00 00 48 03 8f 90 00 00 00 e8 a0 16 92 ff'))
 FORMATION_BOUND = (0x143615145, bytes.fromhex('83 f8 1f'))
 FORMATION_REQUEST = (0x143615153, bytes.fromhex('48 8b bc c1 38 05 00 00'))
@@ -84,7 +94,7 @@ STOCK_SITES = (
     OWNER_LOOP_CALL, OWNER_LOOP_BOUND, OWNER_LOOP_READ, REQUEST_STORE, DERIVED_REQUEST_BASE, REQUEST_LOOKUP, RELEASE_CALLBACK, BASE_COMPONENT_RELEASE, REQUEST_RELEASE,
     RESOLVE_OWNER, *RESOLVE_BOUNDS, *RESOLVE_REQUESTS, RESOLVE_TYPE_2, RESOLVE_BASE,
     *((at, old) for at, old, _ in GARAGE_BOUNDS), *(site for site, _ in GARAGE_REQUESTS),
-    HOLD_IN_GARAGE_BOUND, HOLD_IN_GARAGE_REQUEST,
+    HOLD_IN_GARAGE_BOUND, HOLD_IN_GARAGE_REQUEST, *SPAWN_BOUNDS, *SPAWN_REQUESTS,
     FORMATION_FIND_OWNER, FORMATION_BOUND, FORMATION_REQUEST,
 )
 
@@ -128,6 +138,7 @@ def storage_replacements():
     changes.extend((at, old, old[:-1] + bytes([bound])) for at, old, bound in GARAGE_BOUNDS)
     at, old = HOLD_IN_GARAGE_BOUND
     changes.append((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])))
+    changes.extend((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])) for at, old in SPAWN_BOUNDS)
     at, old = FORMATION_BOUND
     changes.append((at, old, old[:-1] + bytes([GRID_CAPACITY - 1])))
     return changes
@@ -247,12 +258,15 @@ def request_trampoline_bodies(gate=False):
     return tuple((at, stock, body, at + len(stock)) for (at, stock), body in sites_and_bodies)
 
 
-def hold_in_garage_trampoline_body():
-    """The vehicle-indexed type-5 read; the test of rdi that follows sets the flags again."""
-    at, stock = HOLD_IN_GARAGE_REQUEST
+def vehicle_request_trampoline_bodies():
+    """The vehicle-indexed type-5 reads; each loaded register is tested after it, so the flags are free."""
     disp = struct.pack('<i', REQUESTS_HIGH_BASE + 5 * REQUEST_ROW_BYTES)
-    body = bytes.fromhex('41 83 ff 20') + extension_base(stock, stock[:-4] + disp)
-    return at, stock, body, at + len(stock)
+    sites = ((HOLD_IN_GARAGE_REQUEST, '41 83 ff 20'), *((site, '83 f8 20') for site in SPAWN_REQUESTS))
+    out = []
+    for (at, stock), compare in sites:
+        body = bytes.fromhex(compare) + extension_base(stock, stock[:-4] + disp)
+        out.append((at, stock, body, at + len(stock)))
+    return out
 
 
 def garage_and_formation_trampoline_bodies():
@@ -295,7 +309,7 @@ def cpp_source():
         if at != FORMATION_BOUND[0]:
             print(f'    {{0x{at-base:x}, {quoted(old)}, {quoted(new)}, false, 0}},')
     candidates = (*storage_trampoline_bodies(), *owner_access_trampoline_bodies(), *request_trampoline_bodies(gate=True),
-                  *garage_and_formation_trampoline_bodies()[:-2], hold_in_garage_trampoline_body())
+                  *garage_and_formation_trampoline_bodies()[:-2], *vehicle_request_trampoline_bodies())
     for at, old, body, _ in candidates:
         if at == REQUEST_RELEASE[0]:
             continue
@@ -333,7 +347,7 @@ def main():
                 print(f'{at:#x} {old.hex(" ")} -> {new.hex(" ")}')
             trampolines = (
                 *storage_trampoline_bodies(), *owner_access_trampoline_bodies(), *request_trampoline_bodies(),
-                *garage_and_formation_trampoline_bodies(), hold_in_garage_trampoline_body(),
+                *garage_and_formation_trampoline_bodies(), *vehicle_request_trampoline_bodies(),
             )
             for at, stock, body, resume in trampolines:
                 print(f'{at:#x} {len(stock)}-byte window, resume {resume:#x}, body {body.hex(" ")}')
