@@ -367,6 +367,10 @@ prop that changes at every redraw. A component made without `std.h`, such as one
 class with no `shouldComponentUpdate`, still follows the game's rule. Give it a changing prop or call its
 `forceUpdate()`. [`../core/README.md`](../core/README.md) has the loader's side.
 
+**No `var()` fallbacks in CSS.** Gameface drops a declaration whose `var()` has a fallback value, such as
+`border-top: 0.4vh solid var(--f1Red, #e10600)`, so the border is simply not drawn. Write `var(--f1Red)` (the game
+defines its colours in `css/project/Shared.css`) or the colour itself.
+
 **Each view's app waits for the records.** Some stock components work out a value once and keep it in their state,
 such as the hub's status bar with the next race's flag and city, which is set when `Races.nextRaceID` changes. So
 the core holds back each view's app module until `string`, `image` and `font` records are in place (4 s at most),
