@@ -298,15 +298,90 @@ static void runs()
 }
 #endif
 
+// The AiManager callback's mask set (0x14f36f6c0+0xfa): mov edx, 1; mov ecx, esi; shl edx, cl; or [rdi+0x90], edx; ret.
+static const std::vector<uint8_t> MASK_BODY = {0xba, 0x01, 0x00, 0x00, 0x00, 0x89, 0xf1, 0xd3, 0xe2,
+                                               0x09, 0x97, 0x90, 0x00, 0x00, 0x00, 0xc3};
+static constexpr uint16_t MASK_WIDE[] = {0x7, 0x9};
+
+static void wide_offsets()
+{
+    static constexpr cap::FnAt THUNK[] = {{cap::Build::steam_1_0_145, 0x2f44450, "e9 6b b2 42 0c"}};
+    static constexpr uint16_t ON_SITE[] = {0x1c};
+    static constexpr port::Port WIDE_ONLY[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = {}, .wide = MASK_WIDE, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port NOTHING[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = {}, .fn = {"<image>", THUNK}}};
+    static constexpr port::Port BOTH[] = {{.site = "p", .length = 0x7f, .hash = 1, .sites = SITES, .wide = ON_SITE, .fn = {"<image>", THUNK}}};
+    static_assert(port::ports_ok(WIDE_ONLY) && !port::ports_ok(NOTHING) && !port::ports_ok(BOTH));
+    static_assert(port::footprint(WIDE_ONLY[0]) == 0x80 + 2 * port::STUB);
+
+    const uint64_t base = 0x140000000;
+    std::vector<uint8_t> out(MASK_BODY.size()), stubs(2 * port::STUB);
+    port::Built r = port::clone(MASK_BODY.data(), MASK_BODY.size(), base + BODY, out.data(), base + COPY, {}, CACHE, GAP,
+                                stubs.data(), base + STUBS, nullptr, MASK_WIDE);
+    expect(r.ok && r.widened == 1 && out[7] == 0xe9 && rel_at(&out[8]) == int32_t(STUBS - (COPY + 7 + 5)) && out[12] == 0xcc &&
+               out[15] == 0xc3,
+           "shl and or of the copy jump to one wide run in the first slot past the sites");
+    const uint8_t want[] = {0x48, 0xd3, 0xe2, 0x48, 0x09, 0x97, 0x90, 0x00, 0x00, 0x00};
+    expect(std::memcmp(stubs.data(), want, sizeof want) == 0, "the run holds the 64-bit shl and or");
+    const std::vector<uint8_t> ret_after = {0x89, 0xf1, 0xd3, 0xe2, 0xc3};
+    static constexpr uint16_t SHL_ONLY[] = {0x2};
+    std::vector<uint8_t> o2(ret_after.size());
+    r = port::clone(ret_after.data(), ret_after.size(), base + BODY, o2.data(), base + COPY, {}, CACHE, GAP, stubs.data(),
+                    base + STUBS, nullptr, SHL_ONLY);
+    expect(!r.ok && std::strstr(r.error, "branch"), "a wide offset whose jump would cover the ret is refused");
+    static constexpr uint16_t ON_EXT_SITE[] = {0x0a};
+    std::vector<uint8_t> b = body(base), o3(b.size()), s3(3 * port::STUB);
+    r = port::clone(b.data(), b.size(), base + BODY, o3.data(), base + COPY, SITES, CACHE, GAP, s3.data(), base + STUBS,
+                    nullptr, ON_EXT_SITE);
+    expect(!r.ok, "a wide offset on an extension site is refused");
+}
+
+#if defined(__x86_64__) && defined(__linux__)
+static void wide_runs()
+{
+    auto *mem = static_cast<uint8_t *>(mmap(nullptr, SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (mem == MAP_FAILED) {
+        expect(false, "an executable page for the widened copy");
+        return;
+    }
+    std::memset(mem, 0xcc, SIZE);
+    const uint64_t base = reinterpret_cast<uint64_t>(mem);
+    std::memcpy(mem + BODY, MASK_BODY.data(), MASK_BODY.size());
+    port::Built r = port::clone(mem + BODY, MASK_BODY.size(), base + BODY, mem + COPY, base + COPY, {}, CACHE, GAP,
+                                mem + STUBS, base + STUBS, nullptr, MASK_WIDE);
+    expect(r.ok, "the mask body copies with its wide run");
+    __builtin___clear_cache(reinterpret_cast<char *>(mem), reinterpret_cast<char *>(mem + SIZE));
+    using Fn = void (*)(uint8_t *, uint64_t);
+    auto original = reinterpret_cast<Fn>(mem + BODY), copy = reinterpret_cast<Fn>(mem + COPY);
+    uint8_t stock[0xa0] = {}, ported[0xa0] = {};
+    for (uint64_t id = 0; id < 32; id++) {
+        original(stock, id);
+        copy(ported, id);
+    }
+    expect(std::memcmp(stock, ported, sizeof stock) == 0, "below 32 the copy sets the bits the original does");
+    uint8_t high[0xa0] = {};
+    copy(high, 40);
+    uint64_t mask = 0;
+    std::memcpy(&mask, high + 0x90, sizeof mask);
+    expect(mask == 1ull << 40, "id 40 sets bit 40 in the copy");
+    uint8_t aliased[0xa0] = {};
+    original(aliased, 40);
+    std::memcpy(&mask, aliased + 0x90, sizeof mask);
+    expect(mask == 1ull << 8, "where the original sets id 8's bit");
+    munmap(mem, SIZE);
+}
+#endif
+
 int main()
 {
     tables();
     copies();
     refusals();
     carries();
+    wide_offsets();
 #if defined(__x86_64__) && defined(__linux__)
     runs();
     carry_runs();
+    wide_runs();
 #endif
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

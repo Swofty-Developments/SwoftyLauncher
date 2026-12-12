@@ -27,6 +27,9 @@ const char *placement_admit(std::string_view mode, std::string_view list, std::s
 // another hook of its finish; the finish then takes its hook out and returns false, which undoes the plan.
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length);
 
+// True inside the plan's finish.
+bool in_finish(const Plan &p);
+
 // For a plan's finish: the gap of extension x (an id's slot past the capacity is the stock slot's address plus it) and
 // the counter its stubs bump for an id at or past VEHICLES. False outside the plan's finish.
 bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray);

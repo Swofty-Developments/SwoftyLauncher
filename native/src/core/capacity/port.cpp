@@ -24,6 +24,9 @@ bool refuse(const Plan &p, const char *site, const char *why)
     return false;
 }
 
+// The wide offsets a port's copy runs on 64 bits: none while its gate says no.
+std::span<const uint16_t> widened(const Port &pt) { return pt.wide_when && !pt.wide_when() ? std::span<const uint16_t>{} : pt.wide; }
+
 struct Placed {
     const Port *port = nullptr;
     size_t set = 0;
@@ -44,8 +47,12 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
     std::vector<Gap> gaps(sets.size());
     size_t count = 0;
     for (size_t k = 0; k < sets.size(); k++) {
-        if (!finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
+        const bool wide_only = sets[k].extension == NO_EXTENSION;
+        if (wide_only ? !in_finish(p) : !finishing_extension(p, sets[k].extension, gaps[k].gap, gaps[k].stray))
             return refuse(p, nullptr, "ports are placed from the plan's finish only");
+        for (const Port &pt : sets[k].ports)
+            if (wide_only && !pt.sites.empty())
+                return refuse(p, pt.site, "a port with extension sites is in a set with no extension");
         count += sets[k].ports.size();
     }
     if (!count)
@@ -85,6 +92,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
                 for (uint16_t s : pt.sites)
                     if (s < unwind[1])
                         return refuse(p, pt.site, "a site lies in the body's prologue");
+                for (uint16_t s : pt.wide)
+                    if (s < unwind[1])
+                        return refuse(p, pt.site, "a wide offset lies in the body's prologue");
                 unwind_data = f->UnwindData;
                 framed++;
             }
@@ -96,18 +106,21 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return refuse(p, nullptr, "no memory within rip-relative reach of the image for the ports");
     auto release = [&] { VirtualFree(reinterpret_cast<void *>(block), 0, MEM_RELEASE); };
     std::memset(reinterpret_cast<void *>(block), 0xcc, total);
-    size_t sites = 0;
+    size_t sites = 0, runs = 0;
+    static constexpr Extension NONE = {};
     for (const Placed &pl : placed) {
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
         const Gap &g = gaps[pl.set];
+        const size_t x = sets[pl.set].extension;
         Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to),
-                        to, pl.port->sites, p.extensions[sets[pl.set].extension], g.gap, reinterpret_cast<uint8_t *>(stubs),
-                        stubs, g.stray);
+                        to, pl.port->sites, x == NO_EXTENSION ? NONE : p.extensions[x], g.gap,
+                        reinterpret_cast<uint8_t *>(stubs), stubs, g.stray, widened(*pl.port));
         if (!b.ok) {
             release();
             return refuse(p, pl.port->site, b.error);
         }
         sites += pl.port->sites.size();
+        runs += b.widened;
     }
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void *>(block), total, PAGE_EXECUTE_READ, &old)) {
@@ -142,11 +155,12 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         return false;
     }
     for (const Placed &pl : placed)
-        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites)", p.name, pl.port->site,
-                    (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at), (unsigned long long)pl.body,
-                    pl.port->sites.size());
-    swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites", p.name, placed.size(),
-                (unsigned long long)block, sites);
+        swofty::log("[cap] %s: port %s: thunk 0x%llx -> copy 0x%llx of body 0x%llx (%zu sites, %zu wide offsets%s)", p.name,
+                    pl.port->site, (unsigned long long)pl.thunk, (unsigned long long)(block + pl.at),
+                    (unsigned long long)pl.body, pl.port->sites.size(), widened(*pl.port).size(),
+                    pl.port->wide.size() && widened(*pl.port).empty() ? ", widening off" : "");
+    swofty::log("[cap] %s: %zu ports of protected bodies live at 0x%llx, %zu extension sites, %zu wide runs", p.name,
+                placed.size(), (unsigned long long)block, sites, runs);
     return true;
 }
 

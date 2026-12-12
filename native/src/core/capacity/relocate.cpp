@@ -1205,6 +1205,8 @@ bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
     return true;
 }
 
+bool in_finish(const Plan &p) { return finishing().plan == &p; }
+
 bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
 {
     const Finishing &f = finishing();
