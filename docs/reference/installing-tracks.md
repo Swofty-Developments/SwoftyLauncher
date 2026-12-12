@@ -150,7 +150,33 @@ You won't find your manifest's `ers` values in the database. They go into per-tr
 
 An addon that changes a 2026 handling file gets the same entry in its copy, and so does every handling file with `TrackSettings` in a car archive an addon puts whole, such as a Classic Seasons season's cars. The manifest's `OverrideDetectionLapProgress` and `OverrideActivationLapProgress` set where overtake mode is detected and where it can be used, as fractions of the lap.
 
-The 2025 cars have no `TrackSettings`: their handling files carry one harvest limit for every track. A manifest that gives `HarvestLimitMGUK2025` (and, optionally, `HarvestLimitQualifyingMGUK2025`) gets a `TrackSettings` entry with only those limits in every 2025 handling file; without these keys the 2025 cars are left alone. The energy a 2025 car may deploy per lap is not read per track, so it stays at the car's own value.
+The 2025 cars have no `TrackSettings`: their handling files carry one harvest limit for every track. A manifest that gives `HarvestLimitMGUK2025` (and, optionally, `HarvestLimitQualifyingMGUK2025`) gets a `TrackSettings` entry with only those limits in every 2025 handling file; without these keys the 2025 cars are left alone.
+
+The game reads the energy a car may deploy per lap (`DeployLimitMGUK` in the handling file's `Common`: 13 MJ on the 2026 cars, 4 MJ on the 2025 cars) for every track alike, so no handling file can change it per track. A manifest that gives `DeployLimitMGUK` (the 2026 cars) or `DeployLimitMGUK2025` (the 2025 cars), in J per lap, gets a [`car.profile`](/std/systems/car-physics) record per key instead. The build writes it as a data file of the track's addon, `registry/swofty-track-ers-<code>.json`, and the in-game core sets the cars' live `ers.deploy_limit` from it:
+
+```json [manifest.json]
+"ers": { "HarvestLimitMGUK": 17000000, "DeployLimitMGUK": 26000000, "DeployLimitMGUK2025": 8000000 }
+```
+
+```json [swofty/addons/mod.ring/registry/swofty-track-ers-ring.json]
+{
+  "car.profile": {
+    "track_ers_ring_f1_26": {
+      "within": [{ "track": ["game/ring", "mod.ring/ring"] }, { "setup_mode": "f1_26" }],
+      "ers.deploy_limit": 26000000.0
+    },
+    "track_ers_ring_f1": {
+      "within": [{ "track": ["game/ring", "mod.ring/ring"] }, { "setup_mode": "f1" }],
+      "ers.deploy_limit": 8000000.0
+    }
+  }
+}
+```
+
+- A profile holds only while its track is raced and only in sessions of its setup mode (`f1_26` or `f1`), so other tracks and the cars of other setup modes keep their own limit. Without the keys nothing is written.
+- The keys need the in-game core; a build without it leaves the limit alone.
+- A value that isn't an energy above 0 and at most 100 MJ fails the build and names the track and the key.
+- The battery (`EnergyStoreCapacity`) is not changed, so a higher deploy limit only pays off when the track's harvest limit lets the car recover the energy within the lap.
 
 ## Checking a build
 

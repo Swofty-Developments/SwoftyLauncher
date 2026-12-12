@@ -30,12 +30,71 @@ pub const FIELDS: &[&str] = &[
 /// The manifest keys for a car whose handling file has no TrackSettings (the 2025 cars), each with the TrackSettings
 /// field it sets. The game reads every car's EnergyRecoverySystem with the same reader, and a TrackSettings entry for
 /// the track being loaded overrides the Common HarvestLimitMGUK and HarvestLimitQualifyingMGUK of that car; the per
-/// lap deploy limit (Common DeployLimitMGUK) has no per-track field. The 2025 cars harvest and deploy on another
+/// lap deploy limit (Common DeployLimitMGUK) has no per-track field in the handling file. The 2025 cars harvest and deploy on another
 /// scale than the 2026 cars (2 MJ a lap against 8.5 MJ), so they never take the 2026 values: a manifest names theirs.
+/// The deploy limit goes through [`DEPLOY_KEYS`] instead.
 pub const BARE_FIELDS: &[(&str, &str)] = &[
     ("HarvestLimitMGUK2025", "HarvestLimitMGUK"),
     ("HarvestLimitQualifyingMGUK2025", "HarvestLimitQualifyingMGUK"),
 ];
+
+/// The manifest keys for the energy a car may deploy per lap, each with the setup mode of the sessions it reaches
+/// (`f1_26` the 2026 cars, `f1` the 2025 cars). The game reads a car's deploy limit (Common DeployLimitMGUK) from its
+/// handling file for every track alike, so these keys change no handling file: the build writes a `car.profile`
+/// record per key ([`deploy_profiles`]) and the in-game core sets the cars' live `ers.deploy_limit` while the track is
+/// raced.
+pub const DEPLOY_KEYS: &[(&str, &str)] = &[("DeployLimitMGUK", "f1_26"), ("DeployLimitMGUK2025", "f1")];
+/// The live field the profiles set, in J per lap, and the most it takes.
+pub const DEPLOY_FIELD: &str = "ers.deploy_limit";
+pub const DEPLOY_LIMIT_MAX: f64 = 1e8;
+
+/// The data file [`deploy_profiles`] is placed as, relative to the folder of the addon that adds the track.
+pub fn deploy_profiles_file(code: &str) -> String {
+    format!("registry/swofty-track-ers-{code}.json")
+}
+
+/// The `car.profile` data file for a track's deploy limits ([`DEPLOY_KEYS`]), or `None` when its manifest has none
+/// of the keys. Each profile holds on the track only (as the core names it: the game's row `game/<code>`, or the
+/// record `<addon>/<code>` of the addon that adds it) and in sessions of its key's setup mode, so no other track and
+/// no other car generation is touched.
+pub fn deploy_profiles(
+    addon: &str,
+    code: &str,
+    values: &BTreeMap<String, serde_json::Value>,
+) -> Result<Option<String>> {
+    let mut profiles = serde_json::Map::new();
+    for (key, setup_mode) in DEPLOY_KEYS {
+        let Some(v) = values.get(*key) else {
+            continue;
+        };
+        let joules = v
+            .as_f64()
+            .filter(|j| j.is_finite() && *j > 0.0 && *j <= DEPLOY_LIMIT_MAX)
+            .ok_or_else(|| {
+                Error::Map(format!(
+                    "track {code}: ers {key} is {v}; it takes the energy a car may deploy per lap in J, above 0 and \
+                     at most {DEPLOY_LIMIT_MAX}"
+                ))
+            })?;
+        profiles.insert(
+            format!("track_ers_{code}_{setup_mode}"),
+            serde_json::json!({
+                "within": [
+                    { "track": [format!("game/{code}"), format!("{addon}/{code}")] },
+                    { "setup_mode": setup_mode },
+                ],
+                DEPLOY_FIELD: joules,
+            }),
+        );
+    }
+    if profiles.is_empty() {
+        return Ok(None);
+    }
+    let mut text =
+        serde_json::to_string_pretty(&serde_json::json!({ "car.profile": profiles })).expect("serialisable");
+    text.push('\n');
+    Ok(Some(text))
+}
 
 pub struct ErsMap<'a> {
     pub code: &'a str,
@@ -205,8 +264,8 @@ pub fn add_track(root: &mut Element, map: &ErsMap) -> Result<bool> {
         .ok_or_else(|| Error::Map("an ERS TrackSettings entry has no fields".into()))?;
     let entry = &mut ers.children[at];
     for (key, value) in map.values {
-        // A key this build does not know (a newer track's file, such as DeployLimitMGUK) is left out rather than
-        // refusing the whole build.
+        // A key that is no TrackSettings field (the deploy limits of DEPLOY_KEYS, or a newer track's key this
+        // build does not know) is left out rather than refusing the whole build.
         let Some(order) = FIELDS.iter().position(|f| f == key).filter(|&i| i > 0) else {
             continue;
         };
@@ -785,6 +844,67 @@ mod tests {
             new.child(b"MediumDeployFactor").unwrap().attr(b"value"),
             Some(&b"0.9"[..])
         );
+    }
+
+    #[test]
+    fn the_deploy_keys_make_a_profile_per_car_generation_for_the_track_only() {
+        let values = BTreeMap::from([
+            ("DeployLimitMGUK".to_owned(), serde_json::json!(26000000)),
+            ("DeployLimitMGUK2025".to_owned(), serde_json::json!(8e6)),
+            ("HarvestLimitMGUK".to_owned(), serde_json::json!(17000000)),
+        ]);
+        let text = deploy_profiles("mod.ring", "ring", &values).unwrap().unwrap();
+        assert!(text.ends_with('\n'));
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "car.profile": {
+                "track_ers_ring_f1_26": {
+                    "within": [ { "track": ["game/ring", "mod.ring/ring"] }, { "setup_mode": "f1_26" } ],
+                    "ers.deploy_limit": 26000000.0
+                },
+                "track_ers_ring_f1": {
+                    "within": [ { "track": ["game/ring", "mod.ring/ring"] }, { "setup_mode": "f1" } ],
+                    "ers.deploy_limit": 8000000.0
+                }
+            } })
+        );
+        assert_eq!(
+            deploy_profiles_file("ring"),
+            "registry/swofty-track-ers-ring.json"
+        );
+    }
+
+    #[test]
+    fn one_deploy_key_makes_one_profile_and_none_makes_no_file() {
+        let only_2025 = BTreeMap::from([("DeployLimitMGUK2025".to_owned(), serde_json::json!(6000000))]);
+        let v: serde_json::Value =
+            serde_json::from_str(&deploy_profiles("mod.ring", "ring", &only_2025).unwrap().unwrap()).unwrap();
+        let profiles = v["car.profile"].as_object().unwrap();
+        assert_eq!(profiles.keys().collect::<Vec<_>>(), ["track_ers_ring_f1"]);
+        let none = BTreeMap::from([("HarvestLimitMGUK2025".to_owned(), serde_json::json!(4000000))]);
+        assert_eq!(deploy_profiles("mod.ring", "ring", &none).unwrap(), None);
+        assert_eq!(
+            deploy_profiles("mod.ring", "ring", &BTreeMap::new()).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_deploy_limit_that_is_no_energy_fails_the_build_and_names_the_key() {
+        for bad in [
+            serde_json::json!("26 MJ"),
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!(2e8),
+            serde_json::json!(null),
+        ] {
+            let values = BTreeMap::from([("DeployLimitMGUK".to_owned(), bad)]);
+            let err = deploy_profiles("mod.ring", "ring", &values)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("track ring: ers DeployLimitMGUK is"), "{err}");
+        }
     }
 
     fn vtf_archive(path: &Path, vtfs: &[(&str, Element)]) {
