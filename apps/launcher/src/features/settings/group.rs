@@ -22,6 +22,7 @@ pub(super) struct Card {
 struct Entry {
     text: String,
     row: AnyElement,
+    weight: usize,
 }
 
 impl Group {
@@ -49,6 +50,7 @@ impl Group {
         self.entries.push(Entry {
             text: row.search_text(),
             row: row.into_any_element(),
+            weight: 1,
         });
         self
     }
@@ -65,13 +67,22 @@ impl Group {
         self.entries.push(Entry {
             text: text.into(),
             row: row.into_any_element(),
+            weight: 1,
         });
+        self
+    }
+
+    /// Counts the last row as three rows tall when cards are shared between two columns.
+    pub(super) fn tall(mut self) -> Self {
+        if let Some(last) = self.entries.last_mut() {
+            last.weight = 3;
+        }
         self
     }
 
     pub(super) fn card(self) -> Card {
         Card {
-            weight: self.entries.len() + 1,
+            weight: 1 + self.entries.iter().map(|e| e.weight).sum::<usize>(),
             full: self.full,
             section: self.section(),
         }
@@ -89,14 +100,25 @@ impl Group {
     }
 
     /// The rows that match `query`, where `context` (the category's name) counts as part of every row.
-    pub(super) fn matching(self, query: &Query, context: &str) -> Vec<AnyElement> {
-        let title = self.title;
+    pub(super) fn matching(self, query: &Query, context: &str) -> Vec<Found> {
+        let (title, full) = (self.title, self.full);
         self.entries
             .into_iter()
             .filter(|e| query.matches(&format!("{context} {title} {}", e.text)))
-            .map(|e| e.row)
+            .map(|e| Found {
+                row: e.row,
+                weight: e.weight,
+                full,
+            })
             .collect()
     }
+}
+
+/// A row the search found, with how tall it counts and whether its card spans both columns.
+pub(super) struct Found {
+    pub(super) row: AnyElement,
+    pub(super) weight: usize,
+    pub(super) full: bool,
 }
 
 /// What the player typed in the Settings search: lower-case words that must each start a word of a row.

@@ -347,7 +347,6 @@ impl Shell {
                         .control(
                             Button::new("settings-privacy-login")
                                 .primary()
-                                .tap_sm()
                                 .icon(IconName::LogIn)
                                 .label(tr("Log in"))
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -428,8 +427,8 @@ impl Shell {
                 friends = friends
                     .action(
                         Button::new("settings-privacy-retry")
-                            .outline()
                             .tap_sm()
+                            .outline()
                             .icon(IconName::RefreshCw)
                             .label(tr("Retry"))
                             .on_click(cx.listener(|this, _, _, cx| SocialSettings::retry(this, cx))),
@@ -487,8 +486,8 @@ impl Shell {
             let id = user.id.clone();
             let row = h_flex()
                 .w_full()
-                .px(px(20.))
-                .py(px(12.))
+                .px(px(22.))
+                .py(px(14.))
                 .gap(px(12.))
                 .items_center()
                 .child(face(None, &user.id, &user.name, 32., p))
@@ -515,7 +514,6 @@ impl Shell {
                 .child(
                     Button::new(SharedString::from(format!("settings-unblock-{}", user.id)))
                         .outline()
-                        .tap_sm()
                         .label(if busy { tr("Unblocking…") } else { tr("Unblock") })
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| this.unblock_user(id.clone(), cx))),
@@ -548,7 +546,6 @@ impl Shell {
                 .control(
                     Button::new("settings-ad-privacy")
                         .outline()
-                        .tap_sm()
                         .label(tr("Change"))
                         .on_click(cx.listener(|this, _, window, cx| this.open_ad_privacy(window, cx))),
                 )

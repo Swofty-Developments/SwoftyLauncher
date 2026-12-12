@@ -2,7 +2,6 @@ use super::drag::{Dragged, Dragging};
 use super::select::{Bulk, Ticks};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Prompt, Shell};
-use crate::ui::facet::{checkbox, partial_checkbox};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
@@ -131,11 +130,7 @@ impl Shell {
             let ids = members.to_vec();
             div()
                 .id(SharedString::from(format!("folder-tick-{tag}")))
-                .child(match self.addons.selection.ticks(members) {
-                    Ticks::None => checkbox(false, p),
-                    Ticks::Some => partial_checkbox(p),
-                    Ticks::All => checkbox(true, p),
-                })
+                .child(super::list::tick_box(self.addons.selection.ticks(members), p))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.addons.selection.toggle_all(&ids);
@@ -242,7 +237,7 @@ impl Shell {
                 .child(img(image).size_full())
                 .into_any_element();
         }
-        let color = swatch(key).map_or(p.accent, |i| rgb(SWATCHES[i]).into());
+        let color = key_color(key, p);
         div()
             .size(px(18.))
             .flex_shrink_0()
@@ -372,6 +367,11 @@ impl Shell {
 const SWATCHES: [u32; 7] = [
     0x5fb3f9, 0x6bcf86, 0xf2c94c, 0xf27b6b, 0xe58fd0, 0x4fd1c5, 0xf2994a,
 ];
+
+/// The colour of a folder's dot, which a category's chip takes too.
+pub(super) fn key_color(key: &Key, p: Palette) -> Hsla {
+    swatch(key).map_or(p.accent, |i| rgb(SWATCHES[i]).into())
+}
 
 /// Which of [`SWATCHES`] a folder takes: categories in their order, the player's folders and
 /// modpacks by their id, and none for Built In.

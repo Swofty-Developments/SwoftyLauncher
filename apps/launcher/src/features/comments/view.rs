@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, WindowExt, h_flex, v_flex};
@@ -15,6 +15,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::Load;
 use super::thread::{Act, acts, counter, links, moderates, postable};
+use crate::features::social::report::ReportTarget;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
@@ -260,6 +261,7 @@ impl Shell {
                     .min_w_0()
                     .gap(px(8.))
                     .child(Textarea::new(&c.composer).disabled(c.sending))
+                    .children(self.refusal(&c.composer, p))
                     .child(
                         h_flex()
                             .gap(px(10.))
@@ -386,6 +388,7 @@ impl Shell {
             .pl(px(REPLY_INDENT))
             .gap(px(8.))
             .child(Textarea::new(&c.reply).disabled(c.sending))
+            .children(self.refusal(&c.reply, p))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -443,8 +446,19 @@ impl Shell {
             if reply { REPLY_AVATAR } else { AVATAR },
             p,
         );
-        let author = c.author.id.clone();
-        let opens = self.browser.publishes_listed(&author);
+        let opens = !c.author.id.is_empty() && !c.deleted;
+        let profile = |id: String| {
+            cx.listener(move |this: &mut Shell, _: &ClickEvent, _, cx| {
+                this.open_profile(Some(id.clone()), cx)
+            })
+        };
+        let face = div()
+            .id(SharedString::from(format!("comment-face-{}", c.id)))
+            .flex_shrink_0()
+            .child(face)
+            .when(opens, |d| {
+                d.cursor_pointer().on_click(profile(c.author.id.clone()))
+            });
         let who = div()
             .id(SharedString::from(format!("comment-author-{}", c.id)))
             .min_w_0()
@@ -456,7 +470,7 @@ impl Shell {
             .when(opens, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.text_color(p.accent).underline())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_comment_author(&author, cx)))
+                    .on_click(profile(c.author.id.clone()))
             });
         let when = format::ago_since(c.at as f64);
         let head = h_flex()
@@ -549,6 +563,7 @@ impl Shell {
             .pt(px(2.))
             .gap(px(8.))
             .child(Textarea::new(&c.edit).disabled(c.sending))
+            .children(self.refusal(&c.edit, p))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -578,6 +593,23 @@ impl Shell {
                             .on_click(cx.listener(|this, _, _, cx| this.save_edit(cx))),
                     ),
             )
+    }
+
+    /// Why the screening refused the text in `input`, in red under it, until the text changes.
+    fn refusal(&self, input: &Entity<TextareaState>, p: Palette) -> Option<Div> {
+        let (_, message) = self
+            .browser
+            .comments
+            .refused
+            .as_ref()
+            .filter(|(id, _)| *id == input.entity_id())?;
+        Some(
+            div()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(p.error)
+                .child(message.clone()),
+        )
     }
 
     /// Like, Reply and the `⋯` menu under a comment.
@@ -621,13 +653,14 @@ impl Shell {
         let more = (!menu.is_empty()).then(|| {
             let shell = cx.entity().downgrade();
             let id = c.id.clone();
+            let author = c.author.name.clone();
             Button::new(SharedString::from(format!("comment-menu-{}", c.id)))
                 .ghost()
                 .tap_xs()
                 .icon(IconName::Ellipsis)
                 .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut list, _, _| {
                     for act in &menu {
-                        let (shell, id, act) = (shell.clone(), id.clone(), *act);
+                        let (shell, id, author, act) = (shell.clone(), id.clone(), author.clone(), *act);
                         let label = match act {
                             Act::Edit => tr("Edit"),
                             Act::Pin => tr("Pin"),
@@ -642,7 +675,14 @@ impl Shell {
                                     Act::Pin => s.pin_comment(&id, true, cx),
                                     Act::Unpin => s.pin_comment(&id, false, cx),
                                     Act::Delete => s.confirm_delete(&id, window, cx),
-                                    Act::Report => s.report_comment(&id, window, cx),
+                                    Act::Report => {
+                                        let target = ReportTarget {
+                                            kind: "comment",
+                                            id: id.clone(),
+                                            name: author.clone(),
+                                        };
+                                        s.open_report(target, window, cx)
+                                    }
                                 })
                                 .ok();
                         }));

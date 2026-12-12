@@ -193,6 +193,39 @@ pub(super) fn back_offset(
     }
 }
 
+/// How the list is ordered: by load order, in folders, or flat by one of the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Sort {
+    #[default]
+    LoadOrder,
+    Name,
+    Author,
+    OnFirst,
+}
+
+impl Sort {
+    pub(super) const ALL: [Sort; 4] = [Self::LoadOrder, Self::Name, Self::Author, Self::OnFirst];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::LoadOrder => tr("Load order"),
+            Self::Name => tr("Name"),
+            Self::Author => tr("Author"),
+            Self::OnFirst => tr("On first"),
+        }
+    }
+}
+
+/// What `sort` orders an addon by; ties keep load order.
+pub(super) fn sort_key(sort: Sort, name: &str, author: &str, on: bool) -> (bool, String, String) {
+    match sort {
+        Sort::LoadOrder => (false, String::new(), String::new()),
+        Sort::Name => (false, name.to_lowercase(), String::new()),
+        Sort::Author => (false, author.to_lowercase(), name.to_lowercase()),
+        Sort::OnFirst => (!on, String::new(), String::new()),
+    }
+}
+
 /// The tabs of an addon's panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -219,6 +252,8 @@ pub(crate) struct AddonsPage {
     pub(super) search: Entity<InputState>,
     pub(super) window: AnyWindowHandle,
     pub(super) facets: BTreeSet<Facet>,
+    pub(super) sort: Sort,
+    pub(super) chips: ScrollHandle,
     pub(super) scroll: ListState,
     pub(super) smooth: crate::ui::scroll::SmoothScroll,
     pub(super) list_items: Vec<AddonListItem>,
@@ -267,6 +302,8 @@ impl AddonsPage {
             search,
             window: window.window_handle(),
             facets: BTreeSet::new(),
+            sort: Sort::LoadOrder,
+            chips: ScrollHandle::new(),
             scroll: ListState::new(0, ListAlignment::Top, px(200.)),
             smooth: Default::default(),
             list_items: Vec::new(),
@@ -361,8 +398,8 @@ impl Conflicts {
 #[cfg(test)]
 mod tests {
     use super::{
-        AddonListItem, Conflicts, Facet, Group, State, anchor, back_offset, chosen, flip, pick, row_of,
-        shown_addons,
+        AddonListItem, Conflicts, Facet, Group, Sort, State, anchor, back_offset, chosen, flip, pick, row_of,
+        shown_addons, sort_key,
     };
     use crate::services::library::Source;
     use gpui_kit::{ListOffset, px};
@@ -552,5 +589,23 @@ mod tests {
         assert_eq!(chosen(&f, Group::Category), [Facet::Category(None)]);
         flip(&mut f, Facet::Conflicts);
         assert!(chosen(&f, Group::Conflicts).is_empty());
+    }
+
+    #[test]
+    fn sorting_orders_by_name_author_or_on_and_keeps_load_order_on_ties() {
+        let addons = [
+            ("Zebra", "amy", false),
+            ("apple", "Zed", true),
+            ("Mango", "amy", true),
+        ];
+        let order = |sort: Sort| {
+            let mut v = addons.to_vec();
+            v.sort_by_cached_key(|(n, a, on)| sort_key(sort, n, a, *on));
+            v.into_iter().map(|(n, _, _)| n).collect::<Vec<_>>()
+        };
+        assert_eq!(order(Sort::LoadOrder), ["Zebra", "apple", "Mango"]);
+        assert_eq!(order(Sort::Name), ["apple", "Mango", "Zebra"]);
+        assert_eq!(order(Sort::Author), ["Mango", "Zebra", "apple"]);
+        assert_eq!(order(Sort::OnFirst), ["apple", "Mango", "Zebra"]);
     }
 }

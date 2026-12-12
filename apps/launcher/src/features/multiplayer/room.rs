@@ -267,7 +267,7 @@ impl Shell {
             .gap(px(8.))
             .items_center()
             .children(invite)
-            .when(!wide, |d| d.child(self.room_chat_toggle(cx)))
+            .children(self.room_chat_toggle(cx))
             .when_some(code, |d, code| {
                 let copy = code.clone();
                 d.child(
@@ -362,14 +362,15 @@ impl Shell {
                         .child(div().text_size(px(13.)).text_color(p.text_muted).child(text)),
                 )
         });
-        let chat_w = if wide {
+        let column = wide && !self.social.room_chat.collapsed;
+        let chat_w = if column {
             crate::features::social::room_chat::WIDTH
         } else {
             0.
         };
         let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER - chat_w, p);
-        let chat = (wide || self.social.room_chat.drawer)
-            .then(|| self.room_chat_panel(state.members.len(), !wide, p, cx));
+        let chat = (column || (!wide && self.social.room_chat.drawer))
+            .then(|| self.room_chat_panel(&state.members, !wide, p, cx));
         let drawer = !wide;
         let main =
             v_flex()
@@ -451,7 +452,7 @@ impl Shell {
             (career.unwrap_or(word), tone)
         });
         let open = m.id.clone();
-        let add = (!m.me && !self.social.invites.is_friend(&m.id)).then(|| {
+        let add = (!m.me && !self.is_friend(&m.id)).then(|| {
             let user = m.id.clone();
             let requested = self.social.invites.requested(&m.id);
             div()

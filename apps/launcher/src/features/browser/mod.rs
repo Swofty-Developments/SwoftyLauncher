@@ -6,6 +6,7 @@ mod card;
 mod detail;
 mod detail_cards;
 mod downloads;
+mod featured;
 mod filters;
 mod gallery;
 mod grid;
@@ -25,6 +26,7 @@ mod updates;
 
 pub(crate) use authors::View;
 pub(crate) use model::DetailTab;
+pub(crate) use sidebar::shelf_glyph;
 pub(crate) use state::Browser;
 pub(crate) use sync::{avatar_dir, images};
 

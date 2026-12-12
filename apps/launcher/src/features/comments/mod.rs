@@ -5,7 +5,6 @@
 
 mod actions;
 mod mock;
-mod report;
 #[cfg(test)]
 mod tests;
 mod thread;
@@ -59,6 +58,8 @@ pub(crate) struct Comments {
     scroll_to: bool,
     /// Whether the page still has to scroll to the comments.
     pub(crate) jump: bool,
+    /// The box whose text the content screening refused, and what the server said, until that text changes.
+    refused: Option<(EntityId, String)>,
     avatars_asked: HashSet<String>,
     _inputs: Vec<Subscription>,
 }
@@ -76,11 +77,16 @@ impl Comments {
                 .auto_grow(1, 8)
         });
         let edit = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 10));
-        let notify = |_: &mut Shell, _: Entity<TextareaState>, e: &InputEvent, cx: &mut Context<Shell>| {
-            if matches!(e, InputEvent::Change) {
-                cx.notify();
-            }
-        };
+        let notify =
+            |s: &mut Shell, input: Entity<TextareaState>, e: &InputEvent, cx: &mut Context<Shell>| {
+                if matches!(e, InputEvent::Change) {
+                    let c = &mut s.browser.comments;
+                    if c.refused.as_ref().is_some_and(|(id, _)| *id == input.entity_id()) {
+                        c.refused = None;
+                    }
+                    cx.notify();
+                }
+            };
         let inputs = vec![
             cx.subscribe(&composer, notify),
             cx.subscribe(&reply, notify),
@@ -104,6 +110,7 @@ impl Comments {
             highlight: None,
             scroll_to: false,
             jump: false,
+            refused: None,
             avatars_asked: HashSet::new(),
             _inputs: inputs,
         }

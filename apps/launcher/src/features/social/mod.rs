@@ -311,7 +311,14 @@ impl Social {
     /// Opens the addon comment a notification is about.
     pub(crate) fn open_comment(shell: &mut Shell, notification: &Notification, cx: &mut Context<Shell>) {
         shell.social.read_notification(&notification.id, cx);
-        shell.open_page(crate::shell::Page::Browser, cx);
+        let field = |key: &str| notification.data.get(key).and_then(serde_json::Value::as_str);
+        match (field("addon"), field("comment_id")) {
+            (Some(addon), Some(comment)) => {
+                let (addon, comment) = (addon.to_owned(), comment.to_owned());
+                crate::features::comments::open_comment(shell, &addon, &comment, cx);
+            }
+            _ => shell.open_page(crate::shell::Page::Browser, cx),
+        }
     }
 
     /// Opens the conversation with the user `user_id` on the Friends page.

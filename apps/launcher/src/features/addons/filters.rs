@@ -1,23 +1,26 @@
-use super::model::{Facet, Group, State, chosen, flip, pick};
+use super::folders::key_color;
+use super::model::{Facet, Group, Sort, State, chosen, flip, pick};
+use crate::features::browser::shelf_glyph;
 use crate::services::library::Type;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
-use crate::ui::Segmented;
-use crate::ui::scale::{Hit, px};
-use crate::ui::theme::Palette;
+use crate::ui::scale::px;
+use crate::ui::side_scroll;
+use crate::ui::theme::{Palette, palette};
 use crate::ui::tokens::space::GUTTER;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Selectable, h_flex};
+use gpui_kit::component::{Icon, Side, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
+use swofty_core::profile::folders::Key;
 use swofty_i18n::{tr, trf};
 
-/// The height of the toolbar's controls, the same as the state segments.
-const CONTROL_H: f32 = 34.;
+const SEARCH_H: f32 = 40.;
+const CHIP_H: f32 = 32.;
 
 pub(super) fn matches_query(m: &AddonItem, query: &str) -> bool {
     if query.is_empty() {
@@ -94,204 +97,414 @@ impl Shell {
             .count()
     }
 
-    /// The row over the list: search, the state segments, the Category, Source and More filters
-    /// selects, and New folder on the right.
+    /// Over the list: the search with the Type, Source and Sort pills and New folder beside it, then
+    /// one row of chips: the state segments and a chip for each category.
     pub(super) fn toolbar(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
-        let items: Vec<&AddonItem> = self.library.listed().collect();
         let vanilla = self.vanilla();
-        let search = div().w(px(280.)).flex_shrink_0().child(
-            Styled::h(Input::new(&self.addons.search).cleanable(true), px(CONTROL_H)).prefix(
-                Icon::new(IconName::Search)
-                    .size(px(14.))
-                    .text_color(p.text_placeholder),
-            ),
+        let search = div().flex_1().min_w(px(220.)).max_w(px(560.)).child(
+            Styled::h(Input::new(&self.addons.search).cleanable(true), px(SEARCH_H))
+                .rounded(px(10.))
+                .prefix(
+                    Icon::new(IconName::Search)
+                        .size(px(16.))
+                        .text_color(p.text_placeholder)
+                        .mr(px(2.)),
+                ),
         );
-        let states = (!vanilla).then(|| self.state_segments(query, p, cx));
+        let top = h_flex()
+            .gap(px(8.))
+            .items_center()
+            .child(search)
+            .child(div().flex_1())
+            .child(self.type_pill(query, p, cx))
+            .child(self.source_pill(query, p, cx))
+            .child(self.sort_pill(p, cx))
+            .when(!vanilla, |d| {
+                d.child(
+                    Button::new("new-folder")
+                        .ghost()
+                        .h(px(CHIP_H))
+                        .rounded(px(CHIP_H / 2.))
+                        .icon(IconName::FolderPlus)
+                        .label(tr("New folder"))
+                        .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
+                )
+            });
+        v_flex()
+            .px(px(GUTTER))
+            .pb(px(12.))
+            .gap(px(10.))
+            .flex_shrink_0()
+            .child(top)
+            .child(self.chip_row(query, p, cx))
+    }
+}
+
+impl Shell {
+    fn chip_row(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
+        let items: Vec<&AddonItem> = self.library.listed().collect();
         let categories: Vec<Facet> = Category::ALL
             .into_iter()
             .map(|c| Facet::Category(Some(c)))
             .chain([Facet::Category(None)])
             .filter(|f| self.addons.facets.contains(f) || items.iter().any(|m| self.matches_facet(m, *f)))
             .collect();
-        let sources: Vec<Facet> = Source::ALL.into_iter().map(Facet::Source).collect();
-        let category = self.facet_select(
-            "addons-category",
-            tr("All categories"),
-            (Group::Category, categories),
-            query,
-            cx,
-        );
-        let source = self.facet_select(
-            "addons-source",
-            tr("All sources"),
-            (Group::Source, sources),
-            query,
-            cx,
-        );
-        let clear = (!self.addons.facets.is_empty() || !query.is_empty()).then(|| {
-            Button::new("filters-clear")
-                .ghost()
-                .h(px(CONTROL_H))
-                .label(tr("Clear"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.addons.facets.clear();
-                    this.addons.clear_search(cx);
-                    cx.notify();
-                }))
-        });
-        h_flex()
-            .px(px(GUTTER))
-            .pb(px(12.))
+        let chips: Vec<AnyElement> = categories
+            .into_iter()
+            .map(|f| self.category_chip(f, query, p, cx))
+            .collect();
+        let filtered = !self.addons.facets.is_empty() || !query.is_empty();
+        let row = h_flex()
+            .id("addons-chips")
+            .w_full()
             .gap(px(8.))
-            .flex_wrap()
-            .flex_shrink_0()
             .items_center()
-            .child(search)
-            .children(states)
-            .child(category)
-            .child(source)
-            .child(self.more_filters(query, cx))
-            .children(clear)
-            .child(div().flex_1())
-            .when(!vanilla, |d| {
-                d.child(
-                    Button::new("new-folder")
-                        .ghost()
-                        .tap_sm()
-                        .icon(IconName::FolderPlus)
-                        .label(tr("New folder"))
-                        .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .when(!self.vanilla(), |d| {
+                d.child(self.state_pills(query, p, cx)).child(
+                    div()
+                        .w(px(1.))
+                        .h(px(20.))
+                        .mx(px(4.))
+                        .flex_shrink_0()
+                        .bg(p.border_variant),
                 )
             })
+            .children(chips)
+            .when(filtered, |d| {
+                d.child(
+                    Button::new("filters-clear")
+                        .ghost()
+                        .h(px(CHIP_H))
+                        .rounded(px(CHIP_H / 2.))
+                        .icon(IconName::X)
+                        .label(tr("Clear"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.addons.facets.clear();
+                            this.addons.clear_search(cx);
+                            cx.notify();
+                        })),
+                )
+            });
+        side_scroll("addons-chips-more", row, &self.addons.chips, p, cx)
     }
-}
 
-impl Shell {
-    fn state_segments(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Segmented {
+    /// All · On · Off · Updates · Problems, one at a time, in a pill.
+    fn state_pills(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
         let current = chosen(&self.addons.facets, Group::State);
-        let shell = cx.entity().downgrade();
-        let choose = move |f: Option<Facet>| {
-            let shell = shell.clone();
-            move |_: &mut Window, cx: &mut App| {
-                shell
-                    .update(cx, |this, cx| {
-                        pick(&mut this.addons.facets, Group::State, f);
-                        cx.notify();
-                    })
-                    .ok();
-            }
-        };
-        let all = Segmented::new("addons-state", p).item(tr("All"), current.is_empty(), choose(None));
-        State::ALL.into_iter().fold(all, |seg, s| {
-            let f = Facet::State(s);
-            let label = match s {
-                State::Update | State::Problems => counted(s.label(), self.addon_facet_count(query, f)),
-                _ => s.label().to_owned(),
-            };
-            seg.item(label, current == [f], choose(Some(f)))
-        })
-    }
-
-    /// A select of one facet of `group` from `facets`, or none of them.
-    fn facet_select(
-        &self,
-        id: &'static str,
-        all: &'static str,
-        (group, facets): (Group, Vec<Facet>),
-        query: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let current = chosen(&self.addons.facets, group);
-        let options: Vec<(Facet, String, bool)> = facets
+        let all = self.state_pill(None, tr("All"), None, current.is_empty(), p, cx);
+        let rest: Vec<AnyElement> = State::ALL
             .into_iter()
-            .map(|f| {
-                let n = self.addon_facet_count(query, f);
-                (f, format!("{} · {n}", f.label()), current.contains(&f))
+            .map(|s| {
+                let f = Facet::State(s);
+                let count = match s {
+                    State::Update => Some((self.addon_facet_count(query, f), p.accent)),
+                    State::Problems => Some((self.addon_facet_count(query, f), p.warning)),
+                    _ => None,
+                };
+                self.state_pill(Some(f), s.label(), count, current == [f], p, cx)
             })
             .collect();
-        let shell = cx.entity().downgrade();
-        Button::new(id)
-            .outline()
-            .h(px(CONTROL_H))
-            .selected(!current.is_empty())
-            .label(select_label(all, &current))
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                let reset = shell.clone();
-                let menu = menu.item(
-                    PopupMenuItem::new(all)
-                        .checked(options.iter().all(|(_, _, on)| !on))
-                        .on_click(move |_, _, cx| {
-                            reset
-                                .update(cx, |this, cx| {
-                                    pick(&mut this.addons.facets, group, None);
-                                    cx.notify();
-                                })
-                                .ok();
-                        }),
-                );
-                options.iter().fold(menu, |menu, (f, label, on)| {
-                    let (shell, f) = (shell.clone(), *f);
-                    menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .checked(*on)
-                            .on_click(move |_, _, cx| {
-                                shell
-                                    .update(cx, |this, cx| {
-                                        pick(&mut this.addons.facets, group, Some(f));
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            }),
-                    )
-                })
+        h_flex()
+            .flex_shrink_0()
+            .h(px(CHIP_H + 2.))
+            .p(px(3.))
+            .gap(px(2.))
+            .items_center()
+            .rounded_full()
+            .border_1()
+            .border_color(p.border_variant)
+            .bg(p.surface)
+            .child(all)
+            .children(rest)
+    }
+
+    fn state_pill(
+        &self,
+        f: Option<Facet>,
+        label: &'static str,
+        count: Option<(usize, Hsla)>,
+        active: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = count.filter(|(n, _)| *n > 0);
+        h_flex()
+            .id(SharedString::from(format!("addons-state-{f:?}")))
+            .h_full()
+            .px(px(12.))
+            .gap(px(6.))
+            .items_center()
+            .rounded_full()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .map(|d| match active {
+                true => d.bg(p.accent).text_color(p.on_accent),
+                false => d
+                    .text_color(p.text_muted)
+                    .hover(move |s| s.bg(p.hover).text_color(p.text)),
             })
+            .child(label)
+            .when_some(count, |d, (n, tint)| {
+                d.child(
+                    div()
+                        .min_w(px(18.))
+                        .h(px(18.))
+                        .px(px(5.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .map(|d| match active {
+                            true => d.bg(p.on_accent.opacity(0.22)).text_color(p.on_accent),
+                            false => d.bg(tint.opacity(0.18)).text_color(tint),
+                        })
+                        .child(n.to_string()),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                pick(&mut this.addons.facets, Group::State, f);
+                cx.notify();
+            }))
             .into_any_element()
     }
 
-    /// Type and Has conflicts, which pick several at once.
-    fn more_filters(&self, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        let options: Vec<(Facet, String, bool)> = Type::ALL
+    /// A category's chip: its icon in its folder colour, its name and how many it would show.
+    fn category_chip(&self, f: Facet, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.addons.facets.contains(&f);
+        let n = self.addon_facet_count(query, f);
+        let (tab, tint) = match f {
+            Facet::Category(Some(c)) => (Some(Some(c)), key_color(&Key::Category(c), p)),
+            _ => (Some(None), p.text_muted),
+        };
+        h_flex()
+            .id(SharedString::from(format!("addons-chip-{f:?}")))
+            .flex_shrink_0()
+            .h(px(CHIP_H))
+            .pl(px(10.))
+            .pr(px(12.))
+            .gap(px(7.))
+            .items_center()
+            .rounded_full()
+            .border_1()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .map(|d| match on {
+                true => d
+                    .bg(tint.opacity(0.16))
+                    .border_color(tint.opacity(0.7))
+                    .text_color(p.text),
+                false => d
+                    .border_color(p.border_variant)
+                    .text_color(p.text_muted)
+                    .hover(move |s| s.bg(p.hover).border_color(p.border).text_color(p.text)),
+            })
+            .child(shelf_glyph(tab, 14., tint))
+            .child(f.label())
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(if on { p.text_muted } else { p.text_placeholder })
+                    .child(n.to_string()),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                flip(&mut this.addons.facets, f);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn type_pill(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let options: Vec<(Facet, usize, bool)> = Type::ALL
             .into_iter()
             .map(Facet::Type)
             .chain((!self.vanilla()).then_some(Facet::Conflicts))
             .map(|f| {
-                let n = self.addon_facet_count(query, f);
-                (f, format!("{} · {n}", f.label()), self.addons.facets.contains(&f))
+                (
+                    f,
+                    self.addon_facet_count(query, f),
+                    self.addons.facets.contains(&f),
+                )
             })
             .collect();
-        let active = options.iter().filter(|(_, _, on)| *on).count();
+        let current: Vec<Facet> = options.iter().filter(|o| o.2).map(|o| o.0).collect();
         let shell = cx.entity().downgrade();
-        Button::new("addons-more-filters")
-            .outline()
-            .h(px(CONTROL_H))
-            .selected(active > 0)
-            .icon(IconName::SlidersHorizontal)
-            .label(counted(tr("More filters"), active))
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                let menu = menu.item(PopupMenuItem::label(tr("TYPE")));
-                options.iter().fold(menu, |menu, (f, label, on)| {
-                    let (shell, f) = (shell.clone(), *f);
-                    let menu = match f {
-                        Facet::Conflicts => menu.separator(),
-                        _ => menu,
-                    };
-                    menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .checked(*on)
-                            .on_click(move |_, _, cx| {
-                                shell
-                                    .update(cx, |this, cx| {
-                                        flip(&mut this.addons.facets, f);
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            }),
-                    )
-                })
+        pill(
+            "addons-type",
+            IconName::Shapes,
+            select_label(tr("Type"), &current),
+            !current.is_empty(),
+            p,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            let menu = menu.min_w(px(230.)).check_side(Side::Right);
+            options.iter().fold(menu, |menu, &(f, n, on)| {
+                let shell = shell.clone();
+                let menu = match f {
+                    Facet::Conflicts => menu.separator(),
+                    _ => menu,
+                };
+                let icon = match f {
+                    Facet::Type(Type::Database) => IconName::Database,
+                    Facet::Type(Type::Archives) => IconName::FileArchive,
+                    Facet::Type(Type::Text) => IconName::Languages,
+                    Facet::Type(Type::Simplified) => IconName::Sparkles,
+                    Facet::Type(Type::Files) => IconName::File,
+                    Facet::Type(Type::Code) => IconName::Code,
+                    _ => IconName::Swords,
+                };
+                menu.item(
+                    menu_row(icon, f.label(), Some(n))
+                        .checked(on)
+                        .on_click(move |_, _, cx| {
+                            shell
+                                .update(cx, |this, cx| {
+                                    flip(&mut this.addons.facets, f);
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                )
             })
-            .into_any_element()
+        })
+        .into_any_element()
     }
+
+    fn source_pill(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let current = chosen(&self.addons.facets, Group::Source);
+        let options: Vec<(Facet, usize, bool)> = Source::ALL
+            .into_iter()
+            .map(Facet::Source)
+            .map(|f| (f, self.addon_facet_count(query, f), current.contains(&f)))
+            .collect();
+        let shell = cx.entity().downgrade();
+        pill(
+            "addons-source",
+            IconName::HardDriveDownload,
+            select_label(tr("Source"), &current),
+            !current.is_empty(),
+            p,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            let reset = shell.clone();
+            let menu = menu.min_w(px(230.)).check_side(Side::Right).item(
+                menu_row(IconName::Layers, tr("All sources"), None)
+                    .checked(options.iter().all(|o| !o.2))
+                    .on_click(move |_, _, cx| {
+                        reset
+                            .update(cx, |this, cx| {
+                                pick(&mut this.addons.facets, Group::Source, None);
+                                cx.notify();
+                            })
+                            .ok();
+                    }),
+            );
+            options.iter().fold(menu, |menu, &(f, n, on)| {
+                let shell = shell.clone();
+                let icon = match f {
+                    Facet::Source(Source::Builtin) => IconName::ShieldCheck,
+                    Facet::Source(Source::DbEditor) => IconName::Database,
+                    Facet::Source(Source::Importer) => IconName::FolderInput,
+                    _ => IconName::Download,
+                };
+                menu.item(
+                    menu_row(icon, f.label(), Some(n))
+                        .checked(on)
+                        .on_click(move |_, _, cx| {
+                            shell
+                                .update(cx, |this, cx| {
+                                    pick(&mut this.addons.facets, Group::Source, Some(f));
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                )
+            })
+        })
+        .into_any_element()
+    }
+
+    fn sort_pill(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let sort = self.addons.sort;
+        let shell = cx.entity().downgrade();
+        pill(
+            "addons-sort",
+            IconName::ArrowUpDown,
+            sort.label().to_owned(),
+            sort != Sort::LoadOrder,
+            p,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            let menu = menu.min_w(px(200.)).check_side(Side::Right);
+            Sort::ALL.into_iter().fold(menu, |menu, s| {
+                let shell = shell.clone();
+                let icon = match s {
+                    Sort::LoadOrder => IconName::ListOrdered,
+                    Sort::Name => IconName::ArrowDownAZ,
+                    Sort::Author => IconName::UserRound,
+                    Sort::OnFirst => IconName::Power,
+                };
+                menu.item(
+                    menu_row(icon, s.label(), None)
+                        .checked(s == sort)
+                        .on_click(move |_, _, cx| {
+                            shell
+                                .update(cx, |this, cx| {
+                                    this.addons.sort = s;
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                )
+            })
+        })
+        .into_any_element()
+    }
+}
+
+/// A dropdown that looks like a chip: rounded, an icon, its value and a caret, tinted while it
+/// filters.
+fn pill(id: &'static str, icon: IconName, label: String, active: bool, p: Palette) -> Button {
+    Button::new(id)
+        .outline()
+        .h(px(CHIP_H))
+        .px(px(12.))
+        .rounded(px(CHIP_H / 2.))
+        .icon(Icon::new(icon).size(px(14.)))
+        .label(label)
+        .dropdown_caret(true)
+        .when(active, |b| {
+            b.bg(p.accent.opacity(0.14))
+                .border_color(p.accent.opacity(0.6))
+                .text_color(p.text)
+        })
+}
+
+/// A 32 px menu row: an icon, the label and, when given, a count on the right.
+fn menu_row(icon: IconName, label: &'static str, count: Option<usize>) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let p = palette(cx);
+        h_flex()
+            .h(px(32.))
+            .flex_1()
+            .gap(px(10.))
+            .items_center()
+            .child(Icon::new(icon).size(px(15.)).text_color(p.text_muted))
+            .child(div().flex_1().text_size(px(13.)).child(label))
+            .when_some(count, |d, n| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.text_placeholder)
+                        .child(n.to_string()),
+                )
+            })
+    })
 }
 
 #[cfg(test)]

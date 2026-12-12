@@ -154,11 +154,6 @@ impl Shell {
         self.go(Page::Browser, cx);
     }
 
-    /// The page of the comment author `id`, who publishes a listed addon.
-    pub(crate) fn open_comment_author(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.browse(View::Author(id.to_owned()), cx);
-    }
-
     pub(crate) fn browse_from_addons(&mut self, id: &str, to: View, cx: &mut Context<Self>) {
         let landing = self.browser.trail.open_from_addons(id, to);
         self.land(landing, cx);

@@ -258,9 +258,18 @@ impl Shell {
             .child(self.addon_tabs(a, p, cx))
             .child(read)
             .child(self.comments_tab(listed, p, cx));
-        let media = self
-            .browser_gallery(a, p, cx)
-            .map(|gallery| div().w_full().max_w(px(MEDIA_MAX_W)).child(gallery));
+        let media = self.browser_gallery(a, p, cx).map(|gallery| {
+            div()
+                .max_w(px(MEDIA_MAX_W))
+                .map(|d| {
+                    if wide {
+                        d.w_full()
+                    } else {
+                        d.flex_1().min_w(px(320.))
+                    }
+                })
+                .child(gallery)
+        });
         let published = self.published_by(listed, p, cx);
         let more = self.more_from(listed, p, cx);
         let trend = self.trend_chart(a, p);
@@ -282,12 +291,25 @@ impl Shell {
                 )
                 .into_any_element()
         } else {
+            let side = (published.is_some() || more.is_some()).then(|| {
+                v_flex()
+                    .flex_1()
+                    .min_w(px(280.))
+                    .gap(px(16.))
+                    .children(published)
+                    .children(more)
+            });
             v_flex()
                 .gap(px(16.))
-                .children(media)
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_start()
+                        .gap(px(16.))
+                        .children(media)
+                        .children(side),
+                )
                 .child(reading)
-                .children(published)
-                .children(more)
                 .children(trend)
                 .into_any_element()
         };
