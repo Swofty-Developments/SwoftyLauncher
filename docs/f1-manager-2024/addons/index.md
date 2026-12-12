@@ -9,7 +9,7 @@ Hello Weekend puts a box in the race view with the session, the lap and the flag
 
 An F1 Manager 2024 addon is JSON, JavaScript and CSS. Nothing builds it.
 
-<!-- TODO(docs): copied from the uicore lane's std example (games/f1_manager_24/examples/hello-weekend), uncommitted on 2026-12-12 ~23:00. When it is committed and merged, switch the blocks below back to <<< includes and check the prose. -->
+<!-- TODO(docs): copied from the uicore lane's std example (games/f1_manager_24/examples/hello-weekend), uncommitted on 2026-12-12 ~21:55. When it is committed and merged, switch the blocks below back to <<< includes and check the prose. -->
 
 ## The files
 

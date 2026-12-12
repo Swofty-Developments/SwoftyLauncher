@@ -21,7 +21,7 @@ An [`image`](/f1-manager-2024/registries/image) record names a game image by its
 
 The minimap variants: `small-light`, `small-dark`, `medium`, `large`, `large-dark`, `minimap`, `sectors`, `speed` and `background`.
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/images.js (uncommitted, read 2026-12-12 ~22:45: TrackUtil and TeamLogoConfig wrapped by key); the descriptions from notes/TRACKDATA.md. Check the sizes, and regenerate when images.js changes. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/images.js (uncommitted, read 2026-12-12 ~21:55: TrackUtil and TeamLogoConfig wrapped by key); the descriptions from notes/TRACKDATA.md. Check the sizes, and regenerate when images.js changes. -->
 
 The game's teams, by id:
 

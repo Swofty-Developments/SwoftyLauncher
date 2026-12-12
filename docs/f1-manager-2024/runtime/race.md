@@ -35,7 +35,7 @@ define(["require", "exports"], function (require, exports) {
 });
 ```
 
-<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js, uncommitted (read 2026-12-12 ~22:40). Check every name again when it is committed, and prove the example in game. -->
+<!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/race.js, uncommitted (read 2026-12-12 ~21:55). Check every name again when it is committed, and prove the example in game. -->
 
 ## The session
 

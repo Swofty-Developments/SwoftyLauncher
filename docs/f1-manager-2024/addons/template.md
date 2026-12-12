@@ -5,7 +5,7 @@ description: templates/f1-manager-24-addon, a working F1 Manager 2024 addon on S
 
 # The template
 
-<!-- TODO(docs): copied from the uicore lane's std template (templates/f1-manager-24-addon), uncommitted on 2026-12-12 ~23:00. When it is committed and merged, switch the blocks below back to <<< includes and check the tree and the prose. -->
+<!-- TODO(docs): copied from the uicore lane's std template (templates/f1-manager-24-addon), uncommitted on 2026-12-12 ~21:55. When it is committed and merged, switch the blocks below back to <<< includes and check the tree and the prose. -->
 
 `templates/f1-manager-24-addon` in the repository is a working F1 Manager 2024 addon. It replaces the race view's lap counter with its own, with the race leader under the lap. Copy it, rename it, then install it:
 

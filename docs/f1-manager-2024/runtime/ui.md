@@ -47,7 +47,7 @@ std.ui.mount("screen.bottom", Clock, {}, { keep: true });                // stay
 std.ui.areas                                                             // every area name
 ```
 
-<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (uncommitted, read 2026-12-12 ~23:00). Check keep's meaning against the code when committed. -->
+<!-- TODO(docs): from the uicore lane's core/core.js and core/lib/slots.js (uncommitted, read 2026-12-12 ~21:55). Check keep's meaning against the code when committed. -->
 
 ## Areas
 

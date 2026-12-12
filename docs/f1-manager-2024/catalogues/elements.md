@@ -30,6 +30,6 @@ A [`ui.element`](/f1-manager-2024/registries/ui-element) record names a stock el
 | `race.sim_speed` | race view | The pause / speed indicator shown when the sim speed changes |
 | `menu.news` | main menu | The news / DLC carousel on the right of the main menu |
 
-<!-- TODO(docs): from the uicore lane's catalogue, games/f1_manager_24/core/std/elements.js (uncommitted, read 2026-12-12 ~22:45); regenerate when it changes or is committed. STD.md also named race.flag_banner and race.session_timer, which the catalogue splits into the banners above and race.lap_counter. -->
+<!-- TODO(docs): from the uicore lane's catalogue, games/f1_manager_24/core/std/elements.js (uncommitted, read 2026-12-12 ~21:55); regenerate when it changes or is committed. STD.md also named race.flag_banner and race.session_timer, which the catalogue splits into the banners above and race.lap_counter. -->
 
 New keys come in later 1.x versions. A record with a key that isn't in the catalogue is left out, and the log says `there is no stock element <key>`.
