@@ -40,13 +40,13 @@ pub fn race_day(year: i64, week_of_year: i64, starting_week_day: i64) -> i64 {
     week_1_monday(year) + 7 * week_of_year + starting_week_day + 2
 }
 
-pub fn anchored(serial: i64) -> bool {
+pub fn year_end(serial: i64) -> bool {
     let (_, m, d) = civil(serial);
-    d == 1 || (m == 12 && d == 31)
+    (m == 1 && d == 1) || (m == 12 && d == 31)
 }
 
-pub fn deadline(day: i64, delta: i64, year_delta: i64) -> i64 {
-    match anchored(day) {
+pub fn shift_day(day: i64, delta: i64, year_delta: i64) -> i64 {
+    match year_end(day) {
         true => {
             let (y, m, d) = civil(day);
             serial(y - year_delta, m, d)

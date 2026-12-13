@@ -23,7 +23,7 @@ const NOT_DELTA: &[&str] = &[
     MARKER,
 ];
 
-const DAYS: &[(&str, &[&str])] = &[
+pub(super) const DAYS: &[(&str, &[&str])] = &[
     ("Player_State", &["Day"]),
     ("Player", &["FirstGameDay"]),
     ("Player_History", &["StartDay"]),
@@ -331,7 +331,8 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     for (t, cols) in DAYS {
         for c in *cols {
             let c = quote(c);
-            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {delta}", quote(t)))
+            let shifted = day_expr(&c, base, delta, yd);
+            conn.execute_batch(&format!("UPDATE {} SET {c} = {shifted}", quote(t)))
                 .map_err(sql)?;
         }
     }
@@ -342,11 +343,13 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
                 .map_err(sql)?;
         }
     }
+    let made = day_expr("DayCreated", base, delta, yd);
+    let completed = day_expr("DayCompleted", base, delta, yd);
     conn.execute_batch(&format!(
         "DELETE FROM Board_TeamRating WHERE SeasonID NOT IN (SELECT SeasonID FROM Seasons);\
          DELETE FROM Board_Confidence WHERE Season NOT IN (SELECT SeasonID FROM Seasons);\
-         UPDATE Parts_Designs SET DayCreated = DayCreated - {delta} WHERE DayCreated > 40000;\
-         UPDATE Parts_Designs SET DayCompleted = DayCompleted - {delta} WHERE DayCompleted > 40000;\
+         UPDATE Parts_Designs SET DayCreated = {made} WHERE DayCreated > 40000;\
+         UPDATE Parts_Designs SET DayCompleted = {completed} WHERE DayCompleted > 40000;\
          UPDATE Parts_Designs SET ValidFrom = ValidFrom - {yd} WHERE ValidFrom >= {base};\
          DELETE FROM Staff_PerformanceStats_StartOfMonth;\
          INSERT INTO Staff_PerformanceStats_StartOfMonth (StaffID, StatID, Val) SELECT StaffID, StatID, Val FROM Staff_PerformanceStats;"
@@ -462,6 +465,19 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
     Ok(())
 }
 
+fn day_expr(col: &str, base: i64, delta: i64, yd: i64) -> String {
+    let ends = [
+        dates::serial(base, 1, 1),
+        dates::serial(base, 12, 31),
+        dates::serial(base + 1, 1, 1),
+    ];
+    let cases: String = ends
+        .iter()
+        .map(|d| format!("WHEN {col} = {d} THEN {} ", dates::shift_day(*d, delta, yd)))
+        .collect();
+    format!("CASE {cases}ELSE {col} - {delta} END")
+}
+
 fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
     let rows: Vec<(i64, i64)> = conn
         .prepare("SELECT DeadlineType, Day FROM Seasons_Deadlines")
@@ -473,7 +489,7 @@ fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
         .map_err(sql)?;
     for (kind, day) in rows {
         insert
-            .execute(rusqlite::params![year, kind, dates::deadline(day, delta, yd)])
+            .execute(rusqlite::params![year, kind, dates::shift_day(day, delta, yd)])
             .map_err(sql)?;
     }
     Ok(())

@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{delta_table, rewrite};
+use super::shift::{DAYS, delta_table, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::f1_manager_24::build::careers::stamp;
 use crate::games::f1_manager_24::career::db::Db;
@@ -79,12 +79,13 @@ fn the_calendar_helpers_match_the_game_days() {
     assert_eq!(dates::delta(2024, 2023), 364);
     assert_eq!(dates::delta(2024, 2021), 1092);
     assert_eq!(dates::race_day(2023, 8, 4), 44990);
-    assert!(
-        dates::anchored(45657) && dates::anchored(45658) && dates::anchored(45323) && !dates::anchored(45340)
-    );
-    assert_eq!(dates::deadline(45657, 364, 1), 45291);
-    assert_eq!(dates::deadline(45658, 364, 1), 45292);
-    assert_eq!(dates::deadline(45390, 364, 1), 45026);
+    assert!(dates::year_end(45657) && dates::year_end(45658) && dates::year_end(45292));
+    assert!(!dates::year_end(45323) && !dates::year_end(45340));
+    assert_eq!(dates::shift_day(45657, 364, 1), 45291);
+    assert_eq!(dates::shift_day(45658, 364, 1), 45292);
+    assert_eq!(dates::shift_day(45292, 364, 1), 44927);
+    assert_eq!(dates::shift_day(45323, 364, 1), 44959);
+    assert_eq!(dates::shift_day(45390, 364, 1), 45026);
     assert_eq!(dates::iso(0), "1970-01-01T00:00:00Z");
 }
 
@@ -469,6 +470,44 @@ fn a_fresh_career_becomes_the_2023_season() {
         q(c, "SELECT count(*) FROM Seasons_Deadlines"),
         q(&fresh.conn, "SELECT count(*) FROM Seasons_Deadlines")
     );
+
+    let days = |conn: &rusqlite::Connection, sql: &str| -> Vec<i64> {
+        let mut st = conn.prepare(sql).unwrap();
+        st.query_map([], |r| r.get::<_, i64>(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let before = days(
+        &fresh.conn,
+        "SELECT DISTINCT Day FROM Seasons_Deadlines ORDER BY Day",
+    );
+    let after = days(c, "SELECT DISTINCT Day FROM Seasons_Deadlines");
+    let mapped: Vec<i64> = before.iter().map(|d| dates::shift_day(*d, 364, 1)).collect();
+    assert!(mapped.windows(2).all(|w| w[0] <= w[1]), "deadline order changed");
+    assert!(mapped.iter().all(|d| after.contains(d)));
+    let mut shared = 0;
+    for (t, cols) in DAYS {
+        for col in *cols {
+            let sql = format!("SELECT DISTINCT {col} FROM {t} ORDER BY 1");
+            let (old, new) = (days(&fresh.conn, &sql), days(c, &sql));
+            let old_sorted: Vec<i64> = old.iter().map(|d| dates::shift_day(*d, 364, 1)).collect();
+            assert!(
+                old_sorted.windows(2).all(|w| w[0] <= w[1]),
+                "{t}.{col} order changed"
+            );
+            for d in old.iter().filter(|d| before.contains(d)) {
+                let to = dates::shift_day(*d, 364, 1);
+                assert!(new.contains(&to), "{t}.{col} lost {d}");
+                assert!(
+                    after.contains(&to),
+                    "deadline day {d} no longer coincides with {t}.{col}"
+                );
+                shared += 1;
+            }
+        }
+    }
+    assert!(shared > 0);
 
     assert_eq!(
         q(
