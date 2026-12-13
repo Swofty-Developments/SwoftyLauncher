@@ -25,7 +25,8 @@ label that puts the folder in its own cook chunk.
   "fit", "offset": [x, y, z] cm}; "fit" scales the game asset's size (from the table or --catalog, catalog.py's
   output from the game's asset registry) to the placement's. A glb image that is a stock texture (extras.stock or
   uri "stock:<id>") becomes a reference to the game texture its table entry names, the same way.
-- Actors: StaticMeshActor, static, no collision (the race sim drives the race line, not physics).
+- Actors: StaticMeshActor, static. Surface meshes (asphalt, kerbs, grass, gravel...) collide and carry the game's
+  physical materials (editor/surfaces.py); everything else has no collision.
 """
 
 import argparse
@@ -40,6 +41,9 @@ import unreal
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import glb  # noqa: E402
+
+sys.path.insert(0, HERE)
+import surfaces  # noqa: E402
 
 ROOT = '/Game/SwoftyTracks'
 GLTF_MI = '/Interchange/gltf/MaterialInstances_MR/'
@@ -72,22 +76,28 @@ def safe(name):
     return out.strip('_') or 'Unnamed'
 
 
+def listed(dest):
+    if not unreal.EditorAssetLibrary.does_directory_exist(dest):
+        return set()
+    return {str(p).split('.')[0] for p in unreal.EditorAssetLibrary.list_assets(dest, recursive=True)}
+
+
 def import_files(files, dest):
-    tasks = []
-    for f in files:
-        t = unreal.AssetImportTask()
-        t.set_editor_property('filename', f)
-        t.set_editor_property('destination_path', dest)
-        t.set_editor_property('automated', True)
-        t.set_editor_property('replace_existing', True)
-        t.set_editor_property('save', True)
-        tasks.append(t)
-    asset_tools().import_asset_tasks(tasks)
+    manager = unreal.InterchangeManager.get_interchange_manager_scripted()
     out = []
-    for t in tasks:
-        out += [str(p) for p in t.get_editor_property('imported_object_paths')]
-    if not out:
-        out = [str(p) for p in unreal.EditorAssetLibrary.list_assets(dest, recursive=True)]
+    for f in files:
+        before = listed(dest)
+        params = unreal.ImportAssetParameters()
+        params.set_editor_property('is_automated', True)
+        if not manager.import_asset(dest, unreal.InterchangeManager.create_source_data(f), params):
+            warn(f'interchange reported a failed import of {f}')
+        after = listed(dest)
+        new = sorted(after - before)
+        if not new:
+            stem = safe(os.path.splitext(os.path.basename(f))[0]).lower()
+            new = sorted(p for p in after if p.rsplit('/', 1)[-1].lower().startswith(stem))
+        out += new
+    unreal.EditorAssetLibrary.save_directory(dest, only_if_is_dirty=True, recursive=True)
     return out
 
 
@@ -497,6 +507,8 @@ def build(a):
             actors += 1
     report['actors'] = actors
     report['substitutions'] = substitutions(a.substitutions, table)
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    report['surfaces'] = surfaces.apply(eas.get_all_level_actors())
     les.save_current_level()
     label(root, name)
     unreal.EditorAssetLibrary.save_directory(root)

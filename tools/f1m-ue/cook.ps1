@@ -35,11 +35,11 @@ if ($LASTEXITCODE -ne 0) { throw "cook failed ($LASTEXITCODE), see $Logs\cook-$N
 
 Step 'stage and pak (IoStore, chunks)'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
-$UatArgs = @('-nocompile', '-nocompileeditor', '-nop4', '-unattended', '-utf8output', "-stagingdirectory=$Stage")
+$UatArgs = @('-nocompileeditor', '-nop4', '-unattended', '-utf8output', "-stagingdirectory=$Stage")
 if (Test-Path (Join-Path $Engine 'Engine\Binaries\DotNET\AutomationTool\AutomationTool.dll')) { $UatArgs += '-nocompileuat' }
 & $Uat BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping -skipcook -stage -pak -iostore -manifests @UatArgs `
     *> "$Logs\stage-$Name.log"
-if ($LASTEXITCODE -ne 0) { throw "staging failed ($LASTEXITCODE), see $Logs\stage-$Name.log" }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Stage)) { throw "staging failed ($LASTEXITCODE), see $Logs\stage-$Name.log" }
 
 $Paks = Get-ChildItem -Recurse -Path $Stage -Filter 'pakchunk*-Windows.utoc' | Select-Object -ExpandProperty FullName
 Step ("staged: " + (($Paks | ForEach-Object { Split-Path -Leaf $_ }) -join ', '))
