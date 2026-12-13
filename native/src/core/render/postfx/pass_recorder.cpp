@@ -361,25 +361,23 @@ bool PassRecorder::record(const Where &w, int k)
     // Where this place leaves no readable depth (the HUD's list on track), the frame's copy, when the game
     // wrote its depth buffer this frame or the one before. It rests readable: no transition. Copies are made
     // only while passes keep running in such places (depth_copy_until).
-    DepthCopy::Snapshot copy;
+    bool depth_copied = false;
     if (!depth) {
-        copy = pipeline.depth_copy.fresh(pipeline.frame_count);
-        if (copy.texture) {
-            D3D12_RESOURCE_DESC dd = copy.texture->GetDesc();
-            depth = copy.texture;
+        if (ID3D12Resource *dc = pipeline.depth_copy.fresh(pipeline.frame_count)) {
+            D3D12_RESOURCE_DESC dd = dc->GetDesc();
+            depth = dc;
             depth_fmt = depth_view(dd.Format);
             c[24] = UINT(dd.Width);
             c[25] = dd.Height;
             c[26] = 1;
+            depth_copied = true;
         }
     }
-    if (pipeline.report.tracing() && depth) {
-        swofty::log("[postfx] depth binding f=%u path=%s texture=%p source=%p recorded=%u",
-                    pipeline.frame_count, copy.texture ? "copy" : "direct", static_cast<void *>(depth),
-                    static_cast<void *>(copy.texture ? copy.source : depth), copy.recorded_frame);
-    }
+    if (pipeline.report.tracing() && depth)
+        swofty::log("[postfx] depth binding f=%u path=%s texture=%p", pipeline.frame_count,
+                    depth_copied ? "copy" : "direct", static_cast<void *>(depth));
     D3D12_RESOURCE_STATES depth_read = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    bool depth_moved = depth && !copy.texture && !(w.depth_state & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    bool depth_moved = depth && !depth_copied && !(w.depth_state & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     if (depth_moved)
         transition(l, depth, w.depth_state, depth_read);
     bool timed = queries && query_readback;
@@ -394,7 +392,7 @@ bool PassRecorder::record(const Where &w, int k)
         const UINT srv_size = depth_offset ? depth_offset + UINT(sizeof(d3d12::DepthProjectionUpload)) : data_size;
         if (depth && depth_offset) {
             auto *upload = reinterpret_cast<d3d12::DepthProjectionUpload *>(s.data_at + data_offset + depth_offset);
-            s.depth_uploads.push_back(d3d12::depth_writer_read(l, depth, copy.texture != nullptr, upload));
+            s.depth_uploads.push_back(d3d12::depth_writer_read(l, depth, depth_copied, upload));
         }
         live_i++;
         ID3D12Resource *out = p.output < 0 ? wk.pic[next] : pipeline.frame.tex_of(size_t(p.output), k);

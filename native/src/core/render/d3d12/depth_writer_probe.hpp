@@ -13,6 +13,7 @@ namespace render::d3d12 {
 using DepthResourceFilter = bool (*)(ID3D12Resource *);
 bool arm_depth_writer_probe(DepthResourceFilter filter);
 void depth_writer_target(ID3D12GraphicsCommandList *list, const D3D12_CPU_DESCRIPTOR_HANDLE *dsv);
+void depth_writer_invalidate_copy(ID3D12Resource *copy);
 void depth_writer_copy(ID3D12GraphicsCommandList *list, ID3D12Resource *source, ID3D12Resource *copy);
 void depth_writer_texture_write(ID3D12GraphicsCommandList *list, ID3D12Resource *target);
 void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists);

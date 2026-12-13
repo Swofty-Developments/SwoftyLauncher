@@ -29,13 +29,7 @@ public:
                 const ResourceWatch &watched, std::recursive_mutex &lock, RetireQueue &retired, const unsigned &frame_count);
     // A place without readable depth asks for the copy: copies go on being made, and the copy is returned when
     // the game wrote its depth buffer this frame or the one before.
-    struct Snapshot {
-        ID3D12Resource *texture = nullptr;
-        ID3D12Resource *source = nullptr;
-        unsigned recorded_frame = 0;
-    };
-    // Called under the pipeline lock, like publication in record().
-    Snapshot fresh(unsigned frame_count);
+    ID3D12Resource *fresh(unsigned frame_count);
 
 private:
     static constexpr unsigned FRAMES = 120;
@@ -44,8 +38,8 @@ private:
     ID3D12Resource *for_source(ID3D12Resource *src, const D3D12_RESOURCE_DESC &d, const GpuContext &gpu, RetireQueue &retired,
                                unsigned frame_count);
 
-    Snapshot snapshot;
-    ID3D12Resource *copy = nullptr;
+    std::atomic<ID3D12Resource *> copy{nullptr};
+    std::atomic<unsigned> copied_at{0}; // frame_count when a copy was last recorded
     std::atomic<unsigned> until{0};     // copies are made until this frame: passes ran without readable depth
     ID3D12Resource *copy_of = nullptr;  // the game's buffer the copy matches, compared, not held; under lock
     D3D12_RESOURCE_DESC copy_desc{};

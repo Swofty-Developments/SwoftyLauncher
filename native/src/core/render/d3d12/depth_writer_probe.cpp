@@ -456,6 +456,14 @@ void depth_writer_target(ID3D12GraphicsCommandList *list, const D3D12_CPU_DESCRI
     }
 }
 
+void depth_writer_invalidate_copy(ID3D12Resource *copy)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    copies.erase(copy);
+}
+
 void depth_writer_copy(ID3D12GraphicsCommandList *list, ID3D12Resource *source, ID3D12Resource *copy)
 {
     if (!enabled)
