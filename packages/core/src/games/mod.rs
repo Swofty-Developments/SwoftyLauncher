@@ -421,6 +421,8 @@ pub struct Installed {
     pub icon: Option<PathBuf>,
     /// It adds content custom levels use, so a level can list it.
     pub level_content: bool,
+    /// The game's own tracks it takes the place of in every career, by slot key ([`store::Shelved::stock_tracks`]).
+    pub stock_tracks: Vec<String>,
 }
 
 /// An installed addon folder the store can't read, with why.

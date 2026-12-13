@@ -552,6 +552,16 @@ impl Shell {
         };
         let author = (!m.author.is_empty()).then(|| trf!("by {author}", author = m.author));
         let conflicts = self.side_conflict_lines(&id, p, cx);
+        let stock = a.stock_tracks.iter().map(|slot| {
+            h_flex()
+                .gap(px(6.))
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(p.warning)
+                .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
+                .child(div().min_w_0().truncate().child(stock_track_text(slot)))
+                .into_any_element()
+        });
         let used = crate::features::levels::used_text(self.levels_using(&m.id));
         let toggle = {
             let id = id.clone();
@@ -646,6 +656,7 @@ impl Shell {
                                     .truncate()
                                     .child(d)
                             }))
+                            .children(stock)
                             .children(conflicts),
                     )
                     .child(menu)
@@ -802,6 +813,15 @@ fn words(id: &str) -> String {
         .replace(['_', '-'], " ")
 }
 
+/// What the Library says on a track addon in a stock track's own slot, `slot`: it isn't ready, since the stock track
+/// is gone from every career.
+fn stock_track_text(slot: &str) -> String {
+    trf!(
+        "Not ready: it replaces {track} in every career, the ones you have too",
+        track = title(&words(slot))
+    )
+}
+
 /// `words` with each word's first letter upper case: a track slot's id reads "Paul Ricard".
 fn title(words: &str) -> String {
     words
@@ -830,7 +850,7 @@ fn lower_first(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::conflict_thing;
+    use super::{conflict_thing, stock_track_text};
     use swofty_core::games::{Conflict, Won};
 
     fn conflict(registry: &str, target: &str) -> Conflict {
@@ -841,6 +861,14 @@ mod tests {
             winner: "b".into(),
             by: Won::LoadOrder,
         }
+    }
+
+    #[test]
+    fn a_track_in_a_stock_slot_is_not_ready() {
+        assert_eq!(
+            stock_track_text("spa_francorchamps"),
+            "Not ready: it replaces Spa Francorchamps in every career, the ones you have too"
+        );
     }
 
     #[test]

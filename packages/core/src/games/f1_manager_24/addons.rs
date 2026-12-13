@@ -53,6 +53,10 @@ impl Shelved for Manifest {
         Manifest::listing(self)
     }
 
+    fn stock_tracks(&self, dir: &Path) -> Vec<String> {
+        super::tracks::stock_slots(dir)
+    }
+
     fn conflicts(dir: &Path) -> Vec<Conflict> {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }

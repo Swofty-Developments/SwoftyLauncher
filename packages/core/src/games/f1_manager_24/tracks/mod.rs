@@ -4,6 +4,7 @@
 //! and pictures become `string` and `image` records for the runtime. Records come in settled: one per slot.
 
 pub mod assets;
+pub mod careers;
 pub mod component;
 pub mod generate;
 pub mod reverse;
@@ -132,6 +133,37 @@ impl Slot {
     pub fn level(&self) -> String {
         format!("F1Manager24/Content/Circuits/{0}/Lvl_{0}.umap", self.folder)
     }
+}
+
+/// The stock tracks whose own slots the `track` records of the addon folder `dir` take, by slot key in slot order: such
+/// a track takes the stock one's place in every career, the ones the player already has too.
+pub fn stock_slots(dir: &Path) -> Vec<String> {
+    let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
+        return Vec::new();
+    };
+    let mut slots: Vec<&Slot> = Vec::new();
+    for file in files.flatten().map(|f| f.path()) {
+        if !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")) {
+            continue;
+        }
+        let Ok(doc) = crate::read_json::<Value>(&file) else {
+            continue;
+        };
+        let records = doc.get("records").and_then(Value::as_array).into_iter().flatten();
+        for r in records.filter(|r| r.get("registry").and_then(Value::as_str) == Some("track")) {
+            if let Some(slot) = r
+                .pointer("/data/slot")
+                .and_then(Value::as_str)
+                .and_then(Slot::by_key)
+                .filter(|s| s.raced)
+            {
+                slots.push(slot);
+            }
+        }
+    }
+    slots.sort_by_key(|s| s.id);
+    slots.dedup();
+    slots.iter().map(|s| s.key.to_owned()).collect()
 }
 
 /// The picture variants of `TrackUtil.getTrackImage`, in its `TrackImage` order: the record's field, the runtime's

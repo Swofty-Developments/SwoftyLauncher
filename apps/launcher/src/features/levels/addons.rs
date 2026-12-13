@@ -592,6 +592,7 @@ mod tests {
             enabled,
             icon: None,
             level_content: true,
+            stock_tracks: Vec::new(),
         }
     }
 

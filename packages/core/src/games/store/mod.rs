@@ -47,6 +47,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     fn level_content(&self) -> bool {
         false
     }
+    /// The game's own tracks it takes the place of in every career, by slot key, for the addon in `dir`: the Library
+    /// shows it as not ready.
+    fn stock_tracks(&self, _dir: &Path) -> Vec<String> {
+        Vec::new()
+    }
 
     /// The conflicts between the addons that the last build of the game's folder in the data folder, `dir`, found.
     fn conflicts(_dir: &Path) -> Vec<Conflict> {
@@ -501,6 +506,7 @@ pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
         dir: a.dir.clone(),
         enabled: a.enabled,
         level_content: a.manifest.level_content(),
+        stock_tracks: a.manifest.stock_tracks(&a.dir),
     }
 }
 
