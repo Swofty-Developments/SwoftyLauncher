@@ -1877,9 +1877,22 @@ fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Ve
         let quoted: Vec<String> = columns.iter().map(|n| format!("quote(\"{n}\")")).collect();
         let keyed = columns.iter().any(|n| n == "TrackID");
         let ids: Vec<String> = new.iter().map(u32::to_string).collect();
-        let filter = match keyed && !ids.is_empty() {
-            true => format!(" WHERE \"TrackID\" NOT IN ({})", ids.join(", ")),
-            false => String::new(),
+        let mut parts: Vec<String> = Vec::new();
+        if keyed && !ids.is_empty() {
+            parts.push(format!("\"TrackID\" NOT IN ({})", ids.join(", ")));
+        }
+        if !ids.is_empty() && columns.iter().any(|n| n == "StaffID") {
+            parts.push("\"StaffID\" < 536".to_owned());
+        }
+        if !ids.is_empty() && t != "Races" && columns.iter().any(|n| n == "RaceID") {
+            parts.push(format!(
+                "\"RaceID\" NOT IN (SELECT RaceID FROM Races WHERE TrackID IN ({}))",
+                ids.join(", ")
+            ));
+        }
+        let filter = match parts.is_empty() {
+            true => String::new(),
+            false => format!(" WHERE {}", parts.join(" AND ")),
         };
         let sql = format!(
             "SELECT {} FROM \"{}\"{filter}",
