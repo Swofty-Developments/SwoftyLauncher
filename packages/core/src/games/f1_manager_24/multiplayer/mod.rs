@@ -255,6 +255,18 @@ pub struct Room {
     /// The module runs live sessions and asks `native.grant` for them while one starts. A room read from a module that
     /// doesn't say so arms no native capability.
     pub live: bool,
+    /// The teams no player manages, with the career's names for them. None from an older server or module, or before
+    /// the room knows its players.
+    pub open_seats: Option<Vec<OpenSeat>>,
+}
+
+/// A team in the room's career that no player manages yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct OpenSeat {
+    /// The Formula 1 team id, 1 to 10.
+    pub team: i64,
+    pub name: String,
 }
 
 impl Room {
@@ -476,6 +488,37 @@ pub struct Listed {
     pub host: Option<ListedHost>,
     pub members: u32,
     pub max_members: u32,
+    /// The room's players, host first; empty from an older server.
+    pub players: Vec<ListedPlayer>,
+    /// Where the room's career is, as its host's launcher last reported it. None from an older server, or before the
+    /// career is shared.
+    pub career: Option<ListedCareer>,
+}
+
+/// A player of a listed room.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ListedPlayer {
+    pub id: String,
+    pub name: String,
+    pub avatar: Option<String>,
+    pub host: bool,
+    /// The viewer's friend.
+    pub friend: bool,
+    /// The Formula 1 team they manage, once their game has synced.
+    pub team: Option<i64>,
+}
+
+/// A listed room's career: its season, its round of the season and its game day, and how many addons it plays with.
+/// Each is absent when the host's launcher didn't report it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ListedCareer {
+    pub season: Option<i64>,
+    pub round: Option<i64>,
+    pub rounds: Option<i64>,
+    pub day: Option<i64>,
+    pub addon_count: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

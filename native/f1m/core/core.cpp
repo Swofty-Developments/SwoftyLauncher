@@ -136,6 +136,9 @@ int Core::start(const Env &env)
         return it == rows_.end() ? std::string("not in the database") : it->second.why;
     };
     table_.compute(in);
+    if (arm_.armed("track.ai_base") && arm_.track_bases.empty())
+        table_.set_unavailable("track.ai_base", "no track_slots entry names a base track");
+    live().set_track_bases(arm_.track_bases);
     live().start(
         env.platform, rows_, table_, [this](std::string_view event, const std::string &json) { emit(event, json); },
         [](const std::string &line) { log().line("%s", line.c_str()); });
