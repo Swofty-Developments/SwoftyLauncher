@@ -204,6 +204,8 @@ core/capacity/smallblock_fallback_attach.inc: void install() => none
 core/capacity/smallblock_fallback_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam smallblock lockfree capacity fallback")) => mid image steam_1_0_145 COMMIT_READ_RVA
 core/capacity/car_distance_buffer_attach.inc: void install() => none
 core/capacity/car_distance_buffer_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics distance buffer")) => mid image steam_1_0_145 DEFAULT_STORE_RVA NEAR_STORE_RVA PTR_LOAD_RVA
+core/capacity/difficulty_car_table_attach.inc: void install() => none
+core/capacity/difficulty_car_table_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_apply)); => inline image steam_1_0_145 THUNK_RVA
 core/capacity/plans_car_physics_slots.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 CTOR_END_RVA INIT_STEP_RVA UNREG_STEP_RVA FRAME_STRIDE_RVA
 core/capacity/plans_car_physics_slots.cpp: auto inl = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_slot_float)); => inline image steam_1_0_145 SLOT_FLOAT_THUNK_RVA
 core/capacity/result_rows_attach.inc: void install() => none

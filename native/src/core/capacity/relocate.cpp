@@ -1,5 +1,6 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
+#include "core/capacity/port_logic.hpp"
 #include "core/capacity/overtake_stats_logic.hpp"
 #include "core/capacity/ruleset_entries_logic.hpp"
 #include "core/capacity/session_bounds_logic.hpp"
@@ -1146,6 +1147,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/particle_cars_clamp_attach.inc"
 #include "core/capacity/smallblock_fallback_attach.inc"
 #include "core/capacity/car_distance_buffer_attach.inc"
+#include "core/capacity/difficulty_car_table_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
@@ -1217,6 +1219,7 @@ void apply_all()
     particle_cars_clamp_attach::install();
     smallblock_fallback_attach::install();
     car_distance_buffer_attach::install();
+    difficulty_car_table_attach::install();
     strategy_replay_bound_attach::install();
     replay_chunks_attach::install();
     result_rows_attach::install();
