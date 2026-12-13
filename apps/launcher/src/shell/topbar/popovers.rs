@@ -2,7 +2,7 @@ use crate::ui::scale::{Hit, fixed, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
@@ -320,20 +320,20 @@ impl Shell {
                                         })),
                                 )
                             })
-                            .when(has_history && tab == NoticeTab::Launcher, |d| {
-                                d.child(
-                                    Button::new("clear-notices")
-                                        .ghost()
-                                        .tap_sm()
-                                        .label(tr("Clear all"))
-                                        .on_click(cx.listener(|_, _, _, cx| {
-                                            cx.update_global(|n: &mut crate::shell::notices::Notices, _| {
-                                                n.clear()
-                                            });
-                                            cx.notify();
-                                        })),
-                                )
-                            }),
+                            .child(
+                                Button::new("clear-notices")
+                                    .ghost()
+                                    .tap_sm()
+                                    .label(tr("Clear all"))
+                                    .disabled(!has_history && social.is_empty())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.social.clear_notifications();
+                                        cx.update_global(|n: &mut crate::shell::notices::Notices, _| {
+                                            n.clear()
+                                        });
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(filter),
             )
