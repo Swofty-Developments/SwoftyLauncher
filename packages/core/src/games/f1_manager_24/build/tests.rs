@@ -2327,8 +2327,15 @@ fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track(
         ]),
     );
     let built = run_std(&t, &stock, &std_lib);
-    assert!(!built.warnings.iter().any(|w| w.contains("nurburgring")), "{:?}", built.warnings);
-    let career = rows_of(&built.careers[0].path, "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID");
+    assert!(
+        !built.warnings.iter().any(|w| w.contains("nurburgring")),
+        "{:?}",
+        built.warnings
+    );
+    let career = rows_of(
+        &built.careers[0].path,
+        "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID",
+    );
     assert_eq!(career[0].1, "42");
     assert_eq!(career[1].1, "58");
     let (stock_rows, _) = container_volta(&built, &t.0);
@@ -2338,6 +2345,9 @@ fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track(
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
     let (schemas, _) = Schemas::built_in().with_dir(&dir);
     let set = json!({ "table": "T", "where": { "a": 1 }, "values": { "b": 2 } });
-    assert_eq!(dbs(&schemas, json!({ "set": set, "when": { "track": ["a", "b"] } })), Ok(()));
+    assert_eq!(
+        dbs(&schemas, json!({ "set": set, "when": { "track": ["a", "b"] } })),
+        Ok(())
+    );
     assert!(dbs(&schemas, json!({ "set": set, "when": {} })).is_err());
 }

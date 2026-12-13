@@ -686,7 +686,10 @@ fn scope_to_tracks(kept: &mut Vec<Record>) {
         .collect();
     kept.retain(|r| {
         let wanted = tracks_of(&r.data);
-        wanted.is_empty() || wanted.iter().any(|w| known.iter().any(|(key, id)| w == key || w == id))
+        wanted.is_empty()
+            || wanted
+                .iter()
+                .any(|w| known.iter().any(|(key, id)| w == key || w == id))
     });
 }
 
