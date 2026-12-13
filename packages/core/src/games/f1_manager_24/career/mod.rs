@@ -637,13 +637,30 @@ impl Career {
     /// `root`'s backups; gives the backup's path. The load screen's description is brought up to date with the
     /// database: the date, the team, the manager's name and the next race.
     pub fn save(&mut self, root: &Path) -> Result<Option<PathBuf>> {
+        self.save_in(root, &mut None)
+    }
+
+    /// [`Career::save`] for an editing session that writes many times: the file is copied into the backups only when
+    /// `session` holds no backup yet, and the copy's path is kept there, so the backups hold the save as the session
+    /// found it and not one copy for each write. Gives the backup this write made.
+    pub fn save_in(&mut self, root: &Path, session: &mut Option<PathBuf>) -> Result<Option<PathBuf>> {
         if !self.dirty() {
             return Ok(None);
         }
         let mut save = self.save.clone();
         save.db = self.db.bytes()?;
         describe(&self.db, &mut save)?;
-        let backup = saves::write(root, &self.path, &save)?;
+        let backup = match session {
+            Some(_) => {
+                saves::write_kept(&self.path, &save)?;
+                None
+            }
+            None => {
+                let made = saves::write(root, &self.path, &save)?;
+                session.clone_from(&made);
+                made
+            }
+        };
         self.save = save;
         self.undo.clear();
         self.changes.clear();

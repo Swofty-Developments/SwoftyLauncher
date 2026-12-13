@@ -1,6 +1,6 @@
 //! The DB Editor while F1 Manager 2024 runs. The game keeps the career it loaded and writes it back at its next save,
 //! so the editor only reads until the game closes. If the game saved over the open career meanwhile, the editor reads
-//! it again, or, when edits wait to be saved, asks whether to keep the game's save or the edits. A multiplayer room's
+//! it again and never writes over the game's save. A multiplayer room's
 //! career is the host's to edit: on a player's launcher the editor only reads it, and on the host's launcher saving
 //! the room's save sends the edit to the players.
 
@@ -8,21 +8,20 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, h_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, RoomCareer};
 use swofty_i18n::{tr, trf};
 
 use super::Opened;
+use super::autosave::Autosave;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::Callout;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::tokens::space::GUTTER;
 
-/// The banner's text while the game runs; Save gives the same refusal when it finds the game running.
+/// The banner's text while the game runs; a write gives the same refusal when it finds the game running.
 pub(crate) fn running_text() -> &'static str {
     tr(
         "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.",
@@ -34,9 +33,6 @@ pub(crate) fn running_text() -> &'static str {
 pub(crate) struct Gate {
     /// F1 Manager 2024 is running.
     pub(crate) game: bool,
-    /// The game saved over the open career while it ran, and the player hasn't yet chosen between the game's save and
-    /// the edits made before.
-    pub(crate) saved_over: bool,
     /// What the open save is to the multiplayer room this launcher is in.
     pub(crate) room: RoomCareer,
 }
@@ -44,12 +40,11 @@ pub(crate) struct Gate {
 impl Gate {
     /// Why nothing can be changed now, short enough for a button's tooltip; None when edits can be made.
     pub(crate) fn why(&self) -> Option<&'static str> {
-        match (self.game, self.saved_over, self.room) {
-            (true, _, _) => Some(tr("Close F1 Manager 2024 to edit")),
-            (false, _, RoomCareer::Member) => Some(tr("Only the host can edit a room career")),
-            (false, _, RoomCareer::Copy) => Some(tr("Open the room's own save to edit this career")),
-            (false, true, _) => Some(tr("Reload the career or keep your copy first")),
-            (false, false, _) => None,
+        match (self.game, self.room) {
+            (true, _) => Some(tr("Close F1 Manager 2024 to edit")),
+            (false, RoomCareer::Member) => Some(tr("Only the host can edit a room career")),
+            (false, RoomCareer::Copy) => Some(tr("Open the room's own save to edit this career")),
+            (false, _) => None,
         }
     }
 
@@ -126,19 +121,16 @@ pub(crate) fn editable(saving: bool, gate: Gate, open: bool) -> bool {
 /// What happens to the open career when the game closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OnClose {
-    /// The game didn't write the save: editing carries on.
+    /// The game didn't write the save: editing carries on, and edits that waited are written.
     Carry,
-    /// The game wrote it and no edits wait to be saved: it is read again.
+    /// The game wrote it: it is read again, and edits that waited are dropped rather than written over it.
     Reload,
-    /// The game wrote it while edits wait to be saved: the player chooses.
-    Ask,
 }
 
-pub(crate) fn on_close(written: bool, dirty: bool) -> OnClose {
-    match (written, dirty) {
-        (false, _) => OnClose::Carry,
-        (true, false) => OnClose::Reload,
-        (true, true) => OnClose::Ask,
+pub(crate) fn on_close(written: bool) -> OnClose {
+    match written {
+        false => OnClose::Carry,
+        true => OnClose::Reload,
     }
 }
 
@@ -170,7 +162,7 @@ impl Opened {
 
 impl Shell {
     /// Follows F1 Manager 2024 starting and closing, as the game probe sees it.
-    pub(crate) fn career_game_running(&mut self, running: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn career_game_running(&mut self, running: bool, cx: &mut Context<Self>) {
         let e = &mut self.save_editor;
         if e.gate.game == running {
             return;
@@ -189,16 +181,15 @@ impl Shell {
         if e.saving {
             return;
         }
-        match on_close(open.written_elsewhere(), open.dirty()) {
-            OnClose::Carry => {}
-            OnClose::Reload => self.career_reread(true, window, cx),
-            OnClose::Ask => self.save_editor.gate.saved_over = true,
+        match on_close(open.written_elsewhere()) {
+            OnClose::Carry => self.career_save(cx),
+            OnClose::Reload => self.career_reread(true, cx),
         }
     }
 
     /// Reads the open career again from its save, at the same place, dropping edits not saved; `told` says so in a
     /// notice.
-    pub(crate) fn career_reread(&mut self, told: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn career_reread(&mut self, told: bool, cx: &mut Context<Self>) {
         let Some(open) = self.save_editor.open.as_ref() else {
             return;
         };
@@ -210,7 +201,7 @@ impl Shell {
         }
         self.save_editor.opening = Some(path.clone());
         let started = Instant::now();
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
                 .spawn({
@@ -218,7 +209,7 @@ impl Shell {
                     async move { Career::open(&path).map_err(|e| e.to_string()) }
                 })
                 .await;
-            this.update_in(cx, |this, _, cx| {
+            this.update(cx, |this, cx| {
                 this.save_editor.opening = None;
                 this.career_reread_done(path, read, told, started, cx);
             })
@@ -257,34 +248,29 @@ impl Shell {
             path.display(),
             started.elapsed().as_millis()
         ));
+        let lost = open.dirty();
         open.career = Some(career);
+        open.auto = Autosave::default();
         open.stamp = Stamp::of(&path);
         open.found = None;
         open.person = None;
         open.inbox.letter = None;
-        self.save_editor.gate.saved_over = false;
         self.save_editor.cell = None;
         self.save_editor.bulk = None;
         if told {
-            post(
-                Notification::info(trf!(
+            let text = match lost {
+                true => trf!(
+                    "F1 Manager 2024 saved {name} while it was open, so the editor read it again. Edits the editor hadn't written yet were dropped.",
+                    name = open.name
+                ),
+                false => trf!(
                     "F1 Manager 2024 saved {name} while it was open, so the editor read it again.",
                     name = open.name
-                )),
-                cx,
-            );
+                ),
+            };
+            post(Notification::info(text), cx);
         }
         self.career_reload(cx);
-    }
-
-    /// Keeps the edits made before the game saved over the career; Save then replaces the game's save, after the
-    /// usual backup.
-    pub(crate) fn career_keep_copy(&mut self, cx: &mut Context<Self>) {
-        if let Some(open) = self.save_editor.open.as_mut() {
-            open.stamp = open.career.as_ref().and_then(|c| Stamp::of(&c.path));
-        }
-        self.save_editor.gate.saved_over = false;
-        cx.notify();
     }
 
     /// Sets what the open save is to the room this launcher is in, and tells the module when the host's editor opens
@@ -341,36 +327,10 @@ impl Shell {
     }
 
     /// The banner at the top of the DB Editor while the game holds it, or nothing.
-    pub(crate) fn career_gate_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn career_gate_banner(&self) -> Option<AnyElement> {
         let gate = self.save_editor.gate;
         let callout = if gate.game {
             Callout::warning(running_text()).icon(IconName::Gamepad2)
-        } else if gate.saved_over && self.save_editor.open.is_some() {
-            let busy = self.save_editor.opening.is_some();
-            Callout::warning(tr(
-                "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.",
-            ))
-            .actions(
-                h_flex()
-                    .gap(px(8.))
-                    .child(
-                        Button::new("career-saved-over-reload")
-                            .primary()
-                            .tap_sm()
-                            .icon(IconName::RefreshCw)
-                            .label(tr("Reload"))
-                            .loading(busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.career_reread(false, window, cx))),
-                    )
-                    .child(
-                        Button::new("career-saved-over-keep")
-                            .outline()
-                            .tap_sm()
-                            .label(tr("Keep editing my copy"))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.career_keep_copy(cx))),
-                    ),
-            )
         } else if self.save_editor.open.is_some()
             && let Some(text) = self.career_room_text()
         {
@@ -401,7 +361,7 @@ impl Shell {
         Some(match self.save_editor.gate.room {
             RoomCareer::Not => return None,
             RoomCareer::Host => trf!(
-                "This is the career of room {code}. Saving sends your edit to the players, who take it before their next session; their changes wait while it is open here.",
+                "This is the career of room {code}. Each edit is saved and sent to the players, who take it before their next session; their changes wait while it is open here.",
                 code = code
             ),
             RoomCareer::Member => trf!(
@@ -422,28 +382,20 @@ mod tests {
     use core::prelude::v1::test;
 
     #[test]
-    fn nothing_changes_while_the_game_runs_or_waits_on_a_choice() {
+    fn nothing_changes_while_the_game_runs() {
         let free = Gate::default();
         let running = Gate {
             game: true,
             ..Gate::default()
         };
-        let choosing = Gate {
-            saved_over: true,
-            ..Gate::default()
-        };
         assert!(editable(false, free, true));
         assert!(!editable(false, running, true));
-        assert!(!editable(false, choosing, true));
         assert!(!editable(true, free, true));
         assert!(!editable(false, free, false));
         assert_eq!(free.why(), None);
         assert!(running.why().is_some());
-        assert!(choosing.why().is_some());
-        assert_ne!(running.why(), choosing.why());
         let both = Gate {
             game: true,
-            saved_over: true,
             room: RoomCareer::Member,
         };
         assert_eq!(both.why(), running.why());
@@ -570,11 +522,9 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_game_that_saved_reloads_or_asks_when_edits_wait() {
-        assert_eq!(on_close(false, false), OnClose::Carry);
-        assert_eq!(on_close(false, true), OnClose::Carry);
-        assert_eq!(on_close(true, false), OnClose::Reload);
-        assert_eq!(on_close(true, true), OnClose::Ask);
+    fn a_closed_game_that_saved_is_read_again_and_one_that_did_not_lets_edits_be_written() {
+        assert_eq!(on_close(false), OnClose::Carry);
+        assert_eq!(on_close(true), OnClose::Reload);
     }
 
     #[test]

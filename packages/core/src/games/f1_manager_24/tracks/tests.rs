@@ -2052,7 +2052,7 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
     let (a, b) = (dir.0.join("stock.db"), dir.0.join("built.db"));
     std::fs::write(&a, &stock_db).unwrap();
     std::fs::write(&b, &built.db).unwrap();
-    let stock_rows = rows_of(&Connection::open(a).unwrap(), &[]);
+    let stock_rows = rows_of(&Connection::open(a).unwrap(), &ids);
     let built_rows = rows_of(&Connection::open(b).unwrap(), &ids);
     assert_eq!(
         stock_rows.keys().collect::<Vec<_>>(),

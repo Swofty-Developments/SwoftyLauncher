@@ -323,8 +323,36 @@ impl Shell {
     fn guard_close(window: &mut Window, cx: &mut Context<Self>) {
         let shell = cx.entity().downgrade();
         let confirming = Rc::new(std::cell::Cell::new(false));
+        let writing = Rc::new(std::cell::Cell::new(false));
         window.on_window_should_close(cx, move |window, cx| {
             if shell.update(cx, |s, _| s.data_move_locked()).unwrap_or(false) {
+                return false;
+            }
+            if shell.update(cx, |s, _| s.career_pending()).unwrap_or(false) {
+                if !writing.replace(true) {
+                    let handle = window.window_handle();
+                    let writing = writing.clone();
+                    let weak = shell.clone();
+                    shell.update(cx, |s, cx| s.career_save(cx)).ok();
+                    cx.spawn(async move |cx| {
+                        let started = Instant::now();
+                        while started.elapsed() < crate::features::save_editor::PATIENCE
+                            && weak
+                                .update(cx, |s, _| s.career_pending() && s.career_can_write())
+                                .unwrap_or(false)
+                        {
+                            cx.background_executor()
+                                .timer(crate::features::save_editor::POLL)
+                                .await;
+                        }
+                        let downloads = weak.update(cx, |s, _| s.download_pending()).unwrap_or(0);
+                        if downloads == 0 {
+                            handle.update(cx, |_, window, _| window.remove_window()).ok();
+                        }
+                        writing.set(false);
+                    })
+                    .detach();
+                }
                 return false;
             }
             let pending = shell.update(cx, |s, _| s.download_pending()).unwrap_or(0);
