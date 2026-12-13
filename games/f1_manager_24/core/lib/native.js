@@ -2,8 +2,10 @@
 // std: one WebSocket at a time to 127.0.0.1:47830-47839 at /swofty/std/hello, asking for the hello once. Only the
 // opening and the hello run as a job of the core's loopback queue (lib/http.js); after that the socket is outside it.
 // hello() closes the socket again. connect() keeps it open and hands it over ({ port, socket, hello }, with no handlers
-// left on it) for std.native's one persistent socket. A page without WebSocket reads the hello with a plain GET
-// (hello() only). Nothing found after three passes resolves to null.
+// left on it) for std.native's one persistent socket. A probe waits for its turn in a full queue rather than skipping
+// the port. hello() and the first connect() make three passes; each later connect() (a reconnect) makes one, starting
+// at the port that answered last. Nothing found resolves to null. A page without WebSocket reads the hello with a
+// plain GET (hello() only); there connect() answers null at once.
 define(["require", "exports", "./http"], function (require, exports, http) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -16,6 +18,8 @@ define(["require", "exports", "./http"], function (require, exports, http) {
     const PASSES = 3;
     const PASS_GAP_MS = 5000;
     let pending = null;
+    let lastPort = 0;
+    let connectTried = false;
 
     function ours(hello) {
         return hello && typeof hello === "object" && hello.name === NAME ? hello : null;
@@ -69,32 +73,47 @@ define(["require", "exports", "./http"], function (require, exports, http) {
             .then((reply) => (reply.status === 200 ? ours(reply.json) : null), () => null);
     }
 
-    function scan(port, keep) {
-        if (port > LAST_PORT)
-            return Promise.resolve(null);
-        const socket = typeof WebSocket !== "undefined";
-        if (keep && !socket)
-            return Promise.resolve(null);
-        const ask = socket ? () => http.exclusive(() => overSocket(port, keep), null, PORT_TIMEOUT_MS) : () => overGet(port);
-        return ask().then((found) => found || scan(port + 1, keep), () => scan(port + 1, keep));
+    function ports(first) {
+        const out = first ? [first] : [];
+        for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
+            if (port !== first)
+                out.push(port);
+        }
+        return out;
     }
 
-    function attempt(n, keep) {
-        return scan(FIRST_PORT, keep).then((found) => {
-            if (found || n + 1 >= PASSES)
+    function scan(list, i, keep) {
+        if (i >= list.length)
+            return Promise.resolve(null);
+        const port = list[i];
+        const ask = typeof WebSocket !== "undefined" ? () => http.exclusive(() => overSocket(port, keep), null, PORT_TIMEOUT_MS, true) : () => overGet(port);
+        return ask().then((found) => found || scan(list, i + 1, keep), () => scan(list, i + 1, keep));
+    }
+
+    function attempt(n, passes, list, keep) {
+        return scan(list, 0, keep).then((found) => {
+            if (found || n + 1 >= passes)
                 return found;
-            return new Promise((resolve) => setTimeout(resolve, PASS_GAP_MS)).then(() => attempt(n + 1, keep));
+            return new Promise((resolve) => setTimeout(resolve, PASS_GAP_MS)).then(() => attempt(n + 1, passes, list, keep));
         });
     }
 
     function hello() {
         if (!pending)
-            pending = attempt(0, false);
+            pending = attempt(0, PASSES, ports(0), false);
         return pending;
     }
 
     function connect() {
-        const opened = attempt(0, true);
+        if (typeof WebSocket === "undefined")
+            return Promise.resolve(null);
+        const passes = connectTried ? 1 : PASSES;
+        connectTried = true;
+        const opened = attempt(0, passes, ports(lastPort), true).then((c) => {
+            if (c)
+                lastPort = c.port;
+            return c;
+        });
         if (!pending)
             pending = opened.then((c) => (c ? c.hello : null));
         return opened;

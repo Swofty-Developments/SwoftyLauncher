@@ -183,12 +183,15 @@ skip the queue.
   job still running a second after its limit is given up the same way.
 - At most 8 requests wait. A poll or an option save carries a key; a newer one replaces the waiting one with the same
   key. When the queue is full the oldest waiting keyed request is dropped, and with none to drop the new request is
-  refused. A dropped poll runs again at its next tick; a refused save is logged on the addon like a 4xx.
+  refused. A dropped poll runs again at its next tick; a refused save is logged on the addon like a 4xx. A native
+  port's probe is never refused: it waits its turn, so a busy queue can't make the core miss the native.
 - The queue is per view: each Gameface view runs its own core, so views open at the same time each keep to one
   request of their own.
 - WebSockets stay out of it, except the native hello's opening: `guardPage` wraps only `XMLHttpRequest`, and a socket
   from `native.connect()` leaves the queue once its hello is answered. That is the socket `std.native` keeps (one per
-  view, call id 1 already used by the hello), so its traffic never waits behind an XHR.
+  view, call id 1 already used by the hello), so its traffic never waits behind an XHR. The first `connect()` looks
+  three times, 5 s apart, like the hello; a reconnect looks once, starting at the port that answered last, so a
+  native that is gone costs the queue one pass per retry.
 - A minute after the view starts, and every 10 minutes after, the log says how it went: `loopback: <n> requests, one
   at a time; <n> timed out, <n> dropped, <n> refused, at most <n> waiting`.
 
