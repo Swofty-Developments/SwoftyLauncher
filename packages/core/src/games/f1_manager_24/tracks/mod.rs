@@ -130,10 +130,10 @@ pub const MAX_ID: u32 = 28;
 /// The highest id a track can have: a save's description keeps the next race's track in a signed byte.
 pub const LAST_ID: u32 = 127;
 /// Whether this launcher builds tracks with an id of their own (`"slot": "new"`). The game knows ids past [`MAX_ID`]
-/// only through Swofty Std native's `track.slots`, which the build arms with each such track's name and id, and
-/// neither that nor a track at [`COUNT_ID`] is proven in game yet. Until then such a track is left out whole, and the
+/// only through Swofty Std native's `track.slots`, which the build arms with each such track's name and id; a career
+/// raced `Swofty29` live through it (re's box run 20261213-040524-re). Off, such a track is left out whole, and the
 /// Library shows its addon as not ready.
-pub const NEW_SLOTS: bool = false;
+pub const NEW_SLOTS: bool = true;
 
 /// The slots past the stock tracks made so far, by id; each is made once and kept.
 static NEW: Mutex<BTreeMap<u32, &'static Slot>> = Mutex::new(BTreeMap::new());
