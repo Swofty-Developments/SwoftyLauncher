@@ -12,6 +12,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     const ADDON_TIMEOUT_MS = 15000;
     const ENGINE_TIMEOUT_MS = 60000;
     const RENDER_TIMEOUT_MS = 120000;
+    const LOOPBACK_FIRST_REPORT_MS = 60000;
+    const LOOPBACK_REPORT_MS = 600000;
     const EARLY_MODULES = {
         preact: "common/lib/preact",
         Engine: "common/core/Engine",
@@ -478,7 +480,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 }
             },
             refused: (addon, key, err) => {
-                log.scoped(addon).warn("the launcher refused " + key + " (" + err.message + "): it stays as it is in the launcher");
+                log.scoped(addon).warn("the change to " + key + " did not reach the launcher (" + err.message + "): it stays as it is in the launcher");
             },
             status: (up, err) => {
                 if (up)
@@ -1283,8 +1285,18 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }).catch((e) => log.core.error("the home panel failed", e));
     }
 
+    function reportLoopback() {
+        const s = http.stats();
+        if (s.started)
+            log.core.info("loopback: " + s.started + " requests, one at a time; " + s.timedOut + " timed out, " + s.dropped + " dropped, "
+                + s.refused + " refused, at most " + s.maxWaiting + " waiting");
+        setTimeout(reportLoopback, LOOPBACK_REPORT_MS);
+    }
+
     function boot() {
         status.view = viewName();
+        http.guardPage();
+        setTimeout(reportLoopback, LOOPBACK_FIRST_REPORT_MS);
         log.core.info("Swofty Std " + STD_VERSION + " (core " + VERSION + ") starting in " + status.view + " (" + baseUrl() + ")");
         try {
             style.link(baseUrl() + "css/core.css", "core-css");

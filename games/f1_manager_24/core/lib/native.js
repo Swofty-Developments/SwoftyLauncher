@@ -1,5 +1,6 @@
 // Swofty Std native's hello (STD-native.md), read by the core itself until lane mp's std.native lands in the runtime
-// std: one WebSocket at a time to 127.0.0.1:47830-47839 at /swofty/std/hello, asking for the hello once and closing.
+// std: one WebSocket at a time to 127.0.0.1:47830-47839 at /swofty/std/hello, asking for the hello once and closing,
+// each as one job of the core's loopback queue (lib/http.js) so it never overlaps another loopback request.
 // A page without WebSocket reads the same hello with a plain GET. Nothing found after three passes resolves to null.
 define(["require", "exports", "./http"], function (require, exports, http) {
     "use strict";
@@ -65,8 +66,8 @@ define(["require", "exports", "./http"], function (require, exports, http) {
     function scan(port) {
         if (port > LAST_PORT)
             return Promise.resolve(null);
-        const ask = typeof WebSocket !== "undefined" ? overSocket : overGet;
-        return ask(port).then((hello) => hello || scan(port + 1));
+        const ask = typeof WebSocket !== "undefined" ? () => http.exclusive(() => overSocket(port), null, PORT_TIMEOUT_MS) : () => overGet(port);
+        return ask().then((hello) => hello || scan(port + 1), () => scan(port + 1));
     }
 
     function attempt(n) {
