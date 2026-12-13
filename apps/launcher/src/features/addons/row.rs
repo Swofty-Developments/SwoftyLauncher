@@ -196,6 +196,7 @@ impl Shell {
                     if opening {
                         this.addons.tab = Tab::Settings;
                     }
+                    this.addons.panel_hidden = false;
                     this.navigation.open_addon = opening.then(|| id.clone());
                     cx.notify();
                 }

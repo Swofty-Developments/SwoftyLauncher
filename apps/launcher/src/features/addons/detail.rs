@@ -263,10 +263,10 @@ impl Shell {
     }
 
     /// Closes the addon panel open inline in the list, and the list goes back to where it was scrolled
-    /// when the panel opened. The side panel of a wide page stays.
+    /// when the panel opened or the wide side panel until the player reopens it.
     pub(crate) fn close_addon_panel(&mut self, cx: &mut Context<Self>) {
         if self.layout.content_width >= SPLIT_AT {
-            return;
+            self.addons.panel_hidden = true;
         }
         let Some(id) = self.navigation.open_addon.take() else {
             return;
