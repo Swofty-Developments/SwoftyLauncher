@@ -79,12 +79,12 @@ fn the_calendar_helpers_match_the_game_days() {
     assert_eq!(dates::delta(2024, 2023), 364);
     assert_eq!(dates::delta(2024, 2021), 1092);
     assert_eq!(dates::race_day(2023, 8, 4), 44990);
-    assert!(dates::year_end(45657) && dates::year_end(45658) && dates::year_end(45292));
-    assert!(!dates::year_end(45323) && !dates::year_end(45340));
+    assert!(dates::anchored(45657) && dates::anchored(45658) && dates::anchored(45292));
+    assert!(dates::anchored(45323) && !dates::anchored(45340));
     assert_eq!(dates::shift_day(45657, 364, 1), 45291);
     assert_eq!(dates::shift_day(45658, 364, 1), 45292);
     assert_eq!(dates::shift_day(45292, 364, 1), 44927);
-    assert_eq!(dates::shift_day(45323, 364, 1), 44959);
+    assert_eq!(dates::shift_day(45323, 364, 1), 44958);
     assert_eq!(dates::shift_day(45390, 364, 1), 45026);
     assert_eq!(dates::iso(0), "1970-01-01T00:00:00Z");
 }
@@ -484,7 +484,12 @@ fn a_fresh_career_becomes_the_2023_season() {
     );
     let after = days(c, "SELECT DISTINCT Day FROM Seasons_Deadlines");
     let mapped: Vec<i64> = before.iter().map(|d| dates::shift_day(*d, 364, 1)).collect();
-    assert!(mapped.windows(2).all(|w| w[0] <= w[1]), "deadline order changed");
+    let plain: Vec<i64> = before
+        .iter()
+        .filter(|d| !dates::anchored(**d))
+        .map(|d| dates::shift_day(*d, 364, 1))
+        .collect();
+    assert!(plain.windows(2).all(|w| w[0] <= w[1]), "deadline order changed");
     assert!(mapped.iter().all(|d| after.contains(d)));
     let mut shared = 0;
     for (t, cols) in DAYS {
@@ -508,6 +513,32 @@ fn a_fresh_career_becomes_the_2023_season() {
         }
     }
     assert!(shared > 0);
+    for t in [
+        "Finance_Transactions",
+        "Staff_PitCrew_DevelopmentPlan",
+        "Seasons_Deadlines",
+    ] {
+        assert!(
+            q(c, &format!("SELECT count(*) FROM {t} WHERE Day = 44958")) > 0,
+            "{t} has no row on 44958"
+        );
+    }
+    let plan = days(
+        c,
+        "SELECT DISTINCT Day FROM Staff_PitCrew_DevelopmentPlan WHERE Day > 40000 ORDER BY Day",
+    );
+    assert_eq!(plan, (44958..=44985).collect::<Vec<i64>>());
+    for (t, cols) in DAYS {
+        for col in *cols {
+            let low = |db: &rusqlite::Connection| {
+                days(
+                    db,
+                    &format!("SELECT {col} FROM {t} WHERE {col} < 40000 ORDER BY 1"),
+                )
+            };
+            assert_eq!(low(&fresh.conn), low(c), "{t}.{col} sentinels moved");
+        }
+    }
 
     assert_eq!(
         q(

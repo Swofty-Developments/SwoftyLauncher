@@ -328,10 +328,20 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year)?;
+    conn.execute_batch(&format!(
+        "DELETE FROM {CALENDAR_DAYS} WHERE Day > 40000 AND strftime('%m-%d', date('1899-12-30', '+' || Day || ' days')) = '02-29' \
+         AND NOT ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 4 = 0 \
+                  AND ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 100 <> 0 \
+                       OR (CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 400 = 0))"
+    ))
+    .map_err(sql)?;
     for (t, cols) in DAYS {
         for c in *cols {
             let c = quote(c);
-            let shifted = day_expr(&c, base, delta, yd);
+            let shifted = match *t {
+                CALENDAR_DAYS => calendar_expr(&c, yd),
+                _ => day_expr(&c, delta, yd),
+            };
             conn.execute_batch(&format!("UPDATE {} SET {c} = {shifted}", quote(t)))
                 .map_err(sql)?;
         }
@@ -343,8 +353,8 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
                 .map_err(sql)?;
         }
     }
-    let made = day_expr("DayCreated", base, delta, yd);
-    let completed = day_expr("DayCompleted", base, delta, yd);
+    let made = day_expr("DayCreated", delta, yd);
+    let completed = day_expr("DayCompleted", delta, yd);
     conn.execute_batch(&format!(
         "DELETE FROM Board_TeamRating WHERE SeasonID NOT IN (SELECT SeasonID FROM Seasons);\
          DELETE FROM Board_Confidence WHERE Season NOT IN (SELECT SeasonID FROM Seasons);\
@@ -465,17 +475,30 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
     Ok(())
 }
 
-fn day_expr(col: &str, base: i64, delta: i64, yd: i64) -> String {
-    let ends = [
-        dates::serial(base, 1, 1),
-        dates::serial(base, 12, 31),
-        dates::serial(base + 1, 1, 1),
-    ];
-    let cases: String = ends
-        .iter()
-        .map(|d| format!("WHEN {col} = {d} THEN {} ", dates::shift_day(*d, delta, yd)))
-        .collect();
-    format!("CASE {cases}ELSE {col} - {delta} END")
+const CALENDAR_DAYS: &str = "Staff_PitCrew_DevelopmentPlan";
+
+fn day_expr(col: &str, delta: i64, yd: i64) -> String {
+    let date = format!("date('1899-12-30', '+' || {col} || ' days')");
+    format!(
+        "CASE WHEN {col} < 40000 THEN {col} \
+         WHEN strftime('%d', {date}) = '01' OR strftime('%m-%d', {date}) = '12-31' THEN {} \
+         ELSE {col} - {delta} END",
+        same_date(col, yd)
+    )
+}
+
+fn calendar_expr(col: &str, yd: i64) -> String {
+    format!(
+        "CASE WHEN {col} < 40000 THEN {col} ELSE {} END",
+        same_date(col, yd)
+    )
+}
+
+fn same_date(col: &str, yd: i64) -> String {
+    let date = format!("date('1899-12-30', '+' || {col} || ' days')");
+    format!(
+        "CAST(julianday(printf('%04d-%s', CAST(strftime('%Y', {date}) AS INTEGER) - {yd}, strftime('%m-%d', {date}))) - julianday('1899-12-30') AS INTEGER)"
+    )
 }
 
 fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
