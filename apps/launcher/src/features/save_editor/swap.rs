@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -21,8 +21,10 @@ use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::Callout;
 use crate::ui::scale::{Hit, px};
-use crate::ui::{Chip, EmptyPanel, RoundSpec, Segmented, TrackSpec, flag_box, photo_box, round_card, track_card};
 use crate::ui::theme::Palette;
+use crate::ui::{
+    Chip, EmptyPanel, RoundSpec, Segmented, TrackSpec, flag_box, photo_box, round_card, track_card,
+};
 
 /// Whether a box run has shown the game races a track swapped into a career (run 20261213-033211-career: Bahrain
 /// Reverse swapped into round 1 of a sample career, raced live to lap 9); the Calendar offers Swap tracks only then,
@@ -116,11 +118,22 @@ impl Swap {
     /// Reads the days a round of the track picked can go on, when it isn't on the calendar, and keeps the day picked
     /// while it is still free.
     fn read_free(&mut self, career: &Career) {
-        let adding = self
-            .track
-            .is_some_and(|t| self.offer.as_ref().and_then(|o| o.choice(t)).is_some_and(|c| c.race.is_none()));
-        self.free = if adding { career.free_days().unwrap_or_default() } else { Vec::new() };
-        self.weeks = if adding { career.free_weeks().unwrap_or_default() } else { Vec::new() };
+        let adding = self.track.is_some_and(|t| {
+            self.offer
+                .as_ref()
+                .and_then(|o| o.choice(t))
+                .is_some_and(|c| c.race.is_none())
+        });
+        self.free = if adding {
+            career.free_days().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.weeks = if adding {
+            career.free_weeks().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         self.day = self
             .day
             .filter(|d| self.free.contains(d))
@@ -201,9 +214,9 @@ fn facts(view: &View, race: i64) -> Option<Facts> {
     let sprint = cell("weekend").is_some_and(|c| c.text.to_lowercase().contains("sprint"));
     let sky_now = cell("weather_r").map(|c| sky(&c.text)).unwrap_or_default();
     let temperature = cell("temp_r").map(|c| c.text.clone()).unwrap_or_default();
-    let rain = ["weather_p", "weather_q", "weather_r"].iter().any(|k| {
-        matches!(cell(k).map(|c| &c.value), Some(Cell::Int(n)) if *n >= 8)
-    });
+    let rain = ["weather_p", "weather_q", "weather_r"]
+        .iter()
+        .any(|k| matches!(cell(k).map(|c| &c.value), Some(Cell::Int(n)) if *n >= 8));
     Some(Facts {
         sprint,
         state,
@@ -310,12 +323,21 @@ impl Shell {
         let Some(career) = open.career.as_mut() else {
             return;
         };
-        let name = open.swap.offer.as_ref().and_then(|o| o.choice(track)).map(|c| c.name.clone());
+        let name = open
+            .swap
+            .offer
+            .as_ref()
+            .and_then(|o| o.choice(track))
+            .map(|c| c.name.clone());
         let week = open.swap.week_for(day).filter(|_| every);
-        let added = career.add_round(track, day, &open.swap.customs).and_then(|r| match week {
-            Some(w) => career.add_to_every_season(track, w, &open.swap.customs).map(|_| r),
-            None => Ok(r),
-        });
+        let added = career
+            .add_round(track, day, &open.swap.customs)
+            .and_then(|r| match week {
+                Some(w) => career
+                    .add_to_every_season(track, w, &open.swap.customs)
+                    .map(|_| r),
+                None => Ok(r),
+            });
         match added {
             Ok(_) => {
                 open.swap.track = None;
@@ -408,7 +430,12 @@ impl Shell {
 
     /// The Calendar as a season: every round as a card, and the panel of the round picked beside them.
     pub(super) fn career_season(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let rows = self.save_editor.open.as_ref().and_then(|o| o.view.as_ref()).map_or(0, |v| v.rows.len());
+        let rows = self
+            .save_editor
+            .open
+            .as_ref()
+            .and_then(|o| o.view.as_ref())
+            .map_or(0, |v| v.rows.len());
         let bar = self.career_section_bar(rows, rows, p, cx);
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
@@ -477,7 +504,13 @@ impl Shell {
             .when(adding, |b| b.primary())
             .when(!adding, |b| b.ghost())
             .on_click(cx.listener(|this, _, _, cx| this.career_swap_adding(cx)));
-        let top = h_flex().pb(px(10.)).gap(px(12.)).items_center().children(hint).child(div().flex_1().min_w_0()).child(add_button);
+        let top = h_flex()
+            .pb(px(10.))
+            .gap(px(12.))
+            .items_center()
+            .children(hint)
+            .child(div().flex_1().min_w_0())
+            .child(add_button);
         v_flex()
             .size_full()
             .child(bar)
@@ -495,7 +528,14 @@ impl Shell {
             .into_any_element()
     }
 
-    fn career_season_card(&self, r: &Round, f: &Facts, compact: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_card(
+        &self,
+        r: &Round,
+        f: &Facts,
+        compact: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let look = self.career_swap_look(r.custom, r.country, r.photo, &r.name);
         let selected = self.save_editor.open.as_ref().and_then(|o| o.swap.round) == Some(r.race);
         let done = f.state == 2;
@@ -554,7 +594,14 @@ impl Shell {
     }
 
     /// The panel of one round: its track, its weekend format and its weather in one place.
-    fn career_season_panel(&self, offer: &Offer, view: &View, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_panel(
+        &self,
+        offer: &Offer,
+        view: &View,
+        round: Option<&Round>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match round {
             Some(round) => self.career_round_panel(offer, view, round, p, cx),
             None => v_flex()
@@ -593,7 +640,14 @@ impl Shell {
         }
     }
 
-    fn career_round_panel(&self, offer: &Offer, view: &View, round: &Round, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_round_panel(
+        &self,
+        offer: &Offer,
+        view: &View,
+        round: &Round,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let look = self.career_swap_look(round.custom, round.country, round.photo, &round.name);
         let race = round.race;
         let f = facts(view, race);
@@ -611,7 +665,11 @@ impl Shell {
                         div()
                             .text_size(px(12.))
                             .text_color(p.text_placeholder)
-                            .child(trf!("Round {round} · {date}", round = round.round, date = names::shown(round.day))),
+                            .child(trf!(
+                                "Round {round} · {date}",
+                                round = round.round,
+                                date = names::shown(round.day)
+                            )),
                     )
                     .child(
                         div()
@@ -652,7 +710,9 @@ impl Shell {
             format = format.item(shown, format_now == Some(*value), move |_, cx| {
                 if format_open {
                     shell
-                        .update(cx, |this, cx| this.career_set_cell(race, "weekend", sent.clone(), cx))
+                        .update(cx, |this, cx| {
+                            this.career_set_cell(race, "weekend", sent.clone(), cx)
+                        })
                         .ok();
                 }
             });
@@ -671,7 +731,9 @@ impl Shell {
             let idx = view.field(key);
             let now = idx.and_then(|i| row.and_then(|r| r.cells.get(i)));
             let open_cell = now.is_some_and(|c| c.target.is_some()) && editable;
-            let choices = idx.and_then(|i| view.fields[i].choices.clone()).unwrap_or_default();
+            let choices = idx
+                .and_then(|i| view.fields[i].choices.clone())
+                .unwrap_or_default();
             let degrees = view
                 .field(temp)
                 .and_then(|i| row.and_then(|r| r.cells.get(i)))
@@ -699,7 +761,13 @@ impl Shell {
                 .gap(px(5.))
                 .child(
                     h_flex()
-                        .child(div().flex_1().text_size(px(12.)).text_color(p.text_muted).child(label))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(12.))
+                                .text_color(p.text_muted)
+                                .child(label),
+                        )
                         .child(div().text_size(px(12.)).text_color(p.text_muted).child(degrees)),
                 )
                 .child(h_flex().flex_wrap().gap(px(5.)).children(chips))
@@ -740,7 +808,10 @@ impl Shell {
                             .gap(px(10.))
                             .child(self.career_panel_heading(tr("Weekend format").to_owned(), p))
                             .child(format)
-                            .children(format_note.map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
+                            .children(
+                                format_note
+                                    .map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)),
+                            )
                             .child(self.career_panel_heading(tr("Weather").to_owned(), p))
                             .child(v_flex().gap(px(10.)).children(weather_rows)),
                     )
@@ -758,7 +829,13 @@ impl Shell {
 
     /// The tracks a round can take, in a grid grouped as custom tracks, tracks already on the calendar and the
     /// others, filtered by the search above it, and the change the pick makes with the button that applies it.
-    fn career_season_picker(&self, offer: &Offer, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_picker(
+        &self,
+        offer: &Offer,
+        round: Option<&Round>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
@@ -766,7 +843,11 @@ impl Shell {
         let matches = |c: &Choice| {
             words.is_empty() || names::found(&names::folded(&format!("{} {}", c.name, c.place)), &words)
         };
-        let customs: Vec<&Choice> = offer.choices.iter().filter(|c| c.custom.is_some() && matches(c)).collect();
+        let customs: Vec<&Choice> = offer
+            .choices
+            .iter()
+            .filter(|c| c.custom.is_some() && matches(c))
+            .collect();
         let calendar: Vec<&Choice> = offer
             .choices
             .iter()
@@ -778,7 +859,9 @@ impl Shell {
             .filter(|c| c.custom.is_none() && c.race.is_none() && matches(c))
             .collect();
         let tiles = |list: &[&Choice], cx: &mut Context<Self>| -> Vec<AnyElement> {
-            list.iter().map(|c| self.career_season_tile(offer, c, round, p, cx)).collect()
+            list.iter()
+                .map(|c| self.career_season_tile(offer, c, round, p, cx))
+                .collect()
         };
         let group = |title: String, hint: Option<AnyElement>, tiles: Vec<AnyElement>| {
             v_flex()
@@ -790,7 +873,9 @@ impl Shell {
                         .child(title),
                 )
                 .children(hint)
-                .when(!tiles.is_empty(), |d| d.child(h_flex().flex_wrap().gap(px(10.)).children(tiles)))
+                .when(!tiles.is_empty(), |d| {
+                    d.child(h_flex().flex_wrap().gap(px(10.)).children(tiles))
+                })
         };
         let no_addons = open.swap.customs.is_empty();
         let custom_hint = no_addons.then(|| {
@@ -802,7 +887,9 @@ impl Shell {
                         .tap_sm()
                         .icon(IconName::Puzzle)
                         .label(tr("Open Library"))
-                        .on_click(cx.listener(|this, _, _, cx| this.open_page(crate::shell::Page::Addons, cx))),
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.open_page(crate::shell::Page::Addons, cx)),
+                        ),
                 )
                 .into_any_element()
         });
@@ -810,24 +897,47 @@ impl Shell {
         let calendar_tiles = tiles(&calendar, cx);
         let other_tiles = tiles(&others, cx);
         let nothing = customs.is_empty() && calendar.is_empty() && others.is_empty();
-        let preview = open.swap.track.and_then(|t| offer.choice(t)).map(|choice| match (choice.race, round) {
-            (Some(_), Some(round)) => self.career_swap_preview(offer, round, choice, p, cx),
-            _ => self.career_add_preview(offer, choice, p, cx),
-        });
+        let preview =
+            open.swap
+                .track
+                .and_then(|t| offer.choice(t))
+                .map(|choice| match (choice.race, round) {
+                    (Some(_), Some(round)) => self.career_swap_preview(offer, round, choice, p, cx),
+                    _ => self.career_add_preview(offer, choice, p, cx),
+                });
         v_flex()
             .gap(px(14.))
             .child(Input::new(&self.save_editor.picker).tap_sm())
             .children(preview)
-            .child(group(tr("Your custom tracks").to_owned(), custom_hint, custom_tiles))
-            .child(group(tr("On this calendar").to_owned(), None, calendar_tiles).when(round.is_none(), |d| d.hidden()))
+            .child(group(
+                tr("Your custom tracks").to_owned(),
+                custom_hint,
+                custom_tiles,
+            ))
+            .child(
+                group(tr("On this calendar").to_owned(), None, calendar_tiles)
+                    .when(round.is_none(), |d| d.hidden()),
+            )
             .child(group(tr("Other tracks").to_owned(), None, other_tiles))
             .when(nothing, |d| {
-                d.child(div().text_size(px(12.)).text_color(p.text_muted).child(tr("No track matches the search.")))
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.text_muted)
+                        .child(tr("No track matches the search.")),
+                )
             })
             .into_any_element()
     }
 
-    fn career_season_tile(&self, offer: &Offer, c: &Choice, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_tile(
+        &self,
+        offer: &Offer,
+        c: &Choice,
+        round: Option<&Round>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let look = self.career_swap_look(c.custom, c.country, c.photo, &c.name);
         let chosen = self.save_editor.open.as_ref().and_then(|o| o.swap.track) == Some(c.track);
         let at = c.race.and_then(|race| offer.round(race));
@@ -874,7 +984,13 @@ impl Shell {
     }
 
     /// The track picked as a new round: its picture, the free days it can go on, and the button that adds it.
-    fn career_add_preview(&self, offer: &Offer, choice: &Choice, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_add_preview(
+        &self,
+        offer: &Offer,
+        choice: &Choice,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
@@ -882,7 +998,9 @@ impl Shell {
         let look = self.career_swap_look(choice.custom, choice.country, choice.photo, &choice.name);
         let free = open.swap.free.clone();
         let day = open.swap.day;
-        let own_id = choice.custom.is_some_and(|i| open.swap.customs.get(i).is_some_and(|c| c.slot > 26));
+        let own_id = choice
+            .custom
+            .is_some_and(|i| open.swap.customs.get(i).is_some_and(|c| c.slot > 26));
         let every = own_id && open.swap.every;
         let week = day.and_then(|d| open.swap.week_for(d));
         let locked = open.swap.locked.clone();
@@ -911,7 +1029,10 @@ impl Shell {
             _ => tr("No free day is left for this track.").to_owned(),
         };
         let line = match (every, week) {
-            (true, Some(w)) => format!("{line} {}", trf!("It comes back every season in week {week}.", week = w)),
+            (true, Some(w)) => format!(
+                "{line} {}",
+                trf!("It comes back every season in week {week}.", week = w)
+            ),
             (true, None) => format!("{line} {}", tr("No week is free to come back in every season.")),
             _ => line,
         };
@@ -962,18 +1083,27 @@ impl Shell {
                                         .item(tr("This season only"), !every, {
                                             let shell = shell.clone();
                                             move |_, cx| {
-                                                shell.update(cx, |this, cx| this.career_swap_every(false, cx)).ok();
+                                                shell
+                                                    .update(cx, |this, cx| this.career_swap_every(false, cx))
+                                                    .ok();
                                             }
                                         })
                                         .item(tr("Every season"), every, {
                                             let shell = shell.clone();
                                             move |_, cx| {
-                                                shell.update(cx, |this, cx| this.career_swap_every(true, cx)).ok();
+                                                shell
+                                                    .update(cx, |this, cx| this.career_swap_every(true, cx))
+                                                    .ok();
                                             }
                                         }),
                                 )
                             })
-                            .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr("Pick the day")))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_muted)
+                                    .child(tr("Pick the day")),
+                            )
                             .child(
                                 div()
                                     .id("career-add-days")
@@ -1000,18 +1130,38 @@ impl Shell {
                                 }
                             })),
                     )
-                    .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(p.text_muted).child(line)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .text_color(p.text_muted)
+                            .child(line),
+                    ),
             )
             .into_any_element()
     }
 
     /// The picked round before and after it takes the picked track, and the button that applies it; when the track
     /// is on another round, both rounds as they trade.
-    fn career_swap_preview(&self, offer: &Offer, round: &Round, choice: &Choice, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_swap_preview(
+        &self,
+        offer: &Offer,
+        round: &Round,
+        choice: &Choice,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let other = choice.race.and_then(|race| offer.round(race));
         let before = self.career_swap_look(round.custom, round.country, round.photo, &round.name);
         let after = self.career_swap_look(choice.custom, choice.country, choice.photo, &choice.name);
-        let when = |r: &Round| trf!("Round {round} · {date}", round = r.round, date = names::shown(r.day));
+        let when = |r: &Round| {
+            trf!(
+                "Round {round} · {date}",
+                round = r.round,
+                date = names::shown(r.day)
+            )
+        };
         let side = |label: String, look: Look| {
             v_flex()
                 .w(px(SIDE_W))
@@ -1027,7 +1177,12 @@ impl Shell {
                         .px(px(10.))
                         .py(px(8.))
                         .gap(px(2.))
-                        .child(div().text_size(px(11.)).text_color(p.text_placeholder).child(label))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(p.text_placeholder)
+                                .child(label),
+                        )
                         .child(
                             h_flex()
                                 .gap(px(7.))
@@ -1045,7 +1200,12 @@ impl Shell {
                         ),
                 )
         };
-        let arrow = || Icon::new(IconName::ArrowRight).size(px(20.)).flex_shrink_0().text_color(p.text_muted);
+        let arrow = || {
+            Icon::new(IconName::ArrowRight)
+                .size(px(20.))
+                .flex_shrink_0()
+                .text_color(p.text_muted)
+        };
         let pair = |label: String, from: Look, to: Look| {
             h_flex()
                 .gap(px(12.))
@@ -1100,9 +1260,18 @@ impl Shell {
                             .label(action)
                             .disabled(!editable)
                             .when_some(why, |b, why| b.tooltip(why))
-                            .on_click(cx.listener(move |this, _, _, cx| this.career_swap_apply(race, track, cx))),
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.career_swap_apply(race, track, cx)),
+                            ),
                     )
-                    .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(p.text_muted).child(what)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .text_color(p.text_muted)
+                            .child(what),
+                    ),
             )
             .into_any_element()
     }

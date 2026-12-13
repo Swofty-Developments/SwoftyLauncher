@@ -91,15 +91,18 @@ pub(crate) fn track_tile(
         .border_1()
         .border_color(p.border_variant)
         .bg(p.background)
-        .child(div().relative().child(thumb(photo, 72., 44., p)).children(
-            badge.map(|(text, colour)| {
-                div()
-                    .absolute()
-                    .top(px(3.))
-                    .left(px(3.))
-                    .child(pill(text.to_owned(), colour, p))
-            }),
-        ))
+        .child(
+            div()
+                .relative()
+                .child(thumb(photo, 72., 44., p))
+                .children(badge.map(|(text, colour)| {
+                    div()
+                        .absolute()
+                        .top(px(3.))
+                        .left(px(3.))
+                        .child(pill(text.to_owned(), colour, p))
+                })),
+        )
         .child(
             v_flex()
                 .min_w_0()
@@ -156,7 +159,13 @@ pub(crate) struct RoundSpec {
 
 /// A round of a season as a card: its track's photo, date, flag, name, labels and weather. `compact` is the one-row
 /// form for a list beside a panel; `selected` outlines it. The caller adds the click.
-pub(crate) fn round_card(spec: RoundSpec, compact: bool, selected: bool, width: f32, p: Palette) -> Stateful<Div> {
+pub(crate) fn round_card(
+    spec: RoundSpec,
+    compact: bool,
+    selected: bool,
+    width: f32,
+    p: Palette,
+) -> Stateful<Div> {
     let chips = h_flex()
         .gap(px(5.))
         .items_center()
@@ -185,24 +194,24 @@ pub(crate) fn round_card(spec: RoundSpec, compact: bool, selected: bool, width: 
                 v_flex()
                     .min_w_0()
                     .gap(px(3.))
-                    .child(div().text_size(px(11.)).text_color(p.text_placeholder).child(spec.when))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(p.text_placeholder)
+                            .child(spec.when),
+                    )
                     .child(name_line)
                     .child(chips),
             )
             .into_any_element(),
         false => v_flex()
-            .child(
-                div()
-                    .relative()
-                    .child(photo_box(spec.photo, 96., p))
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(6.))
-                            .left(px(6.))
-                            .child(pill(spec.when, p.background.opacity(0.85), p)),
-                    ),
-            )
+            .child(div().relative().child(photo_box(spec.photo, 96., p)).child(
+                div().absolute().top(px(6.)).left(px(6.)).child(pill(
+                    spec.when,
+                    p.background.opacity(0.85),
+                    p,
+                )),
+            ))
             .child(
                 v_flex()
                     .gap(px(6.))
@@ -218,14 +227,30 @@ pub(crate) fn round_card(spec: RoundSpec, compact: bool, selected: bool, width: 
                                     .size(px(13.))
                                     .text_color(p.text_muted),
                             )
-                            .child(div().text_size(px(11.)).text_color(p.text_muted).truncate().child(line))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(p.text_muted)
+                                    .truncate()
+                                    .child(line),
+                            )
                     }))
                     .children(spec.lock.map(|why| {
                         h_flex()
                             .gap(px(5.))
                             .items_center()
-                            .child(Icon::new(IconName::Lock).size(px(12.)).text_color(p.text_placeholder))
-                            .child(div().text_size(px(11.)).text_color(p.text_placeholder).truncate().child(why))
+                            .child(
+                                Icon::new(IconName::Lock)
+                                    .size(px(12.))
+                                    .text_color(p.text_placeholder),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(p.text_placeholder)
+                                    .truncate()
+                                    .child(why),
+                            )
                     })),
             )
             .into_any_element(),
@@ -238,7 +263,11 @@ pub(crate) fn round_card(spec: RoundSpec, compact: bool, selected: bool, width: 
         .overflow_hidden()
         .border_1()
         .border_color(if selected { p.accent } else { p.border_variant })
-        .bg(if selected { p.accent.opacity(0.12) } else { p.surface })
+        .bg(if selected {
+            p.accent.opacity(0.12)
+        } else {
+            p.surface
+        })
         .child(body)
 }
 
@@ -267,15 +296,22 @@ pub(crate) fn track_card(spec: TrackSpec, chosen: bool, width: f32, p: Palette) 
         .overflow_hidden()
         .border_1()
         .border_color(if chosen { p.accent } else { p.border_variant })
-        .bg(if chosen { p.accent.opacity(0.14) } else { p.background })
+        .bg(if chosen {
+            p.accent.opacity(0.14)
+        } else {
+            p.background
+        })
         .child(
             div()
                 .relative()
                 .child(photo_box(spec.photo, 104., p))
-                .children(
-                    spec.custom_label
-                        .map(|t| div().absolute().top(px(6.)).left(px(6.)).child(pill(t, p.accent, p))),
-                )
+                .children(spec.custom_label.map(|t| {
+                    div()
+                        .absolute()
+                        .top(px(6.))
+                        .left(px(6.))
+                        .child(pill(t, p.accent, p))
+                }))
                 .children(
                     spec.corner
                         .map(|(t, c)| div().absolute().bottom(px(6.)).right(px(6.)).child(pill(t, c, p))),
@@ -334,6 +370,12 @@ pub(crate) fn career_card(name: String, sub: Option<String>, width: f32, p: Pale
                         .truncate()
                         .child(name),
                 )
-                .children(sub.map(|s| div().text_size(px(11.)).text_color(p.text_placeholder).truncate().child(s))),
+                .children(sub.map(|s| {
+                    div()
+                        .text_size(px(11.))
+                        .text_color(p.text_placeholder)
+                        .truncate()
+                        .child(s)
+                })),
         )
 }

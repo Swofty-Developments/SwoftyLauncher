@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::{CareerAtRisk, CareerMigration, Launch};
 use swofty_i18n::{tr, trf, trn};
@@ -16,8 +16,8 @@ use super::Shell;
 use super::games::Opening;
 use super::notices::{Notification, Notify};
 use crate::ui::scale::px;
-use crate::ui::{before_after, career_card, pill, thumb, track_tile};
 use crate::ui::theme::{Palette, palette};
+use crate::ui::{before_after, career_card, pill, thumb, track_tile};
 
 /// A slot key in words: `paul_ricard` is "Paul Ricard".
 fn slot_words(key: &str) -> String {
@@ -177,7 +177,14 @@ fn risk_card(r: &CareerAtRisk, photo: Option<Arc<Image>>, p: Palette) -> AnyElem
         .gap(px(10.))
         .items_center()
         .child(career_card(name, save, 220., p))
-        .child(track_tile(&track, photo, r.round, tr("Next season"), Some((tr("Off"), p.warning)), p))
+        .child(track_tile(
+            &track,
+            photo,
+            r.round,
+            tr("Next season"),
+            Some((tr("Off"), p.warning)),
+            p,
+        ))
         .into_any_element()
 }
 
@@ -212,7 +219,11 @@ impl Shell {
                     break;
                 };
                 let (shell, opening, picked) = (shell.clone(), opening.clone(), back.clone());
-                let off = back.risks.first().and_then(|r| r.track.clone()).unwrap_or_default();
+                let off = back
+                    .risks
+                    .first()
+                    .and_then(|r| r.track.clone())
+                    .unwrap_or_default();
                 let photo = back
                     .risks
                     .first()
@@ -311,17 +322,22 @@ impl Shell {
                     v_flex()
                         .gap(px(14.))
                         .child(v_flex().gap(px(8.)).children(cards).children((more > 0).then(|| {
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.text_muted)
-                                .child(trn(more, "and {count} more career", "and {count} more careers"))
+                            div().text_size(px(12.)).text_color(p.text_muted).child(trn(
+                                more,
+                                "and {count} more career",
+                                "and {count} more careers",
+                            ))
                         })))
                         .child(v_flex().gap(px(8.)).children(options))
                         .child(
                             h_flex()
                                 .gap(px(8.))
                                 .items_center()
-                                .child(Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(p.warning))
+                                .child(
+                                    Icon::new(IconName::TriangleAlert)
+                                        .size(px(14.))
+                                        .text_color(p.warning),
+                                )
                                 .child(
                                     div()
                                         .text_size(px(12.))

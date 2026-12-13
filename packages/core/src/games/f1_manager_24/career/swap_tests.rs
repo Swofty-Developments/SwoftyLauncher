@@ -424,5 +424,8 @@ fn a_round_and_a_choice_name_their_country_for_a_search() {
     let offer = career.swap_offer(&[]).unwrap();
     let silverstone = offer.choice(10).unwrap();
     assert_eq!(silverstone.place, "United Kingdom");
-    assert_eq!(offer.rounds.iter().find(|r| r.track == 10).unwrap().place, "United Kingdom");
+    assert_eq!(
+        offer.rounds.iter().find(|r| r.track == 10).unwrap().place,
+        "United Kingdom"
+    );
 }

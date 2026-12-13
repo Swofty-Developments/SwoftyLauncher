@@ -170,10 +170,14 @@ impl Shell {
             let table = shell.clone();
             Segmented::new("career-calendar-view", p)
                 .item(tr("Season"), !open.swap.table, move |_, cx| {
-                    shell.update(cx, |this, cx| this.career_season_table(false, cx)).ok();
+                    shell
+                        .update(cx, |this, cx| this.career_season_table(false, cx))
+                        .ok();
                 })
                 .item(tr("Table view"), open.swap.table, move |_, cx| {
-                    table.update(cx, |this, cx| this.career_season_table(true, cx)).ok();
+                    table
+                        .update(cx, |this, cx| this.career_season_table(true, cx))
+                        .ok();
                 })
         });
         let toggle = open.people().then(|| {
