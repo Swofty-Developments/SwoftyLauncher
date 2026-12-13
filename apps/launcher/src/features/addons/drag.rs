@@ -342,7 +342,14 @@ impl Shell {
             }
             return;
         }
-        let installed: HashSet<String> = self.lib().addons.iter().map(|a| a.manifest.id.clone()).collect();
+        let side = self.games.side().is_some();
+        let installed: HashSet<String> = self
+            .lib()
+            .addons
+            .iter()
+            .filter(|a| !(side && a.source == Source::Builtin))
+            .map(|a| a.manifest.id.clone())
+            .collect();
         self.update_profile(window, cx, move |p| {
             folders::reorder(p, &order, &|id| installed.contains(id));
             Ok(())

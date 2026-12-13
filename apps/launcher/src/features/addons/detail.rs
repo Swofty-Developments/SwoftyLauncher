@@ -149,6 +149,7 @@ impl Shell {
             .children(self.update_callout(m, settings, cx))
             .children(self.conflicts_callout(m, settings, cx))
             .children(self.problem_list(id, p, cx))
+            .children(self.side_core_problems(id))
             .child(main)
             .into_any_element()
     }
