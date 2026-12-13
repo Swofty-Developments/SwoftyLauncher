@@ -11,6 +11,8 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
     const STOCK_TEXTURE = "Frontend/NewCareer";
     const CAREER_SETTINGS_CSS = "project/components/Frontend/ScenarioMode/ScenarioDLCSelection";
 
+    const OPTIONAL = new Set(["Dialog", "DialogTypes"]);
+
     const MODULES = {
         preact: "common/lib/preact",
         Focusable: "common/components/Focusable",
@@ -19,6 +21,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         Input: "common/core/Input",
         InputTypes: "common/core/InputTypes",
         Engine: "common/core/Engine",
+        DS: "common/core/DataStore",
         Localisation: "common/core/Localisation",
         CSSUtil: "common/util/CSSUtil",
         classnames: "common/lib/classnames",
@@ -26,6 +29,8 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         Layer: "common/components/Layer",
         Icon: "common/components/Icon",
         ButtonBehaviour: "common/components/ButtonBehaviour",
+        Dialog: "project/modules/dialogsModule/components/HorizontalDialogBox",
+        DialogTypes: "project/modules/dialogsModule/data/DialogTypes",
         Nav: "project/utils/FrontendNavigation",
         Screens: "project/data/FrontendScreens",
         FrontendData: "project/data/FrontendData",
@@ -49,34 +54,9 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
     let overlayRoot = null;
     let overlay = null;
     let dropPlay = false;
-    let inFlow = false;
     let flowTeam = null;
+    let cameFromPicker = false;
     let installed = false;
-    const SAVE_SETTLE_MS = 2000;
-    const MENU_WAIT_MS = 20000;
-    let calls = {
-        save: () => {
-            m.Engine.sendEvent("NewSave");
-            return new Promise((resolve) => setTimeout(resolve, SAVE_SETTLE_MS));
-        },
-        quitToMenu: () => new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { m.Nav.onChange.remove(watch); reject(new Error("the game did not return to the main menu")); }, MENU_WAIT_MS);
-            const watch = (change) => {
-                if (change.screenID === m.Screens.ScreenID.MainMenu) {
-                    clearTimeout(timer);
-                    m.Nav.onChange.remove(watch);
-                    resolve();
-                }
-            };
-            m.Nav.onChange.add(watch);
-            m.Engine.sendEvent("QuitGame");
-        }),
-        start: () => career.start(),
-        load: () => {
-            m.Engine.sendEvent("ContinueGame");
-            return Promise.resolve();
-        },
-    };
 
     function text(value) {
         return strings.text(value);
@@ -107,6 +87,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
 
     function goStock() {
         dropPlay = false;
+        cameFromPicker = true;
         m.Nav.set(m.Screens.ScreenID.FrontendCinematics);
         m.Engine.sendEvent("FrontendCinematicsPlay");
     }
@@ -139,7 +120,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 this.continueKey = Symbol("SwoftyPicker:Continue");
                 this.backKey = Symbol("SwoftyPicker:Back");
                 this.cards = [];
-                this.onBack = () => m.Nav.goToPrevious();
+                this.onBack = () => m.Nav.set(m.Screens.ScreenID.MainMenu);
                 this.onContinue = () => this.choose(this.state.index);
                 this.onFocused = (e) => {
                     if (e && e.focused && typeof e.userData === "number" && e.userData !== this.state.index) {
@@ -320,9 +301,26 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     h(m.Layer.Layer, { layerPriority: m.LayerPriority.VoltaLayerPriority.SavingNotification, blockPointerEvents: true },
                         o.error ? h("div", { className: "SwoftyBuild_black" }) : null,
                         h("div", { className: "SwoftyBuild_text" },
-                            h("div", { className: classNames("SwoftyBuild_title", { failed: !!o.error }) }, o.error ? "Could not build your " + o.year + " season" : "Building your " + o.year + " season"),
+                            h("div", { className: classNames("SwoftyBuild_title", { failed: !!o.error }) }, o.title ? o.title : o.error ? "Could not build your " + o.year + " season" : "Building your " + o.year + " season"),
                             h("div", { className: "SwoftyBuild_step" }, o.error ? o.error : o.step),
                             o.error ? h(m.SimpleButton.SimpleButton, { rootClassName: "SwoftyBuild_button", modifiers: "border", label: text("Back to the menu"), onSelect: props.onClose, defaultFocus: true, alwaysShowInputIcon: true, inputName: m.InputTypes.InputName.Select }) : null)));
+            }
+        }
+
+        class StockPopup extends preact.Component {
+            render(props) {
+                const o = props.state;
+                return h(m.Dialog.ModalHorizontalDialogBox, {
+                    showDialog: true,
+                    status: m.DialogTypes.EDialogStatus.DialogNegative,
+                    icon: "img/icons/crossOutline.svg",
+                    title: o.title,
+                    richDescription: o.error,
+                    defaultButtons: m.Dialog.DefaultDialogButtons.Confirm,
+                    onDefaultOK: props.onClose,
+                    layerPriority: m.LayerPriority.VoltaLayerPriority.ImportantDialogBox,
+                    focusModulePriority: m.Priority.VoltaModuleFocusPriority.ConfirmLoadSaveDialog,
+                });
             }
         }
 
@@ -333,7 +331,11 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 host = this;
             }
             render(props, state) {
-                return state.o ? h(Building, { state: state.o, onClose: closeOverlay }) : null;
+                if (!state.o)
+                    return null;
+                if (state.o.popup && m.Dialog && m.Dialog.ModalHorizontalDialogBox && m.DialogTypes)
+                    return h(StockPopup, { state: state.o, onClose: closeOverlay });
+                return h(Building, { state: state.o, onClose: closeOverlay });
             }
         }
 
@@ -356,36 +358,33 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
     }
 
     function closeOverlay() {
-        inFlow = false;
         setOverlay(null);
         career.reset();
         m.Nav.set(m.Screens.ScreenID.MainMenu);
     }
 
-    function runFlow(type) {
-        const steps = [
-            ["Saving your career", () => calls.save(type)],
-            ["Returning to the main menu", () => calls.quitToMenu(type)],
-            ["Building the " + type.year + " season", () => calls.start(type)],
-            ["Loading your career", () => calls.load(type)],
-        ];
-        inFlow = true;
-        setOverlay({ year: type.year, step: steps[0][0], error: null });
-        let chain = Promise.resolve();
-        steps.forEach((s) => {
-            chain = chain.then(() => {
-                setOverlay({ step: s[0] });
-                log.core.info("career start: " + s[0]);
-                return s[1]();
-            });
-        });
-        return chain.then(() => {
-            career.set(type.id, false);
-            inFlow = false;
-            setOverlay(null);
-        }, (e) => {
-            log.core.error("career start failed at " + (host && host.state.o && host.state.o.step), e);
-            setOverlay({ error: String((e && e.message) || e) });
+    function runFlow(type, from) {
+        return career.newCareer({ type, team: flowTeam === null ? undefined : flowTeam, setup: false, from }).catch(() => null);
+    }
+
+    function resume() {
+        if (!career.hasBridge())
+            return;
+        career.pendingGet().then((p) => {
+            const type = p && p.career ? career.find(p.career) : null;
+            if (!type || type.stock || !p.stage)
+                return null;
+            log.core.info("career start: resuming " + type.id + " after " + p.stage);
+            career.set(type.id, true);
+            flowTeam = typeof p.team === "number" ? p.team : null;
+            if (p.stage === "quit" || p.stage === "start")
+                return runFlow(type, 2);
+            if (p.stage === "load") {
+                career.set(type.id, false);
+                return career.pendingPut(null);
+            }
+            career.reset();
+            return career.pendingPut(null);
         });
     }
 
@@ -394,8 +393,12 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         const ID = m.Screens.ScreenID;
         const set = Nav.set;
         Nav.set = function (id, props) {
-            if (id === ID.FrontendCinematics && Nav.get() === ID.MainMenu && !inFlow && career.hasTypes()) {
+            if (id === ID.FrontendCinematics && Nav.get() === ID.MainMenu && !career.isFlowing() && career.hasTypes()) {
                 dropPlay = true;
+                return set.call(Nav, PICKER_ID, props);
+            }
+            if (id === ID.MainMenu && Nav.get() === ID.NewGame && cameFromPicker && !career.isFlowing()) {
+                cameFromPicker = false;
                 return set.call(Nav, PICKER_ID, props);
             }
             if (id === ID.NewGame && career.isPending() && flowTeam !== null) {
@@ -409,11 +412,27 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         };
         Nav.set.__swofty = true;
         Nav.onChange.add((change) => {
-            if (change.screenID === ID.MainMenu && !inFlow) {
+            if (change.screenID === ID.MainMenu && !career.isFlowing()) {
                 flowTeam = null;
+                cameFromPicker = false;
                 career.reset();
+                career.restoreLooks();
             }
+            if (change.screenID === PICKER_ID && !career.isFlowing()) {
+                flowTeam = null;
+                career.set("stock", false);
+            }
+            if (change.screenID === ID.MainMenu || change.screenID === ID.Load)
+                prefetchSlots();
         });
+        try {
+            window.addEventListener("unload", () => { career.restoreLooks(); });
+        }
+        catch (e) { }
+    }
+
+    function blocked(title, message) {
+        setOverlay({ title: text(title), error: text(message), year: 0, popup: true });
     }
 
     function hookEngine() {
@@ -427,22 +446,69 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     dropPlay = false;
                     return undefined;
                 }
-                if (name === "LoadGame")
-                    career.resolveLoaded(arg);
-                else if (name === "ContinueGame")
-                    career.resolveLoaded(null);
+                if ((name === "LoadGame" || name === "ContinueGame") && career.hasTypes() && career.hasBridge() && !career.isBypassing()) {
+                    career.load(name === "LoadGame" ? arg : null).catch(() => null);
+                    return undefined;
+                }
+                if (name === "NewCareer" && !career.isPending() && career.blocksStock()) {
+                    blocked(career.STUCK_TITLE, career.STUCK_MESSAGE);
+                    return undefined;
+                }
             }
             catch (e) {
                 log.core.error("the career hook for " + name + " failed", e);
             }
             const out = send.apply(this, arguments);
-            if (name === "NewCareer" && career.isPending() && !inFlow) {
+            if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
                 const type = career.current();
                 setTimeout(() => runFlow(type), 0);
             }
             return out;
         };
         Engine.sendEvent.__swofty = true;
+    }
+
+    function prefetchSlots() {
+        if (!career.hasBridge())
+            return;
+        career.forget();
+        for (const slot of career.slotNames())
+            career.lookup(slot);
+    }
+
+    function hookSaveList(util) {
+        if (!util || util.decorateSaveSlotInfo.__swofty)
+            return;
+        const decorate = util.decorateSaveSlotInfo;
+        const yearValue = util.getYearValue;
+        util.decorateSaveSlotInfo = function (item) {
+            const out = decorate.apply(this, arguments);
+            try {
+                const slot = m.DS.getValue(item.context, "slotName");
+                const info = slot ? career.cached(slot) : null;
+                if (info && !info.stock && info.year) {
+                    const day = item.day;
+                    const year = day && day[6] >= 1950 ? day[6] : info.year;
+                    item.season = Math.max(1, year - info.year + 1);
+                    const type = career.find(info.career);
+                    if (type && !item.__swoftyNamed) {
+                        const team = m.Localisation.translate(item.teamName || "");
+                        item.teamName = team ? team + " \u00b7 " + type.name : type.name;
+                        item.__swoftyNamed = true;
+                    }
+                }
+                else if (slot && !info) {
+                    career.lookup(slot);
+                }
+            }
+            catch (e) { }
+            return out;
+        };
+        util.decorateSaveSlotInfo.__swofty = true;
+        util.getYearValue = function (data) {
+            const year = data && data[6];
+            return typeof year === "number" && year >= 1950 ? year : yearValue.apply(this, arguments);
+        };
     }
 
     function addScreens() {
@@ -468,7 +534,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             const missing = [];
             for (const name of Object.keys(MODULES)) {
                 out[name] = loaded[MODULES[name]];
-                if (!out[name])
+                if (!out[name] && !OPTIONAL.has(name))
                     missing.push(MODULES[name]);
             }
             if (missing.length) {
@@ -491,20 +557,24 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 log.core.error("cannot load the picker's stylesheet", e);
             }
             addScreens();
+            career.registerUi({ overlay: setOverlay, blocked });
             hookNavigation();
             hookEngine();
+            game.load("project/modules/loadSave/LoadSaveUtil").then(hookSaveList);
+            resume();
+            prefetchSlots();
             log.core.info("season picker installed: " + career.list().length + " career type(s) including stock");
             return true;
         });
     }
 
     function setCalls(overrides) {
-        calls = Object.assign({}, calls, overrides || {});
+        career.setCalls(overrides);
     }
 
     exports.install = install;
     exports.setCalls = setCalls;
     exports.PICKER_ID = PICKER_ID;
     exports.TEAMS_ID = TEAMS_ID;
-    exports.state = () => ({ selected, teamPick, inFlow, flowTeam });
+    exports.state = () => ({ selected, teamPick, flowing: career.isFlowing(), flowTeam });
 });

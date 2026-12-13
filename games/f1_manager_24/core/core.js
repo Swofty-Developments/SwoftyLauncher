@@ -34,7 +34,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         RaceWeekendNavigation: "project/utils/RaceWeekendNavigation",
         RaceWeekendScreens: "project/data/RaceWeekendScreens",
     };
-    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track"];
+    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track", "car.look"];
     const OPTIONS_STORE = "swofty.f1m.options";
     const TRACK_IDS = {
         albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
@@ -1444,6 +1444,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function installCareers() {
+        if (registry.records["car.look"].length)
+            career.setNative(native.forAddon("swofty.std.career", ["career.looks"], null));
         if (status.view === "Frontend")
             return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
         career.resolveLoaded(null);
