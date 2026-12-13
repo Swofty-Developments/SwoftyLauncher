@@ -314,3 +314,7 @@
 .SwoftyBuild_button {
     margin-top: 2rem;
 }
+
+.SwoftyTeams_row {
+    justify-content: center;
+}
