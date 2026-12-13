@@ -660,7 +660,7 @@ mod tests {
 
     fn item(id: &str, source: Source, enabled: bool, locked: bool) -> AddonItem {
         let manifest = AddonManifest::parse(&format!(
-            r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t","compat":{{"game":"f1_manager_24"}}}}"#
+            r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t","compat":{{"game":"f1_25"}}}}"#
         ))
         .unwrap();
         AddonItem {
