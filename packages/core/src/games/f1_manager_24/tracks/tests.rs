@@ -988,9 +988,10 @@ fn career_db(dir: &Dir, sql: &str) -> Vec<u8> {
     c.execute_batch(
         "CREATE TABLE Player_State (CurrentSeason INTEGER);
          INSERT INTO Player_State VALUES (2025);
-         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, TrackID INTEGER, State INTEGER);
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, Day INTEGER, TrackID INTEGER, State INTEGER);
          CREATE TABLE Races_Templates (TrackID INTEGER, Disabled INTEGER);
-         INSERT INTO Races VALUES (11, 2021, 8, 2), (18, 2021, 16, 0), (94, 2022, 8, 2);",
+         INSERT INTO Races VALUES (11, 2021, 44300, 8, 2), (18, 2021, 44400, 16, 0), (94, 2022, 44700, 8, 2),
+             (150, 2025, 45700, 1, 2), (151, 2025, 45714, 3, 0), (152, 2025, 45728, 5, 0);",
     )
     .unwrap();
     c.execute_batch(sql).unwrap();
@@ -1013,7 +1014,8 @@ fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_i
     assert_eq!(careers::unrun(&stock).unwrap(), vec![]);
     let swapped = open(career_db(
         &dir,
-        "INSERT INTO Races VALUES (160, 2025, 16, 0), (161, 2025, 16, 2), (162, 2025, 8, 1);
+        "UPDATE Races SET TrackID = 16 WHERE RaceID = 152; UPDATE Races SET TrackID = 8, State = 1 WHERE RaceID = 151;
+         INSERT INTO Races VALUES (160, 2025, 45800, 16, 0), (161, 2025, 45690, 16, 2);
          INSERT INTO Races_Templates VALUES (2, 1), (16, 0);",
     ));
     assert_eq!(
@@ -1021,12 +1023,14 @@ fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_i
         vec![
             careers::Unrun {
                 slot: 8,
-                races: 1,
+                races: vec![151],
+                round: Some(3),
                 template: false
             },
             careers::Unrun {
                 slot: 16,
-                races: 1,
+                races: vec![152, 160],
+                round: Some(4),
                 template: true
             },
         ]
@@ -1034,13 +1038,10 @@ fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_i
 }
 
 #[test]
-fn play_names_a_career_left_racing_in_a_free_slot_until_a_track_addon_takes_it() {
-    let dir = Dir::new("stranded");
+fn a_career_left_racing_in_a_free_slot_is_at_risk_until_a_track_addon_takes_it() {
+    let dir = Dir::new("at-risk");
     let saves = dir.0.join("SaveGames");
-    let db = career_db(
-        &dir,
-        "INSERT INTO Races VALUES (160, 2025, 16, 0); INSERT INTO Races_Templates VALUES (16, 0);",
-    );
+    let db = career_db(&dir, "UPDATE Races SET TrackID = 16 WHERE RaceID = 151;");
     dir.file(
         "SaveGames/save2.sav",
         &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
@@ -1050,7 +1051,7 @@ fn play_names_a_career_left_racing_in_a_free_slot_until_a_track_addon_takes_it()
         let at = format!("data/games/f1_manager_24/addons/{id}");
         dir.file(
             &format!("{at}/swofty.json"),
-            json!({ "id": id, "name": "Bahrain Reverse", "version": "0.1.4", "kind": ["track"],
+            json!({ "id": id, "name": "Bahrain Reverse addon", "version": "0.1.4", "kind": ["track"],
                 "compat": { "game": "f1_manager_24", "std": "^1" } })
             .to_string()
             .as_bytes(),
@@ -1066,22 +1067,32 @@ fn play_names_a_career_left_racing_in_a_free_slot_until_a_track_addon_takes_it()
     addon("swofty.f1m-bahrain-reverse", "sochi");
     let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
     schemas.insert("track", schema());
-    let found = careers::stranded_with(&root, &saves, &schemas);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].career, "Test Driver (save2)");
-    assert_eq!(found[0].slot.id, 16);
-    assert_eq!(found[0].addons, vec!["Bahrain Reverse"]);
-    let why = careers::refusal(&found);
-    assert!(
-        why.contains("the career Test Driver (save2) races in the Sochi track slot in a race still to come and next season")
-            && why.ends_with("turn Bahrain Reverse back on"),
-        "{why}"
+    let found = careers::at_risk_with(&root, &saves, &schemas);
+    assert_eq!(
+        found,
+        vec![crate::games::CareerAtRisk {
+            career: "Test Driver (save2)".into(),
+            save: saves.join("save2.sav"),
+            slot: "sochi".into(),
+            track: Some("Bahrain Reverse".into()),
+            addon: Some((
+                "swofty.f1m-bahrain-reverse".into(),
+                "Bahrain Reverse addon".into()
+            )),
+            round: Some(2),
+            races: vec![151],
+        }]
+    );
+    assert_eq!(
+        careers::line(&found[0]),
+        "career Test Driver (save2) races Bahrain Reverse in round 2, in the Sochi slot no track addon on takes, so \
+         that weekend can't load; turn Bahrain Reverse addon on to play it"
     );
     dir.file(
         "data/games/f1_manager_24/enabled.json",
         br#"{"enabled": ["swofty.f1m-bahrain-reverse"]}"#,
     );
-    assert_eq!(careers::stranded_with(&root, &saves, &schemas), vec![]);
+    assert_eq!(careers::at_risk_with(&root, &saves, &schemas), vec![]);
     assert_eq!(
         stock_slots(&root.join("games/f1_manager_24/addons/swofty.f1m-bahrain-reverse")),
         Vec::<String>::new()

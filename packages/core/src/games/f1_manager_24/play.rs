@@ -159,18 +159,17 @@ pub trait Host {
             poll: client::POLL_INTERVAL,
         }
     }
-    /// The game's saves folder, whose careers Play checks before it starts the game ([`stranded`]); none skips the
-    /// check.
+    /// The game's saves folder, whose careers at risk a start names in its log ([`careers_at_risk`]); none skips
+    /// them.
     fn saves(&self) -> Option<PathBuf> {
         None
     }
 }
 
-/// Why Play mustn't start the game: the careers in the saves folder `saves` that race in a free track slot no track
-/// addon on in `root` takes ([`tracks::careers::stranded`]).
-pub fn stranded(root: &Path, saves: &Path) -> Option<String> {
-    let found = tracks::careers::stranded(root, saves);
-    (!found.is_empty()).then(|| tracks::careers::refusal(&found))
+/// The careers in the game's saves folder that race in a free track slot no track addon on in `root` takes
+/// ([`tracks::careers::at_risk`]).
+pub fn careers_at_risk(root: &Path) -> Vec<crate::games::CareerAtRisk> {
+    super::saves::folder().map_or_else(Vec::new, |saves| tracks::careers::at_risk(root, &saves))
 }
 
 /// This computer.
@@ -360,8 +359,10 @@ pub fn start_with(
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
     }
-    if let Some(why) = host.saves().and_then(|saves| stranded(root, &saves)) {
-        return Err(Error::Other(why));
+    if let Some(saves) = host.saves() {
+        for a in tracks::careers::at_risk(root, &saves) {
+            note(ClientNote::Log(format!("warning: {}", tracks::careers::line(&a))));
+        }
     }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
@@ -610,10 +611,11 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
         lines.push(format!("refuse: {}", build::refusal(&built.problems, &summary)));
         return Ok(lines);
     }
-    if let Some(why) = super::saves::folder().and_then(|saves| stranded(root, &saves)) {
-        lines.push(format!("refuse: {why}"));
-        return Ok(lines);
-    }
+    lines.extend(
+        careers_at_risk(root)
+            .iter()
+            .map(|a| format!("warning: {}", tracks::careers::line(a))),
+    );
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
     let on = addons::anything_on(&store);

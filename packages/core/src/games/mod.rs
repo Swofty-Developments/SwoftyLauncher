@@ -84,6 +84,25 @@ pub enum Setup {
     KeptFiles { files: usize, outside: bool },
 }
 
+/// A career that Play with the addons on now would leave with a weekend that can't load: its race is in a track slot
+/// that only an addon fills, and no addon on fills it. The launcher asks the player before it starts the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareerAtRisk {
+    /// The career's manager and save, such as `Alex Smith (save1)`.
+    pub career: String,
+    pub save: PathBuf,
+    /// The track slot, by key.
+    pub slot: String,
+    /// The track it races there, as the installed addon that has it names it.
+    pub track: Option<String>,
+    /// That addon, which is off, by id and name.
+    pub addon: Option<(String, String)>,
+    /// The round of this season it races there next; none when only the seasons to come do.
+    pub round: Option<i64>,
+    /// Its races there that haven't finished, by the game's race id: what a swap back to a stock track changes.
+    pub races: Vec<i64>,
+}
+
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exec {
@@ -131,6 +150,12 @@ pub trait Launch: Sync {
     /// Makes the change [`Launch::setup`] names.
     fn set_up(&self, _root: &Path, _game_dir: &Path, _note: Note<'_>) -> crate::Result<()> {
         Ok(())
+    }
+
+    /// The careers Play with the addons on in `root` now would leave with a weekend that can't load; the launcher
+    /// asks about them before it starts the game.
+    fn careers_at_risk(&self, _root: &Path) -> Vec<CareerAtRisk> {
+        Vec::new()
     }
 
     /// The change Play made for the copy in `game_dir` that is still there and can be taken back.

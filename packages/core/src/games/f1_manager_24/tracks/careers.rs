@@ -1,7 +1,7 @@
 //! The careers a track addon leaves behind. A career made or edited while a track addon in a free slot was on keeps
 //! races in that slot, and a free slot (one the stock calendar leaves out) has no level of its own in the game, so with
-//! no track addon in it that weekend can't load. Play reads the career saves first and stops, naming the career,
-//! while one of them still races in a free slot that no track addon on takes.
+//! no track addon in it that weekend can't load. Before Play starts the game, the launcher reads the career saves and
+//! asks the player about each career that still races in a free slot no track addon on takes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,27 +14,19 @@ use super::super::build::records::{self, Picks, Schemas};
 use super::super::build::{self, Std};
 use super::super::saves::{self, Listed};
 use super::{SLOTS, Slot, Track};
+use crate::games::CareerAtRisk;
 use crate::{Error, Result};
 
 /// A free slot a career database still races in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unrun {
     pub slot: u32,
-    /// Its races of this season or later that haven't finished.
-    pub races: i64,
+    /// Its races of this season or later that haven't finished, by `RaceID`, in calendar order.
+    pub races: Vec<i64>,
+    /// The round of the first of them in its season.
+    pub round: Option<i64>,
     /// Its template is on, so the seasons to come race there too.
     pub template: bool,
-}
-
-/// A career that races in a free slot no track addon on takes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stranded {
-    /// The career's manager and save, such as `Jacob Nardella (save1)`.
-    pub career: String,
-    pub slot: &'static Slot,
-    pub unrun: Unrun,
-    /// The installed addons whose tracks take the slot, by name.
-    pub addons: Vec<String>,
 }
 
 /// What each save read had, by path, with the time and size it had then.
@@ -53,19 +45,23 @@ fn free() -> impl Iterator<Item = &'static Slot> {
 pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
     let mut out = Vec::new();
     for slot in free() {
-        let races: i64 = conn.query_row(
-            "SELECT count(*) FROM Races WHERE TrackID = ?1 AND State <> 2 \
-             AND SeasonID >= coalesce((SELECT CurrentSeason FROM Player_State), 0)",
-            [slot.id],
-            |r| r.get(0),
-        )?;
+        let races: Vec<(i64, i64)> = conn
+            .prepare(
+                "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day) \
+                 FROM Races r WHERE r.TrackID = ?1 AND r.State <> 2 \
+                 AND r.SeasonID >= coalesce((SELECT CurrentSeason FROM Player_State), 0) \
+                 ORDER BY r.SeasonID, r.Day",
+            )?
+            .query_map([slot.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let template = conn
             .prepare("SELECT 1 FROM Races_Templates WHERE TrackID = ?1 AND Disabled = 0")?
             .exists([slot.id])?;
-        if races > 0 || template {
+        if !races.is_empty() || template {
             out.push(Unrun {
                 slot: slot.id,
-                races,
+                round: races.first().map(|r| r.1),
+                races: races.into_iter().map(|r| r.0).collect(),
                 template,
             });
         }
@@ -93,14 +89,16 @@ fn read(save: &Listed, work: &Path) -> Result<Vec<Unrun>> {
     Ok(found)
 }
 
-/// The slots the track records of `addons` take.
-fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Vec<u32> {
+/// Tracks by the id of the slot each takes, and their names.
+type Taken = Vec<(u32, String)>;
+
+/// The tracks of `addons` by the slot each takes.
+fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
     records::resolve(addons, schemas, picks)
         .of("track")
         .iter()
         .filter_map(|r| serde_json::from_value::<Track>(r.data.clone()).ok())
-        .filter_map(|t| Slot::by_key(&t.slot))
-        .map(|s| s.id)
+        .filter_map(|t| Slot::by_key(&t.slot).map(|s| (s.id, t.name)))
         .collect()
 }
 
@@ -118,20 +116,23 @@ fn career_name(save: &Listed) -> String {
 
 /// The careers in the saves folder `saves_dir` that race in a free slot no track addon on in the data folder `root`
 /// takes. A save that can't be read is left to the game.
-pub fn stranded(root: &Path, saves_dir: &Path) -> Vec<Stranded> {
-    stranded_with(root, saves_dir, &Std::find().schemas)
+pub fn at_risk(root: &Path, saves_dir: &Path) -> Vec<CareerAtRisk> {
+    at_risk_with(root, saves_dir, &Std::find().schemas)
 }
 
-/// [`stranded`] with the registries' `schemas`.
-pub fn stranded_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Stranded> {
+/// [`at_risk`] with the registries' `schemas`.
+pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<CareerAtRisk> {
     let folder = Folder::new(root);
     let (on, _) = folder.on();
-    let now = taken(&on, schemas, &folder.picks());
+    let now: Vec<u32> = taken(&on, schemas, &folder.picks())
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
     if free().all(|s| now.contains(&s.id)) {
         return Vec::new();
     }
     let work = build::build_dir(root);
-    let mut installed: Option<Vec<(String, Vec<u32>)>> = None;
+    let mut installed: Option<Vec<(OnAddon, Taken)>> = None;
     let mut out = Vec::new();
     for save in saves::list(saves_dir) {
         let Ok(found) = read(&save, &work) else {
@@ -144,23 +145,24 @@ pub fn stranded_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<St
             let installed = installed.get_or_insert_with(|| {
                 folder
                     .installed()
-                    .iter()
+                    .into_iter()
                     .map(|a| {
-                        let one = taken(std::slice::from_ref(a), schemas, &Picks::default());
-                        (a.name.clone(), one)
+                        let tracks = taken(std::slice::from_ref(&a), schemas, &Picks::default());
+                        (a, tracks)
                     })
                     .collect()
             });
-            let addons = installed
+            let has = installed
                 .iter()
-                .filter(|(_, slots)| slots.contains(&slot.id))
-                .map(|(name, _)| name.clone())
-                .collect();
-            out.push(Stranded {
+                .find_map(|(a, tracks)| tracks.iter().find(|t| t.0 == slot.id).map(|t| (a, t.1.clone())));
+            out.push(CareerAtRisk {
                 career: career_name(&save),
-                slot,
-                unrun,
-                addons,
+                save: save.path.clone(),
+                slot: slot.key.to_owned(),
+                track: has.as_ref().map(|h| h.1.clone()),
+                addon: has.map(|(a, _)| (a.id.clone(), a.name.clone())),
+                round: unrun.round,
+                races: unrun.races,
             });
         }
     }
@@ -168,9 +170,8 @@ pub fn stranded_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<St
 }
 
 /// A slot's name in words: `paul_ricard` is "Paul Ricard".
-fn slot_words(slot: &Slot) -> String {
-    slot.key
-        .split('_')
+pub fn slot_words(key: &str) -> String {
+    key.split('_')
         .map(|w| {
             let mut c = w.chars();
             c.next()
@@ -181,32 +182,23 @@ fn slot_words(slot: &Slot) -> String {
         .join(" ")
 }
 
-/// Why Play stops for `stranded`: each career, the slot it races in and what gets past it.
-pub fn refusal(stranded: &[Stranded]) -> String {
-    let lines: Vec<String> = stranded
-        .iter()
-        .map(|s| {
-            let when = match (s.unrun.races, s.unrun.template) {
-                (0, _) => "next season".to_owned(),
-                (1, false) => "in a race still to come".to_owned(),
-                (1, true) => "in a race still to come and next season".to_owned(),
-                (n, false) => format!("in {n} races still to come"),
-                (n, true) => format!("in {n} races still to come and next season"),
-            };
-            let fix = match s.addons.as_slice() {
-                [] => "install and turn on the track addon it was made with".to_owned(),
-                names => format!("turn {} back on", names.join(" or ")),
-            };
-            format!(
-                "the career {} races in the {} track slot {when}, and no track addon on takes that slot, so that \
-                 weekend can't load; {fix}",
-                s.career,
-                slot_words(s.slot)
-            )
-        })
-        .collect();
+/// A line for the log about the career `a`.
+pub fn line(a: &CareerAtRisk) -> String {
+    let track = a
+        .track
+        .clone()
+        .unwrap_or_else(|| format!("the {} slot's track", slot_words(&a.slot)));
+    let when = match a.round {
+        Some(n) => format!("in round {n}"),
+        None => "next season".to_owned(),
+    };
+    let fix = match &a.addon {
+        Some((_, name)) => format!("turn {name} on to play it"),
+        None => "no installed addon has that track".to_owned(),
+    };
     format!(
-        "Play stops before F1 Manager 2024 starts: {}",
-        lines.join(". Also, ")
+        "career {} races {track} {when}, in the {} slot no track addon on takes, so that weekend can't load; {fix}",
+        a.career,
+        slot_words(&a.slot)
     )
 }
