@@ -656,8 +656,9 @@ impl Shell {
     }
 
     /// A line for each conflict the addon `id` loses in the last build, with a button that gives it the target, and
-    /// for each one it has because the player picked it, with a button that takes the pick back. The line names
-    /// the target in words; its registry and id show on hover.
+    /// for each one it has because the player picked it, with a button that takes the pick back. A track slot two
+    /// addons take shows on both, since only one of the tracks is in the game. The line names the target in words;
+    /// its registry and id show on hover.
     fn side_conflict_lines(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
@@ -669,7 +670,8 @@ impl Shell {
                 .find(|a| a.manifest.id == addon)
                 .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
         };
-        let mine = |c: &&Conflict| c.lost_by(id) || (c.winner == id && c.by == Won::Pick);
+        let mine =
+            |c: &&Conflict| c.lost_by(id) || (c.winner == id && (c.by == Won::Pick || c.registry == "track"));
         side.listing
             .conflicts
             .iter()
@@ -678,36 +680,62 @@ impl Shell {
             .map(|(n, c)| {
                 let lost = c.lost_by(id);
                 let thing = conflict_thing(c);
-                let (text, label, pick) = match lost {
-                    true => (
+                let others = || {
+                    c.addons
+                        .iter()
+                        .filter(|a| **a != c.winner)
+                        .map(|a| name_of(a.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let picked = (c.by == Won::Pick).then(|| (tr("Undo pick"), None));
+                let (text, button) = match (lost, c.registry == "track") {
+                    (true, true) => (
+                        trf!(
+                            "Not in the game: {winner} takes the {thing} too. Turn one of them off",
+                            winner = name_of(&c.winner),
+                            thing = thing
+                        ),
+                        Some((tr("Use this one"), Some(id.to_owned()))),
+                    ),
+                    (true, false) => (
                         trf!(
                             "Its {thing} is replaced by {winner}'s",
                             thing = thing,
                             winner = name_of(&c.winner)
                         ),
-                        tr("Use this one"),
-                        Some(id.to_owned()),
+                        Some((tr("Use this one"), Some(id.to_owned()))),
                     ),
-                    false => (
+                    (false, true) => (
+                        trf!(
+                            "{others} takes the {thing} too and is not in the game. Turn one of them off",
+                            others = others(),
+                            thing = thing
+                        ),
+                        picked,
+                    ),
+                    (false, false) => (
                         trf!("Its {thing} is used because you picked it", thing = thing),
-                        tr("Undo pick"),
-                        None,
+                        picked,
                     ),
                 };
                 let raw: SharedString = format!("{} {}", c.registry, c.target).into();
                 let key = c.key();
-                let button = Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
-                    .ghost()
-                    .xsmall()
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pick_side_conflict(&key, pick.as_deref(), window, cx)
-                    }));
+                let button = button.map(|(label, pick)| {
+                    Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
+                        .ghost()
+                        .xsmall()
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_side_conflict(&key, pick.as_deref(), window, cx)
+                        }))
+                });
+                let warn = lost || c.registry == "track";
                 h_flex()
                     .gap(px(6.))
                     .min_w_0()
                     .text_size(px(12.))
-                    .text_color(if lost { p.warning } else { p.text_muted })
+                    .text_color(if warn { p.warning } else { p.text_muted })
                     .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
                     .child(
                         div()
@@ -717,7 +745,7 @@ impl Shell {
                             .child(text)
                             .tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx)),
                     )
-                    .child(button)
+                    .children(button)
                     .into_any_element()
             })
             .collect()
@@ -753,7 +781,7 @@ fn conflict_thing(c: &Conflict) -> String {
             "screen file {file}",
             file = c.target.rsplit('/').next().unwrap_or(&c.target)
         ),
-        "track" => trf!("{track} track", track = words),
+        "track" => trf!("{slot} track slot", slot = title(&words)),
         "movie" => trf!("{movie} movie", movie = words),
         "string" => trf!("{text} text", text = words),
         "image" => trf!("{image} image", image = words),
@@ -772,6 +800,21 @@ fn words(id: &str) -> String {
         .next()
         .unwrap_or(id)
         .replace(['_', '-'], " ")
+}
+
+/// `words` with each word's first letter upper case: a track slot's id reads "Paul Ricard".
+fn title(words: &str) -> String {
+    words
+        .split(' ')
+        .map(|w| {
+            let mut chars = w.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
 }
 
 /// `text` with its first letter lower case, unless it starts an abbreviation such as DRS.
@@ -815,6 +858,10 @@ mod tests {
             "new thing element"
         );
         assert_eq!(conflict_thing(&conflict("movie", "startup")), "startup movie");
+        assert_eq!(
+            conflict_thing(&conflict("track", "paul_ricard")),
+            "Paul Ricard track slot"
+        );
         assert_eq!(
             conflict_thing(&conflict("ui.file", "swofty/addons/x/css/main.css")),
             "screen file main.css"
