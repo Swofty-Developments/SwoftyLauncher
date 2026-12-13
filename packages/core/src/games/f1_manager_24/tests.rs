@@ -1687,6 +1687,73 @@ fn a_live_grant_is_a_fresh_grant_of_something() {
 }
 
 #[test]
+fn a_tidy_from_any_process_takes_out_only_a_grant_no_running_launcher_holds() {
+    let t = Tree::new("native-owner");
+    let game = game(&t);
+    let data = t.0.join("data");
+    let now = crate::catalog::now_secs();
+    let tidy = || play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+
+    let g = native::write_grant(&game, &["career.live"], Some("F1-ABC123"), now, 3600).unwrap();
+    let me = native::Owner::current().unwrap();
+    assert_eq!(g.owner.as_ref(), Some(&me));
+    assert!(me.alive());
+    let lines = tidy();
+    assert!(!lines.iter().any(|l| l.contains("session grant")), "{lines:?}");
+    assert_eq!(
+        native::read_grant(&game).unwrap().nonce,
+        g.nonce,
+        "another process's tidy, a CLI's say, keeps a running launcher's grant"
+    );
+
+    let dead = native::Grant {
+        owner: Some(native::Owner {
+            pid: u32::MAX - 7,
+            started: me.started,
+        }),
+        ..g.clone()
+    };
+    crate::write_json(&native::grant_path(&game), &dead).unwrap();
+    assert!(tidy().iter().any(|l| l.contains("session grant")));
+    assert!(
+        native::read_grant(&game).is_none(),
+        "a closed launcher's grant goes at the next tidy"
+    );
+
+    let reused = native::Grant {
+        owner: Some(native::Owner {
+            pid: me.pid,
+            started: me.started - 3_600_000,
+        }),
+        ..g.clone()
+    };
+    crate::write_json(&native::grant_path(&game), &reused).unwrap();
+    tidy();
+    assert!(
+        native::read_grant(&game).is_none(),
+        "a pid the system gave to another process doesn't hold it"
+    );
+
+    let none = native::Grant { owner: None, ..g };
+    crate::write_json(&native::grant_path(&game), &none).unwrap();
+    tidy();
+    assert!(
+        native::read_grant(&game).is_none(),
+        "a grant that names no owner goes"
+    );
+
+    std::fs::create_dir_all(native::native_dir(&game)).unwrap();
+    let mut bad: serde_json::Value = serde_json::to_value(&dead).unwrap();
+    bad["owner"] = serde_json::json!("launcher");
+    crate::write_json(&native::grant_path(&game), &bad).unwrap();
+    tidy();
+    assert!(
+        !native::grant_path(&game).exists(),
+        "nor one whose owner doesn't read"
+    );
+}
+
+#[test]
 fn the_launch_option_gets_the_version_override_once() {
     let cases = [
         ("", "WINEDLLOVERRIDES=\"version=n,b\" %command%"),

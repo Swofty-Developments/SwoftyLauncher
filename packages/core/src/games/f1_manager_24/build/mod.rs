@@ -304,12 +304,13 @@ pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Prob
 /// files when an addon on asks for native capabilities ([`super::native::arm`]). The multiplayer room addon's
 /// `native` list counts only while a room session holds a live grant for the copy ([`super::native::live_grant`]).
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    let source = Bridged {
-        source: &Folder::new(root),
-        url: super::bridge::build_url(root),
-        home: Some(super::home::Home::cached(root)),
-        live: room_armed(game_dir, crate::catalog::now_secs()).is_some(),
-    };
+    let folder = Folder::new(root);
+    let source = Bridged::new(
+        &folder,
+        super::bridge::build_url(root),
+        Some(super::home::Home::cached(root)),
+        room_armed(game_dir, crate::catalog::now_secs()).is_some(),
+    );
     let mut built = run_with(root, game_dir, &source, &Std::find())?;
     let held = source.held();
     if !held.is_empty() {

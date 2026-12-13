@@ -178,12 +178,7 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
     let bridged = |url: Option<&str>| {
         build(
             &build_dir(&t.data()),
-            &super::addons::Bridged {
-                source: &Folder::new(&t.data()),
-                url: url.map(str::to_owned),
-                home: None,
-                live: false,
-            },
+            &super::addons::Bridged::new(&Folder::new(&t.data()), url.map(str::to_owned), None, false),
             &FakeStock::pages(),
             &game("stock 1"),
             &std_of(Some(&core)),
@@ -230,13 +225,7 @@ fn the_room_addons_native_list_counts_only_with_a_live_grant_and_other_addons_ke
     t.enable(&[mp, "swofty.reader"]);
     let folder = Folder::new(&t.data());
     let built = |live: bool| {
-        let source = super::addons::Bridged {
-            source: &folder,
-            url: None,
-            home: None,
-            live,
-        };
-        let held = source.held();
+        let source = super::addons::Bridged::new(&folder, None, None, live);
         let b = build(
             &build_dir(&t.data()),
             &source,
@@ -245,7 +234,7 @@ fn the_room_addons_native_list_counts_only_with_a_live_grant_and_other_addons_ke
             &std_of(Some(&core)),
         )
         .unwrap();
-        (b, held)
+        (b, source.held())
     };
     let reader = ("swofty.reader".to_owned(), vec!["race.read".to_owned()]);
     let (plain, held) = built(false);
@@ -280,11 +269,24 @@ fn a_build_arms_the_room_addon_only_with_a_fresh_grant_for_its_game_folder() {
     use crate::games::f1_manager_24::native;
     let t = Tree::new("room-armed");
     let game = t.0.join("game");
+    std::fs::create_dir_all(&game).unwrap();
     let now = 1_800_000_000;
     assert!(room_armed(&game, now).is_none(), "no grant");
 
     let g = native::write_grant(&game, &["career.live"], Some("F1-ABC123"), now, 3600).unwrap();
     assert!(g.is_for(&game));
+    assert_eq!(
+        g.game.as_deref(),
+        Some(
+            std::fs::canonicalize(&game)
+                .unwrap()
+                .display()
+                .to_string()
+                .as_str()
+        ),
+        "the folder is kept canonical"
+    );
+    assert_eq!(g.owner, native::Owner::current());
     assert_eq!(
         room_armed(&game, now + 5).unwrap().nonce,
         g.nonce,
@@ -321,13 +323,29 @@ fn a_build_arms_the_room_addon_only_with_a_fresh_grant_for_its_game_folder() {
     assert!(room_armed(&game, now + 5).is_none(), "revoked");
 
     native::write_grant(&game, &["race.puppet"], None, now, 3600).unwrap();
-    let lines = crate::games::f1_manager_24::play::revoke_left_grant(&game);
-    assert!(lines.iter().any(|l| l.contains("session grant")), "{lines:?}");
+    let slashed = PathBuf::from(format!("{}/", game.display()));
     assert!(
-        native::read_grant(&game).is_none(),
-        "the launcher's start takes out even a fresh grant"
+        room_armed(&slashed, now + 5).is_some(),
+        "a trailing slash names the same folder"
     );
-    assert!(crate::games::f1_manager_24::play::revoke_left_grant(&game).is_empty());
+    #[cfg(unix)]
+    {
+        let link = t.0.join("library-link");
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        assert!(
+            room_armed(&link, now + 5).is_some(),
+            "nor does a library reached through a symlink deny a real session"
+        );
+    }
+    let gone = native::Grant {
+        game: Some(t.0.join("gone").display().to_string()),
+        ..native::read_grant(&game).unwrap()
+    };
+    crate::write_json(&native::grant_path(&game), &gone).unwrap();
+    assert!(
+        room_armed(&game, now + 5).is_none(),
+        "a grant naming a folder that isn't there falls back to the text, and denies"
+    );
 }
 
 #[test]
@@ -355,12 +373,7 @@ fn the_registry_carries_the_home_data_and_the_pak_its_pictures() {
     });
     let built = build(
         &build_dir(&t.data()),
-        &super::addons::Bridged {
-            source: &Folder::new(&t.data()),
-            url: None,
-            home: Some(home),
-            live: false,
-        },
+        &super::addons::Bridged::new(&Folder::new(&t.data()), None, Some(home), false),
         &FakeStock::pages(),
         &game("stock 1"),
         &std_of(Some(&core)),

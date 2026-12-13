@@ -623,38 +623,12 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 /// asks again right before it writes, after the build; the launcher calls it again later, so a change waits for the
 /// game to close.
 pub fn tidy(root: &Path) -> Vec<String> {
-    let copy = play_copy(root);
-    let mut lines = Vec::new();
-    if let Some(copy) = copy.as_deref()
-        && running().is_empty()
-        && !LAUNCHER_STARTED.swap(true, std::sync::atomic::Ordering::Relaxed)
-    {
-        lines = revoke_left_grant(copy);
-    }
-    lines.extend(tidy_with(
+    tidy_with(
         root,
         &running,
-        copy.as_deref(),
+        play_copy(root).as_deref(),
         super::Place::current(),
-    ));
-    lines
-}
-
-/// Whether this launcher's first tidy with the game closed ran: it takes out any session grant, which only a room
-/// session of this launcher may hold.
-static LAUNCHER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Takes the copy's session grant out, fresh or not, as the launcher's start does: a grant is the room session's
-/// that wrote it, and none runs yet.
-pub fn revoke_left_grant(copy: &Path) -> Vec<String> {
-    match native::revoke_grant(copy) {
-        Ok(true) => vec![format!(
-            "took the session grant a launcher that closed left out of {}",
-            native::grant_path(copy).display()
-        )],
-        Ok(false) => Vec::new(),
-        Err(e) => vec![format!("could not take the session grant out: {e}")],
-    }
+    )
 }
 
 /// [`tidy`] with `running` listing the F1 Manager 2024 processes when asked, the copy Play uses, `copy`, and the place
@@ -679,7 +653,7 @@ pub fn tidy_with(
     let Some(copy) = copy else {
         return lines;
     };
-    if native::stale_grant(copy, crate::catalog::now_secs()) {
+    if native::stale_grant(copy, crate::catalog::now_secs()) || native::ownerless_grant(copy) {
         match native::revoke_grant(copy) {
             Ok(_) => lines.push(format!(
                 "took the session grant a start left out of {}",
