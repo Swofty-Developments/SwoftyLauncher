@@ -1798,7 +1798,6 @@
   "Add a round": "라운드 추가",
   "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.": "추가할 수 있는 커스텀 트랙: {tracks}. 라운드 추가를 누른 뒤 내 커스텀 트랙에서 선택하세요.",
   "{track} is now a round on {date}. Save to write it into the career.": "{track}이(가) {date}의 라운드가 되었습니다. 저장하면 커리어에 기록됩니다.",
-  "{date} (suggested)": "{date} (추천)",
   "Adds {track} as round {round} on {date}. No round is replaced.": "{track}을(를) {date}에 {round}라운드로 추가합니다. 기존 라운드는 교체되지 않습니다.",
   "No free day is left for this track.": "이 트랙에 남은 빈 날짜가 없습니다.",
   "The track is put into this career first.": "트랙이 먼저 이 커리어에 들어갑니다.",

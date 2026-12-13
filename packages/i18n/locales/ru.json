@@ -1723,7 +1723,6 @@
   "Add a round": "Добавить этап",
   "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.": "Свои трассы, которые можно добавить: {tracks}. Нажмите «Добавить этап», затем выберите трассу в разделе «Ваши трассы».",
   "{track} is now a round on {date}. Save to write it into the career.": "{track} теперь этап {date}. Сохраните, чтобы записать его в карьеру.",
-  "{date} (suggested)": "{date} (предлагается)",
   "Adds {track} as round {round} on {date}. No round is replaced.": "Добавляет {track} как этап {round} на {date}. Ни один этап не заменяется.",
   "No free day is left for this track.": "Для этой трассы не осталось свободных дней.",
   "The track is put into this career first.": "Сначала трасса добавляется в эту карьеру.",
