@@ -1,6 +1,7 @@
 use gpui_kit::component::scroll::{Scrollable, ScrollableElement, Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{Anchor, App, ElementId, Global, Hsla, hsla, px, rgb};
+use gpui_kit::{Anchor, App, ElementId, Global, Hsla, WindowAppearance, hsla, px, rgb};
+use swofty_core::session::Appearance;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -82,7 +83,16 @@ pub fn init(cx: &mut App) {
     cx.set_global(crate::shell::notices::Notices::default());
 }
 
-pub fn apply(light: bool, cx: &mut App) {
+pub fn follow(preference: Appearance, system: WindowAppearance, cx: &mut App) {
+    let light = match preference {
+        Appearance::Dark => false,
+        Appearance::Light => true,
+        Appearance::System => matches!(system, WindowAppearance::Light | WindowAppearance::VibrantLight),
+    };
+    apply(light, cx);
+}
+
+fn apply(light: bool, cx: &mut App) {
     let p = if light {
         Palette {
             chrome: hex(0xe9eaf1),

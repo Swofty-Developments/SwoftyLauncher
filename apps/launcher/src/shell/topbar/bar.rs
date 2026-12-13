@@ -58,7 +58,18 @@ impl Shell {
             .gap(fixed(10.))
             .ml(fixed(fit::INSET))
             .child(logo(42.))
-            .when(step.wordmark(), |d| d.child(wordmark(84.)));
+            .when(step.wordmark(), |d| {
+                d.child(if p.chrome.l > 0.5 {
+                    h_flex()
+                        .w(fixed(84.))
+                        .justify_center()
+                        .bg(Palette::dark().chrome)
+                        .rounded(fixed(5.))
+                        .child(wordmark(76.))
+                } else {
+                    wordmark(84.)
+                })
+            });
         let tabs = if collapsed {
             self.tab_menu(current, focus, p, cx).into_any_element()
         } else {

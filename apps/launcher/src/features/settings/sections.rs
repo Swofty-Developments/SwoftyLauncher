@@ -9,7 +9,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::data::space::{self as data_usage, KEEP_FOR, KEEP_SESSIONS};
 use swofty_core::install::Source;
-use swofty_core::session::{LaunchMode, UiMode};
+use swofty_core::session::{Appearance, LaunchMode, UiMode};
 use swofty_core::updates::release as update;
 use swofty_core::updates::updater;
 use swofty_i18n::{tr, trf};
@@ -193,6 +193,13 @@ impl Shell {
                 })
             })
             .collect();
+        let appearance = self.store.config().appearance;
+        let theme_choice = |label, value| {
+            let shell = shell.clone();
+            Choice::new(label, appearance == value, move |window, cx| {
+                shell.update(cx, |s, cx| s.set_appearance(value, window, cx)).ok();
+            })
+        };
         let tv = self.scaling.mode.is_some_and(UiMode::is_tv);
         let choice = |label: &'static str, mode: UiMode| {
             let shell = shell.clone();
@@ -246,13 +253,15 @@ impl Shell {
                         )),
                 )
                 .row(
-                    SettingRow::new(tr("Light mode")).control(
-                        Switch::new("settings-light-mode")
-                            .checked(self.store.config().light_mode)
-                            .on_click(cx.listener(|this, on: &bool, window, cx| {
-                                this.set_light_mode(*on, window, cx);
-                            })),
-                    ),
+                    SettingRow::new(tr("Theme")).control(segmented(
+                        "settings-theme",
+                        vec![
+                            theme_choice(tr("Dark"), Appearance::Dark),
+                            theme_choice(tr("Light"), Appearance::Light),
+                            theme_choice(tr("System"), Appearance::System),
+                        ],
+                        p,
+                    )),
                 )
                 .row(
                     SettingRow::new(tr("Reduce motion"))
