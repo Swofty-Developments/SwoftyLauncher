@@ -659,6 +659,7 @@ fn an_ai_line_whose_finish_line_is_past_turn_one_numbers_its_corners_as_the_circ
         vec![(2, 360.0), (1, 590.0), (3, 820.0)],
         vec![(3, 360.0), (2, 590.0), (1, 820.0)],
         vec![(2, 360.0), (3, 590.0), (4, 820.0)],
+        vec![(0, 360.0), (1, 590.0), (2, 820.0)],
     ] {
         ai.corners = bad.iter().map(|&(turn, at)| Turn { turn, at }).collect();
         assert!(from_ai(&ai, &host).is_err(), "{bad:?}");

@@ -1347,7 +1347,7 @@ fn number_turns(
             u8::MAX
         )));
     }
-    let first = turns.first().map_or(1, |turn| turn.turn as usize);
+    let first = turns.first().map_or(1, |turn| (turn.turn as usize).max(1));
     for (i, turn) in turns.iter().enumerate() {
         if turn.turn as usize != (first - 1 + i) % turns.len() + 1 {
             return Err(Error::Other(format!(
@@ -1871,7 +1871,7 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     let mut built = generate(&draft, host)?;
     built.without_barriers()?;
     if let Some(first) = ai.corners.first().filter(|turn| turn.turn > 1) {
-        let count = built.corners as usize;
+        let count = ai.corners.len();
         for n in built.nodes.iter_mut() {
             if (1..=count).contains(&(n.corner_number as usize)) {
                 n.corner_number =
