@@ -1993,7 +1993,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
     };
     native::arm(&build_dir, &game, Some(&dist), &mut built).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
-    assert_eq!(arm.capabilities, ["track.slots"]);
+    assert_eq!(arm.capabilities, ["track.slots", "track.ai_base"]);
     assert_eq!(
         arm.track_slots,
         [track_slot("Autopolis", 29), track_slot("Jerez", 30)],
@@ -2026,15 +2026,21 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
     };
     native::arm(&build_dir, &game, Some(&dist), &mut unasked).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
-    assert!(arm.track_slots.is_empty());
-    assert!(
-        unasked
-            .warnings
-            .iter()
-            .any(|w| w.contains("Autopolis") && w.contains("track.slots")),
-        "{:?}",
-        unasked.warnings
+    assert_eq!(
+        arm.track_slots,
+        [track_slot("Autopolis", 29)],
+        "a track at its own id arms the slots itself"
     );
+    assert_eq!(arm.capabilities, ["race.read", "track.slots", "track.ai_base"]);
+
+    let mut alone = build::Built {
+        track_slots: vec![track_slot("Autopolis", 29)],
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut alone).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.capabilities, ["track.slots", "track.ai_base"]);
+    assert_eq!(arm.track_slots, [track_slot("Autopolis", 29)]);
 
     let mut bad = build::Built {
         native: vec![("swofty.tracks".to_owned(), vec!["track.slots".to_owned()])],
