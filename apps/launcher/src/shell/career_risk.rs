@@ -2,17 +2,23 @@
 //! launcher asks the player to turn the addon on, put a stock track back on that round, or play anyway, and turning
 //! such an addon off warns.
 
-use gpui_kit::component::WindowExt;
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use swofty_core::games::{CareerAtRisk, Launch};
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 use super::Shell;
 use super::games::Opening;
 use super::notices::{Notification, Notify};
 use crate::ui::scale::px;
+use crate::ui::{before_after, pill, thumb, track_tile};
+use crate::ui::theme::{Palette, palette};
 
 /// A slot key in words: `paul_ricard` is "Paul Ricard".
 fn slot_words(key: &str) -> String {
@@ -100,6 +106,98 @@ fn backs_of(risks: &[CareerAtRisk]) -> Vec<Back> {
     out
 }
 
+/// The most careers the Play question lists before it counts the rest.
+const RISKS_SHOWN: usize = 4;
+
+/// An addon as a chip with its track picture and whether it is on.
+fn addon_tile(name: &str, photo: Option<Arc<Image>>, on: bool, p: Palette) -> Div {
+    h_flex()
+        .gap(px(10.))
+        .items_center()
+        .p(px(8.))
+        .flex_1()
+        .min_w_0()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(if on { p.success } else { p.border_variant })
+        .bg(p.background)
+        .child(thumb(photo, 72., 44., p))
+        .child(
+            v_flex()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(name.to_owned()),
+                )
+                .child(match on {
+                    true => pill(tr("On").to_owned(), p.success, p),
+                    false => pill(tr("Off").to_owned(), p.warning, p),
+                }),
+        )
+}
+
+/// One thing the player can do: what changes as `before` to `after`, a line about it, and its button.
+fn option_row(before: Div, after: Div, note: &'static str, button: AnyElement, p: Palette) -> AnyElement {
+    v_flex()
+        .gap(px(8.))
+        .p(px(10.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(p.border_variant)
+        .bg(p.surface)
+        .child(before_after(before, after, p))
+        .child(
+            h_flex()
+                .gap(px(10.))
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(p.text_muted)
+                        .child(note),
+                )
+                .child(button),
+        )
+        .into_any_element()
+}
+
+/// A career at risk: the save it is in, and the round it races on the track that is off.
+fn risk_card(r: &CareerAtRisk, photo: Option<Arc<Image>>, p: Palette) -> AnyElement {
+    let track = r.track.clone().unwrap_or_else(|| slot_words(&r.slot));
+    h_flex()
+        .gap(px(10.))
+        .items_center()
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .w(px(220.))
+                .flex_shrink_0()
+                .p(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.border_variant)
+                .bg(p.surface)
+                .child(Icon::new(IconName::Save).size(px(16.)).text_color(p.text_muted))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(r.career.clone()),
+                ),
+        )
+        .child(track_tile(&track, photo, r.round, tr("Next season"), Some((tr("Off"), p.warning)), p))
+        .into_any_element()
+}
+
 impl Shell {
     /// Asks the player before Play starts the side game for `opening` while `risks` race a track whose addon is off:
     /// turn that addon on and play, put a stock track back on that round and play, or play anyway.
@@ -120,23 +218,24 @@ impl Shell {
             Some(_) => backs_of(&risks),
             None => Vec::new(),
         };
-        let mut text = vec![careers_text(&risks)];
-        if !backs.is_empty() {
-            text.push(
-                tr("Putting a stock track back changes only that round of the save, which is backed up first.")
-                    .to_owned(),
-            );
-        }
-        text.push(tr("Your other careers are fine.").to_owned());
-        let text = text.join("\n\n");
+        let art = crate::features::save_editor::addon_art(&self.store.root);
+        let p = palette(cx);
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let mut footer = DialogFooter::new().justify_end().flex_wrap().gap(px(8.));
+            let mut options: Vec<AnyElement> = Vec::new();
             for (n, back) in backs.iter().enumerate() {
                 let Some(launch) = launch else {
                     break;
                 };
-                let (shell, opening, back) = (shell.clone(), opening.clone(), back.clone());
+                let (shell, opening, picked) = (shell.clone(), opening.clone(), back.clone());
+                let off = back.risks.first().and_then(|r| r.track.clone()).unwrap_or_default();
+                let photo = back
+                    .risks
+                    .first()
+                    .and_then(|r| r.addon.as_ref())
+                    .and_then(|(id, _)| art.get(id))
+                    .and_then(|(_, photo)| photo.clone());
                 let button = Button::new(SharedString::from(format!("careers-back-{n}")))
                     .label(trf!(
                         "Put {track} back in round {round}",
@@ -145,39 +244,62 @@ impl Shell {
                     ))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
-                        let (opening, back) = (opening.clone(), back.clone());
+                        let (opening, back) = (opening.clone(), picked.clone());
                         shell
                             .update(cx, |s, cx| s.put_back_careers(launch, opening, back, window, cx))
                             .ok();
                     });
-                footer = footer.child(match addons.is_empty() {
+                let button = match addons.is_empty() {
                     true => button.primary(),
                     false => button.outline(),
-                });
+                };
+                let before = track_tile(&off, photo, Some(back.round), "", Some((tr("Off"), p.warning)), p);
+                let after = track_tile(&back.track, None, Some(back.round), "", None, p);
+                options.push(option_row(
+                    before,
+                    after,
+                    tr("Saves are backed up first"),
+                    button.into_any_element(),
+                    p,
+                ));
             }
             for (n, (id, name)) in addons.iter().enumerate() {
                 let (shell, opening, id) = (shell.clone(), opening.clone(), id.clone());
-                footer = footer.child(
-                    Button::new(SharedString::from(format!("careers-on-{n}")))
-                        .primary()
-                        .label(trf!("Turn {addon} on", addon = name))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            let opening = opening.clone();
-                            shell
-                                .update(cx, |s, cx| {
-                                    s.set_side_addon(&id, true, window, cx);
-                                    s.start_side_with(opening, false, false, window, cx);
-                                })
-                                .ok();
-                        }),
-                );
+                let photo = art.get(&id).and_then(|(_, photo)| photo.clone());
+                let button = Button::new(SharedString::from(format!("careers-on-{n}")))
+                    .primary()
+                    .label(trf!("Turn {addon} on", addon = name))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let opening = opening.clone();
+                        shell
+                            .update(cx, |s, cx| {
+                                s.set_side_addon(&id, true, window, cx);
+                                s.start_side_with(opening, false, false, window, cx);
+                            })
+                            .ok();
+                    });
+                let before = addon_tile(name, photo.clone(), false, p);
+                let after = addon_tile(name, photo, true, p);
+                options.push(option_row(
+                    before,
+                    after,
+                    tr("Nothing in the save changes"),
+                    button.into_any_element(),
+                    p,
+                ));
             }
             let (anyway, opening) = (shell.clone(), opening.clone());
             footer = footer
                 .child(
+                    Button::new("careers-cancel")
+                        .ghost()
+                        .label(tr("Cancel"))
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                )
+                .child(
                     Button::new("careers-play-anyway")
-                        .outline()
+                        .warning()
                         .label(tr("Play anyway"))
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
@@ -186,17 +308,45 @@ impl Shell {
                                 .update(cx, |s, cx| s.start_side_with(opening, false, true, window, cx))
                                 .ok();
                         }),
-                )
-                .child(
-                    Button::new("careers-cancel")
-                        .ghost()
-                        .label(tr("Cancel"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
                 );
+            let shown = risks.iter().take(RISKS_SHOWN);
+            let more = risks.len().saturating_sub(RISKS_SHOWN);
+            let cards: Vec<AnyElement> = shown
+                .map(|r| {
+                    let photo = r
+                        .addon
+                        .as_ref()
+                        .and_then(|(id, _)| art.get(id))
+                        .and_then(|(_, photo)| photo.clone());
+                    risk_card(r, photo, p)
+                })
+                .collect();
             alert
-                .width(px(560.))
+                .width(px(640.))
                 .title(tr("A career races a track that is off"))
-                .description(text.clone())
+                .child(
+                    v_flex()
+                        .gap(px(14.))
+                        .child(v_flex().gap(px(8.)).children(cards).children((more > 0).then(|| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(p.text_muted)
+                                .child(trn(more, "and {count} more career", "and {count} more careers"))
+                        })))
+                        .child(v_flex().gap(px(8.)).children(options))
+                        .child(
+                            h_flex()
+                                .gap(px(8.))
+                                .items_center()
+                                .child(Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(p.warning))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(p.text_muted)
+                                        .child(tr("Playing anyway crashes the game at that weekend.")),
+                                ),
+                        ),
+                )
                 .footer(footer)
         });
     }
