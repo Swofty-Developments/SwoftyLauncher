@@ -4,7 +4,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     const VARIANTS = ["small-light", "small-dark", "medium", "large", "large-dark", "minimap", "sectors", "speed", "background"];
     const images = new Map();
-    const flagSources = new Map();
+    const sources = { flag: new Map(), photos: new Map() };
     const COUNTRY_ALIASES = {
         unitedstates: "usa", unitedstatesofamerica: "usa", us: "usa", america: "usa",
         unitedkingdom: "britain", greatbritain: "britain", uk: "britain", england: "britain",
@@ -49,9 +49,11 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return original;
     }
 
-    function flagSourceOf(id) {
-        const entry = flagSources.get(Number(id));
-        return entry ? entry.source : undefined;
+    function sourceOf(kind) {
+        return (id) => {
+            const entry = sources[kind].get(Number(id));
+            return entry ? entry.source : undefined;
+        };
     }
 
     function compact(name) {
@@ -77,14 +79,23 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return null;
     }
 
-    function flagFrom(id, source, owner) {
+    function takeFrom(kind, id, source, owner) {
+        const map = sources[kind];
         const key = Number(id);
-        const previous = flagSources.get(key);
+        const previous = map.get(key);
         if (previous && previous.owner !== owner)
-            log.core.warn("flag of track " + key + ": " + owner + " replaces " + previous.owner);
+            log.core.warn(kind + " of track " + key + ": " + owner + " replaces " + previous.owner);
         const entry = { owner, source: Number(source) };
-        flagSources.set(key, entry);
-        return { remove() { if (flagSources.get(key) === entry) flagSources.delete(key); } };
+        map.set(key, entry);
+        return { remove() { if (map.get(key) === entry) map.delete(key); } };
+    }
+
+    function flagFrom(id, source, owner) {
+        return takeFrom("flag", id, source, owner);
+    }
+
+    function photosFrom(id, source, owner) {
+        return takeFrom("photos", id, source, owner);
     }
 
     function variant(type) {
@@ -94,12 +105,13 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     function installTracks(TrackUtil) {
         wrap(TrackUtil, "getTrackImage", (id, type) => "track." + id + ".minimap." + variant(type === undefined ? 2 : type), false);
-        wrap(TrackUtil, "getTextureURLForTrackImage", (id) => "track." + id + ".banner", true);
-        wrap(TrackUtil, "getTextureURLForLargeTrackImage", (id) => "track." + id + ".background", true);
-        const flag = wrap(TrackUtil, "getFlagTexture", (id) => "track." + id + ".flag", true, flagSourceOf);
+        const photos = sourceOf("photos");
+        wrap(TrackUtil, "getTextureURLForTrackImage", (id) => "track." + id + ".banner", true, photos);
+        wrap(TrackUtil, "getTextureURLForLargeTrackImage", (id) => "track." + id + ".background", true, photos);
+        const flag = wrap(TrackUtil, "getFlagTexture", (id) => "track." + id + ".flag", true, sourceOf("flag"));
         if (flag)
             stockFlag = flag;
-        wrap(TrackUtil, "getTextureURLForScenarioImage", (id, deluxe) => "track." + id + (deluxe ? ".scenario-deluxe" : ".scenario"), true);
+        wrap(TrackUtil, "getTextureURLForScenarioImage", (id, deluxe) => "track." + id + (deluxe ? ".scenario-deluxe" : ".scenario"), true, photos);
     }
 
     function installTeams(TeamLogoConfig) {
@@ -126,9 +138,11 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
             if (entry.owner === owner)
                 images.delete(key);
         }
-        for (const [key, entry] of Array.from(flagSources.entries())) {
-            if (entry.owner === owner)
-                flagSources.delete(key);
+        for (const map of Object.values(sources)) {
+            for (const [key, entry] of Array.from(map.entries())) {
+                if (entry.owner === owner)
+                    map.delete(key);
+            }
         }
     }
 
@@ -145,6 +159,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.installTeams = installTeams;
     exports.set = set;
     exports.flagFrom = flagFrom;
+    exports.photosFrom = photosFrom;
     exports.trackForCountry = trackForCountry;
     exports.find = find;
     exports.removeOwner = removeOwner;

@@ -7,9 +7,9 @@ description: How Swofty Std gets into F1 Manager 2024 - the pak Play builds, the
 
 Addon makers don't need this page: records and `load(std)` are the whole interface. This is how Swofty Std gets into the game.
 
-<!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83). The registry example is schema 1, what the build writes today; switch it to schema 2 (records, conflicts, std) when the build lane commits it (notes/build.md). -->
+<!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83; the app gate b44bfb4c5, not proven in game yet); the registry is schema 2 from the build lane's build/registry.rs (SCHEMA = 2) and the track lane's tracks/mod.rs (names, pictures). Check it against a registry.json from a box build. -->
 
-F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the [mods folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
+F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
 
 ```text
 Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
@@ -17,21 +17,21 @@ Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
     │                 ├─ UIGameface/swofty/core.js, std.js, std/, lib/, css/, img/
     │                 ├─ UIGameface/swofty/registry.json
     │                 └─ UIGameface/swofty/addons/<id>/…           each UI addon's own files
-    └─ places it in the mods folder
+    └─ places it in Saved/Paks
 
 game ─▶ every view: Frontend.html, TeamManagement.html, RaceWeekend.html, …
            ├─ js/common/lib/cohtml.js
-           ├─ js/config/RequireConfig.js        deps: ['swofty/core']
-           └─ js/common/lib/require.js          data-main: project/apps/<App>.js
-                 ├─ swofty/core
-                 │     ├─ reads swofty/registry.json
-                 │     ├─ applies the string, image and font records
-                 │     ├─ loads the addons' entry modules and applies the ui.element records
-                 │     ├─ loads the game's Preact, DataStore, Engine, Input, Localisation
-                 │     ├─ adds the SWOFTY menu and the menu.page and menu.entry records
-                 │     ├─ calls each addon's load(std), in load order
-                 │     └─ adds the SWOFTY button to the main menu
-                 └─ the game's own app
+           ├─ js/config/RequireConfig.js        skipDataMain, then swofty/core
+           └─ js/common/lib/require.js          data-main: project/apps/<App>.js, held back
+                 └─ swofty/core
+                       ├─ reads swofty/registry.json, loads the game's Preact, Engine, Localisation
+                       ├─ applies the string, image and font records and the track records' flags
+                       ├─ starts the game's own app (core.early; 4 s at most)
+                       ├─ loads the addons' entry modules and applies the ui.element records
+                       ├─ loads the game's DataStore, Input, Focus
+                       ├─ adds the SWOFTY menu, the menu.page and menu.entry records and the track records
+                       ├─ calls each addon's load(std), in load order
+                       └─ after the app's first render: the overlays and the SWOFTY button
 ```
 
 ## The hook
@@ -46,14 +46,19 @@ var require = {
 //# sourceMappingURL=RequireConfig.js.map
 ```
 
-The pak replaces it with the core's own, `hook/RequireConfig.js`:
+The pak replaces it with the core's own:
 
-```js [hook/RequireConfig.js]
-var require = { baseUrl: 'js/', paths: { swofty: '../swofty' }, deps: ['swofty/core'] };
-```
+<<< @/../games/f1_manager_24/core/hook/RequireConfig.js{js} [hook/RequireConfig.js]
 
 - **`paths`** maps every module id under `swofty/` to `UIGameface/swofty/`: `swofty/core` is `UIGameface/swofty/core.js`, and `swofty/addons/<id>/main` is `UIGameface/swofty/addons/<id>/main.js`.
-- **`deps`** makes RequireJS load `swofty/core` with the view's own app, in every view.
+- **`skipDataMain`** holds back the view's own app, the `data-main` of its `require.js` tag.
+- **`callback`** loads `swofty/core` first, in every view. The view's app starts once the core has applied the `string`, `image` and `font` records (`core.early`), at once when the core fails to load, and after 4 s at the latest, with a warning in the view's console:
+
+```text
+[swofty] the view started before the registry was applied (4000 ms)
+```
+
+The app's first render has the records in place. Stock components keep some values from that render, such as the hub's status bar with the next race's flag and city, and those show the records' values too.
 
 Nothing of the game's is read, patched or shipped. The build checks the size of the game's file in its pak and warns when it isn't the 98 bytes it replaces:
 
@@ -61,7 +66,7 @@ Nothing of the game's is read, patched or shipped. The build checks the size of 
 warning: the game's js/config/RequireConfig.js is 312 bytes, not the 98 of the one-line config the core's replaces; the game may have changed it
 ```
 
-`swofty/core` is no dependency of the game's app. A missing or broken core, or an addon that throws, leaves the game's own interface as it is.
+`swofty/core` is no dependency of the game's app. A missing or broken core, or an addon that throws, leaves the game's own interface as it is; the app then starts at once, or after the 4 s.
 
 ## The views
 
@@ -88,7 +93,7 @@ cores/f1_manager_24/
 ├── core.json                  the versions, { "core": "0.2.0", "std": "1.0.0" }
 ├── std.js                     swofty/std: VERSION, ready, and forAddon(id), one addon's std object
 ├── std/                       elements, fonts, images, race, strings: the runtime registries and std.race
-├── lib/                       log, game, data, events, style, screens, slots, menu, entry, input, guard
+├── lib/                       log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge
 ├── css/core.css               the areas and the SWOFTY menu
 └── img/swofty.svg             the SWOFTY button's icon
 ```
@@ -97,12 +102,13 @@ Everything but `hook/` and `*.md` goes in the pak under `UIGameface/swofty/`. `S
 
 ## The registry
 
-The build writes `UIGameface/swofty/registry.json`: the addons that are on, in load order, with their entry modules and option values, and the custom tracks.
+The build writes `UIGameface/swofty/registry.json`: the addons that are on, in load order, with their entry modules and option values, the runtime records that won, and the conflicts it settled. With Hello Weekend on:
 
 ```json [swofty/registry.json]
 {
-  "schema": 1,
+  "schema": 2,
   "launcher": "1.11.4",
+  "std": "1.0.0",
   "core": "0.2.0",
   "game_build": "17356935",
   "addons": [
@@ -114,29 +120,60 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       "kind": ["ui"],
       "order": 0,
       "entry": "swofty/addons/swofty.hello-weekend/main.js",
-      "options": { "corner": "top-right", "show_flag": true }
-    },
-    {
-      "id": "swofty.f1m-bahrain-reverse",
-      "name": "Bahrain Reverse",
-      "version": "0.1.0",
-      "author": "Swofty",
-      "kind": ["track"],
-      "order": 1,
-      "entry": null,
-      "options": {}
+      "options": { "corner": "top-right", "show_flag": true, "menu_button": false }
     }
   ],
-  "tracks": [
-    { "addon": "swofty.f1m-bahrain-reverse", "name": "Bahrain Reverse", "country": "Bahrain", "slot": "Sochi" }
-  ]
+  "records": {
+    "menu.entry": [
+      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "label": "Hello", "opens": "hello", "when": { "option": "menu_button", "is": true } } }
+    ],
+    "menu.page": [
+      { "id": "swofty.hello-weekend/hello", "addon": "swofty.hello-weekend", "key": "hello", "data": { "title": "Hello", "component": "HelloPage" } }
+    ],
+    "option": [
+      {
+        "id": "swofty.hello-weekend/corner", "addon": "swofty.hello-weekend", "key": "corner",
+        "data": {
+          "type": "choice", "label": "Corner", "description": "Where the box sits in the race weekend view.",
+          "values": [
+            { "value": "top-right", "label": "Top right" }, { "value": "top-left", "label": "Top left" },
+            { "value": "bottom-left", "label": "Bottom left" }, { "value": "bottom-right", "label": "Bottom right" }
+          ],
+          "default": "top-right"
+        }
+      },
+      {
+        "id": "swofty.hello-weekend/show_flag", "addon": "swofty.hello-weekend", "key": "show_flag",
+        "data": { "type": "toggle", "label": "Show the flag", "description": "Show the current flag under the lap.", "default": true }
+      },
+      {
+        "id": "swofty.hello-weekend/menu_button", "addon": "swofty.hello-weekend", "key": "menu_button",
+        "data": { "type": "toggle", "label": "Main menu button", "description": "Add a Hello button to the main menu. The page is always in the SWOFTY menu.", "default": false }
+      }
+    ],
+    "ui.element": [
+      { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "replace", "component": "FastestLapBanner" } }
+    ]
+  },
+  "bridge": { "options": "http://127.0.0.1:47990/swofty/f1m/<secret>/options" }
 }
 ```
 
-- **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all.
-- **`entry`** is `null` for an addon with no JavaScript.
-- **`options`** are the player's values, else each option's `default`.
-- **`tracks`** comes from each track addon's `track.json`. See the [`track` registry](/f1-manager-2024/registries/track).
+- **`std`** and **`core`** come from the core's `core.json`. **`game_build`** is the Steam build of the copy, when known.
+- **`addons`** lists every addon that is on, of every kind. The **SWOFTY** menu lists them all. **`entry`** is `null` for an addon with no JavaScript.
+- **`options`** are the player's values from the launcher, else each option's `default`. While the game runs, the core reads every value from **`bridge.options`** once a second and sends each change made in game there. Without a bridge, a change made in game is kept in that view's in-memory `localStorage` under `swofty.f1m.options`, until the game closes.
+- **`bridge`**, while Play serves it, is the launcher's options bridge: an HTTP listener on `127.0.0.1`, on the first free port from 47990 to 47999, under a path with a secret made once per data folder and kept in `bridge.json`. `GET` returns `{ "options": { "<addon>": { "<key>": value } } }` for every addon on and the core. `POST { "addon", "key", "value" }` checks the value against the option, writes it to `addon-data/<id>/options.json` and returns the same. It answers no other host and no web page. `SWOFTY_F1M_BRIDGE_URL` puts another URL in the registry, and Play serves nothing. Each session's folder has a `bridge.log`:
+
+```text [bridge.log]
++6.1s options bridge on 127.0.0.1:47990
++40.5s first GET answered
++102.0s POST set {"addon":"swofty.hello-weekend","key":"corner","value":"bottom-left"}
+```
+- **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
+- An addon's `options` in `swofty.json` are `option` records here.
+- Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.
+- **`conflicts`**, when there are any, lists each one the build settled: `{ "registry": "ui.element", "target": "race.timing_tower", "addons": ["someone.tower", "yourname.broadcast-tower"], "winner": "yourname.broadcast-tower", "by": "priority" }`. `by` is `pick`, `priority` or `load_order`.
+- **`tracks`**, when there are any, lists the `track` records as `{ "addon", "name", "country", "slot" }`, for cores before Swofty Std.
 
 A registry built for another version of the core logs `the registry was built for core 0.1.0 but core 0.2.0 is running`. The record schemas, `games/f1_manager_24/std/schemas/`, stay with the launcher: the build reads them, the pak doesn't carry them.
 
@@ -154,6 +191,6 @@ Replace images with [`image`](/f1-manager-2024/registries/image) records and sto
 
 ## The log
 
-Every line goes to the **Log** page of the **SWOFTY** menu, which shows the last 200, and to the Gameface console as `[swofty] INFO swofty.hello-weekend: loaded in RaceWeekend, box in weekend.top-right`. `window.swofty` holds `{ version, std, status, stdFor, open, close, log }` for the Gameface inspector.
+Every line goes to the **Log** page of the **SWOFTY** menu, which shows the last 200, and to the Gameface console as `[swofty] INFO swofty.hello-weekend: loaded in RaceWeekend, box in weekend.top-right`. `window.swofty` holds `{ version, std, status, stdFor, setOption, open, close, log }` for the Gameface inspector.
 
 <!-- TODO(docs): the registry's log.url (core POSTs its lines to the launcher) is not written by the build yet; document where the launcher keeps the core's log once it is, and whether the UE log in Saved/Logs has the console lines. -->

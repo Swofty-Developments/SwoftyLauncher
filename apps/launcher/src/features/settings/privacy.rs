@@ -16,8 +16,8 @@ use swofty_core::online::server::api::{Api, ApiError};
 use swofty_core::social::{Badge, Friends, Me, Privacy, Profile, ProfileEdit, Status, UserCard};
 use swofty_i18n::{tr, trf};
 
-use super::Category;
 use super::group::Group;
+use super::{Category, General};
 use crate::shell::Shell;
 use crate::shell::notices::Notification;
 use crate::ui::face;
@@ -350,7 +350,7 @@ impl Shell {
                                 .icon(IconName::LogIn)
                                 .label(tr("Log in"))
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.category = Category::Account;
+                                    this.settings.category = Category::General(General::Account);
                                     cx.notify();
                                 })),
                         ),

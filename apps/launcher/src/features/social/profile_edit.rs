@@ -1,6 +1,6 @@
 //! Edit profile: the dialog where the player sets their name, handle, bio, colour, team, country and showcase.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -9,7 +9,9 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::social::{Profile, ProfileEdit};
+use swofty_core::catalog::{self, Addon};
+use swofty_core::game::GameId;
+use swofty_core::social::{Badge, Profile, ProfileEdit, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::profile::{ACCENTS, TEAMS, accent_colour, team};
@@ -107,8 +109,15 @@ pub(crate) enum Field {
     Showcase,
 }
 
-/// What is wrong with what the player typed, field by field, before anything is sent.
-pub(crate) fn check(name: &str, handle: &str, bio: &str, showcase: usize) -> BTreeMap<Field, &'static str> {
+/// What is wrong with what the player typed, field by field, before anything is sent. The handle is only checked
+/// once it differs from `was`'s, and a reserved one is fine for staff, as the server does.
+pub(crate) fn check(
+    was: &UserCard,
+    name: &str,
+    handle: &str,
+    bio: &str,
+    showcase: usize,
+) -> BTreeMap<Field, &'static str> {
     let mut wrong = BTreeMap::new();
     let name_len = name.trim().chars().count();
     if !(2..=32).contains(&name_len) {
@@ -120,12 +129,13 @@ pub(crate) fn check(name: &str, handle: &str, bio: &str, showcase: usize) -> BTr
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
         && !handle.starts_with('_')
         && !handle.ends_with('_');
-    if !handle_ok {
+    let changed = handle != was.handle;
+    if changed && !handle_ok {
         wrong.insert(
             Field::Handle,
             tr("Use 3 to 20 lowercase letters, numbers or _. It can't start or end with _."),
         );
-    } else if RESERVED.contains(&handle) {
+    } else if changed && RESERVED.contains(&handle) && !was.badges.contains(&Badge::Staff) {
         wrong.insert(Field::Handle, tr("That handle is reserved."));
     }
     if bio.chars().count() > BIO_MAX {
@@ -195,6 +205,8 @@ pub(crate) struct Editor {
     team: Option<String>,
     country: Option<String>,
     showcase: Vec<String>,
+    /// The names of the showcase's addons from another game's catalog, which the shown game's doesn't list.
+    elsewhere: HashMap<String, String>,
     errors: BTreeMap<Field, String>,
     general: Option<String>,
     saving: bool,
@@ -261,11 +273,13 @@ impl Shell {
             cx.subscribe_in(&bio, window, bio_changed),
         ];
         window.focus(&name.focus_handle(cx), cx);
+        let elsewhere = self.other_game_names(&was.showcase);
         self.social.editor = Some(Editor {
             accent: was.user.accent.clone().unwrap_or_else(|| ACCENTS[0].to_owned()),
             team: was.team.clone(),
             country: was.country.clone(),
             showcase: was.showcase.clone(),
+            elsewhere,
             was,
             name,
             handle,
@@ -277,6 +291,42 @@ impl Shell {
             _subs: subs,
         });
         cx.notify();
+    }
+
+    /// The names of the addons of `ids` the shown game's catalog doesn't list, from the other games' catalogs: the
+    /// one kept from the game shown before, else the one saved on disk.
+    fn other_game_names(&self, ids: &[String]) -> HashMap<String, String> {
+        let missing: Vec<&str> = ids
+            .iter()
+            .map(String::as_str)
+            .filter(|id| !self.browser.has(id))
+            .collect();
+        let mut names = HashMap::new();
+        if missing.is_empty() {
+            return names;
+        }
+        let root = &self.store.root;
+        for game in GameId::ALL.into_iter().filter(|g| *g != self.browser.game) {
+            let saved: Vec<Addon>;
+            let addons = match self.games.parked.as_ref().filter(|b| b.game == game) {
+                Some(b) => &b.addons,
+                None => {
+                    let feed = match swofty_core::games::def(game).addons {
+                        Some(shelf) => shelf.feed(root),
+                        None => catalog::Feed::f1_25(root),
+                    };
+                    saved = feed.cached().unwrap_or_default();
+                    &saved
+                }
+            };
+            names.extend(
+                addons
+                    .iter()
+                    .filter(|a| missing.contains(&a.id.as_str()))
+                    .map(|a| (a.id.clone(), a.name.clone())),
+            );
+        }
+        names
     }
 
     fn close_profile_editor(&mut self, cx: &mut Context<Self>) {
@@ -296,7 +346,13 @@ impl Shell {
             return;
         };
         let draft = editor.draft(cx);
-        let wrong = check(&draft.name, &draft.handle, &draft.bio, draft.showcase.len());
+        let wrong = check(
+            &editor.was.user,
+            &draft.name,
+            &draft.handle,
+            &draft.bio,
+            draft.showcase.len(),
+        );
         let edit = changes(&editor.was, &draft);
         let Some(editor) = self.social.editor.as_mut() else {
             return;
@@ -531,7 +587,10 @@ impl Shell {
                     .collect(),
             ))
             .child(field(
-                tr("Favourite team").to_owned(),
+                match self.games.active {
+                    GameId::F1_25 | GameId::F1Manager24 => tr("Favourite team").to_owned(),
+                    GameId::Overcooked2 => tr("Favourite F1 team").to_owned(),
+                },
                 self.team_select(draft.team.as_deref(), saving, p, cx),
                 error(Field::Team)
                     .map(IntoElement::into_any_element)
@@ -787,7 +846,9 @@ impl Shell {
             let name = self
                 .browser
                 .find(id)
-                .map_or_else(|| id.clone(), |a| a.name.clone());
+                .map(|a| a.name.clone())
+                .or_else(|| e.elsewhere.get(id).cloned())
+                .unwrap_or_else(|| id.clone());
             let drop = id.clone();
             h_flex()
                 .h(px(26.))
@@ -913,6 +974,12 @@ mod tests {
 
     #[test]
     fn checks_name_handle_bio_and_showcase() {
+        let was = UserCard {
+            handle: "jordi".into(),
+            ..UserCard::default()
+        };
+        let check =
+            |name: &str, handle: &str, bio: &str, showcase: usize| check(&was, name, handle, bio, showcase);
         assert!(check("Swofty", "swofty_1", "hi", 4).is_empty());
         let wrong = check("S", "_bad", &"x".repeat(191), 5);
         assert_eq!(
@@ -925,6 +992,19 @@ mod tests {
             check("Jo", "staff", "", 0).get(&Field::Handle),
             Some(&"That handle is reserved.")
         );
+    }
+
+    #[test]
+    fn a_reserved_handle_you_already_have_or_staff_pick_saves() {
+        let mut was = UserCard {
+            handle: "swofty".into(),
+            ..UserCard::default()
+        };
+        assert!(check(&was, "Swofty", "swofty", "", 0).is_empty());
+        assert!(check(&was, "Swofty", "staff", "", 0).contains_key(&Field::Handle));
+        was.badges.push(Badge::Staff);
+        assert!(check(&was, "Swofty", "staff", "", 0).is_empty());
+        assert!(check(&was, "Swofty", "Staff", "", 0).contains_key(&Field::Handle));
     }
 
     #[test]

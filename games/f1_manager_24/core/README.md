@@ -99,7 +99,7 @@ In each view:
 1. The registry and the early stock modules (`preact`, `Engine`, `Localisation`, `System`, `TrackUtil`,
    `TeamLogoConfig`) load together.
 2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), and `track` records
-   with no `track.<id>.flag` image take a stock flag (below). The view's app starts loading, then every addon's entry
+   take a stock flag and their base track's photos for the images they leave out (below). The view's app starts loading, then every addon's entry
    module is required.
 3. `ui.element` records for this view are applied: the modules of the catalogued elements load and `preact.h` is
    wrapped so a catalogued stock class renders the addon's component, or nothing.
@@ -112,7 +112,7 @@ In each view:
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
 
-### Strings and track flags
+### Strings, track flags and photos
 
 `Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text in
 the player's culture: `System.getLanguage()` mapped to an Unreal culture name (`zh-Hans`, `zh-Hant`, `cs`, ...;
@@ -124,6 +124,11 @@ nested keys itself.
 `TrackUtil.getFlagTexture(id)` gives the `track.<id>.flag` image when there is one. Otherwise, for a `track` record's
 slot, it gives the stock flag of the record's `country` when a stock track has that flag (`Bahrain`, `Japan`,
 `United States`, `Great Britain`, ...), else the flag of its `base` track.
+
+`getTextureURLForTrackImage`, `getTextureURLForLargeTrackImage` and `getTextureURLForScenarioImage` give the
+`track.<id>.banner`, `.background` and `.scenario` images when `image` records set them. Otherwise, for a `track`
+record whose `base` is another track and that has no `levels`, they give the base track's stock photos, so a track
+in the Paul Ricard slot doesn't show Paul Ricard.
 
 ### Options and conditions
 

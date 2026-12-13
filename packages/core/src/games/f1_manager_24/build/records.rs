@@ -19,13 +19,39 @@ pub const DIR: &str = "registry";
 pub const MANIFEST: &str = "swofty.json";
 
 /// The schemas of the registries the launcher applies itself, so a build checks them without the std lib's folder.
-const BUILT_IN: &[(&str, &str)] = &[(
-    "db",
-    include_str!("../../../../../../games/f1_manager_24/std/schemas/db.json"),
-)];
+const BUILT_IN: &[(&str, &str)] = &[
+    (
+        "db",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/db.json"),
+    ),
+    (
+        "movie",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/movie.json"),
+    ),
+];
 
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
-pub const BUILD_ONLY: &[&str] = &["db"];
+pub const BUILD_ONLY: &[&str] = &["db", "movie"];
+
+/// Registries whose records only change how the game looks, so one left out is only a warning and the game shows
+/// its own.
+pub const COSMETIC: &[&str] = &["movie"];
+
+/// What a build left out for a reason other than an addon being off, with the addons it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub addons: Vec<String>,
+    pub text: String,
+}
+
+impl Dropped {
+    pub fn of(addon: &str, text: String) -> Self {
+        Self {
+            addons: vec![addon.to_owned()],
+            text,
+        }
+    }
+}
 
 /// One record: `<addon>/<key>` in a registry, its data after every layer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +218,10 @@ pub struct Resolved {
     pub records: BTreeMap<String, Vec<Record>>,
     pub conflicts: Vec<Conflict>,
     pub warnings: Vec<String>,
+    /// The records left out for a reason other than their addon being off, outside the [`COSMETIC`] registries: a
+    /// file or record that can't be read, a key used twice, a record its registry's schema refuses or a registry this
+    /// launcher doesn't know.
+    pub dropped: Vec<Dropped>,
 }
 
 impl Resolved {
@@ -202,11 +232,12 @@ impl Resolved {
 
 /// Every record and layer of the addons `on`, in load order: each addon's `option` records from its manifest, its
 /// legacy `database/` files as `db` records, then its `registry/*.json` files in name order.
-pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<String>) {
+pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<Dropped>) {
     let mut records = Vec::new();
     let mut layers = Vec::new();
-    let mut warnings = Vec::new();
+    let mut dropped = Vec::new();
     for (n, addon) in on.iter().enumerate() {
+        let mut warnings = Vec::new();
         let mut next = 0;
         let mut place = || {
             next += 1;
@@ -275,8 +306,9 @@ pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<String>) {
                 }
             }
         }
+        dropped.extend(warnings.into_iter().map(|w| Dropped::of(&addon.id, w)));
     }
-    (records, layers, warnings)
+    (records, layers, dropped)
 }
 
 enum Entry {
@@ -404,36 +436,59 @@ pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
     }
 }
 
+/// What [`resolve`] says: every warning, and what it left out for a reason other than an addon being off.
+struct Notes {
+    warnings: Vec<String>,
+    dropped: Vec<Dropped>,
+}
+
+impl Notes {
+    /// Notes `text` about a record of `addon` in `registry` left out; one in a [`COSMETIC`] registry is only a
+    /// warning.
+    fn left_out(&mut self, addon: &str, registry: &str, text: String) {
+        if !COSMETIC.contains(&registry) {
+            self.dropped.push(Dropped::of(addon, text.clone()));
+        }
+        self.warnings.push(text);
+    }
+}
+
 /// The records of the addons `on` a build uses, checked against `schemas`, layered and with conflicts settled by
 /// [`settle`].
 pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
-    let (records, layers, mut warnings) = collect(on);
+    let (records, layers, dropped) = collect(on);
+    let mut notes = Notes {
+        warnings: dropped.iter().map(|d| d.text.clone()).collect(),
+        dropped,
+    };
     let mut kept: Vec<Record> = Vec::new();
     for r in records {
         if let Some(first) = kept.iter().find(|k| k.registry == r.registry && k.id == r.id) {
-            warnings.push(format!(
+            let text = format!(
                 "{} is left out: {} already has a {} record with that key ({})",
                 r.named(),
                 r.addon,
                 r.registry,
                 first.file
-            ));
+            );
+            notes.left_out(&r.addon, &r.registry, text);
             continue;
         }
         match schemas.get(&r.registry) {
             Some(s) => {
                 if let Err(e) = schema::check(s, &r.data) {
-                    warnings.push(format!("{} is left out: {e}", r.named()));
+                    notes.left_out(&r.addon, &r.registry, format!("{} is left out: {e}", r.named()));
                     continue;
                 }
             }
             None if r.file == MANIFEST => {}
             None => {
-                warnings.push(format!(
+                let text = format!(
                     "{} is left out: this launcher doesn't know the {} registry",
                     r.named(),
                     r.registry
-                ));
+                );
+                notes.left_out(&r.addon, &r.registry, text);
                 continue;
             }
         }
@@ -445,13 +500,19 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
             .iter_mut()
             .find(|r| r.registry == l.registry && r.id == l.target)
         else {
-            warnings.push(format!("{} is left out: no addon on has that record", l.named()));
+            notes
+                .warnings
+                .push(format!("{} is left out: no addon on has that record", l.named()));
             continue;
         };
         let mut data = r.data.clone();
         merge(&mut data, &l.data);
         if let Some(Err(e)) = schemas.get(&l.registry).map(|s| schema::check(s, &data)) {
-            warnings.push(format!("{} is left out: with it, {e}", l.named()));
+            notes.left_out(
+                &l.addon,
+                &l.registry,
+                format!("{} is left out: with it, {e}", l.named()),
+            );
             continue;
         }
         r.data = data;
@@ -486,7 +547,7 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
             }
         }
         if addons.len() < 2 {
-            warnings.push(format!(
+            notes.warnings.push(format!(
                 "{}: more than one of its {registry} records claims {target}; {} is used",
                 kept[winner].addon, kept[winner].id
             ));
@@ -499,13 +560,14 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
             winner: kept[winner].addon.clone(),
             by,
         };
-        warnings.push(text(&c));
+        notes.warnings.push(text(&c));
         conflicts.push(c);
     }
 
     let mut resolved = Resolved {
         conflicts,
-        warnings,
+        warnings: notes.warnings,
+        dropped: notes.dropped,
         ..Resolved::default()
     };
     for (r, _) in kept.into_iter().zip(out).filter(|(_, keep)| *keep) {

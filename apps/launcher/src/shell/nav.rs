@@ -81,6 +81,9 @@ impl Shell {
         self.db_page_change(page, cx);
         let was = self.navigation.page;
         self.navigation.page = page;
+        if page == Page::Settings && was != Page::Settings {
+            self.settings_follow_game();
+        }
         if self.room_home() == Some(page) && was.tab() != page.tab() {
             self.rooms.show_room();
         }

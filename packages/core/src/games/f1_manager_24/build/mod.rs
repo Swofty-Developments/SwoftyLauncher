@@ -1,7 +1,7 @@
 //! The build a Play places: ONE generated set `zzzz_swofty_P.{pak,utoc,ucas}` in `<data>/games/f1_manager_24/build/`
 //! holding the std lib with the loader that replaces the game's `RequireConfig.js`, every addon's `ui/` files,
-//! `swofty/registry.json` with the records that won, and the packages the build changes, such as the merged game
-//! database; and each `pak` addon's own containers under names that keep the load order. Records go through
+//! `swofty/registry.json` with the records that won, the movies that replace the game's, and the packages the build
+//! changes, such as the merged game database; and each `pak` addon's own containers under names that keep the load order. Records go through
 //! [`records::resolve`] (schemas, layers, conflicts), then the appliers of the build-time registries, the `db` one
 //! last. Nothing here touches the game folder: Play places [`Built::files`] in `Content/Paks/~mods/`.
 
@@ -27,10 +27,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use swofty_formats::unreal::pak::PakWriter;
 
-use self::addons::{Folder, Source};
+use self::addons::{Bridged, Folder, OnAddon, Source};
 use self::container::Package;
 use self::core_dir::CoreDir;
-use self::records::Schemas;
+use self::records::{Dropped, Schemas};
 use self::stock::{Paks, Stock};
 use self::ui::{Tree, UI_ROOT};
 use crate::games::Conflict;
@@ -64,6 +64,10 @@ pub struct Built {
     /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Why Play mustn't place the build: Swofty Std's schemas folder is missing or unreadable, or records outside the
+    /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<Problem>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -73,11 +77,60 @@ pub fn build_dir(root: &Path) -> PathBuf {
     root.join(addons::GAME_DIR).join(BUILD_DIR)
 }
 
-/// The copy of the game a build is for: what tells its base files apart, and its Steam build when known.
+/// Why Play won't place a build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    pub text: String,
+    /// The addons whose turning off gets past it; none for one of the launcher's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turn_off: Vec<Culprit>,
+    /// Found by an applier, after the records were checked, so only a build finds it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
+}
+
+/// An addon a [`Problem`] comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Culprit {
+    pub id: String,
+    /// What the Library calls it.
+    pub name: String,
+}
+
+impl Problem {
+    /// One of the launcher's own.
+    fn own(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            turn_off: Vec::new(),
+            late: false,
+        }
+    }
+
+    /// `dropped` of the addons `on`; an addon that isn't among them is named by its id.
+    fn of(on: &[OnAddon], dropped: &Dropped, late: bool) -> Self {
+        let culprit = |id: &String| Culprit {
+            id: id.clone(),
+            name: on
+                .iter()
+                .find(|a| &a.id == id)
+                .map_or_else(|| id.clone(), |a| a.name.clone()),
+        };
+        Self {
+            text: dropped.text.clone(),
+            turn_off: dropped.addons.iter().map(culprit).collect(),
+            late,
+        }
+    }
+}
+
+/// The copy of the game a build is for: what tells its base files apart, its Steam build when known, and the
+/// culture its text shows in when it isn't English.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Game {
     pub stamp: String,
     pub build: Option<String>,
+    pub culture: Option<String>,
 }
 
 impl Game {
@@ -85,6 +138,7 @@ impl Game {
         Self {
             stamp: Paks::new(game_dir).stamp(),
             build: stock::game_build(game_dir),
+            culture: stock::game_culture(game_dir),
         }
     }
 }
@@ -98,6 +152,8 @@ pub struct Std {
     pub appliers: Vec<Box<dyn apply::Applier>>,
     /// What went wrong reading the schemas.
     pub warnings: Vec<String>,
+    /// Why no build with this std lib can be trusted: its schemas folder is missing or unreadable.
+    pub problems: Vec<String>,
 }
 
 impl Std {
@@ -105,15 +161,21 @@ impl Std {
     pub fn at(core: Option<CoreDir>) -> Self {
         let exe = std::env::current_exe().ok();
         let env = std::env::var_os(core_dir::SCHEMAS_ENV).map(PathBuf::from);
-        let (schemas, warnings) = match core_dir::schemas_for(core.as_ref(), env, exe.as_deref()) {
-            Some(dir) => Schemas::built_in().with_dir(&dir),
+        let dir = core_dir::schemas_for(core.as_ref(), env, exe.as_deref());
+        let (schemas, warnings) = match &dir {
+            Some(dir) => Schemas::built_in().with_dir(dir),
             None => (Schemas::built_in(), Vec::new()),
+        };
+        let problems = match &core {
+            Some(core) => schemas_problems(core, dir.as_deref(), &warnings),
+            None => Vec::new(),
         };
         Self {
             core,
             schemas,
             appliers: apply::appliers(),
             warnings,
+            problems,
         }
     }
 
@@ -123,9 +185,121 @@ impl Std {
     }
 }
 
+/// What is wrong with the schemas folder `dir` of the std lib in `core`, the one [`core_dir::schemas_for`] found,
+/// with the `warnings` reading it gave: missing, unreadable, or with a schema that isn't JSON.
+pub fn schemas_problems(core: &CoreDir, dir: Option<&Path>, warnings: &[String]) -> Vec<String> {
+    let missing = |d: &Path| {
+        format!(
+            "Swofty Std's schemas folder {} is missing, so the build would leave the addons' records out",
+            d.display()
+        )
+    };
+    match dir {
+        None => vec![missing(&core.0.join(core_dir::SCHEMAS))],
+        Some(d) if !d.is_dir() => vec![missing(d)],
+        Some(d) => match std::fs::read_dir(d) {
+            Err(e) => vec![format!(
+                "Swofty Std's schemas folder {} can't be read: {e}",
+                d.display()
+            )],
+            Ok(_) => warnings
+                .iter()
+                .map(|w| format!("Swofty Std's schemas folder {}: {w}", d.display()))
+                .collect(),
+        },
+    }
+}
+
+/// How many of a build's problems Play's refusal names.
+const NAMED_PROBLEMS: usize = 5;
+
+/// The way past `problems`: "Turn off <addon> in the Library to play without it.", naming each addon they come
+/// from once; none when they are all the launcher's own.
+pub fn way_out(problems: &[Problem]) -> Option<String> {
+    let mut names: Vec<&str> = Vec::new();
+    for c in problems.iter().flat_map(|p| &p.turn_off) {
+        if !names.contains(&c.name.as_str()) {
+            names.push(&c.name);
+        }
+    }
+    let (last, rest) = names.split_last()?;
+    Some(match rest {
+        [] => format!("Turn off {last} in the Library to play without it."),
+        _ => format!(
+            "Turn off {} and {last} in the Library to play without them.",
+            rest.join(", ")
+        ),
+    })
+}
+
+/// Why Play refuses a build with `problems`, whose summary is the file `summary`.
+pub fn refusal(problems: &[Problem], summary: &Path) -> String {
+    let named: Vec<&str> = problems
+        .iter()
+        .take(NAMED_PROBLEMS)
+        .map(|p| p.text.as_str())
+        .collect();
+    let more = match problems.len().saturating_sub(NAMED_PROBLEMS) {
+        0 => String::new(),
+        n => format!("; and {n} more, all listed in {}", summary.display()),
+    };
+    let way_out = way_out(problems).map(|w| format!(". {w}")).unwrap_or_default();
+    format!(
+        "the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: {}{more}{way_out}",
+        named.join("; ")
+    )
+}
+
+/// `problems` as the game's Swofty card lists them: each one, then the [`way_out`].
+pub fn lines(problems: &[Problem]) -> Vec<String> {
+    problems
+        .iter()
+        .map(|p| p.text.clone())
+        .chain(way_out(problems))
+        .collect()
+}
+
+/// Why Play would refuse the next build of the addons on in the data folder `root`, as the launcher shows them on
+/// the game's Swofty card before Play.
+pub fn problems(root: &Path) -> Vec<String> {
+    lines(&problems_with(&Folder::new(root), &Std::find(), &build_dir(root)))
+}
+
+/// What [`build`] would put in [`Built::problems`] for the addons `source` has on, with `std_lib`, without building:
+/// the std lib's, the addons' records checked now, then the [`Problem::late`] ones of the last build in `dir` whose
+/// addons are all still on.
+pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Problem> {
+    let (on, left) = source.on();
+    let resolved = records::resolve(&on, &std_lib.schemas, &source.picks());
+    let mut all: Vec<Problem> = std_lib
+        .problems
+        .iter()
+        .map(|p| Problem::own(p))
+        .chain(
+            left.iter()
+                .chain(&resolved.dropped)
+                .map(|d| Problem::of(&on, d, false)),
+        )
+        .collect();
+    let last = crate::read_json::<Built>(&dir.join(SAVED_FILE))
+        .map(|b| b.problems)
+        .unwrap_or_default();
+    for p in last {
+        let still_on = p.turn_off.iter().all(|c| on.iter().any(|a| a.id == c.id));
+        if p.late && still_on && !all.iter().any(|q| q.text == p.text) {
+            all.push(p);
+        }
+    }
+    all
+}
+
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`.
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
-    run_with(root, game_dir, &Folder::new(root), &Std::find())
+    let source = Bridged {
+        source: &Folder::new(root),
+        url: super::bridge::build_url(root),
+    };
+    run_with(root, game_dir, &source, &Std::find())
 }
 
 /// [`run`] with where the addons and the std lib come from.
@@ -149,13 +323,31 @@ pub fn build(
 ) -> Result<Built> {
     let (on, left) = source.on();
     let picks = source.picks();
+    let strings = source.strings();
+    let core_options = source.core_options();
     let core = std_lib.core.as_ref();
-    let stamp = format!("{} build {}", game.stamp, game.build.as_deref().unwrap_or("-"));
-    let extra = format!(
-        "{}\n{}",
-        std_lib.schemas.fingerprint(),
-        serde_json::to_string(&picks).unwrap_or_default()
+    let stamp = format!(
+        "{} build {} culture {}",
+        game.stamp,
+        game.build.as_deref().unwrap_or("-"),
+        game.culture.as_deref().unwrap_or("-")
     );
+    let extra = format!(
+        "{}\n{}\n{}\n{}",
+        std_lib.schemas.fingerprint(),
+        serde_json::to_string(&picks).unwrap_or_default(),
+        serde_json::Value::Object(core_options.clone()),
+        serde_json::to_string(&strings).unwrap_or_default()
+    );
+    let bridge = source.bridge();
+    let extra = match &bridge {
+        Some(url) => format!("{extra}\nbridge {url}"),
+        None => extra,
+    };
+    let extra = match std_lib.problems.is_empty() {
+        true => extra,
+        false => format!("{extra}\nproblems {}", std_lib.problems.join("\n")),
+    };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.reused = true;
@@ -164,7 +356,13 @@ pub fn build(
     std::fs::create_dir_all(dir).map_err(io_err(dir))?;
     let mut built = Built {
         hash,
-        warnings: left,
+        problems: std_lib
+            .problems
+            .iter()
+            .map(|p| Problem::own(p))
+            .chain(left.iter().map(|d| Problem::of(&on, d, false)))
+            .collect(),
+        warnings: left.into_iter().map(|d| d.text).collect(),
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
@@ -203,6 +401,9 @@ pub fn build(
 
     let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
     built.warnings.append(&mut resolved.warnings);
+    built
+        .problems
+        .extend(resolved.dropped.iter().map(|d| Problem::of(&on, d, false)));
     built.conflicts.extend(resolved.conflicts.iter().cloned());
     let counts: Vec<String> = resolved
         .records
@@ -220,18 +421,24 @@ pub fn build(
         on: &on,
         resolved: &resolved,
         work: &work,
+        culture: game.culture.as_deref(),
+        core: &core_options,
     };
     for applier in &std_lib.appliers {
-        let records = resolved.of(applier.registry());
-        if !records.is_empty() {
-            applier.apply(records, &cx, &mut out);
-        }
+        applier.apply(resolved.of(applier.registry()), &cx, &mut out);
     }
-    let (db_changes, warnings) = database::changes(resolved.of("db"), &on);
-    built.warnings.extend(warnings);
+    let (db_changes, unread) = database::changes(resolved.of("db"), &on);
+    built.warnings.extend(unread.iter().map(|d| d.text.clone()));
     let mut changes = std::mem::take(&mut out.db);
     changes.extend(db_changes);
     let merged = database::merge(stock, changes, &work);
+    built.problems.extend(
+        out.dropped
+            .iter()
+            .chain(&unread)
+            .chain(&merged.dropped)
+            .map(|d| Problem::of(&on, d, true)),
+    );
     built.lines.extend(out.lines.drain(..).chain(merged.lines));
     built
         .warnings
@@ -242,6 +449,10 @@ pub fn build(
         tree.put(&rel, bytes);
     }
 
+    if !strings.is_empty() {
+        built.lines.push(format!("db editor texts: {}", strings.len()));
+    }
+    out.records.extend(strings);
     let registry = registry::Registry::new(
         registry::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_owned(),
@@ -253,6 +464,10 @@ pub fn build(
         &resolved,
         &out.records,
     );
+    let registry = registry::Registry {
+        bridge: bridge.map(|options| registry::Bridge { options }),
+        ..registry
+    };
     tree.put(registry::PATH, registry.to_bytes());
     built.lines.push(format!(
         "ui: {} files, {} over the game's own",
@@ -263,6 +478,19 @@ pub fn build(
     let mut writer = PakWriter::new(MOUNT);
     for (rel, file) in &tree.files {
         writer.add(format!("{UI_ROOT}/{rel}"), file.src.read()?);
+    }
+    if !out.files.is_empty() {
+        built.lines.push(format!(
+            "files: {}",
+            out.files
+                .iter()
+                .map(|(rel, _)| rel.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    for (rel, bytes) in out.files.drain(..) {
+        writer.add(rel, bytes);
     }
     clear(dir)?;
     let mut written = Vec::new();

@@ -187,7 +187,9 @@ impl Shell {
                 action("account-settings", IconName::Settings, tr("Settings")).on_click(cx.listener(
                     |this, _, _window, cx| {
                         this.navigation.popover = None;
-                        this.settings.category = crate::features::settings::Category::Account;
+                        this.settings.category = crate::features::settings::Category::General(
+                            crate::features::settings::General::Account,
+                        );
                         this.open_page(Page::Settings, cx);
                     },
                 )),

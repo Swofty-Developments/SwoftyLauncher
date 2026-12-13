@@ -91,17 +91,17 @@ define(["require", "exports"], function (require, exports) {
 
 - **`mode`**:
   - `"replace"` draws the component in the game's own tree in place of the element, so only while the game shows the element.
-  - `"overlay"` hides the stock element and keeps the component drawn at its place for as long as its screen is up, also when the game wouldn't show the element.
+  - `"overlay"` hides the stock element and keeps the component drawn in the element's area, such as `weekend.left` for `race.timing_tower`, for as long as its screen is up, also when the game wouldn't show the element. The [catalogue](/f1-manager-2024/catalogues/elements) gives each element's area.
   - `"hide"` draws nothing.
 - **`component`**: with `replace` and `overlay`, required: the name of a component the addon's entry module exports.
 - **`props`**: with `replace` and `overlay`, an object the component gets as `props.data`.
 - **`live`**: with `replace` and `overlay`, `true` unless given: the component draws again four times a second as the race moves. `false` draws it once.
 - **`when`**: applies the record only while one of the addon's options matches. See [Conditions](/f1-manager-2024/std/#conditions).
 
-<!-- TODO(docs): overlay and when are in the uicore lane's schema (d892fc7f3), not yet in core/std/elements.js; prove both in game. The build claims an element for replace and overlay (build/records.rs, 743c94bf2). -->
+<!-- TODO(docs): overlay and when from the uicore lane's schema (d892fc7f3), core/core.js mountOverlays and core/std/elements.js places (6dd5c3ece, d6d1ac4f9); prove both in game. The build claims an element for replace and overlay (build/records.rs, 743c94bf2). -->
 
-The component gets `props.std`, `props.data`, `props.element`, the element's key, and `props.stock`, the props the game gave the stock element.
+The component gets `props.std`, `props.data`, `props.element`, the element's key, `props.stock`, the props the game gave the stock element, and `props.tick`, a number that goes up at every redraw. An overlay's `props.stock` is `null`.
 
-One addon replaces or overlays an element: two such records on one element are a [conflict](/f1-manager-2024/std/conflicts), and the record's `priority` counts. Any number of addons hide it. A component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
+One addon replaces or overlays an element: two such records on one element are a [conflict](/f1-manager-2024/std/conflicts), and the record's `priority` counts. Any number of addons hide it. A replacing component that throws is taken out, the stock element comes back, and the SWOFTY menu shows the error on the addon.
 
 For interface that replaces nothing, such as a new panel, use [`std.ui.mount`](/f1-manager-2024/runtime/ui).

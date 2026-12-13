@@ -60,7 +60,10 @@ impl Shell {
         let console = Switch::new("settings-console")
             .checked(self.console.is_some())
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_console(*on, window, cx)));
-        let mut groups = vec![
+        let home_video = Switch::new("settings-home-video")
+            .checked(self.prefs.home_video)
+            .on_click(cx.listener(|this, on: &bool, window, cx| this.set_home_video(*on, window, cx)));
+        vec![
             Group::new(tr("Starting the game"))
                 .row(
                     SettingRow::new(start_label)
@@ -107,9 +110,12 @@ impl Shell {
                     })
                     .control(saves),
             ),
-        ];
-        groups.extend(self.settings_game_setups(cx));
-        groups
+            Group::new(tr("In the game")).row(
+                SettingRow::new(tr("Home screen video"))
+                    .description(tr("Show the latest Swofty video in the bottom right of the F1 25 home screen. A change shows the next time you press Play."))
+                    .control(home_video),
+            ),
+        ]
     }
 
     pub(super) fn settings_addons(&self, cx: &mut Context<Self>) -> Vec<Group> {
@@ -130,8 +136,18 @@ impl Shell {
             })
             .disabled(rechecking_addons || self.updating_addons() || self.data_move_locked())
             .on_click(cx.listener(|this, _, window, cx| this.recheck_addon_updates(window, cx)));
+        let profiles = match self.games.side() {
+            Some(side) => {
+                let text = trf!(
+                    "Profiles are for F1 25. {game} has one set of addons, which you turn on and off in its Library.",
+                    game = side.def.info.name
+                );
+                Group::new(tr("Profiles")).item(text.clone(), Notice::note(text))
+            }
+            None => Group::new(tr("Profiles")),
+        };
         vec![
-            Group::new(tr("Profiles")).row(
+            profiles.row(
                 SettingRow::new(tr("Use profiles"))
                     .description(tr("Turned off, the launcher hides every profile and works on the one that is active now, or on your first modded profile if that is vanilla. Your other profiles are kept untouched and come back when you turn this on."))
                     .control(use_profiles),
@@ -218,9 +234,6 @@ impl Shell {
                     .child(readout),
             )
             .child(reset);
-        let home_video = Switch::new("settings-home-video")
-            .checked(self.prefs.home_video)
-            .on_click(cx.listener(|this, on: &bool, window, cx| this.set_home_video(*on, window, cx)));
         vec![
             Group::new(tr("Interface"))
                 .row(
@@ -253,11 +266,6 @@ impl Shell {
                                 })),
                         ),
                 ),
-            Group::new(tr("F1 25")).row(
-                SettingRow::new(tr("Home screen video"))
-                    .description(tr("Show the latest Swofty video in the bottom right of the F1 25 home screen. A change shows the next time you press Play."))
-                    .control(home_video),
-            ),
         ]
     }
 
@@ -459,69 +467,32 @@ impl Shell {
                         .on_click(cx.listener(|this, _, window, cx| this.show_tours_again(window, cx))),
                 )
         });
-        let dev = Group::new(tr("Developer"))
-            .row(
-                SettingRow::new(tr("Developer mode"))
-                    .description(tr("Enables swofty dev commands and the option to replay tours"))
-                    .control(developer),
-            )
-            .maybe(tours);
-        let crashes = self.prefs.room_crash_logs_shown(self.account.allowed()).map(|on| {
-            let room_crash_logs = Switch::new("settings-room-crash-logs").checked(on).on_click(
-                cx.listener(|this, on: &bool, window, cx| this.set_send_room_crash_logs(*on, window, cx)),
-            );
-            Group::new(tr("Crash reports")).row(
-                SettingRow::new(tr("Send logs when F1 25 crashes in a room"))
-                    .description(tr("On by default. When F1 25 crashes while you're in a room, the launcher sends your logs to the developers straight away, as Send Logs to Developers does, and the crash screen says they were sent. When off, the crash screen offers Send Logs to Developers instead"))
-                    .control(room_crash_logs),
-            )
-        });
-        std::iter::once(dev).chain(crashes).collect()
+        vec![
+            Group::new(tr("Developer"))
+                .row(
+                    SettingRow::new(tr("Developer mode"))
+                        .description(tr("Enables swofty dev commands and the option to replay tours"))
+                        .control(developer),
+                )
+                .maybe(tours),
+        ]
     }
 
-    /// A section for each side game whose Play changed something on this computer, such as Overcooked 2's Steam
-    /// launch option or the addon files F1 Manager 2024's Play keeps in its folder, with a way to take it back.
-    fn settings_game_setups(&self, cx: &mut Context<Self>) -> Vec<Group> {
-        self.games
-            .sides
-            .iter()
-            .filter_map(|side| {
-                let setup = side.made_setup.as_ref()?;
-                let game = side.game();
-                let (label, row, description) = match setup {
-                    swofty_core::games::Setup::SteamLaunchOption { .. } => (
-                        tr("Remove"),
-                        tr("Steam launch option"),
-                        trf!(
-                            "Steam starts {game} through Swofty Launcher, so Steam's overlay and invites work. Removing it keeps the rest of your launch options; Play sets it again.",
-                            game = side.def.info.name
-                        ),
-                    ),
-                    swofty_core::games::Setup::KeptFiles { files, outside: false } => (
-                        tr("Restore game files"),
-                        tr("Addon files in the game folder"),
-                        trf!(
-                            "Swofty Launcher keeps {files} addon files in {game}'s folder, so the game has your addons however it starts. Restoring takes them out and leaves only the game's own files and yours; Play or an addon change puts them back.",
-                            files = files,
-                            game = side.def.info.name
-                        ),
-                    ),
-                    swofty_core::games::Setup::KeptFiles { files, outside: true } => (
-                        tr("Remove addon files"),
-                        tr("Addon files"),
-                        trf!(
-                            "Swofty Launcher keeps {files} addon files in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder itself is never changed. Removing takes them out; Play or an addon change puts them back.",
-                            files = files,
-                            game = side.def.info.name
-                        ),
-                    ),
-                };
-                let undo = Button::new(SharedString::from(format!("settings-undo-setup-{}", side.def.info.id)))
-                    .outline()
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)));
-                Some(Group::new(side.def.info.name).row(SettingRow::new(row).description(description).control(undo)))
+    /// F1 25's Multiplayer settings, shown only to a player who sees multiplayer.
+    pub(super) fn settings_multiplayer(&self, cx: &mut Context<Self>) -> Vec<Group> {
+        self.prefs
+            .room_crash_logs_shown(self.nav_mp())
+            .map(|on| {
+                let room_crash_logs = Switch::new("settings-room-crash-logs").checked(on).on_click(
+                    cx.listener(|this, on: &bool, window, cx| this.set_send_room_crash_logs(*on, window, cx)),
+                );
+                Group::new(tr("Crash reports")).row(
+                    SettingRow::new(tr("Send logs when F1 25 crashes in a room"))
+                        .description(tr("On by default. When F1 25 crashes while you're in a room, the launcher sends your logs to the developers straight away, as Send Logs to Developers does, and the crash screen says they were sent. When off, the crash screen offers Send Logs to Developers instead"))
+                        .control(room_crash_logs),
+                )
             })
+            .into_iter()
             .collect()
     }
 

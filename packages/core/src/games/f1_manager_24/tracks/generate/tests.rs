@@ -1,0 +1,613 @@
+use std::path::PathBuf;
+
+use serde_json::json;
+use swofty_formats::unreal::zen::Package as Zen;
+
+use super::*;
+use crate::games::f1_manager_24::build::stock::{Paks, Stock};
+
+fn at(node: usize, distance: f32, off_line: f32) -> Position {
+    Position {
+        node: node as i32,
+        distance,
+        off_line,
+    }
+}
+
+/// A 30 m by 1 m grid of lap points: a 300 m straight east, a half circle of 50 m radius, a straight back west and a
+/// half circle back, with a pit lane 20 m south of the first straight.
+fn oval() -> Component {
+    let mut lap = Vec::new();
+    for i in 0..10 {
+        lap.push([i as f64 * 3000.0, 0.0, 0.0]);
+    }
+    for i in 0..8 {
+        let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / 8.0;
+        lap.push([30000.0 + 5000.0 * a.cos(), 5000.0 + 5000.0 * a.sin(), 0.0]);
+    }
+    for i in 0..10 {
+        lap.push([30000.0 - i as f64 * 3000.0, 10000.0, 0.0]);
+    }
+    for i in 0..8 {
+        let a = std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / 8.0;
+        lap.push([5000.0 * a.cos(), 5000.0 + 5000.0 * a.sin(), 0.0]);
+    }
+    let t = lap.len();
+    let mut pos = lap.clone();
+    pos.push(lap[0]);
+    pos.push(lap[1]);
+    for x in [6000.0, 9000.0, 12000.0, 15000.0] {
+        pos.push([x, -2000.0, 0.0]);
+    }
+    pos.push(lap[6]);
+    pos.push(lap[7]);
+    let p = pos.len() - t;
+    let nodes = pos
+        .iter()
+        .enumerate()
+        .map(|(k, &q)| {
+            let bend = (10..18).contains(&k) || (28..36).contains(&k);
+            Node {
+                pos: q,
+                max_speed: if bend {
+                    120.0
+                } else if (t + 2..t + p - 2).contains(&k) {
+                    80.0
+                } else {
+                    400.0
+                },
+                node_type: if (t + 2..t + p - 2).contains(&k) { 2 } else { 0 },
+                corner_type: if bend { 0 } else { 3 },
+                corner_number: match k {
+                    _ if k >= t => 0,
+                    10..=27 => 1,
+                    _ => 2,
+                },
+                ..Node::default()
+            }
+        })
+        .collect();
+    let mut edges: Vec<Edge> = (0..t)
+        .map(|k| (k + 2) % t)
+        .map(|k| Edge {
+            inside: 6.0,
+            outside: 5.0,
+            node: k as i32,
+            ..Edge::default()
+        })
+        .collect();
+    edges.extend((t + 1..t + p - 2).map(|k| Edge {
+        inside: 2.0,
+        outside: 2.0,
+        node: k as i32,
+        ..Edge::default()
+    }));
+    let mut c = Component {
+        nodes,
+        edges,
+        last_race_edge: t as i32 - 1,
+        pit_stops: vec![at(t + 3, 10.0, 7.0), at(t + 3, 20.0, 7.0)],
+        garages: vec![at(t + 3, 10.0, 15.0), at(t + 3, 20.0, 15.0)],
+        grid: vec![
+            at(1, 25.0, 0.5),
+            at(1, 17.0, 8.0),
+            at(1, 9.0, 0.5),
+            at(1, 1.0, 8.0),
+        ],
+        drs_detection: vec![at(20, 0.0, 0.0)],
+        drs_start: vec![at(24, 0.0, 0.0)],
+        drs_end: vec![at(27, 10.0, 0.0)],
+        sectors: vec![at(12, 5.0, 0.0), at(30, 5.0, 0.0)],
+        marshal_sectors: vec![at(5, 0.0, 0.0), at(15, 0.0, 0.0), at(25, 0.0, 0.0)],
+        safety_car: vec![at(t + 4, 5.0, 5.0)],
+        track_nodes: t as i32,
+        pit_nodes: p as i32,
+        corners: 2,
+        pit_entrance: 1,
+        pit_exit: 6,
+        finish: 2,
+        pit_loop: (t + 3) as i32,
+        start: 2,
+        pit_lane_start_trigger: 4,
+        incidents: vec![(12, [1; 11])],
+        ..Component::default()
+    };
+    previous_edges(&mut c.nodes, &c.edges, t, t - 1);
+    c.track_incidents = c.count_incidents();
+    c
+}
+
+/// What every race line holds to: indices in range, edges in order and linked, marks on their lines, corner
+/// stretches numbered, the pit lane copies where they join the lap, the pit lane mapping a metre at a time.
+fn valid(c: &Component) {
+    let (t, p) = (c.track_nodes as usize, c.pit_nodes as usize);
+    assert_eq!(c.nodes.len(), t + p);
+    for k in [
+        c.finish,
+        c.start,
+        c.pit_entrance,
+        c.pit_exit,
+        c.pit_lane_start_trigger,
+    ] {
+        assert!((0..t as i32).contains(&k), "{k}");
+    }
+    assert!((t as i32..(t + p) as i32).contains(&c.pit_loop));
+    assert_eq!(c.nodes[t + 1].pos, c.nodes[idx(c.pit_entrance)].pos);
+    assert_eq!(c.nodes[t + p - 2].pos, c.nodes[idx(c.pit_exit)].pos);
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    let line = Line::new(&pos, t, p);
+    let last = idx(c.last_race_edge);
+    let order = |e: &Edge| ((idx(e.node) + t - idx(c.finish)) % t, e.distance);
+    for w in c.edges[..=last].windows(2) {
+        assert!(order(&w[0]) <= order(&w[1]), "{w:?}");
+    }
+    assert!(c.edges[..=last].iter().all(|e| idx(e.node) < t));
+    assert!(c.edges[last + 1..].iter().all(|e| idx(e.node) >= t));
+    for n in &c.nodes {
+        assert!(idx(n.previous_edge) < c.edges.len());
+        assert!(n.pos.iter().all(|x| x.is_finite()));
+    }
+    for n in &c.nodes[..t] {
+        assert!((1..=c.corners).contains(&n.corner_number), "{n:?}");
+    }
+    let on = |q: &Position, pit: bool| {
+        let k = idx(q.node);
+        assert_eq!(k >= t, pit, "{q:?}");
+        assert!(
+            k < t + p && q.distance >= 0.0 && q.distance as f64 <= line.seg_len(k) + 0.01,
+            "{q:?}"
+        );
+    };
+    for q in c.grid.iter().chain(&c.sectors).chain(&c.marshal_sectors) {
+        on(q, false);
+    }
+    for q in c.drs_detection.iter().chain(&c.drs_start).chain(&c.drs_end) {
+        on(q, false);
+    }
+    for q in c
+        .garages
+        .iter()
+        .chain(&c.pit_stops)
+        .chain(&c.safety_car)
+        .chain(&c.pit_lane_red_flags)
+    {
+        on(q, true);
+    }
+    let arcs: Vec<f64> = c
+        .pit_lane_mapping
+        .iter()
+        .map(|m| line.arc(idx(m.pit_node), m.pit_distance as f64, false))
+        .collect();
+    assert!(!arcs.is_empty());
+    for w in arcs.windows(2) {
+        assert!(w[1] > w[0] && w[1] - w[0] <= 1.0 + 1e-3, "{w:?}");
+    }
+    assert!(c.pit_lane_mapping.iter().all(|m| idx(m.track_node) < t));
+    assert!(
+        c.incidents
+            .iter()
+            .all(|(k, f)| idx(*k) < t + p && f[1..].iter().all(|&s| s <= 2)),
+        "{:?}",
+        c.incidents
+    );
+    assert_eq!(c.track_incidents, c.count_incidents());
+    reaches_the_exit_copy(c);
+}
+
+/// What every stock pit lane mapping holds to: it starts at the entry copy and the game can read the entry after the
+/// one for any car up to the exit copy.
+fn reaches_the_exit_copy(c: &Component) {
+    let (t, p) = (c.track_nodes as usize, c.pit_nodes as usize);
+    let line = line_of(c);
+    let m = &c.pit_lane_mapping;
+    let first = line.arc(idx(m[0].pit_node), m[0].pit_distance as f64, false);
+    assert!((first - line.pit_at[1]).abs() < 1e-3, "{:?}", m[0]);
+    let need = (line.pit_at[p - 2] - line.pit_at[1]).floor() as usize + 2;
+    assert!(m.len() >= need, "{} entries for {need} (t {t})", m.len());
+}
+
+/// What a pit lane mapping this builds holds to: an entry every whole metre from the entry copy to a metre past the
+/// last pit node, so a car anywhere on the pit lane finds both entries it reads.
+fn reaches_past_the_last_pit_node(c: &Component) {
+    let p = c.pit_nodes as usize;
+    let line = line_of(c);
+    let m = &c.pit_lane_mapping;
+    for (n, e) in m.iter().enumerate() {
+        let at = line.arc(idx(e.pit_node), e.pit_distance as f64, false) - line.pit_at[1];
+        assert!((at - n as f64).abs() < 1e-3, "entry {n} at {at} m");
+    }
+    let need = (line.pit_at[p - 1] - line.pit_at[1]).floor() as usize + 2;
+    assert!(m.len() >= need, "{} entries for {need}", m.len());
+}
+
+/// The share of the pit lane mapping, where the pit lane is more than 3 m from the lap, whose `off_track` is on the
+/// side of the lap the pit lane really is.
+fn on_its_side(c: &Component) -> f64 {
+    let (t, p) = (c.track_nodes as usize, c.pit_nodes as usize);
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    let line = line_of(c);
+    let mut near = None;
+    let (mut away, mut right) = (0, 0);
+    for e in &c.pit_lane_mapping {
+        let s = line.arc(idx(e.pit_node), e.pit_distance as f64, false);
+        let here = pit_point(&pos, &line, t, p, s, &mut near);
+        if here.off_track.abs() > 3.0 {
+            away += 1;
+            if here.off_track.signum() == e.off_track.signum() {
+                right += 1;
+            }
+        }
+    }
+    match away {
+        0 => 1.0,
+        _ => right as f64 / away as f64,
+    }
+}
+
+fn line_of(c: &Component) -> Line {
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    Line::new(&pos, c.track_nodes as usize, c.pit_nodes as usize)
+}
+
+fn lap_metres(c: &Component) -> f64 {
+    let pos: Vec<[f64; 3]> = c.nodes.iter().map(|n| n.pos).collect();
+    Line::new(&pos, c.track_nodes as usize, c.pit_nodes as usize).lap
+}
+
+#[test]
+fn a_splice_without_cuts_keeps_the_line() {
+    let host = oval();
+    let made = generate(&splice(&host, &Splice::default()).unwrap(), &host).unwrap();
+    valid(&made);
+    assert_eq!(made.nodes, host.nodes);
+    assert_eq!(made.edges, host.edges);
+    assert_eq!(
+        (
+            made.grid.clone(),
+            made.sectors.clone(),
+            made.marshal_sectors.clone()
+        ),
+        (
+            host.grid.clone(),
+            host.sectors.clone(),
+            host.marshal_sectors.clone()
+        )
+    );
+    assert_eq!(
+        (
+            made.drs_detection.clone(),
+            made.drs_start.clone(),
+            made.drs_end.clone()
+        ),
+        (
+            host.drs_detection.clone(),
+            host.drs_start.clone(),
+            host.drs_end.clone()
+        )
+    );
+    assert_eq!(
+        (made.garages.clone(), made.pit_stops.clone()),
+        (host.garages.clone(), host.pit_stops.clone())
+    );
+    assert_eq!(made.corners, 2);
+    assert_eq!(made.incidents, host.incidents);
+}
+
+#[test]
+fn a_cut_runs_a_link_and_brakes_for_its_corners() {
+    let host = oval();
+    let spec = Splice {
+        cuts: vec![Cut {
+            from: [21000.0, 0.0],
+            via: vec![[25000.0, 2500.0], [25000.0, 7500.0]],
+            to: [21000.0, 10000.0],
+        }],
+        pit_exit: None,
+    };
+    let made = generate(&splice(&host, &spec).unwrap(), &host).unwrap();
+    valid(&made);
+    assert!(lap_metres(&made) < lap_metres(&host) - 50.0);
+    let t = made.track_nodes as usize;
+    assert!(
+        made.nodes[..t]
+            .iter()
+            .any(|n| n.node_type == 1 && n.max_speed < 200.0)
+    );
+    assert!(made.corners >= 2);
+    assert_eq!(made.grid, host.grid);
+    assert_eq!(made.drs_start.len(), 1);
+    assert_eq!(made.drs_detection.len(), 1);
+}
+
+#[test]
+fn a_cut_over_the_finish_line_is_an_error() {
+    let host = oval();
+    let spec = Splice {
+        cuts: vec![Cut {
+            from: [12000.0, 10000.0],
+            via: Vec::new(),
+            to: [12000.0, 0.0],
+        }],
+        pit_exit: None,
+    };
+    let e = splice(&host, &spec).unwrap_err().to_string();
+    assert!(e.contains("cut out"), "{e}");
+}
+
+#[test]
+fn an_ai_line_becomes_a_race_line_like_its_hosts() {
+    let host = oval();
+    let t = host.track_nodes as usize;
+    let lap: Vec<[f64; 3]> = host.nodes[..t].iter().map(|n| n.pos).collect();
+    let ai = AiLine {
+        lap: lap.clone(),
+        pit: vec![
+            lap[1],
+            [6000.0, -2000.0, 0.0],
+            [9000.0, -2000.0, 0.0],
+            [12000.0, -2000.0, 0.0],
+            [15000.0, -2000.0, 0.0],
+            lap[6],
+        ],
+        start: lap[2],
+        ..AiLine::default()
+    };
+    let made = from_ai(&ai, &host).unwrap();
+    valid(&made);
+    assert_eq!(made.track_nodes, host.track_nodes);
+    assert_eq!((made.pit_entrance, made.pit_exit, made.start), (1, 6, 2));
+    assert_eq!(made.grid.len(), host.grid.len());
+    assert!(made.nodes[t..].iter().any(|n| n.node_type == 2));
+    assert!(made.corners >= 2, "{}", made.corners);
+}
+
+/// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
+/// else from the game in `F1M_GAME_DIR`; `None` with neither.
+fn real_line(level: &str) -> Option<Component> {
+    if let Some(dir) = std::env::var_os("F1M_LINES_DIR") {
+        let name = std::path::Path::new(level).file_stem().unwrap();
+        let bytes = std::fs::read(PathBuf::from(dir).join(name).with_extension("bin")).unwrap();
+        return Some(Component::parse(&bytes).unwrap());
+    }
+    let game_dir = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from)?;
+    let bytes = Paks::new(&game_dir).package(level).unwrap();
+    let level = Zen::parse(&bytes).unwrap();
+    let at = level
+        .exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .unwrap();
+    Some(Component::parse(level.export_data(at).unwrap()).unwrap())
+}
+
+fn real_bahrain() -> Option<Component> {
+    real_line("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+}
+
+fn first_difference(a: &str, b: &str) -> String {
+    let at = a
+        .bytes()
+        .zip(b.bytes())
+        .position(|(x, y)| x != y)
+        .unwrap_or(a.len().min(b.len()));
+    let from = at.saturating_sub(150);
+    format!(
+        "made …{}… stock …{}…",
+        &a[from..(at + 150).min(a.len())],
+        &b[from..(at + 150).min(b.len())]
+    )
+}
+
+#[test]
+fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let made = generate(&splice(&line, &Splice::default()).unwrap(), &line).unwrap();
+        let mut incidents = line.incidents.clone();
+        incidents.sort_by_key(|(k, _)| *k);
+        assert!(made.nodes.iter().all(|n| idx(n.previous_edge) < made.edges.len()));
+        let differ: Vec<(usize, i32, i32)> = (0..line.nodes.len())
+            .filter(|&k| made.nodes[k] != line.nodes[k])
+            .map(|k| (k, made.nodes[k].previous_edge, line.nodes[k].previous_edge))
+            .collect();
+        if !differ.is_empty() {
+            report.push(format!("{}: nodes {differ:?}", slot.key));
+        }
+        let mut fields = Vec::new();
+        macro_rules! same {
+            ($($f:ident),*) => {$(
+                if made.$f != line.$f {
+                    let (a, b) = (format!("{:?}", made.$f), format!("{:?}", line.$f));
+                    fields.push(format!("{} {}", stringify!($f), first_difference(&a, &b)));
+                }
+            )*};
+        }
+        same!(
+            edges,
+            last_race_edge,
+            pit_stops,
+            pit_lane_red_flags,
+            garages,
+            grid,
+            drs_detection,
+            drs_start,
+            drs_end,
+            sectors,
+            marshal_sectors,
+            safety_car,
+            pit_lane_starts,
+            track_nodes,
+            pit_nodes,
+            corners,
+            pit_entrance,
+            pit_exit,
+            finish,
+            pit_loop,
+            start,
+            pit_lane_start_trigger,
+            pit_lane_mapping,
+            track_incidents,
+            tail,
+            tail_properties
+        );
+        if made.incidents != incidents {
+            fields.push("incidents".into());
+        }
+        if !fields.is_empty() {
+            report.push(format!("{}: {}", slot.key, fields.join("; ")));
+        }
+        valid(&super::super::reverse::reverse(&line));
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[test]
+fn a_built_pit_lane_mapping_runs_past_the_last_pit_node_and_so_does_its_reverse() {
+    let host = oval();
+    let made = generate(&splice(&host, &Splice::default()).unwrap(), &host).unwrap();
+    reaches_past_the_last_pit_node(&made);
+    assert_eq!(on_its_side(&made), 1.0);
+    let back = super::super::reverse::reverse(&made);
+    valid(&back);
+    reaches_past_the_last_pit_node(&back);
+    assert_eq!(on_its_side(&back), 1.0);
+}
+
+#[test]
+fn every_real_pit_lane_mapping_reaches_the_exit_copy_and_its_reverse_runs_past_the_last_pit_node() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        reaches_the_exit_copy(&line);
+        let back = super::super::reverse::reverse(&line);
+        reaches_past_the_last_pit_node(&back);
+        let (stock, reversed) = (on_its_side(&line), on_its_side(&back));
+        if stock < 0.9 || reversed < 0.9 {
+            report.push(format!(
+                "{}: pit lane on its side {stock:.2}, reversed {reversed:.2}",
+                slot.key
+            ));
+        }
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[test]
+fn every_real_line_adds_up_to_its_incident_totals_and_so_does_its_reverse() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let back = super::super::reverse::reverse(&line);
+        for (what, c) in [("stock", &line), ("reversed", &back)] {
+            if c.track_incidents != c.count_incidents() {
+                report.push(format!(
+                    "{} {what}: kept {:?}, counted {:?}",
+                    slot.key,
+                    c.track_incidents,
+                    c.count_incidents()
+                ));
+            }
+        }
+        assert_eq!(Component::parse(&back.to_bytes()).unwrap(), back);
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[test]
+fn the_real_bahrain_line_spliced_without_cuts_is_itself() {
+    let Some(base) = real_bahrain() else {
+        return;
+    };
+    let made = generate(&splice(&base, &Splice::default()).unwrap(), &base).unwrap();
+    valid(&made);
+    let mut incidents = base.incidents.clone();
+    incidents.sort_by_key(|(k, _)| *k);
+    assert_eq!(made.incidents, incidents);
+    assert_eq!(made.edges, base.edges);
+    let differ: Vec<usize> = (0..base.nodes.len())
+        .filter(|&k| made.nodes[k] != base.nodes[k])
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{:?}",
+        differ
+            .iter()
+            .map(|&k| (k, made.nodes[k], base.nodes[k]))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(made.pit_lane_mapping, base.pit_lane_mapping);
+    assert_eq!(made, Component { incidents, ..base });
+}
+
+#[test]
+fn the_real_bahrain_short_and_shorter_cut_through_the_infield() {
+    let Some(base) = real_bahrain() else {
+        return;
+    };
+    let link = json!({ "from": [-11858, -54254], "via": [[-11438, -53467], [-11233, -51704], [-11959, -49133],
+        [-12799, -47554], [-14367, -44625], [-15594, -41896]], "to": [-16133, -40500] });
+    let short: Source = serde_json::from_value(json!({ "cuts": [link] })).unwrap();
+    let made = build(&short, &base).unwrap();
+    valid(&made);
+    let km = lap_metres(&made) / 1000.0;
+    assert!((3.6..3.9).contains(&km), "{km}");
+    assert_eq!(made.pit_nodes, base.pit_nodes);
+    assert_eq!(made.grid.len(), base.grid.len());
+    assert_eq!(made.drs_start.len(), 2);
+    assert_eq!(made.sectors.len(), 2);
+    assert!(
+        made.corners > 5 && made.corners < base.corners,
+        "{}",
+        made.corners
+    );
+    assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+
+    let shorter: Source = serde_json::from_value(json!({
+        "cuts": [{ "from": [-38133, -45171], "via": [[-37920, -46051], [-36188, -49203], [-33312, -51361],
+            [-30738, -52226], [-27168, -52824], [-23505, -53423]], "to": [-22551, -53715] }, link],
+        "pit_exit": { "from": [-36970, -48251], "via": [[-36729, -48769], [-35997, -49646], [-35554, -50009],
+            [-34603, -50644]], "to": [-34113, -50940] } }))
+    .unwrap();
+    let made = build(&shorter, &base).unwrap();
+    valid(&made);
+    let km = lap_metres(&made) / 1000.0;
+    assert!((3.5..3.85).contains(&km), "{km}");
+    assert_ne!(made.pit_exit, base.pit_exit);
+    assert_eq!(made.garages.len(), base.garages.len());
+    assert_eq!(made.pit_stops.len(), base.pit_stops.len());
+    assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+}
+
+#[test]
+fn the_real_bahrain_from_its_own_ai_line_is_like_it() {
+    let Some(base) = real_bahrain() else {
+        return;
+    };
+    let (t, p) = (base.track_nodes as usize, base.pit_nodes as usize);
+    let pos: Vec<[f64; 3]> = base.nodes.iter().map(|n| n.pos).collect();
+    let ai = AiLine {
+        lap: pos[..t].to_vec(),
+        pit: pos[t + 1..t + p - 1].to_vec(),
+        start: pos[idx(base.start)],
+        finish: Some(pos[idx(base.finish)]),
+        ..AiLine::default()
+    };
+    let made = from_ai(&ai, &base).unwrap();
+    valid(&made);
+    assert_eq!(made.track_nodes, base.track_nodes);
+    assert_eq!(
+        (made.finish, made.start, made.pit_entrance, made.pit_exit),
+        (base.finish, base.start, base.pit_entrance, base.pit_exit)
+    );
+    assert!((lap_metres(&made) - lap_metres(&base)).abs() < 1.0);
+    assert!(made.corners >= 8, "{}", made.corners);
+    assert_eq!(made.grid.len(), base.grid.len());
+    assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+}

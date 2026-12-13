@@ -12,7 +12,7 @@ An [`image`](/f1-manager-2024/registries/image) record names a game image by its
 | `track.<track>.minimap.<variant>` | a minimap of the track, an SVG |
 | `track.<track>.banner` | the circuit banner, also in the race info panel |
 | `track.<track>.background` | the large background of the circuit screens and Create a Season |
-| `track.<track>.flag` | the track's country flag |
+| `track.<track>.flag` | the track's country flag. A [`track`](/f1-manager-2024/registries/track) record's slot without one shows the stock flag of its `country`, else its `base` track's |
 | `track.<track>.scenario` | the track's scenario image |
 | `track.<track>.scenario-deluxe` | the track's scenario image, deluxe edition |
 | `team.<team>.logo-small` | the team's small logo |

@@ -5,7 +5,7 @@ description: What Swofty Launcher does for F1 Manager 2024. Play builds your add
 
 # Swofty Launcher
 
-Swofty Launcher runs [F1 Manager 2024](https://store.steampowered.com/app/2591280/) with addons. **Play** builds the addons that are on into one pak set, puts it where the game loads mods from and starts the game. The files stay between sessions, and the game has your addons however it starts, from the launcher or from Steam's library. **Restore game files** takes them back out.
+Swofty Launcher runs [F1 Manager 2024](https://store.steampowered.com/app/2591280/) with addons. **Play** builds the addons that are on into one pak set, puts it in the game's own `Saved/Paks` folder and starts the game. The game folder is never changed. The files stay between sessions, and the game has your addons however it starts, from the launcher or from Steam's library. **Remove addon files** takes them back out.
 
 In the game, **Swofty Std**, the standard library, applies the addons and adds a **SWOFTY** button to the main menu. It opens the **SWOFTY** menu: the addons that are on, the custom tracks and the log.
 
@@ -20,7 +20,7 @@ An addon declares **records**: a custom track, a change to the game's database f
 - **The Steam build**, on Windows and under Proton on Linux. The launcher finds it, Play builds and applies your addons and starts the game through Steam.
 - **The Epic Games Store build** on Windows. Play starts its exe.
 - **The Library**: install addons from a zip or a folder, turn them on and off, uninstall them.
-- **Restore game files**, in **Settings**, and `swofty --game f1_manager_24 restore`.
+- **Remove addon files**, in **Settings**, and `swofty --game f1_manager_24 restore`.
 - **The SWOFTY menu** in game, with the addons that are on and the log.
 - **The DB Editor** for career saves.
 

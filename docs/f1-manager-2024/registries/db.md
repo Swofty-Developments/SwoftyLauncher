@@ -27,17 +27,17 @@ A `db` record changes the game's own database, `Volta`: drivers, teams, tracks, 
     },
     {
       "registry": "db",
-      "key": "sochi-weather",
+      "key": "sochi-template",
       "data": {
         "insert": {
           "table": "Races_Templates",
           "rows": [
             {
               "TrackID": 16, "RainMin": 0.05, "RainMax": 0.3, "TemperatureMin": 16, "TemperatureMax": 24,
-              "WeekOfYear": 38, "TemperatureSkew": 0, "WeekendType": 0, "StartingWeekDay": 4, "Disabled": 0
+              "WeekOfYear": 38, "TemperatureSkew": 0, "WeekendType": 0, "StartingWeekDay": 4, "Disabled": 1
             }
           ],
-          "or": "replace"
+          "or": "ignore"
         }
       }
     },
@@ -60,11 +60,17 @@ A record has exactly one of `set`, `sql` and `insert`.
 - **`sql`**: a list of SQL texts, or the path of a `.sql` file from the addon's folder. Every statement runs in turn.
 - **`insert`**: `table` and `rows`, a list of new rows. `or` is `replace` or `ignore` for a row whose key is taken; without it, such a row fails the record.
 
+`Races_Templates` holds the calendar new careers start with: 24 rows with `Disabled` at `0`. A 25th one crashes a new career. A new row keeps `"Disabled": 1`.
+
 A JSON `true` or `false` is `1` or `0`. Names in the game's tables are localisation keys, such as `[StaffName_Surname_Norris]`. A name of your own is `[STRING_LITERAL:Value=|Text|]`, as the game writes the names of drivers you create.
 
 An addon's `database/*.sql` files and the `db.set` changes in its `database/*.json` files are `db` records too, keyed `database/<file>`.
 
-<!-- TODO(docs): from the build lane's schema (games/f1_manager_24/std/schemas/db.json) and build/database.rs, volta.rs (cdd295669). -->
+<!-- TODO(docs): from the build lane's schema (games/f1_manager_24/std/schemas/db.json) and build/database.rs, volta.rs (cdd295669). The 25th-race crash is from one box run (notes/track.md, run 20261212-105002-track); update if the track lane finds the cause. -->
+
+A `set` of `Laps` to `33` on `Races_Tracks` where `TrackID` is `2` gives a new career's Bahrain 33 laps:
+
+![The circuit page of Bahrain in a new career: Laps 33, Race Distance 178.350 km](/screenshots/f1-manager-2024/db-bahrain-33-laps.png)
 
 ## When a record fails
 
@@ -96,8 +102,6 @@ A refused statement fails its record.
 ## Size
 
 A record can add rows freely. The launcher runs `VACUUM` after the records, and writes the changed database into the game's package at any size.
-
-<!-- TODO(docs): volta.rs grows the package with the formats lane's zen writer (cdd295669). The lead: drop this TODO once the build lane's tests prove it on the box. Until then the old limit ("the changed database is … bytes, more than the … the game's own holds") still shows when the package doesn't read as a zen package. -->
 
 ## Finding tables
 

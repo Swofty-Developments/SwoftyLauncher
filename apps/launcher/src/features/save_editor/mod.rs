@@ -3,6 +3,7 @@
 //! back over the save after a backup.
 
 mod car;
+mod desk;
 mod grid;
 mod jobs;
 mod page;
@@ -10,12 +11,14 @@ mod people;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::{
     CarStat, Career, Kind, Page as TablePage, RowView, Table, TeamInfo, View,
 };
+use swofty_core::games::f1_manager_24::career::{art, names, sections};
 use swofty_core::games::f1_manager_24::saves::Listed;
 use swofty_i18n::tr;
 
@@ -31,6 +34,7 @@ pub(crate) const PEOPLE: [&str; 5] = ["drivers", "chiefs", "engineers", "aero", 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     Section(&'static str),
+    Inbox,
     Tables,
     Table(String),
 }
@@ -40,6 +44,37 @@ pub(crate) enum Place {
 pub(crate) enum Layout {
     Cards,
     Table,
+}
+
+/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID and
+/// flags by CountryID. Empty until they are read, and for anything the game's files don't have.
+#[derive(Default)]
+pub(crate) struct Pictures {
+    pub(crate) faces: HashMap<i64, Arc<Image>>,
+    pub(crate) logos: HashMap<i64, Arc<Image>>,
+    pub(crate) flags: HashMap<i64, Arc<Image>>,
+}
+
+impl Pictures {
+    pub(crate) fn of(read: art::Pictures) -> Self {
+        let images = |pngs: HashMap<i64, Vec<u8>>| {
+            pngs.into_iter()
+                .map(|(id, png)| (id, Arc::new(Image::from_bytes(ImageFormat::Png, png))))
+                .collect()
+        };
+        Self {
+            faces: images(read.faces),
+            logos: images(read.logos),
+            flags: images(read.flags),
+        }
+    }
+}
+
+/// What the search looks through in every section and table of the career, read once for each of its revisions.
+pub(crate) struct Found {
+    revision: u64,
+    sections: Vec<(&'static str, Vec<String>)>,
+    tables: Vec<String>,
 }
 
 /// A save open in the editor and what the page shows of it.
@@ -65,6 +100,9 @@ pub(crate) struct Opened {
     pub(crate) car: Vec<CarStat>,
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
+    pub(crate) pictures: Pictures,
+    pub(crate) found: Option<Found>,
+    pub(crate) inbox: desk::Inbox,
 }
 
 impl Opened {
@@ -88,6 +126,9 @@ impl Opened {
             changes: 0,
             car: Vec::new(),
             car_part: None,
+            pictures: Pictures::default(),
+            found: None,
+            inbox: desk::Inbox::default(),
         };
         open.reload("");
         open
@@ -98,7 +139,7 @@ impl Opened {
         let Some(career) = self.career.as_ref() else {
             return;
         };
-        self.changes = career.changes().len();
+        self.changes = career.edits();
         self.trouble = None;
         self.teams = career.teams().unwrap_or_default();
         let search = Some(search).filter(|s| !s.is_empty());
@@ -114,6 +155,10 @@ impl Opened {
                 }
                 Err(e) => Err(e),
             },
+            Place::Inbox => {
+                self.inbox.stale = true;
+                Ok(())
+            }
             Place::Tables => match career.db().tables() {
                 Ok(t) => {
                     self.tables = t;
@@ -132,6 +177,52 @@ impl Opened {
         if let Err(e) = read {
             self.trouble = Some(e.to_string());
         }
+        self.find(search.unwrap_or_default());
+    }
+
+    /// Reads what the search looks through in every section and table, while there is a search and the career
+    /// changed since it was last read.
+    pub(crate) fn find(&mut self, search: &str) {
+        let Some(career) = self.career.as_ref() else {
+            return;
+        };
+        let read = self
+            .found
+            .as_ref()
+            .is_some_and(|f| f.revision == career.revision());
+        if search.is_empty() || read {
+            return;
+        }
+        let sections = sections::list()
+            .map(|s| {
+                let rows = career
+                    .view(s.id)
+                    .map(|v| v.rows.iter().map(RowView::hay).collect())
+                    .unwrap_or_default();
+                (s.id, rows)
+            })
+            .collect();
+        let tables = career
+            .db()
+            .tables()
+            .map(|t| t.iter().map(|t| names::folded(&t.name)).collect())
+            .unwrap_or_default();
+        self.found = Some(Found {
+            revision: career.revision(),
+            sections,
+            tables,
+        });
+    }
+
+    /// How many rows of the section `id`, or tables of the database for None, have every word of the search; None
+    /// without a search.
+    pub(crate) fn hits(&self, id: Option<&str>, terms: &[String]) -> Option<usize> {
+        let found = self.found.as_ref().filter(|_| !terms.is_empty())?;
+        let hay = match id {
+            Some(id) => &found.sections.iter().find(|(s, _)| *s == id)?.1,
+            None => &found.tables,
+        };
+        Some(hay.iter().filter(|h| names::found(h, terms)).count())
     }
 
     pub(crate) fn dirty(&self) -> bool {
@@ -178,6 +269,16 @@ pub(crate) struct CellEdit {
     pub(crate) _sub: Subscription,
 }
 
+/// One field being set on every row the section shows: the field's key and the typed value.
+pub(crate) struct BulkEdit {
+    pub(crate) field: String,
+    pub(crate) input: Entity<InputState>,
+    pub(crate) _sub: Subscription,
+}
+
+/// Whether a box run has shown the game takes a field set on many rows at once; the section bar offers it only then.
+pub(crate) const BULK_PROVEN: bool = true;
+
 pub(crate) struct SaveEditor {
     pub(crate) folder: Option<PathBuf>,
     pub(crate) listed: Vec<Listed>,
@@ -188,17 +289,19 @@ pub(crate) struct SaveEditor {
     pub(crate) saving: bool,
     pub(crate) search: Entity<InputState>,
     pub(crate) cell: Option<CellEdit>,
+    pub(crate) bulk: Option<BulkEdit>,
     pub(crate) scroll: ScrollHandle,
     pub(crate) rows_scroll: UniformListScrollHandle,
     pub(crate) grid_scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
+    pub(crate) desk: desk::Desk,
     _search: Subscription,
 }
 
 impl SaveEditor {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search this section")));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
         let changed = cx.subscribe(&search, |this: &mut Shell, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.career_searched(cx);
@@ -214,11 +317,13 @@ impl SaveEditor {
             saving: false,
             search,
             cell: None,
+            bulk: None,
             scroll: ScrollHandle::new(),
             rows_scroll: UniformListScrollHandle::new(),
             grid_scroll: ScrollHandle::new(),
             smooth: Default::default(),
             rows_motion: Default::default(),
+            desk: desk::Desk::new(window, cx),
             _search: changed,
         }
     }
@@ -227,24 +332,6 @@ impl SaveEditor {
     pub(crate) fn editable(&self) -> bool {
         !self.saving && self.open.as_ref().is_some_and(|o| o.career.is_some())
     }
-}
-
-/// The words of a search, lowercase.
-pub(crate) fn terms(search: &str) -> Vec<String> {
-    search.split_whitespace().map(str::to_lowercase).collect()
-}
-
-/// Whether a section's row has every word of a search in its label or its cells.
-pub(crate) fn row_matches(row: &RowView, terms: &[String]) -> bool {
-    if terms.is_empty() {
-        return true;
-    }
-    let mut hay = row.label.to_lowercase();
-    for c in &row.cells {
-        hay.push('\n');
-        hay.push_str(&c.text.to_lowercase());
-    }
-    terms.iter().all(|t| hay.contains(t.as_str()))
 }
 
 /// The width a column of a field of `kind` takes in the table.
@@ -277,32 +364,6 @@ pub(crate) fn initials(name: &str) -> String {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
-    use swofty_core::games::f1_manager_24::career::{Cell, CellView};
-
-    fn row(label: &str, cells: &[&str]) -> RowView {
-        RowView {
-            id: 1,
-            label: label.into(),
-            cells: cells
-                .iter()
-                .map(|t| CellView {
-                    value: Cell::Text((*t).into()),
-                    text: (*t).into(),
-                    target: None,
-                    choices: None,
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn a_search_needs_every_word_in_the_label_or_the_cells() {
-        let lewis = row("Lewis Hamilton", &["HAM", "Ferrari", "United Kingdom"]);
-        assert!(row_matches(&lewis, &terms("")));
-        assert!(row_matches(&lewis, &terms("ham ferrari")));
-        assert!(row_matches(&lewis, &terms("United")));
-        assert!(!row_matches(&lewis, &terms("ham mclaren")));
-    }
 
     #[test]
     fn initials_take_the_first_two_names() {
