@@ -359,6 +359,33 @@ fn an_ai_line_becomes_a_race_line_like_its_hosts() {
     assert_eq!(made.grid.len(), host.grid.len());
     assert!(made.nodes[t..].iter().any(|n| n.node_type == 2));
     assert!(made.corners >= 2, "{}", made.corners);
+    let lap_edges = &made.edges[..=made.last_race_edge as usize];
+    assert!(
+        lap_edges
+            .iter()
+            .all(|e| [e.inside_offset, e.outside_offset] == RUNOFF)
+    );
+    assert!(
+        made.edges[lap_edges.len()..]
+            .iter()
+            .all(|e| e.inside_offset == 0.0 && e.outside_offset == 0.0)
+    );
+
+    let ai = AiLine {
+        runoff: vec![[0.0, 25.0]; lap.len()],
+        ..ai
+    };
+    let made = from_ai(&ai, &host).unwrap();
+    assert!(
+        made.edges[..=made.last_race_edge as usize]
+            .iter()
+            .all(|e| e.inside_offset == 0.0 && e.outside_offset == MAX_RUNOFF)
+    );
+    let ai = AiLine {
+        runoff: vec![[1.0, 1.0]],
+        ..ai
+    };
+    assert!(from_ai(&ai, &host).is_err());
 }
 
 /// Every corner's speeds fall steadily to its apex: along each corner stretch, from where it starts to its slowest
@@ -547,6 +574,15 @@ fn the_dense_jerez_line_on_bahrain_is_thinned_under_the_budget_with_speeds_falli
     assert_eq!(made.pit_lane_mapping[0].track_node, made.pit_entrance);
     assert_eq!(made.pit_lane_mapping[0].track_distance, 0.0);
     assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+    let straight = made.nodes[..t].iter().filter(|n| n.corner_type == 3).count() as f64 / t as f64;
+    assert!(straight >= 0.3, "{straight:.2} of the lap nodes are straight");
+    assert!(
+        made.edges[..=made.last_race_edge as usize]
+            .iter()
+            .all(|e| [e.inside_offset, e.outside_offset] == RUNOFF)
+    );
+    assert_eq!(made.tail_properties, [27, 33]);
+    assert_eq!(made.tail, [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 /// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
@@ -584,6 +620,27 @@ fn first_difference(a: &str, b: &str) -> String {
         &a[from..(at + 150).min(a.len())],
         &b[from..(at + 150).min(b.len())]
     )
+}
+
+#[test]
+fn every_real_line_without_its_barriers_reads_back_with_an_empty_barrier_list() {
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let mut bare = line.clone();
+        bare.without_barriers().unwrap();
+        assert_eq!(bare.tail_properties.last(), Some(&33), "{}", slot.key);
+        assert!(bare.tail_properties.iter().all(|&k| k <= 33), "{}", slot.key);
+        assert_eq!(bare.tail[bare.tail.len() - 12..], [0; 12], "{}", slot.key);
+        assert_eq!(
+            line.tail[..bare.tail.len() - 12],
+            bare.tail[..bare.tail.len() - 12],
+            "{}",
+            slot.key
+        );
+        assert_eq!(Component::parse(&bare.to_bytes()).unwrap(), bare, "{}", slot.key);
+    }
 }
 
 #[test]

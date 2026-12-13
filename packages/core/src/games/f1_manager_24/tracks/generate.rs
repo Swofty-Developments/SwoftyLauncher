@@ -44,6 +44,17 @@ const THIN_GAP: f64 = 150.0;
 const THIN_PIT_GAP: f64 = 60.0;
 /// A dynamic line offset from the host stays this far inside the track's narrower side, in metres.
 const OFFSET_MARGIN: f32 = 1.0;
+/// The runoff either side (inside, outside) of an AI line point without its own, in metres from the track's edge to
+/// the barriers: the median of the stock lines away from the street tracks.
+const RUNOFF: [f32; 2] = [9.1, 10.8];
+/// The most runoff a stock line has, in metres.
+const MAX_RUNOFF: f32 = 20.0;
+/// An AI line's bends are measured this far either side of a point, in metres: about a stock line's node spacing,
+/// over which the stock lines' corner types and dynamic line offsets go with the radius.
+const REACH: f64 = 45.0;
+/// A flat out stretch of an AI line is a bend where its radius is under this, in metres, and a straight where it is
+/// wider: about where the stock lines' corner types turn from one to the other.
+const STRAIGHT_RADIUS: f64 = 150.0;
 
 /// A point of a draft line.
 #[derive(Debug, Clone, Default)]
@@ -185,6 +196,10 @@ pub struct AiLine {
     /// Each lap point's high risk kerb flag; left out, the host's by share of the lap.
     #[serde(default)]
     pub kerbs: Vec<u8>,
+    /// Each lap point's runoff either side (inside, outside): metres from the track's edge to the first barrier or
+    /// wall, 0 for a wall at the edge, at most 20; left out, the stock tracks' usual away from the streets.
+    #[serde(default)]
+    pub runoff: Vec<[f32; 2]>,
 }
 
 /// A line file of an addon: an AI line, or cuts in the base track's own line.
@@ -1250,6 +1265,7 @@ fn median(mut xs: Vec<f32>) -> Option<f32> {
 struct Dense {
     pos: [f64; 3],
     width: [f32; 2],
+    runoff: [f32; 2],
     offset: Option<f32>,
     kerb: Option<u8>,
 }
@@ -1341,17 +1357,24 @@ fn simplify(pos: &[[f64; 3]], anchors: &[usize], closed: bool, tol: f64, gap: f6
 
 /// The race line of another game's AI line, on the host track whose line is `host`: widths, marks left out, the pit
 /// limiter, and the dynamic line offsets and high risk kerbs the AI line doesn't carry take after the host's (the
-/// offsets kept inside the track's narrower side). Corner speeds and braking are worked out on every point of the
-/// AI line; a line with more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit
-/// ends, apexes and braking starts, and each kept lap node takes the slowest speed and the widths of the points from
-/// it to the next kept one.
+/// offsets kept inside the track's narrower side).
+/// Runoff the line doesn't carry is the stock tracks' usual, and the host's barriers are left out, since they stand
+/// where the host's roads run. Corner speeds and braking are worked out on every point of the AI line; a line with
+/// more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit ends, apexes and braking
+/// starts, and each kept lap node takes the slowest speed, the widths and runoff of the points from it to the next
+/// kept one, and, where it is flat out and not just past an apex, a bend's or a straight's type by the radius most of
+/// that stretch has.
 pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     if ai.lap.len() < 3 || ai.pit.len() < 2 {
         return Err(Error::Other(
             "an AI line needs at least 3 lap points and 2 pit lane points".into(),
         ));
     }
-    for (what, n) in [("offsets", ai.offsets.len()), ("kerbs", ai.kerbs.len())] {
+    for (what, n) in [
+        ("offsets", ai.offsets.len()),
+        ("kerbs", ai.kerbs.len()),
+        ("runoffs", ai.runoff.len()),
+    ] {
         if n != 0 && n != ai.lap.len() {
             return Err(Error::Other(format!(
                 "the AI line has {n} {what} for {} lap points",
@@ -1381,6 +1404,10 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         .map(|(i, &q)| Dense {
             pos: q,
             width: ai.widths.get(i).copied().unwrap_or(lap_width),
+            runoff: ai
+                .runoff
+                .get(i)
+                .map_or(RUNOFF, |r| r.map(|v| v.clamp(0.0, MAX_RUNOFF))),
             offset: ai.offsets.get(i).copied(),
             kerb: ai.kerbs.get(i).copied(),
         })
@@ -1427,6 +1454,7 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         ));
     }
     let (shaped, starts) = shape(&dense, ends[1]);
+    let bend = bends(&dense);
     let mut anchors = ends.to_vec();
     anchors.extend(
         (0..dt).filter(|&k| starts[k] || (shaped[k].max_speed < FLAT_OUT && shaped[k].node_type == 0)),
@@ -1502,6 +1530,17 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
             for j in k..end {
                 node.max_speed = node.max_speed.min(shaped[j % dt].max_speed);
             }
+            if node.corner_type >= 2 && node.max_speed >= FLAT_OUT {
+                let bent: f64 = (k..end)
+                    .filter(|&j| bend[j % dt] < STRAIGHT_RADIUS)
+                    .map(|j| unwrapped(j + 1) - unwrapped(j))
+                    .sum();
+                node.corner_type = if bent * 2.0 > unwrapped(end) - unwrapped(k) {
+                    2
+                } else {
+                    3
+                };
+            }
             let scale = metres(dense[k], dense[end % dt]) / (unwrapped(end) - unwrapped(k)).max(1e-6);
             let (lo, hi) = (share(k), share(end));
             let narrower = (pts[k].width[0].min(pts[k].width[1]) - OFFSET_MARGIN).max(0.0);
@@ -1528,6 +1567,8 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
                     .map(|j| Edge {
                         inside: pts[j % dt].width[0],
                         outside: pts[j % dt].width[1],
+                        inside_offset: pts[j % dt].runoff[0],
+                        outside_offset: pts[j % dt].runoff[1],
                         distance: ((unwrapped(j) - unwrapped(k)) * scale) as f32,
                         ..Edge::default()
                     })
@@ -1695,7 +1736,29 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         },
         pit_lane_mapping: Vec::new(),
     };
-    generate(&draft, host)
+    let mut built = generate(&draft, host)?;
+    built.without_barriers()?;
+    Ok(built)
+}
+
+/// The radius at each point of the closed lap through `pos`, measured [`REACH`] either side, in metres.
+fn bends(pos: &[[f64; 3]]) -> Vec<f64> {
+    let t = pos.len();
+    let all: Vec<[f64; 3]> = pos.iter().copied().chain(std::iter::once(pos[0])).collect();
+    let line = Line::new(&all, t, 1);
+    let point = |s: f64| {
+        let (k, d) = line.at_arc(s);
+        along(pos[k], pos[(k + 1) % t], d)
+    };
+    (0..t)
+        .map(|k| {
+            radius(
+                point(line.lap_at[k] - REACH),
+                pos[k],
+                point(line.lap_at[k] + REACH),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

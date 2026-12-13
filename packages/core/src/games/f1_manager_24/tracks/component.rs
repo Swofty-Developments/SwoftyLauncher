@@ -14,6 +14,20 @@ const TRACK_INCIDENTS: usize = 25;
 /// An incidents map entry's fields: whether it is locked, then a severity per kind of incident.
 const INCIDENT_FLAGS: usize = 11;
 const INCIDENT_KINDS: usize = INCIDENT_FLAGS - 1;
+/// `BarrierSplines`: the walls a car can hit, in the level's own coordinates.
+const BARRIER_SPLINES: usize = 33;
+/// The bytes after the last property; zero in every stock line.
+const TRAILER: usize = 8;
+
+/// How many bytes a property after the incident totals and before the barriers takes: the wet line and dynamic line
+/// pace debug switches, then the dynamic line's offset, distances from the edge, smoothing passes and own node weight.
+fn before_barriers(k: usize) -> Option<usize> {
+    match k {
+        26 | 27 => Some(1),
+        28..=32 => Some(4),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Node {
@@ -570,6 +584,41 @@ impl Component {
             }
         }
         out
+    }
+
+    /// Leaves out the barriers and the component's own placement, for a line that runs elsewhere in the level than
+    /// the one it was read from: `BarrierSplines` becomes empty (as in a Sepang mod that races), and the properties
+    /// after it, the component's relative location, rotation and scale, go, so its points are where they are in the
+    /// level. The dynamic line settings before the barriers stay. A line made in code, with nothing after its
+    /// incident totals, is left as it is.
+    pub fn without_barriers(&mut self) -> Result<()> {
+        if self.tail.is_empty() {
+            return Ok(());
+        }
+        let mut tail = Vec::new();
+        let mut properties = Vec::new();
+        for &k in self.tail_properties.iter().take_while(|&&k| k < BARRIER_SPLINES) {
+            let size = before_barriers(k).ok_or_else(|| {
+                Error::Other(format!(
+                    "the race line's property {k} comes before its barriers, and this does not know its size"
+                ))
+            })?;
+            let bytes = self
+                .tail
+                .get(tail.len()..tail.len() + size)
+                .ok_or_else(|| Error::Other(format!("the race line ends inside its property {k}")))?;
+            tail.extend_from_slice(bytes);
+            properties.push(k);
+        }
+        if self.tail.len() < tail.len() + TRAILER {
+            return Err(Error::Other("the race line ends before its barriers".into()));
+        }
+        tail.extend_from_slice(&0i32.to_le_bytes());
+        tail.extend_from_slice(&self.tail[self.tail.len() - TRAILER..]);
+        properties.push(BARRIER_SPLINES);
+        self.tail = tail;
+        self.tail_properties = properties;
+        Ok(())
     }
 
     /// The `n`th node's lap or pit lane: the first `track_nodes` are the lap.
