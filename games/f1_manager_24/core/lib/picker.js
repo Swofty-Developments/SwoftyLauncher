@@ -58,6 +58,17 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
     let cameFromPicker = false;
     let installed = false;
 
+    const DESCRIPTION_CHARS = 250;
+
+    function clip(value, max) {
+        const s = String(value);
+        if (s.length <= max)
+            return s;
+        const cut = s.slice(0, max);
+        const at = cut.lastIndexOf(" ");
+        return (at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,;:.\-]+$/, "") + "\u2026";
+    }
+
     function text(value) {
         return strings.text(value);
     }
@@ -183,7 +194,10 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     }, h("div", { className: "SwoftyPicker_year" }, String(t.year || ""))));
             }
             info(t) {
-                const facts = Array.isArray(t.facts) ? t.facts.slice(0, 4) : [];
+                const facts = (Array.isArray(t.facts) ? t.facts : []).filter((f) => f && String(f.value === undefined || f.value === null ? "" : f.value).trim() !== "" && String(f.value).trim() !== "0").slice(0, 4);
+                const longest = facts.reduce((n, f) => Math.max(n, String(f.value).length), 0);
+                const total = facts.reduce((n, f) => n + Math.max(String(f.value).length, Math.ceil(String(f.label).length * 0.8)), 0);
+                const compact = longest > 22 || total > 52;
                 const tagline = t.stock ? "The stock career, exactly as the game ships it." : t.tagline;
                 const description = t.stock ? "Start in the 2024 season with the 2024 teams, drivers and calendar." : t.description;
                 return h("div", { className: "ScenarioDLCSelection_focusInfo SwoftyPicker_info" },
@@ -191,8 +205,8 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     h("div", { className: "SwoftyPicker_infoMain" },
                         h("div", { className: "ScenarioDLCSelection_focusInfoTitle" }, t.addonName && !t.stock ? t.name + "  ·  " + t.addonName : t.name),
                         tagline ? h("div", { className: "SwoftyPicker_tagline" }, tagline) : null,
-                        description ? h("div", { className: "ScenarioDLCSelection_focusInfoText" }, description) : null),
-                    facts.length ? h("div", { className: "SwoftyPicker_facts" }, facts.map((f, i) => h("div", { key: i, className: "SwoftyPicker_fact" },
+                        description ? h("div", { className: "ScenarioDLCSelection_focusInfoText SwoftyPicker_description" }, clip(description, DESCRIPTION_CHARS)) : null),
+                    facts.length ? h("div", { className: classNames("SwoftyPicker_facts", { compact }) }, facts.map((f, i) => h("div", { key: i, className: "SwoftyPicker_fact" },
                         h("div", { className: "SwoftyPicker_factLabel" }, String(f.label)),
                         h("div", { className: "SwoftyPicker_factValue" }, String(f.value))))) : null);
             }

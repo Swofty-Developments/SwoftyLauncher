@@ -75,7 +75,9 @@
     align-self: stretch;
     flex-direction: row;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
+    height: 13rem;
+    overflow: hidden;
     margin-top: 1.6rem;
     padding: 1.1rem 1.4rem 1.1rem 1.8rem;
     border-radius: 0.5555555556rem;
@@ -85,7 +87,16 @@
 .SwoftyPicker_infoMain {
     display: flex;
     flex-direction: column;
-    width: 62rem;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 62rem;
+    overflow: hidden;
+}
+
+.SwoftyPicker_infoMain .ScenarioDLCSelection_focusInfoTitle {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .SwoftyPicker_tagline {
@@ -94,16 +105,31 @@
     color: var(--whiteColor);
     margin-top: 0.3rem;
     margin-bottom: 0.4rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.SwoftyPicker_description {
+    line-height: 1.5rem;
+    max-height: 4.5rem;
+    overflow: hidden;
+    -webkit-line-clamp: 3;
 }
 
 .SwoftyPicker_facts {
     display: flex;
     flex-direction: row;
+    flex: 0 0 auto;
+    align-items: flex-start;
+    margin-left: 1.6rem;
 }
 
 .SwoftyPicker_fact {
     display: flex;
     flex-direction: column;
+    flex: 0 0 auto;
+    align-items: flex-start;
     min-width: 8rem;
     margin-left: 1.6rem;
     padding-left: 0.8rem;
@@ -115,12 +141,27 @@
     color: var(--whiteColor);
     opacity: 0.5;
     text-transform: uppercase;
+    white-space: nowrap;
 }
 
 .SwoftyPicker_factValue {
     font-family: DisplayFont;
     font-size: 1.7rem;
     color: var(--whiteColor);
+    white-space: nowrap;
+}
+
+.SwoftyPicker_facts.compact .SwoftyPicker_fact {
+    margin-left: 1.1rem;
+    min-width: 5rem;
+}
+
+.SwoftyPicker_facts.compact .SwoftyPicker_factLabel {
+    font-size: var(--fontSize14);
+}
+
+.SwoftyPicker_facts.compact .SwoftyPicker_factValue {
+    font-size: 1.25rem;
 }
 
 .SwoftyTeams_root .TeamSelectMenu_infoContent {
