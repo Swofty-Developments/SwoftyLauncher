@@ -74,7 +74,9 @@ impl Shell {
             return div();
         };
         let id = open.section().unwrap_or_default();
+        let season = self.save_editor.season();
         let count = match shown == total {
+            true if season => trn(total, "{count} round", "{count} rounds"),
             true => trn(total, "{count} row", "{count} rows"),
             false => trf!("{shown} of {total}", shown = shown, total = total),
         };
@@ -105,7 +107,7 @@ impl Shell {
             })
             .unwrap_or_default();
         let why = self.save_editor.why_not();
-        let set = (BULK_PROVEN && !fields.is_empty() && shown > 1).then(|| {
+        let set = (BULK_PROVEN && !fields.is_empty() && shown > 1 && !season).then(|| {
             let shell = cx.entity().downgrade();
             Button::new("career-bulk")
                 .ghost()
@@ -163,6 +165,21 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.career_bulk_cancel(cx))),
                 )
         });
+        let calendar = (id == "calendar" && super::swap::shown()).then(|| {
+            let shell = cx.entity().downgrade();
+            let table = shell.clone();
+            Segmented::new("career-calendar-view", p)
+                .item(tr("Season"), !open.swap.table, move |_, cx| {
+                    shell
+                        .update(cx, |this, cx| this.career_season_table(false, cx))
+                        .ok();
+                })
+                .item(tr("Table view"), open.swap.table, move |_, cx| {
+                    table
+                        .update(cx, |this, cx| this.career_season_table(true, cx))
+                        .ok();
+                })
+        });
         let toggle = open.people().then(|| {
             let shell = cx.entity().downgrade();
             let cards = shell.clone();
@@ -202,7 +219,8 @@ impl Shell {
                     )
                     .children(set)
                     .children(add)
-                    .children(toggle),
+                    .children(toggle)
+                    .children(calendar),
             )
             .children(bulk)
             .children(section_note(id).map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
@@ -210,6 +228,9 @@ impl Shell {
 
     /// A section as a table, filtered by the search.
     pub(super) fn career_section(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        if self.save_editor.season() {
+            return self.career_season(p, cx);
+        }
         let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(view) = self.save_editor.open.as_ref().and_then(|o| o.view.as_ref()) else {
             return div().into_any_element();
@@ -256,11 +277,9 @@ impl Shell {
             cx,
         );
         let chart = self.career_car_chart(p, cx);
-        let swap = self.career_swap_tracks(p, cx);
         v_flex()
             .size_full()
             .child(bar)
-            .children(swap)
             .children(chart)
             .child(grid)
             .into_any_element()

@@ -255,6 +255,13 @@ pub fn day(date: &str) -> Option<i64> {
     (self::date(out) == format!("{:04}-{m:02}-{d:02}", y + i64::from(m <= 2))).then_some(out)
 }
 
+/// The week of the year (1 to 52) a game day falls in, as `Races_Templates.WeekOfYear` counts them.
+pub fn week(day: i64) -> i64 {
+    let year = &date(day)[..4];
+    let first = self::day(&format!("{year}-01-01")).unwrap_or(day);
+    ((day - first) / 7 + 1).clamp(1, 52)
+}
+
 /// Whole years from the day `born` to the day `on`.
 pub fn age(born: i64, on: i64) -> i64 {
     let (b, o) = (date(born), date(on));

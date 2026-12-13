@@ -12,6 +12,7 @@ mod people;
 mod swap;
 
 pub(crate) use page::describe;
+pub(crate) use swap::addon_art;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -303,6 +304,8 @@ pub(crate) struct SaveEditor {
     pub(crate) open: Option<Opened>,
     pub(crate) saving: bool,
     pub(crate) search: Entity<InputState>,
+    /// The search over the tracks a Calendar round can take.
+    pub(crate) picker: Entity<InputState>,
     pub(crate) cell: Option<CellEdit>,
     pub(crate) bulk: Option<BulkEdit>,
     pub(crate) scroll: ScrollHandle,
@@ -314,6 +317,7 @@ pub(crate) struct SaveEditor {
     pub(crate) gate: gate::Gate,
     pub(crate) lease: gate::Lease,
     _search: Subscription,
+    _picker: Subscription,
 }
 
 impl SaveEditor {
@@ -322,6 +326,12 @@ impl SaveEditor {
         let changed = cx.subscribe(&search, |this: &mut Shell, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.career_searched(cx);
+            }
+        });
+        let picker = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search tracks or countries")));
+        let typed = cx.subscribe(&picker, |_, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify();
             }
         });
         Self {
@@ -333,6 +343,7 @@ impl SaveEditor {
             open: None,
             saving: false,
             search,
+            picker,
             cell: None,
             bulk: None,
             scroll: ScrollHandle::new(),
@@ -344,6 +355,7 @@ impl SaveEditor {
             gate: gate::Gate::default(),
             lease: gate::Lease::default(),
             _search: changed,
+            _picker: typed,
         }
     }
 
@@ -354,6 +366,15 @@ impl SaveEditor {
             self.gate,
             self.open.as_ref().is_some_and(|o| o.career.is_some()),
         )
+    }
+
+    /// Whether the Calendar shows as a season of round cards rather than as its table.
+    pub(crate) fn season(&self) -> bool {
+        swap::shown()
+            && self
+                .open
+                .as_ref()
+                .is_some_and(|o| o.section() == Some("calendar") && !o.swap.table)
     }
 
     /// Whether the open career can be read, for an export: it is there and isn't being written.
