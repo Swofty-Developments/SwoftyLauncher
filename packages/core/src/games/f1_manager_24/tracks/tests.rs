@@ -591,7 +591,11 @@ fn the_loading_art_takes_the_slots_own_loading_image() {
     );
     let mut new = planned(&sochi, &on[0]);
     new.slot = Slot::new_id(38).unwrap();
-    assert!(loading_art(&new, "art/loading.png", &cx).unwrap().is_none());
+    let err = loading_art(&new, "art/loading.png", &cx).unwrap_err().to_string();
+    assert!(
+        err.contains("F1Manager24/Content/Loading/Tracks/Paul_Ricard/PaulRicard.uasset"),
+        "a new id copies the template's picture: {err}"
+    );
     let ricard = record(
         &on[0],
         json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Night", "art": art }),

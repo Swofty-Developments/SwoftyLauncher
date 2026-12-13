@@ -1,13 +1,25 @@
 //! The picture a track shows while its level loads. The loading screen is the Async Loading Screen plugin's, and it
 //! shows the image its `DefaultGame.ini` lists at the slot's TrackID (`DefaultLoadingScreen` `Images`). A slot with
 //! an image of its own gets the addon's PNG in place of that cooked texture: the stock package with its pixels
-//! swapped, at the stock size and format (one inline mip, 3840x2160, mostly DXT1), so the list needs no change. The Sochi slot (16) and the ids past the stock tracks show the generic `Loading01`, which the startup
-//! screen shares, so they keep it until the list itself can be changed.
+//! swapped, at the stock size and format (one inline mip, 3840x2160, mostly DXT1), so the list needs no change. A
+//! track at an id of its own gets a copy of a stock one under a name of its own, and the generated pak carries the
+//! game's `DefaultGame.ini` with the list grown to that id, the stock entries as they are. The Sochi slot (16) shows
+//! the generic `Loading01`, which the startup screen shares, so it keeps it.
+
+use std::collections::BTreeMap;
 
 use swofty_formats::bc7_enc;
 use swofty_formats::unreal::zen::Package as Zen;
 
 use crate::{Error, Result};
+
+/// The game's own config file that holds the loading screen's settings, below the mount root.
+pub const CONFIG: &str = "F1Manager24/Config/DefaultGame.ini";
+/// The slot whose loading picture a track at an id of its own copies: one DXT1 mip like most.
+pub const TEMPLATE: u32 = 8;
+const SECTION: &[u8] = b"[/Script/AsyncLoadingScreen.LoadingScreenSettings]";
+const SETTING: &[u8] = b"DefaultLoadingScreen=";
+const LIST: &[u8] = b"Background=(Images=(";
 
 /// The stock `Images` list below `/Game/`, by TrackID; `None` where the slot shows the generic `Loading/Loading01`.
 const IMAGES: [Option<&str>; 27] = [
@@ -50,6 +62,81 @@ pub fn package(id: u32) -> Option<String> {
         .copied()
         .flatten()
         .map(|p| format!("F1Manager24/Content/{p}.uasset"))
+}
+
+/// The loading picture of the slot past the stock tracks whose level folder is `folder`: its package below the mount
+/// root, its package name and the object path the loading screen's list names it by.
+pub fn own(folder: &str) -> (String, String, String) {
+    let name = format!("/Game/Loading/Tracks/{folder}/{folder}");
+    let object = format!("{name}.{folder}");
+    (
+        format!("F1Manager24/Content/Loading/Tracks/{folder}/{folder}.uasset"),
+        name,
+        object,
+    )
+}
+
+/// The game's `DefaultGame.ini`, `ini`, with the loading screen's `Images` list grown to the highest id in `own`, each
+/// id there showing its object path and the ids between showing the list's first, generic picture. Every other byte,
+/// the stock entries among them, stays as it is.
+pub fn images(ini: &[u8], own: &BTreeMap<u32, String>) -> Result<Vec<u8>> {
+    let bad = |why: &str| Error::Other(format!("{CONFIG}: the loading screen's list {why}"));
+    let find = |from: usize, what: &[u8]| {
+        ini.get(from..)
+            .and_then(|rest| rest.windows(what.len()).position(|w| w == what))
+            .map(|at| from + at)
+    };
+    let section = find(0, SECTION).ok_or_else(|| bad("has no section of its own"))?;
+    let end = find(section + SECTION.len(), b"\n[").unwrap_or(ini.len());
+    let line = find(section, SETTING)
+        .filter(|&at| at < end && (at == 0 || ini[at - 1] == b'\n'))
+        .ok_or_else(|| bad("has no DefaultLoadingScreen"))?;
+    let line_end = find(line, b"\n").unwrap_or(ini.len());
+    let mut at = find(line, LIST)
+        .filter(|&at| at < line_end)
+        .ok_or_else(|| bad("has no Background Images"))?
+        + LIST.len();
+    let mut entries = Vec::new();
+    while ini.get(at) == Some(&b'"') {
+        let close = find(at + 1, b"\"")
+            .filter(|&c| c < line_end)
+            .ok_or_else(|| bad("has an open quote"))?;
+        entries.push(&ini[at..=close]);
+        at = close + 1;
+        match ini.get(at) {
+            Some(b',') => at += 1,
+            Some(b')') => break,
+            _ => return Err(bad("isn't quoted paths")),
+        }
+    }
+    if ini.get(at) != Some(&b')') || entries.len() != super::COUNT_ID as usize {
+        return Err(bad(&format!(
+            "has {} pictures, not the {} the stock tracks have",
+            entries.len(),
+            super::COUNT_ID
+        )));
+    }
+    let Some((&last, _)) = own.last_key_value() else {
+        return Ok(ini.to_vec());
+    };
+    if let Some((&id, _)) = own.first_key_value().filter(|(id, _)| **id < super::COUNT_ID) {
+        return Err(bad(&format!("keeps track id {id}'s stock picture")));
+    }
+    let mut grown = Vec::new();
+    for id in super::COUNT_ID..=last {
+        grown.push(b',');
+        match own.get(&id) {
+            Some(path) if path.bytes().all(|c| c.is_ascii_graphic() && c != b'"') => {
+                grown.extend_from_slice(format!("\"{path}\"").as_bytes())
+            }
+            Some(path) => return Err(bad(&format!("can't name {path}"))),
+            None => grown.extend_from_slice(entries[0]),
+        }
+    }
+    let mut out = ini[..at].to_vec();
+    out.extend_from_slice(&grown);
+    out.extend_from_slice(&ini[at..]);
+    Ok(out)
 }
 
 /// The stock loading texture package `stock` showing the PNG `png` instead, cropped to the texture's shape.
@@ -572,6 +659,122 @@ mod tests {
         );
         assert!(px(0, 0).iter().all(|&c| c > 200), "{:?}", px(0, 0));
         assert_eq!(Zen::parse(&out).unwrap().name, Zen::parse(&stock).unwrap().name);
+        let (_, name, object) = own("Swofty38");
+        let renamed = Zen::parse(&out).unwrap().rename(&name).unwrap();
+        let zen = Zen::parse(&renamed).unwrap();
+        assert_eq!(zen.name, name);
+        assert!(zen.names.iter().any(|n| n == "Swofty38"));
+        assert!(
+            !zen.names.iter().any(|n| n.contains("PaulRicard")),
+            "{:?}",
+            zen.names
+        );
+        assert_eq!(stock_mip(&renamed).unwrap().0, m);
+        let ini = paks.file(CONFIG).unwrap();
+        let grown = images(
+            &ini,
+            &BTreeMap::from([(29, object.clone()), (38, object.clone())]),
+        )
+        .unwrap();
+        let list = listed(&grown);
+        assert_eq!(
+            (list.len(), list[0].as_str()),
+            (39, "\"/Game/Loading/Loading01.Loading01\"")
+        );
+        assert_eq!(list[..27], listed(&ini)[..]);
+        assert_eq!(list[38], format!("\"{object}\""));
+        assert_eq!(
+            grown.len() - ini.len(),
+            list[27..].iter().map(|e| e.len() + 1).sum::<usize>()
+        );
+    }
+
+    fn ini(pictures: usize) -> Vec<u8> {
+        let list: Vec<String> = (0..pictures)
+            .map(|i| format!("\"/Game/Loading/P{i}.P{i}\""))
+            .collect();
+        format!(
+            "[/Script/Engine.Other]\r\nA=1\r\n[/Script/AsyncLoadingScreen.LoadingScreenSettings]\r\n\
+             StartupLoadingScreen=(Background=(Images=(\"/Game/Startup.Startup\"),ImageStretch=Fill))\r\n\
+             DefaultLoadingScreen=(Shown=True,Background=(Images=({}),ImageStretch=Fill),Layout=ALSL_Center)\r\n\
+             [Internationalization]\r\nB=2\r\n",
+            list.join(",")
+        )
+        .into_bytes()
+    }
+
+    fn own_paths(ids: &[u32]) -> BTreeMap<u32, String> {
+        ids.iter()
+            .map(|&id| (id, own(&format!("Swofty{id}")).2))
+            .collect()
+    }
+
+    fn listed(ini: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(ini);
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("DefaultLoadingScreen="))
+            .unwrap();
+        let list = &line[line.find("Background=(Images=(").unwrap() + 20..];
+        list[..list.find(')').unwrap()]
+            .split(',')
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_new_id_names_its_own_copy_of_a_stock_picture() {
+        assert_eq!(
+            own("Swofty38"),
+            (
+                "F1Manager24/Content/Loading/Tracks/Swofty38/Swofty38.uasset".to_owned(),
+                "/Game/Loading/Tracks/Swofty38/Swofty38".to_owned(),
+                "/Game/Loading/Tracks/Swofty38/Swofty38.Swofty38".to_owned()
+            )
+        );
+        assert!(package(TEMPLATE).is_some_and(|p| p.ends_with("PaulRicard.uasset")));
+    }
+
+    #[test]
+    fn the_list_grows_to_the_highest_new_id_and_keeps_every_stock_byte() {
+        let stock = ini(27);
+        let grown = images(&stock, &own_paths(&[38, 29])).unwrap();
+        let list = listed(&grown);
+        assert_eq!(list.len(), 39);
+        assert_eq!(list[..27], listed(&stock)[..]);
+        assert_eq!(list[29], "\"/Game/Loading/Tracks/Swofty29/Swofty29.Swofty29\"");
+        assert_eq!(list[38], "\"/Game/Loading/Tracks/Swofty38/Swofty38.Swofty38\"");
+        for i in [27, 28, 30, 37] {
+            assert_eq!(list[i], list[0], "{i}");
+        }
+        let end = b"),ImageStretch=Fill),Layout";
+        let at = stock.windows(end.len()).position(|w| w == end).unwrap();
+        let added = grown.len() - stock.len();
+        assert_eq!(&grown[..at], &stock[..at]);
+        assert_eq!(&grown[at + added..], &stock[at..]);
+        assert_eq!(images(&stock, &BTreeMap::new()).unwrap(), stock);
+    }
+
+    #[test]
+    fn a_list_unlike_the_stock_one_is_refused() {
+        let cases = [
+            (ini(26), own_paths(&[38]), "has 26 pictures, not the 27"),
+            (
+                b"[/Script/Engine.Other]\r\nA=1\r\n".to_vec(),
+                own_paths(&[38]),
+                "no section",
+            ),
+            (ini(27), own_paths(&[16]), "keeps track id 16's stock picture"),
+            (
+                ini(27),
+                BTreeMap::from([(29, "/Game/A \"B\".B".to_owned())]),
+                "can't name",
+            ),
+        ];
+        for (ini, own, why) in cases {
+            let err = images(&ini, &own).unwrap_err().to_string();
+            assert!(err.contains(why), "{why}: {err}");
+        }
     }
 
     #[test]

@@ -589,6 +589,7 @@ impl Applier for Tracks {
                  stock names: {e}"
             )),
         }
+        let mut listed = Vec::new();
         for p in &built {
             pictures(p, out);
             names(p, out);
@@ -633,19 +634,11 @@ impl Applier for Tracks {
             }
             if let Some(rel) = p.track.art.get("loading") {
                 match loading_art(p, rel, cx) {
+                    Ok(Some(package)) if p.slot.is_new() => listed.push((p, rel, package)),
                     Ok(Some(package)) => {
                         out.packages.push(package);
                         out.lines.push(format!("track: {} shows {rel} while it loads", p.record.id));
                     }
-                    Ok(None) if p.slot.is_new() => out.warnings.push(format!(
-                        "{}: {}: track {}: the loading screen lists pictures for track ids 0 to {} only, so {rel} \
-                         isn't applied at id {}",
-                        p.record.addon,
-                        p.record.file,
-                        p.record.key,
-                        COUNT_ID - 1,
-                        p.slot.id
-                    )),
                     Ok(None) => out.warnings.push(format!(
                         "{}: {}: track {}: the {} slot shows the game's generic loading picture, which the startup \
                          screen shares, so {rel} isn't applied",
@@ -655,6 +648,37 @@ impl Applier for Tracks {
                         "{}: {}: track {}: the loading art is left out: {e}",
                         p.record.addon, p.record.file, p.record.key
                     )),
+                }
+            }
+        }
+        if listed.is_empty() {
+            return;
+        }
+        let own = listed
+            .iter()
+            .map(|(p, ..)| (p.slot.id, loading::own(p.slot.folder).2))
+            .collect();
+        match cx
+            .stock
+            .file(loading::CONFIG)
+            .and_then(|ini| loading::images(&ini, &own))
+        {
+            Ok(ini) => {
+                out.files.push((loading::CONFIG.to_owned(), ini));
+                for (p, rel, package) in listed {
+                    out.packages.push(package);
+                    out.lines.push(format!(
+                        "track: {} shows {rel} while it loads (the loading screen's picture {})",
+                        p.record.id, p.slot.id
+                    ));
+                }
+            }
+            Err(e) => {
+                for (p, ..) in listed {
+                    out.warnings.push(format!(
+                        "{}: {}: track {}: the loading art is left out: {e}",
+                        p.record.addon, p.record.file, p.record.key
+                    ));
                 }
             }
         }
@@ -834,14 +858,25 @@ fn lap_ratio(p: &Planned, cx: &Ctx) -> Result<f64> {
     Ok(own / base)
 }
 
-/// The slot's own loading picture showing the addon's PNG `rel`; `None` when the slot has none of its own.
+/// The slot's loading picture showing the addon's PNG `rel`: the slot's own, or for a slot past the stock tracks a copy
+/// of [`loading::TEMPLATE`]'s under a name of its own; `None` when the slot shares the generic one.
 fn loading_art(p: &Planned, rel: &str, cx: &Ctx) -> Result<Option<Package>> {
-    let Some(path) = loading::package(p.slot.id) else {
+    let id = if p.slot.is_new() {
+        loading::TEMPLATE
+    } else {
+        p.slot.id
+    };
+    let Some(stock_path) = loading::package(id) else {
         return Ok(None);
     };
-    let stock = cx.stock.package(&path)?;
-    let data = loading::texture(&stock, &addon_file(&p.addon.dir, rel)?)?;
-    let store = Some(cx.stock.store_entry(&path)?);
+    let mut data = loading::texture(&cx.stock.package(&stock_path)?, &addon_file(&p.addon.dir, rel)?)?;
+    let mut path = stock_path.clone();
+    if p.slot.is_new() {
+        let (own_path, name, _) = loading::own(p.slot.folder);
+        data = Zen::parse(&data)?.rename(&name)?;
+        path = own_path;
+    }
+    let store = Some(cx.stock.store_entry(&stock_path)?);
     Ok(Some(Package { path, data, store }))
 }
 
