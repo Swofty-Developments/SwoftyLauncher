@@ -58,6 +58,27 @@ impl Gate {
     }
 }
 
+/// What the open save becomes to the room: from `was`, with the save of the career key and path `open` and the room
+/// `room` this launcher is in now. Gives the new mode and whether the module is told the host's editor now holds the
+/// room's save (`Some(true)`) or has let it go (`Some(false)`); None when nothing changes, or while a save is being
+/// written (`saving`), after which the check runs again.
+pub(crate) fn regate(
+    was: RoomCareer,
+    saving: bool,
+    open: Option<(&str, &Path)>,
+    room: Option<&mp::Room>,
+) -> Option<(RoomCareer, Option<bool>)> {
+    if saving {
+        return None;
+    }
+    let now = open.map_or(RoomCareer::Not, |(key, path)| RoomCareer::of(room, key, path));
+    if now == was {
+        return None;
+    }
+    let host = |r: RoomCareer| r == RoomCareer::Host;
+    Some((now, (host(was) != host(now)).then_some(host(now))))
+}
+
 /// Whether edits can be made: a career is open, it isn't being written and nothing in `gate` holds it.
 pub(crate) fn editable(saving: bool, gate: Gate, open: bool) -> bool {
     open && !saving && gate.open()
@@ -228,29 +249,30 @@ impl Shell {
     }
 
     /// Sets what the open save is to the room this launcher is in, and tells the module when the host's editor opens
-    /// or closes the room's save, so players' copies wait meanwhile. Nothing changes while a save is being written.
+    /// or closes the room's save, so players' copies wait meanwhile. It runs when a save opens or closes, whenever the
+    /// room changes (a join, a leave, the room closing, a new host) and when a write ends, since nothing changes while
+    /// a save is being written.
     pub(crate) fn career_room_check(&mut self, cx: &mut Context<Self>) {
         let e = &self.save_editor;
-        if e.saving {
-            return;
-        }
         let room = self.manager.view.room.as_ref();
-        let now = e
+        let open = e
             .open
             .as_ref()
             .and_then(|o| o.career.as_ref())
-            .zip(room)
-            .and_then(|(c, _)| c.meta().map(|m| RoomCareer::of(room, &m.career_id, &c.path)))
-            .unwrap_or_default();
-        let was = e.gate.room;
-        if now == was {
+            .filter(|_| room.is_some())
+            .and_then(|c| c.meta().map(|m| (m.career_id, c.path.clone())));
+        let Some((now, editing)) = regate(
+            e.gate.room,
+            e.saving,
+            open.as_ref().map(|(k, p)| (k.as_str(), p.as_path())),
+            room,
+        ) else {
             return;
-        }
+        };
         self.save_editor.gate.room = now;
-        if (was == RoomCareer::Host) != (now == RoomCareer::Host)
+        if let Some(on) = editing
             && let Some(client) = mp::loaded()
         {
-            let on = now == RoomCareer::Host;
             cx.background_executor()
                 .spawn(async move { client.career_editing(on).ok() })
                 .detach();
@@ -365,6 +387,51 @@ mod tests {
             room: RoomCareer::Member,
         };
         assert_eq!(both.why(), running.why());
+    }
+
+    #[test]
+    fn an_open_save_is_gated_again_as_the_room_changes() {
+        let slot = Path::new("/saves/save1.sav");
+        let room = |host| mp::Room {
+            code: "F1-ABC123".into(),
+            host,
+            slot: Some(slot.to_path_buf()),
+            career_key: Some("K1".into()),
+            ..mp::Room::default()
+        };
+        let open = Some(("K1", slot));
+        let (member, host) = (room(false), room(true));
+        assert_eq!(
+            regate(RoomCareer::Not, false, open, Some(&member)),
+            Some((RoomCareer::Member, None)),
+            "a member who joins with the room's save open reads it only"
+        );
+        assert_eq!(regate(RoomCareer::Member, false, open, Some(&member)), None);
+        assert_eq!(
+            regate(RoomCareer::Member, false, open, Some(&host)),
+            Some((RoomCareer::Host, Some(true))),
+            "the room handed to this player: its editor holds the save"
+        );
+        assert_eq!(
+            regate(RoomCareer::Host, false, open, None),
+            Some((RoomCareer::Not, Some(false))),
+            "the room left or closed: the hold goes"
+        );
+        assert_eq!(
+            regate(RoomCareer::Member, false, None, Some(&member)),
+            Some((RoomCareer::Not, None)),
+            "the save closed"
+        );
+        assert_eq!(
+            regate(RoomCareer::Not, true, open, Some(&member)),
+            None,
+            "nothing while a save is written"
+        );
+        assert_eq!(
+            regate(RoomCareer::Not, false, open, Some(&member)),
+            Some((RoomCareer::Member, None)),
+            "and the check after the write sees the room"
+        );
     }
 
     #[test]
