@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks", "./lib/options"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks, optionRows) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -502,24 +502,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function optionsForMenu(id) {
-        const values = optionsOf(id);
-        const defs = registry.records.option.filter((r) => r.addon === id);
-        const out = [];
-        const seen = new Set();
-        for (const r of defs) {
-            const d = r.data;
-            seen.add(r.key);
-            if (d.hidden)
-                continue;
-            out.push({ key: r.key, type: d.type, label: String(d.label || r.key), description: d.description || "", value: values[r.key], values: Array.isArray(d.values) ? d.values.map((v) => typeof v === "object" && v ? { value: v.value, label: String(v.label || v.value) } : { value: v, label: String(v) }) : [], min: d.min, max: d.max, step: d.step || 1 });
-        }
-        for (const key of Object.keys(values)) {
-            if (seen.has(key))
-                continue;
-            const v = values[key];
-            out.push({ key, type: typeof v === "boolean" ? "toggle" : "fixed", label: key, description: "", value: v, values: [] });
-        }
-        return out;
+        return optionRows.forMenu(registry.records.option.filter((r) => r.addon === id), optionsOf(id));
     }
 
     function conditionOf(rec) {

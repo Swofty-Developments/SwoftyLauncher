@@ -120,8 +120,11 @@ impl Shell {
     /// How many settings the addon `id` has, from its manifest and its option records.
     pub(crate) fn side_settings_count(&self, id: &str) -> usize {
         self.games.side().map_or(0, |s| match id == CORE_ID {
-            true => s.core_options.len(),
-            false => s.addon_options.get(id).map_or(0, Vec::len),
+            true => s.core_options.iter().filter(|o| !o.hidden).count(),
+            false => s
+                .addon_options
+                .get(id)
+                .map_or(0, |list| list.iter().filter(|o| !o.hidden).count()),
         })
     }
 
@@ -162,6 +165,7 @@ impl Shell {
                 },
             ),
         };
+        let options: Vec<CoreOption> = options.into_iter().filter(|o| !o.hidden).collect();
         if options.is_empty() {
             return div().into_any_element();
         }
@@ -262,6 +266,12 @@ impl Shell {
                         .into_any_element()
                 }
                 OptionType::Choice | OptionType::Slider => self.side_option_choice(owner, o, cx),
+                OptionType::Text => div()
+                    .max_w(px(260.))
+                    .text_size(px(12.))
+                    .text_color(p.text_muted)
+                    .child(o.text(&o.value))
+                    .into_any_element(),
             };
             v_flex()
                 .px(px(12.))

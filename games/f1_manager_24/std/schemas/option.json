@@ -13,7 +13,8 @@
       "enum": [
         "toggle",
         "slider",
-        "choice"
+        "choice",
+        "text"
       ]
     },
     "label": {
@@ -24,7 +25,7 @@
       "type": "string"
     },
     "default": {
-      "description": "a boolean for toggle, a number for slider, one of values for choice"
+      "description": "a boolean for toggle, a number for slider, one of values for choice, a string for text"
     },
     "values": {
       "type": "array",
@@ -69,6 +70,22 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "text"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "default": {
+            "type": "string"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {
@@ -122,6 +139,12 @@
   ],
   "additionalProperties": false,
   "examples": [
+    {
+      "type": "text",
+      "label": "Address",
+      "default": "",
+      "hidden": true
+    },
     {
       "type": "toggle",
       "label": "Show the leader",
