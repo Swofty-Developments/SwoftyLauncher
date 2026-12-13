@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, race, strings, images, fonts, elements) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, race, strings, images, fonts, elements) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -1237,6 +1237,19 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         });
     }
 
+    function installHome() {
+        if (status.view !== "Frontend")
+            return null;
+        return home.install({
+            preact: modules.preact,
+            root: uiRoot(),
+            home: registry.home,
+            bridge: registry.bridge,
+            decorate: entry.decorate,
+            redraw: entry.refreshMainMenu,
+        }).catch((e) => log.core.error("the home panel failed", e));
+    }
+
     function boot() {
         status.view = viewName();
         log.core.info("Swofty Std " + STD_VERSION + " (core " + VERSION + ") starting in " + status.view + " (" + baseUrl() + ")");
@@ -1305,7 +1318,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                     log.core.error("mounting ui.element overlays failed", e);
                 }
                 poll();
-                return menu.load().then(() => entry.install(modules, menu, slots, status.view, baseUrl()));
+                return menu.load().then(() => entry.install(modules, menu, slots, status.view, baseUrl())).then(installHome);
             });
             return Promise.all([loading, rendered]);
         }).then(() => {

@@ -2,7 +2,8 @@
 // their focus, controller and mouse behaviour: a SWOFTY button in the main menu's row of small buttons (next to
 // Options and Credits), and a SWOFTY button after Settings in the game's options menu (Home, race weekend, race),
 // which then shows the SWOFTY menu in that menu's place the way it shows Settings. If the main menu's row can't be
-// found, a SWOFTY button sits in the menu's bottom-right slot instead.
+// found, a SWOFTY button sits in the menu's bottom-right slot instead. Other core parts add to the same main menu
+// render through decorate(fn), such as the home panel.
 define(["require", "exports", "./log", "./game"], function (require, exports, log, game) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -17,6 +18,7 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     let fallback = null;
     let fallbackTimer = 0;
     let deps = null;
+    const decorators = [];
 
     function find(vnode, test, depth) {
         if (!vnode || typeof vnode !== "object" || depth > 40)
@@ -129,6 +131,14 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
             }
             catch (e) {
                 log.core.error("cannot add the SWOFTY button", e);
+            }
+            for (const decorator of decorators) {
+                try {
+                    decorator(tree, this, find);
+                }
+                catch (e) {
+                    log.core.error("a main menu addition failed", e);
+                }
             }
             return tree;
         };
@@ -307,7 +317,14 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         }
     }
 
+    function decorate(fn) {
+        decorators.push(fn);
+        refreshMainMenu();
+    }
+
     exports.prepare = prepare;
+    exports.decorate = decorate;
+    exports.refreshMainMenu = refreshMainMenu;
     exports.addEntry = addEntry;
     exports.removeOwner = removeOwner;
     exports.LABEL_KEY = LABEL_KEY;

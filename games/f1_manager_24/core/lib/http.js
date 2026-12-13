@@ -1,5 +1,5 @@
-// Loopback and coui:// requests for the core: one XMLHttpRequest wrapper with a timeout, used by the options bridge
-// and the registry read.
+// Loopback and coui:// requests for the core: one XMLHttpRequest wrapper with a timeout, used by the options bridge,
+// the registry read and the main menu's home panel.
 define(["require", "exports"], function (require, exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });

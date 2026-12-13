@@ -40,7 +40,8 @@ needs to read or patch a stock file.
 | `lib/slots.js` | The areas above the game's UI (`std.ui.mount`) |
 | `lib/menu.js` | The SWOFTY page: the game's own Settings screen (header, tabs, panel, check boxes, steppers, sliders) with the addons, tracks, about, log and `menu.page` pages |
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
-| `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) the options bridge and the registry read use |
+| `lib/home.js` | The main menu's home panel: who is signed in to Discord, the launcher's version and player count, the latest video |
+| `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) the bridge, the registry read and the home panel use |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
 
@@ -174,6 +175,17 @@ context at the Settings priority.
 Option records become the game's controls: `toggle` a check box, `choice` a stepper, `slider` a slider and `fixed` a
 disabled stepper. `menu.page` records and `std.menu.page` pages render in the panel as before; text labels go through
 the `string` registry (`SWOFTY_TEXT_n`) because the stock components translate their labels.
+
+### The home panel
+
+In `Frontend` the main menu shows F1 25's home panel in F1 Manager's style, in the menu's bottom-right column under the
+news carousel and above the build number: the Discord account signed in to Swofty Launcher (avatar, or the name's
+initial, or "Not signed in"), the launcher's version and how many are playing, and the latest video as one of the main
+menu's own picture tiles (`FrontendTextureButton`). RB (E) anywhere on the main menu, or a click on the tile, POSTs the
+video's URL to `bridge.open`, which opens it in the browser; at most one request every 3 s. The data is the registry's
+`home`; while Play runs `bridge.home` is read at start and every 60 s and wins, with its pictures loaded from the bridge
+and the pak's copies as the fallback. Without `home` and `bridge.home` there is no panel; without `bridge.open` the tile
+is not selectable.
 
 ### Redraws
 
