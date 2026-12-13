@@ -1919,3 +1919,43 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
         assert!(rows == &built_rows[table], "{table}: a stock row changed");
     }
 }
+
+#[test]
+fn a_career_racing_at_an_own_id_is_at_risk_until_its_addon_is_on() {
+    let dir = Dir::new("own-at-risk");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "INSERT INTO Races_Templates VALUES (31, 1);
+         UPDATE Races SET TrackID = 31 WHERE RaceID = 151; UPDATE Races SET TrackID = 77 WHERE RaceID = 152;",
+    );
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    let found = careers::at_risk_with(&root, &saves, &schemas);
+    let got: Vec<(&str, Option<&str>, Option<i64>, &[i64])> = found
+        .iter()
+        .map(|c| (c.slot.as_str(), c.track.as_deref(), c.round, c.races.as_slice()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "new_31",
+                Some("Autopolis (swofty.f1m-autopolis)"),
+                Some(2),
+                [151].as_slice()
+            ),
+            ("new_77", None, Some(3), [152].as_slice()),
+        ]
+    );
+    assert!(
+        careers::line(&found[0]).contains("track id 31"),
+        "{}",
+        careers::line(&found[0])
+    );
+    assert!(careers::line(&found[1]).contains("install the addon with that track"));
+}
