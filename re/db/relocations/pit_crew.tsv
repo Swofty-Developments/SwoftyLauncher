@@ -144,3 +144,5 @@ va	field	old	new	site	section	evidence	notes
 0x1403acd0d	fsite	0xfd	4a89bcf358040000	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1403acc50	
 0x1403acd0d	fsite	0xfd	4a89bcf358040000	ea	.xtls	scan:relocations.py fsites, start 0x1403ad350	
 0x1403acd0d	fsite	0xfd	4a89bcf358040000	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1403ad390	
+0x1403acf50	hook				.xtls	scan:indexed 0x458 operands of the PitStopInstance users	port thunk: jmp to the .data1 body 0x147d54e00, retargeted at its ported copy (ports_pit_crew.inc)
+0x1403b7370	hook				.xtls	scan:indexed 0x458 operands of the PitStopInstance users	port thunk: jmp to the .data1 body 0x147d76c90, retargeted at its ported copy (ports_pit_crew.inc)

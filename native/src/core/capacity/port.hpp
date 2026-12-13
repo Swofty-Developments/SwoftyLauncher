@@ -16,7 +16,7 @@ namespace swofty_core::capacity::port {
 // them is then live. The copies stay for the process.
 bool apply_ports(const Plan &p, std::span<const PortSet> sets);
 
-// The ports of one extension, extension x.
-bool apply_ports(const Plan &p, size_t x, std::span<const Port> ports);
+// The ports of one extension, extension x, with optional earlier-applied foreign extensions.
+bool apply_ports(const Plan &p, size_t x, std::span<const Port> ports, std::span<const ForeignExtension> foreign = {});
 
 }

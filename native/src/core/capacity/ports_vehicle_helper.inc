@@ -3,6 +3,8 @@
 
 constexpr FnAt THUNK_0[] = {{Build::steam_1_0_145, 0x3b6bc0, "e9 9b 3e 8d 07"}};
 constexpr uint16_t PORT_SITES_0[] = {0x31, 0x90};
+constexpr uint16_t PORT_SITES_0_CREW[] = {0x31, 0x90, 0xa2, 0x12d};
+constexpr uint8_t PORT_EXTS_0_CREW[] = {0, 0, 1, 1};
 constexpr FnAt THUNK_1[] = {{Build::steam_1_0_145, 0xa9fa30, "e9 5b 38 4c 08"}};
 constexpr uint16_t PORT_SITES_1[] = {0x57, 0xc5};
 constexpr FnAt THUNK_2[] = {{Build::steam_1_0_145, 0xf4e870, "e9 9b 8d f6 08"}};
@@ -101,3 +103,14 @@ constexpr port::Port CACHE_PORTS[] = {
     {.site = "helper port 0x15019dd50", .length = 0xef, .hash = 0x709275957c8082d9, .sites = PORT_SITES_30, .fn = {"<image>", THUNK_30}},
     {.site = "safety car terminal damage handler port", .length = 0x7f, .hash = 0xf6ba1dfc53f31996, .sites = PORT_SITES_31, .fn = {"<image>", THUNK_31}},
 };
+
+constexpr port::Port cache_port_0_with_crew()
+{
+    port::Port p = CACHE_PORTS[0];
+    p.site = "helper port 0x147c8aa60 (with pit crew cache)";
+    p.sites = PORT_SITES_0_CREW;
+    p.site_extensions = PORT_EXTS_0_CREW;
+    return p;
+}
+
+constexpr port::Port CACHE_PORT_0_CREW[] = {cache_port_0_with_crew()};

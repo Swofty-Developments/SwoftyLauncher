@@ -19,7 +19,8 @@ void clear(const Plan &p, uint64_t owner, std::atomic<bool> &seen, const char *w
                     (unsigned long long)owner);
 }
 
-bool finish(const Plan &p, const char *who, std::span<const Reset> resets, std::span<const port::Port> ports)
+bool finish(const Plan &p, const char *who, std::span<const Reset> resets, std::span<const port::Port> ports,
+            std::span<const port::ForeignExtension> foreign)
 {
     std::vector<safetyhook::MidHook> hooks;
     hooks.reserve(resets.size());
@@ -36,7 +37,7 @@ bool finish(const Plan &p, const char *who, std::span<const Reset> resets, std::
     for (auto &hook : hooks)
         if (!hook.enable())
             return false; // The hooks' destructors disable any hook already enabled.
-    if (!ports.empty() && !port::apply_ports(p, 0, ports))
+    if (!ports.empty() && !port::apply_ports(p, 0, ports, foreign))
         return false;
     static auto *installed = new std::vector<std::vector<safetyhook::MidHook>>();
     installed->push_back(std::move(hooks));

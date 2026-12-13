@@ -1325,6 +1325,18 @@ bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray
     return true;
 }
 
+bool applied_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
+{
+    if (finishing_extension(p, x, gap, stray))
+        return true;
+    const State *s = state_of(p);
+    if (!s || x >= p.extensions.size())
+        return false;
+    gap = s->layout.ext[x].gap;
+    stray = &strays[size_t(s - states)];
+    return true;
+}
+
 bool finishing_layout(const Plan &p, Layout &layout)
 {
     const Finishing &f = finishing();

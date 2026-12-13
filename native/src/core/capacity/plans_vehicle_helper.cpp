@@ -2,6 +2,7 @@
 
 #include "core/capacity/cache_plan.hpp"
 #include "core/capacity/plans_ai_masks.hpp"
+#include "core/capacity/plans_pit_crew.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/runtime/build.hpp"
 
@@ -42,7 +43,7 @@ constexpr Accessor CHANNEL_ACCESSORS[] = {{"site_Game_CannotRegainPosition_Alloc
 #include "core/capacity/ports_vehicle_helper.inc"
 
 static_assert(cache_plan::sites_ok(CACHE_SITES));
-static_assert(ports_ok(CACHE_PORTS));
+static_assert(ports_ok(CACHE_PORTS) && ports_ok(CACHE_PORT_0_CREW));
 
 constexpr Accessor ALLOC_SIZE[] = {{"site_Game_VehicleHelper_AllocSize", Field::imm, STOCK_SIZE}};
 constexpr auto ACCESSORS = cache_plan::join(ALLOC_SIZE, CACHE_SITES);
@@ -84,8 +85,17 @@ bool prepare()
 
 bool finish(uint64_t, uint64_t)
 {
-    if (!cache_plan::finish(plan, "vehicle helper", RESETS, CACHE_PORTS))
+    if (pit::crew_ports_enabled() && applied(pit::crew_plan)) {
+        std::array<port::Port, std::size(CACHE_PORTS)> ports{};
+        for (size_t i = 0; i < ports.size(); i++)
+            ports[i] = CACHE_PORTS[i];
+        ports[0] = CACHE_PORT_0_CREW[0];
+        const port::ForeignExtension foreign[] = {{&pit::crew_plan, 0}};
+        if (!cache_plan::finish(plan, "vehicle helper", RESETS, ports, foreign))
+            return false;
+    } else if (!cache_plan::finish(plan, "vehicle helper", RESETS, CACHE_PORTS)) {
         return false;
+    }
     ported.store(true, std::memory_order_release);
     swofty::log("[cap] vehicle helper: %zu ordinary cache sites, %zu ported protected bodies and two reset sites",
                 std::size(CACHE_SITES), std::size(CACHE_PORTS));

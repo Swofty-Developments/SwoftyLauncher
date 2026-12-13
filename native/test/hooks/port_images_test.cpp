@@ -15,6 +15,7 @@
 #include "core/capacity/pit_system_pairs.hpp"
 #include "core/capacity/plans_ai_masks.hpp"
 #include "core/capacity/plans_pit.hpp"
+#include "core/capacity/plans_pit_crew.hpp"
 #include "core/capacity/port_logic.hpp"
 
 #include <algorithm>
@@ -38,9 +39,11 @@ using cap::Build;
 using cap::FnAt;
 using port::Port;
 using port::PortImm;
+#include "core/capacity/ports_pit_crew.inc"
 #include "core/capacity/ports_pit_manager.inc"
 #include "core/capacity/ports_pit_system.inc"
 }
+constexpr Extension CREW_EXTENSIONS[] = {{.name = "car cache", .base = CREW_CACHE, .stride = 8, .cap = CREW_CACHE_SLOTS}};
 constexpr Extension SYSTEM_EXTENSIONS[] = {SYSTEM_PAIR_EXTENSION};
 constexpr Extension MANAGER_EXTENSIONS[] = {MANAGER_RECORDS, MANAGER_BOX_RECORDS, MANAGER_BOX_HANDLES, MANAGER_BOX_SPLINES};
 }
@@ -50,6 +53,10 @@ namespace {
 #include "core/capacity/ports_vehicle_helper.inc"
 }
 constexpr Extension EXTENSIONS[] = {{.name = "per-vehicle cache", .base = 0xa0, .stride = 8, .cap = 27}};
+constexpr Extension EXTENSIONS_WITH_CREW[] = {
+    {.name = "per-vehicle cache", .base = 0xa0, .stride = 8, .cap = 27},
+    {.name = "car cache", .base = pit::CREW_CACHE, .stride = 8, .cap = pit::CREW_CACHE_SLOTS},
+};
 }
 
 namespace swofty_core::capacity::vehicle_caches {
@@ -136,6 +143,8 @@ struct Group {
 };
 
 const Group GROUPS[] = {
+    {"pit crew", cap::pit::CREW_EXTENSIONS, 0, cap::pit::CREW_PORTS_KB},
+    {"pit crew", cap::pit::CREW_EXTENSIONS, 0, cap::pit::CREW_PORTS_STEAM},
     {"pit system", cap::pit::SYSTEM_EXTENSIONS, 0, cap::pit::SYSTEM_PORTS_KB},
     {"pit system", cap::pit::SYSTEM_EXTENSIONS, 0, cap::pit::SYSTEM_PORTS_STEAM},
     {"pit manager", cap::pit::MANAGER_EXTENSIONS, cap::pit::MANAGER_BOX_RECORDS_X, cap::pit::BOX_PORTS_KB},
@@ -143,6 +152,7 @@ const Group GROUPS[] = {
     {"pit manager", cap::pit::MANAGER_EXTENSIONS, cap::pit::MANAGER_RECORDS_X, cap::pit::STATUS_PORTS_KB},
     {"pit manager", cap::pit::MANAGER_EXTENSIONS, cap::pit::MANAGER_RECORDS_X, cap::pit::STATUS_PORTS_STEAM},
     {"vehicle helper", cap::vehicle_helper::EXTENSIONS, 0, cap::vehicle_helper::CACHE_PORTS},
+    {"vehicle helper", cap::vehicle_helper::EXTENSIONS_WITH_CREW, 0, cap::vehicle_helper::CACHE_PORT_0_CREW},
     {"vehicle caches", cap::vehicle_caches::FORMATION_EXTENSIONS, 0, cap::vehicle_caches::FORMATION_PORTS},
     {"ers use data", cap::ers_use_data::EXTENSIONS, 0, cap::ers_use_data::MONITOR_PORTS},
     {"ers use data", cap::ers_use_data::EXTENSIONS, 1, cap::ers_use_data::TRACKER_PORTS},

@@ -49,14 +49,25 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         uint64_t *stray = nullptr;
     };
     std::vector<Gap> gaps(p.extensions.size());
-    auto table_of = [&](size_t x, SiteTable &t) {
-        if (x >= gaps.size())
+    auto table_of = [&](const PortSet &set, size_t x, SiteTable &t) {
+        if (x < gaps.size()) {
+            Gap &g = gaps[x];
+            if (!g.known && !finishing_extension(p, x, g.gap, g.stray))
+                return false;
+            g.known = true;
+            t = {&p.extensions[x], g.gap, g.stray};
+            return true;
+        }
+        const size_t fx = x - gaps.size();
+        if (fx >= set.foreign.size() || !set.foreign[fx].plan)
             return false;
-        Gap &g = gaps[x];
-        if (!g.known && !finishing_extension(p, x, g.gap, g.stray))
+        const Plan &fp = *set.foreign[fx].plan;
+        const size_t fe = set.foreign[fx].extension;
+        int64_t gap = 0;
+        uint64_t *stray = nullptr;
+        if (fe >= fp.extensions.size() || !applied_extension(fp, fe, gap, stray))
             return false;
-        g.known = true;
-        t = {&p.extensions[x], g.gap, g.stray};
+        t = {&fp.extensions[fe], gap, stray};
         return true;
     };
     Layout layout;
@@ -66,13 +77,13 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
     for (size_t k = 0; k < sets.size(); k++) {
         const bool no_extension = sets[k].extension == NO_EXTENSION;
         SiteTable t;
-        if (!no_extension && !table_of(sets[k].extension, t))
+        if (!no_extension && !table_of(sets[k], sets[k].extension, t))
             return refuse(p, nullptr, "a port set names an extension the plan does not have");
         for (const Port &pt : sets[k].ports) {
             if (no_extension && !pt.sites.empty() && pt.site_extensions.empty())
                 return refuse(p, pt.site, "a port with extension sites is in a set with no extension");
             for (uint8_t x : pt.site_extensions)
-                if (!table_of(x, t))
+                if (!table_of(sets[k], x, t))
                     return refuse(p, pt.site, "a site names an extension the plan does not have");
             for (const Rewrite &r : pt.rewrites)
                 if (move_of(p, r.from) < 0 || moved(p, layout, r.from) != r.to)
@@ -137,7 +148,8 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
         const uint64_t to = block + pl.at, stubs = to + align16(pl.port->length);
         std::vector<SiteTable> tables(pl.port->sites.size());
         for (size_t k = 0; k < tables.size(); k++)
-            (void)table_of(pl.port->site_extensions.empty() ? sets[pl.set].extension : pl.port->site_extensions[k], tables[k]);
+            (void)table_of(sets[pl.set], pl.port->site_extensions.empty() ? sets[pl.set].extension : pl.port->site_extensions[k],
+                           tables[k]);
         Built b = clone(reinterpret_cast<const uint8_t *>(pl.body), pl.port->length, pl.body, reinterpret_cast<uint8_t *>(to), to,
                         pl.port->sites, tables, reinterpret_cast<uint8_t *>(stubs), stubs, pl.port->rewrites, widened(*pl.port),
                         pl.port->imms);
@@ -194,9 +206,9 @@ bool apply_ports(const Plan &p, std::span<const PortSet> sets)
     return true;
 }
 
-bool apply_ports(const Plan &p, size_t x, std::span<const Port> ports)
+bool apply_ports(const Plan &p, size_t x, std::span<const Port> ports, std::span<const ForeignExtension> foreign)
 {
-    const PortSet set{x, ports};
+    const PortSet set{x, ports, foreign};
     return apply_ports(p, std::span<const PortSet>(&set, 1));
 }
 

@@ -50,6 +50,7 @@ void clear(const Plan &p, uint64_t owner, std::atomic<bool> &seen, const char *w
 
 // Creates every reset hook disabled and claims its bytes, enables them all, then applies the ports. Any failure leaves
 // nothing enabled and returns false, so the plan is undone.
-bool finish(const Plan &p, const char *who, std::span<const Reset> resets, std::span<const port::Port> ports);
+bool finish(const Plan &p, const char *who, std::span<const Reset> resets, std::span<const port::Port> ports,
+            std::span<const port::ForeignExtension> foreign = {});
 
 }

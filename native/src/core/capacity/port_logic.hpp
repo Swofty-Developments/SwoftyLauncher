@@ -2,6 +2,7 @@
 
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/fn_site_logic.hpp"
+#include "core/capacity/relocate_logic.hpp"
 #include "core/capacity/wide_logic.hpp"
 
 #include "Zydis.h"
@@ -76,10 +77,17 @@ struct Port {
 // A port set with no extension behind it: its ports only rewrite moved fields or run wide offsets.
 inline constexpr size_t NO_EXTENSION = SIZE_MAX;
 
+// An extension owned by an earlier-applied plan, addressable from Port::site_extensions past Plan::extensions.
+struct ForeignExtension {
+    const Plan *plan = nullptr;
+    size_t extension = 0;
+};
+
 // The ports whose sites index one extension of the plan (its index in Plan::extensions, or NO_EXTENSION).
 struct PortSet {
     size_t extension = 0;
     std::span<const Port> ports;
+    std::span<const ForeignExtension> foreign = {};
 };
 
 constexpr bool rising(std::span<const uint16_t> offsets, uint32_t length)

@@ -38,6 +38,9 @@ bool in_finish(const Plan &p);
 // the counter its stubs bump for an id at or past VEHICLES. False outside the plan's finish.
 bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray);
 
+// For a plan that has already applied (or is currently in its finish): extension x's gap and stray counter.
+bool applied_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray);
+
 // For a plan's finish: true while the plan's finish runs, with its layout.
 bool finishing_layout(const Plan &p, Layout &layout);
 
