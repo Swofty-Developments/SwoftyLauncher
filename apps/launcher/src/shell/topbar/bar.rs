@@ -391,8 +391,9 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The right-hand group while signed out: locked tabs that frost over on hover with a line saying to log in,
-    /// and open the log in sheet on a click.
+    /// The right-hand group while signed out: locked tabs that frost over on hover with a line saying to log in
+    /// (only "Log in" over a single tab, which the whole line would spill past), and open the log in sheet on a
+    /// click.
     fn locked_group(
         &self,
         tabs: &[Tab],
@@ -431,7 +432,10 @@ impl Shell {
                                 .size(fixed(14.))
                                 .text_color(p.accent_hover),
                         )
-                        .child(tr("Log into the launcher to access this section")),
+                        .child(match tabs.len() {
+                            1 => tr("Log in"),
+                            _ => tr("Log into the launcher to access this section"),
+                        }),
                 );
             if cx.reduce_motion() {
                 veil.into_any_element()

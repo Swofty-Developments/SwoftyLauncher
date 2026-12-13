@@ -349,6 +349,12 @@ impl Client {
         Ok(answer.invite)
     }
 
+    /// Asks a friend to play `game` (a game id such as `overcooked_2`) together, outside a room.
+    pub fn invite_to_game(&self, to: &str, game: &str) -> Result<Invite> {
+        let answer: InviteAnswer = self.post("/v1/social/invites", &json!({ "to": to, "game": game }))?;
+        Ok(answer.invite)
+    }
+
     pub fn decline_invite(&self, invite_id: &str) -> Result<()> {
         let path = format!("/v1/social/invites/{}/decline", percent(invite_id));
         self.post::<Value>(&path, &json!({})).map(drop)

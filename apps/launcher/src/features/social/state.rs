@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use swofty_core::game::GameId;
 use swofty_core::online::server::sign_in::Ban;
 use swofty_core::social::{
     DmPage, Event, Friend, FriendRequest, Friends, Me, Message, Notification, Profile, RoomMessage, Status,
@@ -180,6 +181,13 @@ impl Data {
                 .then_with(|| a.user.name.to_lowercase().cmp(&b.user.name.to_lowercase()))
         });
         list
+    }
+
+    /// The online friends split into those playing `game` now and the rest, each in the order of [`Data::online`].
+    pub(crate) fn by_game(&self, game: GameId) -> (Vec<&Friend>, Vec<&Friend>) {
+        self.online()
+            .into_iter()
+            .partition(|f| super::presence::playing(&f.user, game))
     }
 
     /// Friends that are offline, most recently seen first.
