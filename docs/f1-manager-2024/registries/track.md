@@ -70,7 +70,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - The banner and background photos in game are `art.thumbnail` and `art.header`. Without them, they are the `base` track's stock photos, so a track in the Paul Ricard slot doesn't show Paul Ricard. A track with `levels` keeps the slot's own, and at an id of its own, which has none, shows no photo. An outline with no `minimap` SVG and no base of the same shape (a `base` or `reverse` layout without `levels`) is the slot's own, and empty at an id of its own.
 - A track in the `sochi` or `paul_ricard` slot, or at an id of its own, shows the sun or the moon in its weather as its `base` track does, and the base track's country on Home's race preparation tile.
 - The circuit card on **Race Targets** and the car performance screen shows the track's `name`, where the game names a track by its country.
-- A track at an id of its own has no race intro: the game goes from the weekend straight to the race.
+- A track at an id of its own plays the `base` track's race intro and cinematics. With `levels` it plays none, since they are filmed in the base track's scenery, and goes from the weekend straight to the race.
 - **`levels`**: scenery the addon brings as cooked levels (an F1 Manager 2024 / Unreal 5.1 IoStore cook) in its `paks/` folder, such as `{ "add": ["/Game/SwoftyTracks/Jerez/Lvl_Jerez"] }`. The slot's level streams them in place of the base track's scenery. It keeps the base's lighting levels unless `keep` lists other parts of package names (`[]` keeps none); the base's full-screen map goes, since it draws the base track's outline. A package name is `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes. When no container in `paks/` holds an added level, the build warns and the slot keeps the base's scenery. A different circuit's scenery needs its own race line too: `layout` naming a `.json` line file. Only the bases built as a World Composition take `levels`: `bahrain`, `jeddah`, `marina_bay`, `yas_marina`, `vegas` and `qatar`. The other stock levels are World Partitions, and a track with `levels` on one of them is left out with a warning.
 - **`time_of_day`**: when the slot's sessions run. The sky follows their start times and the floodlights their night flags. `"day"` runs them all in daylight: a base raced at night gets Suzuka's start times (practice from 11:30, the race at 14:00), a base raced by day keeps its own. `"night"` keeps the base track's night sessions and times, and on a base raced by day it runs practice 2, qualifying and the race at night at Bahrain's times. Left out, the sessions run when the base track's do. Every World Composition base is raced at night, so a track with `levels` usually wants `"day"`.
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
@@ -112,6 +112,12 @@ A track with `levels` gets a second line:
 track: swofty.f1m-jerez/jerez streams /Game/SwoftyTracks/Jerez/Lvl_Jerez in place of the bahrain scenery, keeping its levels named Lighting_High, Lighting_Mobile
 ```
 
+When the game's cinematics can't be read, the build warns and the tracks still build:
+
+```text
+tracks with an id of their own go from the weekend to the race without the race intro: <error>
+```
+
 A track with `time_of_day` says so:
 
 ```text
@@ -126,22 +132,7 @@ yourname.tracks: registry/track.json: track imola-night: the loading art isn't a
 
 ## Line files
 
-A line file is the race line for `layout`, worked out at build time from the base track's own line. It takes one of two forms.
-
-Cuts in the base track's line, for a layout on its own roads:
-
-```json [layout/short.json]
-{
-  "cuts": [{ "from": [-2350, 41200], "via": [[-1800, 39500]], "to": [5400, 36800] }],
-  "pit_exit": { "from": [12600, 30100], "to": [9800, 33000] }
-}
-```
-
-- Each cut leaves the line at its point nearest `from`, runs through `via` and joins the line again at its point nearest `to`.
-- `pit_exit` takes the pit lane off its own line at `from` and links it to the lap at `to`, for a pit exit on a stretch a cut takes out.
-- Cuts can't overlap: `cut 2 overlaps another`.
-
-An AI line, for a track with scenery of its own:
+A line file is the race line for `layout`: an AI line in the level, for a track with scenery of its own. The build works the game's race line out from it and the base track's own line.
 
 ```json [layout/jerez.json]
 {
@@ -176,9 +167,9 @@ The build line names the file:
 track: yourname.tracks/jerez "Jerez" in the new_31 slot, built from bahrain (the line in layout/jerez.json)
 ```
 
-<!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form is Bahrain Short and Shorter's (ids 29, 30; box run 061211 queued). Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
+<!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form (`{ "cuts": [{ "from", "via", "to" }], "pit_exit" }`, a layout on the base's own roads; error `cut 2 overlaps another`) is held out of the page: Bahrain Short and Shorter (ids 29, 30) hung at weekend load (GameThread spin) in track's runs 061211 and 065227. The lead's hypothesis is fewer corners than the base (Short 10, Bahrain 15); track is testing padded corners and a generator that keeps at least the base's count. Put the cuts back once that is proven, and check whether a `corners` list with fewer turns than the base needs the same note. Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
 
-<!-- TODO(docs): the base track's race intro and cinematics on a new id (track d0068b11c) are held back: preview reverted them in feat at 8c33bca49 after a new-id run hung on loading, with the cinematics entries one of the suspects. Pending track's run 065227. No intro on a new id is the game's own behaviour for an id its cinematics lack (re's run 20261213-040524-re, port-ue's milestone 1). -->
+<!-- TODO(docs): the race intro on a new id is track d0068b11c (assets::cinematics, tracks::cinematics: the base's PerTrackWeekendFlowCinematics and PerTrackReactionCinematics entries for every new-id track without levels), re-applied in feat as 76f92b687. Proven in track's run 20261213-065227: Bahrain Reverse at id 29 played the intro (the garage scene, the title card "RACE | BAHRAIN REVERSE 29 | BAHRAIN", SKIP), raced 33 laps and the career advanced. A new id with levels (no intro) has no run of its own. -->
 
 ## Slots
 
