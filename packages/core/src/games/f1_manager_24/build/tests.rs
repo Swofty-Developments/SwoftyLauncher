@@ -206,6 +206,10 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
         named.open.as_deref(),
         Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/open")
     );
+    assert_eq!(
+        named.career.as_deref(),
+        Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/career")
+    );
     assert!(bridged(Some(url)).reused);
     let moved = bridged(Some("http://127.0.0.1:47991/swofty/f1m/0123abcd/options"));
     assert!(!moved.reused);
