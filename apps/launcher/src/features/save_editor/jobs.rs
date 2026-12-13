@@ -84,6 +84,7 @@ impl Shell {
                         this.save_editor.open = Some(Opened::new(path, career));
                         this.career_clear_search(window, cx);
                         this.career_read_pictures(cx);
+                        this.career_read_customs(cx);
                     }
                     Err(e) => {
                         crate::app::app_log::action("open a career save").failed(&e);
@@ -155,10 +156,11 @@ impl Shell {
                 match read {
                     Ok(read) => {
                         crate::app::app_log::note(&format!(
-                            "db editor: read {} faces, {} logos and {} flags from the game in {} ms",
+                            "db editor: read {} faces, {} logos, {} flags and {} track photos from the game in {} ms",
                             read.faces.len(),
                             read.logos.len(),
                             read.flags.len(),
+                            read.tracks.len(),
                             started.elapsed().as_millis()
                         ));
                         if let Some(open) = this.save_editor.open.as_mut().filter(|o| o.name == name) {
@@ -196,6 +198,7 @@ impl Shell {
             return;
         }
         let table = matches!(open.place, Place::Table(_)) || matches!(place, Place::Table(_));
+        let calendar = place == Place::Section("calendar");
         open.place = place;
         open.offset = 0;
         open.person = None;
@@ -209,6 +212,9 @@ impl Shell {
             .scroll_to_item(0, ScrollStrategy::Top);
         if table {
             self.career_clear_search(window, cx);
+        }
+        if calendar {
+            self.career_read_customs(cx);
         }
         self.career_reload(cx);
     }

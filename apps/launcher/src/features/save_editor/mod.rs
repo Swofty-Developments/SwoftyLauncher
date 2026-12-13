@@ -9,6 +9,7 @@ mod grid;
 mod jobs;
 mod page;
 mod people;
+mod swap;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -47,13 +48,14 @@ pub(crate) enum Layout {
     Table,
 }
 
-/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID and
-/// flags by CountryID. Empty until they are read, and for anything the game's files don't have.
+/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID, flags
+/// by CountryID and track photos by TrackID. Empty until they are read, and for anything the game's files don't have.
 #[derive(Default)]
 pub(crate) struct Pictures {
     pub(crate) faces: HashMap<i64, Arc<Image>>,
     pub(crate) logos: HashMap<i64, Arc<Image>>,
     pub(crate) flags: HashMap<i64, Arc<Image>>,
+    pub(crate) tracks: HashMap<i64, Arc<Image>>,
 }
 
 impl Pictures {
@@ -67,6 +69,7 @@ impl Pictures {
             faces: images(read.faces),
             logos: images(read.logos),
             flags: images(read.flags),
+            tracks: images(read.tracks),
         }
     }
 }
@@ -106,6 +109,7 @@ pub(crate) struct Opened {
     pub(crate) inbox: desk::Inbox,
     /// The save file as it was when the career was read or last saved.
     pub(crate) stamp: Option<gate::Stamp>,
+    pub(crate) swap: swap::Swap,
 }
 
 impl Opened {
@@ -134,6 +138,7 @@ impl Opened {
             found: None,
             inbox: desk::Inbox::default(),
             stamp,
+            swap: swap::Swap::default(),
         };
         open.reload("");
         open
@@ -156,6 +161,9 @@ impl Opened {
                         "car" => career.car_stats().unwrap_or_default(),
                         _ => Vec::new(),
                     };
+                    if *id == "calendar" {
+                        self.swap.reload(career);
+                    }
                     Ok(())
                 }
                 Err(e) => Err(e),
