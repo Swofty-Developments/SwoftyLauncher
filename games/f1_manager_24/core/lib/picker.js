@@ -116,6 +116,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
 
     function proceedTeam(type, team) {
         flowTeam = Number(team.team);
+        m.Engine.sendEvent("ChangeTeam", flowTeam);
         goStock();
     }
 
@@ -220,7 +221,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 const logo = team.logo ? url(team.logo) : null;
                 return h(m.ButtonBehaviour.ButtonBehaviour, {
                     rootClassName: "TeamIconToggle_root SwoftyTeams_toggle", modifiers, focused, toggled, toggleable: true,
-                    onSelect: props.onSelect, onToggle: props.onToggle, onHover: this.onHover, inputName: m.InputTypes.InputName.Select,
+                    onSelect: props.onSelect, onToggle: props.onToggle, onHover: this.onHover, inputName: m.InputTypes.InputName.None,
                 },
                     h("div", { className: classNames("TeamIconToggle_teamColorBackground", { focused, toggled }), style: { backgroundColor: team.colour || undefined } }),
                     logo ? h(m.Icon.Icon, { rootClassName: "TeamIconToggle_teamIcon SwoftyTeams_logo", src: logo, modifiers: classNames(modifiers, "hasTeamColorBackground") })
@@ -264,6 +265,10 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 const cont = m.Focus.getFocusable(this.continueKey);
                 if (cont && cont.handleInput(e))
                     return true;
+                if (e && e.inputName === m.InputTypes.InputName.Select && e.button && e.button.isPressed()) {
+                    this.onContinue();
+                    return true;
+                }
                 const back = m.Focus.getFocusable(this.backKey);
                 return !!(back && back.handleInput(e));
             }
@@ -463,7 +468,11 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
                     const self = this;
                     const args = Array.prototype.slice.call(arguments);
-                    career.beginCreate(career.current(), flowTeam).then(() => send.apply(self, args), (e) => {
+                    career.beginCreate(career.current(), flowTeam).then(() => {
+                        if (flowTeam !== null)
+                            send.call(self, "ChangeTeam", flowTeam);
+                        return send.apply(self, args);
+                    }, (e) => {
                         log.core.error("the new career was not started: " + (e && e.message));
                         blocked("New Career", String((e && e.message) || e));
                     });
