@@ -278,9 +278,19 @@ pub const KNOWN_MOVES: [SlotMove; 3] = [
     },
 ];
 
-/// The first season whose rounds at a free slot came from an addon: the game's own calendars (and the history it ships
-/// with) end in 2022 and never race Sochi or Paul Ricard after 2022.
-const FIRST_ADDON_SEASON: i64 = 2023;
+/// The first season the career itself ran (`Player_Record.StartSeason`), or the current one when the save has none:
+/// the game's own calendars and history before it never race a free slot's track as an addon's, so only rounds from it
+/// on came from an addon.
+fn start_season(conn: &Connection) -> i64 {
+    conn.query_row("SELECT StartSeason FROM Player_Record LIMIT 1", [], |r| r.get::<_, Option<i64>>(0))
+        .ok()
+        .flatten()
+        .or_else(|| {
+            conn.query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get(0))
+                .ok()
+        })
+        .unwrap_or(i64::MAX)
+}
 
 /// The tables whose `*TrackID` columns hold what the career itself did (its records and histories), which follow a
 /// round when it moves. The records the game ships (`*BeforeGameStart`), the per-track data of the stock tracks
@@ -307,9 +317,8 @@ pub struct SlotRound {
     pub state: i64,
 }
 
-/// The rounds at a free slot that an addon put there: the ones not run yet, and any from a season the game's own
-/// calendars never race there (finished rounds of the career, with their results). The stock history before it
-/// (Sochi 2021) stays.
+/// The rounds at a free slot that an addon put there: the ones not run yet, and any finished in the career's own
+/// seasons (with their results). The stock history before the career (Sochi 2021) stays.
 pub fn stock_slot_rounds(conn: &Connection) -> Result<Vec<SlotRound>> {
     conn.prepare(
         "SELECT RaceID, SeasonID, Day, TrackID, State FROM Races WHERE TrackID IN (16, 8) \
@@ -317,7 +326,7 @@ pub fn stock_slot_rounds(conn: &Connection) -> Result<Vec<SlotRound>> {
          ORDER BY SeasonID, Day",
     )
     .and_then(|mut s| {
-        s.query_map([FIRST_ADDON_SEASON], |r| {
+        s.query_map([start_season(conn)], |r| {
             Ok(SlotRound {
                 race: r.get(0)?,
                 season: r.get(1)?,
@@ -422,7 +431,7 @@ pub fn apply_moves(conn: &Connection, slots: &[(i64, i64)]) -> Result<usize> {
             .execute(
                 "UPDATE Races SET TrackID = ?1 WHERE TrackID = ?2 AND State <> 1 \
                  AND (SeasonID >= ?3 OR (State <> 2 AND SeasonID >= (SELECT CurrentSeason FROM Player_State)))",
-                params![to, from, FIRST_ADDON_SEASON],
+                params![to, from, start_season(conn)],
             )
             .map_err(sql)?;
         for (table, column) in &columns {
@@ -627,10 +636,10 @@ mod tests {
 
     fn with_slot_rounds(c: &Connection) {
         c.execute_batch(
-            "CREATE TABLE Player_Record (FirstWinTrackID INTEGER, BestFinishTrackID INTEGER);
+            "CREATE TABLE Player_Record (StartSeason INTEGER, FirstWinTrackID INTEGER, BestFinishTrackID INTEGER);
              CREATE TABLE Staff_Driver_RaceRecordSinceGameStart (StaffID INTEGER, LastRaceTrackID INTEGER);
              CREATE TABLE Staff_Driver_RaceRecordBeforeGameStart (StaffID INTEGER, LastRaceTrackID INTEGER);
-             INSERT INTO Player_Record VALUES (16, 8);
+             INSERT INTO Player_Record VALUES (2024, 16, 8);
              INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 16), (2, 2);
              INSERT INTO Staff_Driver_RaceRecordBeforeGameStart VALUES (1, 16);",
         )
