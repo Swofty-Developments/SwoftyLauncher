@@ -18,9 +18,13 @@ get it in every `track` path, and the Small picture's finish line moves across t
 line when the line file has no finish): stock Bahrain's marks its finish node 106, not its start node 107, 248 m
 on. Background, the base's outline as a filled shape, gets the lap as a white stroke.
 
-Minimap (the race view's live map, 340 square) keeps the base's turn and framing whatever the flags, since the game
-puts the car dots on it in the base's frame: the port's lap goes where the base's lap maps, its flag and DRS
-detection blips move to the port's finish and detection points and its drs_zone paths follow the port's zones.
+Minimap (the race view's live map, 340 square) keeps the base's turn whatever the flags: the game draws the car dots
+over it through the level's MiniMapComponent, which maps the world onto the square turned by its yaw (stock
+Bahrain's: yaw 90, so svg x = world y, svg y = -world x) and scaled to its RelativeScale3D, with its location at the
+square's top left corner. Each port gets its own square in those axes, the lap centred across it and RACE_VIEW_MARGIN
+from its top and its longer sides, as the stock pictures sit; the track builder gives the slot's level the same square
+(tracks::minimap), and the frame is printed as the component's location, yaw and side. Its flag and DRS detection
+blips move to the port's finish and detection points and its drs_zone paths follow the port's zones.
 Sectors and Speed (1160 x 580) are fitted like the others: the lap in every track path, Bahrain's hatched infill and
 corner labels out, the start and finish lines and the flag with its direction arrows on the port's, the sector paths
 split at the line's sector points, the DRS detection dots, labels (with a leader) and dotted zone marks on the
@@ -37,6 +41,7 @@ import re
 import struct
 import zlib
 
+RACE_VIEW_MARGIN = 0.08
 VARIANTS = ['Small', 'SmallDark', 'SmallLight', 'Medium', 'Large', 'LargeDark', 'Background', 'Minimap', 'Sectors',
             'Speed']
 SPEED_CLASSES = [(140.0, 'cls-7'), (200.0, 'cls-8'), (300.0, 'cls-9')]
@@ -185,6 +190,24 @@ def fit_bbox(pts, ref):
     ox = (min(rx) + max(rx) - w * s) / 2 - min(xs) * s
     oy = (min(ry) + max(ry) - h * s) / 2 - min(ys) * s
     return lambda q: (q[0] * s + ox, q[1] * s + oy)
+
+
+def race_view(pts, size, margin=RACE_VIEW_MARGIN):
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    side = max(max(xs) - min(xs), max(ys) - min(ys)) / (1 - 2 * margin)
+    x0 = (min(xs) + max(xs)) / 2 - side / 2
+    y0 = min(ys) - margin * side
+    s = size / side
+    return (lambda q: ((q[0] - x0) * s, (q[1] - y0) * s)), (x0, y0), side
+
+
+def world_frame(k, corner, side):
+    ux, vx = turned((1.0, 0.0), k), turned((0.0, 1.0), k)
+    det = ux[0] * vx[1] - vx[0] * ux[1]
+    x = (corner[0] * vx[1] - vx[0] * corner[1]) / det
+    y = (ux[0] * corner[1] - corner[0] * ux[1]) / det
+    a = (vx[1] / det, -ux[1] / det)
+    return (x, y), math.degrees(math.atan2(a[1], a[0])) % 360, side
 
 
 def spread(pts, step):
@@ -556,7 +579,13 @@ def main():
         framed = variant == 'Minimap' and base_lap is not None
         vturn = functools.partial(turned, k=k) if framed else turn
         vport = [vturn(p) for p in lap] if framed else port
-        f = fit_bbox(base_lap, stock_pts) if framed else fit_rect(port, box, vm)
+        if framed:
+            f, corner, side = race_view(vport, box[0])
+            (x, y), yaw, side = world_frame(k, corner, side)
+            print(f'{variant}: the slot level\'s MiniMapComponent: location ({x:.0f}, {y:.0f}), yaw {yaw:g}, '
+                  f'side {side:.0f} cm', flush=True)
+        else:
+            f = fit_rect(port, box, vm)
         drawn = [f(p) for p in vport]
         d = poly(drawn, closed=True)
         if track_paths(svg):
