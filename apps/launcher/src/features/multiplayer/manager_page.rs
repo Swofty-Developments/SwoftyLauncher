@@ -957,12 +957,17 @@ impl Shell {
     }
 
     /// The popup over the page: creating a room, joining one with the team pick, or joining the host's new room.
-    pub(crate) fn manager_dialog(&mut self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(crate) fn manager_dialog(
+        &mut self,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         if self.games.active != GameId::F1Manager24 || self.navigation.page != Page::Multiplayer {
             return None;
         }
         let card = match self.manager.dialog.clone()? {
-            Dialog::Create(c) => self.manager_create_dialog(&c, p, cx),
+            Dialog::Create(c) => self.manager_create_dialog(&c, p, window.viewport_size().height, cx),
             Dialog::Join(j) => self.manager_join_dialog(&j, p, cx),
             Dialog::Rejoin => self.manager_rejoin_dialog(p, cx),
         };

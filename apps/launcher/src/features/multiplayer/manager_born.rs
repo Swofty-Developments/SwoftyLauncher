@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, TITLE_BAR_HEIGHT, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::multiplayer::launch::{
     LaunchIntent, LaunchOutcome, Manager, NewCareerSettings,
@@ -369,7 +369,13 @@ impl Shell {
         }))
     }
 
-    pub(super) fn manager_create_dialog(&self, c: &Create, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn manager_create_dialog(
+        &self,
+        c: &Create,
+        p: Palette,
+        height: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let working = self.manager.working;
         let logos = &self.manager.shown.logos;
         let create = Button::new("f1m-mp-create")
@@ -405,6 +411,7 @@ impl Shell {
                 )
                 .colour(team_colour(id))
                 .logo(logos.get(&id).cloned())
+                .dense(true)
                 .picked(c.team == Some(id))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.manager_set_new(|c| c.team = Some(id), cx);
@@ -453,9 +460,75 @@ impl Shell {
                     }),
             );
         let busy = working.is_some();
-        dialog_card(680., p)
+        let column = |field: Field| div().flex_1().min_w_0().child(field);
+        let body = v_flex()
+            .id("f1m-mp-create-body")
+            .flex_1()
+            .min_h_0()
+            .gap(px(12.))
+            .overflow_y_scroll()
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_start()
+                    .child(column(Field::new(tr("Career type"), h_flex().child(kinds))))
+                    .child(column(Field::new(
+                        tr("First-time guidance"),
+                        h_flex().child(guidance),
+                    ))),
+            )
+            .child(Field::new(
+                tr("Team"),
+                div().w_full().grid().grid_cols(5).gap(px(8.)).children(teams),
+            ))
+            .child(Field::new(
+                tr("Manager"),
+                h_flex()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.manager.first).disabled(busy)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.manager.last).disabled(busy)),
+                    ),
+            ))
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_start()
+                    .child(column(Field::new(
+                        tr("Race simulation AI difficulty"),
+                        h_flex().child(race_ai),
+                    )))
+                    .child(column(Field::new(
+                        tr("Car development difficulty"),
+                        h_flex().child(car_dev),
+                    ))),
+            )
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_start()
+                    .child(column(Field::new(
+                        tr("Room name"),
+                        Input::new(&self.manager.room_name).disabled(busy),
+                    )))
+                    .child(column(Field::new(tr("Who can join"), who))),
+            )
+            .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr(
+                "The room plays with the addons you have on now. Players get them before they play.",
+            )))
+            .children(self.manager.error.clone().map(Callout::error));
+        dialog_card(820., p)
+            .gap(px(12.))
+            .p(px(18.))
+            .max_h((height - TITLE_BAR_HEIGHT - px(48.)).max(px(320.)))
             .child(self.dialog_head(
-                badge(IconName::Users, 44., p).into_any_element(),
+                badge(IconName::Users, 40., p).into_any_element(),
                 tr("New multiplayer career").to_owned(),
                 Some(
                     tr("The game starts a new career for the room and loads you into it. Your own saves are never used.")
@@ -463,32 +536,9 @@ impl Shell {
                 ),
                 p,
                 cx,
-            ))
-            .child(Field::new(tr("Career type"), h_flex().child(kinds)))
-            .child(Field::new(
-                tr("Team"),
-                div().w_full().grid().grid_cols(2).gap(px(10.)).children(teams),
-            ))
-            .child(Field::new(
-                tr("Manager"),
-                h_flex()
-                    .gap(px(10.))
-                    .child(div().flex_1().child(Input::new(&self.manager.first).disabled(busy)))
-                    .child(div().flex_1().child(Input::new(&self.manager.last).disabled(busy))),
-            ))
-            .child(Field::new(tr("First-time guidance"), h_flex().child(guidance)))
-            .child(Field::new(tr("Race simulation AI difficulty"), h_flex().child(race_ai)))
-            .child(Field::new(tr("Car development difficulty"), h_flex().child(car_dev)))
-            .child(Field::new(tr("Room name"), Input::new(&self.manager.room_name).disabled(busy)))
-            .child(Field::new(tr("Who can join"), who))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(p.text_muted)
-                    .child(tr("The room plays with the addons you have on now. Players get them before they play.")),
-            )
-            .children(self.manager.error.clone().map(Callout::error))
-            .child(self.dialog_foot(create, cx))
+            ).flex_shrink_0())
+            .child(body)
+            .child(self.dialog_foot(create, cx).flex_shrink_0())
     }
 }
 

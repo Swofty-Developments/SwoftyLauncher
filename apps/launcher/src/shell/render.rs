@@ -202,7 +202,7 @@ impl Render for Shell {
             .children(self.task_dialog(p, window, cx))
             .children(self.crash_overlay(p, cx).filter(|_| !own_store))
             .children(self.multiplayer_dialog(p, cx).filter(|_| !own_store))
-            .children(self.manager_dialog(p, cx))
+            .children(self.manager_dialog(p, window, cx))
             .children(self.multiplayer_outro(p, cx).filter(|_| !own_store))
             .children(self.ban_overlay(p, cx))
             .children(self.login_sheet_overlay(p, cx))

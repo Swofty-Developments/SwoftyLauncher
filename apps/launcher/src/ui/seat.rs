@@ -76,6 +76,7 @@ pub(crate) struct SeatCard {
     open: bool,
     picked: bool,
     muted: bool,
+    dense: bool,
     on_click: Option<Click>,
 }
 
@@ -92,6 +93,7 @@ impl SeatCard {
             open: false,
             picked: false,
             muted: false,
+            dense: false,
             on_click: None,
         }
     }
@@ -131,6 +133,12 @@ impl SeatCard {
         self
     }
 
+    /// A shorter card: the mark and name on one line in a tighter frame, for a pick from many.
+    pub(crate) fn dense(mut self, dense: bool) -> Self {
+        self.dense = dense;
+        self
+    }
+
     pub(crate) fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
         self
@@ -148,16 +156,20 @@ impl RenderOnce for SeatCard {
         let colour = self.colour.unwrap_or(p.accent);
         let clickable = self.on_click.is_some();
         let known = self.colour.is_some() || self.logo.is_some();
+        let (side, pad, name) = match self.dense {
+            true => (24., 8., 13.),
+            false => (30., 12., 14.),
+        };
         let mark = match self.open {
             true if known => div().flex_shrink_0().opacity(0.6).child(team_mark(
                 self.logo.as_ref(),
                 &self.title,
                 self.colour,
-                30.,
+                side,
                 p,
             )),
             true => div()
-                .size(px(30.))
+                .size(px(side))
                 .flex_shrink_0()
                 .rounded(px(7.))
                 .border_1()
@@ -170,7 +182,7 @@ impl RenderOnce for SeatCard {
                         .size(px(14.))
                         .text_color(p.text_placeholder),
                 ),
-            false => team_mark(self.logo.as_ref(), &self.title, self.colour, 30., p),
+            false => team_mark(self.logo.as_ref(), &self.title, self.colour, side, p),
         };
         v_flex()
             .id(self.id)
@@ -195,7 +207,7 @@ impl RenderOnce for SeatCard {
             }))
             .child(
                 v_flex()
-                    .p(px(12.))
+                    .p(px(pad))
                     .gap(px(8.))
                     .flex_1()
                     .child(
@@ -204,7 +216,7 @@ impl RenderOnce for SeatCard {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(14.))
+                                .text_size(px(name))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if self.open { p.text_muted } else { p.text })
                                 .child(self.title),
