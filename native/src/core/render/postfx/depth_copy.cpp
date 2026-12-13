@@ -9,7 +9,7 @@ namespace render::postfx {
 ID3D12Resource *DepthCopy::for_source(ID3D12Resource *src, const D3D12_RESOURCE_DESC &d, const GpuContext &gpu,
                                       RetireQueue &retired, unsigned frame_count)
 {
-    ID3D12Resource *have = copy.load(std::memory_order_acquire);
+    ID3D12Resource *have = copy;
     const D3D12_RESOURCE_DESC &h = copy_desc;
     if (have && copy_of == src && h.Width == d.Width && h.Height == d.Height && h.Format == d.Format &&
         h.MipLevels == d.MipLevels && h.DepthOrArraySize == d.DepthOrArraySize)
@@ -29,7 +29,9 @@ ID3D12Resource *DepthCopy::for_source(ID3D12Resource *src, const D3D12_RESOURCE_
                     static_cast<unsigned long long>(d.Width), d.Height, int(d.Format));
         return nullptr;
     }
-    retired.retire({copy.exchange(r, std::memory_order_acq_rel)}, frame_count);
+    retired.retire({copy}, frame_count);
+    copy = r;
+    snapshot = {};
     copy_of = src;
     copy_desc = d;
     if (!logged) {
@@ -59,11 +61,8 @@ void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESO
         if (d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.SampleDesc.Count != 1 ||
             depth_view(d.Format) == DXGI_FORMAT_UNKNOWN)
             return;
-        ID3D12Resource *dst;
-        {
-            std::lock_guard<std::recursive_mutex> g(lock);
-            dst = for_source(src, d, gpu, retired, frame_count);
-        }
+        std::lock_guard<std::recursive_mutex> g(lock);
+        ID3D12Resource *dst = for_source(src, d, gpu, retired, frame_count);
         if (!dst)
             return;
         D3D12_RESOURCE_BARRIER to[2]{}, back[2]{};
@@ -81,18 +80,17 @@ void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESO
         d3d12::barrier_original(list, 2u, to);
         list->CopyResource(dst, src);
         d3d12::barrier_original(list, 2u, back);
-        copied_at.store(frame_count, std::memory_order_relaxed);
+        snapshot = {dst, src, frame_count};
         return;
     }
 }
 
-ID3D12Resource *DepthCopy::fresh(unsigned frame_count)
+DepthCopy::Snapshot DepthCopy::fresh(unsigned frame_count)
 {
     until.store(frame_count + FRAMES, std::memory_order_relaxed);
-    ID3D12Resource *dc = copy.load(std::memory_order_acquire);
-    if (dc && frame_count - copied_at.load(std::memory_order_relaxed) <= 2)
-        return dc;
-    return nullptr;
+    if (snapshot.texture && frame_count - snapshot.recorded_frame <= 2)
+        return snapshot;
+    return {};
 }
 
 }
