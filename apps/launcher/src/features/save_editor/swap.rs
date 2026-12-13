@@ -22,9 +22,10 @@ use crate::ui::scale::{Hit, px};
 use crate::ui::side_scroll_on;
 use crate::ui::theme::Palette;
 
-/// Whether a box run has shown the game races a track swapped into a career; the Calendar offers Swap tracks only
-/// then, or with `SWOFTY_SHOW_UNPROVEN` set.
-pub(crate) const SWAP_PROVEN: bool = false;
+/// Whether a box run has shown the game races a track swapped into a career (run 20261213-033211-career: Bahrain
+/// Reverse swapped into round 1 of a sample career, raced live to lap 9); the Calendar offers Swap tracks only then,
+/// or with `SWOFTY_SHOW_UNPROVEN` set.
+pub(crate) const SWAP_PROVEN: bool = true;
 
 const ROUND_W: f32 = 156.;
 const TRACK_W: f32 = 176.;
