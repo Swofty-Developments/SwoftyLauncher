@@ -5,13 +5,15 @@ description: Custom tracks in F1 Manager 2024 take a track slot. The free Sochi 
 
 # Custom tracks
 
-A custom track takes one of the game's track slots. Turn its addon on in the **Library** and press **Play**: the track's level, race data, database row, name and minimap go into the build. The **Tracks** page of the in-game **SWOFTY** menu lists every custom track with its minimap, its country, its slot, its laps and length when the addon gives them, and its addon:
+A custom track takes one of the game's track slots. Turn its addon on in the **Library** and press **Play**: the track's level, race data, database row, name and minimap go into the build. The **Tracks** page of the in-game [**SWOFTY** menu](/f1-manager-2024/guide/playing#the-swofty-menu) lists every custom track with its addon, its minimap, its country, its slot, and its laps and length when the addon gives them:
 
-![The SWOFTY menu's Tracks page: Bahrain Reverse, Bahrain, new track, Sochi slot](/screenshots/f1-manager-2024/swofty-menu-tracks.png)
+```text
+Bahrain  ·  new track, Sochi slot  ·  57 laps  ·  5.412 km
+```
 
 A track in a stock track's slot says `replaces Imola`.
 
-<!-- TODO(docs): from the uicore lane's core.js applyTrackRecords and lib/menu.js (9a24bd655). Screenshot from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/03, cropped to the menu); since 5588574d9 the version on the right is smaller and dimmer: retake from the preview's final run. -->
+<!-- TODO(docs): from the uicore lane's core.js applyTrackRecords (place) and lib/menu.js TracksPage (70fd78049). The old popup's shot (proof/preview/3df8d2cc3/03) is gone with the popup: a shot of the Tracks tab waits for uicore's full-frame shots of the page (not proof/uicore/run7/*.png). -->
 
 ## Slots
 

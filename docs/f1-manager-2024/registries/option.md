@@ -49,7 +49,7 @@ std.setOption("corner", "top-left")  // changes it at once, as the SWOFTY menu d
 - The key is the option's id.
 - **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
 - **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
-- **`label`**, **`description`**: shown in the addon's panel in the Library and on its row in the **SWOFTY** menu.
+- **`label`**, **`description`**: shown in the addon's panel in the Library and on the **SWOFTY** menu's **Addons** tab, where the description shows under the list while the option is focused.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 - An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
@@ -61,18 +61,19 @@ The `options` list in `swofty.json` stays valid: each entry becomes an `option` 
 
 An option has one value, changed in the addon's panel in the Library or in the game's **SWOFTY** menu. The launcher keeps it in `addon-data/<id>/options.json`. A change in the Library reaches the game at its next start: the value goes into the build. See [Library](/f1-manager-2024/guide/playing#library).
 
-In game, the **SWOFTY** menu's **Addons** page lists each addon's options under its row:
+In game, the **SWOFTY** menu's **Addons** tab lists each addon's options under its name, as the game's own **Settings** controls: a `toggle` is a check box, a `choice` a stepper through its values, and a `slider` a slider by its `step`, between `min` and `max`. The focused option's `description` shows under the list:
 
 ```text
-Hello Weekend                                                v0.2.0
-by Swofty
-  Corner                                           <  Top right  >
-  Show the flag                                               On
-  Main menu button                                           Off
-  Opacity                                             <  85  >
+Hello Weekend
+v0.2.2  ·  by Swofty
+Corner                                             <  Top right  >
+Show the flag                                                  [x]
+Main menu button                                               [ ]
+──────────────────────────────────────────────────────────────────
+Where the box sits in the race weekend view.
 ```
 
-A click on a toggle switches it. `<` and `>` step a choice through its values and a slider by its `step`, between `min` and `max`. With a controller or the keyboard, up and down select a row, and left and right step it. **A**, **Enter** and **Space** step it forward. See [the SWOFTY menu's keys](/f1-manager-2024/runtime/menu#the-menu). The change applies at once:
+They work as in the game's **Settings**: a click, or up and down to move through the rows and left, right or **A** to change the focused one. See [the SWOFTY menu's keys](/f1-manager-2024/runtime/menu#the-menu). The change applies at once:
 
 - `std.option` and `std.options` return the new value.
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
@@ -80,8 +81,6 @@ A click on a toggle switches it. `<` and `>` step a choice through its values an
 
 An in-game change reaches every screen: the main menu, team management and the race weekend. The launcher saves it in `addon-data/<id>/options.json`, the file the Library's settings use, so the next start keeps it.
 
-![The SWOFTY menu opened in a race: Hello Weekend's Corner is Bottom left, set on the main menu](/screenshots/f1-manager-2024/swofty-menu-options-race.png)
-
 ![Hello Weekend's box at the bottom left of the race view: Race, Lap 1 / 57, Yellow flag](/screenshots/f1-manager-2024/hello-weekend-bottom-left.png)
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff. In-game changes reach every screen through the launcher's options bridge: the core's core/lib/bridge.js (f779c76c2, polls once a second, POSTs each change) and the launch lane's f1_manager_24/bridge.rs (e5c802929, b1cbc81da, in launch 955a3c467), which checks the value and writes addon-data/<id>/options.json (addons::set_option). Proven in uicore run 20261212-182951: Corner set to Bottom left on the main menu, then the SWOFTY menu in the race shows Bottom left (proof/uicore/br-14, cropped above its debug line) and the box sits bottom left (br-13, cropped to the box); bridge.log has the POSTs. Without the bridge the menu's per-screen note shows: see playing.md Troubleshooting. A Library change while the game runs: the bridge reads options.json on each request, but the Library says "Changes apply the next time the game starts" and no run has checked it live. The Library panel is the polish lane's 061519a73 with launch's c40e71a7c. -->
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf), 6dd5c3ece, and core/lib/menu.js (AddonsPage, optionControl, renderHint), 70fd78049; schema 9cd5fafff. The text block is a sketch of the Addons tab from the code, not a shot: a shot of the page waits for uicore's full-frame shots (not proof/uicore/run7/*.png). The old popup's shot of the race (br-14) is gone with the popup. In-game changes reach every screen through the launcher's options bridge: the core's core/lib/bridge.js (f779c76c2, polls once a second, POSTs each change) and the launch lane's f1_manager_24/bridge.rs (e5c802929, b1cbc81da, in launch 955a3c467), which checks the value and writes addon-data/<id>/options.json (addons::set_option). Proven in uicore run 20261212-182951: Corner set to Bottom left on the main menu, then the SWOFTY menu in the race shows Bottom left (proof/uicore/br-14) and the box sits bottom left (br-13, cropped to the box); bridge.log has the POSTs. Without the bridge the menu's per-screen note shows: see playing.md Troubleshooting. A Library change while the game runs: the bridge reads options.json on each request, but the Library says "Changes apply the next time the game starts" and no run has checked it live. The Library panel is the polish lane's 061519a73 with launch's c40e71a7c. -->
