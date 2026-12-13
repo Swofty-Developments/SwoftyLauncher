@@ -1499,6 +1499,28 @@ fn edits_save_back_with_a_backup_and_a_fresh_description() {
     );
 }
 
+#[test]
+fn a_session_of_saves_keeps_one_backup_and_can_go_back_to_it() {
+    let (root, path) = fixture("session");
+    let before = std::fs::read(&path).unwrap();
+    let mut career = Career::open(&path).unwrap();
+    let mut session = None;
+    career.set_field("drivers", 1, "first", "Kimi").unwrap();
+    let first = career.save_in(&root, &mut session).unwrap();
+    assert!(first.is_some());
+    assert_eq!(session, first);
+    career.set_field("drivers", 1, "first", "Alex").unwrap();
+    assert_eq!(career.save_in(&root, &mut session).unwrap(), None);
+    career.set_field("drivers", 1, "stat2", "99").unwrap();
+    assert_eq!(career.save_in(&root, &mut session).unwrap(), None);
+    assert_eq!(saves::backups(&root).len(), 1, "one backup for the whole session");
+    assert_eq!(std::fs::read(session.as_ref().unwrap()).unwrap(), before);
+    assert_ne!(std::fs::read(&path).unwrap(), before);
+    saves::restore(session.as_ref().unwrap(), &path).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(path.parent().unwrap()).ok();
+}
+
 fn md5_of(bytes: &[u8]) -> [u8; 16] {
     use md5::{Digest, Md5};
     Md5::digest(bytes).into()

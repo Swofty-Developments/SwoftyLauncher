@@ -277,18 +277,33 @@ pub fn read(path: &Path) -> Result<Save> {
 /// Writes `save` to `path`, after copying the file there into the data folder's [`BACKUPS`]; gives the backup's
 /// path, or None when there was no file to keep.
 pub fn write(root: &Path, path: &Path, save: &Save) -> Result<Option<PathBuf>> {
-    let bytes = save.to_bytes();
     let backup = match path.is_file() {
         true => Some(backup(root, path)?),
         false => None,
     };
+    write_kept(path, save)?;
+    Ok(backup)
+}
+
+/// Writes `save` to `path` without keeping the file there, for a save whose earlier version a backup already holds.
+pub fn write_kept(path: &Path, save: &Save) -> Result<()> {
+    let bytes = save.to_bytes();
+    put(path, &bytes)
+}
+
+/// Puts the file `from`, such as a backup [`write`] kept, back at `path`.
+pub fn restore(from: &Path, path: &Path) -> Result<()> {
+    let bytes = std::fs::read(from).map_err(io_err(from))?;
+    put(path, &bytes)
+}
+
+fn put(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("sav.swofty-tmp");
-    std::fs::write(&tmp, &bytes).map_err(io_err(&tmp))?;
+    std::fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
     std::fs::rename(&tmp, path).map_err(|e| {
         std::fs::remove_file(&tmp).ok();
         io_err(path)(e)
-    })?;
-    Ok(backup)
+    })
 }
 
 /// Copies the save at `path` into the data folder's [`BACKUPS`] as `<time>-<file name>`.
