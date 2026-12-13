@@ -394,6 +394,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        self.career_lease(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         let due = self.manager.rooms_read.is_none_or(|t| t.elapsed() >= ROOMS_EVERY);
         if shown && due && self.manager.view.room.is_none() {
