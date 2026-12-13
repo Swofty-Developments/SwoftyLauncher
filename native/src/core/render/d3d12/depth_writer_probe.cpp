@@ -48,16 +48,34 @@ struct TableSlot {
 using Coefficients = std::array<float, 4>;
 
 struct Writes {
-    unsigned recognized = 0, unknown_pipeline = 0, unknown_root = 0, unknown_cbv = 0, unknown_mapping = 0;
-    bool mixed = false;
-    std::optional<Coefficients> projection;
+    unsigned recognized = 0, unknown_pipeline = 0, unknown_root = 0, unknown_cbv = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS first = 0;
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS> others;
 
-    void add(const Coefficients &next)
+    void add(D3D12_GPU_VIRTUAL_ADDRESS address)
     {
-        if (projection && *projection != next)
-            mixed = true;
-        projection = next;
         ++recognized;
+        if (!first)
+            first = address;
+        else if (first != address && std::find(others.begin(), others.end(), address) == others.end())
+            others.push_back(address);
+    }
+};
+
+struct WriteProjection {
+    unsigned unknown_mapping = 0;
+    bool mixed = false;
+    std::optional<Coefficients> coefficients;
+
+    void add(const std::optional<Coefficients> &next)
+    {
+        if (!next) {
+            ++unknown_mapping;
+            return;
+        }
+        if (coefficients && *coefficients != *next)
+            mixed = true;
+        coefficients = next;
     }
 };
 
@@ -90,17 +108,16 @@ struct DepthGeneration {
     bool unknown = true;
     std::optional<Coefficients> projection;
 
-    void add(ID3D12CommandQueue *writer_queue, const Writes &writes)
+    void add(ID3D12CommandQueue *writer_queue, const Writes &writes, const WriteProjection &observed)
     {
-        if (writes.recognized == 0 && !writes.unknown_pipeline && !writes.unknown_root &&
-            !writes.unknown_cbv && !writes.unknown_mapping)
+        if (writes.recognized == 0 && !writes.unknown_pipeline && !writes.unknown_root && !writes.unknown_cbv)
             return;
-        if (queue != writer_queue || writes.mixed || writes.unknown_pipeline || writes.unknown_root ||
-            writes.unknown_cbv || writes.unknown_mapping || !writes.projection ||
-            (projection && *projection != *writes.projection))
+        if (queue != writer_queue || observed.mixed || writes.unknown_pipeline || writes.unknown_root ||
+            writes.unknown_cbv || observed.unknown_mapping || !observed.coefficients ||
+            (projection && *projection != *observed.coefficients))
             unknown = true;
-        if (writes.projection)
-            projection = writes.projection;
+        if (observed.coefficients)
+            projection = observed.coefficients;
     }
 };
 
@@ -312,13 +329,12 @@ std::optional<Descriptor> scene_descriptor(const GraphicsBindings &state, TableS
     return {};
 }
 
-std::optional<Coefficients> read_projection(Descriptor cbv)
+// Steam 26566308 g_scene layout from the captured draw's DXIL.
+constexpr UINT scene_size = 0x1700, projection_offset = 576;
+
+std::optional<Coefficients> read_projection(D3D12_GPU_VIRTUAL_ADDRESS cbv)
 {
-    // Steam 26566308 g_scene layout from the captured draw's DXIL.
-    constexpr UINT scene_size = 0x1700, projection = 576;
-    if (cbv.size != scene_size)
-        return {};
-    const auto address = cbv.address + projection + 40;
+    const auto address = cbv + projection_offset + 40;
     for (const auto &[resource, region] : mappings) {
         if (address < region.base)
             continue;
@@ -370,16 +386,11 @@ void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indire
         return;
     }
     const auto cbv = scene_descriptor(state, root->second);
-    if (!cbv || !cbv->address) {
+    if (!cbv || !cbv->address || cbv->size != scene_size) {
         ++writes.unknown_cbv;
         return;
     }
-    auto projection = read_projection(*cbv);
-    if (!projection) {
-        ++writes.unknown_mapping;
-        return;
-    }
-    writes.add(*projection);
+    writes.add(cbv->address);
 }
 
 void STDMETHODCALLTYPE draw(ID3D12GraphicsCommandList *list, UINT v, UINT n, UINT first, UINT base)
@@ -519,6 +530,19 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
         return;
     std::lock_guard lock(mutex);
     const auto batch = static_cast<unsigned long long>(++submitted);
+    // Every draw still proves its own binding. Read each distinct mapped range only
+    // once, as close as possible to the queue submission that uses those bytes.
+    std::vector<std::pair<D3D12_GPU_VIRTUAL_ADDRESS, std::optional<Coefficients>>> samples;
+    const auto sample = [&samples](D3D12_GPU_VIRTUAL_ADDRESS address) {
+        const auto known = std::find_if(samples.begin(), samples.end(), [address](const auto &entry) {
+            return entry.first == address;
+        });
+        if (known != samples.end())
+            return known->second;
+        auto observed = read_projection(address);
+        samples.emplace_back(address, observed);
+        return observed;
+    };
     for (UINT index = 0; index < count; ++index) {
         auto it = command_lists.find(lists[index]);
         if (it == command_lists.end())
@@ -548,14 +572,19 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
             if (event.kind == EventKind::clear) {
                 state = {queue, batch, false, {}};
             } else if (event.kind == EventKind::writes) {
-                state.add(queue, event.writes);
+                const auto &w = event.writes;
+                WriteProjection observed;
+                if (w.first)
+                    observed.add(sample(w.first));
+                for (auto address : w.others)
+                    observed.add(sample(address));
+                state.add(queue, w, observed);
                 if (!trace_left)
                     continue;
-                const auto &w = event.writes;
-                const auto p = w.projection.value_or(Coefficients{});
+                const auto p = observed.coefficients.value_or(Coefficients{});
                 swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d coeff=%.9g,%.9g,%.9g,%.9g",
                             batch, index, static_cast<void *>(queue), static_cast<void *>(event.depth), w.recognized,
-                            w.unknown_pipeline, w.unknown_root, w.unknown_cbv, w.unknown_mapping, int(w.mixed),
+                            w.unknown_pipeline, w.unknown_root, w.unknown_cbv, observed.unknown_mapping, int(observed.mixed),
                             p[0], p[1], p[2], p[3]);
                 --trace_left;
             } else if (event.kind == EventKind::unknown) {
