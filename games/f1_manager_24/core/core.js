@@ -1436,6 +1436,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return null;
     }
 
+    const CAREER_FIRST_WAIT_MS = 3000;
+
     function boot() {
         status.view = viewName();
         http.guardPage();
@@ -1457,15 +1459,21 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             slotsKnown = startNative();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
-            let stage = null;
-            try {
-                stage = applyEarlyRecords();
-            }
-            catch (e) {
-                log.core.error("applying strings, images and fonts failed", e);
-            }
-            holdEarly(stage);
-            return requireEntries();
+            const known = status.view === "Frontend" ? null : Promise.race([
+                career.resolveLoaded(null).catch(() => null),
+                new Promise((resolve) => setTimeout(resolve, CAREER_FIRST_WAIT_MS)),
+            ]);
+            return Promise.resolve(known).then(() => {
+                let stage = null;
+                try {
+                    stage = applyEarlyRecords();
+                }
+                catch (e) {
+                    log.core.error("applying strings, images and fonts failed", e);
+                }
+                holdEarly(stage);
+                return requireEntries();
+            });
         }).then(() => applyElementRecords().catch((e) => log.core.error("applying ui.element records failed", e))).then(() => {
             const Engine = modules.Engine;
             return Engine && Engine.whenReady ? withTimeout(Engine.whenReady, ENGINE_TIMEOUT_MS, "Engine.whenReady") : true;

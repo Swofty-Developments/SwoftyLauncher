@@ -498,6 +498,53 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         career.forget();
         for (const slot of career.slotNames())
             career.lookup(slot);
+        watchSlots();
+    }
+
+    let slotWatch = null;
+
+    function watchSlots() {
+        if (slotWatch)
+            clearInterval(slotWatch);
+        const until = Date.now() + SLOT_WATCH_MS;
+        let logged = "";
+        slotWatch = setInterval(() => {
+            if (Date.now() > until) {
+                clearInterval(slotWatch);
+                slotWatch = null;
+                return;
+            }
+            const names = career.slotNames();
+            for (const slot of names) {
+                if (!career.cached(slot))
+                    career.lookup(slot);
+            }
+            const seen = names.join(",");
+            if (seen !== logged) {
+                logged = seen;
+                log.core.info("career save slots seen: " + seen);
+            }
+        }, SLOT_WATCH_TICK_MS);
+    }
+
+    const SLOT_WATCH_MS = 60000;
+    const SLOT_WATCH_TICK_MS = 500;
+    const ROW_DUMPS = 60;
+    let rowDumps = 0;
+
+    function dumpRow(item, slot, info) {
+        if (rowDumps >= ROW_DUMPS)
+            return;
+        rowDumps++;
+        let day = null;
+        try {
+            day = m.DS.getValue(item.context, "day");
+        }
+        catch (e) { }
+        log.core.info("career load row: " + JSON.stringify({
+            slot, context: item.context, info, team: item.teamName, teamID: item.teamID, day: Array.isArray(day) ? day.join("/") : day,
+            autoSave: item.autoSave, named: !!item.__swoftyNamed, cache: career.slotNames().filter((n) => !!career.cached(n)),
+        }));
     }
 
     function hookSaveList(util) {
@@ -510,13 +557,15 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             try {
                 const slot = m.DS.getValue(item.context, "slotName");
                 const info = slot ? career.cached(slot) : null;
+                dumpRow(item, slot, info);
                 if (info && !info.stock && info.year) {
                     const day = item.day;
                     const year = day && day[6] >= 1950 ? day[6] : info.year;
                     item.season = Math.max(1, year - info.year + 1);
                     const type = career.find(info.career);
                     if (type && !item.__swoftyNamed) {
-                        const team = m.Localisation.translate(item.teamName || "");
+                        const row = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(item.teamID)) : null;
+                        const team = m.Localisation.translate(item.teamName || "") || (row ? row.name : "");
                         item.teamName = team ? team + " \u00b7 " + type.name : type.name;
                         item.__swoftyNamed = true;
                     }
