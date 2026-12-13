@@ -58,9 +58,13 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 A custom track in a free slot is in the game but not in a career's calendar. To race it, open the career in the [DB Editor](/f1-manager-2024/guide/db-editor), go to **Calendar** and swap the track into a race that hasn't run. The race keeps its date and weekend type, and takes the track's weather. The calendar never gets an extra race. A track in a free slot is also in the track picker of **Create a Season**. A track in a stock track's slot races in that track's week.
 
+Keep the track addon on while a career races its track. A free slot has no track of its own in the game, so if you turn the addon off while a career still has a race there, this season or next, **Play** stops before the game starts and names the career and the addon to turn back on.
+
+A track addon in a stock track's own slot replaces that track in every career, including the ones you already have. The **Library** shows it as **Not ready**.
+
 A track addon from another author can put its track in the calendar new careers start with, in a stock race's week (`calendar` in its [`track` record](/f1-manager-2024/registries/track)). That stock race then drops out of new careers' calendars.
 
-<!-- TODO(docs): swofty's decision (2026-12-13): our track addons take their own slot with no `calendar` (Bahrain Reverse 0.1.4, Saudi Reverse 0.1.1), and players swap tracks in with the DB Editor. The swap is the career lane's DB Editor > Calendar "Swap tracks" (in progress, behind its proof flag); the save rows it writes are the track lane's tracks::prepare_save. Describe its controls and add a screenshot once it is proven. The calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). -->
+<!-- TODO(docs): swofty's decision (2026-12-13): our track addons take their own slot with no `calendar` (Bahrain Reverse 0.1.4, Saudi Reverse 0.1.1), and players swap tracks in with the DB Editor. The swap is the career lane's DB Editor > Calendar "Swap tracks" (in progress, behind its proof flag); the save rows it writes are the track lane's tracks::prepare_save. Describe its controls and add a screenshot once it is proven. The calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). The Play stop is tracks::careers (358e32d37) and the Not ready line is game_addons.rs stock_track_text (bd9169ca1); neither is run on the box yet. -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 
