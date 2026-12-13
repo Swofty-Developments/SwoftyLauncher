@@ -671,7 +671,8 @@ pub(super) fn mapping_end(line: &Line, p: usize) -> f64 {
 
 /// The pit lane mapping entry `s` metres along the pit lane: the lap point beside it, looked for around `near` (the
 /// lap arc of the entry before), and how far to the side the pit lane is. Past the last pit node the point is that
-/// node's.
+/// node's. A lap point at the end of a segment is the next node's, at 0 m, as the stock lines have it (so the entry
+/// copy maps to the pit entrance itself).
 pub(super) fn pit_point(
     pos: &[[f64; 3]],
     line: &Line,
@@ -701,6 +702,10 @@ pub(super) fn pit_point(
     let (tn, td, side, away) = match window.is_empty() {
         true => project(pos, &lap_nodes, true, q),
         false => project_on(pos, &window, t, q),
+    };
+    let (tn, td) = match td + 1e-6 >= line.seg_len(tn) {
+        true => (line.next(tn), 0.0),
+        false => (tn, td),
     };
     *near = Some(line.arc(tn, td, false));
     PitMapping {
