@@ -106,16 +106,46 @@ pub trait Source {
     }
 }
 
-/// Another source with the options bridge URL `url` and the launcher's home data `home`.
+/// Another source with the options bridge URL `url` and the launcher's home data `home`, which leaves out the
+/// multiplayer room addon's `native` list unless a room session holds a live grant (`live`,
+/// [`super::super::native::live_grant`]).
 pub struct Bridged<'a> {
     pub source: &'a dyn Source,
     pub url: Option<String>,
     pub home: Option<super::super::home::Home>,
+    pub live: bool,
+}
+
+impl Bridged<'_> {
+    /// The native capabilities the multiplayer room addon asks for that this build leaves out: all of them without
+    /// a live grant.
+    pub fn held(&self) -> Vec<String> {
+        match self.live {
+            true => Vec::new(),
+            false => self
+                .source
+                .on()
+                .0
+                .into_iter()
+                .find(|a| a.id == super::super::multiplayer::ADDON_ID)
+                .map(|a| a.native)
+                .unwrap_or_default(),
+        }
+    }
 }
 
 impl Source for Bridged<'_> {
     fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
-        self.source.on()
+        let (mut on, dropped) = self.source.on();
+        if !self.live {
+            for a in on
+                .iter_mut()
+                .filter(|a| a.id == super::super::multiplayer::ADDON_ID)
+            {
+                a.native.clear();
+            }
+        }
+        (on, dropped)
     }
 
     fn picks(&self) -> super::records::Picks {

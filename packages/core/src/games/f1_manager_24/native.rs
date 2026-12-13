@@ -420,6 +420,17 @@ pub struct Grant {
     pub log: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
+    /// The game folder the launcher wrote it for; a grant that names another folder (one copied along with its
+    /// folder) arms nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+}
+
+impl Grant {
+    /// Whether the launcher wrote it for the copy in `game_dir`.
+    pub fn is_for(&self, game_dir: &Path) -> bool {
+        self.game.as_deref() == Some(game_dir.display().to_string().as_str())
+    }
 }
 
 /// The copy's `session.json`.
@@ -468,6 +479,7 @@ pub fn grant(capabilities: &[&str], room: Option<&str>, now: i64, life: i64) -> 
         capabilities: caps,
         log: None,
         room: room.map(str::to_owned),
+        game: None,
     })
 }
 
@@ -495,7 +507,8 @@ pub fn write_grant(
     now: i64,
     life: i64,
 ) -> Result<Grant> {
-    let g = grant(capabilities, room, now, life)?;
+    let mut g = grant(capabilities, room, now, life)?;
+    g.game = Some(game_dir.display().to_string());
     write_grant_file(game_dir, &g)?;
     Ok(g)
 }

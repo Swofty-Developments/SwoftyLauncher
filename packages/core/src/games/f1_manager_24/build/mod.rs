@@ -301,14 +301,23 @@ pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Prob
 }
 
 /// The build for the copy in `game_dir` with the addons on in the data folder `root`, with the Swofty Std native
-/// files when an addon on asks for native capabilities ([`super::native::arm`]).
+/// files when an addon on asks for native capabilities ([`super::native::arm`]). The multiplayer room addon's
+/// `native` list counts only while a room session holds a live grant for the copy ([`super::native::live_grant`]).
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
     let source = Bridged {
         source: &Folder::new(root),
         url: super::bridge::build_url(root),
         home: Some(super::home::Home::cached(root)),
+        live: room_armed(game_dir, crate::catalog::now_secs()).is_some(),
     };
     let mut built = run_with(root, game_dir, &source, &Std::find())?;
+    let held = source.held();
+    if !held.is_empty() {
+        built.lines.push(format!(
+            "native: the multiplayer room addon asks for {}; off for this start: no live session was asked for",
+            held.join(", ")
+        ));
+    }
     super::native::arm(
         &build_dir(root),
         game_dir,
@@ -316,6 +325,14 @@ pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
         &mut built,
     )?;
     Ok(built)
+}
+
+/// The room session's grant a build at `now` arms the multiplayer addon's `native` list with: a live one
+/// ([`super::native::live_grant`]) the launcher wrote for this copy within [`super::native::GRANT_PICKUP`], so the
+/// start that follows keeps it. No grant, or a stale, unreadable or empty one or one for another folder, arms nothing.
+pub fn room_armed(game_dir: &Path, now: i64) -> Option<super::native::Grant> {
+    super::native::live_grant(game_dir, now)
+        .filter(|g| g.is_for(game_dir) && now - g.issued <= super::native::GRANT_PICKUP)
 }
 
 /// [`run`] with where the addons and the std lib come from.
