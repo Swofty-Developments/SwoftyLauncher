@@ -616,8 +616,8 @@ impl Execute for CareerCommand {
                     })
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 let done = careers::migrate_stock_slot_rounds(root, &path, &answers)?;
-                for (race, from, to) in &done.moved {
-                    println!("race {race}: track {from} -> {to}");
+                for (from, to) in &done.moved {
+                    println!("track {from} -> {to}: races {:?}, and the career's records", done.races);
                 }
                 for q in &done.questions {
                     let options: Vec<String> = q.options.iter().map(|o| format!("{}={} ({})", q.slot, o.to, o.name)).collect();

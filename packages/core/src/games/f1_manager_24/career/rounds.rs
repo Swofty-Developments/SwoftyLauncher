@@ -278,6 +278,25 @@ pub const KNOWN_MOVES: [SlotMove; 3] = [
     },
 ];
 
+/// The first season whose rounds at a free slot came from an addon: the game's own calendars (and the history it ships
+/// with) end in 2022 and never race Sochi or Paul Ricard after 2022.
+const FIRST_ADDON_SEASON: i64 = 2023;
+
+/// The tables whose `*TrackID` columns hold what the career itself did (its records and histories), which follow a
+/// round when it moves. The records the game ships (`*BeforeGameStart`), the per-track data of the stock tracks
+/// (strategies, team performance, templates, feeder lengths, recommended stats, pre-season testing) and the track
+/// rows stay with the stock id: the new id has its own, made by `tracks::prepare_save`.
+const KEPT: [&str; 8] = [
+    "Races",
+    "Races_Tracks",
+    "Races_Templates",
+    "Races_Strategies",
+    "Races_TeamPerformance",
+    "Races_FeederSeries_RaceLength",
+    "Parts_RecommendedTrackStats",
+    "Seasons_PreSeasonTesting",
+];
+
 /// A round at a free slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotRound {
@@ -288,15 +307,17 @@ pub struct SlotRound {
     pub state: i64,
 }
 
-/// The rounds of this season and later that haven't been run and sit at a free slot: only an addon puts one there.
-/// Past rounds there are real history (Sochi 2021, with results) and stay.
+/// The rounds at a free slot that an addon put there: the ones not run yet, and any from a season the game's own
+/// calendars never race there (finished rounds of the career, with their results). The stock history before it
+/// (Sochi 2021) stays.
 pub fn stock_slot_rounds(conn: &Connection) -> Result<Vec<SlotRound>> {
     conn.prepare(
-        "SELECT RaceID, SeasonID, Day, TrackID, State FROM Races WHERE TrackID IN (16, 8) AND State <> 2 \
-         AND SeasonID >= (SELECT CurrentSeason FROM Player_State) ORDER BY SeasonID, Day",
+        "SELECT RaceID, SeasonID, Day, TrackID, State FROM Races WHERE TrackID IN (16, 8) \
+         AND (SeasonID >= ?1 OR (State <> 2 AND SeasonID >= (SELECT CurrentSeason FROM Player_State))) \
+         ORDER BY SeasonID, Day",
     )
     .and_then(|mut s| {
-        s.query_map([], |r| {
+        s.query_map([FIRST_ADDON_SEASON], |r| {
             Ok(SlotRound {
                 race: r.get(0)?,
                 season: r.get(1)?,
@@ -321,21 +342,29 @@ pub struct Question {
 /// What [`plan_migration`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Migration {
-    /// Each round to rewrite, the id it has and the id it takes.
-    pub moves: Vec<(RaceId, i64, i64)>,
+    /// Each slot to rewrite and the id it takes: every round and record that names the slot follows it.
+    pub slots: Vec<(i64, i64)>,
+    /// The rounds that move with them.
+    pub races: Vec<RaceId>,
     pub questions: Vec<Question>,
-    /// Rounds whose weekend has started: they move once it is run.
+    /// Rounds whose weekend has started: their slot moves after it.
     pub waiting: Vec<RaceId>,
 }
 
-/// What to do with the rounds at the free slots: a slot that one addon had moves to that addon's id, a slot that
-/// several had (`answers` pairs a slot with the id the player picked) is a question until answered.
+/// What to do with the free slots a career used: a slot that one addon had moves to that addon's id, a slot that
+/// several had (`answers` pairs a slot with the id the player picked, one answer for the whole career) is a question
+/// until answered. A slot with a started weekend waits.
 pub fn plan_migration(conn: &Connection, answers: &[(i64, i64)]) -> Result<Migration> {
     let mut out = Migration::default();
     let rounds = stock_slot_rounds(conn)?;
     for slot in FREE_SLOTS {
         let here: Vec<&SlotRound> = rounds.iter().filter(|r| r.slot == slot).collect();
         if here.is_empty() {
+            continue;
+        }
+        let started: Vec<RaceId> = here.iter().filter(|r| r.state == 1).map(|r| r.race).collect();
+        if !started.is_empty() {
+            out.waiting.extend(started);
             continue;
         }
         let options: Vec<SlotMove> = KNOWN_MOVES.iter().copied().filter(|m| m.from == slot).collect();
@@ -346,41 +375,72 @@ pub fn plan_migration(conn: &Connection, answers: &[(i64, i64)]) -> Result<Migra
                 .find(|(s, to)| *s == slot && options.iter().any(|o| o.to == *to))
                 .map(|a| a.1),
         };
-        let (idle, started): (Vec<&SlotRound>, Vec<&SlotRound>) =
-            here.into_iter().partition(|r| r.state == 0);
-        out.waiting.extend(started.iter().map(|r| r.race));
+        let races: Vec<RaceId> = here.iter().map(|r| r.race).collect();
         match to {
-            Some(to) => out.moves.extend(idle.iter().map(|r| (r.race, slot, to))),
-            None if !idle.is_empty() => out.questions.push(Question {
-                slot,
-                races: idle.iter().map(|r| r.race).collect(),
-                options,
-            }),
-            None => {}
+            Some(to) => {
+                out.slots.push((slot, to));
+                out.races.extend(races);
+            }
+            None => out.questions.push(Question { slot, races, options }),
         }
     }
     Ok(out)
 }
 
-/// Rewrites the rounds of `moves` to their new track ids. The caller readies the tracks' rows first.
-pub fn apply_moves(conn: &Connection, moves: &[(RaceId, i64, i64)]) -> Result<()> {
-    for (race, from, to) in moves {
-        let changed = conn
-            .execute(
-                "UPDATE Races SET TrackID = ?1 WHERE RaceID = ?2 AND TrackID = ?3 AND State = 0",
-                params![to, race, from],
-            )
-            .map_err(sql)?;
-        if changed != 1 {
-            return Err(Error::Other(format!(
-                "round {race} is no longer at track {from} with its weekend not started"
-            )));
+/// The columns of the career's own records and histories that hold a track id.
+fn track_columns(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    let mut out = Vec::new();
+    for table in tables {
+        if KEPT.contains(&table.as_str()) || table.ends_with("BeforeGameStart") {
+            continue;
         }
+        let columns: Vec<String> = conn
+            .prepare("SELECT name FROM pragma_table_info(?1)")
+            .and_then(|mut s| s.query_map([&table], |r| r.get(0))?.collect())
+            .map_err(sql)?;
+        out.extend(
+            columns
+                .into_iter()
+                .filter(|c| c.ends_with("TrackID"))
+                .map(|c| (table.clone(), c)),
+        );
     }
-    Ok(())
+    Ok(out)
 }
 
-/// The free-slot round count to show in the Library: how many rounds [`plan_migration`] would move or ask about.
+/// Rewrites every round and record that names a slot of `slots` to the slot's new id. The caller readies the new
+/// tracks' rows first. Gives how many rounds moved.
+pub fn apply_moves(conn: &Connection, slots: &[(i64, i64)]) -> Result<usize> {
+    let columns = track_columns(conn)?;
+    let mut rounds = 0;
+    for (from, to) in slots {
+        rounds += conn
+            .execute(
+                "UPDATE Races SET TrackID = ?1 WHERE TrackID = ?2 AND State <> 1 \
+                 AND (SeasonID >= ?3 OR (State <> 2 AND SeasonID >= (SELECT CurrentSeason FROM Player_State)))",
+                params![to, from, FIRST_ADDON_SEASON],
+            )
+            .map_err(sql)?;
+        for (table, column) in &columns {
+            conn.execute(
+                &format!(
+                    "UPDATE OR IGNORE \"{t}\" SET \"{c}\" = ?1 WHERE \"{c}\" = ?2",
+                    t = table.replace('"', "\"\""),
+                    c = column.replace('"', "\"\"")
+                ),
+                params![to, from],
+            )
+            .map_err(sql)?;
+        }
+    }
+    Ok(rounds)
+}
+
+/// How many rounds [`plan_migration`] would move or ask about, for the Library.
 pub fn pending(conn: &Connection) -> Result<usize> {
     Ok(stock_slot_rounds(conn)?.len())
 }
@@ -566,15 +626,34 @@ mod tests {
     }
 
     fn with_slot_rounds(c: &Connection) {
-        for (day, track, state) in [(45717 + 70, 16, 0), (45717 + 84, 8, 0), (45717 + 98, 8, 1)] {
+        c.execute_batch(
+            "CREATE TABLE Player_Record (FirstWinTrackID INTEGER, BestFinishTrackID INTEGER);
+             CREATE TABLE Staff_Driver_RaceRecordSinceGameStart (StaffID INTEGER, LastRaceTrackID INTEGER);
+             CREATE TABLE Staff_Driver_RaceRecordBeforeGameStart (StaffID INTEGER, LastRaceTrackID INTEGER);
+             INSERT INTO Player_Record VALUES (16, 8);
+             INSERT INTO Staff_Driver_RaceRecordSinceGameStart VALUES (1, 16), (2, 2);
+             INSERT INTO Staff_Driver_RaceRecordBeforeGameStart VALUES (1, 16);",
+        )
+        .unwrap();
+        for (day, track, state, season) in [
+            (45717 + 70, 16, 0, 2025),
+            (45717 + 84, 8, 0, 2025),
+            (45717 + 98, 8, 1, 2025),
+            (45000, 16, 2, 2024),
+            (44000, 16, 2, 2021),
+        ] {
             c.execute(
                 "INSERT INTO Races (SeasonID, Day, TrackID, State, RainPractice, TemperaturePractice, \
                  WeatherStatePractice, RainQualifying, TemperatureQualifying, WeatherStateQualifying, RainRace, \
-                 TemperatureRace, WeatherStateRace) VALUES (2025, ?1, ?2, ?3, 0, 20, 1, 0, 20, 1, 0, 20, 1)",
-                params![day, track, state],
+                 TemperatureRace, WeatherStateRace) VALUES (?4, ?1, ?2, ?3, 0, 20, 1, 0, 20, 1, 0, 20, 1)",
+                params![day, track, state, season],
             )
             .unwrap();
         }
+    }
+
+    fn track_of(c: &Connection, race: i64) -> i64 {
+        c.query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| r.get(0)).unwrap()
     }
 
     #[test]
@@ -582,43 +661,55 @@ mod tests {
         let c = sample();
         with_slot_rounds(&c);
         let plan = plan_migration(&c, &[]).unwrap();
-        assert_eq!(plan.moves, vec![(5, 16, 43)]);
+        assert_eq!(plan.slots, vec![(16, 43)]);
+        assert_eq!(plan.races, vec![8, 5]);
+        assert_eq!(plan.waiting, vec![7]);
+        assert!(plan.questions.is_empty());
+        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", []).unwrap();
+        let plan = plan_migration(&c, &[]).unwrap();
         assert_eq!(plan.questions.len(), 1);
         assert_eq!(plan.questions[0].slot, 8);
-        assert_eq!(plan.questions[0].races, vec![6]);
-        assert_eq!(
-            plan.questions[0].options.iter().map(|o| o.to).collect::<Vec<_>>(),
-            vec![44, 36]
-        );
-        assert_eq!(plan.waiting, vec![7]);
+        assert_eq!(plan.questions[0].races, vec![6, 7]);
+        assert_eq!(plan.questions[0].options.iter().map(|o| o.to).collect::<Vec<_>>(), vec![44, 36]);
     }
 
     #[test]
-    fn an_answer_settles_the_question_and_only_a_listed_id_counts() {
+    fn a_finished_round_and_the_careers_records_follow_the_slot() {
         let c = sample();
         with_slot_rounds(&c);
-        let plan = plan_migration(&c, &[(8, 36)]).unwrap();
-        assert_eq!(plan.moves, vec![(5, 16, 43), (6, 8, 36)]);
+        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", []).unwrap();
+        let plan = plan_migration(&c, &[(8, 36), (8, 43)]).unwrap();
+        assert_eq!(plan.slots, vec![(16, 43), (8, 36)]);
         assert!(plan.questions.is_empty());
-        let wrong = plan_migration(&c, &[(8, 43)]).unwrap();
-        assert_eq!(wrong.questions.len(), 1);
-        apply_moves(&c, &plan.moves).unwrap();
-        assert_eq!(at(&c, 45717 + 70), Some((5, 43)));
-        assert_eq!(at(&c, 45717 + 84), Some((6, 36)));
-        assert_eq!(at(&c, 45717 + 98), Some((7, 8)));
-        assert!(apply_moves(&c, &plan.moves).is_err());
+        assert_eq!(apply_moves(&c, &plan.slots).unwrap(), 4);
+        assert_eq!([5, 6, 7, 8].map(|r| track_of(&c, r)), [43, 36, 36, 43]);
+        assert_eq!(track_of(&c, 9), 16, "Sochi 2021 is the game's own history");
+        let (a, b): (i64, i64) = c
+            .query_row("SELECT FirstWinTrackID, BestFinishTrackID FROM Player_Record", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((a, b), (43, 36));
+        let since: Vec<i64> = c
+            .prepare("SELECT LastRaceTrackID FROM Staff_Driver_RaceRecordSinceGameStart ORDER BY StaffID")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(since, vec![43, 2]);
+        let before: i64 = c
+            .query_row("SELECT LastRaceTrackID FROM Staff_Driver_RaceRecordBeforeGameStart", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, 16);
+        assert_eq!(plan_migration(&c, &[]).unwrap(), Migration::default());
     }
 
     #[test]
-    fn past_rounds_at_a_free_slot_are_history_and_stay() {
+    fn a_started_weekend_holds_its_slot_back() {
         let c = sample();
-        c.execute("UPDATE Races SET TrackID = 16, State = 2 WHERE RaceID = 1", [])
-            .unwrap();
-        assert!(stock_slot_rounds(&c).unwrap().is_empty());
-        c.execute("UPDATE Races SET TrackID = 16, State = 0 WHERE RaceID = 4", [])
-            .unwrap();
-        c.execute("UPDATE Player_State SET CurrentSeason = 2026", [])
-            .unwrap();
-        assert!(stock_slot_rounds(&c).unwrap().is_empty());
+        with_slot_rounds(&c);
+        let plan = plan_migration(&c, &[(8, 44)]).unwrap();
+        assert_eq!(plan.slots, vec![(16, 43)]);
+        assert_eq!(plan.waiting, vec![7]);
+        assert!(plan.questions.is_empty());
     }
 }

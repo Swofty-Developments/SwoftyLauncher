@@ -538,6 +538,12 @@ impl Writer<'_> {
         self.label = label.into();
     }
 
+    /// Keeps a change made to the database outside the writer, such as a bulk update, so the career counts as edited.
+    pub(super) fn noted(&mut self, edit: Edit, before: Cell) {
+        let label = self.label.clone();
+        self.changes.push(Change::set(edit, before, label));
+    }
+
     /// Sets a cell, checked against its column and the game's rules, and the cells that move with it.
     pub fn set(&mut self, edit: &Edit) -> Result<()> {
         let edit = check(self.db, edit)?;

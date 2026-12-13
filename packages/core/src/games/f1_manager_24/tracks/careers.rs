@@ -275,8 +275,10 @@ pub fn prepare_career(root: &Path, career: &mut Career, track: &Track) -> Result
 /// What [`migrate_stock_slot_rounds`] did and what it left for the player.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Migrated {
-    /// The rounds rewritten: `RaceID`, the slot it was in, and the id it has now.
-    pub moved: Vec<(i64, i64, i64)>,
+    /// The slots rewritten, each with the id it has now: every round and record of the career that named it follows.
+    pub moved: Vec<(i64, i64)>,
+    /// The rounds that moved, by `RaceID`.
+    pub races: Vec<i64>,
     /// Slots whose rounds more than one addon had: the UI asks which track each was, and calls again with the answer.
     pub questions: Vec<rounds::Question>,
     /// Rounds in a free slot whose weekend has started: they move after it.
@@ -299,15 +301,16 @@ pub fn migrate_stock_slot_rounds(root: &Path, save: &Path, answers: &[(i64, i64)
     let plan = rounds::plan_migration(&career.db().conn, answers)?;
     let mut out = Migrated {
         moved: Vec::new(),
+        races: Vec::new(),
         questions: plan.questions,
         waiting: plan.waiting,
         backup: None,
     };
-    if plan.moves.is_empty() {
+    if plan.slots.is_empty() {
         return Ok(out);
     }
     let mut tracks: BTreeMap<i64, Track> = BTreeMap::new();
-    for (_, _, to) in &plan.moves {
+    for (_, to) in &plan.slots {
         if tracks.contains_key(to) {
             continue;
         }
@@ -335,18 +338,35 @@ pub fn migrate_stock_slot_rounds(root: &Path, save: &Path, answers: &[(i64, i64)
             super::prepare_save(&w.db().conn, track)?;
         }
         w.label("Calendar: rounds moved to their track's own id");
-        for (race, _, to) in &plan.moves {
-            w.set(&Edit {
-                table: "Races".into(),
-                rowid: *race,
-                column: "TrackID".into(),
-                value: Cell::Int(*to),
-            })?;
+        let before: Vec<(i64, i64)> = plan
+            .races
+            .iter()
+            .map(|r| {
+                w.db()
+                    .conn
+                    .query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [r], |x| x.get(0))
+                    .map(|t| (*r, t))
+                    .map_err(|e| Error::Other(format!("career database: {e}")))
+            })
+            .collect::<Result<_>>()?;
+        rounds::apply_moves(&w.db().conn, &plan.slots)?;
+        for (race, from) in before {
+            let to = plan.slots.iter().find(|s| s.0 == from).map_or(from, |s| s.1);
+            w.noted(
+                Edit {
+                    table: "Races".into(),
+                    rowid: race,
+                    column: "TrackID".into(),
+                    value: Cell::Int(to),
+                },
+                Cell::Int(from),
+            );
         }
         Ok(())
     })?;
     out.backup = career.save(root)?;
-    out.moved = plan.moves;
+    out.moved = plan.slots;
+    out.races = plan.races;
     READ.lock().unwrap_or_else(PoisonError::into_inner).remove(save);
     Ok(out)
 }
