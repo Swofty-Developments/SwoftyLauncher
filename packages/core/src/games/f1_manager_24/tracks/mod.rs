@@ -8,6 +8,7 @@ pub mod cameras;
 pub mod careers;
 pub mod component;
 pub mod generate;
+pub mod info;
 pub mod loading;
 pub mod minimap;
 pub mod reverse;
@@ -297,6 +298,9 @@ pub struct Track {
     pub art: BTreeMap<String, String>,
     #[serde(default)]
     pub db: BTreeMap<String, Value>,
+    /// What the Circuits screens say about the track ([`info::Info`]); the record's own `db` wins over it.
+    #[serde(default)]
+    pub info: Option<info::Info>,
     /// The names in other languages, by the game's culture code.
     #[serde(default)]
     pub translations: BTreeMap<String, Names>,
@@ -1059,12 +1063,25 @@ fn slot_changes(
     if let Some(km) = track.length_km {
         values.insert("TrackLength".into(), json!(km));
     }
+    let extra = track
+        .info
+        .as_ref()
+        .map(|i| info::plan(i, id, from, tables, target == Target::Game))
+        .unwrap_or_else(|| info::Plan {
+            after: slot.is_new().then(|| info::scaled(id, from, tables)).flatten().into_iter().collect(),
+            ..info::Plan::default()
+        });
+    out.extend(extra.before);
+    for (k, v) in extra.values {
+        values.entry(k).or_insert(v);
+    }
     if !values.is_empty() {
         out.push((
             "races_tracks_values".to_owned(),
             set("Races_Tracks", &[("TrackID", json!(id))], values),
         ));
     }
+    out.extend(extra.after);
     let weather = "RainMin, RainMax, TemperatureMin, TemperatureMax, TemperatureSkew";
     let mut templates = Vec::new();
     if !slot.raced {
