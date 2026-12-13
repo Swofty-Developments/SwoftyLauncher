@@ -17,7 +17,7 @@ use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::addons::builtin::CORE_ID;
-use swofty_core::games::{Conflict, CoreOption, NotReady, Setup, Won};
+use swofty_core::games::{Conflict, CoreOption, NotReady, Won};
 use swofty_core::manifest::OptionType;
 use swofty_i18n::{tr, trf};
 
