@@ -471,12 +471,18 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             get stock() { return !!current.type.stock; },
             get pending() { return current.pending; },
             newCareer,
-            load,
+            loadGame: load,
             get types() { return list().map((t) => ({ id: t.id, addon: t.addon, key: t.key, name: t.name, year: t.year, stock: !!t.stock })); },
         };
-        const out = Object.defineProperties({}, Object.getOwnPropertyDescriptors(view));
+        const out = {};
+        const configurable = (descriptors) => {
+            for (const key of Object.keys(descriptors))
+                descriptors[key].configurable = true;
+            return descriptors;
+        };
         if (native)
-            Object.defineProperties(out, Object.getOwnPropertyDescriptors(native));
+            Object.defineProperties(out, configurable(Object.getOwnPropertyDescriptors(native)));
+        Object.defineProperties(out, configurable(Object.getOwnPropertyDescriptors(view)));
         return Object.freeze(out);
     }
 
