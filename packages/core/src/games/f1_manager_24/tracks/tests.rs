@@ -144,6 +144,22 @@ fn the_schema_takes_cooked_levels_by_package_name() {
 }
 
 #[test]
+fn the_schema_takes_a_cameras_file() {
+    use crate::games::f1_manager_24::build::schema::check;
+    let schema = schema();
+    let with =
+        |cameras: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "cameras": cameras });
+    assert_eq!(check(&schema, &with(json!("cameras/jerez.cameras.json"))), Ok(()));
+    assert!(check(&schema, &with(json!("cameras/jerez.txt"))).is_err());
+    assert!(check(&schema, &with(json!(3))).is_err());
+    let track: Track = serde_json::from_value(with(json!("cameras/x.json"))).unwrap();
+    assert_eq!(track.cameras.as_deref(), Some("cameras/x.json"));
+    let track: Track =
+        serde_json::from_value(json!({ "slot": "bahrain", "base": "bahrain", "name": "X" })).unwrap();
+    assert_eq!(track.cameras, None);
+}
+
+#[test]
 fn a_track_runs_its_sessions_by_day_or_night() {
     use crate::games::f1_manager_24::build::schema::check;
     let schema = schema();
@@ -1094,6 +1110,81 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
         !pictures.iter().any(|k| k.contains(".minimap.")),
         "a track with its own scenery takes none of the base's minimaps: {pictures:?}"
     );
+}
+
+/// A record with a `cameras` file gets the base's level with its cameras moved and its line kept; the same record
+/// without one leaves the base's level alone.
+#[test]
+fn the_real_bahrain_places_a_cameras_file_and_is_left_alone_without_one() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let stock = paks
+        .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    let line = |data: &[u8]| {
+        let z = Zen::parse(data).unwrap();
+        let at = z
+            .exports()
+            .iter()
+            .position(|e| e.name == "RaceTrackSpline")
+            .unwrap();
+        z.export_data(at).unwrap().to_vec()
+    };
+    let nodes = component::Component::parse(&line(&stock)).unwrap().nodes;
+    let p = |i: usize| nodes[i].pos;
+    let up = |i: usize, h: f64| [p(i)[0], p(i)[1], p(i)[2] + h];
+    let dir = Dir::new("cameras");
+    let file = json!({
+        "main": [
+            { "at": up(0, 500.0), "look": p(5), "from": p(0), "to": p(50) },
+            { "at": up(50, 500.0), "look": p(55), "from": p(50), "to": p(0) }
+        ],
+        "helicams": [{ "at": up(20, 5000.0), "start": p(20), "tangent": [1000.0, 0.0, 0.0] }]
+    });
+    dir.file("cameras/c.json", file.to_string().as_bytes());
+    let on = vec![addon(&dir.0)];
+    let resolved = Resolved::default();
+    let build = |data: Value| {
+        let r = record(&on[0], data);
+        let cx = Ctx {
+            stock: &paks,
+            on: &on,
+            resolved: &resolved,
+            work: &dir.0,
+            culture: None,
+            core: &serde_json::Map::new(),
+        };
+        let mut out = Out::default();
+        Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+        out
+    };
+    let level_of = |out: &Out| {
+        out.packages
+            .iter()
+            .find(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+            .map(|p| p.data.clone())
+    };
+    let placed = build(
+        json!({ "slot": "bahrain", "base": "bahrain", "name": "Bahrain", "cameras": "cameras/c.json" }),
+    );
+    assert!(placed.warnings.is_empty(), "{:?}", placed.warnings);
+    assert!(
+        placed
+            .lines
+            .iter()
+            .any(|l| l.ends_with("places its cameras from cameras/c.json")),
+        "{:?}",
+        placed.lines
+    );
+    let level = level_of(&placed).unwrap();
+    assert!(level != stock);
+    assert!(line(&level) == line(&stock));
+    cameras::check(&level).unwrap();
+    let plain = build(json!({ "slot": "bahrain", "base": "bahrain", "name": "Bahrain" }));
+    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+    assert!(level_of(&plain).is_none());
 }
 
 /// An added level no container of the addon holds leaves the base's scenery as it is, and the rest still builds.

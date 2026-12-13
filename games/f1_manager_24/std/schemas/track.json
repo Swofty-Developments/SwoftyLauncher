@@ -206,6 +206,11 @@
         }
       }
     },
+    "cameras": {
+      "description": "A path in the addon to a `.json` file placing the race view's cameras on the track (`tools/f1m-ue/cameras.py` makes one from a port's camera export). The base level's broadcast cameras each cover a stretch of the race line, the helicopter flies between waypoints, and a static shot holds one view; the file gives, in the level's frame (centimetres, Unreal axes) and in driving order, `main` shots that cover the lap between them, `optional`, `statics` and `pit` shots, a `start` shot, the `wire` camera's stretch of straight and the `helicams` waypoints. A shot is `{ \"at\": [x, y, z], \"look\": [x, y, z], \"from\": [x, y, z], \"to\": [x, y, z] }`: where the camera stands, what it looks at first, and the stretch it covers from the line's point nearest `from` to that nearest `to`; a helicam is `{ \"at\", \"start\", \"tangent\" }`. The base's cameras take the shots in turn. Left out, the cameras stay where the base has them, on the same stretches of the line (by place on the base's scenery, by share of the lap under scenery of the addon's own).",
+      "type": "string",
+      "pattern": "\\.json$"
+    },
     "levels": {
       "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels stay unless `keep` says otherwise; every other base level goes, its full-screen map too. Left out, or when an added level is in no container of the addon's `paks/`, the base track's scenery stays as it is. Only the bases built as a World Composition take it: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar.",
       "type": "object",
