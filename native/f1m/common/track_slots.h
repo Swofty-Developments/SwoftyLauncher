@@ -15,7 +15,7 @@
 #define SWOFTY_F1M_TRACK_SLOTS_MAX 64
 #define SWOFTY_F1M_TRACK_NAME_MAX 63
 #define SWOFTY_F1M_TRACK_FIRST_ID 29
-#define SWOFTY_F1M_TRACK_LAST_ID 254
+#define SWOFTY_F1M_TRACK_LAST_ID 127
 #define SWOFTY_F1M_TRACK_STOCK 30
 #define SWOFTY_F1M_TRACK_PREFIX "ERaceTrack::"
 #define SWOFTY_F1M_TRACK_OBJECT_FLAGS 0x45u
@@ -99,7 +99,8 @@ static inline int swofty_f1m_track_ident(const char *s)
 }
 
 /* 1 when the slots are valid: names are ASCII identifiers of at most 63 characters, unique and not a stock name (nor
-   ERaceTrack_MAX or MAX, the names UE takes for the enum's MAX), ids are 29..254, unique and in ascending order. Else 0 with the reason in why. */
+   ERaceTrack_MAX or MAX, the names UE takes for the enum's MAX), ids are 29..127 (a save's header keeps the track id
+   as a signed int8), unique and in ascending order. Else 0 with the reason in why. */
 static inline int swofty_f1m_track_slots_check(const SwoftyF1mTrackSlot *s, int n, char *why, size_t cap)
 {
     if (n < 0 || n > SWOFTY_F1M_TRACK_SLOTS_MAX) {

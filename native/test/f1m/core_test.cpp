@@ -244,9 +244,9 @@ static void table()
     in.loader.clear();
     t.compute(in);
     expect(has(t.status("track.slots").reason, "the loader did not apply it"), "track.slots with no word from the loader");
-    in.loader["track.slots"] = "unavailable: track_slots: entry 0 (Autopolis): id 28 is outside 29..254";
+    in.loader["track.slots"] = "unavailable: track_slots: entry 0 (Autopolis): id 28 is outside 29..127";
     t.compute(in);
-    expect(t.status("track.slots").reason == "track_slots: entry 0 (Autopolis): id 28 is outside 29..254",
+    expect(t.status("track.slots").reason == "track_slots: entry 0 (Autopolis): id 28 is outside 29..127",
            "track.slots: the loader's reason");
     in.loader["track.slots"] = "ok";
     t.compute(in);

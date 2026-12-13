@@ -34,8 +34,9 @@ pub const CAPABILITIES: [&str; 8] = [
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
-/// names of the stock enum.
-pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=254;
+/// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
+/// back negative.
+pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=127;
 /// The longest name [`TRACK_SLOTS`] takes.
 pub const TRACK_SLOT_NAME_MAX: usize = 63;
 /// The names `ERaceTrack` has already, and the two the game takes for its MAX.

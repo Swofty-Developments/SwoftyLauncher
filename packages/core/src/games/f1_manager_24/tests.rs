@@ -1836,11 +1836,12 @@ fn track_slot(name: &str, id: u8) -> native::TrackSlot {
 fn track_slots_take_new_identifiers_at_29_and_up() {
     assert_eq!(native::track_slots_problem(&[]), None);
     assert_eq!(
-        native::track_slots_problem(&[track_slot("Autopolis", 29), track_slot("_Jerez2", 254)]),
+        native::track_slots_problem(&[track_slot("Autopolis", 29), track_slot("_Jerez2", 127)]),
         None
     );
     for bad in [
         vec![track_slot("Autopolis", 28)],
+        vec![track_slot("Autopolis", 128)],
         vec![track_slot("Autopolis", 255)],
         vec![track_slot("9Lives", 29)],
         vec![track_slot("Twin Ring", 29)],

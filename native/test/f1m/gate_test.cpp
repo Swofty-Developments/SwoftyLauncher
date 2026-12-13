@@ -88,14 +88,15 @@ static void arm_slots()
                 STEAM, &a) == SWOFTY_F1M_ARM_UNREADABLE,
            "a second track_slots key is unreadable");
 
-    expect(slots_why({{"Autopolis", 29}, {"_Jerez2", 254}}).empty(), "identifiers at 29..254 in order are valid");
+    expect(slots_why({{"Autopolis", 29}, {"_Jerez2", 127}}).empty(), "identifiers at 29..127 in order are valid");
     expect(slots_why({}).empty(), "no slots is valid");
     struct Bad {
         std::vector<SwoftyF1mTrackSlot> slots;
         const char *says;
     } bads[] = {
-        {{{"Autopolis", 28}}, "outside 29..254"},
-        {{{"Autopolis", 255}}, "outside 29..254"},
+        {{{"Autopolis", 28}}, "outside 29..127"},
+        {{{"Autopolis", 128}}, "outside 29..127"},
+        {{{"Autopolis", 255}}, "outside 29..127"},
         {{{"9Lives", 29}}, "not an identifier"},
         {{{"Twin Ring", 29}}, "not an identifier"},
         {{{"", 29}}, "not an identifier"},
