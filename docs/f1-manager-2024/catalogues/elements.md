@@ -17,7 +17,7 @@ A [`ui.element`](/f1-manager-2024/registries/ui-element) record names a stock el
 | `race.red_flag_banner` | race view | `weekend.top` | The red flag pop-up |
 | `race.drs_banner` | race view | `weekend.top` | The DRS enabled / disabled pop-up |
 | `race.track_banner` | race view | `weekend.top` | The track conditions pop-up |
-| `race.fastest_lap` | race view | `weekend.top` | The fastest lap pop-up |
+| `race.fastest_lap` | race view | `weekend.top` | The fastest lap pop-up, which the game shows only when one of the player's drivers sets the session's fastest lap. For every new fastest lap, use `overlay` and the `fastest-lap` event |
 | `race.penalty_banner` | race view | `weekend.top` | The penalty pop-up |
 | `race.chequered_banner` | race view | `weekend.top` | The chequered flag pop-up |
 | `race.winner_banner` | race view | `weekend.top` | The pop-up for the winner as the session ends |

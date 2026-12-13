@@ -31,7 +31,7 @@ game ─▶ every view: Frontend.html, TeamManagement.html, RaceWeekend.html, �
                        ├─ loads the game's DataStore, Input, Focus
                        ├─ adds the SWOFTY menu, the menu.page and menu.entry records and the track records
                        ├─ calls each addon's load(std), in load order
-                       └─ after the app's first render: the overlays and the SWOFTY button
+                       └─ after the app's first render: the overlays, the SWOFTY buttons and the home panel
 ```
 
 ## The hook
@@ -73,9 +73,9 @@ warning: the game's js/config/RequireConfig.js is 312 bytes, not the 98 of the o
 Each view is its own page with its own JavaScript. The loader starts in each one, and calls each addon's [`load(std)`](/f1-manager-2024/runtime/) in each one.
 
 ```text
-Frontend.html          the main menu: new career, load, options. The SWOFTY button is here.
-TeamManagement.html    the team hub between sessions: calendar, car, staff, finances
-RaceWeekend.html       practice, qualifying, sprint and race
+Frontend.html          the main menu: new career, load, options. The SWOFTY button and the home panel are here.
+TeamManagement.html    the team hub between sessions: calendar, car, staff, finances. SWOFTY is in its options menu.
+RaceWeekend.html       practice, qualifying, sprint and race. SWOFTY is in its options menu.
 LiveView.html          the live driver camera panel
 MinimapContent.html    the minimap
 Credits.html           the credits
@@ -93,8 +93,8 @@ cores/f1_manager_24/
 ├── core.json                  the versions, { "core": "0.2.0", "std": "1.0.0" }
 ├── std.js                     swofty/std: VERSION, ready, and forAddon(id), one addon's std object
 ├── std/                       elements, fonts, images, race, strings: the runtime registries and std.race
-├── lib/                       log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge
-├── css/core.css               the areas and the SWOFTY menu
+├── lib/                       log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home
+├── css/core.css               the areas, the SWOFTY menu and the home panel
 └── img/swofty.svg             the SWOFTY button's icon
 ```
 
@@ -115,7 +115,7 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
     {
       "id": "swofty.hello-weekend",
       "name": "Hello Weekend",
-      "version": "0.2.0",
+      "version": "0.2.2",
       "author": "Swofty",
       "kind": ["ui"],
       "order": 0,
@@ -152,7 +152,7 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       }
     ],
     "ui.element": [
-      { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "replace", "component": "FastestLapBanner" } }
+      { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "overlay", "component": "FastestLapBanner" } }
     ]
   },
   "home": {
@@ -180,7 +180,7 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
 +102.0s POST set {"addon":"swofty.hello-weekend","key":"corner","value":"bottom-left"}
 ```
 - **`home`** is what F1 25's home screen shows, for the core's main menu panel: the launcher's version, whether you are signed in with Discord, your name and avatar, the latest Swofty video, and how many players are online. The build takes what the launcher has cached and puts the avatar and the video's thumbnail in the pak under `swofty/home/`, as PNG or JPEG. An avatar that is neither is left out, and so is a video without a thumbnail.
-- **`bridge.home`**, while Play serves the bridge, gives the same JSON fresh, read again every five minutes, with each picture at `bridge.home/<name>?v=<version>`; `404` until the launcher has the data. **`bridge.open`** takes `POST { "url" }` and opens a YouTube video in the browser: `400` for any other URL, `429` within 3 s of the last one.
+- **`bridge.home`**, while Play serves the bridge, gives the same JSON fresh, read again every five minutes, with each picture at `bridge.home/<name>?v=<version>`; `404` until the launcher has the data. The core's panel reads it at start and every minute, and uses the registry's `home` until then. **`bridge.open`** takes `POST { "url" }` and opens a YouTube video in the browser: `400` for any other URL, `429` within 3 s of the last one.
 - **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
 - An addon's `options` in `swofty.json` are `option` records here.
 - Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.

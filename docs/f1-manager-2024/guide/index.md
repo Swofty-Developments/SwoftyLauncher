@@ -7,7 +7,7 @@ description: What Swofty Launcher does for F1 Manager 2024. Play builds your add
 
 Swofty Launcher runs [F1 Manager 2024](https://store.steampowered.com/app/2591280/) with addons. **Play** builds the addons that are on into one pak set, puts it in the game's own `Saved/Paks` folder and starts the game. The game folder is never changed. The files stay between sessions, and the game has your addons however it starts, from the launcher or from Steam's library. **Remove addon files** takes them back out.
 
-In the game, **Swofty Std**, the standard library, applies the addons and adds a **SWOFTY** button to the main menu. It opens the **SWOFTY** menu: the addons that are on, the custom tracks and the log.
+In the game, **Swofty Std**, the standard library, applies the addons and adds **SWOFTY** to the main menu and to the options menu. It opens the **SWOFTY** menu, a page like the game's **Settings**: the addons that are on and their options, the custom tracks and the log. The main menu also shows who is signed in to Swofty Launcher and the latest Swofty video.
 
 ## What addons do
 
@@ -21,7 +21,7 @@ An addon declares **records**: a custom track, a change to the game's database f
 - **The Epic Games Store build** on Windows. Play starts its exe.
 - **The Library**: install addons from a zip or a folder, turn them on and off, uninstall them.
 - **Remove addon files**, in **Settings**, and `swofty --game f1_manager_24 restore`.
-- **The SWOFTY menu** in game, with the addons that are on and the log.
+- **The SWOFTY menu** in game, with the addons that are on, their options and the log, and the main menu's [home panel](/f1-manager-2024/guide/playing#the-home-panel).
 - **The DB Editor** for career saves.
 
 F1 25's and Overcooked 2's addons and data stay as they are. F1 Manager 2024 keeps its own under `$DATA/games/f1_manager_24/`.

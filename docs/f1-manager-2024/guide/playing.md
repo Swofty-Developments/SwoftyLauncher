@@ -210,23 +210,39 @@ With nothing placed, it says `restored: nothing of the launcher's is left in …
 
 ## The SWOFTY menu
 
-With Swofty Std in the build, the game's main menu has a **SWOFTY** button in its row of small buttons, next to **Options** and **Credits**.
+With Swofty Std in the build, the **SWOFTY** menu opens from:
 
-![The F1 Manager 2024 main menu with the SWOFTY button at the end of its bottom row](/screenshots/f1-manager-2024/main-menu-swofty.png)
+- the **SWOFTY** button on the main menu, in its row of small buttons next to **Options** and **Credits**.
+- **SWOFTY** after **SETTINGS** in the options menu, which the cog or **Esc** opens at Home, in a race weekend and in a race.
+- an addon, with [`std.menu.open()`](/f1-manager-2024/runtime/menu).
 
-It opens the **SWOFTY** menu:
+![The main menu's bottom row, with the SWOFTY button at its end](/screenshots/f1-manager-2024/main-menu-swofty-button.png)
 
-- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once in every screen and is saved with the Library's settings, so the next start keeps it. An addon that failed shows its error.
+![The options menu: Resume, Save, Load, Settings, SWOFTY, Help Screen, Quit to Main Menu](/screenshots/f1-manager-2024/options-menu-swofty.png)
+
+It is a page like the game's **Settings**, with a tab for each page along the top and the focused row's description under the page:
+
+- **Addons**: every addon that is on, with its version and author, and its options as the game's own check boxes, steppers and sliders. A change applies at once in every screen and is saved with the Library's settings, so the next start keeps it. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
+- A page for each addon that adds one.
 - **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
-- A page for each addon that adds one.
 
-![The SWOFTY menu's About page: Swofty Std v1.0.0, Swofty Core v0.2.0, Swofty Launcher v1.11.4](/screenshots/f1-manager-2024/swofty-menu-about.png)
+**LB** and **RB**, **Q** and **E**, or a click switch tabs. Up and down move through the rows, and left, right or **A** change the focused option. **B** or **Esc** goes back, to the options menu when it opened from there.
 
-**LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it. On the **Addons** page, up and down select an option, and left, right or **A** change it.
+<!-- TODO(docs): the page is the uicore lane's 70fd78049 (core/lib/menu.js, lib/entry.js), in feat since 981c22666, proven in uicore run7 at the main menu, at Home and in a race weekend. The two shots are uicore's docs-safe crops (proof/uicore/run7/docs/main-menu-swofty-button.png, options-menu-swofty.png); the full main menu shot is gone because its Continue card is swofty's own career. A shot of the page itself waits for uicore's full-frame shots: not proof/uicore/run7/*.png, which show swofty's career and a test addon's debug line. -->
 
-<!-- TODO(docs): the main menu shot is proof/uicore/std-02 (2026-12-12); About is the uicore lane's run5 after 5588574d9 (proof/uicore/run5-05, cropped to the menu, which leaves out its debug line). Its Addons shot (02) shows the broadcast overlay, which stays out of the docs until swofty clears the DaniGu port: an Addons shot needs a run without it. -->
+## The home panel
+
+The main menu has a panel under its news carousel: the Discord account signed in to Swofty Launcher, or `Not signed in`, the launcher's version, and the latest Swofty video.
+
+![The home panel: Discord, Not signed in, Swofty Launcher 1.11.7, and the latest video, I Made F1 1990 in F1 25](/screenshots/f1-manager-2024/home-panel.png)
+
+- While Play runs, it also shows how many are playing, such as `Swofty Launcher 1.11.7  ·  12 currently playing`, and takes the launcher's data again every minute.
+- **RB** (**E**), or a click on the video, opens it in the browser, at most once every 3 seconds.
+- [**Home screen video**](/using/settings#general) off leaves the video out, from the next time you press **Play**.
+
+<!-- TODO(docs): the panel is the uicore lane's 981c22666 (core/lib/home.js: metaLine, account, video, POLL_MS, OPEN_GAP_MS, WATCH_INPUT UI_TabNext), the data the bridge lane's 8cdc7ebf7 (f1_manager_24/home.rs, show_video = the Home screen video setting); see internals.md, The registry. Shot: uicore's docs-safe crop proof/uicore/run7/docs/home-panel.png. The player count is not in a shot yet. -->
 
 ## Troubleshooting
 
