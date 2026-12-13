@@ -88,6 +88,8 @@ pub struct Round {
     pub name: String,
     /// The country whose flag it shows, by CountryID.
     pub country: Option<i64>,
+    /// That country in words, for a search.
+    pub place: String,
     /// The custom track it is at, by its place in the list of custom tracks.
     pub custom: Option<usize>,
     /// The TrackID whose stock photo it shows: its own track's, or a custom track's base.
@@ -102,6 +104,8 @@ pub struct Choice {
     pub track: i64,
     pub name: String,
     pub country: Option<i64>,
+    /// That country in words, for a search.
+    pub place: String,
     pub custom: Option<usize>,
     pub photo: i64,
     /// The round of the season at it already, by RaceID.
@@ -168,6 +172,11 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
         .prepare("SELECT CountryID, EnumName FROM Countries")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(sql)?;
+    let place_of = |country: Option<i64>| -> String {
+        country
+            .and_then(|c| countries.iter().find(|(id, _)| *id == c))
+            .map_or_else(String::new, |(_, n)| names::spaced(&names::pretty(n)))
+    };
     let stock_country = |track: i64| tracks.iter().find(|t| t.0 == track).and_then(|t| t.2);
     let custom_of = |track: i64| customs.iter().position(|c| c.slot == track);
     let looks = |track: i64| -> (String, Option<i64>, Option<usize>, i64) {
@@ -204,6 +213,7 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
         .enumerate()
         .map(|(n, (race, day, track, state))| {
             let (name, country, custom, photo) = looks(*track);
+            let place = place_of(country);
             let round = n as i64 + 1;
             Round {
                 race: *race,
@@ -212,6 +222,7 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
                 track: *track,
                 name,
                 country,
+                place,
                 custom,
                 photo,
                 fixed: calendar::started(*state, round),
@@ -233,6 +244,7 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
                 track: id,
                 name,
                 country,
+                place: place_of(country),
                 custom,
                 photo,
                 race: rounds.iter().find(|r| r.track == id).map(|r| r.race),
