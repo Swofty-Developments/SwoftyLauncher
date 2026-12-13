@@ -146,7 +146,7 @@ impl Shell {
                         tr("Addon files"),
                         tr("Remove addon files"),
                         trf!(
-                            "Swofty Launcher keeps {files} in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder itself is never changed. Removing takes them out; Play or an addon change puts them back.",
+                            "Swofty Launcher keeps {files} in {game}'s Saved folder in your app data, where the game loads mods from, so it has your addons however it starts. The game folder is never changed, except for Swofty Std native's files while an addon that needs them is on. Removing takes them all out; Play or an addon change puts them back.",
                             files = files,
                             game = name
                         ),
@@ -170,7 +170,7 @@ impl Shell {
             }
             _ => SettingRow::new(tr("Addon files"))
                 .description(trf!(
-                    "None kept yet. Turning an addon on or pressing Play puts them in {game}'s Saved folder in your app data, where the game loads mods from. The game folder itself is never changed.",
+                    "None kept yet. Turning an addon on or pressing Play puts them in {game}'s Saved folder in your app data, where the game loads mods from. The game folder is never changed, except for Swofty Std native's files while an addon that needs them is on.",
                     game = name
                 ))
                 .control(ValuePill::new(tr("None"))),

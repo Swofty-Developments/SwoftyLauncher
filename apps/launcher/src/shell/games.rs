@@ -1009,7 +1009,7 @@ impl Shell {
             Setup::KeptFiles { outside: true, .. } => (
                 tr("Remove addon files?"),
                 trf!(
-                    "Takes every file Swofty Launcher placed back out of {game}'s Saved folder in your app data. The game folder is never changed. Play or an addon change puts your addons back.",
+                    "Takes every file Swofty Launcher placed back out of {game}'s Saved folder in your app data, and Swofty Std native's files out of the game folder. Play or an addon change puts your addons back.",
                     game = name
                 ),
                 tr("Remove"),

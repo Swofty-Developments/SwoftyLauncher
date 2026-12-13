@@ -182,17 +182,18 @@ Open **Settings → Game**. With F1 Manager 2024 picked, its group comes after *
 F1 Manager 2024
 Addon files                                                           Remove addon files
 Swofty Launcher keeps 3 addon files in F1 Manager 2024's Saved folder in your app data, where the game
-loads mods from, so it has your addons however it starts. The game folder itself is never changed.
-Removing takes them out; Play or an addon change puts them back.
+loads mods from, so it has your addons however it starts. The game folder is never changed, except for
+Swofty Std native's files while an addon that needs them is on. Removing takes them all out; Play or an
+addon change puts them back.
 ```
 
-With no files placed, **Addon files** says `None kept yet. Turning an addon on or pressing Play puts them in F1 Manager 2024's Saved folder in your app data, where the game loads mods from. The game folder itself is never changed.`
+With no files placed, **Addon files** says `None kept yet. Turning an addon on or pressing Play puts them in F1 Manager 2024's Saved folder in your app data, where the game loads mods from. The game folder is never changed, except for Swofty Std native's files while an addon that needs them is on.`
 
 Press **Remove addon files**:
 
 ```text
 Remove addon files?
-Takes every file Swofty Launcher placed back out of F1 Manager 2024's Saved folder in your app data. The game folder is never changed. Play or an addon change puts your addons back.
+Takes every file Swofty Launcher placed back out of F1 Manager 2024's Saved folder in your app data, and Swofty Std native's files out of the game folder. Play or an addon change puts your addons back.
                                                                   [REMOVE]  [CANCEL]
 ```
 
