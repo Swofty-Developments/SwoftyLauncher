@@ -25,7 +25,8 @@ label that puts the folder in its own cook chunk.
   "fit", "offset": [x, y, z] cm}; "fit" scales the game asset's size (from the table or --catalog, catalog.py's
   output from the game's asset registry) to the placement's. A glb image that is a stock texture (extras.stock or
   uri "stock:<id>") becomes a reference to the game texture its table entry names, the same way.
-- Actors: StaticMeshActor, static, no collision (the race sim drives the race line, not physics).
+- Actors: StaticMeshActor, static. Surface meshes (asphalt, kerbs, grass, gravel...) collide and carry the game's
+  physical materials (editor/surfaces.py); everything else has no collision.
 """
 
 import argparse
@@ -40,6 +41,9 @@ import unreal
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import glb  # noqa: E402
+
+sys.path.insert(0, HERE)
+import surfaces  # noqa: E402
 
 ROOT = '/Game/SwoftyTracks'
 GLTF_MI = '/Interchange/gltf/MaterialInstances_MR/'
@@ -503,6 +507,8 @@ def build(a):
             actors += 1
     report['actors'] = actors
     report['substitutions'] = substitutions(a.substitutions, table)
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    report['surfaces'] = surfaces.apply(eas.get_all_level_actors())
     les.save_current_level()
     label(root, name)
     unreal.EditorAssetLibrary.save_directory(root)
