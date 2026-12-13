@@ -250,17 +250,17 @@ pub fn line(a: &CareerAtRisk) -> String {
 /// The track of the installed addon `addon` in the data folder `root`, on or off: its first `track` record as the
 /// build reads it.
 pub fn installed_track(root: &Path, addon: &str) -> Result<Track> {
+    installed_track_with(root, addon, &Std::find().schemas)
+}
+
+fn installed_track_with(root: &Path, addon: &str, schemas: &Schemas) -> Result<Track> {
     let folder = Folder::new(root);
     let found = folder
         .installed()
         .into_iter()
         .find(|a| a.id == addon)
         .ok_or_else(|| Error::Other(format!("{addon} is not installed")))?;
-    let resolved = records::resolve(
-        std::slice::from_ref(&found),
-        &Std::find().schemas,
-        &Picks::default(),
-    );
+    let resolved = records::resolve(std::slice::from_ref(&found), schemas, &Picks::default());
     let record = resolved.of("track").first().ok_or_else(|| {
         let why: Vec<&str> = resolved.dropped.iter().map(|d| d.text.as_str()).collect();
         Error::Other(match why.is_empty() {
@@ -310,11 +310,17 @@ pub struct Migrated {
 /// folder `root`'s backups. A slot that more than one addon had comes back in `questions` until `answers` (slot, id)
 /// settles it. Each track it moves to has to be installed in `root` with its new id. Refuses while the game runs.
 pub fn migrate_stock_slot_rounds(root: &Path, save: &Path, answers: &[(i64, i64)]) -> Result<Migrated> {
-    migrate_slots(root, save, answers, None)
+    migrate_slots(root, save, answers, None, &Std::find().schemas)
 }
 
 /// [`migrate_stock_slot_rounds`], leaving every slot not in `only` alone when it is given.
-fn migrate_slots(root: &Path, save: &Path, answers: &[(i64, i64)], only: Option<&[i64]>) -> Result<Migrated> {
+fn migrate_slots(
+    root: &Path,
+    save: &Path,
+    answers: &[(i64, i64)],
+    only: Option<&[i64]>,
+    schemas: &Schemas,
+) -> Result<Migrated> {
     if saves::game_running() {
         return Err(Error::Other(
             "F1 Manager 2024 is running: close it to change a career".into(),
@@ -347,7 +353,7 @@ fn migrate_slots(root: &Path, save: &Path, answers: &[(i64, i64)], only: Option<
             .iter()
             .find(|m| m.to == *to)
             .ok_or_else(|| Error::Other(format!("no addon has track {to}")))?;
-        let track = installed_track(root, known.addon).map_err(|e| {
+        let track = installed_track_with(root, known.addon, schemas).map_err(|e| {
             Error::Other(format!(
                 "{} needs its update to move this career: {e}",
                 known.name
@@ -488,8 +494,18 @@ pub fn to_migrate_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<
 /// choice on its own, the others with the id `answers` (career key, slot, id) gives. A career whose question has no
 /// answer, or whose answer is an addon that is off, is left. Gives a line for each save moved.
 pub fn migrate_all(root: &Path, saves_dir: &Path, answers: &[(String, i64, i64)]) -> Result<Vec<String>> {
+    migrate_all_with(root, saves_dir, answers, &Std::find().schemas)
+}
+
+/// [`migrate_all`] with the registries' `schemas`.
+pub fn migrate_all_with(
+    root: &Path,
+    saves_dir: &Path,
+    answers: &[(String, i64, i64)],
+    schemas: &Schemas,
+) -> Result<Vec<String>> {
     let mut lines = Vec::new();
-    for c in to_migrate(root, saves_dir) {
+    for c in to_migrate_with(root, saves_dir, schemas) {
         let to = match c.choices.as_slice() {
             [only] => Some(only.clone()),
             _ => answers
@@ -501,7 +517,7 @@ pub fn migrate_all(root: &Path, saves_dir: &Path, answers: &[(String, i64, i64)]
             continue;
         };
         for save in &c.saves {
-            let done = migrate_slots(root, save, &[(c.slot, to.to)], Some(&[c.slot]))?;
+            let done = migrate_slots(root, save, &[(c.slot, to.to)], Some(&[c.slot]), schemas)?;
             if !done.moved.is_empty() {
                 lines.push(format!(
                     "{}: the {} rounds are {} now ({} round(s)); the save before is in the backups",
