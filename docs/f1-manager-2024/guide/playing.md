@@ -1,6 +1,6 @@
 ---
 title: Playing with the launcher
-description: Pick F1 Manager 2024 in the bottom-left of the launcher, install and turn on addons in the Library, and press Play. Play puts the addons in the game's Saved/Paks folder, where they stay until Remove addon files takes them out. The game folder is never changed.
+description: Pick F1 Manager 2024 in the bottom-left of the launcher, install and turn on addons in the Library, and press Play. Play puts the addons in the game's Saved/Paks folder, where they stay until Remove addon files takes them out. The game folder is never changed, except for Swofty Std native's files while an addon that needs them is on.
 ---
 
 # Playing with the launcher
