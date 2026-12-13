@@ -22,6 +22,8 @@ uelane <lane> <command>:
   jobs                        your jobs, and the queue
   tail <path> [lines]         the end of a log or file (logs/run-<job>.log is a job's own)
   cancel <job>                drop a queued job or stop a running one of yours
+  rm-stub /Game/<path>        delete an asset (its .uasset/.uexp/.ubulk/.uptnl) from YOUR lane's project copy: a stub an importer made at
+                              a game path, which placeholders.py then refuses; never under /Game/Swofty/ or /Game/SwoftyTracks/
   ls [path]   rm <path>       list, or delete, under in/ out/ logs/ work/ scripts/
   lease [minutes]             keep the box up while you work (up to 240; idle stops it after 30 minutes)
   status                      slots, queue, memory, disk
@@ -185,6 +187,19 @@ switch ($verb) {
         if (-not (Test-Path $p)) { Fail "no $($rest[0])" }
         Remove-Item -Recurse -Force $p
         "removed $($rest[0])"
+    }
+    'rm-stub' {
+        if ($rest.Count -ne 1) { Fail 'rm-stub /Game/<folder>/<asset>, such as /Game/MasterMaterials/Cars/m_car_bodywork' }
+        $g = $rest[0]
+        if ($g -notmatch '^/Game/[A-Za-z0-9_]+(/[A-Za-z0-9_]+)+$') { Fail "bad game path $g" }
+        if ($g -match '^/Game/(Swofty|SwoftyTracks)/') { Fail 'what we ship is removed with rm under work/, not here' }
+        $base = Join-Path $L.Project ('Content\' + $g.Substring(6).Replace('/', '\'))
+        $gone = @()
+        foreach ($ext in '.uasset', '.uexp', '.ubulk', '.uptnl') {
+            if (Test-Path "$base$ext") { Remove-Item -Force "$base$ext"; $gone += "$g$ext" }
+        }
+        if (-not $gone.Count) { Fail "no $g in the project" }
+        "removed " + ($gone -join ', ')
     }
     'lease' {
         $m = 60
