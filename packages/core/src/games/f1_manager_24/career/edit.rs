@@ -539,7 +539,7 @@ impl Writer<'_> {
     }
 
     /// Keeps a change made to the database outside the writer, such as a bulk update, so the career counts as edited.
-    pub(super) fn noted(&mut self, edit: Edit, before: Cell) {
+    pub fn noted(&mut self, edit: Edit, before: Cell) {
         let label = self.label.clone();
         self.changes.push(Change::set(edit, before, label));
     }
