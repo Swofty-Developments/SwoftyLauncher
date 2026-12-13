@@ -1,5 +1,6 @@
-//! Races put on and taken off the current season's calendar, before its first race. A season's race ids follow
-//! the order of its days and carry on from the season before, the way the game numbers a calendar it makes.
+//! Races put on and taken off the current season's calendar, before its first race, and tracks swapped on the races
+//! not started yet. A season's race ids follow the order of its days and carry on from the season before, the way the
+//! game numbers a calendar it makes.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -19,7 +20,7 @@ pub const MAX_RACES: i64 = 24;
 const SEARCH_WEEKS: i64 = 52;
 
 /// The weather the game's template for a track gives a new race.
-struct Template {
+pub(super) struct Template {
     rain: f64,
     temperature: f64,
     week: i64,
@@ -27,7 +28,42 @@ struct Template {
     start: i64,
 }
 
-fn current_season(db: &Db) -> Result<i64> {
+/// The sessions of a race weekend, as the columns of `Races` name them.
+const SESSIONS: [&str; 3] = ["Practice", "Qualifying", "Race"];
+
+/// The weather columns of a race, each session's sky, temperature and rain flag; the flag comes last, after the sky
+/// it follows.
+fn weather_columns() -> Vec<String> {
+    SESSIONS
+        .iter()
+        .flat_map(|s| {
+            [
+                format!("WeatherState{s}"),
+                format!("Temperature{s}"),
+                format!("Rain{s}"),
+            ]
+        })
+        .collect()
+}
+
+/// The weather a race on the game's template `t` starts with, by column.
+fn weather(t: &Template) -> Vec<(String, Cell)> {
+    let state = sky(t.rain);
+    let temperature = Cell::Real((t.temperature * 10.0).round() / 10.0);
+    weather_columns()
+        .into_iter()
+        .map(|c| {
+            let v = match c.as_str() {
+                w if w.starts_with("WeatherState") => Cell::Int(state),
+                t if t.starts_with("Temperature") => temperature.clone(),
+                _ => Cell::Int(i64::from(state >= 8)),
+            };
+            (c, v)
+        })
+        .collect()
+}
+
+pub(super) fn current_season(db: &Db) -> Result<i64> {
     db.conn
         .query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get(0))
         .map_err(sql)
@@ -129,7 +165,7 @@ fn track_name(db: &Db, track: i64) -> Result<String> {
         .ok_or_else(|| Error::Other(format!("there is no track {track}")))
 }
 
-fn template(db: &Db, track: i64, name: &str) -> Result<Template> {
+pub(super) fn template(db: &Db, track: i64, name: &str) -> Result<Template> {
     db.conn
         .query_row(
             "SELECT (RainMin + RainMax) / 2.0, (TemperatureMin + TemperatureMax) / 2.0, WeekOfYear, WeekendType, \
@@ -158,7 +194,7 @@ fn first_sunday(year: i64) -> Option<i64> {
 
 /// The race day of a template's weekend in `year`: the Sunday of its week, or the day before for a weekend that
 /// starts on a Wednesday.
-fn usual_day(year: i64, t: &Template) -> Option<i64> {
+pub(super) fn usual_day(year: i64, t: &Template) -> Option<i64> {
     Some(first_sunday(year)? + 7 * t.week + t.start - 4)
 }
 
@@ -314,31 +350,18 @@ pub(super) fn add(w: &mut Writer, track: i64, day: Option<i64>) -> Result<i64> {
         .conn
         .query_row("SELECT coalesce(max(RaceID), 0) + 1 FROM Races", [], |r| r.get(0))
         .map_err(sql)?;
-    let state = sky(t.rain);
-    let rain = Cell::Int(i64::from(state >= 8));
-    let temperature = Cell::Real((t.temperature * 10.0).round() / 10.0);
-    let state = Cell::Int(state);
+    let forecast = weather(&t);
+    let mut values = vec![
+        ("RaceID", Cell::Int(next)),
+        ("SeasonID", Cell::Int(season)),
+        ("Day", Cell::Int(day)),
+        ("TrackID", Cell::Int(track)),
+        ("State", Cell::Int(0)),
+        ("WeekendType", Cell::Int(t.weekend)),
+    ];
+    values.extend(forecast.iter().map(|(c, v)| (c.as_str(), v.clone())));
     w.label(format!("Calendar: {name} added on {}", names::date(day)));
-    w.insert(
-        "Races",
-        &[
-            ("RaceID", Cell::Int(next)),
-            ("SeasonID", Cell::Int(season)),
-            ("Day", Cell::Int(day)),
-            ("TrackID", Cell::Int(track)),
-            ("State", Cell::Int(0)),
-            ("RainPractice", rain.clone()),
-            ("TemperaturePractice", temperature.clone()),
-            ("WeatherStatePractice", state.clone()),
-            ("RainQualifying", rain.clone()),
-            ("TemperatureQualifying", temperature.clone()),
-            ("WeatherStateQualifying", state.clone()),
-            ("RainRace", rain),
-            ("TemperatureRace", temperature),
-            ("WeatherStateRace", state),
-            ("WeekendType", Cell::Int(t.weekend)),
-        ],
-    )?;
+    w.insert("Races", &values)?;
     renumber(w.db(), season)?;
     w.db()
         .conn
@@ -387,6 +410,120 @@ pub(super) fn remove(w: &mut Writer, race: i64) -> Result<()> {
     renumber(w.db(), season)
 }
 
+/// The round of the race on `day` in `season`: how many of its races are on or before that day.
+fn round_of(db: &Db, season: i64, day: i64) -> Result<i64> {
+    db.conn
+        .query_row(
+            "SELECT count(*) FROM Races WHERE SeasonID = ?1 AND Day <= ?2",
+            [season, day],
+            |r| r.get(0),
+        )
+        .map_err(sql)
+}
+
+/// The day, track and state of the race `race` of `season`.
+fn race_of(db: &Db, race: i64, season: i64) -> Result<(i64, i64, i64)> {
+    let (in_season, day, track, state): (i64, i64, i64, i64) = db
+        .conn
+        .query_row(
+            "SELECT SeasonID, Day, TrackID, State FROM Races WHERE RaceID = ?1",
+            [race],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(sql)?
+        .ok_or_else(|| Error::Other(format!("there is no race {race}")))?;
+    if in_season != season {
+        return Err(Error::Other(format!(
+            "race {race} is in {in_season}: only the {season} calendar changes"
+        )));
+    }
+    Ok((day, track, state))
+}
+
+/// Why the track of a race in `state` can't change, or nothing when it can.
+pub(super) fn started(state: i64, round: i64) -> Option<String> {
+    match state {
+        0 => None,
+        2 => Some(format!("round {round} has been run")),
+        _ => Some(format!("round {round}'s weekend has started")),
+    }
+}
+
+/// Puts `track` on the race `race` of the current season, which hasn't started: the race keeps its day, its round and
+/// its format, and takes the weather of the game's template for `track`. When `track` is on another race of the season
+/// that hasn't started, the two races trade tracks and weather instead. `name` is what the player calls `track` when
+/// it isn't the slot's own name, as for a custom track.
+pub(super) fn swap(w: &mut Writer, race: i64, track: i64, name: Option<&str>) -> Result<()> {
+    let db = w.db();
+    let season = current_season(db)?;
+    let (day, here, state) = race_of(db, race, season)?;
+    let round = round_of(db, season, day)?;
+    if let Some(why) = started(state, round) {
+        return Err(Error::Other(why));
+    }
+    let to = match name {
+        Some(n) => n.to_owned(),
+        None => track_name(db, track)?,
+    };
+    if here == track {
+        return Err(Error::Other(format!("round {round} is already at {to}")));
+    }
+    let from = track_name(db, here)?;
+    let other: Option<(i64, i64, i64)> = db
+        .conn
+        .query_row(
+            "SELECT RaceID, Day, State FROM Races WHERE SeasonID = ?1 AND TrackID = ?2",
+            [season, track],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(sql)?;
+    let Some((other, other_day, other_state)) = other else {
+        let t = template(db, track, &to)?;
+        w.label(format!(
+            "Calendar: round {round} on {} goes from {from} to {to}",
+            names::shown(day)
+        ));
+        set(w, race, "TrackID", Cell::Int(track))?;
+        for (column, value) in weather(&t) {
+            set(w, race, &column, value)?;
+        }
+        return Ok(());
+    };
+    let other_round = round_of(db, season, other_day)?;
+    if let Some(why) = started(other_state, other_round) {
+        return Err(Error::Other(format!("{to} can't move: {why}")));
+    }
+    let mut columns = vec!["TrackID".to_owned()];
+    columns.extend(weather_columns());
+    let mut moves = Vec::new();
+    for column in &columns {
+        let a = db.cell("Races", race, column)?;
+        let b = db.cell("Races", other, column)?;
+        moves.push((race, column.clone(), b));
+        moves.push((other, column.clone(), a));
+    }
+    w.label(format!(
+        "Calendar: rounds {} and {} trade tracks ({from} and {to})",
+        round.min(other_round),
+        round.max(other_round)
+    ));
+    for (row, column, value) in moves {
+        set(w, row, &column, value)?;
+    }
+    Ok(())
+}
+
+fn set(w: &mut Writer, race: i64, column: &str, value: Cell) -> Result<()> {
+    w.set(&super::edit::Edit {
+        table: "Races".into(),
+        rowid: race,
+        column: column.into(),
+        value,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +556,26 @@ mod tests {
         );
         assert_eq!(clash(45733, 2025, 45600, &taken), None);
         assert_eq!(clash(45745, 2025, 45600, &taken), None);
+    }
+
+    #[test]
+    fn a_new_race_starts_with_one_sky_and_temperature_for_the_weekend() {
+        let t = Template {
+            rain: 0.6,
+            temperature: 21.26,
+            week: 10,
+            weekend: 0,
+            start: 4,
+        };
+        let w = weather(&t);
+        assert_eq!(w.len(), 9);
+        assert!(w.contains(&("WeatherStateQualifying".into(), Cell::Int(8))));
+        assert!(w.contains(&("TemperatureRace".into(), Cell::Real(21.3))));
+        assert!(w.contains(&("RainPractice".into(), Cell::Int(1))));
+        let order: Vec<&str> = w.iter().map(|(c, _)| c.as_str()).collect();
+        assert!(
+            order.iter().position(|c| *c == "WeatherStateRace") < order.iter().position(|c| *c == "RainRace")
+        );
     }
 
     #[test]

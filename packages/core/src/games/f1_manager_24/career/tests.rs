@@ -224,7 +224,7 @@ INSERT INTO Teams_PriorityList VALUES (1, 4, 1, NULL, NULL, 1), (2, 3, 1, NULL, 
   (4, 1, 1, 1, NULL, NULL);
 ";
 
-fn fixture_db() -> Vec<u8> {
+pub(super) fn fixture_db() -> Vec<u8> {
     let t = temp("fixture-db");
     let path = t.join("career.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
