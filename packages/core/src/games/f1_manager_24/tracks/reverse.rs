@@ -195,11 +195,11 @@ impl Reverser<'_> {
             };
             let cur = incidents.entry(new_key as i32).or_default();
             for (c, f) in cur.iter_mut().zip(flags) {
-                *c |= f;
+                *c = (*c).max(*f);
             }
         }
 
-        Component {
+        let mut c = Component {
             nodes,
             edges,
             last_race_edge: last_race as i32,
@@ -227,7 +227,10 @@ impl Reverser<'_> {
             incidents: incidents.into_iter().collect(),
             tail: o.tail.clone(),
             tail_properties: o.tail_properties.clone(),
-        }
+            ..Component::default()
+        };
+        c.track_incidents = c.count_incidents();
+        c
     }
 
     /// Speeds, braking and corner stretches for the new direction: each apex keeps its speed and the approach and
