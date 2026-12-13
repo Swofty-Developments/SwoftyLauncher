@@ -12,6 +12,7 @@ use rusqlite::{Connection, OpenFlags};
 use super::super::build::addons::{Folder, OnAddon, Source};
 use super::super::build::records::{self, Picks, Schemas};
 use super::super::build::{self, Std};
+use super::super::career::Career;
 use super::super::saves::{self, Listed};
 use super::{SLOTS, Slot, Track};
 use crate::games::CareerAtRisk;
@@ -201,4 +202,44 @@ pub fn line(a: &CareerAtRisk) -> String {
         a.career,
         slot_words(&a.slot)
     )
+}
+
+/// The track of the installed addon `addon` in the data folder `root`, on or off: its first `track` record as the
+/// build reads it.
+pub fn installed_track(root: &Path, addon: &str) -> Result<Track> {
+    let folder = Folder::new(root);
+    let found = folder
+        .installed()
+        .into_iter()
+        .find(|a| a.id == addon)
+        .ok_or_else(|| Error::Other(format!("{addon} is not installed")))?;
+    let resolved = records::resolve(
+        std::slice::from_ref(&found),
+        &Std::find().schemas,
+        &Picks::default(),
+    );
+    let record = resolved
+        .of("track")
+        .first()
+        .ok_or_else(|| Error::Other(format!("{addon} has no track")))?;
+    serde_json::from_value(record.data.clone())
+        .map_err(|e| Error::Other(format!("{addon}'s track doesn't read: {e}")))
+}
+
+/// Readies `career` for races in `track`'s slot ([`super::prepare_save`]) through a copy of its database in the data
+/// folder `root`'s build folder, in one transaction; nothing changes when it fails. [`Career::save`] writes it.
+pub fn prepare_career(root: &Path, career: &mut Career, track: &Track) -> Result<()> {
+    let work = build::build_dir(root);
+    std::fs::create_dir_all(&work).map_err(|e| Error::Other(format!("{}: {e}", work.display())))?;
+    let db = work.join("prepare-track.db");
+    career.export(&db)?;
+    let sql = |e: rusqlite::Error| Error::Other(format!("{}: {e}", db.display()));
+    let prepared = Connection::open(&db).map_err(sql).and_then(|conn| {
+        let tx = conn.unchecked_transaction().map_err(sql)?;
+        super::prepare_save(&tx, track)?;
+        tx.commit().map_err(sql)
+    });
+    let done = prepared.and_then(|()| career.import(&db));
+    std::fs::remove_file(&db).ok();
+    done
 }

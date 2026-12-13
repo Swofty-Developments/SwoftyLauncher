@@ -15,6 +15,7 @@ use swofty_core::games::f1_manager_24::career::history::{Finish, Session};
 use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::saves;
+use swofty_core::games::f1_manager_24::tracks::careers;
 
 use crate::commands::{Execute, Invocation};
 
@@ -161,6 +162,16 @@ pub(crate) enum CareerCommand {
         track: String,
         #[arg(long, help = "The race day as YYYY-MM-DD")]
         date: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Ready a save for races in an installed track addon's slot: give it the slot's rows a career started with that addon on has, keeping the career's own, then write it back after a backup"
+    )]
+    PrepareTrack {
+        save: String,
+        #[arg(long, help = "The track addon, by id; it may be off")]
+        addon: String,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -500,6 +511,18 @@ impl Execute for CareerCommand {
                     .transpose()?;
                 let made = career.add_race(track, day)?;
                 write(root, &mut career, &made)?;
+            }
+            Self::PrepareTrack { save, addon, dir } => {
+                let path = locate(&save, dir)?;
+                let track = careers::installed_track(root, &addon)?;
+                let mut career = Career::open(&path)?;
+                careers::prepare_career(root, &mut career, &track)?;
+                let (slot, base) = track.slots()?;
+                println!(
+                    "{}: the {} slot (id {}) has its rows, built from {}",
+                    track.name, slot.key, slot.id, base.key
+                );
+                write(root, &mut career, &[])?;
             }
             Self::RemoveRace { save, race, dir } => {
                 let path = locate(&save, dir)?;
