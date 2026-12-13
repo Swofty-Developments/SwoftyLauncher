@@ -45,6 +45,9 @@ pub struct Registry {
     /// the pak under [`super::super::home::DIR`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<Value>,
+    /// The career types of the addons on, for the New Career picker; the stock career is not listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub careers: Vec<super::careers::Career>,
 }
 
 /// The launcher's bridge URLs.
@@ -178,6 +181,7 @@ impl Registry {
             tracks,
             bridge: None,
             home: None,
+            careers: Vec::new(),
         }
     }
 

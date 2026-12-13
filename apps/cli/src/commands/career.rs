@@ -370,13 +370,20 @@ impl Execute for CareerCommand {
         match self {
             Self::List { dir } => {
                 let dir = folder(dir)?;
-                let listed = saves::list(&dir);
+                let listed = saves::career_type::typed(root, saves::list(&dir));
                 if listed.is_empty() {
                     println!("no career saves in {}", dir.display());
                 }
                 for l in listed {
                     let career = l.meta.as_ref().map_or_else(String::new, describe);
-                    println!("{:12} {}  {career}", l.name, stamp(l.modified));
+                    let kind = l
+                        .career
+                        .as_ref()
+                        .map_or_else(String::new, |c| match c.addon.as_deref() {
+                            Some(addon) if !c.is_stock() => format!("{} ({addon})", c.name),
+                            _ => c.name.clone(),
+                        });
+                    println!("{:12} {}  {kind}  {career}", l.name, stamp(l.modified));
                 }
             }
             Self::Show {

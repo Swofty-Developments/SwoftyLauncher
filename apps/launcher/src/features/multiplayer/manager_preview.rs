@@ -276,6 +276,7 @@ fn save(file: &str, (team, team_id): (&str, i64), day: i64, race: i64, minutes_a
             last_name: "Morgan".to_owned(),
             ..Meta::default()
         }),
+        career: None,
     }
 }
 

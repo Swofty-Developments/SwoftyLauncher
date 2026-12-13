@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks, career, picker, optionRows) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -34,7 +34,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         RaceWeekendNavigation: "project/utils/RaceWeekendNavigation",
         RaceWeekendScreens: "project/data/RaceWeekendScreens",
     };
-    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track"];
+    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track", "car.look"];
     const OPTIONS_STORE = "swofty.f1m.options";
     const TRACK_IDS = {
         albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
@@ -502,34 +502,21 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function optionsForMenu(id) {
-        const values = optionsOf(id);
-        const defs = registry.records.option.filter((r) => r.addon === id);
-        const out = [];
-        const seen = new Set();
-        for (const r of defs) {
-            const d = r.data;
-            seen.add(r.key);
-            if (d.hidden)
-                continue;
-            out.push({ key: r.key, type: d.type, label: String(d.label || r.key), description: d.description || "", value: values[r.key], values: Array.isArray(d.values) ? d.values.map((v) => typeof v === "object" && v ? { value: v.value, label: String(v.label || v.value) } : { value: v, label: String(v) }) : [], min: d.min, max: d.max, step: d.step || 1 });
-        }
-        for (const key of Object.keys(values)) {
-            if (seen.has(key))
-                continue;
-            const v = values[key];
-            out.push({ key, type: typeof v === "boolean" ? "toggle" : "fixed", label: key, description: "", value: v, values: [] });
-        }
-        return out;
+        return optionRows.forMenu(registry.records.option.filter((r) => r.addon === id), optionsOf(id));
     }
 
     function conditionOf(rec) {
         const w = rec.when || (rec.data && rec.data.when);
-        return w && typeof w === "object" && typeof w.option === "string" ? w : null;
+        return w && typeof w === "object" && (typeof w.option === "string" || career.usesCareer(w)) ? w : null;
     }
 
     function holds(rec) {
         const w = conditionOf(rec);
         if (!w)
+            return true;
+        if (!career.holds(w, rec.addon))
+            return false;
+        if (typeof w.option !== "string")
             return true;
         const value = optionsOf(rec.addon)[w.option];
         if (Object.prototype.hasOwnProperty.call(w, "is"))
@@ -565,9 +552,12 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         if (!conditionOf(rec))
             return handle;
         const sub = bus.on("option", (e) => { if (e.addon === rec.addon) update(); }, rec.addon + "#when");
+        const careerSub = career.usesCareer(conditionOf(rec)) ? bus.on("career", update, rec.addon + "#when") : null;
         return {
             remove() {
                 sub.remove();
+                if (careerSub)
+                    careerSub.remove();
                 if (handle) {
                     const h = handle;
                     handle = null;
@@ -627,7 +617,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             },
             race: wrappers.race(nativeApi, race.view),
             native: nativeApi,
-            career: wrappers.career(nativeApi),
+            career: career.api(wrappers.career(nativeApi)),
             flow: wrappers.flow(nativeApi),
             tracks: wrappers.tracks(),
             events: Object.freeze({
@@ -1436,6 +1426,15 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         setTimeout(reportLoopback, LOOPBACK_REPORT_MS);
     }
 
+    function installCareers() {
+        if (registry.records["car.look"].length)
+            career.setNative(native.forAddon("swofty.std.career", ["career.looks"], null));
+        if (status.view === "Frontend")
+            return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
+        career.resolveLoaded(null);
+        return null;
+    }
+
     function boot() {
         status.view = viewName();
         http.guardPage();
@@ -1450,6 +1449,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         bus.onListen = (name) => { if (name === "frame") requestFrame(); };
         return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
+            career.setup(registry, bus);
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
             startBridge();
@@ -1509,7 +1509,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                     log.core.error("mounting ui.element overlays failed", e);
                 }
                 poll();
-                return menu.load().then(() => entry.install(modules, menu, slots, status.view, baseUrl())).then(installHome);
+                return menu.load().then(() => entry.install(modules, menu, slots, status.view, baseUrl())).then(installHome).then(installCareers);
             });
             return Promise.all([loading, rendered]);
         }).then(() => {

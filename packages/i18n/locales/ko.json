@@ -1782,5 +1782,10 @@
   "Add to the inbox": "받은 편지함에 추가",
   "Leave": "나가기",
   "Race {round} of {races}": "레이스 {round}/{races}",
-  "Season {season} · Race {round} of {races}": "시즌 {season} · 레이스 {round}/{races}"
+  "Season {season} · Race {round} of {races}": "시즌 {season} · 레이스 {round}/{races}",
+  "Your {career} career in {save} needs {addon}.": "{save}의 {career} 커리어에는 {addon}이(가) 필요합니다.",
+  "Your {career} career in {save} needs {addon}, which isn't installed.": "{save}의 {career} 커리어에는 {addon}이(가) 필요하지만 설치되어 있지 않습니다.",
+  "Turn it on": "켜기",
+  "{count} save": ["저장 {count}개"],
+  "No saves of this type yet": "이 유형의 저장 파일이 아직 없습니다"
 }
