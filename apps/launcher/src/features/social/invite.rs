@@ -271,19 +271,16 @@ impl Shell {
         let Some(game) = invited_game(n) else {
             return;
         };
-        if game != self.games.active {
-            self.pick_game(game, window, cx);
-            if game != self.games.active {
-                return;
+        let id = n.id.clone();
+        self.show_game_then(game, window, cx, move |shell, window, cx| {
+            shell.social.read_notification(&id, cx);
+            match shell.games.side_of(game).map(|s| s.state()) {
+                Some(SideState::Ready) => shell.play_side(window, cx),
+                Some(_) => {}
+                None if matches!(shell.play_state(), PlayState::Ready) => shell.play(window, cx),
+                None => {}
             }
-        }
-        self.social.read_notification(&n.id, cx);
-        match self.games.side_of(game).map(|s| s.state()) {
-            Some(SideState::Ready) => self.play_side(window, cx),
-            Some(_) => {}
-            None if matches!(self.play_state(), PlayState::Ready) => self.play(window, cx),
-            None => {}
-        }
+        });
     }
 
     /// The room header's Invite friends button, with its popover under it while it is open.

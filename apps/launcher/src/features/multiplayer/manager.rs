@@ -613,17 +613,16 @@ impl Shell {
     /// Joins the room `code` from a friend's activity or an invite: F1 Manager 2024's Multiplayer page with the
     /// team pick of that room.
     pub(crate) fn manager_join_from(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.games.active != GameId::F1Manager24 {
-            self.pick_game(GameId::F1Manager24, window, cx);
-        }
-        self.open_page(Page::Multiplayer, cx);
-        if self.manager_in_room() {
-            self.manager.error =
-                Some(tr("You're in a room already. Leave it first to join another.").to_owned());
-            cx.notify();
-            return;
-        }
-        self.manager_look(code, cx);
+        self.show_game_then(GameId::F1Manager24, window, cx, move |shell, _, cx| {
+            shell.open_page(Page::Multiplayer, cx);
+            if shell.manager_in_room() {
+                shell.manager.error =
+                    Some(tr("You're in a room already. Leave it first to join another.").to_owned());
+                cx.notify();
+                return;
+            }
+            shell.manager_look(code, cx);
+        });
     }
 
     /// Opens the room `code` from a `join:` link, which doesn't say the room's game: the room server says it, and an
@@ -631,10 +630,9 @@ impl Shell {
     pub(crate) fn join_link(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         let code = room_code(&code);
         if self.manager.view.room.as_ref().is_some_and(|r| r.code == code) {
-            if self.games.active != GameId::F1Manager24 {
-                self.pick_game(GameId::F1Manager24, window, cx);
-            }
-            self.open_page(Page::Multiplayer, cx);
+            self.show_game_then(GameId::F1Manager24, window, cx, |shell, _, cx| {
+                shell.open_page(Page::Multiplayer, cx);
+            });
             return;
         }
         let Some(token) = self.manager_token() else {

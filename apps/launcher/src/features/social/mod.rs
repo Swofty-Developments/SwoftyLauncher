@@ -355,8 +355,8 @@ impl Social {
         }
     }
 
-    /// Shows `game` when another game is on screen, then opens the comment there and marks its notification read. The
-    /// notification stays unread while the launcher can't switch games yet.
+    /// Shows `game` when another game is on screen, then opens the comment there and marks its notification read;
+    /// once the Addon Browser has finished when it is working ([`Shell::show_game_then`]).
     fn open_comment_in(
         shell: &mut Shell,
         game: GameId,
@@ -364,14 +364,10 @@ impl Social {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
-        if game != shell.games.active && shell.games.offered().contains(&game) {
-            shell.pick_game(game, window, cx);
-            if game != shell.games.active {
-                return;
-            }
-        }
-        shell.social.read_notification(&to.notification, cx);
-        crate::features::comments::open_comment(shell, &to.addon, &to.comment, cx);
+        shell.show_game_then(game, window, cx, move |shell, _, cx| {
+            shell.social.read_notification(&to.notification, cx);
+            crate::features::comments::open_comment(shell, &to.addon, &to.comment, cx);
+        });
     }
 
     /// Asks the registry which game the addon of `to` is for, then opens the comment there; in the game on screen

@@ -293,14 +293,10 @@ impl Shell {
     /// Opens the Library of `game` on its addons with updates, showing that game first when another one is on
     /// screen.
     pub(crate) fn open_game_updates(&mut self, game: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        if game != self.games.active {
-            self.pick_game(game, window, cx);
-            if game != self.games.active {
-                return;
-            }
-        }
-        self.addons.show_updates();
-        self.open_page(crate::shell::Page::Addons, cx);
+        self.show_game_then(game, window, cx, |shell, _, cx| {
+            shell.addons.show_updates();
+            shell.open_page(crate::shell::Page::Addons, cx);
+        });
     }
 
     /// Whether the play bar leaves the update of `id` out because its version was skipped.
