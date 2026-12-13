@@ -119,8 +119,8 @@ impl Swap {
         let adding = self
             .track
             .is_some_and(|t| self.offer.as_ref().and_then(|o| o.choice(t)).is_some_and(|c| c.race.is_none()));
-        self.free = adding.then(|| career.free_days().unwrap_or_default()).unwrap_or_default();
-        self.weeks = adding.then(|| career.free_weeks().unwrap_or_default()).unwrap_or_default();
+        self.free = if adding { career.free_days().unwrap_or_default() } else { Vec::new() };
+        self.weeks = if adding { career.free_weeks().unwrap_or_default() } else { Vec::new() };
         self.day = self
             .day
             .filter(|d| self.free.contains(d))
