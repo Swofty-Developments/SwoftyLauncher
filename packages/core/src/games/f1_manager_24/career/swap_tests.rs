@@ -308,15 +308,17 @@ fn a_round_on_a_track_that_is_off_goes_back_to_the_stock_track_raced_nearest_its
     assert_eq!(swap::back(&career.db, 2).unwrap(), None, "at a stock track");
     career.save(&root).unwrap();
 
-    assert!(
-        careers::at_risk_with(&root, &saves, &Schemas::built_in()).is_empty(),
-        "only the stock free slots 8 and 16 are at risk; a round at an own id is for the rounds migration"
+    let found = careers::at_risk_with(&root, &saves, &Schemas::built_in());
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].slot.as_str(), found[0].round, found[0].races.as_slice()),
+        ("new_29", Some(3), [3].as_slice())
     );
-    career.put_back(&[3]).unwrap();
-    assert_eq!(races(&career)[2].1, 10);
-    career.save(&root).unwrap();
+    assert_eq!(found[0].back.as_deref(), Some("Silverstone"));
+    careers::put_back(&root, &path, &found[0].races).unwrap();
     let after = Career::open(&path).unwrap();
     assert_eq!(races(&after)[2].1, 10);
+    assert!(careers::at_risk_with(&root, &saves, &Schemas::built_in()).is_empty());
     let mut after = after;
     assert!(after.put_back(&[3]).is_err(), "Silverstone stays");
 }

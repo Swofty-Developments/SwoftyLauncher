@@ -643,6 +643,7 @@ pub fn stock_values(bytes: &[u8], new: &[&Slot]) -> Result<Vec<Value>> {
     let list = entries(data, &zen.names, &order(&pairs))?;
     super::SLOTS
         .iter()
+        .filter(|s| span(&list, s.name).is_some())
         .map(|s| {
             let (start, end) = closed(&list, s.name)?;
             Ok((s.name.to_owned(), data[start + 8..end].to_vec()))
