@@ -1,6 +1,6 @@
 """A port's race line file from port-export's racing.json, for a track record's `layout` (track's generate::AiLine).
 
-    line.py <racing.json> <out.line.json> [--grid 22] [--garages 22] [--pit-stops 11]
+    line.py <racing.json> <out.line.json> [--grid 22] [--garages 22] [--pit-stops 11] [--walls [<port out dir>]]
 
 racing.json is in glTF space (metres, right handed, +Y up), the space of track.glb. The line file is in the cooked
 level's frame (Unreal axes, centimetres) through the pipeline's fixed mapping glb.K, so the line runs where the
@@ -13,7 +13,10 @@ editor import puts the scenery. It carries:
 - start: the start/finish timing line; sectors: the other timing lines in lap order;
 - drs: each zone's detection, activation start and activation end;
 - grid, garages, pit_stops: the vehicle placements (GridSlotN, PitGarageN, PitBoxN) in slot order, as many as a stock
-  F1 Manager 2024 line has (22, 22, 11) unless told otherwise.
+  F1 Manager 2024 line has (22, 22, 11) unless told otherwise;
+- runoff, with --walls: metres from the track limit to the first wall either side of each lap point, [inside,
+  outside] like widths, 0 to 20 (walls.py, from track.glb and substitutions.json beside racing.json unless another
+  port folder is named; needs numpy).
 """
 
 import argparse
@@ -73,7 +76,7 @@ def length(points, closed):
     return sum(math.dist(points[k], points[(k + 1) % len(points)]) for k in range(n)) / 100.0
 
 
-def convert(racing, grid, garages, pit_stops):
+def convert(racing, grid, garages, pit_stops, walls=None):
     ai = racing['ai_line']
     track, pit = ai['track_route'], ai['pit_route']
     lap = [ue(p) for p in track['racing_line']]
@@ -90,7 +93,7 @@ def convert(racing, grid, garages, pit_stops):
         drs.append([ue(zone['detection']['start_position']), ue(zone['activation']['start_position']),
                     ue(zone['activation']['end_position'])])
     placements = racing['placements']
-    return {
+    line = {
         'lap': lap,
         'widths': widths(track, ai['gates']),
         'pit': [ue(p) for p in pit['racing_line']],
@@ -100,7 +103,12 @@ def convert(racing, grid, garages, pit_stops):
         'grid': placed(placements, 'GridWheelMarker', 'GridSlot', grid),
         'garages': placed(placements, 'Garage', 'PitGarage', garages),
         'pit_stops': placed(placements, 'Pit', 'PitBox', pit_stops),
-    }, share
+    }
+    if walls is not None:
+        import walls as walls_py
+        line['runoff'], _ = walls_py.runoff(racing, os.path.join(walls, 'track.glb'),
+                                            os.path.join(walls, 'substitutions.json'))
+    return line, share
 
 
 def main():
@@ -110,13 +118,18 @@ def main():
     ap.add_argument('--grid', type=int, default=22)
     ap.add_argument('--garages', type=int, default=22)
     ap.add_argument('--pit-stops', type=int, default=11)
+    ap.add_argument('--walls', nargs='?', const='')
     a = ap.parse_args()
     racing = json.load(open(a.racing))
-    line, share = convert(racing, a.grid, a.garages, a.pit_stops)
+    walls = None if a.walls is None else (a.walls or os.path.dirname(os.path.abspath(a.racing)))
+    line, share = convert(racing, a.grid, a.garages, a.pit_stops, walls)
     with open(a.out, 'w') as f:
         json.dump(line, f, separators=(',', ':'))
         f.write('\n')
     pole = math.dist(line['grid'][0], line['start']) / 100.0
+    if 'runoff' in line:
+        import walls as walls_py
+        print(f'{a.out}: runoff {walls_py.summary(line["runoff"])}')
     print(f'{a.out}: lap {len(line["lap"])} points, {length(line["lap"], True):.0f} m; pit lane '
           f'{len(line["pit"])} points, {length(line["pit"], False):.0f} m; {len(line["sectors"])} sector lines, '
           f'{len(line["drs"])} DRS zones; grid {len(line["grid"])} (pole {pole:.1f} m from the start line), garages '
