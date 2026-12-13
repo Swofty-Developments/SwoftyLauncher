@@ -11,11 +11,11 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::{Cell, Kind};
+use swofty_core::games::f1_manager_24::career::{Cell, Kind, names};
 use swofty_i18n::{tr, trf, trn};
 
 use super::page::section_title;
-use super::{EditAt, Layout, Place, TABLE_PAGE, column_width, row_matches, terms};
+use super::{BULK_PROVEN, EditAt, Layout, Place, TABLE_PAGE, column_width};
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette, scrollbar_x};
@@ -34,12 +34,21 @@ fn section_note(id: &str) -> Option<&'static str> {
             "Finished races can't be changed. Dates, tracks and formats are fixed once the season's first race starts; the weather can change for any race not run yet.",
         )),
         "car" => Some(tr(
-            "The bars compare every team's score out of 100 for each stat of a part. Rating is the figure the game shows; changing it moves the part's value with it.",
+            "The bars compare every team's score out of 100 for each stat of a part. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it.",
         )),
         "teams" => Some(tr(
             "Changing a customer team's engine fits that supplier's engine, ERS and gearbox to its car. Works teams keep their own.",
         )),
         "pitcrew" => Some(tr("Each stat is out of 100.")),
+        "history" => Some(tr(
+            "What each team won before the career started. The game adds what it wins in the career on top.",
+        )),
+        "ai" => Some(tr(
+            "Every AI team works down this list from the top: hiring staff, developing parts and upgrading buildings to the goals set here. A step that waits holds the list until the steps above it are done.",
+        )),
+        "engineers" => Some(tr(
+            "The game shows these stats with its own bonuses on top, so one can show a few points higher there: a Composure of 90 here showed as 96 in game.",
+        )),
         "results" => Some(tr(
             "The season's drivers by their place in the championship, and where each finished every race run so far.",
         )),
@@ -69,6 +78,88 @@ impl Shell {
             true => trn(total, "{count} row", "{count} rows"),
             false => trf!("{shown} of {total}", shown = shown, total = total),
         };
+        let ops = open.view.as_ref().map(|v| v.row_ops).unwrap_or_default();
+        let add = (ops.add && ops.proven).then(|| {
+            let label = match open.people() {
+                true => tr("New person"),
+                false => tr("Add row"),
+            };
+            Button::new("career-add-row")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Plus)
+                .label(label)
+                .disabled(!self.save_editor.editable())
+                .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(id, None, cx)))
+        });
+        let fields: Vec<(String, String)> = open
+            .view
+            .as_ref()
+            .map(|v| {
+                v.fields
+                    .iter()
+                    .filter(|f| f.editable && f.proven)
+                    .map(|f| (f.key.clone(), f.label.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let set = (BULK_PROVEN && !fields.is_empty() && shown > 1).then(|| {
+            let shell = cx.entity().downgrade();
+            Button::new("career-bulk")
+                .ghost()
+                .tap_sm()
+                .icon(IconName::ListChecks)
+                .label(trn(
+                    shown,
+                    "Set a field on {count} row",
+                    "Set a field on {count} rows",
+                ))
+                .dropdown_caret(true)
+                .disabled(!self.save_editor.editable())
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                    for (key, label) in &fields {
+                        let (shell, key) = (shell.clone(), key.clone());
+                        menu = menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                            shell
+                                .update(cx, |this, cx| this.career_bulk_start(key.clone(), window, cx))
+                                .ok();
+                        }));
+                    }
+                    menu
+                })
+        });
+        let bulk = self.save_editor.bulk.as_ref().map(|b| {
+            let label = open
+                .view
+                .as_ref()
+                .and_then(|v| v.field(&b.field).map(|i| v.fields[i].label.clone()))
+                .unwrap_or_default();
+            h_flex()
+                .gap(px(8.))
+                .items_center()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .child(trf!("{field} for every row shown:", field = label)),
+                )
+                .child(div().w(px(220.)).child(Input::new(&b.input).tap_sm()))
+                .child(
+                    Button::new("career-bulk-set")
+                        .primary()
+                        .tap_sm()
+                        .label(trn(shown, "Set {count} row", "Set {count} rows"))
+                        .disabled(!self.save_editor.editable())
+                        .on_click(cx.listener(|this, _, _, cx| this.career_bulk_set(cx))),
+                )
+                .child(
+                    Button::new("career-bulk-cancel")
+                        .ghost()
+                        .tap_sm()
+                        .label(tr("Cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.career_bulk_cancel(cx))),
+                )
+        });
         let toggle = open.people().then(|| {
             let shell = cx.entity().downgrade();
             let cards = shell.clone();
@@ -106,14 +197,17 @@ impl Shell {
                             .text_color(p.text_placeholder)
                             .child(count),
                     )
+                    .children(set)
+                    .children(add)
                     .children(toggle),
             )
+            .children(bulk)
             .children(section_note(id).map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
     }
 
     /// A section as a table, filtered by the search.
     pub(super) fn career_section(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(view) = self.save_editor.open.as_ref().and_then(|o| o.view.as_ref()) else {
             return div().into_any_element();
         };
@@ -121,7 +215,7 @@ impl Shell {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| row_matches(r, &words))
+            .filter(|(_, r)| r.matches(&words))
             .map(|(i, _)| i)
             .collect();
         let total = view.rows.len();
@@ -152,7 +246,7 @@ impl Shell {
             "career-section",
             header_cells.map(IntoElement::into_any_element).collect(),
             widths.iter().sum::<f32>(),
-            (tr("NAME"), LABEL_W),
+            (tr("Name"), LABEL_W),
             shown.len(),
             cx.processor(move |this, range: Range<usize>, _, cx| this.career_section_rows(&rows, range, cx)),
             p,
@@ -164,6 +258,31 @@ impl Shell {
             .child(bar)
             .children(chart)
             .child(grid)
+            .into_any_element()
+    }
+
+    /// A section of one record, the career, as label and value rows rather than a table of one row.
+    pub(super) fn career_sheet(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let Some(view) = self.save_editor.open.as_ref().and_then(|o| o.view.as_ref()) else {
+            return div().into_any_element();
+        };
+        if view.rows.len() != 1 {
+            return self.career_section(p, cx);
+        }
+        let fields: Vec<AnyElement> = (0..view.fields.len())
+            .map(|f| self.career_panel_field(view, 0, f, p, cx))
+            .collect();
+        v_flex()
+            .size_full()
+            .child(self.career_section_bar(1, 1, p, cx))
+            .child(
+                v_flex()
+                    .id("career-sheet")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(v_flex().w(px(520.)).children(fields)),
+            )
             .into_any_element()
     }
 
@@ -277,11 +396,15 @@ impl Shell {
                 .enumerate()
                 .map(|(f, field)| {
                     let cell = &row.cells[f];
-                    let at = cell.target.as_ref().map(|_| EditAt::Field {
-                        section,
-                        row: row.id,
-                        field: field.key.clone(),
-                    });
+                    let at = cell
+                        .target
+                        .as_ref()
+                        .filter(|_| field.proven)
+                        .map(|_| EditAt::Field {
+                            section,
+                            row: row.id,
+                            field: field.key.clone(),
+                        });
                     let id = SharedString::from(format!("career-cell-{section}-{}-{}", row.id, field.key));
                     let choices =
                         (field.kind == Kind::Choice && view.choices(r, f).is_some()).then_some((r, f));
@@ -356,11 +479,14 @@ impl Shell {
             .items_center()
             .pr(px(10.));
         let Some(at) = at.filter(|_| editable) else {
-            return base
-                .text_size(px(13.))
-                .text_color(p.text_muted)
-                .child(div().truncate().child(text.to_owned()))
-                .into_any_element();
+            return match text.is_empty() {
+                true => base.text_size(px(13.)).text_color(p.text_placeholder).child("—"),
+                false => base
+                    .text_size(px(13.))
+                    .text_color(p.text_muted)
+                    .child(div().truncate().child(text.to_owned())),
+            }
+            .into_any_element();
         };
         if let Some(cell) = self.save_editor.cell.as_ref().filter(|c| c.at == at) {
             return base.child(Input::new(&cell.input).tap_sm()).into_any_element();
@@ -370,47 +496,49 @@ impl Shell {
             let current = text.to_owned();
             return base
                 .child(
-                    Button::new(id)
-                        .ghost()
-                        .tap_sm()
-                        .compact()
-                        .label(if text.is_empty() {
-                            "—".to_owned()
-                        } else {
-                            text.to_owned()
-                        })
-                        .dropdown_caret(true)
-                        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
-                            let Some(this) = shell.upgrade() else {
-                                return menu;
-                            };
-                            let choices: Vec<(i64, String)> = this
-                                .read(cx)
-                                .save_editor
-                                .open
-                                .as_ref()
-                                .and_then(|o| o.view.as_ref())
-                                .and_then(|v| v.choices(row, field))
-                                .map(<[_]>::to_vec)
-                                .unwrap_or_default();
-                            menu = menu.scrollable(true).max_h(px(360.));
-                            for (value, label) in choices {
-                                let shell = shell.clone();
-                                let at = at.clone();
-                                menu = menu.item(
-                                    PopupMenuItem::new(label.clone())
-                                        .checked(label == current)
-                                        .on_click(move |_, _, cx| {
-                                            shell
-                                                .update(cx, |this, cx| {
-                                                    this.career_edit(at.clone(), value.to_string(), cx)
-                                                })
-                                                .ok();
-                                        }),
-                                );
-                            }
-                            menu
-                        }),
+                    div().ml(px(-5.)).child(
+                        Button::new(id)
+                            .ghost()
+                            .tap_sm()
+                            .compact()
+                            .label(if text.is_empty() {
+                                "—".to_owned()
+                            } else {
+                                text.to_owned()
+                            })
+                            .dropdown_caret(true)
+                            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
+                                let Some(this) = shell.upgrade() else {
+                                    return menu;
+                                };
+                                let choices: Vec<(i64, String)> = this
+                                    .read(cx)
+                                    .save_editor
+                                    .open
+                                    .as_ref()
+                                    .and_then(|o| o.view.as_ref())
+                                    .and_then(|v| v.choices(row, field))
+                                    .map(<[_]>::to_vec)
+                                    .unwrap_or_default();
+                                menu = menu.scrollable(true).max_h(px(360.));
+                                for (value, label) in choices {
+                                    let shell = shell.clone();
+                                    let at = at.clone();
+                                    menu = menu.item(
+                                        PopupMenuItem::new(label.clone())
+                                            .checked(label == current)
+                                            .on_click(move |_, _, cx| {
+                                                shell
+                                                    .update(cx, |this, cx| {
+                                                        this.career_edit(at.clone(), value.to_string(), cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    );
+                                }
+                                menu
+                            }),
+                    ),
                 )
                 .into_any_element();
         }
@@ -447,7 +575,7 @@ impl Shell {
 
     /// Every table of the database with its row count, filtered by the search.
     pub(super) fn career_tables(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let words = terms(self.save_editor.search.read(cx).value().trim());
+        let words = names::terms(self.save_editor.search.read(cx).value().trim());
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
@@ -484,7 +612,17 @@ impl Shell {
             )
             .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr(
                 "Every table of the career's database as the game keeps it. Keys other rows point at stay as they are.",
-            )));
+            )))
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(p.warning)
+                    .child(Icon::new(IconName::TriangleAlert).size(px(13.)))
+                    .child(tr(
+                        "Not proven in game: an edit here may be undone or stop the game. The sections hold the edits a test run showed the game takes.",
+                    )),
+            );
         let tables = Rc::new(tables);
         let list_rows = tables.clone();
         let list = uniform_list(

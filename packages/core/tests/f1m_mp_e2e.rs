@@ -439,7 +439,7 @@ fn a_round_of_a_shared_career_on_the_room_server() {
     let [a, b] = race_drivers(&slot_m, &scratch, team);
     let before = seats(&slot_m, &scratch, &[a, b]);
     let mut career = Career::open(&slot_m).unwrap();
-    let changes = career.swap_drivers(a, b).unwrap();
+    let changes = career.swap_seats(a, b).unwrap();
     career.save(&m.root).unwrap();
     let swapped = vec![(a, before[1].1, before[1].2), (b, before[0].1, before[0].2)];
     assert_eq!(seats(&slot_m, &scratch, &[a, b]), swapped);

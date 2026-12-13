@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::online::server::sign_in::Ends;
 use swofty_core::social::client::{Client, Muted, Requested, SocialError, Target};
 use swofty_core::social::events::{Poll, Update};
@@ -452,8 +453,8 @@ impl Shell {
             self.comment_notice(n, cx);
         }
         let prefs = self.store.config().social_popups;
-        let quiet = self.social.my_status() == Status::Dnd
-            || (prefs.mute_in_game && matches!(self.play_state(), PlayState::Running));
+        let quiet =
+            self.social.my_status() == Status::Dnd || (prefs.mute_in_game && self.social_playing().is_some());
         let open = self.social_open_conversation();
         if let Some(popup) = popups::popup_for(&arrived, &prefs, quiet, open.as_deref()) {
             popups::post(popup, cx);
@@ -844,7 +845,7 @@ impl Shell {
     }
 
     /// Opens a room from a friend's activity or an invite, through the normal join by code: an F1 Manager 2024 room
-    /// (`shared_career`) on that game's Multiplayer page.
+    /// (`shared_career`) on that game's Multiplayer page, any other on F1 25's.
     pub(crate) fn social_join_room(
         &mut self,
         code: String,
@@ -855,6 +856,9 @@ impl Shell {
         if shared_career {
             self.manager_join_from(code, window, cx);
             return;
+        }
+        if self.games.active != GameId::F1_25 {
+            self.pick_game(GameId::F1_25, window, cx);
         }
         self.open_page(Page::Multiplayer, cx);
         self.room_join_by_code(code, window, cx);
@@ -900,7 +904,6 @@ impl Shell {
         if self.social.load != Load::Ready {
             return;
         }
-        let running = matches!(self.play_state(), PlayState::Running);
         let room = self
             .rooms
             .room_state()
@@ -916,7 +919,7 @@ impl Shell {
             })
             .or_else(|| self.manager_room_now());
         self.social_note_raced_with();
-        let now = presence::activity(running, false, room.as_ref());
+        let now = presence::activity(self.social_playing(), false, room.as_ref(), self.games.active);
         let changed = self.social.activity.as_ref().is_none_or(|(a, _)| a != &now);
         if changed {
             self.social.activity = Some((now, Instant::now()));
@@ -947,8 +950,20 @@ impl Shell {
         self.social_auto_status(cx);
     }
 
+    /// The game the launcher is playing now: F1 25 while it runs, else another game it started that is still open.
+    fn social_playing(&self) -> Option<GameId> {
+        if matches!(self.play_state(), PlayState::Running) {
+            return Some(GameId::F1_25);
+        }
+        self.games
+            .sides
+            .iter()
+            .find(|s| s.run.is_some())
+            .map(|s| s.game())
+    }
+
     fn social_auto_status(&mut self, cx: &mut Context<Self>) {
-        let running = matches!(self.play_state(), PlayState::Running);
+        let running = self.social_playing().is_some();
         let status = self.social.my_status();
         let idle = self.social.last_input.elapsed();
         let Some(change) = presence::auto_status(status, self.social.set_away, idle, running) else {

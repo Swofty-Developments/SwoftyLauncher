@@ -38,6 +38,16 @@ pub struct Registry {
     /// The `track` records as cores before the std lib list custom tracks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
+    /// Where the in-game core reaches the launcher while the game runs; none without a bridge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge: Option<Bridge>,
+}
+
+/// The launcher's bridge URLs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bridge {
+    /// `GET` gives every option value of the addons on and the core's; `POST` sets one.
+    pub options: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,6 +150,7 @@ impl Registry {
             records: by_registry,
             conflicts: resolved.conflicts.clone(),
             tracks,
+            bridge: None,
         }
     }
 

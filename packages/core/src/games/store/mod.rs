@@ -13,7 +13,7 @@ use swofty_addon::game::GameInfo;
 
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage, Version};
-use crate::games::{Addons, Conflict, Installed, Listing, Unreadable};
+use crate::games::{Addons, Conflict, CoreOption, Installed, Listing, Unreadable};
 use crate::manifest::AddonManifest;
 use crate::{Error, Result, io_err};
 
@@ -56,6 +56,31 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     /// The native capabilities it asks for, which its addon page shows like a permission.
     fn native(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The options of the game's own core with their values in the data folder `root` ([`Addons::core_options`]).
+    fn core_options(_root: &Path) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Why Play would refuse the next build in the data folder `root` ([`Addons::core_problems`]).
+    fn core_problems(_root: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Sets one of the core's options in the data folder `root` ([`Addons::set_core_option`]).
+    fn set_core_option(_root: &Path, id: &str, _value: serde_json::Value) -> Result<()> {
+        Err(Error::Other(format!("this game's core has no option {id}")))
+    }
+
+    /// The options of the addon `id` with their values in the data folder `root` ([`Addons::addon_options`]).
+    fn addon_options(_root: &Path, _id: &str) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets the option `key` of the addon `id` in the data folder `root` ([`Addons::set_addon_option`]).
+    fn set_addon_option(_root: &Path, id: &str, key: &str, _value: serde_json::Value) -> Result<()> {
+        Err(Error::Other(format!("{id} has no option {key}")))
     }
 }
 
@@ -554,6 +579,26 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn pick(&self, root: &Path, key: &str, addon: Option<&str>) -> Result<()> {
         Store::<M>::new(root).set_pick(key, addon)
+    }
+
+    fn core_options(&self, root: &Path) -> Vec<CoreOption> {
+        M::core_options(root)
+    }
+
+    fn core_problems(&self, root: &Path) -> Vec<String> {
+        M::core_problems(root)
+    }
+
+    fn set_core_option(&self, root: &Path, id: &str, value: serde_json::Value) -> Result<()> {
+        M::set_core_option(root, id, value)
+    }
+
+    fn addon_options(&self, root: &Path, id: &str) -> Vec<CoreOption> {
+        M::addon_options(root, id)
+    }
+
+    fn set_addon_option(&self, root: &Path, id: &str, key: &str, value: serde_json::Value) -> Result<()> {
+        M::set_addon_option(root, id, key, value)
     }
 
     fn feed(&self, root: &Path) -> catalog::Feed {

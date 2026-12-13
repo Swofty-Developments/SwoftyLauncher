@@ -1,13 +1,14 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, race, strings, images, fonts, elements) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/input", "./lib/guard", "./lib/bridge", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, input, guard, bridge, race, strings, images, fonts, elements) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const VERSION = "0.2.0";
     const STD_VERSION = "1.0.0";
     const POLL_MS = 250;
+    const OPTIONS_SYNC_MS = 1000;
     const ADDON_TIMEOUT_MS = 15000;
     const ENGINE_TIMEOUT_MS = 60000;
     const RENDER_TIMEOUT_MS = 120000;
@@ -33,7 +34,12 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     };
     const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track"];
     const OPTIONS_STORE = "swofty.f1m.options";
-    const TRACK_SLOTS = { sochi: 16, paul_ricard: 8 };
+    const TRACK_IDS = {
+        albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
+        red_bull_ring: 9, silverstone: 10, jeddah: 11, hungaroring: 12, spa_francorchamps: 13, monza: 14,
+        marina_bay: 15, sochi: 16, suzuka: 17, hermanos_rodriguez: 18, circuit_of_the_americas: 19, interlagos: 20,
+        yas_marina: 21, miami: 22, zandvoort: 23, imola: 24, vegas: 25, qatar: 26,
+    };
     const CAS_MODULE = "project/utils/CASRaceCalendarUtils";
 
     const bus = events.bus;
@@ -48,6 +54,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     let screen = null;
     let pollTimer = 0;
     let frameRequested = false;
+    let earlyDone = null;
+    const early = new Promise((resolve) => { earlyDone = resolve; });
     let lastFrame = 0;
 
     function viewName() {
@@ -339,10 +347,22 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     const optionValues = new Map();
+    let bridgeOptions = null;
+    let storeText = null;
+    let storeCheckedAt = 0;
 
-    function readStore() {
+    function readStoreText() {
         try {
-            const v = JSON.parse(window.localStorage.getItem(OPTIONS_STORE) || "{}");
+            return window.localStorage.getItem(OPTIONS_STORE) || "";
+        }
+        catch (e) {
+            return storeText || "";
+        }
+    }
+
+    function parseStore(text) {
+        try {
+            const v = JSON.parse(text || "{}");
             return v && typeof v === "object" ? v : {};
         }
         catch (e) {
@@ -350,11 +370,61 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }
     }
 
+    function readStore() {
+        storeText = readStoreText();
+        return parseStore(storeText);
+    }
+
     function writeStore(store) {
+        storeText = JSON.stringify(store);
         try {
-            window.localStorage.setItem(OPTIONS_STORE, JSON.stringify(store));
+            window.localStorage.setItem(OPTIONS_STORE, storeText);
         }
         catch (e) { }
+    }
+
+    function storedValues(id, store) {
+        const base = launcherOptions(id);
+        const values = Object.assign({}, base);
+        const changed = store[id] || {};
+        for (const key of Object.keys(changed)) {
+            const c = changed[key];
+            if (c && Object.prototype.hasOwnProperty.call(base, key) && JSON.stringify(base[key]) === JSON.stringify(c.base))
+                values[key] = c.value;
+        }
+        return values;
+    }
+
+    function syncOptions(force) {
+        if (bridge.connected())
+            return 0;
+        const now = Date.now();
+        if (!force && now - storeCheckedAt < OPTIONS_SYNC_MS)
+            return 0;
+        storeCheckedAt = now;
+        const text = readStoreText();
+        if (text === storeText)
+            return 0;
+        storeText = text;
+        const store = parseStore(text);
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const fresh = storedValues(id, store);
+            for (const key of new Set(Object.keys(values).concat(Object.keys(fresh)))) {
+                if (JSON.stringify(values[key]) === JSON.stringify(fresh[key]))
+                    continue;
+                if (Object.prototype.hasOwnProperty.call(fresh, key))
+                    values[key] = fresh[key];
+                else
+                    delete values[key];
+                changes.push({ addon: id, key, value: values[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+        return changes.length;
     }
 
     function launcherOptions(id) {
@@ -364,20 +434,17 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
 
     function optionsOf(id) {
         if (!optionValues.has(id)) {
-            const base = launcherOptions(id);
-            const values = Object.assign({}, base);
-            const changed = readStore()[id] || {};
-            for (const key of Object.keys(changed)) {
-                const c = changed[key];
-                if (c && Object.prototype.hasOwnProperty.call(base, key) && JSON.stringify(base[key]) === JSON.stringify(c.base))
-                    values[key] = c.value;
-            }
+            syncOptions(true);
+            const values = storedValues(id, parseStore(storeText));
+            if (bridgeOptions && bridgeOptions[id] && typeof bridgeOptions[id] === "object")
+                Object.assign(values, bridgeOptions[id]);
             optionValues.set(id, values);
         }
         return optionValues.get(id);
     }
 
     function setOption(id, key, value) {
+        syncOptions(true);
         const values = optionsOf(id);
         if (values[key] === value)
             return;
@@ -391,8 +458,57 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             mine[key] = { value, base: base === undefined ? null : base };
         store[id] = mine;
         writeStore(store);
+        bridge.set(id, key, value);
         bus.emit("option", { addon: id, key, value });
         menu.refresh();
+    }
+
+    function applyBridge(options) {
+        bridgeOptions = options;
+        const changes = [];
+        optionValues.forEach((values, id) => {
+            const remote = options[id];
+            if (!remote || typeof remote !== "object")
+                return;
+            for (const key of Object.keys(remote)) {
+                if (JSON.stringify(values[key]) === JSON.stringify(remote[key]))
+                    continue;
+                values[key] = remote[key];
+                changes.push({ addon: id, key, value: remote[key] });
+            }
+        });
+        for (const c of changes)
+            bus.emit("option", c);
+        if (changes.length)
+            menu.refresh();
+    }
+
+    function startBridge() {
+        const address = registry.bridge && registry.bridge.options;
+        if (!address)
+            return;
+        const started = bridge.start(address, {
+            state: (options) => {
+                try {
+                    applyBridge(options);
+                }
+                catch (e) {
+                    log.core.error("applying the launcher's option values failed", e);
+                }
+            },
+            refused: (addon, key, err) => {
+                log.scoped(addon).warn("the launcher refused " + key + " (" + err.message + "): it stays as it is in the launcher");
+            },
+            status: (up, err) => {
+                if (up)
+                    log.core.info("options bridge connected: menu changes reach every screen and the launcher");
+                else
+                    log.core.warn("options bridge unreachable (" + (err && err.message) + "): menu changes apply in this screen only");
+                menu.refresh();
+            },
+        });
+        if (!started)
+            log.core.warn("ignoring the registry's options bridge address: it must be http://127.0.0.1:<port>/...");
     }
 
     function optionsForMenu(id) {
@@ -594,13 +710,34 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         }));
     }
 
+    function slotId(name) {
+        if (typeof name === "number")
+            return name > 0 ? name : null;
+        const slot = String(name || "").toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(TRACK_IDS, slot))
+            return TRACK_IDS[slot];
+        return /^[1-9][0-9]*$/.test(slot) ? parseInt(slot, 10) : null;
+    }
+
     function trackIdOf(d) {
         if (typeof d.track_id === "number" && d.track_id > 0)
             return d.track_id;
-        const slot = String(d.slot || "").toLowerCase();
-        if (Object.prototype.hasOwnProperty.call(TRACK_SLOTS, slot))
-            return TRACK_SLOTS[slot];
-        return /^[1-9][0-9]*$/.test(slot) ? parseInt(slot, 10) : null;
+        return slotId(d.slot);
+    }
+
+    function flagSourceOf(d, id) {
+        const byCountry = images.trackForCountry(d.country);
+        if (byCountry !== null && byCountry !== id)
+            return byCountry;
+        const base = slotId(d.base);
+        return base !== null && base !== id ? base : null;
+    }
+
+    function photoSourceOf(d, id) {
+        if (d.levels)
+            return null;
+        const base = slotId(d.base);
+        return base !== null && base !== id ? base : null;
     }
 
     function applyTrackRecords() {
@@ -622,15 +759,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         });
     }
 
+    function slotLabel(slot) {
+        return String(slot || "").split("_").filter(Boolean).map((w, i) => (i > 0 && (w === "of" || w === "the")) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    }
+
     function tracksForMenu() {
         return registry.records.track.map((r) => {
             const owner = registry.addons.find((a) => a.id === r.addon);
-            const d = r.data;
+            const d = r.data || {};
+            const id = trackIdOf(d);
+            const free = id === TRACK_IDS.sochi || id === TRACK_IDS.paul_ricard;
+            const icon = id === null ? null : (images.find("track." + id + ".minimap.small-light") || images.find("track." + id + ".minimap.medium"));
             return {
                 addon: r.addon,
+                addonName: owner ? owner.name : r.addon,
                 name: d.name || r.key,
                 slot: d.slot || "?",
+                place: free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot),
                 country: d.country || "",
+                laps: typeof d.laps === "number" ? d.laps : null,
+                lengthKm: typeof d.length_km === "number" ? d.length_km : null,
+                icon,
                 version: owner ? owner.version : "",
             };
         });
@@ -687,7 +836,18 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         images.installTeams(modules.TeamLogoConfig);
         for (const rec of r.image)
             own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
+        for (const rec of r.track) {
+            const d = rec.data || {};
+            const id = trackIdOf(d);
+            const source = id === null ? null : flagSourceOf(d, id);
+            if (source !== null)
+                own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));
+            const photos = id === null ? null : photoSourceOf(d, id);
+            if (photos !== null)
+                own(rec.addon + "#records", bind(rec, () => images.photosFrom(id, photos, rec.addon)));
+        }
         race.setTeamImage((id) => teamLogos(id));
+        race.setText(strings.display);
         for (const rec of r.font) {
             const d = rec.data;
             const files = (Array.isArray(d.files) ? d.files : [d]).map((f) => ({ url: fileUrl(rec.addon, f.file), weight: f.weight, style: f.style }));
@@ -838,26 +998,19 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return out;
     }
 
-    function translate(text) {
-        const L = modules.Localisation;
-        try {
-            return L && typeof L.translate === "function" ? L.translate(text) : text;
-        }
-        catch (e) {
-            return text;
-        }
-    }
-
     function radioPage(context) {
         const v = data.getMany(context, ["staffID", "text", "duration", "isVoiced", "sortField"]);
         if (typeof v.text !== "string" || v.text === "[STRING_LITERAL:Value=||]")
             return null;
         const staffId = typeof v.staffID === "number" ? v.staffID : null;
         const d = typeof v.duration === "number" ? v.duration : 3000;
+        const nameKey = staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null);
         return {
-            text: translate(v.text),
+            text: strings.display(v.text).value,
+            textKey: v.text,
             staffId,
-            name: staffId === null ? null : data.get(["Staff", String(staffId)], "fullName", null),
+            name: strings.display(nameKey).value,
+            nameKey: typeof nameKey === "string" ? nameKey : null,
             driver: staffId !== null && data.get(["Staff", String(staffId)], "staffType", null) === 0,
             seconds: d > 100 ? d / 1000 : d,
             voiced: !!v.isVoiced,
@@ -890,7 +1043,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                     carId,
                     driverId: data.get(["RaceSim", "RaceStandings", String(carId)], "driverID", null),
                     needsAnswer: !!paused && dilemma !== 0,
-                    lines: lines.map((l) => ({ text: l.text, staffId: l.staffId, name: l.name, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
+                    lines: lines.map((l) => ({ text: l.text, textKey: l.textKey, staffId: l.staffId, name: l.name, nameKey: l.nameKey, driver: l.driver, seconds: l.seconds, voiced: l.voiced })),
                     type: typeof v.type === "number" ? v.type : null,
                     dilemma,
                     paused: !!paused,
@@ -981,9 +1134,27 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         bus.emit("screen", { id: next, previous, view: status.view, weekend: nextWeekend, previousWeekend, covered: covered() });
     }
 
+    function watchOptionStore() {
+        const now = () => {
+            try {
+                syncOptions(true);
+            }
+            catch (e) {
+                log.core.error("re-reading the options failed", e);
+            }
+        };
+        try {
+            window.addEventListener("storage", (e) => { if (!e || !e.key || e.key === OPTIONS_STORE) now(); });
+            window.addEventListener("focus", now);
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) now(); });
+        }
+        catch (e) { }
+    }
+
     function poll() {
         try {
             detectScreen();
+            syncOptions(false);
             data.poll();
             race.poll((name, payload) => bus.emit(name, payload));
             bus.emit("poll", { time: Date.now() });
@@ -1026,6 +1197,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             screen: () => screen || "other",
             options: optionsForMenu,
             setOption,
+            bridged: () => bridge.connected(),
         };
     }
 
@@ -1100,6 +1272,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             registry = results[0];
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
+            startBridge();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             try {
@@ -1108,6 +1281,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             catch (e) {
                 log.core.error("applying strings, images and fonts failed", e);
             }
+            earlyDone();
             return requireEntries();
         }).then(() => applyElementRecords().catch((e) => log.core.error("applying ui.element records failed", e))).then(() => {
             const Engine = modules.Engine;
@@ -1138,6 +1312,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             return tracks;
         }).then(() => {
             pollTimer = setInterval(poll, POLL_MS);
+            watchOptionStore();
             log.core.info(registry.addons.length + " addon(s) in the registry, " + registry.records.track.length + " custom track(s)");
             const loading = callLoads();
             const rendered = wait(appRendered, RENDER_TIMEOUT_MS, "the view's first render").then(() => {
@@ -1164,6 +1339,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             log.core.info("ready: " + status.loaded.length + " loaded, " + status.failed.length + " failed");
             bus.emit("ready", { loaded: status.loaded.slice(), failed: status.failed.slice() });
         }).catch((error) => {
+            earlyDone();
             log.core.error("boot failed", error);
         });
     }
@@ -1173,6 +1349,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     exports.status = status;
     exports.stdFor = stdFor;
     exports.setOption = setOption;
+    exports.early = early;
     exports.ready = new Promise((resolve) => setTimeout(() => boot().then(resolve, resolve), 0));
     try {
         window.swofty = { version: VERSION, std: STD_VERSION, status, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };

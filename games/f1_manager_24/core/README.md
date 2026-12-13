@@ -85,16 +85,22 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   is there. A record's condition is `data.when`. Files in `data` are written as `UIGameface` paths (`swofty/addons/<id>/...`);
   a relative path is read against the addon's folder.
 * `log` is optional: where the core POSTs its log lines when the launcher listens.
+* `bridge` is optional: `bridge.options` is the launcher's options bridge while Play runs (see Options and conditions).
 * `schema: 1` registries (no `records`, `tracks: [{ addon, name, country, slot }]`) still load.
 
 ## Boot
 
 In each view:
 
+0. The core's `RequireConfig.js` sets `skipDataMain`, so RequireJS loads `swofty/core` first and holds back the view's
+   app module (the `data-main` of its `require.js` tag). It requires the app once step 2 is done (`core.early`), at
+   once when the core fails to load, and after 4 s whatever happens, with a warning. The app's first render, and what
+   the game caches during it (the hub's next-race flag and city), then already comes from the records.
 1. The registry and the early stock modules (`preact`, `Engine`, `Localisation`, `System`, `TrackUtil`,
    `TeamLogoConfig`) load together.
-2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), then every addon's
-   entry module is required.
+2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), and `track` records
+   take a stock flag and their base track's photos for the images they leave out (below). The view's app starts loading, then every addon's entry
+   module is required.
 3. `ui.element` records for this view are applied: the modules of the catalogued elements load and `preact.h` is
    wrapped so a catalogued stock class renders the addon's component, or nothing.
 4. After `Engine.whenReady`: the DataStore and the rest load, race state and the game's `UpdateFlag`,
@@ -106,14 +112,47 @@ In each view:
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
 
+### Strings, track flags and photos
+
+`Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text in
+the player's culture: `System.getLanguage()` mapped to an Unreal culture name (`zh-Hans`, `zh-Hant`, `cs`, ...;
+`es-MX` for Spanish with a Latin American locale), then its parent, then `en`, read again at most every 2 s. A
+compound key that nests one of those keys, such as `[RACE_NAME_YEAR:Race=[RACE_NAME_16]:Year={2024}]`, goes to the
+game with the nested key written as literal text (`Race=|Bahrain Reverse Grand Prix|`), because the game resolves
+nested keys itself.
+
+`TrackUtil.getFlagTexture(id)` gives the `track.<id>.flag` image when there is one. Otherwise, for a `track` record's
+slot, it gives the stock flag of the record's `country` when a stock track has that flag (`Bahrain`, `Japan`,
+`United States`, `Great Britain`, ...), else the flag of its `base` track.
+
+`getTextureURLForTrackImage`, `getTextureURLForLargeTrackImage` and `getTextureURLForScenarioImage` give the
+`track.<id>.banner`, `.background` and `.scenario` images when `image` records set them. Otherwise, for a `track`
+record whose `base` is another track and that has no `levels`, they give the base track's stock photos, so a track
+in the Paul Ricard slot doesn't show Paul Ricard.
+
 ### Options and conditions
 
 Each addon's option values start from `addons[].options` in the registry (the launcher's values). A change in the
-SWOFTY menu or from `std.setOption` updates them at once, emits `option` and is stored in the view's
-`localStorage` under `swofty.f1m.options` as `{ <addon>: { <key>: { value, base } } }`. A stored value is used only
-while the launcher's value still equals its `base`, so a change in the launcher drops it. Gameface keeps
-`localStorage` in memory: in game nothing reaches the disk (checked on the box, 2026-12-12), so a new game start
-begins from the launcher's values. Records with `data.when` are applied through one binding that adds or removes them as the
+SWOFTY menu or from `std.setOption` updates them at once in that view and emits `option`.
+
+Gameface gives every view (Frontend, TeamManagement, RaceWeekend) its own `localStorage`, kept in memory only (seen
+in game on the box, 2026-12-13), so the views share option changes through the launcher's options bridge
+(`lib/bridge.js`). When the registry has `bridge.options` (`http://127.0.0.1:<port>/swofty/f1m/<secret>/options`,
+written by the build while Play runs the bridge):
+
+- `setOption` POSTs `{ addon, key, value }` (text/plain). The launcher checks it against the addon's `option` record,
+  writes `addon-data/<id>/options.json` and replies with every addon's current values. A 4xx reply is logged as a
+  warning on the addon; the next poll puts the launcher's value back.
+- Every view GETs `{ options: { <addon>: { <key>: value } } }` once a second, one request at a time, and applies any
+  key that differs in place with an `option` event, so every `when` binding follows. A reply to a request that
+  started before a newer local change is dropped. Core options use the addon id `swofty.core`.
+- If the bridge stops answering, the core logs it once, retries with backoff up to 10 s, and the menu's Addons page
+  shows "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere." until it answers again.
+
+Without a bridge, a change is also stored in the view's `localStorage` under `swofty.f1m.options` as
+`{ <addon>: { <key>: { value, base } } }` and used only while the launcher's value still equals its `base`. Each view
+re-reads that store every second and on `storage`, `focus` and `visibilitychange`, which shares changes wherever the
+host gives views one store (the browser harness), not in game. Records with `data.when` are applied through one binding that adds or removes them as the
 option changes; removing a `ui.element` record gives the game's element back on its next render.
 
 ### Redraws

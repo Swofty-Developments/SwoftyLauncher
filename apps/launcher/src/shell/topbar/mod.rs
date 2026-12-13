@@ -328,6 +328,15 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
+        if key == "z"
+            && m == Modifiers::secondary_key(cx)
+            && self.navigation.page == Page::SaveEditor
+            && self.root_focus.is_focused(window)
+        {
+            self.career_undo(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.navigation.cursor.is_none()
             && self.navigation.page == Page::Online
             && self.root_focus.is_focused(window)

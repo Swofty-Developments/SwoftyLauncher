@@ -49,7 +49,7 @@ std.setOption("corner", "top-left")  // changes it at once, as the SWOFTY menu d
 - The key is the option's id.
 - **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
 - **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
-- **`label`**, **`description`**: shown on the addon's page in the launcher and on its row in the **SWOFTY** menu.
+- **`label`**, **`description`**: shown in the addon's panel in the Library and on its row in the **SWOFTY** menu.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 - An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
@@ -59,15 +59,16 @@ The `options` list in `swofty.json` stays valid: each entry becomes an `option` 
 
 ## Changing an option
 
-An option changed in the launcher reaches the game at its next start: the value goes into the build.
+An option has one value, changed in the addon's panel in the Library or in the game's **SWOFTY** menu. The launcher keeps it in `addon-data/<id>/options.json`. A change in the Library reaches the game at its next start: the value goes into the build. See [Library](/f1-manager-2024/guide/playing#library).
 
 In game, the **SWOFTY** menu's **Addons** page lists each addon's options under its row:
 
 ```text
 Hello Weekend                                                v0.2.0
-by Swofty · swofty.hello-weekend
+by Swofty
   Corner                                           <  Top right  >
   Show the flag                                               On
+  Main menu button                                           Off
   Opacity                                             <  85  >
 ```
 
@@ -77,6 +78,10 @@ A click on a toggle switches it. `<` and `>` step a choice through its values an
 - The [`option` event](/f1-manager-2024/runtime/events) fires.
 - Every record with a [`when`](/f1-manager-2024/std/#conditions) on the option follows it.
 
-An in-game change holds in that view while the game runs. The next start uses the launcher's value again: to keep a value, set it in the launcher.
+An in-game change reaches every screen: the main menu, team management and the race weekend. The launcher saves it in `addon-data/<id>/options.json`, the file the Library's settings use, so the next start keeps it.
 
-<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf, the swofty.f1m.options store) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff; in-game changes last until the game closes (std/README.md, 96d9392ca, checked on the box). The text block is drawn from menu.js, not a screenshot: add one from proof once uicore has it. Check where the launcher shows F1 Manager 2024 options. -->
+![The SWOFTY menu opened in a race: Hello Weekend's Corner is Bottom left, set on the main menu](/screenshots/f1-manager-2024/swofty-menu-options-race.png)
+
+![Hello Weekend's box at the bottom left of the race view: Race, Lap 1 / 57, Yellow flag](/screenshots/f1-manager-2024/hello-weekend-bottom-left.png)
+
+<!-- TODO(docs): from the uicore lane's core/core.js (setOption, optionsOf) and core/lib/menu.js (OptionRow), 6dd5c3ece; schema 9cd5fafff. In-game changes reach every screen through the launcher's options bridge: the core's core/lib/bridge.js (f779c76c2, polls once a second, POSTs each change) and the launch lane's f1_manager_24/bridge.rs (e5c802929, b1cbc81da, in launch 955a3c467), which checks the value and writes addon-data/<id>/options.json (addons::set_option). Proven in uicore run 20261212-182951: Corner set to Bottom left on the main menu, then the SWOFTY menu in the race shows Bottom left (proof/uicore/br-14, cropped above its debug line) and the box sits bottom left (br-13, cropped to the box); bridge.log has the POSTs. Without the bridge the menu's per-screen note shows: see playing.md Troubleshooting. A Library change while the game runs: the bridge reads options.json on each request, but the Library says "Changes apply the next time the game starts" and no run has checked it live. The Library panel is the polish lane's 061519a73 with launch's c40e71a7c. -->

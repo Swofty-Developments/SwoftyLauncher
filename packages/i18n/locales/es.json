@@ -1,4 +1,5 @@
 {
+  "Add friends by their username to chat and see who's managing a team.": "Añade amigos por su nombre de usuario para chatear y ver quién está dirigiendo un equipo.",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "Actualiza también los complementos desactivados en tu perfil cuando Jugar actualiza complementos. Desactivado, solo se actualizan los complementos activados.",
   "Update turned-off addons": "Actualizar complementos desactivados",
   "{count} addon": ["{count} complemento", "{count} complementos"],
@@ -35,7 +36,7 @@
   "Add another folder…": "Añadir otra carpeta…",
   "Addon Browser": "Explorador de complementos",
   "Addons": "Complementos",
-  "Addons and mods for F1 25 and Overcooked 2, in one place.": "Complementos y mods para F1 25 y Overcooked 2, en un solo lugar.",
+  "Addons and mods for F1 25, Overcooked 2 and F1 Manager 2024, in one place.": "Complementos y mods para F1 25, Overcooked 2 y F1 Manager 2024, en un solo lugar.",
   "Applies after a rebuild": "Se aplica tras una recompilación",
   "Applies live": "Se aplica al instante",
   "Back": "Atrás",
@@ -1100,7 +1101,7 @@
   "Watch Replay": "Ver repetición",
   "We don't see a game launch in your logs yet. Press Play and reproduce the problem first, then send logs.": "Aún no vemos ningún inicio del juego en tus registros. Pulsa Jugar y reproduce el problema primero; luego envía los registros.",
   "We may collect anonymised usage data from your use of the launcher.": "Podemos recopilar datos de uso anonimizados de tu uso del launcher.",
-  "Swofty Launcher is a free launcher and mod loader for F1 25 and Overcooked 2. It is an independent community project, not affiliated with, endorsed by or sponsored by Electronic Arts, Codemasters, Formula 1, any Formula 1 team or driver, Team17 or Ghost Town Games.": "Swofty Launcher es un launcher y cargador de mods gratuito para F1 25 y Overcooked 2. Es un proyecto comunitario independiente, sin afiliación, respaldo ni patrocinio de Electronic Arts, Codemasters, la Fórmula 1, ningún equipo o piloto de Fórmula 1, Team17 ni Ghost Town Games.",
+  "Swofty Launcher is a free launcher and mod loader for F1 25, Overcooked 2 and F1 Manager 2024. It is an independent community project, not affiliated with, endorsed by or sponsored by Electronic Arts, Codemasters, Formula 1, any Formula 1 team or driver, Team17, Ghost Town Games or Frontier Developments.": "Swofty Launcher es un launcher y cargador de mods gratuito para F1 25, Overcooked 2 y F1 Manager 2024. Es un proyecto comunitario independiente, sin afiliación, respaldo ni patrocinio de Electronic Arts, Codemasters, la Fórmula 1, ningún equipo o piloto de Fórmula 1, Team17, Ghost Town Games ni Frontier Developments.",
   "You need your own legitimately purchased copy of each game you play with it. The launcher does not include any of these games or any part of them.": "Necesitas tu propia copia comprada legítimamente de cada juego al que juegues con él. El launcher no incluye ninguno de estos juegos ni ninguna parte de ellos.",
   "Modded Overcooked 2 plays online only with other Swofty Launcher players. Online play with mods is at your own risk.": "Overcooked 2 con mods se juega en línea solo con otros jugadores de Swofty Launcher. Jugar en línea con mods es bajo tu propio riesgo.",
   "Web": "Web",

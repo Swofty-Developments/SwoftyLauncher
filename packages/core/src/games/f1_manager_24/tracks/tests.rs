@@ -2,12 +2,14 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use swofty_formats::unreal::iostore::StoreEntry;
+use swofty_formats::unreal::locres::{Entry, LocRes};
 use swofty_formats::unreal::zen::Package as Zen;
 
 use super::*;
 use crate::games::f1_manager_24::build::addons::Kind;
 use crate::games::f1_manager_24::build::records::Resolved;
-use crate::games::f1_manager_24::build::stock::{Paks, Stock};
+use crate::games::f1_manager_24::build::stock::{self, Paks, Stock};
 use crate::games::f1_manager_24::volta;
 
 struct Dir(PathBuf);
@@ -138,11 +140,11 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
     let c = Connection::open(&path).unwrap();
     c.execute_batch(
         "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, Name TEXT, CountryID INTEGER, Laps INTEGER,
-            TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
+            FirstRace INTEGER, TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
             SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
             StartFinishLineOffset REAL, SprintLaps INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
-         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
-         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
+         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
+         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
          CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
             TemperatureMax REAL, WeekOfYear INTEGER, TemperatureSkew REAL, WeekendType INTEGER,
             StartingWeekDay INTEGER, Disabled INTEGER NOT NULL DEFAULT 0);
@@ -191,14 +193,15 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         "db": { "SafetyCarChance": 0.5 } }),
     );
     let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
-    let row: (String, i64, i64, f64, f64, i64) = c
+    let row: (String, i64, i64, i64, f64, f64, i64) = c
         .query_row(
-            "SELECT Name, CountryID, Laps, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks WHERE TrackID = 16",
+            "SELECT Name, CountryID, Laps, FirstRace, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks \
+             WHERE TrackID = 16",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .unwrap();
-    assert_eq!(row, ("Sochi".into(), 12, 50, 5.412, 0.5, 0));
+    assert_eq!(row, ("Sochi".into(), 12, 50, 2004, 5.412, 0.5, 0));
     let templates: Vec<(i64, i64, i64)> = c
         .prepare("SELECT TrackID, WeekOfYear, Disabled FROM Races_Templates ORDER BY TrackID")
         .unwrap()
@@ -286,7 +289,8 @@ fn names_and_pictures_become_runtime_records() {
         &on,
         json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
         "country": "Bahrain", "minimap": { "medium": "art/medium.svg" },
-        "art": { "flag": "art/flag.svg", "header": "../outside.png" } }),
+        "art": { "flag": "art/flag.svg", "header": "../outside.png" },
+        "translations": { "fr": { "name": "Bahreïn Inversé", "country": "Bahrain" } } }),
     );
     let p = planned(&r, &on);
     let mut out = Out::default();
@@ -300,7 +304,7 @@ fn names_and_pictures_become_runtime_records() {
     assert!(got.contains(&(
         "string".into(),
         "TRACK_NAME_16".into(),
-        json!({ "en": "Bahrain Reverse" })
+        json!({ "en": "Bahrain Reverse", "fr": "Bahreïn Inversé" })
     )));
     assert!(got.contains(&(
         "string".into(),
@@ -341,6 +345,337 @@ fn names_and_pictures_become_runtime_records() {
     );
 }
 
+/// Stock files by path, for the game text: only `file` has anything.
+#[derive(Default)]
+struct Files(BTreeMap<String, Vec<u8>>);
+
+impl Stock for Files {
+    fn size(&self, rel: &str) -> crate::Result<u64> {
+        Err(crate::Error::Other(format!("{rel}: no sizes here")))
+    }
+
+    fn file(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        self.0
+            .get(rel)
+            .cloned()
+            .ok_or_else(|| crate::Error::Other(format!("{rel}: not in the fake paks")))
+    }
+
+    fn package(&self, rel: &str) -> crate::Result<Vec<u8>> {
+        Err(crate::Error::Other(format!("{rel}: no packages here")))
+    }
+
+    fn store_entry(&self, rel: &str) -> crate::Result<StoreEntry> {
+        Err(crate::Error::Other(format!("{rel}: no store entries here")))
+    }
+}
+
+fn fstring(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as i32 + 1).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+    out.push(0);
+}
+
+fn locmeta(cultures: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for m in [0xa14c_ee4f_u32, 0x8355_4868, 0xbd46_4c6c, 0x7c50_da70] {
+        out.extend_from_slice(&m.to_le_bytes());
+    }
+    out.push(1);
+    fstring(&mut out, "en");
+    fstring(&mut out, "en/Volta.locres");
+    out.extend_from_slice(&(cultures.len() as i32).to_le_bytes());
+    for c in cultures {
+        fstring(&mut out, c);
+    }
+    out
+}
+
+fn text_entry(key: &str, text: &str) -> Entry {
+    Entry {
+        namespace: String::new(),
+        namespace_hash: 0x1234,
+        key: key.into(),
+        key_hash: key.bytes().map(u32::from).sum(),
+        source_hash: 0x5678,
+        text: text.into(),
+    }
+}
+
+fn locres(entries: &[(&str, &str)]) -> Vec<u8> {
+    LocRes {
+        version: 3,
+        entries: entries.iter().map(|(k, t)| text_entry(k, t)).collect(),
+    }
+    .to_bytes()
+    .unwrap()
+}
+
+fn texts(files: &[(String, Vec<u8>)], culture: &str) -> LocRes {
+    let path = strings::path(culture);
+    let (_, bytes) = files.iter().find(|(p, _)| *p == path || p == culture).unwrap();
+    LocRes::parse(bytes).unwrap()
+}
+
+fn game_text() -> Files {
+    let mut stock = Files::default();
+    let target = strings::TARGET;
+    stock.0.insert(
+        format!("{target}/Volta.locmeta"),
+        locmeta(&["en", "fr", "zh-Hans"]),
+    );
+    stock.0.insert(
+        format!("{target}/en/Volta.locres"),
+        locres(&[
+            ("TRACK_NAME_2", "BAHRAIN INTERNATIONAL CIRCUIT"),
+            ("TRACK_COUNTRY_2", "Bahrain"),
+            ("TRACK_CITY_2", "Sakhir"),
+            ("TRACK_NAME_16", "SOCHI AUTODROM"),
+            ("TRACK_NAME_SHORT_16", "Sochi"),
+            ("TRACK_NAME_CIRCUIT_LIST_16", "SOCHI AUTODROM"),
+            ("RACE_NAME_16", "RUSSIAN GRAND PRIX"),
+            ("TRACK_COUNTRY_16", "Russia"),
+            ("TRACK_CITY_16", "Russia"),
+            ("RACE_NAME_YEAR", "{Race} {Year}"),
+        ]),
+    );
+    stock.0.insert(
+        format!("{target}/fr/Volta.locres"),
+        locres(&[
+            ("TRACK_COUNTRY_2", "Bahreïn"),
+            ("TRACK_CITY_2", "Sakhir"),
+            ("TRACK_NAME_16", "AUTODROME DE SOTCHI"),
+            ("TRACK_NAME_SHORT_16", "Sotchi"),
+            ("TRACK_NAME_CIRCUIT_LIST_16", "AUTODROME DE SOTCHI"),
+            ("RACE_NAME_16", "GRAND PRIX DE RUSSIE"),
+            ("TRACK_COUNTRY_16", "Russie"),
+            ("TRACK_CITY_16", "Russie"),
+        ]),
+    );
+    stock.0.insert(
+        format!("{target}/zh-Hans/Volta.locres"),
+        locres(&[
+            ("TRACK_COUNTRY_2", "巴林"),
+            ("TRACK_NAME_SHORT_16", "索契"),
+            ("TRACK_COUNTRY_16", "俄罗斯"),
+            ("TRACK_CITY_16", "俄罗斯"),
+        ]),
+    );
+    stock
+}
+
+fn reverse_with_french() -> Track {
+    serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "translations": { "fr": { "name": "Bahreïn Inversé", "race_name": "Grand Prix de Bahreïn Inversé" } } }))
+    .unwrap()
+}
+
+#[test]
+fn the_names_go_into_every_culture_of_the_game_text() {
+    let dir = Dir::new("text-all");
+    let track = reverse_with_french();
+    let files = strings::localized(&[(&track, 16, 2)], &game_text(), strings::Cultures::All, &dir.0).unwrap();
+    let cultures: Vec<&str> = files.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(cultures, ["en", "fr", "zh-Hans"]);
+    assert_eq!(strings::cultures(&game_text()).unwrap(), cultures);
+    assert_eq!(
+        strings::path("zh-Hans"),
+        "F1Manager24/Content/Localization/Volta/zh-Hans/Volta.locres"
+    );
+    let text = |culture: &str, key: &str| texts(&files, culture).get("", key).map(|e| e.text.clone());
+    for (key, en, fr, zh) in [
+        (
+            "TRACK_NAME_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "TRACK_NAME_SHORT_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "TRACK_NAME_CIRCUIT_LIST_16",
+            "Bahrain Reverse",
+            "Bahreïn Inversé",
+            "Bahrain Reverse",
+        ),
+        (
+            "RACE_NAME_16",
+            "Bahrain Reverse Grand Prix",
+            "Grand Prix de Bahreïn Inversé",
+            "Bahrain Reverse Grand Prix",
+        ),
+        ("TRACK_COUNTRY_16", "Bahrain", "Bahreïn", "巴林"),
+        ("TRACK_CITY_16", "Sakhir", "Sakhir", "Sakhir"),
+    ] {
+        assert_eq!(text("en", key).as_deref(), Some(en), "{key}");
+        assert_eq!(text("fr", key).as_deref(), Some(fr), "{key}");
+        assert_eq!(text("zh-Hans", key).as_deref(), Some(zh), "{key}");
+    }
+    assert_eq!(
+        text("en", "TRACK_NAME_2").as_deref(),
+        Some("BAHRAIN INTERNATIONAL CIRCUIT")
+    );
+    assert_eq!(text("en", "RACE_NAME_YEAR").as_deref(), Some("{Race} {Year}"));
+    assert_eq!(text("fr", "RACE_NAME_YEAR"), None);
+    let zh = texts(&files, "zh-Hans");
+    let added = zh.get("", "RACE_NAME_16").unwrap();
+    assert_eq!(
+        added,
+        &Entry {
+            text: "Bahrain Reverse Grand Prix".into(),
+            ..text_entry("RACE_NAME_16", "")
+        }
+    );
+    assert_eq!(zh.entries.len(), 7);
+}
+
+#[test]
+fn a_culture_without_text_takes_its_parents_then_the_english() {
+    let track: Track = serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "translations": { "es": { "name": "Baréin Inverso" }, "es-MX": { "race_name": "Gran Premio de Baréin Inverso" } } }))
+    .unwrap();
+    let text = |culture: &str, key: &str| {
+        track
+            .keyed(culture)
+            .into_iter()
+            .find(|(prefix, _)| *prefix == key)
+            .and_then(|(_, text)| text)
+    };
+    assert_eq!(text("es-MX", "TRACK_NAME").as_deref(), Some("Baréin Inverso"));
+    assert_eq!(
+        text("es-MX", "RACE_NAME").as_deref(),
+        Some("Gran Premio de Baréin Inverso")
+    );
+    assert_eq!(
+        text("es", "RACE_NAME").as_deref(),
+        Some("Bahrain Reverse Grand Prix")
+    );
+    assert_eq!(text("de", "TRACK_NAME").as_deref(), Some("Bahrain Reverse"));
+    assert_eq!(text("es-MX", "TRACK_COUNTRY"), None);
+}
+
+#[test]
+fn a_build_derives_english_and_the_players_culture() {
+    let dir = Dir::new("text-player");
+    let track = reverse_with_french();
+    let stock = game_text();
+    let derived = |culture: Option<&str>| -> Vec<String> {
+        strings::localized(
+            &[(&track, 16, 2)],
+            &stock,
+            strings::Cultures::Player(culture),
+            &dir.0,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect()
+    };
+    assert_eq!(derived(Some("fr")), ["en", "fr"]);
+    assert_eq!(derived(Some("zh-Hans")), ["en", "zh-Hans"]);
+    assert_eq!(derived(Some("fr-FR")), ["en", "fr"]);
+    assert_eq!(derived(Some("ko")), ["en"]);
+    assert_eq!(derived(None), ["en"]);
+}
+
+#[test]
+fn derived_text_is_kept_until_what_it_comes_from_changes() {
+    let dir = Dir::new("text-cache");
+    let track = reverse_with_french();
+    let mut stock = game_text();
+    let fr = strings::Cultures::Player(Some("fr"));
+    let first = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    let cached = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let files = cached();
+    assert_eq!(files.len(), 2);
+    assert!(files[0].starts_with("en-") && files[1].starts_with("fr-"));
+    std::fs::write(dir.0.join(&files[1]), b"kept").unwrap();
+    let again = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(again[0], first[0]);
+    assert_eq!(again[1].1, b"kept");
+    stock.0.insert(
+        format!("{}/fr/Volta.locres", strings::TARGET),
+        locres(&[("TRACK_NAME_16", "AUTODROME DE SOTCHI")]),
+    );
+    let changed = strings::localized(&[(&track, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(
+        texts(&changed, "fr").get("", "TRACK_NAME_16").unwrap().text,
+        "Bahreïn Inversé"
+    );
+    let now = cached();
+    assert_eq!(now.len(), 2);
+    assert_eq!(now[0], files[0]);
+    assert_ne!(now[1], files[1]);
+    let other =
+        serde_json::from_value::<Track>(json!({ "slot": "sochi", "base": "bahrain", "name": "Sakhir Back" }))
+            .unwrap();
+    let renamed = strings::localized(&[(&other, 16, 2)], &stock, fr, &dir.0).unwrap();
+    assert_eq!(
+        texts(&renamed, "en").get("", "TRACK_NAME_16").unwrap().text,
+        "Sakhir Back"
+    );
+}
+
+#[test]
+fn a_copy_without_the_game_text_is_an_error() {
+    let dir = Dir::new("text-none");
+    let track: Track =
+        serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse" }))
+            .unwrap();
+    let cultures = strings::Cultures::Player(None);
+    assert!(strings::localized(&[(&track, 16, 2)], &Files::default(), cultures, &dir.0).is_err());
+}
+
+#[test]
+fn the_games_culture_is_its_steam_language() {
+    let dir = Dir::new("culture");
+    let game = dir.0.join("steamapps/common/F1 Manager 2024");
+    std::fs::create_dir_all(&game).unwrap();
+    assert_eq!(stock::game_culture(&game), None);
+    let manifest = |language: &str| {
+        let acf = format!(
+            "\"AppState\"\n{{\n\t\"appid\"\t\t\"2591280\"\n\t\"UserConfig\"\n\t{{\n\t\t\"language\"\t\t\"{language}\"\n\t}}\n}}\n"
+        );
+        dir.file("steamapps/appmanifest_2591280.acf", acf.as_bytes());
+    };
+    manifest("french");
+    assert_eq!(stock::steam_culture(&game), Some("fr"));
+    manifest("schinese");
+    assert_eq!(stock::steam_culture(&game), Some("zh-Hans"));
+    manifest("latam");
+    assert_eq!(stock::steam_culture(&game), Some("es-MX"));
+    manifest("korean");
+    assert_eq!(stock::steam_culture(&game), None);
+    assert_eq!(stock::culture_of("Brazilian"), Some("pt"));
+}
+
+#[test]
+fn the_games_own_settings_can_name_its_culture() {
+    let dir = Dir::new("culture-ini");
+    assert_eq!(stock::config_culture(&dir.0), None);
+    let ini = "Config/Windows/GameUserSettings.ini";
+    dir.file(ini, b"[/Script/Engine.GameUserSettings]\nCulture=de\n");
+    assert_eq!(stock::config_culture(&dir.0), None);
+    dir.file(
+        ini,
+        b"[Internationalization]\r\nLanguage=it\r\n\r\n[ScalabilityGroups]\r\nsg.ResolutionQuality=100\r\n",
+    );
+    assert_eq!(stock::config_culture(&dir.0).as_deref(), Some("it"));
+    dir.file(ini, b"[Internationalization]\nLanguage=it\nCulture = fr-FR\n");
+    assert_eq!(stock::config_culture(&dir.0).as_deref(), Some("fr-FR"));
+}
+
 /// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder
 /// holding the track lane's Python prototype output (`Lvl_Sochi.umap`, `RaceTrackDataAsset.uasset`,
 /// `AutogeneratedRaceTrackDataAsset.uasset`), the race-sim assets must match it byte for byte, and the level its names
@@ -356,7 +691,8 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     let r = record(
         &on[0],
         json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse",
-        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" } }),
+        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" },
+        "translations": { "zh-Hans": { "name": "巴林反向" }, "zh": { "name": "巴林反向" } } }),
     );
     let resolved = Resolved::default();
     let cx = Ctx {
@@ -364,10 +700,60 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         on: &on,
         resolved: &resolved,
         work: &dir.0,
+        culture: Some("zh-Hans"),
+        core: &serde_json::Map::new(),
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
-    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(
+        out.warnings[0].contains("no text in \"zh\"") && out.warnings[0].contains("zh-Hans, zh-Hant"),
+        "{:?}",
+        out.warnings
+    );
+    let name = out.records.iter().find(|r| r.key == "TRACK_NAME_16").unwrap();
+    assert_eq!(
+        name.data,
+        json!({ "en": "Bahrain Reverse", "zh-Hans": "巴林反向" })
+    );
+    assert!(!out.records.iter().any(|r| r.key == "TRACK_COUNTRY_16"));
+    assert_eq!(out.files.len(), 2);
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.starts_with("track names in en, zh-Hans; ")),
+        "{:?}",
+        out.lines
+    );
+    let stock_en = LocRes::parse(
+        &paks
+            .file(&format!("{}/en/Volta.locres", strings::TARGET))
+            .unwrap(),
+    )
+    .unwrap();
+    let en = texts(&out.files, "en");
+    assert_eq!(en.get("", "TRACK_NAME_16").unwrap().text, "Bahrain Reverse");
+    assert_eq!(
+        en.get("", "RACE_NAME_16").unwrap().text,
+        "Bahrain Reverse Grand Prix"
+    );
+    assert_eq!(
+        en.get("", "TRACK_COUNTRY_16").unwrap().text,
+        stock_en.get("", "TRACK_COUNTRY_2").unwrap().text
+    );
+    assert_eq!(en.entries.len(), stock_en.entries.len());
+    let zh = texts(&out.files, "zh-Hans");
+    assert_eq!(
+        zh.get("", "RACE_NAME_16").unwrap().key_hash,
+        stock_en.get("", "RACE_NAME_16").unwrap().key_hash
+    );
+    assert_eq!(zh.get("", "TRACK_NAME_16").unwrap().text, "巴林反向");
+    let stock_zh = LocRes::parse(&paks.file(&strings::path("zh-Hans")).unwrap()).unwrap();
+    let base_country = stock_zh
+        .get("", "TRACK_COUNTRY_2")
+        .or_else(|| stock_en.get("", "TRACK_COUNTRY_2"))
+        .unwrap();
+    assert_eq!(zh.get("", "TRACK_COUNTRY_16").unwrap().text, base_country.text);
     let paths: Vec<&str> = out.packages.iter().map(|p| p.path.as_str()).collect();
     assert_eq!(
         paths,
@@ -457,4 +843,58 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
             assert!(p.data == want, "{name} differs from the prototype's");
         }
     }
+}
+
+#[test]
+fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("line");
+    dir.file(
+        "short.line.json",
+        br#"{ "cuts": [{ "from": [-11858, -54254], "via": [[-11438, -53467], [-11233, -51704], [-11959, -49133],
+            [-12799, -47554], [-14367, -44625], [-15594, -41896]], "to": [-16133, -40500] }] }"#,
+    );
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "bahrain", "base": "bahrain", "layout": "short.line.json", "name": "Bahrain Short",
+        "laps": 81, "length_km": 3.79 }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+        core: &serde_json::Map::new(),
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.contains("the line in short.line.json")),
+        "{:?}",
+        out.lines
+    );
+    let level = out
+        .packages
+        .iter()
+        .find(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    let zen = Zen::parse(&level.data).unwrap();
+    assert_eq!(zen.name, "/Game/Circuits/Bahrain/Lvl_Bahrain");
+    let at = zen
+        .exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .unwrap();
+    let line = component::Component::parse(zen.export_data(at).unwrap()).unwrap();
+    assert!(line.track_nodes < 100, "{}", line.track_nodes);
+    assert_eq!(line.pit_nodes, 17);
 }

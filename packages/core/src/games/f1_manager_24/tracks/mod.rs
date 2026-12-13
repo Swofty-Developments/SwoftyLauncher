@@ -5,7 +5,9 @@
 
 pub mod assets;
 pub mod component;
+pub mod generate;
 pub mod reverse;
+pub mod strings;
 pub mod tables;
 
 #[cfg(test)]
@@ -156,8 +158,9 @@ pub const ART: [(&str, &str); 3] = [
 /// Where the game's own UI files are, for pictures a track takes from its base track.
 pub const GAME_UI: &str = "coui://UIGameFace/";
 
-/// Races_Tracks columns a slot takes from its base track. The slot keeps its id, name, history and feeder series.
-const TRACK_COLUMNS: &str = "CountryID, Laps, TrackLength, TypeOfTrack, FastestLap, FastestLapDriverID, \
+/// Races_Tracks columns a slot takes from its base track, the first Grand Prix and lap record included. The slot keeps
+/// its id, name, history and feeder series.
+const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrack, FastestLap, FastestLapDriverID, \
      FastestLapYear, SafetyCarChance, PitLaneTimeLoss, GreenFlagTimeLoss, SafetyCarTimeLoss, \
      StartFinishLineOffset, SprintLaps";
 
@@ -187,7 +190,39 @@ pub struct Track {
     pub art: BTreeMap<String, String>,
     #[serde(default)]
     pub db: BTreeMap<String, Value>,
+    /// The names in other languages, by the game's culture code.
+    #[serde(default)]
+    pub translations: BTreeMap<String, Names>,
 }
+
+/// A track's names in one language; a name left out is the English one.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Names {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub race_name: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+}
+
+/// One of a track's names in a language.
+type Field = fn(&Names) -> Option<&String>;
+
+/// Text key prefixes with a track's text for each.
+pub type Keyed = Vec<(&'static str, Option<String>)>;
+
+/// The game's text keys for a track's names, `<prefix>_<id>`, and the record field each shows.
+const KEYS: [(&str, Field); 6] = [
+    ("TRACK_NAME", |n| n.name.as_ref()),
+    ("TRACK_NAME_SHORT", |n| n.name.as_ref()),
+    ("TRACK_NAME_CIRCUIT_LIST", |n| n.name.as_ref()),
+    ("RACE_NAME", |n| n.race_name.as_ref()),
+    ("TRACK_COUNTRY", |n| n.country.as_ref()),
+    ("TRACK_CITY", |n| n.city.as_ref()),
+];
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Calendar {
@@ -205,13 +240,50 @@ pub enum Layout {
     Reverse,
     /// A file in the addon holding a `RaceSimTrackComponent`'s bytes.
     File(String),
+    /// A JSON file in the addon describing the line ([`generate::Source`]), worked out at build time from the base
+    /// track's own line.
+    Line(String),
 }
 
 impl Track {
+    /// The English names; the race name defaults to `<name> Grand Prix`.
+    pub fn names(&self) -> Names {
+        Names {
+            name: Some(self.name.clone()),
+            race_name: Some(
+                self.race_name
+                    .clone()
+                    .unwrap_or_else(|| format!("{} Grand Prix", self.name)),
+            ),
+            country: self.country.clone(),
+            city: self.city.clone(),
+        }
+    }
+
+    /// Each text key's prefix and the record's text for it in `culture`, or else in its parent cultures (`es` for
+    /// `es-MX`) as the runtime falls back, or else the English; `None` for a country or city it leaves out.
+    pub fn keyed(&self, culture: &str) -> Keyed {
+        let en = self.names();
+        let mut chain = Vec::new();
+        let mut name = culture;
+        loop {
+            chain.extend(self.translations.get(name));
+            match name.rsplit_once('-') {
+                Some((parent, _)) => name = parent,
+                None => break,
+            }
+        }
+        chain.push(&en);
+        KEYS.iter()
+            .map(|(prefix, field)| (*prefix, chain.iter().find_map(|names| field(names)).cloned()))
+            .collect()
+    }
+
     pub fn layout(&self) -> Layout {
         match self.layout.as_deref() {
             None | Some("base") => Layout::Base,
             Some("reverse") => Layout::Reverse,
+            Some(file) if file.to_ascii_lowercase().ends_with(".json") => Layout::Line(file.to_owned()),
             Some(file) => Layout::File(file.to_owned()),
         }
     }
@@ -240,7 +312,7 @@ impl Applier for Tracks {
         for r in records {
             match plan(r, cx) {
                 Ok(p) => planned.push(p),
-                Err(e) => out.warnings.push(left_out(r, &e)),
+                Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
         }
         let mut built = Vec::new();
@@ -250,7 +322,7 @@ impl Applier for Tracks {
                     out.packages.extend(package);
                     built.push(p);
                 }
-                Err(e) => out.warnings.push(left_out(p.record, &e)),
+                Err(e) => out.left_out(&p.record.addon, left_out(p.record, &e)),
             }
         }
         if built.is_empty() {
@@ -271,12 +343,45 @@ impl Applier for Tracks {
             }
             Err(e) => {
                 for p in &built {
-                    out.warnings.push(left_out(p.record, &e));
+                    out.left_out(&p.record.addon, left_out(p.record, &e));
                 }
                 out.packages
                     .retain(|pkg| !built.iter().any(|p| pkg.path == p.slot.level()));
                 return;
             }
+        }
+        if let Ok(known) = strings::cultures(cx.stock) {
+            for p in &mut built {
+                let id = &p.record.id;
+                p.track.translations.retain(|culture, _| {
+                    let shows = known.contains(culture);
+                    if !shows {
+                        out.warnings.push(format!(
+                            "track {id}: the game has no text in \"{culture}\", so those translations are left out; \
+                             the game's cultures are {}",
+                            known.join(", ")
+                        ));
+                    }
+                    shows
+                });
+            }
+        }
+        let named: Vec<strings::Named> = built.iter().map(|p| (&p.track, p.slot.id, p.base.id)).collect();
+        let cultures = strings::Cultures::Player(cx.culture);
+        match strings::localized(&named, cx.stock, cultures, &cx.work.join("game-text")) {
+            Ok(texts) => {
+                let names: Vec<&str> = texts.iter().map(|(c, _)| c.as_str()).collect();
+                out.lines.push(format!(
+                    "track names in {}; a language switch takes effect at the next Play",
+                    names.join(", ")
+                ));
+                out.files
+                    .extend(texts.into_iter().map(|(c, bytes)| (strings::path(&c), bytes)));
+            }
+            Err(e) => out.warnings.push(format!(
+                "track names: the game's own text keeps its names, so its mails and some screens show the slots' \
+                 stock names: {e}"
+            )),
         }
         for p in &built {
             pictures(p, out);
@@ -290,7 +395,7 @@ impl Applier for Tracks {
                 match p.track.layout() {
                     Layout::Base => "its own line".to_owned(),
                     Layout::Reverse => "driven the other way".to_owned(),
-                    Layout::File(f) => format!("the line in {f}"),
+                    Layout::File(f) | Layout::Line(f) => format!("the line in {f}"),
                 }
             ));
             if p.track.art.contains_key("loading") {
@@ -339,7 +444,7 @@ fn plan<'a>(r: &'a Record, cx: &'a Ctx) -> Result<Planned<'a>> {
 }
 
 /// A file of the addon, read by a path the record gives; never one outside the addon's folder.
-fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
+pub(crate) fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     let path = Path::new(rel);
     if path.components().any(|c| !matches!(c, PathPart::Normal(_))) {
         return Err(Error::Other(format!("{rel} is not a path inside the addon")));
@@ -374,6 +479,14 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
                     let line = addon_file(&p.addon.dir, file)?;
                     component::Component::parse(&line).map_err(|e| Error::Other(format!("{file}: {e}")))?;
                     line
+                }
+                Layout::Line(file) => {
+                    let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
+                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
+                    let base = component::Component::parse(zen.export_data(at)?)?;
+                    generate::build(&source, &base)
+                        .map_err(|e| Error::Other(format!("{file}: {e}")))?
+                        .to_bytes()
                 }
                 Layout::Base => unreachable!("the base layout keeps the level"),
             };
@@ -522,30 +635,32 @@ fn runtime(p: &Planned, n: usize, registry: &str, key: String, data: Value) -> R
     r
 }
 
-/// The track's names as `string` records.
+/// The track's names as `string` records, with the record's translations.
 fn names(p: &Planned, out: &mut Out) {
     let id = p.slot.id;
-    let race = p
+    let local: Vec<(&String, Keyed)> = p
         .track
-        .race_name
-        .clone()
-        .unwrap_or_else(|| format!("{} Grand Prix", p.track.name));
-    let mut strings = vec![
-        (format!("TRACK_NAME_{id}"), p.track.name.clone()),
-        (format!("TRACK_NAME_SHORT_{id}"), p.track.name.clone()),
-        (format!("TRACK_NAME_CIRCUIT_LIST_{id}"), p.track.name.clone()),
-        (format!("RACE_NAME_{id}"), race),
-    ];
-    if let Some(country) = &p.track.country {
-        strings.push((format!("TRACK_COUNTRY_{id}"), country.clone()));
-    }
-    if let Some(city) = &p.track.city {
-        strings.push((format!("TRACK_CITY_{id}"), city.clone()));
+        .translations
+        .keys()
+        .map(|culture| (culture, p.track.keyed(culture)))
+        .collect();
+    let mut strings = Vec::new();
+    for (i, (prefix, en)) in p.track.keyed("en").into_iter().enumerate() {
+        let Some(en) = en else { continue };
+        let mut data = serde_json::Map::new();
+        for (culture, keyed) in &local {
+            if let Some(text) = &keyed[i].1
+                && *text != en
+            {
+                data.insert((*culture).clone(), json!(text));
+            }
+        }
+        data.insert("en".into(), json!(en));
+        strings.push((format!("{prefix}_{id}"), Value::Object(data)));
     }
     let start = out.records.len();
-    for (n, (key, text)) in strings.into_iter().enumerate() {
-        out.records
-            .push(runtime(p, start + n, "string", key, json!({ "en": text })));
+    for (n, (key, data)) in strings.into_iter().enumerate() {
+        out.records.push(runtime(p, start + n, "string", key, data));
     }
 }
 
@@ -553,7 +668,7 @@ fn names(p: &Planned, out: &mut Out) {
 /// keeps the base's shape, the base track's own pictures for the variants it leaves out.
 fn pictures(p: &Planned, out: &mut Out) {
     let id = p.slot.id;
-    let keeps_shape = p.slot != p.base && !matches!(p.track.layout(), Layout::File(_));
+    let keeps_shape = p.slot != p.base && matches!(p.track.layout(), Layout::Base | Layout::Reverse);
     let mut images = Vec::new();
     for (field, key, suffix) in MINIMAPS {
         let file = match p.track.minimap.get(field) {

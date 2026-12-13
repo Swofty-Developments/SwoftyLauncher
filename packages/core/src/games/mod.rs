@@ -2,6 +2,7 @@
 //! services it has. A game has a capability when it has the service behind it.
 
 pub mod core_dir;
+mod core_options;
 pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use swofty_addon::game::{GameId, GameInfo, Support};
 use swofty_addon::manifest::Kind;
 
+pub use core_options::{CoreOption, State as CoreOptionState};
 pub use detect::{Detect, Found, Probe};
 
 /// Builds a profile for the game. Methods arrive when the build pipeline is split by game.
@@ -166,6 +168,18 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// Whether a change to the addons is waiting for the game to close before [`Launch::tidy`] brings the game's files
+    /// in line with it.
+    fn waits_for_exit(&self, _root: &Path) -> bool {
+        false
+    }
+
+    /// The game a Play pressed at `since` gave up waiting for that started after all, to follow as if
+    /// [`Launch::start`] had found it.
+    fn follow(&self, _root: &Path, _game_dir: &Path, _since: std::time::SystemTime) -> Option<Started> {
+        None
+    }
+
     /// Takes every file Play keeps in the game folder between sessions back out, for a game whose Play keeps them
     /// there; they go back in at the next Play. Gives a line for each thing done or left.
     fn restore(&self, _root: &Path) -> crate::Result<Vec<String>> {
@@ -306,6 +320,27 @@ pub struct Started {
     pub placed: Vec<PathBuf>,
     /// The record of [`Started::placed`] kept until they are out, so a later start can finish the job.
     pub record: Option<PathBuf>,
+    /// What the start keeps up while the game runs, such as F1 Manager 2024's options bridge; it stops with the start.
+    pub serving: Option<Serving>,
+}
+
+/// Something a start keeps up while its game runs, stopped when dropped.
+pub struct Serving {
+    _kept: Box<dyn std::any::Any + Send>,
+}
+
+impl Serving {
+    pub fn new(kept: impl std::any::Any + Send) -> Self {
+        Self {
+            _kept: Box::new(kept),
+        }
+    }
+}
+
+impl std::fmt::Debug for Serving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Serving")
+    }
 }
 
 impl Started {
@@ -473,6 +508,42 @@ pub trait Addons: Sync {
         Err(crate::Error::Other(
             "this game's addons have no conflicts to pick in".into(),
         ))
+    }
+
+    /// The options of the game's own core with the values the next build uses, which the launcher lists in the
+    /// game's Swofty card.
+    fn core_options(&self, _root: &Path) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Why Play would refuse the game's next build, such as the core missing a folder it needs, which the launcher
+    /// shows on the game's Swofty card.
+    fn core_problems(&self, _root: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Sets one of the core's options from the next build on.
+    fn set_core_option(&self, _root: &Path, id: &str, _value: serde_json::Value) -> crate::Result<()> {
+        Err(crate::Error::Other(format!(
+            "this game's core has no option {id}"
+        )))
+    }
+
+    /// The options of the installed addon `id` with the values the next build uses, which the launcher lists under
+    /// its row; none for an addon without options or a game whose addons have none.
+    fn addon_options(&self, _root: &Path, _id: &str) -> Vec<CoreOption> {
+        Vec::new()
+    }
+
+    /// Sets the option `key` of the addon `id` from the next build on.
+    fn set_addon_option(
+        &self,
+        _root: &Path,
+        id: &str,
+        key: &str,
+        _value: serde_json::Value,
+    ) -> crate::Result<()> {
+        Err(crate::Error::Other(format!("{id} has no option {key}")))
     }
 }
 

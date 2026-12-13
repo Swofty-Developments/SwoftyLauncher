@@ -3,6 +3,16 @@ define(["require", "exports"], function (require, exports) {
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const CORNERS = ["top-right", "top-left", "bottom-left", "bottom-right"];
+    const CORNER_LABELS = { "top-right": "Top right", "top-left": "Top left", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
+    const FLAG_TEXT = {
+        "yellow": "Yellow flag",
+        "safety-car": "Safety car",
+        "safety-car-ending": "Safety car in this lap",
+        "vsc": "Virtual safety car",
+        "vsc-ending": "VSC ending",
+        "red": "Red flag",
+        "chequered": "Chequered flag",
+    };
     const SESSIONS = {
         "practice": "Practice",
         "qualifying": "Qualifying",
@@ -30,12 +40,13 @@ define(["require", "exports"], function (require, exports) {
         const std = props.std;
         const h = std.h;
         const s = std.race.session;
-        return h("div", { className: "hello-weekend" },
+        const flag = std.option("show_flag", true) !== false ? FLAG_TEXT[s.flag.name] : null;
+        return h("div", { className: "hello-weekend hello-weekend-" + cornerOf(std) },
             h("div", { className: "hello-weekend-title" }, "HELLO WEEKEND"),
             h("div", { className: "hello-weekend-row" },
                 h("span", null, SESSIONS[s.kind] || s.stageName || "Race weekend"),
                 h("span", { className: "hello-weekend-value" }, "Lap " + lapLabel(s))),
-            std.option("show_flag", true) !== false ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flag.name }, s.flag.name) : null);
+            flag ? h("div", { className: "hello-weekend-flag hello-weekend-flag-" + s.flag.name }, flag) : null);
     }
 
     function FastestLapBanner(props) {
@@ -59,7 +70,7 @@ define(["require", "exports"], function (require, exports) {
         const leader = std.race.leader();
         return h("div", { className: "hello-weekend-page" },
             h("div", { className: "hello-weekend-page-title" }, "Hello from " + std.addon.name + " " + std.addon.version),
-            h("div", null, "Box corner: " + std.option("corner", "top-right") + ", flag " + (std.option("show_flag", true) ? "shown" : "hidden") + "."),
+            h("div", null, "Box: " + CORNER_LABELS[cornerOf(std)] + ", flag " + (std.option("show_flag", true) !== false ? "shown" : "hidden") + "."),
             h("div", null, stats.laps + " laps completed by all cars since the view loaded; last flag " + stats.lastFlag + "."),
             leader && leader.driver ? h("div", null, "Leading: " + leader.driver.fullName) : null);
     }
@@ -85,7 +96,8 @@ define(["require", "exports"], function (require, exports) {
         });
         std.events.on("lap", () => { stats.laps++; });
         std.events.on("flag", (e) => {
-            stats.lastFlag = e.name;
+            if (FLAG_TEXT[e.name])
+                stats.lastFlag = FLAG_TEXT[e.name].toLowerCase();
             std.log.info("flag " + e.previous + " -> " + e.name);
         });
         std.events.on("session:start", (e) => std.log.info("session " + e.name + " (" + e.kind + ") started"));
