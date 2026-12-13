@@ -360,7 +360,7 @@ session                 type, track length, safety car, red flag,  Session (1)
 events                  retirement, collision (bus), overtake     Event (3)
 ```
 
-What memory does not give stays with UDP, and in the 2026 format it stays zero: `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status`, `grid_position`, the weather and temperatures, `total_laps`, `session_time_left`, `pit_speed_limit`, and the participant names. Everything above in 2024 and 2025 formats comes from the packets.
+The 2026 participant packet supplies names, nationalities, race numbers and My Team flags for up to 24 cars. Other fields can still be zero when unavailable, including `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status`, `grid_position`, the weather and temperatures, `total_laps`, `session_time_left` and `pit_speed_limit`. Everything above in 2024 and 2025 formats comes from the packets.
 
 The participant index of the car and participant reads is the game's vehicle id for memory-filled values. The two agree when the game creates its cars in participant order, which the [cross-check](#memory-source) tests.
 

@@ -22,7 +22,7 @@
 //   Event (3), 45 bytes: code at 29, details at 33. OVTK, COLL and RTMT carry two u8 at 33 and 34.
 //   Participants (4): numActiveCars 29, entries from 30: aiControlled 0, driverId 1, teamId 3, raceNumber 5,
 //     nationality 6, name 7 (2024: 60 bytes entries, 48-byte name; 2025: 57 bytes, 32-byte name). 2026: 24 x 60
-//     bytes, driverId u16 at 1 and teamId u16 at 5; the name offset is not catalogued, so the name stays empty.
+//     bytes, driverId u16 at 1 and teamId u16 at 5; myTeam 7, raceNumber 8, nationality 9, name 10 (32 bytes).
 //   Car Telemetry (6), 1352 bytes: 22 x 60 bytes: speed km/h u16 0, throttle f32 2, steer f32 6, brake f32 10,
 //     clutch u8 14, gear i8 15, rpm u16 16, drs u8 18, brakesTemp u16[4] 22, tyresSurfaceTemp u8[4] 30.
 //   Car Status (7), 1239 bytes: 22 x 55 bytes: fuelInTank f32 5, fuelRemainingLaps f32 13, maxRPM u16 17,
@@ -255,15 +255,15 @@ inline void participants(const uint8_t *p, const Spec &sp, SwoftyTelemetryFeed &
         who.driver_id = wide ? u16(e + 1) : e[1];
         who.team = wide ? u16(e + 5) : e[3];
         f.cars[i].ai_controlled = e[0];
-        if (wide)
-            continue;
-        who.my_team = e[4];
-        who.race_number = e[5];
-        who.nationality = e[6];
+        // The 2026 Season Pack widens driver, network and team IDs to u16.
+        const size_t name = wide ? 10 : 7;
+        who.my_team = e[name - 3];
+        who.race_number = e[name - 2];
+        who.nationality = e[name - 1];
         size_t n = 0;
-        while (n < name_len && n < sizeof who.name - 1 && e[7 + n])
+        while (n < name_len && n < sizeof who.name - 1 && e[name + n])
             n++;
-        std::memcpy(who.name, e + 7, n);
+        std::memcpy(who.name, e + name, n);
         std::memset(who.name + n, 0, sizeof who.name - n);
     }
 }

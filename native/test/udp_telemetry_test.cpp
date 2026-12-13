@@ -272,11 +272,29 @@ static void participants_packet()
     CHECK(f->cars[1].ai_controlled == 1);
 
     Bytes w = packet(2026, 4, 1470);
-    w[29] = 1;
+    w[29] = 24;
+    const size_t last = 30 + 23 * 60;
+    put16(w, last + 1, 65535);
+    put16(w, last + 3, 314);
+    put16(w, last + 5, 486);
+    w[last + 7] = 1;
+    w[last + 8] = 27;
+    w[last + 9] = 8;
+    memcpy(&w[last + 10], "Alex de Silva", 13);
     put16(w, 30 + 1, 300);
     put16(w, 30 + 5, 481);
     CHECK(tel::decode(w.data(), w.size(), *f, nullptr));
     CHECK(f->participants[0].driver_id == 300 && f->participants[0].team == 481 && f->participants[0].name[0] == 0);
+    const SwoftyParticipant &player = f->participants[23];
+    CHECK(player.driver_id == 65535 && player.team == 486);
+    CHECK(player.my_team == 1 && player.race_number == 27 && player.nationality == 8);
+    CHECK(!strcmp(player.name, "Alex de Silva"));
+    memset(&w[last + 10], 'A', 33);
+    CHECK(tel::decode(w.data(), w.size(), *f, nullptr));
+    CHECK(strlen(player.name) == 32);
+    memset(&w[last + 7], 0, 35);
+    CHECK(tel::decode(w.data(), w.size(), *f, nullptr));
+    CHECK(!player.name[0] && !player.nationality && !player.race_number && !player.my_team);
 }
 
 static void event_packets()
