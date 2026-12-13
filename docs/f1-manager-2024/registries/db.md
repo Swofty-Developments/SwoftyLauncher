@@ -64,6 +64,8 @@ A record has exactly one of `set`, `sql` and `insert`.
 
 A JSON `true` or `false` is `1` or `0`. Names in the game's tables are localisation keys, such as `[StaffName_Surname_Norris]`. A name of your own is `[STRING_LITERAL:Value=|Text|]`, as the game writes the names of drivers you create.
 
+A record with `when.career` goes into that [career type](/f1-manager-2024/registries/career)'s database instead, and never into the stock one.
+
 An addon's `database/*.sql` files and the `db.set` changes in its `database/*.json` files are `db` records too, keyed `database/<file>`.
 
 <!-- TODO(docs): from the build lane's schema (games/f1_manager_24/std/schemas/db.json) and build/database.rs, volta.rs (cdd295669). The 25th-race crash is from one box run (notes/track.md, run 20261212-105002-track); update if the track lane finds the cause. -->
