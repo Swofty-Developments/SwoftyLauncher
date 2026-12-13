@@ -1,5 +1,6 @@
 #include "core/render/d3d12/depth_writer_probe.hpp"
 
+#include "core/diagnostics/perf.hpp"
 #include "core/render/d3d12/hooking.hpp"
 #include "core/render/d3d12_hooks.hpp"
 
@@ -136,6 +137,11 @@ struct DepthGeneration {
 
 Hooks hooks;
 std::atomic<bool> enabled = false;
+bool profile_hooks = false;
+
+#define DEPTH_PROFILE(name)                                                            \
+    static const uint32_t profile_id = profile_hooks ? perf::probe("depth writer", name) : 0; \
+    perf::Scope profile_scope(profile_id)
 DepthResourceFilter watched = nullptr;
 std::mutex mutex;
 std::shared_mutex pipeline_metadata;
@@ -150,6 +156,18 @@ std::unordered_map<ID3D12CommandSignature *, bool> indirect_draws;
 std::unordered_map<ID3D12Resource *, DepthGeneration> generations;
 std::unordered_map<ID3D12Resource *, DepthGeneration> copies;
 
+// Successful observer hooks are resident for the process lifetime. Keep
+// SafetyHook's synchronized call while the set is still being installed or
+// rolled back. Once armed, the trampoline is immutable and can run the
+// game's parallel D3D12 calls without a per-method lock.
+template <class Ret, class... Args>
+Ret call_original(safetyhook::InlineHook &hook, Args... args)
+{
+    if (enabled.load(std::memory_order_acquire))
+        return hook.unsafe_call<Ret>(args...);
+    return hook.call<Ret>(args...);
+}
+
 void put(SIZE_T at, Descriptor value)
 {
     if (value.address || value.depth)
@@ -161,7 +179,8 @@ void put(SIZE_T at, Descriptor value)
 void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUFFER_VIEW_DESC *desc,
                                   D3D12_CPU_DESCRIPTOR_HANDLE at)
 {
-    hooks.cbv.call<void>(device, desc, at);
+    DEPTH_PROFILE("CBV descriptors");
+    call_original<void>(hooks.cbv, device, desc, at);
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
@@ -171,7 +190,8 @@ void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUF
 void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource,
                                   const D3D12_DEPTH_STENCIL_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
 {
-    hooks.dsv.call<void>(device, resource, desc, at);
+    DEPTH_PROFILE("depth views");
+    call_original<void>(hooks.dsv, device, resource, desc, at);
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
@@ -214,7 +234,8 @@ void copy_slots(SIZE_T dst, SIZE_T src, UINT count, UINT stride)
 void STDMETHODCALLTYPE copy_simple(ID3D12Device *device, UINT count, D3D12_CPU_DESCRIPTOR_HANDLE dst,
                                    D3D12_CPU_DESCRIPTOR_HANDLE src, D3D12_DESCRIPTOR_HEAP_TYPE type)
 {
-    hooks.copy_simple.call<void>(device, count, dst, src, type);
+    DEPTH_PROFILE("simple descriptor copies");
+    call_original<void>(hooks.copy_simple, device, count, dst, src, type);
     if (!enabled || !tracked_heap(type))
         return;
     std::lock_guard lock(mutex);
@@ -225,7 +246,8 @@ void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D
                                         const UINT *ds, UINT ns, const D3D12_CPU_DESCRIPTOR_HANDLE *src, const UINT *ss,
                                         D3D12_DESCRIPTOR_HEAP_TYPE type)
 {
-    hooks.copy.call<void>(device, nd, dst, ds, ns, src, ss, type);
+    DEPTH_PROFILE("descriptor ranges");
+    call_original<void>(hooks.copy, device, nd, dst, ds, ns, src, ss, type);
     if (!enabled || !tracked_heap(type))
         return;
     std::lock_guard lock(mutex);
@@ -287,7 +309,7 @@ std::optional<TableSlot> scene_table(const void *blob, SIZE_T size)
 HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const void *blob, SIZE_T size, REFIID iid,
                                       void **out)
 {
-    auto hr = hooks.root.call<HRESULT>(device, mask, blob, size, iid, out);
+    auto hr = call_original<HRESULT>(hooks.root, device, mask, blob, size, iid, out);
     if (!enabled || FAILED(hr) || !out || !*out)
         return hr;
     auto slot = scene_table(blob, size);
@@ -303,7 +325,7 @@ HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const voi
 HRESULT STDMETHODCALLTYPE create_pso(ID3D12Device *device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc, REFIID iid,
                                      void **out)
 {
-    auto hr = hooks.pso.call<HRESULT>(device, desc, iid, out);
+    auto hr = call_original<HRESULT>(hooks.pso, device, desc, iid, out);
     if (enabled && SUCCEEDED(hr) && out && *out && desc) {
         std::lock_guard lock(pipeline_metadata);
         pipelines[static_cast<ID3D12PipelineState *>(*out)] =
@@ -314,7 +336,7 @@ HRESULT STDMETHODCALLTYPE create_pso(ID3D12Device *device, const D3D12_GRAPHICS_
 
 HRESULT STDMETHODCALLTYPE map(ID3D12Resource *resource, UINT sub, const D3D12_RANGE *range, void **out)
 {
-    auto hr = hooks.map.call<HRESULT>(resource, sub, range, out);
+    auto hr = call_original<HRESULT>(hooks.map, resource, sub, range, out);
     if (enabled && SUCCEEDED(hr) && sub == 0 && out && *out) {
         const auto desc = resource->GetDesc();
         if (desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) {
@@ -331,7 +353,7 @@ void STDMETHODCALLTYPE unmap(ID3D12Resource *resource, UINT sub, const D3D12_RAN
         std::lock_guard lock(mutex);
         mappings.erase(resource);
     }
-    hooks.unmap.call<void>(resource, sub, range);
+    call_original<void>(hooks.unmap, resource, sub, range);
 }
 
 SIZE_T scene_descriptor_slot(const ListState &state, TableSlot slot)
@@ -392,6 +414,7 @@ std::optional<Coefficients> read_projection(D3D12_GPU_VIRTUAL_ADDRESS cbv)
 
 void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indirect = nullptr)
 {
+    DEPTH_PROFILE("draw binding capture");
     if (!enabled)
         return;
     const auto *state = recorded_depth_bindings(list);
@@ -435,22 +458,24 @@ void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indire
 
 void STDMETHODCALLTYPE draw(ID3D12GraphicsCommandList *list, UINT v, UINT n, UINT first, UINT base)
 {
+    DEPTH_PROFILE("direct draw dispatch");
     if (v && n)
         record_draw(list);
-    hooks.draw.call<void>(list, v, n, first, base);
+    call_original<void>(hooks.draw, list, v, n, first, base);
 }
 
 void STDMETHODCALLTYPE indexed(ID3D12GraphicsCommandList *list, UINT indices, UINT n, UINT first, INT base, UINT start)
 {
+    DEPTH_PROFILE("indexed draw dispatch");
     if (indices && n)
         record_draw(list);
-    hooks.indexed.call<void>(list, indices, n, first, base, start);
+    call_original<void>(hooks.indexed, list, indices, n, first, base, start);
 }
 
 HRESULT STDMETHODCALLTYPE create_signature(ID3D12Device *device, const D3D12_COMMAND_SIGNATURE_DESC *desc,
                                            ID3D12RootSignature *root, REFIID iid, void **out)
 {
-    const auto hr = hooks.signature.call<HRESULT>(device, desc, root, iid, out);
+    const auto hr = call_original<HRESULT>(hooks.signature, device, desc, root, iid, out);
     if (!enabled || FAILED(hr) || !out || !*out || !desc)
         return hr;
     // Indirect arguments can modify root constants and root descriptors, but
@@ -468,14 +493,16 @@ HRESULT STDMETHODCALLTYPE create_signature(ID3D12Device *device, const D3D12_COM
 void STDMETHODCALLTYPE indirect(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *signature, UINT max,
                                 ID3D12Resource *args, UINT64 at, ID3D12Resource *count, UINT64 count_at)
 {
+    DEPTH_PROFILE("indirect draw dispatch");
     if (max)
         record_draw(list, signature);
-    hooks.indirect.call<void>(list, signature, max, args, at, count, count_at);
+    call_original<void>(hooks.indirect, list, signature, max, args, at, count, count_at);
 }
 
 void STDMETHODCALLTYPE clear(ID3D12GraphicsCommandList *list, D3D12_CPU_DESCRIPTOR_HANDLE view, D3D12_CLEAR_FLAGS flags,
                              FLOAT depth, UINT8 stencil, UINT count, const D3D12_RECT *rects)
 {
+    DEPTH_PROFILE("depth clear capture");
     if (enabled && (flags & D3D12_CLEAR_FLAG_DEPTH)) {
         std::lock_guard lock(mutex);
         auto dsv = descriptors.find(view.ptr);
@@ -489,13 +516,14 @@ void STDMETHODCALLTYPE clear(ID3D12GraphicsCommandList *list, D3D12_CPU_DESCRIPT
             entry.events.push_back({full ? EventKind::clear : EventKind::unknown, resource});
         }
     }
-    hooks.clear.call<void>(list, view, flags, depth, stencil, count, rects);
+    call_original<void>(hooks.clear, list, view, flags, depth, stencil, count, rects);
 }
 
 }
 
 void depth_writer_target(ID3D12GraphicsCommandList *list, const D3D12_CPU_DESCRIPTOR_HANDLE *dsv)
 {
+    DEPTH_PROFILE("depth target capture");
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
@@ -569,6 +597,7 @@ void depth_writer_trace_next(unsigned limit)
 
 bool depth_writer_has_events(UINT count, ID3D12CommandList *const *lists)
 {
+    DEPTH_PROFILE("submission lookup");
     std::lock_guard lock(mutex);
     for (UINT i = 0; i < count; ++i) {
         const auto state = command_lists.find(lists[i]);
@@ -580,6 +609,7 @@ bool depth_writer_has_events(UINT count, ID3D12CommandList *const *lists)
 
 void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
 {
+    DEPTH_PROFILE("submission resolution");
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
@@ -673,6 +703,7 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
 
 void depth_writer_reset(ID3D12GraphicsCommandList *list)
 {
+    DEPTH_PROFILE("list reset");
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
@@ -683,8 +714,10 @@ void depth_writer_reset(ID3D12GraphicsCommandList *list)
     }
 }
 
-bool arm_depth_writer_probe(DepthResourceFilter filter)
+static bool install_depth_writer_probe(DepthResourceFilter filter)
 {
+    char profile[8] = {};
+    profile_hooks = GetEnvironmentVariableA("SWOFTY_DEPTH_WRITER_PROFILE", profile, sizeof profile) && profile[0] == '1';
     ID3D12Device *device = probe_device();
     if (!device)
         return false;
@@ -732,8 +765,15 @@ bool arm_depth_writer_probe(DepthResourceFilter filter)
     if (!ok)
         hooks = {};
     watched = filter;
-    enabled.store(ok);
+    enabled.store(ok, std::memory_order_release);
     return ok;
+}
+
+bool arm_depth_writer_probe(DepthResourceFilter filter)
+{
+    static std::once_flag arm;
+    std::call_once(arm, [filter] { install_depth_writer_probe(filter); });
+    return enabled.load(std::memory_order_acquire);
 }
 
 }
