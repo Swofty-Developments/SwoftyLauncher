@@ -7,6 +7,7 @@ pub mod assets;
 pub mod careers;
 pub mod component;
 pub mod generate;
+pub mod minimap;
 pub mod reverse;
 pub mod strings;
 pub mod tables;
@@ -675,6 +676,7 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     }
     let rel = p.base.level();
     let stock = cx.stock.package(&rel)?;
+    let mut lap = None;
     let mut bytes = match &layout {
         Layout::Base => stock.clone(),
         layout => {
@@ -699,6 +701,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
                     let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
                         .map_err(|e| Error::Other(format!("{file}: {e}")))?;
                     let base = component::Component::parse(zen.export_data(at)?)?;
+                    if let generate::Source::Ai(ai) = &source {
+                        lap = Some(ai.lap.clone());
+                    }
                     generate::build(&source, &base)
                         .map_err(|e| Error::Other(format!("{file}: {e}")))?
                         .to_bytes()
@@ -708,6 +713,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
             zen.replace_export(at, &line)?
         }
     };
+    if let Some(lap) = &lap {
+        bytes = minimap::refit_level(bytes, lap)?;
+    }
     if let Some(levels) = &p.track.levels {
         bytes = tiles::restream_level(&bytes, &levels.keep(), &levels.add)?;
     }

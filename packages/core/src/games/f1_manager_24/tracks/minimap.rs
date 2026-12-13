@@ -1,0 +1,146 @@
+//! The race view's live map: the level's `MiniMapComponent`, which maps the world onto the square picture the game
+//! draws the car dots in (the `Minimap` track picture under them). The square is the component's: turned by its yaw
+//! (svg x along the yaw, svg y a quarter turn on), its side the component's scale, its top left corner the
+//! component's location; stock Bahrain's lap sits in its picture exactly where that puts it. A line layout gets its
+//! own square, the lap centred across it and [`MARGIN`] from its top and its longer sides, as the stock pictures sit
+//! and as `tools/f1m-ue/minimap.py` draws the port's Minimap picture.
+
+use swofty_formats::unreal::zen::Package as Zen;
+
+use crate::Result;
+
+/// The picture's margin, as a share of its side.
+pub const MARGIN: f64 = 0.08;
+
+/// The serialized component every 98-byte stock one shares: its tagless property fragments (its own int and
+/// texture size, then the relative location, rotation and scale).
+const FRAGMENTS: [u8; 6] = [0x00, 0x02, 0x01, 0x02, 0x11, 0x07];
+const SIZE: usize = 98;
+const LOCATION: usize = 18;
+const YAW: usize = 50;
+const SCALE: usize = 66;
+
+/// Where the race view's square goes for a lap: the component's location (x, y) and side, in centimetres, in the
+/// axes of `yaw` degrees.
+pub fn frame(lap: &[[f64; 3]], yaw: f64) -> Option<([f64; 2], f64)> {
+    let (s, c) = yaw.to_radians().sin_cos();
+    let along = |p: &[f64; 3]| p[0] * c + p[1] * s;
+    let across = |p: &[f64; 3]| -p[0] * s + p[1] * c;
+    let (mut a0, mut a1, mut b0, mut b1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for p in lap {
+        a0 = a0.min(along(p));
+        a1 = a1.max(along(p));
+        b0 = b0.min(across(p));
+        b1 = b1.max(across(p));
+    }
+    let side = (a1 - a0).max(b1 - b0) / (1.0 - 2.0 * MARGIN);
+    if !side.is_finite() || side <= 0.0 {
+        return None;
+    }
+    let a = (a0 + a1) / 2.0 - side / 2.0;
+    let b = b0 - MARGIN * side;
+    Some(([a * c - b * s, a * s + b * c], side))
+}
+
+/// The component's serialized properties with the race view's square fitted to `lap`; `None` when they aren't laid
+/// out as the stock 98-byte ones (left as they are, the base's square).
+pub fn refit_component(data: &[u8], lap: &[[f64; 3]]) -> Option<Vec<u8>> {
+    if data.len() != SIZE || data[..FRAGMENTS.len()] != FRAGMENTS {
+        return None;
+    }
+    let read = |at: usize| f64::from_le_bytes(data[at..at + 8].try_into().unwrap_or_default());
+    let ([x, y], side) = frame(lap, read(YAW))?;
+    let mut out = data.to_vec();
+    for (at, v) in [(LOCATION, x), (LOCATION + 8, y), (SCALE, side), (SCALE + 8, side)] {
+        out[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    Some(out)
+}
+
+/// The level with its `MiniMapComponent` fitted to `lap`; unchanged when it has none laid out as the stock ones.
+pub fn refit_level(level: Vec<u8>, lap: &[[f64; 3]]) -> Result<Vec<u8>> {
+    let zen = Zen::parse(&level)?;
+    let Some(at) = zen.exports().iter().position(|e| e.name == "MiniMapComponent") else {
+        return Ok(level);
+    };
+    match refit_component(zen.export_data(at)?, lap) {
+        Some(data) => Ok(zen.replace_export(at, &data)?),
+        None => Ok(level),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BAHRAIN: &str = "0002010211072bffffff540100005401000000000000809ee8400000000020baf1c000000000000000000000000000000000000000000080564000000000000000000000000000940141000000000094014100000000009401410000000000000000";
+
+    fn bahrain() -> Vec<u8> {
+        (0..BAHRAIN.len() / 2)
+            .map(|i| u8::from_str_radix(&BAHRAIN[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn f(data: &[u8], at: usize) -> f64 {
+        f64::from_le_bytes(data[at..at + 8].try_into().unwrap())
+    }
+
+    fn picture(data: &[u8], p: [f64; 3]) -> (f64, f64) {
+        let (x, y, yaw, side) = (
+            f(data, LOCATION),
+            f(data, LOCATION + 8),
+            f(data, YAW),
+            f(data, SCALE),
+        );
+        let (s, c) = yaw.to_radians().sin_cos();
+        let (dx, dy) = (p[0] - x, p[1] - y);
+        (
+            (dx * c + dy * s) / side * 340.0,
+            (-dx * s + dy * c) / side * 340.0,
+        )
+    }
+
+    #[test]
+    fn the_stock_bytes_read_as_bahrains_square() {
+        let data = bahrain();
+        assert_eq!(data.len(), SIZE);
+        assert_eq!((f(&data, LOCATION), f(&data, LOCATION + 8)), (50420.0, -72610.0));
+        assert_eq!((f(&data, YAW), f(&data, SCALE)), (90.0, 144000.0));
+    }
+
+    #[test]
+    fn a_lap_gets_its_own_square_centred_across_and_the_margin_from_the_top() {
+        let lap: Vec<[f64; 3]> = (0..200)
+            .map(|i| {
+                let t = i as f64 / 200.0 * std::f64::consts::TAU;
+                [90000.0 * t.cos() - 20000.0, 60000.0 * t.sin() + 5000.0, 120.0]
+            })
+            .collect();
+        let data = refit_component(&bahrain(), &lap).unwrap();
+        assert_eq!(f(&data, YAW), 90.0);
+        assert_eq!(f(&data, SCALE + 16), 144000.0);
+        assert_eq!(f(&data, SCALE), f(&data, SCALE + 8));
+        let drawn: Vec<(f64, f64)> = lap.iter().map(|p| picture(&data, *p)).collect();
+        let (u0, u1) = drawn
+            .iter()
+            .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.0), m.1.max(q.0)));
+        let (v0, v1) = drawn
+            .iter()
+            .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.1), m.1.max(q.1)));
+        let m = 340.0 * MARGIN;
+        assert!((u0 - (340.0 - u1)).abs() < 1e-6, "{u0} {u1}");
+        assert!((v0 - m).abs() < 1e-6, "{v0}");
+        assert!(
+            (v1 - (340.0 - m)).abs() < 1e-6 || (u0 - m).abs() < 1e-6,
+            "{u0} {v1}"
+        );
+        assert!(u0 >= m - 1e-6 && u1 <= 340.0 - m + 1e-6 && v1 <= 340.0 - m + 1e-6);
+    }
+
+    #[test]
+    fn other_layouts_and_empty_laps_are_left_alone() {
+        assert!(refit_component(&bahrain()[..76], &[[0.0; 3]; 3]).is_none());
+        assert!(refit_component(&bahrain(), &[]).is_none());
+        assert!(refit_component(&bahrain(), &[[5.0, 5.0, 0.0]]).is_none());
+    }
+}
