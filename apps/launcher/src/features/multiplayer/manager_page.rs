@@ -365,6 +365,14 @@ impl Shell {
                     .text_color(mood_colour(mood, p))
                     .child(text)
             }));
+        let in_room: Vec<&str> = room
+            .members
+            .iter()
+            .filter(|m| v.online.get(&m.user) == Some(&true))
+            .map(|m| m.user.as_str())
+            .chain([room.user.as_str()])
+            .collect();
+        let invite = (!closed).then(|| self.invite_button(room.code.clone(), &in_room, p, cx));
         let buttons = h_flex()
             .gap(px(8.))
             .child(
@@ -379,6 +387,7 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.manager_sync_now(cx))),
             )
             .child(div().flex_1())
+            .children(invite)
             .child(
                 Button::new("f1m-mp-leave")
                     .ghost()

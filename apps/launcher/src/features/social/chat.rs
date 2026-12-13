@@ -73,11 +73,7 @@ impl Shell {
                 false => shown == GameId::F1_25 && !self.rooms.in_room(),
             })
             .and_then(|r| Some((r.code.clone()?, r.shared_career())));
-        let room = self
-            .rooms
-            .room_state()
-            .and_then(|state| state.room.as_ref())
-            .map(|r| r.code.clone());
+        let room = self.room_code_in(shown);
         let invite = invite_for(shown, room.as_deref(), user).map(|to| {
             let sent = self
                 .social
