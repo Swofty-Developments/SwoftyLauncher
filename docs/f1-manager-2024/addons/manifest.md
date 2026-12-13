@@ -52,6 +52,7 @@ The comments are for this page; `swofty.json` is plain JSON.
 - **`options`**: still read. Each entry becomes an [`option`](/f1-manager-2024/registries/option) record with its `id` as the key.
 - **`icon`**: a png in the addon folder. Optional.
 - **`category`**: what the addon is for, one of F1 25's [categories](/reference/addons/manifest#category): `seasons`, `tracks`, `cars`, `helmets`, `shaders`, `career`, `ai`, `performance` or `utility`. The Library groups and filters by it. Without one, a `track` addon is under Tracks, a `database` one under Career and a `ui` one under Utility. Optional.
+- **`native`**: the [native capabilities](/f1-manager-2024/std/native) the addon uses, such as `["track.slots"]`. The Library shows them on its row as **Native game access**. Most addons have none.
 - **`requires`**: other addons that must be installed, as `[{ "id", "version" }]`, the same as [F1 25's `requires`](/reference/addons/manifest#requires-conflicts-load-after). Optional.
 
 <!-- TODO(docs): STD.md moves the addon to registry/ records and compat.std; the launcher today still reads kind (ui, pak, database, track: "skin is not a kind of F1 Manager 2024 addon: use ui, pak, database, track"), database/ and track.json, and compat.core. Check what the launch and build lanes keep (kind, compat.core) and drop or restore those fields here. Also where the Library shows an addon's options. -->
