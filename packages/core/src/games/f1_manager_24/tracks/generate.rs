@@ -214,9 +214,10 @@ pub struct AiLine {
     /// instead of taking the host's by share of the lap.
     #[serde(default)]
     pub from_shape: bool,
-    /// The real circuit's turns in lap order, from turn 1. Given, the lap has one corner per turn, numbered as the
-    /// circuit numbers them, instead of one per bend worked out from the shape; speeds, braking and corner types
-    /// still come from the shape.
+    /// The real circuit's turns in lap order from the finish line: turn 1 first, or, where the finish line is not
+    /// before turn 1, the first turn after it and on round to the one before it. Given, the lap has one corner per
+    /// turn, numbered as the circuit numbers them, instead of one per bend worked out from the shape; speeds, braking
+    /// and corner types still come from the shape.
     #[serde(default)]
     pub corners: Vec<Turn>,
 }
@@ -1322,8 +1323,9 @@ fn shape(pos: &[[f64; 3]], finish: usize) -> (Vec<Node>, Vec<bool>) {
 /// Numbers the points of the lap through `pos` by the real circuit's `turns` in place of the corners worked out
 /// from its shape. Each turn's stretch starts at the first worked out corner start (`starts`) between halfway from
 /// the turn before and its apex; without one, [`BRAKING`] before its apex, or halfway if that is nearer. A stretch
-/// runs to the next turn's, and the last turn's runs on over the finish line to turn 1's. Gives the point each
-/// turn's stretch starts at.
+/// runs to the next turn's, and the last turn's runs on over the finish line to the first's. The stretches are
+/// numbered 1 on from the finish line, as a race line's corners are; [`from_ai`] turns them round to the circuit's
+/// numbers when its first turn is not turn 1. Gives the point each turn's stretch starts at.
 fn number_turns(
     nodes: &mut [Node],
     starts: &[bool],
@@ -1345,12 +1347,15 @@ fn number_turns(
             u8::MAX
         )));
     }
+    let first = turns.first().map_or(1, |turn| turn.turn as usize);
     for (i, turn) in turns.iter().enumerate() {
-        if turn.turn as usize != i + 1 {
+        if turn.turn as usize != (first - 1 + i) % turns.len() + 1 {
             return Err(Error::Other(format!(
-                "the AI line's corners are turns 1, 2, 3 and on in lap order, and corner {} is turn {}",
+                "the AI line's corners are turns 1 to {n} in lap order from the finish line, starting at any of them \
+                 and running on from turn {n} to turn 1, and corner {} is turn {}",
                 i + 1,
-                turn.turn
+                turn.turn,
+                n = turns.len()
             )));
         }
         if !(turn.at > 0.0 && turn.at < lap) {
@@ -1865,6 +1870,15 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     };
     let mut built = generate(&draft, host)?;
     built.without_barriers()?;
+    if let Some(first) = ai.corners.first().filter(|turn| turn.turn > 1) {
+        let count = built.corners as usize;
+        for n in built.nodes.iter_mut() {
+            if (1..=count).contains(&(n.corner_number as usize)) {
+                n.corner_number =
+                    ((n.corner_number as usize - 1 + first.turn as usize - 1) % count + 1) as u8;
+            }
+        }
+    }
     Ok(built)
 }
 
