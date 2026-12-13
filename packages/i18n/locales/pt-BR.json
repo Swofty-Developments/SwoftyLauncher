@@ -1480,5 +1480,9 @@
   "Round {round} · {date}": "Etapa {round} · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "As etapas {a} e {b} trocam de pista, cada uma com seu clima. As duas mantêm datas e formatos.",
   "Round {round} keeps its date and format and takes the weather {track} usually has.": "A etapa {round} mantém a data e o formato e recebe o clima que {track} costuma ter.",
-  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Carrega seus complementos de {game} no jogo. Vem com o Swofty Launcher e está sempre ativado."
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Carrega seus complementos de {game} no jogo. Vem com o Swofty Launcher e está sempre ativado.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "Voltar uma pista original muda só essa etapa do save, que tem um backup feito antes.",
+  "Put {track} back in round {round}": "Voltar {track} na etapa {round}",
+  "Couldn't put {track} back": "Não foi possível voltar {track}",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} voltou à etapa {round}. Os saves substituídos ficam nos backups."
 }

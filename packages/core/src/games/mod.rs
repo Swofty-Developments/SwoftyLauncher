@@ -101,6 +101,8 @@ pub struct CareerAtRisk {
     pub round: Option<i64>,
     /// Its races there that haven't finished, by the game's race id: what a swap back to a stock track changes.
     pub races: Vec<i64>,
+    /// The stock track [`Launch::put_back`] puts on that round, by name; none when no round of this season can change.
+    pub back: Option<String>,
 }
 
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
@@ -156,6 +158,12 @@ pub trait Launch: Sync {
     /// asks about them before it starts the game.
     fn careers_at_risk(&self, _root: &Path) -> Vec<CareerAtRisk> {
         Vec::new()
+    }
+
+    /// Puts [`CareerAtRisk::back`] on the rounds of this season `risk` races on a track that is off, in its save; the
+    /// save it replaces is kept in the backups.
+    fn put_back(&self, _root: &Path, _risk: &CareerAtRisk) -> crate::Result<()> {
+        Err(crate::Error::Other("this game has no careers to change".into()))
     }
 
     /// The change Play made for the copy in `game_dir` that is still there and can be taken back.

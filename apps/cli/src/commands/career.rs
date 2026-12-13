@@ -564,6 +564,7 @@ impl Execute for CareerCommand {
                 let path = locate(&save, dir)?;
                 let mut career = Career::open(&path)?;
                 let customs = swap::customs(root);
+                career.name_tracks(&customs)?;
                 let track = choice_id(&career.swap_offer(&customs)?, &track)?;
                 let made = career.swap_track(race, track, &customs)?;
                 write(root, &mut career, &made)?;

@@ -1115,6 +1115,7 @@ fn a_career_left_racing_in_a_free_slot_is_at_risk_until_a_track_addon_takes_it()
             )),
             round: Some(2),
             races: vec![151],
+            back: None,
         }]
     );
     assert_eq!(

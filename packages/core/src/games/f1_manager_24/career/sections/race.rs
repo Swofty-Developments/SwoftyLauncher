@@ -64,7 +64,8 @@ fn weather(_: &Db, _: &str) -> Result<Spec> {
         row_id: "r.RaceID",
         row_label:
             "'Round ' || (SELECT count(*) FROM Races r2 WHERE r2.SeasonID = r.SeasonID AND r2.Day <= r.Day) \
-                    || char(31) || char(30) || rt.Name"
+                    || char(31) || char(30) \
+                    || coalesce((SELECT n.Name FROM temp.track_names n WHERE n.TrackID = rt.TrackID), rt.Name)"
                 .into(),
         locked: "r.State <> 0",
         from: "FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \

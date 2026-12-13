@@ -152,7 +152,8 @@ pub fn parse_state(text: &str) -> Option<i64> {
 }
 
 const WEEKENDS: &str = "SELECT r.RaceID, (SELECT count(*) FROM Races r2 WHERE r2.SeasonID = r.SeasonID AND r2.Day <= r.Day), \
-     rt.Name, r.Day, coalesce(w.Name, CAST(r.WeekendType AS TEXT)), r.State, \
+     coalesce((SELECT n.Name FROM temp.track_names n WHERE n.TrackID = r.TrackID), rt.Name), r.Day, \
+     coalesce(w.Name, CAST(r.WeekendType AS TEXT)), r.State, \
      (SELECT (t.RainMin + t.RainMax) / 2.0 FROM Races_Templates t WHERE t.TrackID = r.TrackID), \
      r.WeatherStatePractice, r.TemperaturePractice, r.WeatherStateQualifying, r.TemperatureQualifying, \
      r.WeatherStateRace, r.TemperatureRace \

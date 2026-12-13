@@ -1480,5 +1480,9 @@
   "Round {round} · {date}": "라운드 {round} · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "라운드 {a}와(과) {b}이(가) 각자의 날씨와 함께 트랙을 맞바꿉니다. 두 라운드 모두 날짜와 형식은 그대로입니다.",
   "Round {round} keeps its date and format and takes the weather {track} usually has.": "라운드 {round}은(는) 날짜와 형식을 유지하고 {track}의 평소 날씨를 받습니다.",
-  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "{game} 애드온을 게임에 불러옵니다. Swofty Launcher에 포함되어 있으며 항상 켜져 있습니다."
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "{game} 애드온을 게임에 불러옵니다. Swofty Launcher에 포함되어 있으며 항상 켜져 있습니다.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "기본 트랙을 되돌리면 저장 파일의 해당 라운드만 바뀌며, 저장 파일은 먼저 백업됩니다.",
+  "Put {track} back in round {round}": "라운드 {round}에 {track} 되돌리기",
+  "Couldn't put {track} back": "{track}을(를) 되돌리지 못했습니다",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track}이(가) 라운드 {round}에 돌아왔습니다. 교체된 저장 파일은 백업에 보관됩니다."
 }

@@ -166,6 +166,10 @@ impl Launch for Play {
         play::careers_at_risk(root)
     }
 
+    fn put_back(&self, root: &Path, risk: &crate::games::CareerAtRisk) -> Result<()> {
+        tracks::careers::put_back(root, &risk.save, &risk.races)
+    }
+
     fn waits_for_exit(&self, root: &Path) -> bool {
         play::waits(root)
     }

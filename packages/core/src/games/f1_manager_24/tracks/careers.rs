@@ -12,7 +12,8 @@ use rusqlite::{Connection, OpenFlags};
 use super::super::build::addons::{Folder, OnAddon, Source};
 use super::super::build::records::{self, Picks, Schemas};
 use super::super::build::{self, Std};
-use super::super::career::Career;
+use super::super::career::db::Db;
+use super::super::career::{Career, swap};
 use super::super::saves::{self, Listed};
 use super::{SLOTS, Slot, Track};
 use crate::games::CareerAtRisk;
@@ -162,12 +163,35 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
                 slot: slot.key.to_owned(),
                 track: has.as_ref().map(|h| h.1.clone()),
                 addon: has.map(|(a, _)| (a.id.clone(), a.name.clone())),
+                back: unrun.round.and(back(&save.path, &unrun.races)),
                 round: unrun.round,
                 races: unrun.races,
             });
         }
     }
     out
+}
+
+/// The stock track [`put_back`] would put on the first of `races` in the save `save`, by name.
+fn back(save: &Path, races: &[i64]) -> Option<String> {
+    let db = Db::open(&saves::read(save).ok()?.db).ok()?;
+    swap::back(&db, *races.first()?).ok().flatten().map(|b| b.1)
+}
+
+/// Puts a stock track back on the races `races` of the career save `save` that haven't started this season
+/// ([`Career::put_back`]) and saves it, keeping the save it replaces in the data folder `root`'s backups. Refuses
+/// while the game runs, which would write over it.
+pub fn put_back(root: &Path, save: &Path, races: &[i64]) -> Result<()> {
+    if saves::game_running() {
+        return Err(Error::Other(
+            "F1 Manager 2024 is running: close it to change a career".into(),
+        ));
+    }
+    let mut career = Career::open(save)?;
+    career.put_back(races)?;
+    career.save(root)?;
+    READ.lock().unwrap_or_else(PoisonError::into_inner).remove(save);
+    Ok(())
 }
 
 /// A slot's name in words: `paul_ricard` is "Paul Ricard".

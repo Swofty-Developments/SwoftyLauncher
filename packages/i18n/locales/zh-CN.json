@@ -1404,5 +1404,9 @@
   "Round {round} · {date}": "第 {round} 轮 · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "第 {a} 轮和第 {b} 轮互换赛道，各自带上天气。两轮都保留日期和赛制。",
   "Round {round} keeps its date and format and takes the weather {track} usually has.": "第 {round} 轮保留日期和赛制，并采用 {track} 通常的天气。",
-  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "将你的 {game} 插件加载到游戏中。它随 Swofty Launcher 提供，始终开启。"
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "将你的 {game} 插件加载到游戏中。它随 Swofty Launcher 提供，始终开启。",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "放回原版赛道只会改动该存档的这一轮，存档会先备份。",
+  "Put {track} back in round {round}": "将 {track} 放回第 {round} 轮",
+  "Couldn't put {track} back": "无法放回 {track}",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} 已回到第 {round} 轮。被替换的存档保存在备份中。"
 }

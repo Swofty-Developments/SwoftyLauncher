@@ -22,9 +22,10 @@ use crate::ui::scale::{Hit, px};
 use crate::ui::side_scroll_on;
 use crate::ui::theme::Palette;
 
-/// Whether a box run has shown the game races a track swapped into a career; the Calendar offers Swap tracks only
-/// then, or with `SWOFTY_SHOW_UNPROVEN` set.
-pub(crate) const SWAP_PROVEN: bool = false;
+/// Whether a box run has shown the game races a track swapped into a career (run 20261213-033211-career: Bahrain
+/// Reverse swapped into round 1 of a sample career, raced live to lap 9); the Calendar offers Swap tracks only then,
+/// or with `SWOFTY_SHOW_UNPROVEN` set.
+pub(crate) const SWAP_PROVEN: bool = true;
 
 const ROUND_W: f32 = 156.;
 const TRACK_W: f32 = 176.;
@@ -196,7 +197,8 @@ fn tag(text: String, colour: Hsla, p: Palette) -> Div {
 }
 
 impl Shell {
-    /// Reads the custom tracks of the addons on, off the UI thread, for the open career's Swap tracks area.
+    /// Reads the custom tracks of the addons on, off the UI thread, for the open career's Swap tracks area and the
+    /// names of the slots they take.
     pub(crate) fn career_read_customs(&mut self, cx: &mut Context<Self>) {
         if !shown() || self.save_editor.open.is_none() {
             return;
@@ -209,12 +211,14 @@ impl Shell {
                 .await;
             this.update(cx, |this, cx| {
                 if let Some(open) = this.save_editor.open.as_mut() {
-                    open.swap.set_customs(customs);
-                    if let Some(career) = open.career.as_ref() {
-                        open.swap.reload(career);
+                    if let Some(career) = open.career.as_mut()
+                        && let Err(e) = career.name_tracks(&customs)
+                    {
+                        crate::app::app_log::note(&format!("db editor: custom track names: {e}"));
                     }
+                    open.swap.set_customs(customs);
                 }
-                cx.notify();
+                this.career_reload(cx);
             })
             .ok();
         })
