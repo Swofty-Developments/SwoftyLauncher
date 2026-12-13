@@ -191,6 +191,19 @@ pub(crate) enum CareerCommand {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    #[command(
+        about = "Make a track (a custom track's slot is readied first) race every season from the next one on, in --week of the year; --remove stops it"
+    )]
+    EverySeason {
+        save: String,
+        track: String,
+        #[arg(long, default_value_t = 0)]
+        week: i64,
+        #[arg(long)]
+        remove: bool,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     #[command(about = "Take a round that hasn't started off the current season and write the save back after a backup")]
     RemoveRound {
         save: String,
@@ -598,6 +611,24 @@ impl Execute for CareerCommand {
                 let day = names::day(&date).with_context(|| format!("{date} is not a YYYY-MM-DD date"))?;
                 let (race, made) = career.add_round(track, day, &customs)?;
                 println!("round added: race {race}");
+                write(root, &mut career, &made)?;
+            }
+            Self::EverySeason {
+                save,
+                track,
+                week,
+                remove,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let customs = swap::customs(root);
+                career.name_tracks(&customs)?;
+                let track = choice_id(&career.swap_offer(&customs)?, &track)?;
+                let made = match remove {
+                    true => career.remove_from_every_season(track)?,
+                    false => career.add_to_every_season(track, week, &customs)?,
+                };
                 write(root, &mut career, &made)?;
             }
             Self::RemoveRound { save, race, dir } => {

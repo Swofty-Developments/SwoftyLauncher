@@ -244,6 +244,73 @@ pub fn remove_added_round(conn: &Connection, race: RaceId) -> Result<()> {
     Ok(())
 }
 
+/// The first id past the game's own tracks that stock careers race: ids up to it have the game's own templates, which
+/// are never changed.
+const STOCK_TRACKS: i64 = 26;
+
+/// The weeks of the year (as `Races_Templates.WeekOfYear` counts them) that no enabled template takes.
+pub fn free_weeks(conn: &Connection) -> Result<Vec<i64>> {
+    let taken: Vec<i64> = conn
+        .prepare("SELECT WeekOfYear FROM Races_Templates WHERE Disabled = 0")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    Ok((1..=52).filter(|w| !taken.contains(w)).collect())
+}
+
+/// Why `track` can't be added to every season, or its template row: `(enabled, week)`.
+fn template_state(conn: &Connection, track: i64) -> Result<(bool, i64)> {
+    if track <= STOCK_TRACKS {
+        return Err(Error::Other(format!(
+            "track {track} is one of the game's own: its template stays as the game has it"
+        )));
+    }
+    conn.query_row(
+        "SELECT Disabled = 0, WeekOfYear FROM Races_Templates WHERE TrackID = ?1",
+        [track],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(sql)?
+    .ok_or_else(|| {
+        Error::Other(format!(
+            "track {track} has no template row: ready the career for it first (tracks::prepare_save)"
+        ))
+    })
+}
+
+/// Makes a season of the career race `track` in `week` from the next one on: its template row (one a track addon's
+/// slot has, made when the career was readied for it, off) goes on with that week. The game's own template rows are
+/// never changed, and the other seasons already on the calendar are not either; use [`add_round`] for this one.
+pub fn add_to_every_season(conn: &Connection, track: i64, week: i64) -> Result<()> {
+    let (enabled, _) = template_state(conn, track)?;
+    if enabled {
+        return Err(Error::Other(format!("track {track} already races every season")));
+    }
+    if !(1..=52).contains(&week) {
+        return Err(Error::Other(format!("week {week} is not a week of the year (1 to 52)")));
+    }
+    if !free_weeks(conn)?.contains(&week) {
+        return Err(Error::Other(format!("another track already races in week {week}")));
+    }
+    conn.execute(
+        "UPDATE Races_Templates SET Disabled = 0, WeekOfYear = ?2 WHERE TrackID = ?1",
+        params![track, week],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
+/// Stops `track` coming back every season: its template goes off again. Rounds already on a calendar stay.
+pub fn remove_from_every_season(conn: &Connection, track: i64) -> Result<()> {
+    let (enabled, _) = template_state(conn, track)?;
+    if !enabled {
+        return Err(Error::Other(format!("track {track} doesn't race every season")));
+    }
+    conn.execute("UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = ?1", [track])
+        .map_err(sql)?;
+    Ok(())
+}
+
 /// A stock track's slot that the game never races, and the track addons of the old kind that took it over.
 const FREE_SLOTS: [i64; 2] = [16, 8];
 
@@ -720,5 +787,28 @@ mod tests {
         assert_eq!(plan.slots, vec![(16, 43)]);
         assert_eq!(plan.waiting, vec![7]);
         assert!(plan.questions.is_empty());
+    }
+
+    #[test]
+    fn a_custom_tracks_template_goes_on_for_a_free_week_and_off_again() {
+        let c = sample();
+        c.execute_batch("ALTER TABLE Races_Templates ADD COLUMN Disabled INTEGER NOT NULL DEFAULT 0;
+            UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = 43;").unwrap();
+        assert!(free_weeks(&c).unwrap().contains(&20));
+        assert!(add_to_every_season(&c, 2, 20).unwrap_err().to_string().contains("game's own"));
+        assert!(add_to_every_season(&c, 44, 20).unwrap_err().to_string().contains("no template row"));
+        assert!(add_to_every_season(&c, 43, 53).is_err());
+        assert!(add_to_every_season(&c, 43, 8).unwrap_err().to_string().contains("week 8"));
+        add_to_every_season(&c, 43, 20).unwrap();
+        let (off, week): (i64, i64) = c
+            .query_row("SELECT Disabled, WeekOfYear FROM Races_Templates WHERE TrackID = 43", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((off, week), (0, 20));
+        assert!(!free_weeks(&c).unwrap().contains(&20));
+        assert!(add_to_every_season(&c, 43, 21).unwrap_err().to_string().contains("already"));
+        remove_from_every_season(&c, 43).unwrap();
+        assert!(remove_from_every_season(&c, 43).is_err());
+        let stock: i64 = c.query_row("SELECT WeekOfYear FROM Races_Templates WHERE TrackID = 2", [], |r| r.get(0)).unwrap();
+        assert_eq!(stock, 8);
     }
 }

@@ -320,6 +320,58 @@ impl Career {
         .map(|(_, made)| made)
     }
 
+    /// Makes the career race `track` in `week` every season from the next one on ([`rounds::add_to_every_season`]); a
+    /// custom track of `customs` in that slot gets the slot's rows ready first.
+    pub fn add_to_every_season(&mut self, track: i64, week: i64, customs: &[swap::Custom]) -> Result<Vec<Change>> {
+        let custom = customs.iter().find(|c| c.slot == track);
+        self.write(|w| {
+            if let Some(c) = custom {
+                super::tracks::prepare_save(&w.db().conn, &c.track)?;
+            }
+            w.label("Calendar: track added to every season");
+            let before: (i64, i64) = w
+                .db()
+                .conn
+                .query_row("SELECT Disabled, WeekOfYear FROM Races_Templates WHERE TrackID = ?1", [track], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .map_err(|e| Error::Other(format!("career database: {e}")))?;
+            rounds::add_to_every_season(&w.db().conn, track, week)?;
+            for (column, was, now) in [("Disabled", before.0, 0), ("WeekOfYear", before.1, week)] {
+                w.noted(
+                    edit::Edit {
+                        table: "Races_Templates".into(),
+                        rowid: track,
+                        column: column.into(),
+                        value: db::Cell::Int(now),
+                    },
+                    db::Cell::Int(was),
+                );
+            }
+            Ok(())
+        })
+        .map(|(_, made)| made)
+    }
+
+    /// Stops `track` racing every season ([`rounds::remove_from_every_season`]).
+    pub fn remove_from_every_season(&mut self, track: i64) -> Result<Vec<Change>> {
+        self.write(|w| {
+            w.label("Calendar: track taken off every season");
+            rounds::remove_from_every_season(&w.db().conn, track)?;
+            w.noted(
+                edit::Edit {
+                    table: "Races_Templates".into(),
+                    rowid: track,
+                    column: "Disabled".into(),
+                    value: db::Cell::Int(1),
+                },
+                db::Cell::Int(0),
+            );
+            Ok(())
+        })
+        .map(|(_, made)| made)
+    }
+
     /// What the Calendar's Swap tracks area shows, with `customs` the custom tracks of the addons on.
     pub fn swap_offer(&self, customs: &[swap::Custom]) -> Result<swap::Offer> {
         swap::offer(&self.db, customs)
