@@ -358,11 +358,11 @@ impl Shell {
     fn row_pills(&self, m: &AddonItem, p: Palette) -> Div {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
-        let lost = match self.addon_on(m) {
-            true => self.side_lost(&m.manifest.id),
-            false => 0,
+        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count();
+        let warnings = match self.addon_on(m) {
+            true => self.side_warnings(&id),
+            false => Vec::new(),
         };
-        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count() + lost;
         let kept = self.stock_removals(m);
         h_flex()
             .flex_shrink_0()
@@ -437,6 +437,16 @@ impl Shell {
                     )
                     .id(SharedString::from(format!("kept-{id}")))
                     .tooltip(move |window, cx| Tooltip::new(stock_removals_text(kept)).build(window, cx)),
+                )
+            })
+            .when_some(warnings.first().cloned(), |d, first| {
+                let tip = warnings.join("\n");
+                d.child(
+                    pill(IconName::TriangleAlert, first, p.warning)
+                        .id(SharedString::from(format!("side-warning-{id}")))
+                        .max_w(px(240.))
+                        .truncate()
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                 )
             })
             .when_some(

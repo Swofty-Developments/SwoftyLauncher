@@ -26,7 +26,6 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
         },
         "laps": 57,
         "length_km": 5.412,
-        "calendar": { "replaces": "bahrain" },
         "minimap": {
           "small_light": "art/minimap-small-light.svg",
           "small_dark": "art/minimap-small-dark.svg",
@@ -61,7 +60,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the base track's show.
 - **`translations`**: the names in other languages, by the game's culture code: `de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans` or `zh-Hant`. Each takes `name`, `race_name`, `country` and `city`. A language or a name left out shows the English one.
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
-- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week.
+- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week. Swofty's own track addons leave `calendar` out: the player puts a custom track into a career with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**. See [Racing a custom track](/f1-manager-2024/guide/tracks#racing-a-custom-track).
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must share the base track's framing.
 - **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own, but for `flag`, `thumbnail` and `header`. `loading` isn't applied yet: the slot shows the game's own loading screen, and the build warns.
 - The flag in game is `art.flag`. Without it, it is the stock flag of `country` when a stock track has one (`Bahrain`, `Japan`, `United States`, `USA`, `Great Britain`, `UK`, `UAE`, ...), else the `base` track's flag.
@@ -69,7 +68,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
-<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the player's language: Steam's, else GameUserSettings.ini [Internationalization] Culture or Language, bff17586d). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
+<!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the player's language: Steam's, else GameUserSettings.ini [Internationalization] Culture or Language, bff17586d). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). swofty's decision (2026-12-13): our track addons take their own slot with no `calendar`, and players swap tracks into a career with the DB Editor (Bahrain Reverse 0.1.4, Saudi Reverse 0.1.1). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
 
 ## At Play
 
@@ -120,7 +119,7 @@ yourname.tracks: registry/track.json: track imola-night: the loading art isn't a
 
 `sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar, and Swofty Std adds it to the track picker of **Create a Season**. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
 
-One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order.
+One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order. Give a track its own slot: the track left out isn't in the game at all.
 
 ## Changing a track
 

@@ -22,7 +22,7 @@ With no addon installed, the list says `No addons yet` and `Find addons for F1 M
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon, or tick several and use the bar under the list.
 - **Settings**: select an addon. Its panel's **Settings** has its options, with `Changes apply the next time the game starts`, or `Changes apply once Hello Weekend is on` while it is off. **Reset to defaults** shows once one is changed. The values are kept in `addon-data/<id>/options.json`. A change in the game's [**SWOFTY** menu](#the-swofty-menu) is saved there too: the game and the Library hold the same values.
-- **Conflicts**: an addon that loses a [conflict](/f1-manager-2024/std/conflicts) shows `Overlaps` on its row, and its panel's **Conflicts** says what, such as `Its fastest lap banner is replaced by Hello Weekend's`, with **Use this one**.
+- **Conflicts**: an addon that loses a [conflict](/f1-manager-2024/std/conflicts), or shares a track slot, says so on its row, such as `Its fastest lap banner is replaced by Hello Weekend's`, and its panel's **Conflicts** has the line with **Use this one**.
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`, which the line under the list names too.
 - **Uninstall**, in an addon's menu: removes the addon's folder and takes it out of every profile. Its data folder, `addon-data/<id>/`, stays.
 

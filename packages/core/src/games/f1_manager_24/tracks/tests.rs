@@ -161,7 +161,10 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
             FOREIGN KEY (RaceID) REFERENCES Races (RaceID));
          INSERT INTO Races_Results VALUES (27, 1, 7), (40, 1, 7);
          CREATE TABLE Player_Record (FirstWinTrackID INTEGER, FOREIGN KEY (FirstWinTrackID) REFERENCES Races_Tracks (TrackID));
-         INSERT INTO Player_Record VALUES (2);",
+         INSERT INTO Player_Record VALUES (2);
+         CREATE TABLE Board_Confidence_RaceHistory (Day INTEGER PRIMARY KEY NOT NULL, TrackID INTEGER NOT NULL,
+            Performance INTEGER NOT NULL, FOREIGN KEY (TrackID) REFERENCES Races_Tracks (TrackID));
+         INSERT INTO Board_Confidence_RaceHistory VALUES (45550, 2, 3);",
     )
     .unwrap();
     drop(c);
@@ -276,6 +279,86 @@ fn a_track_that_replaces_a_race_takes_its_week_and_benches_it() {
         .map(|r| r.unwrap())
         .collect();
     assert_eq!(templates, vec![(2, 8, 0, 1, 26.2), (16, 8, 1, 0, 26.2)]);
+}
+
+/// The stock fixture as a career save in 2025: Bahrain's lap record is the career's, and the player has a race in the
+/// Sochi slot that hasn't run.
+fn save(dir: &Dir) -> Connection {
+    let path = dir.0.join("save.db");
+    std::fs::write(&path, stock_db(dir)).unwrap();
+    let c = Connection::open(path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (2025, 45737);
+         UPDATE Races_Tracks SET FastestLap = 90.5, FastestLapDriverID = 10, FastestLapYear = 2025 WHERE TrackID = 2;
+         INSERT INTO Races VALUES (160, 2025, 16);",
+    )
+    .unwrap();
+    c
+}
+
+fn rows<T: rusqlite::types::FromSql>(c: &Connection, sql: &str) -> Vec<T> {
+    c.prepare(sql)
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+#[test]
+fn a_career_save_takes_the_slots_rows_and_keeps_its_own() {
+    let dir = Dir::new("save");
+    let c = save(&dir);
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+        "laps": 50, "calendar": { "replaces": "bahrain" } }),
+    )
+    .unwrap();
+    prepare_save(&c, &track).unwrap();
+    let row = |c: &Connection| -> (i64, i64, f64, i64, f64) {
+        c.query_row(
+            "SELECT CountryID, Laps, FastestLap, FastestLapYear, SafetyCarChance FROM Races_Tracks WHERE TrackID = 16",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(row(&c), (12, 50, 90.5, 2025, 0.71));
+    let templates =
+        "SELECT TrackID || ':' || WeekOfYear || ':' || Disabled FROM Races_Templates ORDER BY TrackID";
+    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "16:8:1"]);
+    assert_eq!(
+        rows::<i64>(&c, "SELECT RaceID FROM Races ORDER BY RaceID"),
+        vec![27, 40, 160]
+    );
+    assert_eq!(
+        rows::<i64>(
+            &c,
+            "SELECT CarStat FROM Parts_RecommendedTrackStats WHERE TrackID = 16 ORDER BY CarStat"
+        ),
+        vec![1, 4]
+    );
+    assert_eq!(
+        rows::<i64>(&c, "SELECT TrackID FROM Board_Confidence_RaceHistory"),
+        vec![2]
+    );
+
+    c.execute_batch(
+        "UPDATE Races_Tracks SET FastestLap = 99.9, SafetyCarChance = 0.2 WHERE TrackID = 16;
+         UPDATE Races_Templates SET Disabled = 0 WHERE TrackID = 16;",
+    )
+    .unwrap();
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(row(&c), (12, 50, 99.9, 2025, 0.2));
+    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "16:8:0"]);
+    assert_eq!(
+        rows::<i64>(
+            &c,
+            "SELECT count(*) FROM Parts_RecommendedTrackStats WHERE TrackID = 16"
+        ),
+        vec![2]
+    );
 }
 
 #[test]

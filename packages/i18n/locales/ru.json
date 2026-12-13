@@ -1378,5 +1378,12 @@
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "Не удалось загрузить модуль целостности, поэтому заезд на время заблокирован в игре на эту сессию. Запустите игру снова при работающем соединении или отключите «Таблицы заезда на время» в настройках, чтобы играть без таблиц.",
   "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "Буквы, цифры, - и _. У каждого профиля свои аддоны и их настройки.",
   "Its choice of addons and their settings are deleted.": "Выбор аддонов и их настройки будут удалены.",
-  "{vanilla} plays {game} without addons": "{vanilla} запускает {game} без аддонов"
+  "{vanilla} plays {game} without addons": "{vanilla} запускает {game} без аддонов",
+  "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024 запущена. Закройте игру, чтобы редактировать карьеры: она держит загруженную карьеру, и её следующее сохранение заменит ваши изменения.",
+  "Close F1 Manager 2024 to edit": "Закройте F1 Manager 2024, чтобы редактировать",
+  "Reload the career or keep your copy first": "Сначала перезагрузите карьеру или оставьте свою копию",
+  "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "F1 Manager 2024 сохранила эту карьеру, пока она была открыта. Перезагрузите её, чтобы отменить свои изменения и увидеть сохранение игры, или продолжайте редактировать свою копию: тогда её сохранение заменит сохранение игры.",
+  "Reload": "Перезагрузить",
+  "Keep editing my copy": "Продолжить редактировать мою копию",
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 сохранила {name}, пока она была открыта, поэтому редактор прочитал её заново."
 }

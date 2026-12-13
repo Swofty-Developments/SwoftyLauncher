@@ -4,6 +4,7 @@
 //! addons are in.
 
 use crate::shell::Shell;
+use crate::shell::games::Side;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
@@ -155,21 +156,10 @@ impl Shell {
             .into_any_element()
     }
 
-    /// How many conflicts of the last build the addon `id` loses.
-    pub(crate) fn side_lost(&self, id: &str) -> usize {
-        self.games.side().map_or(0, |s| {
-            s.listing.conflicts.iter().filter(|c| c.lost_by(id)).count()
-        })
-    }
-
-    /// How many conflicts of the last build the addon `id` loses or wins by the player's pick.
+    /// How many lines [`conflict_lines`] gives the addon `id`.
     pub(crate) fn side_conflicts(&self, id: &str) -> usize {
         self.games.side().map_or(0, |s| {
-            s.listing
-                .conflicts
-                .iter()
-                .filter(|c| c.lost_by(id) || (c.winner == id && c.by == Won::Pick))
-                .count()
+            conflict_lines(&s.listing.conflicts, id, &|a| a.to_owned()).len()
         })
     }
 
@@ -384,9 +374,7 @@ impl Shell {
         }
     }
 
-    /// A line for each conflict the addon `id` loses in the last build, with a button that gives it the target, and
-    /// for each one it has because the player picked it, with a button that takes the pick back. The line names
-    /// the target in words; its registry and id show on hover.
+    /// The addon `id`'s lines from [`conflict_lines`], each with its button; its registry and id show on hover.
     pub(crate) fn side_conflict_lines(
         &self,
         id: &str,
@@ -396,66 +384,142 @@ impl Shell {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
-        let name_of = |addon: &str| {
-            side.listing
-                .addons
-                .iter()
-                .find(|a| a.manifest.id == addon)
-                .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
-        };
-        let mine = |c: &&Conflict| c.lost_by(id) || (c.winner == id && c.by == Won::Pick);
-        side.listing
-            .conflicts
-            .iter()
-            .filter(mine)
+        let name_of = |addon: &str| side_name(side, addon);
+        conflict_lines(&side.listing.conflicts, id, &name_of)
+            .into_iter()
             .enumerate()
-            .map(|(n, c)| {
-                let lost = c.lost_by(id);
-                let thing = conflict_thing(c);
-                let (text, label, pick) = match lost {
-                    true => (
-                        trf!(
-                            "Its {thing} is replaced by {winner}'s",
-                            thing = thing,
-                            winner = name_of(&c.winner)
-                        ),
-                        tr("Use this one"),
-                        Some(id.to_owned()),
-                    ),
-                    false => (
-                        trf!("Its {thing} is used because you picked it", thing = thing),
-                        tr("Undo pick"),
-                        None,
-                    ),
-                };
-                let raw: SharedString = format!("{} {}", c.registry, c.target).into();
-                let key = c.key();
-                let button = Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
-                    .ghost()
-                    .xsmall()
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pick_side_conflict(&key, pick.as_deref(), window, cx)
-                    }));
+            .map(|(n, line)| {
+                let raw: SharedString = line.raw.into();
+                let key = line.key;
+                let button = line.button.map(|(label, pick)| {
+                    Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
+                        .ghost()
+                        .xsmall()
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_side_conflict(&key, pick.as_deref(), window, cx)
+                        }))
+                });
                 h_flex()
                     .gap(px(6.))
                     .min_w_0()
                     .text_size(px(12.))
-                    .text_color(if lost { p.warning } else { p.text_muted })
+                    .text_color(if line.warn { p.warning } else { p.text_muted })
                     .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
                     .child(
                         div()
                             .id(SharedString::from(format!("side-conflict-{id}-{n}")))
                             .min_w_0()
                             .truncate()
-                            .child(text)
+                            .child(line.text)
                             .tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx)),
                     )
-                    .child(button)
+                    .children(button)
                     .into_any_element()
             })
             .collect()
     }
+
+    /// The warnings of the addon `id`'s conflicts in the last build, for its row: the ones it loses and the track
+    /// slots it shares.
+    pub(crate) fn side_warnings(&self, id: &str) -> Vec<String> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        let name_of = |addon: &str| side_name(side, addon);
+        conflict_lines(&side.listing.conflicts, id, &name_of)
+            .into_iter()
+            .filter(|l| l.warn)
+            .map(|l| l.text)
+            .collect()
+    }
+}
+
+/// The name of the side game's addon `addon`, else its id.
+fn side_name(side: &Side, addon: &str) -> String {
+    side.listing
+        .addons
+        .iter()
+        .find(|a| a.manifest.id == addon)
+        .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
+}
+
+/// One conflict as the Library shows it on an addon: what it says, whether it is a warning, and its button, a label
+/// and the addon the pick gives the target to (`None` takes the pick back).
+#[derive(Debug, PartialEq)]
+pub(crate) struct ConflictLine {
+    pub(crate) text: String,
+    pub(crate) warn: bool,
+    pub(crate) button: Option<(&'static str, Option<String>)>,
+    pub(crate) key: String,
+    pub(crate) raw: String,
+}
+
+/// A line for each conflict the addon `id` loses, with Use this one, and for each one it has because the player
+/// picked it, with Undo pick. A track slot two addons take shows on both, since only one of the tracks is in the
+/// game. The line names the target in words.
+pub(crate) fn conflict_lines(
+    conflicts: &[Conflict],
+    id: &str,
+    name_of: &dyn Fn(&str) -> String,
+) -> Vec<ConflictLine> {
+    let mine =
+        |c: &&Conflict| c.lost_by(id) || (c.winner == id && (c.by == Won::Pick || c.registry == "track"));
+    conflicts
+        .iter()
+        .filter(mine)
+        .map(|c| {
+            let lost = c.lost_by(id);
+            let track = c.registry == "track";
+            let thing = conflict_thing(c);
+            let others = || {
+                c.addons
+                    .iter()
+                    .filter(|a| **a != c.winner)
+                    .map(|a| name_of(a.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let picked = (c.by == Won::Pick).then(|| (tr("Undo pick"), None));
+            let (text, button) = match (lost, track) {
+                (true, true) => (
+                    trf!(
+                        "Not in the game: {winner} takes the {thing} too. Turn one of them off",
+                        winner = name_of(&c.winner),
+                        thing = thing
+                    ),
+                    Some((tr("Use this one"), Some(id.to_owned()))),
+                ),
+                (true, false) => (
+                    trf!(
+                        "Its {thing} is replaced by {winner}'s",
+                        thing = thing,
+                        winner = name_of(&c.winner)
+                    ),
+                    Some((tr("Use this one"), Some(id.to_owned()))),
+                ),
+                (false, true) => (
+                    trf!(
+                        "{others} takes the {thing} too and is not in the game. Turn one of them off",
+                        others = others(),
+                        thing = thing
+                    ),
+                    picked,
+                ),
+                (false, false) => (
+                    trf!("Its {thing} is used because you picked it", thing = thing),
+                    picked,
+                ),
+            };
+            ConflictLine {
+                text,
+                warn: lost || track,
+                button,
+                key: c.key(),
+                raw: format!("{} {}", c.registry, c.target),
+            }
+        })
+        .collect()
 }
 
 /// Whose options a control in the Library sets: the game's own core's, or one addon's.
@@ -487,7 +551,7 @@ fn conflict_thing(c: &Conflict) -> String {
             "screen file {file}",
             file = c.target.rsplit('/').next().unwrap_or(&c.target)
         ),
-        "track" => trf!("{track} track", track = words),
+        "track" => trf!("{slot} track slot", slot = title(&words)),
         "movie" => trf!("{movie} movie", movie = words),
         "string" => trf!("{text} text", text = words),
         "image" => trf!("{image} image", image = words),
@@ -508,6 +572,21 @@ fn words(id: &str) -> String {
         .replace(['_', '-'], " ")
 }
 
+/// `words` with each word's first letter upper case: a track slot's id reads "Paul Ricard".
+fn title(words: &str) -> String {
+    words
+        .split(' ')
+        .map(|w| {
+            let mut chars = w.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 /// `text` with its first letter lower case, unless it starts an abbreviation such as DRS.
 fn lower_first(text: &str) -> String {
     let mut chars = text.chars();
@@ -521,7 +600,7 @@ fn lower_first(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::conflict_thing;
+    use super::{ConflictLine, conflict_lines, conflict_thing};
     use swofty_core::games::{Conflict, Won};
 
     fn conflict(registry: &str, target: &str) -> Conflict {
@@ -550,6 +629,10 @@ mod tests {
         );
         assert_eq!(conflict_thing(&conflict("movie", "startup")), "startup movie");
         assert_eq!(
+            conflict_thing(&conflict("track", "paul_ricard")),
+            "Paul Ricard track slot"
+        );
+        assert_eq!(
             conflict_thing(&conflict("ui.file", "swofty/addons/x/css/main.css")),
             "screen file main.css"
         );
@@ -557,5 +640,66 @@ mod tests {
             conflict_thing(&conflict("weather.preset", "big_storm")),
             "big storm"
         );
+    }
+
+    #[test]
+    fn two_tracks_in_one_slot_warn_on_both_and_the_one_left_out_can_take_it() {
+        let slot = Conflict {
+            registry: "track".into(),
+            target: "sochi".into(),
+            addons: vec!["you.reverse".into(), "me.ricard".into()],
+            winner: "me.ricard".into(),
+            by: Won::LoadOrder,
+        };
+        let name = |id: &str| match id {
+            "you.reverse" => "Bahrain Reverse".to_owned(),
+            "me.ricard" => "Paul Ricard".to_owned(),
+            other => other.to_owned(),
+        };
+        let conflicts = [slot];
+        assert_eq!(
+            conflict_lines(&conflicts, "you.reverse", &name),
+            [ConflictLine {
+                text: "Not in the game: Paul Ricard takes the Sochi track slot too. Turn one of them off"
+                    .into(),
+                warn: true,
+                button: Some(("Use this one", Some("you.reverse".into()))),
+                key: "track/sochi".into(),
+                raw: "track sochi".into(),
+            }]
+        );
+        assert_eq!(
+            conflict_lines(&conflicts, "me.ricard", &name),
+            [ConflictLine {
+                text: "Bahrain Reverse takes the Sochi track slot too and is not in the game. Turn one of them off"
+                    .into(),
+                warn: true,
+                button: None,
+                key: "track/sochi".into(),
+                raw: "track sochi".into(),
+            }]
+        );
+        assert!(conflict_lines(&conflicts, "someone.else", &name).is_empty());
+    }
+
+    #[test]
+    fn a_lost_element_offers_the_pick_and_a_picked_one_offers_it_back() {
+        let lost = conflict("ui.element", "race.fastest_lap");
+        let name = |id: &str| id.to_uppercase();
+        let lines = conflict_lines(std::slice::from_ref(&lost), "a", &name);
+        assert_eq!(lines[0].text, "Its fastest lap banner is replaced by B's");
+        assert_eq!(lines[0].button, Some(("Use this one", Some("a".into()))));
+        assert!(conflict_lines(std::slice::from_ref(&lost), "b", &name).is_empty());
+        let picked = Conflict {
+            by: Won::Pick,
+            ..lost
+        };
+        let lines = conflict_lines(std::slice::from_ref(&picked), "b", &name);
+        assert_eq!(
+            lines[0].text,
+            "Its fastest lap banner is used because you picked it"
+        );
+        assert!(!lines[0].warn);
+        assert_eq!(lines[0].button, Some(("Undo pick", None)));
     }
 }
