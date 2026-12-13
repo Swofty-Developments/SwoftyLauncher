@@ -183,7 +183,7 @@ impl Shell {
         let pending = self.pending_note(p);
         let side = self.games.side().is_some();
         let saves = (!side).then(|| self.saves_banner(false, p, cx)).flatten();
-        let notes = self.side_library_notes(p, cx);
+        let notes = self.side_library_notes();
         let folder = self.side_folder_line(p);
         let tracks = self.tracks_note(p, cx);
         let updates = self.updates_strip(p, cx).or_else(|| self.vanilla_note(p, cx));

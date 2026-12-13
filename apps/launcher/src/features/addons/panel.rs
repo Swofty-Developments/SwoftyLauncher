@@ -191,7 +191,10 @@ impl Shell {
         let name = man.name.clone();
         let shell = cx.entity().downgrade();
         let listed = self.browser.find(&id).is_some();
-        let folder = (m.source != Source::Builtin).then(|| self.game_store().addons_dir().join(&id));
+        let folder = match m.source {
+            Source::Builtin => self.side_core_folder(&id),
+            _ => Some(self.game_store().addons_dir().join(&id)),
+        };
         let shaders = man.is_shader_only();
         let db = m.source == Source::DbEditor;
         let checkable = !self.vanilla() && !self.addons.conflicts.checking && !self.launching();
