@@ -2078,7 +2078,10 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
         "data/games/f1_manager_24/addons/s.season/ui/swofty/addons/s.season/career/2021/card.png",
         b"png",
     );
-    t.file("data/games/f1_manager_24/addons/s.season/career/2020/card.png", b"beside");
+    t.file(
+        "data/games/f1_manager_24/addons/s.season/career/2020/card.png",
+        b"beside",
+    );
     record_file(
         t,
         "s.season",
@@ -2193,7 +2196,10 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
         c.art.as_ref().unwrap().card,
         "swofty/addons/s.season/career/2020/card.png"
     );
-    assert_eq!(pak[&ui_path("swofty/addons/s.season/career/2020/card.png")], b"beside");
+    assert_eq!(
+        pak[&ui_path("swofty/addons/s.season/career/2020/card.png")],
+        b"beside"
+    );
     let c = &registry.careers[1];
     assert_eq!(c.name, "2021 Season");
     assert_eq!(
@@ -2444,7 +2450,10 @@ fn a_legacy_database_file_a_db_record_names_is_not_also_applied_to_the_stock_dat
     let (rows, _) = container_volta(&built, &t.0);
     assert_eq!(rows[0].2, 58);
     assert_eq!(rows[1].2, 8);
-    let career = rows_of(&built.careers[0].path, "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID");
+    let career = rows_of(
+        &built.careers[0].path,
+        "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID",
+    );
     assert_eq!(career[0].1, "9");
     assert_eq!(career[1].1, "57");
 }

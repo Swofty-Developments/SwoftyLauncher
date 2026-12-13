@@ -345,7 +345,11 @@ pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<Dropped>) {
             .collect();
         records.extend(own.into_iter().filter(|r| {
             let legacy = r.registry == "db" && r.file.starts_with(&format!("{}/", database::LEGACY_DIR));
-            !(legacy && r.data.get("sql").and_then(Value::as_str).is_some_and(|f| named.iter().any(|n| n == f)))
+            !(legacy
+                && r.data
+                    .get("sql")
+                    .and_then(Value::as_str)
+                    .is_some_and(|f| named.iter().any(|n| n == f)))
         }));
         dropped.extend(warnings.into_iter().map(|w| Dropped::of(&addon.id, w)));
     }
