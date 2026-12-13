@@ -21,6 +21,10 @@ pub const MANIFEST: &str = "swofty.json";
 /// The schemas of the registries the launcher applies itself, so a build checks them without the std lib's folder.
 const BUILT_IN: &[(&str, &str)] = &[
     (
+        "career",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/career.json"),
+    ),
+    (
         "db",
         include_str!("../../../../../../games/f1_manager_24/std/schemas/db.json"),
     ),
@@ -31,7 +35,7 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
-pub const BUILD_ONLY: &[&str] = &["db", "movie"];
+pub const BUILD_ONLY: &[&str] = &["db", "movie", "career"];
 
 /// Registries whose records only change how the game looks, so one left out is only a warning and the game shows
 /// its own.
@@ -104,6 +108,29 @@ impl Record {
     fn named(&self) -> String {
         format!("{}: {}: {} {}", self.addon, self.file, self.registry, self.key)
     }
+
+    /// The career types its `when.career` names, each as `<addon>/<key>`: a bare key is one of the record's own
+    /// addon. Empty for a record that isn't scoped to a career type.
+    pub fn careers(&self) -> Vec<String> {
+        careers_of(&self.data, &self.addon)
+    }
+}
+
+/// The career types the `when.career` of `data` names (a string or a list), as `<addon>/<key>`; a bare key belongs
+/// to `addon`.
+pub fn careers_of(data: &Value, addon: &str) -> Vec<String> {
+    let names: Vec<&str> = match data.get("when").and_then(|w| w.get("career")) {
+        Some(Value::String(s)) => vec![s.as_str()],
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    names
+        .into_iter()
+        .map(|n| match n.contains('/') {
+            true => n.to_owned(),
+            false => format!("{addon}/{n}"),
+        })
+        .collect()
 }
 
 /// A layer: fields merged onto another addon's record.
@@ -522,6 +549,8 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
         r.layers.push(l.addon);
     }
 
+    scope_to_careers(&mut kept, on, &mut notes);
+
     let mut groups: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     for (i, r) in kept.iter().enumerate() {
         if let Some(t) = target(schemas.get(&r.registry), r) {
@@ -580,6 +609,47 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
         list.sort_by_key(|r| r.order);
     }
     resolved
+}
+
+/// Leaves out the records whose `when.career` names no career type that is on, and warns about the ones an addon
+/// that has career types left unscoped. A type of an addon that is off is left out without a word, a type its own
+/// addon doesn't declare is a warning.
+fn scope_to_careers(kept: &mut Vec<Record>, on: &[OnAddon], notes: &mut Notes) {
+    let known: Vec<String> = kept
+        .iter()
+        .filter(|r| r.registry == "career")
+        .map(|r| r.id.clone())
+        .collect();
+    let mut texts = Vec::new();
+    kept.retain(|r| {
+        let wanted = r.careers();
+        if wanted.is_empty() || wanted.iter().any(|c| known.contains(c)) {
+            return true;
+        }
+        for c in &wanted {
+            let addon = c.split('/').next().unwrap_or(c);
+            if on.iter().any(|a| a.id == addon) {
+                texts.push(format!(
+                    "{} is left out: its when.career {c} is not a career type",
+                    r.named()
+                ));
+            }
+        }
+        false
+    });
+    notes.warnings.extend(texts);
+    for addon in on {
+        let own = kept.iter().any(|r| r.registry == "career" && r.addon == addon.id);
+        let unscoped = kept
+            .iter()
+            .any(|r| r.registry == "db" && r.addon == addon.id && r.careers().is_empty());
+        if own && unscoped {
+            notes.warnings.push(format!(
+                "{}: it has career types and a db record without when.career, which changes the stock database",
+                addon.id
+            ));
+        }
+    }
 }
 
 /// The option values of `addon`: each of its `option` records' `default`, with the player's values over them.

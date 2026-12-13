@@ -8,6 +8,7 @@
 pub mod addons;
 pub mod apply;
 pub mod cache;
+pub mod careers;
 pub mod container;
 pub mod core_dir;
 pub mod database;
@@ -75,6 +76,9 @@ pub struct Built {
     /// `track.slots` capability ([`super::native::TrackSlot`]).
     #[serde(default)]
     pub track_slots: Vec<super::native::TrackSlot>,
+    /// The career type databases the build made, in `careers/` beside the generated pak.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub careers: Vec<careers::CareerDb>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -463,9 +467,16 @@ pub fn build(
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);
     }
-    let (db_changes, unread) = database::changes(resolved.of("db"), &on);
+    let unscoped: Vec<_> = resolved
+        .of("db")
+        .iter()
+        .filter(|r| r.careers().is_empty())
+        .cloned()
+        .collect();
+    let (db_changes, unread) = database::changes(&unscoped, &on);
     built.warnings.extend(unread.iter().map(|d| d.text.clone()));
-    let mut changes = std::mem::take(&mut out.db);
+    let shared = std::mem::take(&mut out.db);
+    let mut changes = shared.clone();
     changes.extend(db_changes);
     let merged = database::merge(stock, changes, &work);
     built.problems.extend(
@@ -500,7 +511,7 @@ pub fn build(
     let registry = registry::Registry::new(
         registry::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_owned(),
-            std: versions.std,
+            std: versions.std.clone(),
             core: versions.core,
             game_build: game.build.clone(),
         },
@@ -515,6 +526,7 @@ pub fn build(
     let registry = registry::Registry {
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
+        careers: careers::list(&on, &resolved, &tree, &mut built.warnings),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());
@@ -542,6 +554,21 @@ pub fn build(
         writer.add(rel, bytes);
     }
     clear(dir)?;
+    let made = careers::build(
+        dir,
+        stock,
+        &on,
+        &resolved,
+        &shared,
+        versions.std.as_deref(),
+        &work,
+    )?;
+    built.lines.extend(made.lines);
+    built.warnings.extend(made.warnings);
+    built
+        .problems
+        .extend(made.dropped.iter().map(|d| Problem::of(&on, d, true)));
+    built.careers = made.dbs;
     let mut written = Vec::new();
     if !packages.is_empty() {
         match container::write(dir, &packages, &writer) {
@@ -584,7 +611,8 @@ pub fn build(
 /// The last build in `dir`, when all its files are still there.
 pub fn saved(dir: &Path) -> Option<Built> {
     let built: Built = crate::read_json(&dir.join(SAVED_FILE)).ok()?;
-    built.files.iter().all(|f| f.src.is_file()).then_some(built)
+    let whole = built.files.iter().all(|f| f.src.is_file()) && built.careers.iter().all(|c| c.path.is_file());
+    whole.then_some(built)
 }
 
 /// Takes the last build's generated files out of `dir`.
