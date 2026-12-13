@@ -15,6 +15,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     let looks = [];
     let nativeApi = null;
     let current = { type: STOCK, pending: false };
+    let stringRecs = [];
     let generation = 0;
 
     function setup(registry, eventBus) {
@@ -22,7 +23,26 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         bridge = registry && registry.bridge && typeof registry.bridge.career === "string" ? registry.bridge.career.replace(/\/+$/, "") : null;
         const lr = registry && registry.records && registry.records["car.look"];
         looks = Array.isArray(lr) ? lr : [];
+        const sr = registry && registry.records && registry.records.string;
+        stringRecs = Array.isArray(sr) ? sr : [];
         types = Array.isArray(registry && registry.careers) ? registry.careers.filter((c) => c && typeof c.id === "string" && typeof c.name === "string") : [];
+    }
+
+    function teamShort(type, id) {
+        if (!type || type.stock || id === undefined || id === null)
+            return null;
+        const key = "TEAM_" + Number(id);
+        for (const rec of stringRecs) {
+            if (rec.key !== key)
+                continue;
+            const when = rec.when || (rec.data && rec.data.when);
+            if (!usesCareer(when) || !holds(when, rec.addon, type))
+                continue;
+            const en = rec.data && rec.data.en;
+            if (typeof en === "string" && en)
+                return en;
+        }
+        return null;
     }
 
     function list() {
@@ -657,6 +677,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     exports.newCareer = newCareer;
     exports.load = load;
     exports.slotNames = slotNames;
+    exports.teamShort = teamShort;
     exports.blocksStock = blocksStock;
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;

@@ -541,7 +541,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     const type = career.find(info.career);
                     if (type && !item.__swoftyNamed && !String(item.teamName || "").endsWith(" \u00b7 " + type.name)) {
                         const row = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(item.teamID)) : null;
-                        const team = row ? row.name : m.Localisation.translate(item.teamName || "");
+                        const team = career.teamShort(type, item.teamID) || (row ? row.name : m.Localisation.translate(item.teamName || ""));
                         item.teamName = team ? team + " \u00b7 " + type.name : type.name;
                         item.__swoftyNamed = true;
                     }
