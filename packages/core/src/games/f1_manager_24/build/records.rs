@@ -268,6 +268,7 @@ pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<Dropped>) {
     let mut dropped = Vec::new();
     for (n, addon) in on.iter().enumerate() {
         let mut warnings = Vec::new();
+        let first = records.len();
         let mut next = 0;
         let mut place = || {
             next += 1;
@@ -336,6 +337,16 @@ pub fn collect(on: &[OnAddon]) -> (Vec<Record>, Vec<Layer>, Vec<Dropped>) {
                 }
             }
         }
+        let own = records.split_off(first);
+        let named: Vec<String> = own
+            .iter()
+            .filter(|r| r.registry == "db" && r.file.starts_with(&format!("{DIR}/")))
+            .filter_map(|r| r.data.get("sql").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        records.extend(own.into_iter().filter(|r| {
+            let legacy = r.registry == "db" && r.file.starts_with(&format!("{}/", database::LEGACY_DIR));
+            !(legacy && r.data.get("sql").and_then(Value::as_str).is_some_and(|f| named.iter().any(|n| n == f)))
+        }));
         dropped.extend(warnings.into_iter().map(|w| Dropped::of(&addon.id, w)));
     }
     (records, layers, dropped)
