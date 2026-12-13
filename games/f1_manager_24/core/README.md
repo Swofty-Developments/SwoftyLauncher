@@ -143,11 +143,11 @@ in the Paul Ricard slot doesn't show Paul Ricard.
 `track.<id>.minimap.<variant>` image. The track build writes those for a track's own SVGs, and for the variants it
 leaves out the base track's own files when the layout keeps the base's shape (`base`, `reverse`, no `levels`).
 
-For a `track` record's slot, a picture none of this gives is empty (`img/none.svg`): never the stock answer for that
-id, which is another track's (Albert Park for an id the game doesn't know, the old track in a free slot) or a
-missing file (drawn as a cross). So a port with its own art and outlines shows them, a layout of the base's shape
-shows the base's, a `short` layout shows the base's photos with no outline, and a port with `levels` and no art of
-its own shows none.
+For a track at an id of its own (27, 29 up), a picture none of this gives is empty (`img/none.svg`), never the stock
+answer for an id the game doesn't know (Albert Park's photos, a placeholder outline). So a port with its own art and
+outlines shows them, a layout of the base's shape shows the base's, a `short` layout shows the base's photos with no
+outline, and a port with `levels` and no art of its own shows none. Any other slot keeps the stock pictures of its id
+for what the records leave out, so a track in its base's own slot (a night Imola in the Imola slot) shows Imola's.
 
 The game's own UI code has per-track rules only for the stock ids. For a track with no stock track of its own (the
 free slots 8 and 16, id 28, and `"slot": "new"` with its `id`), the core answers for the record's `base` in
