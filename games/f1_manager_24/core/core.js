@@ -1432,6 +1432,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         if (status.view === "Frontend")
             return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
         career.resolveLoaded(null);
+        career.resumeCreated();
         return null;
     }
 

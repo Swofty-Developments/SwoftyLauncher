@@ -233,7 +233,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     const STUCK_TITLE = "Season cars";
     const STUCK_MESSAGE = "Season cars couldn't be switched back. Restart the game to play a stock career.";
     const DIFFICULTY = { veryeasy: 0, easy: 1, medium: 2, hard: 3, veryhard: 4 };
-    const STEPS = ["save", "quit", "start", "load"];
+    const STEPS = ["quit", "start", "load"];
 
     let ui = null;
     let calls = {};
@@ -261,8 +261,8 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         if (!mods)
             mods = game.loadAll(["common/core/Engine", "project/utils/FrontendNavigation", "project/data/FrontendScreens"]).then((loaded) => {
                 const out = { Engine: loaded["common/core/Engine"], Nav: loaded["project/utils/FrontendNavigation"], Screens: loaded["project/data/FrontendScreens"] };
-                if (!out.Engine || !out.Nav || !out.Screens)
-                    throw new Error("the game's frontend modules are not loaded");
+                if (!out.Engine)
+                    throw new Error("the game's Engine module is not loaded");
                 return out;
             });
         return mods;
@@ -272,9 +272,14 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
 
+    const SLOT_GUESSES = ["autoSave", "autosave"].concat(Array.from({ length: 24 }, (_, i) => "save" + i)).concat(Array.from({ length: 24 }, (_, i) => String(i)));
+
     function slotKeys() {
         const out = {};
-        for (const key of data.children(["Save", "Saves"], { prop: "slotName", limit: 64 })) {
+        const keys = new Set(data.children(["Save", "Saves"], { prop: "slotName", limit: 64 }));
+        for (const k of SLOT_GUESSES)
+            keys.add(k);
+        for (const key of keys) {
             const slot = data.get(["Save", "Saves", key], "slotName", null);
             if (slot)
                 out[String(slot)] = data.get(["Save", "Saves", key], "modificationTime", null);
@@ -304,6 +309,10 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     }
 
     function quitToMenu(M) {
+        if (!M.Nav || !M.Screens) {
+            sendRaw(M, "QuitGame");
+            return Promise.resolve();
+        }
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => { M.Nav.onChange.remove(watch); reject(new Error("the game did not return to the main menu")); }, MENU_WAIT_MS);
             const watch = (change) => {
@@ -343,8 +352,15 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             sendRaw(M, "PlayerFirstNameChange", s.firstName);
         if (typeof s.lastName === "string" && s.lastName)
             sendRaw(M, "PlayerLastNameChange", s.lastName);
-        if (s.guidance !== undefined)
-            sendRaw(M, "ChangeFirstTimeGuidance", !!s.guidance);
+        if (s.guidance !== undefined) {
+            const index = s.guidance ? 0 : 1;
+            try {
+                if (M.Engine.isCoherentPlayer && M.Engine.isCoherentPlayer() && data.raw())
+                    data.raw().setValue(["Frontend"], "firstTimeGuidance", Boolean(index));
+            }
+            catch (e) { }
+            sendRaw(M, "ChangeFirstTimeGuidance", index);
+        }
         const design = difficulty(s.carDevelopment);
         if (design !== undefined)
             sendRaw(M, "ChangeCarDevDesignExpertiseGainDifficulty", design);
@@ -358,15 +374,128 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             ui.overlay(state);
     }
 
+    const CREATE_WAIT_MS = 120000;
+    const HUB_WAIT_MS = 90000;
+    const HUB_SETTLE_MS = 2500;
+    const SAVE_TRIES = 4;
+    let createdResult = null;
+    let createdFailure = null;
+    let createdWaiters = [];
+
+    function beginCreate(type, team) {
+        const id = type && !type.stock ? type.id : "stock";
+        if (!bridge)
+            return Promise.reject(new Error("the launcher's career bridge is not available, so the new career could not be tracked across the view switch"));
+        const body = JSON.stringify({ career: id, team: team === undefined || team === null ? null : Number(team), slot: null, stage: "created" });
+        return http.request("POST", bridge + "/pending", body, LOOKUP_TIMEOUT_MS).then((reply) => {
+            if (reply.status !== 200)
+                throw new Error("the launcher's career bridge refused the new career (" + reply.status + ")");
+            return reply.json;
+        }, (err) => {
+            throw new Error("the launcher's career bridge did not answer: " + (err && err.message));
+        });
+    }
+
+    function created() {
+        if (createdFailure)
+            return Promise.reject(createdFailure);
+        if (createdResult)
+            return Promise.resolve(createdResult);
+        return new Promise((resolve, reject) => createdWaiters.push({ resolve, reject }));
+    }
+
+    function finishCreated(result, failure) {
+        if (failure)
+            createdFailure = failure;
+        else
+            createdResult = result;
+        const waiters = createdWaiters;
+        createdWaiters = [];
+        for (const w of waiters) {
+            if (failure)
+                w.reject(failure);
+            else
+                w.resolve(result);
+        }
+        if (bus && !failure)
+            bus.emit("career.created", result);
+    }
+
+    function waitHubLive(team) {
+        const until = Date.now() + HUB_WAIT_MS;
+        const look = () => {
+            const playing = Number(data.get(["Teams"], "playerTeamID", 0));
+            if (playing > 0 && (!team || playing === Number(team)))
+                return Promise.resolve(true);
+            if (Date.now() > until)
+                return Promise.resolve(false);
+            return pause(500).then(look);
+        };
+        return look();
+    }
+
+    function saveFresh(M) {
+        const attempt = (n) => {
+            const before = slotKeys();
+            sendRaw(M, "NewSave");
+            return pause(SAVE_SETTLE_MS).then(() => waitFreshSlot(before)).then((slot) => {
+                if (slot || n >= SAVE_TRIES)
+                    return slot;
+                log.core.warn("career created: NewSave made no slot, trying again");
+                return attempt(n + 1);
+            });
+        };
+        return attempt(1);
+    }
+
+    function resumeCreated(opts) {
+        const o = opts || {};
+        if (!bridge) {
+            finishCreated({ slot: null });
+            return Promise.resolve(null);
+        }
+        return pendingGet().then((p) => {
+            if (!p || p.stage !== "created") {
+                finishCreated({ slot: null });
+                return null;
+            }
+            const type = p.career && p.career !== "stock" ? find(p.career) : null;
+            const team = typeof p.team === "number" ? p.team : null;
+            log.core.info("career created: " + (type ? type.id : "stock") + ", saving once the hub is live");
+            return modules().then((M) => waitHubLive(team).then((live) => {
+                if (!live)
+                    log.core.warn("career created: the hub never reported the team, saving anyway");
+                return pause(HUB_SETTLE_MS);
+            }).then(() => saveFresh(M)).then((slot) => {
+                if (!slot) {
+                    log.core.error("career created: no new save appeared");
+                    const failure = new Error("the new career was created but no save appeared after " + SAVE_TRIES + " tries");
+                    finishCreated(null, failure);
+                    return pendingPut(null).then(() => { throw failure; });
+                }
+                if (!type) {
+                    finishCreated({ slot });
+                    return pendingPut(null).then(() => ({ slot }));
+                }
+                return pendingPut({ career: type.id, team, slot, stage: "quit" }).then(() => {
+                    finishCreated({ slot });
+                    sendRaw(M, "QuitGame");
+                    return { slot };
+                });
+            }));
+        }).catch((e) => {
+            log.core.error("career created flow failed", e);
+            if (!createdResult && !createdFailure)
+                finishCreated(null, e instanceof Error ? e : new Error(String(e)));
+            return null;
+        });
+    }
+
     function runStart(type, opts) {
         const o = opts || {};
         const show = o.show !== false;
+        const flow = { slot: o.slot === undefined ? null : o.slot };
         const steps = [
-            ["Saving your career", (M) => {
-                const before = slotKeys();
-                sendRaw(M, "NewSave");
-                return pause(SAVE_SETTLE_MS).then(() => waitFreshSlot(before)).then((slot) => { flow.slot = slot; });
-            }],
             ["Returning to the main menu", (M) => (calls.quitToMenu ? calls.quitToMenu(type) : quitToMenu(M))],
             ["Building the " + type.year + " season", () => (calls.start ? calls.start(type) : start(flow.slot, type))],
             ["Loading your career", (M) => {
@@ -374,7 +503,6 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
                 return applyLooks(type).then(() => sendRaw(M, flow.slot ? "LoadGame" : "ContinueGame", flow.slot || undefined));
             }],
         ];
-        const flow = { slot: o.slot === undefined ? null : o.slot };
         const first = o.from || 0;
         flowing = true;
         set(type.id, true);
@@ -411,11 +539,6 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             return Promise.reject(new Error("a career is already being started"));
         const season = type && !type.stock ? type : null;
         const show = o.show !== false;
-        if (o.setup === false) {
-            if (!season)
-                return Promise.resolve({ slot: null });
-            return runStart(season, { team: o.team, show, from: o.from });
-        }
         return modules().then((M) => {
             const team = Number(o.team);
             if (!(team >= 1))
@@ -428,15 +551,21 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             }
             if (season)
                 set(season.id, true);
-            sendRaw(M, "SkipCinematics");
-            sendRaw(M, "ChangeTeam", team);
-            applySettings(M, o.settings);
-            sendRaw(M, "NewCareer");
-            if (season)
-                return runStart(season, { team, show });
-            const before = slotKeys();
-            sendRaw(M, "NewSave");
-            return pause(SAVE_SETTLE_MS).then(() => waitFreshSlot(before)).then((slot) => ({ slot }));
+            if (show && season)
+                overlay(true, { year: season.year, step: "Creating your career", error: null });
+            return beginCreate(season, team).then(() => {
+                sendRaw(M, "SkipCinematics");
+                sendRaw(M, "ChangeTeam", team);
+                applySettings(M, o.settings);
+                sendRaw(M, "NewCareer");
+                return new Promise((resolve, reject) => {
+                    setTimeout(() => {
+                        flowing = false;
+                        overlay(show, { error: "The game did not switch to the new career." });
+                        reject(new Error("the frontend view did not switch to the career hub within " + CREATE_WAIT_MS / 1000 + " s"));
+                    }, CREATE_WAIT_MS);
+                });
+            });
         });
     }
 
@@ -472,6 +601,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             get pending() { return current.pending; },
             newCareer,
             loadGame: load,
+            created,
             get types() { return list().map((t) => ({ id: t.id, addon: t.addon, key: t.key, name: t.name, year: t.year, stock: !!t.stock })); },
         };
         const out = {};
@@ -504,6 +634,9 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     exports.isFlowing = isFlowing;
     exports.isBypassing = isBypassing;
     exports.runStart = runStart;
+    exports.beginCreate = beginCreate;
+    exports.resumeCreated = resumeCreated;
+    exports.created = created;
     exports.newCareer = newCareer;
     exports.load = load;
     exports.slotNames = slotNames;
