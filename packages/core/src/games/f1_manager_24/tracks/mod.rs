@@ -519,6 +519,12 @@ impl Applier for Tracks {
                 return;
             }
         }
+        match cinematics(&built, cx) {
+            Ok(package) => out.packages.extend(package),
+            Err(e) => out.warnings.push(format!(
+                "tracks with an id of their own go from the weekend to the race without the race intro: {e}"
+            )),
+        }
         if let Ok(known) = strings::cultures(cx.stock) {
             for p in &mut built {
                 let id = &p.record.id;
@@ -741,6 +747,30 @@ fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
         }
     }
     Ok(out)
+}
+
+/// The cinematics with each slot past the stock tracks playing its base's, the race intro among them; `None` when no
+/// slot gets any. A track with scenery of its own plays none, since the base's are filmed in the base's scenery.
+fn cinematics(built: &[Planned], cx: &Ctx) -> Result<Option<Package>> {
+    let filmed: Vec<(&Slot, &Slot)> = built
+        .iter()
+        .filter(|p| p.slot.is_new() && p.track.levels.is_none())
+        .map(|p| (p.slot, p.base))
+        .collect();
+    if filmed.is_empty() {
+        return Ok(None);
+    }
+    let rel = assets::CINEMATICS;
+    let stock = cx.stock.package(rel)?;
+    let data = assets::cinematics(&stock, &filmed).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
+    if data == stock {
+        return Ok(None);
+    }
+    Ok(Some(Package {
+        path: rel.to_owned(),
+        data,
+        store: Some(cx.stock.store_entry(rel)?),
+    }))
 }
 
 fn named(p: &Planned, part: &str, change: Change) -> Named {
