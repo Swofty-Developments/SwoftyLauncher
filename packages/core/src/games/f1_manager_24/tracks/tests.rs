@@ -2087,3 +2087,162 @@ fn a_career_racing_at_an_own_id_is_at_risk_until_its_addon_is_on() {
     );
     assert!(careers::line(&found[1]).contains("install the addon with that track"));
 }
+
+#[test]
+fn migrate_all_moves_real_careers_to_their_addons_ids_and_backs_each_up() {
+    let Ok(samples) = std::env::var("SWOFTY_F1M_SAMPLES") else {
+        eprintln!("skipped: set SWOFTY_F1M_SAMPLES to a folder with an F1 Manager 2024 career");
+        return;
+    };
+    let Some(sample) = crate::games::f1_manager_24::saves::list(Path::new(&samples))
+        .into_iter()
+        .next()
+    else {
+        eprintln!("skipped: no career in {samples}");
+        return;
+    };
+    let dir = Dir::new("migrate-all");
+    let root = dir.0.join("data");
+    let saves = dir.0.join("SaveGames");
+    std::fs::create_dir_all(&saves).unwrap();
+    let setup = dir.0.join("setup");
+    let mut firsts: Vec<i64> = Vec::new();
+    for (name, slot, nth) in [("save2.sav", 16, 0), ("save3.sav", 8, 1)] {
+        let path = saves.join(name);
+        std::fs::copy(&sample.path, &path).unwrap();
+        let mut career = crate::games::f1_manager_24::career::Career::open(&path).unwrap();
+        let race: i64 = career
+            .db()
+            .conn
+            .query_row(
+                "SELECT RaceID FROM Races WHERE State = 0 ORDER BY Day LIMIT 1 OFFSET ?1",
+                [nth],
+                |r| r.get(0),
+            )
+            .unwrap();
+        career
+            .write(|w| {
+                w.label("test");
+                let was: i64 = w
+                    .db()
+                    .conn
+                    .query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| {
+                        r.get(0)
+                    })
+                    .map_err(|e| crate::Error::Other(e.to_string()))?;
+                w.db()
+                    .conn
+                    .execute("UPDATE Races SET TrackID = ?1 WHERE RaceID = ?2", [slot, race])
+                    .map_err(|e| crate::Error::Other(e.to_string()))?;
+                w.noted(
+                    crate::games::f1_manager_24::career::edit::Edit {
+                        table: "Races".into(),
+                        rowid: race,
+                        column: "TrackID".into(),
+                        value: crate::games::f1_manager_24::career::db::Cell::Int(slot),
+                    },
+                    crate::games::f1_manager_24::career::db::Cell::Int(was),
+                );
+                Ok(())
+            })
+            .unwrap();
+        career.save(&setup).unwrap();
+        firsts.push(race);
+    }
+    let track_of = |name: &str, race: i64| -> i64 {
+        crate::games::f1_manager_24::career::Career::open(&saves.join(name))
+            .unwrap()
+            .db()
+            .conn
+            .query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    };
+    let rows_of = |name: &str, track: i64| -> i64 {
+        crate::games::f1_manager_24::career::Career::open(&saves.join(name))
+            .unwrap()
+            .db()
+            .conn
+            .query_row(
+                "SELECT count(*) FROM Races_Tracks WHERE TrackID = ?1",
+                [track],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (track_of("save2.sav", firsts[0]), track_of("save3.sav", firsts[1])),
+        (16, 8)
+    );
+    let addon = |id: &str, key: &str, name: &str, at: u32| {
+        let dir_of = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{dir_of}/swofty.json"),
+            json!({ "id": id, "name": name, "version": "0.2.0", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{dir_of}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": key,
+                "data": { "slot": "new", "id": at, "base": "bahrain", "layout": "reverse", "name": name } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    addon(
+        "twilight.f1m-bahrain-reverse",
+        "bahrain-reverse",
+        "Bahrain Reverse",
+        43,
+    );
+    addon("twilight.f1m-saudi-reverse", "saudi-reverse", "Saudi Reverse", 44);
+    addon("pajko.f1m-jerez", "jerez", "Jerez", 36);
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["twilight.f1m-bahrain-reverse", "twilight.f1m-saudi-reverse", "pajko.f1m-jerez"]}"#,
+    );
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    let found = careers::to_migrate_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let key = found[0].key.clone();
+    assert!(found.iter().all(|c| c.key == key));
+
+    let none = careers::migrate_all_with(&root, &saves, &[], &schemas).unwrap();
+    assert_eq!(
+        none.len(),
+        1,
+        "the slot 16 career moves on its own, the slot 8 one waits: {none:?}"
+    );
+    assert_eq!(track_of("save2.sav", firsts[0]), 43);
+    assert_eq!(track_of("save3.sav", firsts[1]), 8);
+    assert!(rows_of("save2.sav", 43) > 0, "the save has the track's own rows");
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 1);
+
+    let lines = careers::migrate_all_with(&root, &saves, &[(key, 8, 44)], &schemas).unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(track_of("save3.sav", firsts[1]), 44);
+    assert!(rows_of("save3.sav", 44) > 0);
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 2);
+    let again = careers::migrate_all_with(&root, &saves, &[], &schemas).unwrap();
+    assert!(again.is_empty(), "{again:?}");
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 2);
+    let before = crate::games::f1_manager_24::career::Career::open(
+        &crate::games::f1_manager_24::saves::backups(&root)[0],
+    )
+    .unwrap();
+    assert!(
+        before
+            .db()
+            .conn
+            .query_row("SELECT count(*) FROM Races WHERE TrackID IN (16, 8)", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap()
+            >= 1
+    );
+}
