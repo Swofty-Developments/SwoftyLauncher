@@ -5,5 +5,5 @@ race.incidents	race.puppet.incidents through reflection on URaceSimRaceControlDa
 race.cmd.args	The argument layouts of the commands that take more than a byte: pit stop request, tyre pick, fuel load, setup update and submit, qualifying part replacement.
 game.state.fields	game.state()'s fields from DataStore mirrors and the game's own state: screen, career_loaded, team_id, day, advancing, saving, weekend_stage, in_session.
 race.cmd.radio_args	CommsResponse(car, bool, dilemma): the dilemma argument's type, and the comms view's this (bound in a second race-view registrar in .xtext).
-career.humans.deadlines	The hard-deadline checks for human teams (seats, staff, supplier, parts, strategy, sponsors, budget): career DB reads, the evaluate/process context DayEnd builds, and the argument layouts of the four direct player-team checks (engine choice at rollover, loadout update, part install pick, staff contract offers).
+career.humans.deadlines	The hard-deadline checks for human teams (seats, staff, supplier, parts, strategy, sponsors, budget): career DB reads, the SetTeamActions/ProcessTeamActions context DayEnd builds, and the argument layouts of the two direct player-team checks (part install pick, staff contract offers).
 career.flow.blocker_args	The inbox and fanfare views' this (for MailRead, MarkAllAsRead, CloseFanfare) and CloseFanfare's arguments.
