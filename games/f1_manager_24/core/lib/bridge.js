@@ -2,13 +2,12 @@
 // Each Gameface view has its own localStorage, so this is how a change made in one view reaches the others and the
 // launcher. GET returns { options: { <addon>: { <key>: value } } }; POST { addon, key, value } saves one and returns
 // the same. One poll at a time, once a second; a reply that started before a newer local change is dropped.
-define(["require", "exports"], function (require, exports) {
+define(["require", "exports", "./http"], function (require, exports, http) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const POLL_MS = 1000;
     const RETRY_MAX_MS = 10000;
-    const TIMEOUT_MS = 5000;
     let url = null;
     let handlers = null;
     let busy = false;
@@ -18,45 +17,15 @@ define(["require", "exports"], function (require, exports) {
     let generation = 0;
 
     function request(method, body, done) {
-        let finished = false;
-        let guard = 0;
-        const finish = (err, options) => {
-            if (finished)
-                return;
-            finished = true;
-            clearTimeout(guard);
-            done(err, options);
-        };
-        guard = setTimeout(() => finish(new Error("no reply in " + TIMEOUT_MS / 1000 + " s")), TIMEOUT_MS);
-        try {
-            const xhr = new XMLHttpRequest();
-            xhr.open(method, url, true);
-            if (body !== undefined)
-                xhr.setRequestHeader("Content-Type", "text/plain");
-            xhr.onreadystatechange = () => {
-                if (xhr.readyState !== 4)
-                    return;
-                let reply = null;
-                try {
-                    reply = JSON.parse(xhr.responseText);
-                }
-                catch (e) { }
-                if (xhr.status !== 200) {
-                    const err = new Error("HTTP " + xhr.status + (reply && reply.error ? ": " + reply.error : ""));
-                    err.status = xhr.status;
-                    return finish(err);
-                }
-                if (reply === null)
-                    return finish(new Error("the reply is not JSON"));
-                if (!reply || !reply.options || typeof reply.options !== "object")
-                    return finish(new Error("the reply has no options"));
-                finish(null, reply.options);
-            };
-            xhr.send(body === undefined ? null : JSON.stringify(body));
-        }
-        catch (e) {
-            finish(e);
-        }
+        http.request(method, url, body).then((reply) => {
+            if (reply.status !== 200)
+                return done(http.failure(reply));
+            if (reply.json === null)
+                return done(new Error("the reply is not JSON"));
+            if (!reply.json || !reply.json.options || typeof reply.json.options !== "object")
+                return done(new Error("the reply has no options"));
+            done(null, reply.json.options);
+        }, (err) => done(err));
     }
 
     function report(err) {
@@ -112,7 +81,7 @@ define(["require", "exports"], function (require, exports) {
     }
 
     function start(address, on) {
-        url = typeof address === "string" && /^http:\/\/127\.0\.0\.1:\d+\//.test(address) ? address : null;
+        url = http.loopback(address);
         if (!url)
             return false;
         handlers = on;

@@ -40,6 +40,7 @@ needs to read or patch a stock file.
 | `lib/slots.js` | The areas above the game's UI (`std.ui.mount`) |
 | `lib/menu.js` | The SWOFTY page: the game's own Settings screen (header, tabs, panel, check boxes, steppers, sliders) with the addons, tracks, about, log and `menu.page` pages |
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
+| `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) the options bridge and the registry read use |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
 
