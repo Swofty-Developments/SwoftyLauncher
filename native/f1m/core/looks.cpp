@@ -99,6 +99,31 @@ uintptr_t Looks::load(const std::string &path, std::string *why, bool ours)
     return obj;
 }
 
+bool Looks::alive(uintptr_t object, int32_t index, int32_t serial, const std::string &name, const std::string &cls) const
+{
+    return object && index >= 0 && r_.object(index) == object && r_.item_serial(index) == serial && r_.object_name(object) == name &&
+           r_.class_name(object) == cls;
+}
+
+namespace {
+
+std::string path_name(const Reflection &r, uintptr_t obj)
+{
+    uintptr_t outer = r.outer_of(obj);
+    if (obj && r.class_name(obj) != "Package" && outer && r.class_name(outer) == "Package")
+        return r.object_name(outer) + "." + r.object_name(obj);
+    return {};
+}
+
+std::string soft_text(const Reflection &r, const uint8_t *names)
+{
+    uint32_t n[4];
+    std::memcpy(n, names, sizeof n);
+    return r.name(n[0], n[1]) + "." + r.name(n[2], n[3]);
+}
+
+} // namespace
+
 Status Looks::apply(std::string_view json, std::string *result)
 {
     swofty::json::Error err;
@@ -126,18 +151,21 @@ Status Looks::apply(std::string_view json, std::string *result)
     if (!conv_ || !conv_cdo_ || !load_ || !load_cdo_)
         return Status::unavailable("the game's string and loader functions are not in the object array");
 
+    bool restored_previous = false;
     if (applied_) {
         std::string drift;
-        put_back(&drift);
+        std::vector<std::string> failed;
+        restored_previous = true;
+        put_back(&drift, &failed);
+        if (!failed.empty())
+            return Status::failed("the look applied before could not be put back (" + failed.front() + "); nothing new is written");
     }
 
     std::vector<uintptr_t> loaded(writes.size(), 0);
     std::string why;
     for (size_t i = 0; i < writes.size(); i++) {
-        if (r_.find_classes(writes[i].cls).empty() && !writes[i].class_asset.empty()) {
-            if (!load(writes[i].class_asset, &why, false))
-                return Status::failed(why);
-        }
+        if (r_.find_classes(writes[i].cls).empty() && !writes[i].class_asset.empty() && !load(writes[i].class_asset, &why, false))
+            return Status::failed(why);
         if (!(loaded[i] = load(writes[i].asset, &why)))
             return Status::failed(why);
     }
@@ -145,6 +173,7 @@ Status Looks::apply(std::string_view json, std::string *result)
     struct Plan {
         std::vector<uintptr_t> classes;
         std::optional<Property> prop;
+        bool soft_ptr = false, hard = false;
     };
     std::vector<Plan> plans(writes.size());
     for (size_t i = 0; i < writes.size(); i++) {
@@ -155,12 +184,12 @@ Status Looks::apply(std::string_view json, std::string *result)
         if (!plans[i].prop)
             return Status::failed(writes[i].cls + " has no property " + writes[i].property);
         const Property &pr = *plans[i].prop;
-        bool soft_ptr = pr.type == "SoftObjectProperty" && pr.size == looks::SOFT_PTR_SIZE;
-        bool soft_path = pr.type == "StructProperty" && pr.size == looks::PATH_SIZE;
-        bool hard = pr.type == "ObjectProperty" && pr.size == 8;
-        if (!soft_ptr && !soft_path && !hard)
+        plans[i].soft_ptr = pr.type == "SoftObjectProperty" && pr.size == looks::SOFT_PTR_SIZE;
+        bool soft_path = pr.type == "StructProperty" && pr.size == looks::PATH_SIZE && r_.object_name(pr.inner) == "SoftObjectPath";
+        plans[i].hard = pr.type == "ObjectProperty" && pr.size == 8;
+        if (!plans[i].soft_ptr && !soft_path && !plans[i].hard)
             return Status::failed(writes[i].cls + "." + writes[i].property + " is a " + pr.type + " of " + std::to_string(pr.size) +
-                                  " bytes, not a soft path or an object pointer");
+                                  " bytes, not a soft path, a soft pointer or an object pointer");
     }
 
     std::map<uintptr_t, uint64_t> mask;
@@ -175,7 +204,7 @@ Status Looks::apply(std::string_view json, std::string *result)
         return mask[cls] = m;
     };
     std::vector<Target> targets;
-    std::set<std::string> alive;
+    std::set<std::string> alive_names;
     int32_t n = r_.count();
     for (int32_t i = 0; i < n; i++) {
         uintptr_t obj = r_.object(i);
@@ -185,10 +214,8 @@ Status Looks::apply(std::string_view json, std::string *result)
         uint64_t m = classmask(cls);
         if (!m)
             continue;
-        uint32_t flags = r_.object_flags(obj);
-        if (!(flags & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE))) {
-            if (!(r_.item_flags(i) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE)))
-                alive.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
+        if (!(r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE))) {
+            alive_names.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
             continue;
         }
         for (size_t w = 0; w < writes.size(); w++) {
@@ -199,46 +226,78 @@ Status Looks::apply(std::string_view json, std::string *result)
                 return Status::failed(r_.object_name(obj) + " lays " + writes[w].property + " out differently from " + writes[w].cls);
             Target t;
             t.object = obj;
+            t.index = r_.index_of(obj);
+            t.serial = r_.item_serial(t.index);
             t.cls = r_.class_name(obj);
             t.write = w;
-            t.size = prop->type == "ObjectProperty" ? 8 : looks::NAMES_SIZE;
-            t.address = obj + prop->offset + (prop->type == "SoftObjectProperty" ? looks::SOFT_PTR_PATH : 0);
+            t.size = plans[w].hard ? 8 : plans[w].soft_ptr ? looks::SOFT_PTR_PATH + looks::NAMES_SIZE : looks::NAMES_SIZE;
+            t.address = obj + prop->offset;
             targets.push_back(t);
         }
     }
-    if (!alive.empty()) {
-        std::string list;
+    if (!alive_names.empty()) {
+        std::string names;
         int shown = 0;
-        for (const auto &a : alive)
+        for (const auto &a : alive_names)
             if (shown++ < 4)
-                list += (list.empty() ? "" : ", ") + a;
-        return Status::busy("a car or its parts is alive (" + std::to_string(alive.size()) + "): " + list);
+                names += (names.empty() ? "" : ", ") + a;
+        return Status::busy("a car or its parts is alive (" + std::to_string(alive_names.size()) + "): " + names);
     }
     for (size_t w = 0; w < writes.size(); w++)
         if (std::none_of(targets.begin(), targets.end(), [&](const Target &t) { return t.write == w; }))
             return Status::failed(writes[w].cls + " has no class default object in memory");
 
+    swofty::json::Array stock_log;
     for (auto &t : targets) {
         if (!p_.read(t.address, t.stock, t.size))
             return Status::failed(t.cls + " does not read");
         const Write &w = writes[t.write];
-        if (t.size == 8) {
-            std::memcpy(t.look, &loaded[t.write], 8);
+        if (plans[t.write].hard) {
+            uintptr_t stock_obj = 0;
+            std::memcpy(&stock_obj, t.stock, 8);
+            uintptr_t want = loaded[t.write], have = r_.class_of(want);
+            if (stock_obj) {
+                if (have != r_.class_of(stock_obj))
+                    return Status::failed(w.asset + " is a " + r_.object_name(have) + ", the stock value of " + w.cls + "." + w.property +
+                                          " is a " + r_.class_name(stock_obj) + ": refused");
+                t.stock_obj = stock_obj;
+                t.stock_index = r_.index_of(stock_obj);
+                t.stock_serial = r_.item_serial(t.stock_index);
+                t.stock_name = r_.object_name(stock_obj);
+                t.stock_class = r_.class_name(stock_obj);
+                t.stock_path = path_name(r_, stock_obj);
+                if (t.stock_path.empty() || r_.object(t.stock_index) != stock_obj)
+                    return Status::failed("the stock value of " + w.cls + "." + w.property + " (" + t.stock_name +
+                                          ") has no path or no slot, so it could not be loaded again at the restore: refused");
+            } else if (!plans[t.write].prop->inner || !r_.is_subclass(have, plans[t.write].prop->inner)) {
+                return Status::failed(w.asset + " is not known to be a " + w.cls + "." + w.property + "'s class (the stock value is empty): refused");
+            }
+            std::memcpy(t.look, &want, 8);
         } else {
             std::string package, asset;
             split_path(w.asset, &package, &asset);
             uint64_t pkg = 0, name = 0;
             if (!fname(package, &pkg) || !fname(asset, &name))
                 return Status::failed("Conv_StringToName did not answer for " + w.asset);
-            std::memcpy(t.look, &pkg, 8);
-            std::memcpy(t.look + 8, &name, 8);
+            uint8_t *names = t.look + (plans[t.write].soft_ptr ? looks::SOFT_PTR_PATH : 0);
+            std::memcpy(names, &pkg, 8);
+            std::memcpy(names + 8, &name, 8);
+        }
+        if (stock_log.size() < 32) {
+            swofty::json::Object e;
+            e["class"] = t.cls;
+            e["property"] = w.property;
+            e["stock"] = plans[t.write].hard ? (t.stock_path.empty() ? std::string("(empty)") : t.stock_path)
+                                             : soft_text(r_, t.stock + (plans[t.write].soft_ptr ? looks::SOFT_PTR_PATH : 0));
+            e["look"] = w.asset;
+            stock_log.push_back(swofty::json::Value(std::move(e)));
         }
     }
 
     size_t done = 0;
     bool bad = false;
     for (auto &t : targets) {
-        uint8_t back[looks::PATH_SIZE] = {};
+        uint8_t back[looks::TARGET_MAX] = {};
         if (!p_.write(t.address, t.look, t.size) || !p_.read(t.address, back, t.size) || std::memcmp(back, t.look, t.size) != 0) {
             bad = true;
             break;
@@ -258,47 +317,131 @@ Status Looks::apply(std::string_view json, std::string *result)
     o["set"] = set_;
     o["writes"] = static_cast<int64_t>(writes_.size());
     o["targets"] = static_cast<int64_t>(targets_.size());
+    o["restored_previous"] = restored_previous;
+    o["stock_log"] = swofty::json::Value(std::move(stock_log));
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
     return Status::good();
 }
 
-void Looks::put_back(std::string *drift)
+bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uintptr_t> &reloaded, std::string *why)
 {
+    std::memcpy(out, t.stock, t.size);
+    if (!t.stock_obj)
+        return true;
+    uintptr_t obj = t.stock_obj;
+    if (!alive(obj, t.stock_index, t.stock_serial, t.stock_name, t.stock_class)) {
+        auto it = reloaded.find(t.stock_path);
+        if (it == reloaded.end()) {
+            std::string load_why;
+            uintptr_t again = load(t.stock_path, &load_why, false);
+            if (!again || r_.object_name(again) != t.stock_name || r_.class_name(again) != t.stock_class) {
+                *why = "the stock " + t.stock_class + " " + t.stock_path + " is gone and could not be loaded again (" + load_why + ")";
+                return false;
+            }
+            it = reloaded.emplace(t.stock_path, again).first;
+        }
+        obj = it->second;
+    }
+    std::memcpy(out, &obj, 8);
+    return true;
+}
+
+size_t Looks::sweep(bool fix)
+{
+    size_t strays = 0;
+    std::set<uintptr_t> known;
+    for (const auto &t : targets_)
+        known.insert(t.address);
+    std::map<std::string, uintptr_t> reloaded;
+    int32_t n = r_.count();
+    for (int32_t i = 0; i < n; i++) {
+        uintptr_t obj = r_.object(i);
+        uintptr_t cls = r_.class_of(obj);
+        if (!obj || !cls || !(r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)))
+            continue;
+        for (size_t w = 0; w < writes_.size(); w++) {
+            if (!(writes_[w].exact ? r_.object_name(cls) == writes_[w].cls : r_.derives_from(cls, writes_[w].cls)))
+                continue;
+            const Target *like = nullptr;
+            for (const auto &t : targets_)
+                if (t.write == w) {
+                    like = &t;
+                    break;
+                }
+            auto prop = r_.find_property(cls, writes_[w].property);
+            if (!like || !prop)
+                continue;
+            uintptr_t at = obj + prop->offset;
+            uint8_t now[looks::TARGET_MAX] = {};
+            if (known.count(at) || !p_.read(at, now, like->size) || std::memcmp(now, like->look, like->size) != 0)
+                continue;
+            strays++;
+            std::string why;
+            uint8_t back[looks::TARGET_MAX];
+            if (fix && stock_bytes(*like, back, reloaded, &why))
+                p_.write(at, back, like->size);
+        }
+    }
+    return strays;
+}
+
+void Looks::put_back(std::string *drift, std::vector<std::string> *failed)
+{
+    strays_ = sweep(true);
+    std::map<std::string, uintptr_t> reloaded;
+    std::vector<Target> kept;
     for (auto &t : targets_) {
-        uint8_t now[looks::PATH_SIZE] = {};
-        bool read = p_.read(t.address, now, t.size) && r_.class_name(t.object) == t.cls;
+        uint8_t now[looks::TARGET_MAX] = {};
+        bool read = r_.object(t.index) == t.object && r_.item_serial(t.index) == t.serial && r_.class_name(t.object) == t.cls &&
+                    p_.read(t.address, now, t.size);
         if (!read) {
             *drift += (drift->empty() ? "" : ", ") + t.cls + " is gone";
             continue;
         }
         if (std::memcmp(now, t.look, t.size) != 0 && std::memcmp(now, t.stock, t.size) != 0)
             *drift += (drift->empty() ? "" : ", ") + t.cls + " held another value";
-        p_.write(t.address, t.stock, t.size);
+        uint8_t back[looks::TARGET_MAX];
+        std::string why;
+        if (!stock_bytes(t, back, reloaded, &why)) {
+            failed->push_back(why);
+            kept.push_back(t);
+            continue;
+        }
+        p_.write(t.address, back, t.size);
+        uint8_t check[looks::TARGET_MAX] = {};
+        if (!p_.read(t.address, check, t.size) || std::memcmp(check, back, t.size) != 0) {
+            failed->push_back(t.cls + " did not read back its stock value");
+            kept.push_back(t);
+        }
     }
-    targets_.clear();
-    writes_.clear();
-    applied_ = false;
-    set_.clear();
+    targets_ = std::move(kept);
+    applied_ = !targets_.empty();
+    if (!applied_) {
+        writes_.clear();
+        set_.clear();
+    }
 }
 
 Status Looks::restore(std::string *result)
 {
     bool was = applied_;
     std::string drift;
-    std::vector<Target> targets = targets_;
-    put_back(&drift);
-    bool stock = true;
-    for (const auto &t : targets) {
-        uint8_t now[looks::PATH_SIZE] = {};
-        if (r_.class_name(t.object) == t.cls && (!p_.read(t.address, now, t.size) || std::memcmp(now, t.stock, t.size) != 0))
-            stock = false;
-    }
+    std::vector<std::string> failed;
+    put_back(&drift, &failed);
     swofty::json::Object o;
     o["was_applied"] = was;
-    o["stock"] = stock;
+    o["stock"] = failed.empty();
     o["drift"] = drift;
+    o["strays_fixed"] = static_cast<int64_t>(strays_);
+    swofty::json::Array f;
+    for (const auto &x : failed)
+        f.push_back(swofty::json::Value(x));
+    o["failed"] = swofty::json::Value(std::move(f));
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
-    return stock ? Status::good() : Status::failed("a stock value did not read back after the restore");
+    if (!failed.empty())
+        return Status::failed("not every stock value could be put back (" + failed.front() + "); the season value stays on " +
+                              std::to_string(failed.size()) + " target(s)");
+    return Status::good();
 }
 
 Status Looks::probe(std::string_view json, std::string *result) const
@@ -319,14 +462,16 @@ Status Looks::probe(std::string_view json, std::string *result) const
         e["property"] = property;
         auto classes = r_.find_classes(cls);
         e["classes"] = static_cast<int64_t>(classes.size());
-        if (!classes.empty()) {
-            if (auto prop = r_.find_property(classes[0], property)) {
-                e["type"] = prop->type;
-                e["size"] = static_cast<int64_t>(prop->size);
-                e["offset"] = static_cast<int64_t>(prop->offset);
-            }
+        std::optional<Property> found;
+        if (!classes.empty() && (found = r_.find_property(classes[0], property))) {
+            e["type"] = found->type;
+            e["size"] = static_cast<int64_t>(found->size);
+            e["offset"] = static_cast<int64_t>(found->offset);
+            if (found->inner)
+                e["inner"] = r_.object_name(found->inner);
         }
         swofty::json::Array objs;
+        std::map<int, int64_t> bits;
         int64_t cdo = 0, archetype = 0, instances = 0;
         int32_t n = r_.count();
         for (int32_t i = 0; i < n; i++) {
@@ -336,18 +481,38 @@ Status Looks::probe(std::string_view json, std::string *result) const
                 continue;
             uint32_t flags = r_.object_flags(obj), item = r_.item_flags(i);
             (flags & ue::RF_CLASS_DEFAULT ? cdo : flags & ue::RF_ARCHETYPE ? archetype : instances)++;
+            for (int b = 0; b < 32; b++)
+                if (item & (1u << b))
+                    bits[b]++;
             if (objs.size() < 32) {
                 swofty::json::Object o;
                 o["name"] = r_.object_name(obj);
                 o["class"] = r_.class_name(obj);
                 o["flags"] = static_cast<int64_t>(flags);
                 o["item_flags"] = static_cast<int64_t>(item);
+                o["serial"] = static_cast<int64_t>(r_.item_serial(i));
+                if (found) {
+                    uint8_t v[looks::TARGET_MAX] = {};
+                    if (found->type == "ObjectProperty" && p_.read(obj + found->offset, v, 8)) {
+                        uintptr_t value = 0;
+                        std::memcpy(&value, v, 8);
+                        o["value"] = value ? r_.class_name(value) + " " + path_name(r_, value) : std::string("(empty)");
+                    } else if (found->type == "StructProperty" && found->size == looks::PATH_SIZE && p_.read(obj + found->offset, v, 16)) {
+                        o["value"] = soft_text(r_, v);
+                    } else if (found->type == "SoftObjectProperty" && p_.read(obj + found->offset, v, 24)) {
+                        o["value"] = soft_text(r_, v + looks::SOFT_PTR_PATH);
+                    }
+                }
                 objs.push_back(swofty::json::Value(std::move(o)));
             }
         }
+        swofty::json::Object hist;
+        for (const auto &[b, count] : bits)
+            hist[std::to_string(b)] = count;
         e["cdo"] = cdo;
         e["archetype"] = archetype;
         e["instances"] = instances;
+        e["item_bits"] = swofty::json::Value(std::move(hist));
         e["objects"] = swofty::json::Value(std::move(objs));
         out.push_back(swofty::json::Value(std::move(e)));
     }
@@ -357,7 +522,7 @@ Status Looks::probe(std::string_view json, std::string *result) const
     return Status::good();
 }
 
-std::string Looks::status_json() const
+std::string Looks::status_json()
 {
     swofty::json::Object o;
     o["applied"] = applied_;
@@ -370,7 +535,7 @@ std::string Looks::status_json() const
             if (t.write != w)
                 continue;
             count++;
-            uint8_t now[looks::PATH_SIZE] = {};
+            uint8_t now[looks::TARGET_MAX] = {};
             if (!p_.read(t.address, now, t.size) || std::memcmp(now, t.stock, t.size) != 0)
                 stock = false;
         }
@@ -382,6 +547,9 @@ std::string Looks::status_json() const
         arr.push_back(swofty::json::Value(std::move(e)));
     }
     o["writes"] = swofty::json::Value(std::move(arr));
+    int64_t strays = static_cast<int64_t>(sweep(false));
+    o["strays"] = strays;
+    o["stock"] = !applied_ && strays == 0;
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 

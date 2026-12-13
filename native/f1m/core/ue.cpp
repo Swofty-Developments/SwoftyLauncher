@@ -106,6 +106,38 @@ std::optional<uint32_t> Reflection::find_name(std::string_view text) const
     return std::nullopt;
 }
 
+uintptr_t Reflection::outer_of(uintptr_t obj) const
+{
+    uintptr_t outer = 0;
+    return obj && p_.get(obj + ue::OBJ_OUTER, &outer) ? outer : 0;
+}
+
+int32_t Reflection::index_of(uintptr_t obj) const
+{
+    int32_t i = -1;
+    return obj && p_.get(obj + ue::OBJ_INDEX, &i) ? i : -1;
+}
+
+int32_t Reflection::item_serial(int32_t i) const
+{
+    uintptr_t chunks = 0, chunk = 0;
+    int32_t serial = 0;
+    if (i < 0 || !p_.get(objects_ + ue::ARRAY_OBJECTS, &chunks) || !chunks)
+        return 0;
+    auto u = static_cast<uint32_t>(i);
+    if (!p_.get(chunks + (u / ue::CHUNK_ITEMS) * 8, &chunk) || !chunk)
+        return 0;
+    return p_.get(chunk + (u % ue::CHUNK_ITEMS) * ue::ITEM_SIZE + ue::ITEM_SERIAL, &serial) ? serial : 0;
+}
+
+bool Reflection::is_subclass(uintptr_t cls, uintptr_t parent) const
+{
+    for (int i = 0; cls && i < ue::MAX_CHAIN; i++, cls = super_of(cls))
+        if (cls == parent)
+            return true;
+    return false;
+}
+
 uint32_t Reflection::item_flags(int32_t i) const
 {
     uintptr_t chunks = 0, chunk = 0;
@@ -161,6 +193,7 @@ std::optional<Property> Reflection::find_property(uintptr_t structure, std::stri
                 prop.field = field;
                 if (!p_.get(field + ue::PROP_OFFSET, &prop.offset) || !p_.get(field + ue::PROP_ELEMENT_SIZE, &prop.size))
                     return std::nullopt;
+                p_.get(field + ue::PROP_INNER, &prop.inner);
                 if (p_.get(field + ue::FIELD_CLASS, &fc) && fc && p_.read(fc, cname, sizeof cname))
                     prop.type = this->name(cname[0], cname[1]);
                 return prop;

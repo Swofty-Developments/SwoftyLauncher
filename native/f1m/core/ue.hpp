@@ -23,21 +23,24 @@ inline constexpr uint32_t CHUNK_ITEMS = 64 * 1024, ITEM_SIZE = 0x18;
 inline constexpr uintptr_t OBJ_FLAGS = 0x8, OBJ_CLASS = 0x10, OBJ_NAME = 0x18, OBJ_OUTER = 0x20;
 // EObjectFlags: the class default object and the archetypes (blueprint component templates) are not live instances.
 inline constexpr uint32_t RF_CLASS_DEFAULT = 0x10, RF_ARCHETYPE = 0x20;
-// The array item's own flags (EInternalObjectFlags), after the object pointer: garbage and unreachable objects are
-// already dead to the engine.
-inline constexpr uintptr_t ITEM_FLAGS = 0x8;
-inline constexpr uint32_t ITEM_GARBAGE = 1u << 21, ITEM_UNREACHABLE = 1u << 23;
+// The array item's own flags (EInternalObjectFlags) and serial number, after the object pointer; UObjectBase's
+// InternalIndex is the slot. The core only reports the flags (the probe's histogram), it never acts on a bit.
+inline constexpr uintptr_t ITEM_FLAGS = 0x8, ITEM_SERIAL = 0x10, OBJ_INDEX = 0xc;
 // UStruct: SuperStruct, the first FProperty of ChildProperties. FField: its FFieldClass, Next, Name. FFieldClass: Name
 // first. FProperty: ElementSize, Offset_Internal.
 inline constexpr uintptr_t STRUCT_SUPER = 0x40, STRUCT_CHILD_PROPS = 0x50, STRUCT_PROPS_SIZE = 0x58;
 inline constexpr uintptr_t FIELD_CLASS = 0x8, FIELD_NEXT = 0x20, FIELD_NAME = 0x28;
 inline constexpr uintptr_t PROP_ELEMENT_SIZE = 0x3c, PROP_OFFSET = 0x4c;
+// What follows FProperty (0x78 bytes): an object property's class, a struct property's struct.
+inline constexpr uintptr_t PROP_INNER = 0x78;
 inline constexpr int MAX_CHAIN = 64, MAX_PROPS = 4096;
 } // namespace ue
 
 struct Property {
     uintptr_t field = 0;
     uint32_t offset = 0, size = 0;
+    // The class (ObjectProperty) or struct (StructProperty) the property is of, read at PROP_INNER; 0 when it does not read.
+    uintptr_t inner = 0;
     // The property's class name: "SoftObjectProperty", "ObjectProperty", "StrProperty", ...
     std::string type;
 };
@@ -58,7 +61,15 @@ public:
     // The first live object of the class with this name (the class's own name, without its U prefix), skipping the
     // class default object; 0 for none.
     uintptr_t find_by_class(std::string_view cls) const;
-    // The array item's flags for slot i (ITEM_*), 0 when it does not read.
+    // The object's outer (a package for an asset), 0 when it does not read.
+    uintptr_t outer_of(uintptr_t obj) const;
+    // The object's slot in the array (its InternalIndex), -1 when it does not read.
+    int32_t index_of(uintptr_t obj) const;
+    // The array item's serial number for slot i, 0 when it does not read.
+    int32_t item_serial(int32_t i) const;
+    // Whether `cls` is `parent` or has it among its parents, by pointer.
+    bool is_subclass(uintptr_t cls, uintptr_t parent) const;
+    // The array item's flags for slot i, 0 when it does not read.
     uint32_t item_flags(int32_t i) const;
     // The object's flags (RF_*), 0 when they do not read.
     uint32_t object_flags(uintptr_t obj) const;
