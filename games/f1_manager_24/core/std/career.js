@@ -137,7 +137,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         if (slots.has(key))
             return Promise.resolve(slots.get(key));
         return ask("/of?slot=" + encodeURIComponent(key)).then((answer) => {
-            const info = answer ? { career: String(answer.career || "stock"), year: Number(answer.year) || 0, stock: !answer.career || answer.career === "stock" } : null;
+            const info = answer ? { career: String(answer.career || "stock"), year: Number(answer.year) || 0, day: Number(answer.day) || 0, stock: !answer.career || answer.career === "stock" } : null;
             if (info)
                 slots.set(key, info);
             return info;

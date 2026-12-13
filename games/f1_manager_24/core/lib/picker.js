@@ -535,7 +535,15 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 const slot = m.DS.getValue(item.context, "slotName");
                 const info = slot ? career.cached(slot) : null;
                 if (info && !info.stock && info.year) {
-                    const day = item.day;
+                    let day = item.day;
+                    if (info.day > 0) {
+                        const at = new Date(Date.UTC(1899, 11, 30) + info.day * 86400000);
+                        day = Array.isArray(day) ? day.slice() : [0, 0, 0, 0, 1, 1, 0];
+                        day[4] = at.getUTCDate();
+                        day[5] = at.getUTCMonth() + 1;
+                        day[6] = at.getUTCFullYear();
+                        item.day = day;
+                    }
                     const year = day && day[6] >= 1950 ? day[6] : info.year;
                     item.season = Math.max(1, year - info.year + 1);
                     const type = career.find(info.career);

@@ -730,7 +730,19 @@ fn the_career_routes_answer_of_and_pending() {
         },
     );
     let (status, body) = routes.handle("of", "GET", "slot=save1", b"").unwrap();
-    assert_eq!((status, body), (200, json!({ "career": "stock", "year": 2024 })));
+    assert_eq!(
+        (status, body["career"].as_str(), body["year"].as_i64()),
+        (200, Some("stock"), Some(2024))
+    );
+    assert!(
+        body["day"].as_i64().is_some_and(|d| d > 40000),
+        "the header's game day rides along: {body}"
+    );
+    assert!(
+        body["team"].as_str().is_some_and(|t| t.starts_with('[')),
+        "and its team key: {body}"
+    );
+    assert!(body["team_id"].as_i64().is_some());
     let (status, body) = routes.handle("of", "GET", "slot=1", b"").unwrap();
     assert_eq!((status, body["career"].as_str()), (200, Some("stock")));
     let (status, body) = routes.handle("of", "GET", "", b"").unwrap();

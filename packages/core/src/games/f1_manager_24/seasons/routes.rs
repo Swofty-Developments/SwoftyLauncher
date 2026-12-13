@@ -175,8 +175,20 @@ impl Career {
         let read = self
             .slot(slot)
             .and_then(|p| saves::read(&p).map_err(|e| e.to_string()));
-        match read.and_then(|s| start::career_of(&s).map_err(|e| e.to_string())) {
-            Ok(Of { career, year }) => (200, json!({ "career": career, "year": year })),
+        let of = read.and_then(|s| {
+            let of = start::career_of(&s).map_err(|e| e.to_string())?;
+            Ok((of, s.meta()))
+        });
+        match of {
+            Ok((Of { career, year }, meta)) => {
+                let mut out = json!({ "career": career, "year": year });
+                if let Some(m) = meta {
+                    out["day"] = json!(m.day);
+                    out["team"] = json!(m.team);
+                    out["team_id"] = json!(m.team_id);
+                }
+                (200, out)
+            }
             Err(e) => failure(404, e),
         }
     }
