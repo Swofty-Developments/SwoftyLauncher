@@ -1,20 +1,50 @@
-// The SWOFTY menu: a panel over the game listing the active addons, the custom tracks and the core, with pages
-// addons add. Mouse, keyboard and controller (through the game's input module) all drive it.
-define(["require", "exports", "./log", "./events", "./guard"], function (require, exports, log, events, guard) {
+// The SWOFTY menu: a full page in the game's own Settings style, built from the game's Settings components (header
+// with the back button, a tab per page, the titled panel with option rows, toggles, selectors and sliders), so focus,
+// controller, mouse and back behave as they do in Settings. The game's options menu hosts it the way it hosts
+// Settings; anywhere else (the main menu's SWOFTY button, std.menu.open()) it mounts on its own layer.
+define(["require", "exports", "./log", "./events", "./guard", "./game", "../std/strings"], function (require, exports, log, events, guard, game, strings) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
+
+    const MODULES = {
+        Focusable: "common/components/Focusable",
+        Focus: "common/core/Focus",
+        Input: "common/core/Input",
+        InputHelper: "common/core/InputHelper",
+        CSSUtil: "common/util/CSSUtil",
+        Layer: "common/components/Layer",
+        StandardBackground: "common/components/StandardBackground",
+        Tab: "common/components/Tab",
+        ScrollPane: "common/components/ScrollPane",
+        ListStepper: "common/components/ListStepper",
+        TabBarWithInputIcons: "project/components/TabBarWithInputIcons",
+        Panel: "project/components/PanelWithFocusableChildren",
+        CheckBox: "project/components/CheckBox",
+        Slider: "project/components/Slider",
+        InfoPanelSubTitle: "project/components/InfoPanelSubTitle",
+        SettingsHeader: "project/modules/options/SettingsHeader",
+        ControlContextPriority: "config/ControlContextPriority",
+        LayerPriority: "project/utils/VoltaLayerPriority",
+        FocusPriority: "project/utils/VoltaModuleFocusPriority",
+    };
+    const CONTEXT = "SwoftySettings";
+    const LOG_LINES = 200;
+    const LOG_REFRESH_MS = 250;
 
     const pages = [];
     const bus = new events.Bus();
     let preact = null;
     let info = null;
-    let layer = null;
-    let panel = null;
-    let isOpen = false;
+    let m = null;
+    let Page = null;
+    let Host = null;
+    let host = null;
+    let root = null;
+    let active = null;
+    let standalone = false;
+    let pendingOpen = false;
+    let loading = null;
     let current = "addons";
-    let focus = -1;
-    let focusables = [];
-    let lastFocus = null;
 
     function setup(p, coreInfo) {
         preact = p;
@@ -24,10 +54,11 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
     function addPage(page, owner) {
         if (!page || typeof page.id !== "string" || !page.id)
             throw new TypeError("menu.addPage(): the page needs an id");
-        if (typeof page.render !== "function" && typeof page.component !== "function")
+        const builtin = (!owner || owner === "core") && typeof page.builtin === "function" ? page.builtin : null;
+        if (!builtin && typeof page.render !== "function" && typeof page.component !== "function")
             throw new TypeError("menu.addPage(" + page.id + "): the page needs render() or component");
         const id = (owner && owner !== "core" ? owner + ":" : "") + page.id;
-        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, owner: owner || "core", order: Number(page.order) || 0 };
+        const entry = { id, title: String(page.title || page.id), render: page.render, component: page.component, builtin, owner: owner || "core", order: Number(page.order) || 0 };
         const existing = pages.findIndex((p) => p.id === id);
         if (existing >= 0)
             pages[existing] = entry;
@@ -67,182 +98,76 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
     }
 
     function update() {
-        if (panel)
-            panel.setState({ tick: (panel.state.tick || 0) + 1 });
+        if (active)
+            active.setState({ tick: (active.state.tick || 0) + 1 });
     }
 
-    function ensureLayer() {
-        if (layer && layer.parentNode)
-            return layer;
-        layer = document.createElement("div");
-        layer.className = "swofty-menu-layer";
-        layer.setAttribute("data-swofty", "menu");
-        layer.style.display = "none";
-        document.body.appendChild(layer);
-        preact.render(preact.h(Panel, null), layer);
-        return layer;
+    function pick(pageId) {
+        if (pageId && pages.some((p) => p.id === pageId))
+            current = pageId;
+        if (!pages.some((p) => p.id === current))
+            current = ordered()[0] ? ordered()[0].id : "addons";
     }
 
     function open(pageId) {
         if (!preact)
             return;
-        ensureLayer();
-        if (pageId && pages.some((p) => p.id === pageId))
-            current = pageId;
-        if (!pages.some((p) => p.id === current))
-            current = ordered()[0] ? ordered()[0].id : "addons";
-        try {
-            lastFocus = document.activeElement;
+        pick(pageId);
+        if (active) {
+            update();
+            return;
         }
-        catch (e) { }
-        isOpen = true;
-        layer.style.display = "";
-        update();
-        bus.emit("open", { page: current });
+        if (!Page) {
+            pendingOpen = true;
+            return;
+        }
+        if (!root || !root.parentNode) {
+            root = document.createElement("div");
+            root.className = "swofty-menu-root";
+            root.setAttribute("data-swofty", "menu");
+            document.body.appendChild(root);
+            preact.render(preact.h(Host, null), root);
+        }
+        standalone = true;
+        if (host)
+            host.forceUpdate();
     }
 
     function close() {
-        if (!isOpen)
-            return;
-        isOpen = false;
-        if (layer)
-            layer.style.display = "none";
-        update();
-        bus.emit("close", {});
-        try {
-            if (lastFocus && lastFocus.focus)
-                lastFocus.focus();
-        }
-        catch (e) { }
+        pendingOpen = false;
+        if (active && typeof active.props.onGoBack === "function")
+            active.props.onGoBack();
     }
 
-    function move(delta) {
-        const list = ordered();
-        const i = Math.max(0, list.findIndex((p) => p.id === current));
-        const next = list[(i + delta + list.length) % list.length];
-        if (next) {
-            current = next.id;
-            focus = -1;
-            update();
-        }
+    function closeStandalone() {
+        standalone = false;
+        if (host)
+            host.forceUpdate();
     }
 
-    function optionFocus() {
-        return current === "addons" && focus >= 0 && focus < focusables.length ? focusables[focus] : null;
-    }
-
-    function stepFocused(dir) {
-        const f = optionFocus();
-        if (!f)
-            return false;
-        info.setOption(f.addon, f.option.key, nextValue(f.option, dir));
-        return true;
-    }
-
-    function moveFocus(delta) {
-        if (current !== "addons" || !focusables.length)
-            return false;
-        const next = Math.max(-1, Math.min(focusables.length - 1, focus + delta));
-        if (next === focus)
-            return next >= 0;
-        focus = next;
-        update();
-        setTimeout(revealFocus, 0);
-        return true;
-    }
-
-    function revealFocus() {
-        try {
-            const body = panel && panel.body;
-            const el = body && body.querySelector(".swofty-option-focused");
-            if (!el)
-                return;
-            const b = body.getBoundingClientRect();
-            const r = el.getBoundingClientRect();
-            if (r.bottom > b.bottom)
-                body.scrollTop += r.bottom - b.bottom;
-            else if (r.top < b.top)
-                body.scrollTop -= b.top - r.top;
-        }
-        catch (e) { }
-    }
-
-    function scroll(delta) {
-        if (!panel || !panel.body)
-            return;
-        panel.body.scrollTop = Math.max(0, panel.body.scrollTop + delta * Math.round(window.innerHeight * 0.08));
-    }
-
-    let lastCommand = { name: null, source: null, time: 0 };
-
-    function command(name, source) {
-        if (!isOpen)
-            return false;
-        const now = Date.now();
-        if (lastCommand.name === name && lastCommand.source !== source && now - lastCommand.time < 80)
-            return true;
-        lastCommand = { name, source, time: now };
-        switch (name) {
-            case "select":
-                stepFocused(1);
-                return true;
-            case "back":
-                close();
-                return true;
-            case "tab-next":
-                move(1);
-                return true;
-            case "tab-previous":
-                move(-1);
-                return true;
-            case "next":
-                if (!stepFocused(1))
-                    move(1);
-                return true;
-            case "previous":
-                if (!stepFocused(-1))
-                    move(-1);
-                return true;
-            case "up":
-                if (!moveFocus(-1))
-                    scroll(-1);
-                return true;
-            case "down":
-                if (!moveFocus(1))
-                    scroll(1);
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    function onKey(e) {
-        if (!isOpen)
-            return;
-        const map = {
-            Escape: "back", Backspace: "back",
-            ArrowLeft: "previous", ArrowRight: "next", q: "tab-previous", e: "tab-next",
-            ArrowUp: "up", ArrowDown: "down", PageUp: "up", PageDown: "down", Enter: "select", " ": "select",
-        };
-        const byCode = { 27: "back", 8: "back", 37: "previous", 39: "next", 38: "up", 40: "down", 13: "select" };
-        const name = map[e.key] || byCode[e.keyCode];
-        if (name && command(name, "key")) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
+    function element(props) {
+        if (!Page)
+            return null;
+        return preact.h(Page, Object.assign({
+            focusBarrier: m.Focus.Barrier.Input_Hover_Spatial | m.Focus.Barrier.InputUnhandled,
+            focusModulePriority: m.FocusPriority.VoltaModuleFocusPriority.Options,
+        }, props));
     }
 
     function h() {
         return preact.h.apply(null, arguments);
     }
 
-    function Row(props) {
-        return h("div", { className: "swofty-row" + (props.className ? " " + props.className : "") },
-            props.icon ? h("img", { className: "swofty-row-icon", src: props.icon }) : null,
-            h("div", { className: "swofty-row-main" },
-                h("div", { className: "swofty-row-title" }, props.title),
-                props.subtitle ? h("div", { className: "swofty-row-subtitle" }, props.subtitle) : null),
-            props.right ? h("div", { className: "swofty-row-right" }, props.right) : null);
+    function text(value) {
+        return strings.text(value);
+    }
+
+    function meta(value, failed) {
+        return h("div", { className: "swofty-settings-meta" + (failed ? " swofty-settings-failed" : "") }, value);
+    }
+
+    function note(value, key) {
+        return h("div", { key, className: "swofty-settings-text" }, value);
     }
 
     function optionValueLabel(o) {
@@ -255,178 +180,271 @@ define(["require", "exports", "./log", "./events", "./guard"], function (require
         return o.value === undefined || o.value === null ? "-" : String(o.value);
     }
 
-    function nextValue(o, dir) {
+    function sliderValue(o, v) {
+        const step = Number(o.step) || 1;
+        const lo = typeof o.min === "number" ? o.min : 0;
+        const hi = typeof o.max === "number" ? o.max : 100;
+        const n = Math.round(Math.min(hi, Math.max(lo, Number(v) || 0)) / step) * step;
+        return Number(n.toFixed(6));
+    }
+
+    function optionControl(addon, o) {
+        const set = (value) => {
+            if (value !== o.value)
+                info.setOption(addon, o.key, value);
+        };
+        const label = text(o.label);
         if (o.type === "toggle")
-            return !o.value;
+            return h(m.CheckBox.CheckBox, { rootClassName: "Settings_checkbox", label, toggled: !!o.value, onToggle: (v) => set(!!v) });
         if (o.type === "choice" && o.values.length) {
             const i = o.values.findIndex((x) => x.value === o.value);
-            return o.values[((i < 0 ? 0 : i) + dir + o.values.length) % o.values.length].value;
+            return h(m.ListStepper.ListStepper, {
+                rootClassName: "Settings_stepper", label, items: o.values.map((x) => x.label), listIndex: i < 0 ? 0 : i,
+                wrapValue: true, modal: false, onChange: (n) => { const v = o.values[n]; if (v) set(v.value); },
+            });
         }
         if (o.type === "slider") {
-            const step = Number(o.step) || 1;
-            const n = (Number(o.value) || 0) + dir * step;
-            const lo = typeof o.min === "number" ? o.min : -Infinity;
-            const hi = typeof o.max === "number" ? o.max : Infinity;
-            return Math.round(Math.min(hi, Math.max(lo, n)) / step) * step;
+            return h(m.Slider.Slider, {
+                rootClassName: "Settings_slider", label, step: Number(o.step) || 1,
+                min: typeof o.min === "number" ? o.min : 0, max: typeof o.max === "number" ? o.max : 100,
+                value: sliderValue(o, o.value), formatter: (v) => String(sliderValue(o, v)), onChange: (v) => set(sliderValue(o, v)),
+            });
         }
-        return o.value;
+        return h(m.ListStepper.ListStepper, { rootClassName: "Settings_stepper", label, items: [optionValueLabel(o)], listIndex: 0, disabled: true, modal: false });
     }
 
-    function OptionRow(props) {
-        const o = props.option;
-        const set = (dir) => info.setOption(props.addon, o.key, nextValue(o, dir));
-        const fixed = o.type === "fixed";
-        return h("div", { className: "swofty-option" + (fixed ? " swofty-option-fixed" : "") + (props.focused ? " swofty-option-focused" : "") },
-            h("div", { className: "swofty-row-main" },
-                h("div", { className: "swofty-option-label" }, o.label),
-                o.description ? h("div", { className: "swofty-row-subtitle" }, o.description) : null),
-            fixed ? h("div", { className: "swofty-option-value" }, optionValueLabel(o)) :
-                h("div", { className: "swofty-option-control" },
-                    o.type === "toggle" ? null : h("div", { className: "swofty-option-step swofty-interactive", onClick: () => set(-1) }, "<"),
-                    h("div", { className: "swofty-option-value swofty-interactive" + (o.type === "toggle" && o.value ? " swofty-option-on" : ""), onClick: () => set(1) }, optionValueLabel(o)),
-                    o.type === "toggle" ? null : h("div", { className: "swofty-option-step swofty-interactive", onClick: () => set(1) }, ">")));
-    }
-
-    function AddonsPage() {
+    function AddonsPage(hints) {
         const list = info.addons();
-        const found = [];
-        if (!list.length) {
-            focusables = found;
-            return h("div", { className: "swofty-empty" }, "No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.");
+        if (!list.length)
+            return [note("No addons are on. Turn them on in Swofty Launcher's F1 Manager 2024 library.", "empty")];
+        const out = [];
+        for (const a of list) {
+            const failed = a.status === "failed";
+            const details = failed ? "Failed: " + a.error : ["v" + a.version, a.author ? "by " + a.author : null].filter(Boolean).join("  ·  ");
+            out.push(h(m.InfoPanelSubTitle.InfoPanelSubTitle, { key: "addon:" + a.id, label: text(a.name), modifiers: "marginTop-20" }, meta(details, failed)));
+            if (failed || !info.options)
+                continue;
+            for (const o of info.options(a.id)) {
+                const key = a.id + ":" + o.key;
+                hints[key] = o.description || "";
+                out.push(h("div", { key: "option:" + key, className: "swofty-settings-option", ref: (el) => { if (el) el.__swoftyHint = key; } }, optionControl(a.id, o)));
+            }
         }
-        const rows = list.map((a) => {
-            const options = a.status === "failed" || !info.options ? [] : info.options(a.id);
-            return h("div", { key: a.id, className: "swofty-addon" },
-                h(Row, {
-                    className: a.status === "failed" ? "swofty-failed" : "",
-                    title: a.name,
-                    subtitle: [a.author ? "by " + a.author : null, a.status === "failed" ? "failed: " + a.error : null].filter(Boolean).join("  ·  "),
-                    right: "v" + a.version,
-                }),
-                options.length ? h("div", { className: "swofty-options" }, options.map((o) => {
-                    let focused = false;
-                    if (o.type !== "fixed") {
-                        focused = found.length === focus;
-                        found.push({ addon: a.id, option: o });
-                    }
-                    return h(OptionRow, { key: o.key, addon: a.id, option: o, focused });
-                })) : null);
-        });
-        focusables = found;
-        if (focus >= found.length)
-            focus = found.length - 1;
-        const note = found.length && info.bridged && !info.bridged()
-            ? h("div", { key: "swofty-note", className: "swofty-note" }, "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere.")
-            : null;
-        return h("div", { className: "swofty-list" }, rows, note);
+        return out;
     }
 
     function TracksPage() {
         const list = info.tracks();
         if (!list.length)
-            return h("div", { className: "swofty-empty" }, "No custom tracks are on. Turn a track addon on in Swofty Launcher's F1 Manager 2024 library.");
-        return h("div", { className: "swofty-list" }, list.map((t) => h(Row, {
-            key: t.addon + ":" + t.slot,
-            icon: t.icon,
-            title: t.name,
-            subtitle: [t.country, t.place, t.laps ? t.laps + " laps" : null, t.lengthKm ? t.lengthKm.toFixed(3) + " km" : null, t.addonName].filter(Boolean).join("  ·  "),
-            right: t.version ? "v" + t.version : null,
-        })));
+            return [note("No custom tracks are on. Turn a track addon on in Swofty Launcher's F1 Manager 2024 library.", "empty")];
+        const out = [];
+        for (const t of list) {
+            const key = t.addon + ":" + t.slot;
+            out.push(h(m.InfoPanelSubTitle.InfoPanelSubTitle, { key: "track:" + key, label: text(t.name), modifiers: "marginTop-20" },
+                meta([t.addonName, t.version ? "v" + t.version : null].filter(Boolean).join("  ·  "))));
+            out.push(h("div", { key: "detail:" + key, className: "swofty-settings-detail" },
+                t.icon ? h("img", { className: "swofty-settings-icon", src: t.icon }) : null,
+                h("div", { className: "swofty-settings-text" },
+                    [t.country, t.place, t.laps ? t.laps + " laps" : null, t.lengthKm ? t.lengthKm.toFixed(3) + " km" : null].filter(Boolean).join("  ·  "))));
+        }
+        return out;
     }
 
     function AboutPage() {
-        return h("div", { className: "swofty-about" },
-            h(Row, { title: "Swofty Std", subtitle: "The standard library for F1 Manager 2024 addons", right: "v" + info.std }),
-            h(Row, { title: "Swofty Core", subtitle: "The in-game loader", right: "v" + info.version }),
-            info.launcher() ? h(Row, { title: "Swofty Launcher", subtitle: "Built this game session", right: "v" + info.launcher() }) : null,
-            h("div", { className: "swofty-about-url" }, "launcher.swofty.net"));
+        const rows = [
+            ["Swofty Std", "v" + info.std, "The standard library for F1 Manager 2024 addons"],
+            ["Swofty Core", "v" + info.version, "The in-game loader"],
+        ];
+        if (info.launcher())
+            rows.push(["Swofty Launcher", "v" + info.launcher(), "Built this game session"]);
+        const out = [];
+        for (const r of rows) {
+            out.push(h(m.InfoPanelSubTitle.InfoPanelSubTitle, { key: "about:" + r[0], label: text(r[0]), modifiers: "marginTop-20" }, meta(r[1])));
+            out.push(note(r[2], "about-text:" + r[0]));
+        }
+        out.push(note("launcher.swofty.net", "url"));
+        return out;
     }
 
-    let Panel = null;
-    let LogPage = null;
+    function LogPage() {
+        return log.lines().slice(-LOG_LINES).map((l, i) => h("div", { key: i, className: "swofty-settings-log swofty-settings-log-" + l.level }, log.format(l)));
+    }
 
-    function definePanel() {
-        LogPage = class extends preact.Component {
-            componentDidMount() {
-                this.handle = log.onLine(() => this.setState({ n: (this.state && this.state.n || 0) + 1 }));
-            }
-            componentWillUnmount() {
-                if (this.handle)
-                    this.handle.remove();
-            }
-            render() {
-                const lines = log.lines().slice(-200);
-                return h("div", { className: "swofty-log" }, lines.map((l, i) => h("div", { key: i, className: "swofty-log-line swofty-log-" + l.level }, log.format(l))));
-            }
-        };
-        Panel = class extends preact.Component {
+    function hintKeyOf(node) {
+        for (let n = node, depth = 0; n && depth < 12; n = n.parentNode, ++depth) {
+            if (n.__swoftyHint)
+                return n.__swoftyHint;
+        }
+        return null;
+    }
+
+    function definePage() {
+        const Component = preact.Component;
+        class SwoftySettings extends Component {
             constructor(props) {
                 super(props);
-                this.state = { tick: 0 };
+                this.state = { tick: 0, hint: null };
+                this.hints = {};
+                this.logTimer = 0;
+                this.inputs = new m.InputHelper.InputHelper(this);
+                this.onBack = () => { if (typeof this.props.onGoBack === "function") this.props.onGoBack(); };
+                this.onTab = (id) => {
+                    if (id === current)
+                        return;
+                    current = id;
+                    this.setState({ tick: this.state.tick + 1, hint: null });
+                };
+                this.onFocus = (e) => {
+                    let key = null;
+                    try {
+                        key = hintKeyOf(m.Focus.getFocuableBase(e.currentFocusKey));
+                    }
+                    catch (err) { }
+                    if (key !== this.state.hint)
+                        this.setState({ hint: key });
+                };
+                this.onLog = () => {
+                    if (current !== "log" || this.logTimer)
+                        return;
+                    this.logTimer = setTimeout(() => {
+                        this.logTimer = 0;
+                        if (active === this && current === "log")
+                            this.setState({ tick: this.state.tick + 1 });
+                    }, LOG_REFRESH_MS);
+                };
             }
-            componentDidMount() {
-                panel = this;
+            componentWillMount() {
+                active = this;
+                m.Focus.onChange.add(this.onFocus);
+                this.logHandle = log.onLine(this.onLog);
+                try {
+                    m.Input.createExtendedUIControlContext(CONTEXT, m.ControlContextPriority.ControlContextPriority.Settings).enable();
+                }
+                catch (e) {
+                    log.core.warn("the SWOFTY menu's input context failed", e);
+                }
+                bus.emit("open", { page: current });
             }
             componentWillUnmount() {
-                if (panel === this)
-                    panel = null;
+                if (active === this)
+                    active = null;
+                m.Focus.onChange.remove(this.onFocus);
+                if (this.logHandle)
+                    this.logHandle.remove();
+                clearTimeout(this.logTimer);
+                try {
+                    const context = m.Input.getControlContext(CONTEXT);
+                    if (context)
+                        context.destroy();
+                }
+                catch (e) { }
+                bus.emit("close", {});
             }
             renderPage(page) {
                 const props = { close, tick: this.state.tick };
                 try {
+                    if (page.builtin)
+                        return page.builtin(this.hints);
                     if (page.component)
                         return h(guard.guardType(preact, page.component, page.owner), props);
                     return page.render(props);
                 }
                 catch (e) {
                     log.scoped(page.owner).error("menu page " + page.id + " failed to render", e);
-                    return h("div", { className: "swofty-empty swofty-failed" }, "This page failed to render. See the log.");
+                    return note("This page failed to render. See the log.", "failed");
                 }
             }
+            renderHint(page) {
+                const description = this.state.hint ? this.hints[this.state.hint] : "";
+                const bridgeNote = page && page.id === "addons" && Object.keys(this.hints).length && info.bridged && !info.bridged()
+                    ? "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere."
+                    : "";
+                return h("div", { className: "swofty-settings-hint" },
+                    h("div", { className: "Settings_divider" }),
+                    h("div", { className: "swofty-settings-description" }, description || ""),
+                    bridgeNote ? h("div", { key: "bridge", className: "swofty-settings-note swofty-note" }, bridgeNote) : null);
+            }
             render() {
-                if (!isOpen)
-                    return h("div", { className: "swofty-menu swofty-closed" });
                 const list = ordered();
                 const page = list.find((p) => p.id === current) || list[0];
-                return h("div", { className: "swofty-menu" },
-                    h("div", { className: "swofty-scrim", onClick: close }),
-                    h("div", { className: "swofty-panel" },
-                        h("div", { className: "swofty-header" },
-                            h("div", { className: "swofty-mark" }, "SWOFTY"),
-                            h("div", { className: "swofty-tabs" }, list.map((p) => h("div", {
-                                key: p.id,
-                                className: "swofty-tab" + (page && p.id === page.id ? " swofty-active" : ""),
-                                onClick: () => { current = p.id; update(); },
-                            }, p.title))),
-                            h("div", { className: "swofty-close", onClick: close }, h("div", { className: "swofty-close-bar swofty-close-a" }), h("div", { className: "swofty-close-bar swofty-close-b" }))),
-                        h("div", { className: "swofty-body", ref: (el) => { this.body = el; } }, page ? this.renderPage(page) : null),
-                        h("div", { className: "swofty-footer" },
-                            h("div", { className: "swofty-made" }, "Made with Swofty Launcher  ·  std v" + info.std),
-                            h("div", { className: "swofty-hints" },
-                                h("span", { className: "swofty-hint" }, "LB / RB  Pages"),
-                                page && page.id === "addons" && focusables.length ? h("span", { className: "swofty-hint" }, "D-pad / A  Options") : null,
-                                h("span", { className: "swofty-hint", onClick: close }, "B / Esc  Back")))));
+                const tabs = list.map((p, i) => h(m.Tab.Tab, {
+                    key: p.id, rootClassName: "Settings_tab", label: text(p.title), tabID: p.id,
+                    modifiers: i === 0 ? "left" : (i === list.length - 1 ? "right" : undefined),
+                }));
+                this.hints = {};
+                const body = page ? this.renderPage(page) : null;
+                return h(m.Layer.Layer, { rootClassName: "Settings_root swofty-settings", layerPriority: m.LayerPriority.VoltaLayerPriority.OptionsMenu },
+                    h(m.StandardBackground.StandardBackground, { modifiers: "show noteamGradient" }),
+                    h("div", { className: "Settings_content" },
+                        h(m.SettingsHeader.SettingsHeader, { onBack: this.onBack, manualFocusKey: this.inputs.get("header"), focusable: false, breadcrumbs: [{ label: "SWOFTY" }] }),
+                        h("div", { className: "Settings_tabBarContainer" },
+                            h(m.TabBarWithInputIcons.TabBarWithInputIcons, { manualFocusKey: this.inputs.get("tabs"), toggledID: page ? page.id : undefined, onChange: this.onTab, tabs })),
+                        h(m.Panel.TitledPanelWithFocusableChildren, { title: page ? text(page.title) : "", modifiers: "noBottomMargin focused", rootClassName: "Settings_focusablePanel" },
+                            h(m.ScrollPane.ScrollPane, { key: "page:" + (page ? page.id : ""), rootClassName: "Settings_panelContent swofty-settings-scroll" }, body),
+                            this.renderHint(page))));
+            }
+        }
+        Page = m.Focusable.decorate(SwoftySettings);
+        Host = class extends Component {
+            componentDidMount() {
+                host = this;
+            }
+            componentWillUnmount() {
+                if (host === this)
+                    host = null;
+            }
+            render() {
+                return standalone ? element({ onGoBack: closeStandalone }) : null;
             }
         };
     }
 
+    function load() {
+        if (loading)
+            return loading;
+        loading = game.loadAll(Object.values(MODULES)).then((loaded) => {
+            const out = {};
+            const missing = [];
+            for (const name of Object.keys(MODULES)) {
+                out[name] = loaded[MODULES[name]];
+                if (!out[name])
+                    missing.push(MODULES[name]);
+            }
+            if (missing.length) {
+                log.core.error("the SWOFTY menu needs the game's Settings components; missing: " + missing.join(", "));
+                return false;
+            }
+            m = out;
+            try {
+                m.CSSUtil.loadCSS("project/components/options/Settings");
+            }
+            catch (e) { }
+            definePage();
+            if (pendingOpen) {
+                pendingOpen = false;
+                open();
+            }
+            return true;
+        });
+        return loading;
+    }
+
     function install() {
-        definePanel();
-        addPage({ id: "addons", title: "Addons", order: 0, component: AddonsPage });
-        addPage({ id: "tracks", title: "Tracks", order: 1, component: TracksPage });
-        addPage({ id: "about", title: "About", order: 100, component: AboutPage });
-        addPage({ id: "log", title: "Log", order: 101, component: LogPage });
-        document.addEventListener("keydown", onKey, true);
+        addPage({ id: "addons", title: "Addons", order: 0, builtin: AddonsPage });
+        addPage({ id: "tracks", title: "Tracks", order: 1, builtin: TracksPage });
+        addPage({ id: "about", title: "About", order: 100, builtin: AboutPage });
+        addPage({ id: "log", title: "Log", order: 101, builtin: LogPage });
     }
 
     exports.setup = setup;
     exports.install = install;
+    exports.load = load;
     exports.addPage = addPage;
     exports.removeOwner = removeOwner;
     exports.open = open;
     exports.close = close;
-    exports.command = command;
-    exports.isOpen = () => isOpen;
+    exports.element = element;
+    exports.isOpen = () => !!active;
     exports.on = (name, callback, owner) => bus.on(name, callback, owner);
     exports.refresh = () => update();
     exports.pages = () => ordered().map((p) => ({ id: p.id, title: p.title, owner: p.owner }));

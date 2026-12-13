@@ -83,14 +83,15 @@ An option has one value per player, read with `std.option(key)` and `std.options
 
 * **In the launcher**, the player sets it on the addon's page. That change applies at the next start of the game,
   because Play builds the values into the pak.
-* **In the game**, each addon's row on the SWOFTY menu's Addons page lists its options (not the `hidden` ones): a
-  toggle switches on a click, a choice or a slider steps with `<` and `>`; with a controller, up/down select an
-  option and left/right or A change it. That change applies **live**:
+* **In the game**, the SWOFTY page's Addons tab lists each addon's options under its name (not the `hidden` ones),
+  with the game's own Settings controls: a toggle is a check box, a choice a stepper and a slider a slider. They work
+  as in the game's Settings: click, or with a controller up/down to select and left/right or A to change; the focused
+  option's description shows under the list. That change applies **live**:
   `std.option` returns the new value at once, the `option` event fires, and every record with a `when` on it follows
   at once. When the game was started from Swofty Launcher's Play, the change also goes to the launcher, which saves
   it as the addon's option, and the main menu, team management and the race weekend each pick it up within a second
   with the same `option` event. Without the launcher's bridge, a change applies only in the screen where it was made
-  and lasts until the game closes; the Addons page then says so under the options.
+  and lasts until the game closes; the Addons tab then says so under the options.
 
 `std.setOption(key, value)` makes the same live change from the addon's own code, such as its menu page.
 
@@ -224,7 +225,7 @@ Every handle a call returns has `remove()`; the std lib removes them all if the 
 | `std.options` | A copy of the option values: the player's, else each option's `default` |
 | `std.option(key, fallback)` | One option value, or `fallback` when unset; it follows in-game changes live |
 | `std.setOption(key, value)` | Changes one of the addon's options live, as the SWOFTY menu does (above) |
-| `std.log.info/warn/error/debug(...)` | Log lines tagged with the addon id, shown on the SWOFTY menu's Log page and in the launcher's session log |
+| `std.log.info/warn/error/debug(...)` | Log lines tagged with the addon id, shown on the SWOFTY menu's Log tab and in the launcher's session log |
 
 ### Drawing
 
@@ -335,14 +336,17 @@ logged and never stops the others.
 |---|---|
 | `std.screen.current`, `std.screen.view`, `std.screen.is(id)` | The screen (`weekend`, `mainmenu`, `hub`, `other`) and the Gameface view (`Frontend`, `RaceWeekend`, `TeamManagement`) |
 | `std.screen.weekend`, `std.screen.covered` | In the race weekend, the game's screen name and whether a full-screen page covers the session view (as in the `screen` event) |
-| `std.menu.open(page)`, `std.menu.close()`, `std.menu.isOpen` | Opens the SWOFTY menu on one of the addon's pages (its key), another addon's (`<addon id>/<key>`) or the first page |
+| `std.menu.open(page)`, `std.menu.close()`, `std.menu.isOpen` | Opens the SWOFTY page on one of the addon's pages (its key), another addon's (`<addon id>/<key>`) or the first page |
 | `std.every(ms, callback)`, `std.after(ms, callback)` | Timers removed with the addon |
 
-The SWOFTY menu opens from the SWOFTY button on the main menu, next to Options and Credits, or from an addon's
-`std.menu.open()` in any view. B or Esc closes it and LB/RB (Q/E) switch pages. On the Addons page up/down select an
-option and left/right or A (Enter) change it; elsewhere left/right switch pages and up/down scroll. The mouse works
-too. It lists the addons (failed ones with their
-error) with their options, the custom tracks, the addons' pages, the std version and the log.
+The SWOFTY menu is a page in the style of the game's Settings, built from the game's own Settings components: a tab
+per page along the top, the page in the panel below, and the back button in the header. It opens from the SWOFTY
+button on the main menu (next to Options and Credits), from the SWOFTY button after Settings in the game's pause menu
+(the cog in team management and the race weekend), or from an addon's `std.menu.open()` in any view. Navigation is the
+game's: LB/RB (Q/E) or a click switch tabs, up/down move through the rows, left/right or A (Enter) change the focused
+control, and B or Esc goes back (to the pause menu when it was opened from there). It has the addons (failed ones with
+their error) with their options, the custom tracks, the addons' pages, the std version and the log. An addon page's
+component renders inside the panel, so it should be rows and text rather than a full screen.
 
 ### The escape hatch: `std.game`
 

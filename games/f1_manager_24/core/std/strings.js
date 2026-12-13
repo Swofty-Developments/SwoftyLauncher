@@ -3,6 +3,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const strings = new Map();
+    const texts = new Map();
     let System = null;
     let Localisation = null;
 
@@ -158,6 +159,19 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return { remove() { if (strings.get(key) === entry) strings.delete(key); } };
     }
 
+    function text(value) {
+        const s = value === undefined || value === null ? "" : String(value);
+        if (s === "" || tokenOf(s) !== null)
+            return s;
+        let key = texts.get(s);
+        if (!key) {
+            key = "SWOFTY_TEXT_" + texts.size;
+            texts.set(s, key);
+            strings.set(key, { owner: "core", data: { en: s } });
+        }
+        return "[" + key + "]";
+    }
+
     function removeOwner(owner) {
         for (const [key, entry] of Array.from(strings.entries())) {
             if (entry.owner === owner)
@@ -167,6 +181,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     exports.install = install;
     exports.set = set;
+    exports.text = text;
     exports.removeOwner = removeOwner;
     exports.lookup = lookup;
     exports.nested = nested;

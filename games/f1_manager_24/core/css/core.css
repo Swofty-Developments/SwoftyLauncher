@@ -51,270 +51,6 @@
     pointer-events: auto;
 }
 
-.swofty-menu-layer {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 2147483000;
-    pointer-events: auto;
-}
-
-.swofty-menu {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-family: F1Font, DisplayFont, sans-serif;
-    color: #f7f4f1;
-}
-
-.swofty-closed {
-    display: none;
-}
-
-.swofty-scrim {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(6, 8, 14, 0.78);
-}
-
-.swofty-panel {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    width: 128vh;
-    height: 76vh;
-    background-color: rgba(18, 20, 28, 0.96);
-    border-top: 0.4vh solid #e10600;
-    box-shadow: 0 2vh 6vh rgba(0, 0, 0, 0.6);
-}
-
-.swofty-header {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    height: 8vh;
-    padding: 0 3vh;
-    background-color: rgba(255, 255, 255, 0.04);
-    border-bottom: 0.1vh solid rgba(255, 255, 255, 0.08);
-}
-
-.swofty-mark {
-    font-family: DisplayFont, F1Font, sans-serif;
-    font-size: 3.2vh;
-    font-weight: bold;
-    letter-spacing: 0.4vh;
-    color: #f7f4f1;
-    margin-right: 4vh;
-}
-
-.swofty-tabs {
-    display: flex;
-    flex-direction: row;
-    flex-grow: 1;
-    height: 100%;
-}
-
-.swofty-tab {
-    display: flex;
-    align-items: center;
-    height: 100%;
-    padding: 0 2vh;
-    font-size: 1.8vh;
-    text-transform: uppercase;
-    letter-spacing: 0.15vh;
-    color: rgba(255, 255, 255, 0.6);
-    border-bottom: 0.4vh solid transparent;
-    cursor: pointer;
-}
-
-.swofty-tab:hover {
-    color: #f7f4f1;
-    background-color: rgba(255, 255, 255, 0.05);
-}
-
-.swofty-tab.swofty-active {
-    color: #f7f4f1;
-    border-bottom-color: #e10600;
-}
-
-.swofty-close {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    width: 5vh;
-    height: 5vh;
-    position: relative;
-    cursor: pointer;
-}
-
-.swofty-close:hover {
-    background-color: rgba(255, 255, 255, 0.08);
-}
-
-.swofty-close-bar {
-    position: absolute;
-    width: 2.4vh;
-    height: 0.3vh;
-    background-color: rgba(255, 255, 255, 0.7);
-}
-
-.swofty-close:hover .swofty-close-bar {
-    background-color: #f7f4f1;
-}
-
-.swofty-close-a {
-    transform: rotate(45deg);
-}
-
-.swofty-close-b {
-    transform: rotate(-45deg);
-}
-
-.swofty-body {
-    display: flex;
-    flex-direction: column;
-    flex-grow: 1;
-    flex-shrink: 1;
-    overflow-y: auto;
-    padding: 2.4vh 3vh;
-}
-
-.swofty-list {
-    display: flex;
-    flex-direction: column;
-}
-
-.swofty-row {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    min-height: 7vh;
-    padding: 1.2vh 2vh;
-    margin-bottom: 0.6vh;
-    background-color: rgba(255, 255, 255, 0.05);
-    border-left: 0.4vh solid rgba(255, 255, 255, 0.2);
-}
-
-.swofty-row.swofty-failed {
-    border-left-color: #e10600;
-}
-
-.swofty-row-icon {
-    flex-shrink: 0;
-    width: 9vh;
-    height: 5.4vh;
-    margin-right: 2vh;
-    object-fit: contain;
-}
-
-.swofty-row-main {
-    display: flex;
-    flex-direction: column;
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-width: 0;
-}
-
-.swofty-row-title {
-    font-size: 2.1vh;
-    color: #f7f4f1;
-}
-
-.swofty-row-subtitle {
-    margin-top: 0.4vh;
-    font-size: 1.5vh;
-    color: rgba(255, 255, 255, 0.55);
-}
-
-.swofty-row-right {
-    flex-shrink: 0;
-    font-size: 1.5vh;
-    color: rgba(255, 255, 255, 0.5);
-    margin-left: 2vh;
-}
-
-.swofty-empty {
-    display: flex;
-    flex-grow: 1;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    font-size: 1.9vh;
-    color: rgba(255, 255, 255, 0.6);
-    padding: 2vh 10vh;
-}
-
-.swofty-note {
-    margin-top: 1.2vh;
-    padding-left: 0.4vh;
-    font-size: 1.5vh;
-    color: rgba(255, 255, 255, 0.45);
-}
-
-.swofty-about {
-    display: flex;
-    flex-direction: column;
-}
-
-.swofty-about-url {
-    margin-top: 2vh;
-    font-size: 1.6vh;
-    color: rgba(255, 255, 255, 0.5);
-}
-
-.swofty-log {
-    display: flex;
-    flex-direction: column;
-    font-family: monospace;
-}
-
-.swofty-log-line {
-    font-size: 1.4vh;
-    color: rgba(255, 255, 255, 0.75);
-    margin-bottom: 0.2vh;
-}
-
-.swofty-log-warn {
-    color: #ffc84a;
-}
-
-.swofty-log-error {
-    color: #ff6b5e;
-}
-
-.swofty-footer {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    height: 5vh;
-    padding: 0 3vh;
-    border-top: 0.1vh solid rgba(255, 255, 255, 0.08);
-    font-size: 1.5vh;
-    color: rgba(255, 255, 255, 0.55);
-}
-
-.swofty-hints {
-    display: flex;
-    flex-direction: row;
-}
-
-.swofty-hint {
-    margin-left: 3vh;
-    cursor: pointer;
-}
-
 .swofty-entry {
     display: flex;
     align-items: center;
@@ -333,80 +69,203 @@
     background-color: rgba(225, 6, 0, 0.85);
 }
 
-.swofty-addon {
+.swofty-settings-scroll {
+    height: 35rem;
+    flex: 0 0 auto;
+}
+
+.swofty-settings-option {
     display: flex;
     flex-direction: column;
 }
 
-.swofty-options {
+.swofty-settings-meta {
+    margin-left: auto;
+    padding-left: 1.1111111111rem;
+    text-transform: none;
+    color: rgba(var(--whiteColor-triplet), 0.6);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.swofty-settings-failed {
+    color: var(--negative);
+    white-space: normal;
+}
+
+.swofty-settings-text {
+    font-size: var(--fontSize16);
+    color: rgba(var(--whiteColor-triplet), 0.75);
+    padding: 0.2777777778rem 0.5555555556rem;
+}
+
+.swofty-settings-detail {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 2.7777777778rem;
+    padding: 0 0.5555555556rem;
+    border-radius: 0.3333333333rem;
+    background-color: rgba(var(--whiteColor-triplet), 0.05);
+}
+
+.swofty-settings-icon {
+    width: 4.4444444444rem;
+    height: 2.2222222222rem;
+    margin-right: 0.5555555556rem;
+}
+
+.swofty-settings-hint {
     display: flex;
     flex-direction: column;
-    margin: -0.4vh 0 0.8vh 3vh;
+    flex: 1 1 auto;
+    padding: 0 0.5555555556rem 0.5555555556rem 0.5555555556rem;
 }
 
-.swofty-option {
+.swofty-settings-description {
+    min-height: 2.2222222222rem;
+    padding-top: 0.5555555556rem;
+    font-size: var(--fontSize16);
+    color: rgba(var(--whiteColor-triplet), 0.8);
+}
+
+.swofty-settings-note {
+    padding-top: 0.2777777778rem;
+    font-size: var(--fontSize14);
+    color: var(--caution);
+}
+
+.swofty-settings-log {
+    font-family: monospace;
+    font-size: var(--fontSize14);
+    color: rgba(var(--whiteColor-triplet), 0.75);
+    padding: 0 0.5555555556rem;
+    margin-bottom: 0.1111111111rem;
+}
+
+.swofty-settings-log-warn {
+    color: var(--caution);
+}
+
+.swofty-settings-log-error {
+    color: var(--negative);
+}
+
+.OptionsMenu_button.pos7 {
+    animation-delay: 0.63s;
+}
+
+.OptionsMenu_button.pos8 {
+    animation-delay: 0.67s;
+}
+
+.swofty-home {
+    position: absolute;
+    right: 2.2222222222rem;
+    bottom: 4.4444444444rem;
+    width: 25.5555555556rem;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.swofty-home.inFlow {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    align-self: flex-end;
+    margin: 0 1.1111111111rem 1.1111111111rem 0;
+}
+
+.swofty-home-account {
     display: flex;
     flex-direction: row;
     align-items: center;
-    min-height: 5vh;
-    padding: 0.6vh 2vh;
-    margin-bottom: 0.3vh;
-    background-color: rgba(255, 255, 255, 0.03);
+    padding: 0.5555555556rem 0.8888888889rem 0.5555555556rem 0.5555555556rem;
+    margin-bottom: 0.5555555556rem;
+    border-radius: 0.4444444444rem;
+    background-color: rgba(var(--background-triplet), 0.85);
 }
 
-.swofty-option-label {
-    font-size: 1.7vh;
-    color: #f7f4f1;
-}
-
-.swofty-option-control {
-    display: flex;
-    flex-direction: row;
+.swofty-home-avatar {
     flex-shrink: 0;
+    width: 2.6666666667rem;
+    height: 2.6666666667rem;
+    border-radius: 50%;
+    display: flex;
     align-items: center;
-    margin-left: 2vh;
+    justify-content: center;
+    font-family: DisplayFont;
+    font-size: var(--fontSize20);
+    color: #ffffff;
 }
 
-.swofty-option-value {
-    display: flex;
+.swofty-home-avatar.initial {
+    background-color: #5865f2;
+}
+
+.swofty-home-avatar.signedOut {
+    background-color: #3a3f4b;
+}
+
+.swofty-home-accent {
     flex-shrink: 0;
-    justify-content: center;
-    min-width: 12vh;
-    padding: 0.6vh 1.2vh;
-    font-size: 1.6vh;
-    color: rgba(255, 255, 255, 0.85);
-    background-color: rgba(255, 255, 255, 0.07);
-    pointer-events: auto;
-    cursor: pointer;
+    width: 0.1666666667rem;
+    height: 2.6666666667rem;
+    margin: 0 0.6666666667rem;
+    border-radius: 0.0833333333rem;
+    background-color: #e10600;
 }
 
-.swofty-option-fixed .swofty-option-value {
-    background-color: transparent;
-    cursor: default;
-}
-
-.swofty-option-on {
-    color: #f7f4f1;
-    background-color: rgba(225, 6, 0, 0.75);
-}
-
-.swofty-option-step {
+.swofty-home-who {
     display: flex;
-    justify-content: center;
-    width: 4vh;
-    padding: 0.6vh 0;
-    font-size: 1.6vh;
-    color: rgba(255, 255, 255, 0.7);
-    pointer-events: auto;
-    cursor: pointer;
+    flex-direction: column;
+    min-width: 0;
 }
 
-.swofty-option-value:hover,
-.swofty-option-step:hover {
-    background-color: rgba(255, 255, 255, 0.14);
+.swofty-home-caption {
+    font-size: var(--fontSize14);
+    letter-spacing: 0.1111111111rem;
+    text-transform: uppercase;
+    color: #a9afbf;
 }
 
-.swofty-option-focused {
-    background-color: rgba(255, 255, 255, 0.1);
-    border-left: 0.3vh solid #e10600;
+.swofty-home-name {
+    font-family: DisplayFont;
+    font-size: var(--fontSize20);
+    color: #f3f5f9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.swofty-home-meta {
+    font-size: var(--fontSize14);
+    color: #a9afbf;
+}
+
+.swofty-home-video {
+    width: 25.5555555556rem;
+    height: 14.375rem;
+}
+
+.swofty-home-video .FrontendTextureButton_label {
+    max-width: 20rem;
+    max-height: 2.6666666667rem;
+    overflow: hidden;
+    align-self: flex-start;
+}
+
+.swofty-home-videoCaption {
+    position: absolute;
+    left: 0.7777777778rem;
+    top: 0.6666666667rem;
+    padding: 0.1666666667rem 0.4444444444rem;
+    border-radius: 0.2222222222rem;
+    font-size: var(--fontSize14);
+    letter-spacing: 0.1111111111rem;
+    text-transform: uppercase;
+    color: #f3f5f9;
+    background-color: rgba(var(--background-triplet), 0.75);
 }
