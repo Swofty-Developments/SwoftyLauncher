@@ -48,6 +48,7 @@ define([], function () {
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
     var MENU_SETTLE_MS = 1500;
     var HUB_WAIT_MS = 120000;
+    var CREATED_WAIT_MS = 180000;
     var FETCH_TRIES = 5;
 
     function bridgeCall(bridge, method, path, body) {
@@ -103,21 +104,34 @@ define([], function () {
             load: function (slot) {
                 return career.loadGame(slot, { show: false });
             },
+            created: typeof career.created === "function" ? function () { return career.created(); } : null,
         };
+    }
+
+    function within(promise, ms) {
+        return new Promise(function (resolve, reject) {
+            var timer = setTimeout(function () { resolve({ timedOut: true }); }, ms);
+            Promise.resolve(promise).then(function (v) { clearTimeout(timer); resolve({ value: v }); },
+                function (e) { clearTimeout(timer); reject(e); });
+        });
     }
 
     function createLaunch(deps) {
         var started = false;
         var tries = 0;
         var busy = false;
+        var resumed = false;
+        var trace = deps.trace || function () {};
 
         function fail(step, why) {
+            trace("failed at " + step + ": " + why);
             deps.log("room launch failed at " + step + ": " + why);
             return deps.post("/room/failed", { step: step, why: String(why) }).then(null, function () { return null; })
                 .then(function () { return "failed"; });
         }
 
         function report(path, slot, step) {
+            trace("report " + path + " " + slot);
             return deps.post(path, { slot: slot }).then(function () { return step; },
                 function (e) { return fail("report", (e && e.message) || e); });
         }
@@ -125,25 +139,76 @@ define([], function () {
         function load(intent, api) {
             if (!SLOT.test(String(intent.slot || "")))
                 return fail("load", "the launcher named no slot");
+            trace("loadGame " + intent.slot);
             return Promise.resolve().then(function () { return api.load(intent.slot); })
                 .then(function () { return deps.waitHub(HUB_WAIT_MS); })
                 .then(function (reached) {
                     if (!reached)
-                        return fail("load", "the career did not open");
+                        return deps.atMenu() ? fail("load", "the career did not open") : handed("load");
                     return report("/room/loaded", intent.slot, "loaded");
-                }, function (e) { return fail("load", (e && e.message) || e); });
+                }, function (e) {
+                    return deps.atMenu() ? fail("load", (e && e.message) || e) : handed("load");
+                });
         }
 
         function create(intent, api) {
             if (!(Number(intent.team) >= 1) || !intent.manager || !intent.manager.first || !intent.manager.last)
                 return fail("create", "the launcher's new career has no team or manager");
+            trace("newCareer team " + intent.team);
             return Promise.resolve().then(function () { return api.newCareer(intent); })
                 .then(function (made) {
                     var slot = made && made.slot ? String(made.slot) : null;
+                    trace("newCareer answered " + slot);
+                    if (slot === null && !deps.atMenu())
+                        return handed("create");
                     if (slot !== null && !SLOT.test(slot))
                         return fail("save", "the game reported a slot name the launcher can't use");
                     return report("/room/created", slot, "created");
-                }, function (e) { return fail("create", (e && e.message) || e); });
+                }, function (e) {
+                    trace("newCareer refused: " + ((e && e.message) || e));
+                    return deps.atMenu() ? fail("create", (e && e.message) || e) : handed("create");
+                });
+        }
+
+        function handed(action) {
+            trace(action + ": the game left the main menu, the hub finishes it");
+            return "handed";
+        }
+
+        function finishCreate(api) {
+            if (!api.created)
+                return fail("save", "this Swofty Std can't save a new career once it opens; update the launcher");
+            trace("hub: waiting for the new career's slot");
+            return within(api.created(), CREATED_WAIT_MS).then(function (r) {
+                if (r.timedOut)
+                    return fail("save", "the new career did not save into a slot");
+                var slot = r.value && r.value.slot ? String(r.value.slot) : null;
+                trace("hub: created " + slot);
+                if (slot === null || !SLOT.test(slot))
+                    return fail("save", "the game reported no slot the launcher can use");
+                return report("/room/created", slot, "created");
+            }, function (e) { return fail("save", (e && e.message) || e); });
+        }
+
+        function resume() {
+            if (resumed || deps.atMenu())
+                return Promise.resolve("skipped");
+            resumed = true;
+            return deps.fetch().then(function (intent) {
+                var i = intent || { action: "none" };
+                trace("hub: launcher asks " + i.action);
+                if (i.action === "load" && SLOT.test(String(i.slot || "")))
+                    return report("/room/loaded", i.slot, "loaded");
+                if (i.action !== "create")
+                    return "none";
+                var api = deps.api();
+                if (!api)
+                    return fail("api", "std.career missing at the hub");
+                return finishCreate(api);
+            }, function (e) {
+                trace("hub: launcher not asked: " + ((e && e.message) || e));
+                return "unanswered";
+            });
         }
 
         function act(intent) {
@@ -179,13 +244,17 @@ define([], function () {
             }).then(function (r) { busy = false; return r; }, function (e) { busy = false; throw e; });
         }
 
-        return { run: run, started: function () { return started; } };
+        return { run: run, resume: resume, started: function () { return started; } };
     }
 
     function wire(std) {
         var bridge = String((std.options && std.options.bridge) || "").replace(/\/+$/, "");
         if (!bridge || !std.events)
             return null;
+        var say = function (line) {
+            std.log.info("room launch: " + line);
+            bridgeCall(bridge, "POST", "/room/trace", { line: line }).then(null, function () { return null; });
+        };
         var launch = createLaunch({
             atMenu: function () { return atMenu(std); },
             wait: function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); },
@@ -193,6 +262,7 @@ define([], function () {
             post: function (path, body) { return bridgeCall(bridge, "POST", path, body); },
             api: function () { return seasonsApi(std); },
             log: function (line) { std.log.info(line); },
+            trace: say,
             waitHub: function (ms) {
                 return new Promise(function (resolve) {
                     var sub = null;
@@ -211,8 +281,25 @@ define([], function () {
             },
         });
         var again = function () { launch.run().then(null, function (e) { std.log.error("room launch: " + e); }); };
-        std.events.on("screen", function (e) { if (e && e.id === "mainmenu") again(); });
+        var atHub = function () {
+            launch.resume().then(function (r) { if (r !== "skipped") say("hub: " + r); },
+                function (e) { std.log.error("room launch at the hub: " + e); });
+        };
+        var career = std.career || {};
+        say("addon loaded, view " + (std.screen && std.screen.view) + ", screen " + (std.screen && std.screen.current) +
+            ", newCareer " + (typeof career.newCareer) + ", created " + (typeof career.created));
+        std.events.on("screen", function (e) {
+            if (!e)
+                return;
+            say("screen " + e.id + " (view " + e.view + ")");
+            if (e.id === "mainmenu")
+                again();
+            if (e.id === "hub")
+                atHub();
+        });
         again();
+        if (std.screen && std.screen.is && std.screen.is("hub"))
+            atHub();
         return launch;
     }
 

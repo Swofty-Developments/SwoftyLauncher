@@ -195,3 +195,55 @@ test("the adapter loads through std.career.loadGame with no overlay", async () =
     await api.load("save7");
     assert.deepEqual(plain(seen), ["save7", { show: false }]);
 });
+
+test("a new career the game takes off the main menu is left for the hub to report", async () => {
+    const { launch, calls, state } = rig(create, {
+        api: () => ({ newCareer: () => { state.menu = false; return Promise.reject(new Error("view gone")); }, load: () => Promise.resolve() }),
+    });
+    assert.equal(await launch.run(), "handed");
+    assert.deepEqual(plain(calls.posts), []);
+});
+
+test("at the hub a pending new career is reported with the slot the std saved it in", async () => {
+    const lines = [];
+    const { launch, calls, state } = rig(create, {
+        api: () => ({ newCareer: () => Promise.reject(new Error("no")), load: () => Promise.resolve(), created: () => Promise.resolve({ slot: "save9" }) }),
+        trace: (l) => lines.push(l),
+    });
+    state.menu = false;
+    assert.equal(await launch.resume(), "created");
+    assert.equal(await launch.resume(), "skipped");
+    assert.equal(calls.fetch, 1);
+    assert.deepEqual(plain(calls.posts), [["/room/created", { slot: "save9" }]]);
+    assert.ok(lines.some((l) => l.startsWith("hub: launcher asks create")));
+});
+
+test("at the hub a std that can't finish a new career fails at save", async () => {
+    const { launch, calls, state } = rig(create);
+    state.menu = false;
+    assert.equal(await launch.resume(), "failed");
+    assert.equal(calls.posts[0][0], "/room/failed");
+    assert.equal(calls.posts[0][1].step, "save");
+});
+
+test("at the hub a pending load is reported, and nothing is asked at the menu", async () => {
+    const { launch, calls, state } = rig({ action: "load", slot: "save7" });
+    assert.equal(await launch.resume(), "skipped");
+    assert.equal(calls.fetch, 0);
+    state.menu = false;
+    assert.equal(await launch.resume(), "loaded");
+    assert.deepEqual(plain(calls.posts), [["/room/loaded", { slot: "save7" }]]);
+});
+
+test("at the hub with nothing asked nothing is posted", async () => {
+    const { launch, calls, state } = rig({ action: "none" });
+    state.menu = false;
+    assert.equal(await launch.resume(), "none");
+    assert.deepEqual(plain(calls.posts), []);
+});
+
+test("the adapter passes the std's created promise through when it has one", async () => {
+    const api = seasonsApi({ career: { newCareer() {}, loadGame() {}, created: () => Promise.resolve({ slot: "save4" }) } });
+    assert.deepEqual(plain(await api.created()), { slot: "save4" });
+    assert.equal(seasonsApi({ career: { newCareer() {}, loadGame() {} } }).created, null);
+});
