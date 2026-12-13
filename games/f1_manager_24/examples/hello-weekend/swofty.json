@@ -1,7 +1,7 @@
 {
   "id": "swofty.hello-weekend",
   "name": "Hello Weekend",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": "Swofty",
   "description": "The Swofty Std example: a box in the race weekend view with the session, the lap and the flag, its own banner for every new fastest lap in place of the game's, which shows only the player's drivers, and a page in the SWOFTY menu, with an optional button for it on the main menu.",
   "license": "MIT",

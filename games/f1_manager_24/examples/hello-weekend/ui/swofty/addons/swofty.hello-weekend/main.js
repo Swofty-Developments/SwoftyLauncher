@@ -27,9 +27,10 @@ define(["require", "exports"], function (require, exports) {
     function lapTime(seconds) {
         if (typeof seconds !== "number")
             return "-";
-        const m = Math.floor(seconds / 60);
-        const s = seconds - m * 60;
-        return m + ":" + (s < 10 ? "0" : "") + s.toFixed(3);
+        const ms = Math.floor(seconds * 1000 + 1e-6);
+        const m = Math.floor(ms / 60000);
+        const s = Math.floor(ms / 1000) % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s + "." + ("00" + (ms % 1000)).slice(-3);
     }
 
     function lapLabel(session) {
