@@ -132,16 +132,27 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
 
     const slots = new Map();
 
+    const asking = new Map();
+    let queue = Promise.resolve();
+
     function lookup(slot) {
         const key = String(slot);
         if (slots.has(key))
             return Promise.resolve(slots.get(key));
-        return ask("/of?slot=" + encodeURIComponent(key)).then((answer) => {
+        if (asking.has(key))
+            return asking.get(key);
+        const run = () => ask("/of?slot=" + encodeURIComponent(key)).then((answer) => {
             const info = answer ? { career: String(answer.career || "stock"), year: Number(answer.year) || 0, day: Number(answer.day) || 0, stock: !answer.career || answer.career === "stock" } : null;
             if (info)
                 slots.set(key, info);
             return info;
         });
+        const result = queue.then(run, run);
+        queue = result.catch(() => null);
+        const done = () => { asking.delete(key); };
+        result.then(done, done);
+        asking.set(key, result);
+        return result;
     }
 
     function cached(slot) {
