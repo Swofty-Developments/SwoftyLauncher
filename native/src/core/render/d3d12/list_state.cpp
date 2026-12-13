@@ -83,7 +83,7 @@ void forget(ListState *s, ID3D12PipelineState *pso)
     s->graphics_root = nullptr;
     s->tables = 0;
     s->live_graphics_tables = 0;
-    s->watched_depth_target = false;
+    s->depth_writer = nullptr;
 }
 
 RootArg *arg_at(ListState *s, UINT index)
@@ -231,12 +231,12 @@ ID3D12PipelineState *bound_pipeline(ID3D12GraphicsCommandList *list) { return ho
 const ListState *recorded_depth_bindings(ID3D12GraphicsCommandList *list)
 {
     const auto *state = tracked(list);
-    return state->watched_depth_target ? state : nullptr;
+    return state->depth_writer ? state : nullptr;
 }
 
-void note_depth_target(ID3D12GraphicsCommandList *list, bool watched)
+void note_depth_target(ID3D12GraphicsCommandList *list, DepthWriterList *writer)
 {
-    tracked(list)->watched_depth_target = watched;
+    tracked(list)->depth_writer = writer;
 }
 
 bool list_state(ID3D12GraphicsCommandList *list, ListState &out)
