@@ -1144,6 +1144,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/skidmark_records_clamp_attach.inc"
 #include "core/capacity/tyre_damage_nodes_guard_attach.inc"
 #include "core/capacity/particle_cars_clamp_attach.inc"
+#include "core/capacity/smallblock_fallback_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/replay_chunks_attach.inc"
 #include "core/capacity/result_rows_attach.inc"
@@ -1213,6 +1214,7 @@ void apply_all()
     skidmark_records_clamp_attach::install();
     tyre_damage_nodes_guard_attach::install();
     particle_cars_clamp_attach::install();
+    smallblock_fallback_attach::install();
     strategy_replay_bound_attach::install();
     replay_chunks_attach::install();
     result_rows_attach::install();

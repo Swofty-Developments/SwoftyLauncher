@@ -32,6 +32,7 @@ struct GameFatalPaths {
     safetyhook::InlineHook heap_error_hook, fail_fast_hook;
     safetyhook::MidHook gs_hook, invalid_parameter_hook, abort_hook;
     uintptr_t heap_error_fn, report_memory_error, gs_failure_fn, fast_fail_terminate_fn, abort_fn;
+    LONG64 non_fatal_heap_errors;
     HeapError heap_error;
 };
 

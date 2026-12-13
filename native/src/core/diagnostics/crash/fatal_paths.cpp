@@ -52,6 +52,13 @@ void clean(char *s)
 
 void on_heap_error(int code, const char *msg, bool is_fatal, void *heap)
 {
+    constexpr LONG64 MAX_NON_FATAL_LOGS = 32;
+    LONG64 non_fatal_n = 0;
+    if (!is_fatal) {
+        non_fatal_n = InterlockedIncrement64(&game_paths.non_fatal_heap_errors);
+        if (non_fatal_n > MAX_NON_FATAL_LOGS)
+            return;
+    }
     HeapError &h = game_paths.heap_error;
     h = {};
     h.code = code;
@@ -115,8 +122,12 @@ void on_heap_error(int code, const char *msg, bool is_fatal, void *heap)
                              .c_str()
                        : "stats unavailable");
     }
-    if (!is_fatal)
+    if (!is_fatal) {
+        if (non_fatal_n == MAX_NON_FATAL_LOGS)
+            cl("[crash] %lld non-fatal Ne heap errors logged; further non-fatal heap errors are suppressed",
+               (long long)MAX_NON_FATAL_LOGS);
         return;
+    }
     alignas(16) CONTEXT ctx;
     RtlCaptureContext(&ctx);
     std::string why = fmt("fatal Ne heap error 0x%x in heap '%s': %s", code, h.name, h.msg);
