@@ -7,9 +7,10 @@ editor on a level import_track.py built (import_track.py also calls apply() itse
 The race needs ground under the line: a race run on a level without any (milestone 1's test loop, its road off the
 line and no collision) lost 5 of 20 cars in 8 laps and had a lap 1 red flag, like the Jerez line run over Bahrain's
 scenery. A mesh with any surface material (the material's own name, after its folders: asphalt, road, marking, pit
-lane, kerb, rumble, gravel, sand, grass, concrete) gets complex-as-simple collision and its actors block all; each of
-those materials gets the game's physical material for it, /Game/Data/PhysicalMaterials/PM_* (pakchunk1_s5). Those are
-referenced by path like every game asset (a stand-in at the same path in the project, never shipped).
+lane, Sviter's track_lt/grid_lt/line_lt and line decals, kerb, rumble, gravel, sand, grass, concrete) gets
+complex-as-simple collision and its actors block all; each of those materials gets the game's physical material
+for it, /Game/Data/PhysicalMaterials/PM_* (pakchunk1_s5). Those are referenced by path like every game asset (a
+stand-in at the same path in the project, never shipped).
 """
 
 import argparse
@@ -24,7 +25,7 @@ SURFACES = [
     (r'sand', 'PM_Sand'),
     (r'grass|turf', 'PM_Grass'),
     (r'concrete', 'PM_Concrete'),
-    (r'asphalt|tarmac|road|marking|pit_?lane|track_?surface', 'PM_Asphalt'),
+    (r'asphalt|tarmac|road|marking|pit_?lane|track_?surface|(^|_)(track|grid|line)_lt(_|$)|decal_line', 'PM_Asphalt'),
 ]
 TAG = 'swofty.placeholder'
 
