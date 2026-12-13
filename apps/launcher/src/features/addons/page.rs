@@ -424,14 +424,18 @@ impl Shell {
                     cx.notify();
                 }))
         });
+        let waits = self.playing_in_place();
         let update = (due > 0 || running).then(|| {
             Button::new("updates-all")
                 .primary()
                 .tap_sm()
                 .icon(IconName::CircleArrowUp)
                 .loading(running)
-                .disabled(running)
+                .disabled(running || waits.is_some())
                 .label(update_all_label(running, due, ready.len()))
+                .when_some(waits, |b, game| {
+                    b.tooltip(crate::features::browser::close_to_update(game))
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.update_addons(window, cx)))
         });
         Some(

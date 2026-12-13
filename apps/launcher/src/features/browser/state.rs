@@ -436,6 +436,9 @@ pub(crate) struct BrowserNeeds<'a> {
     pub(crate) locked: bool,
     /// The game folder build running now, which holds the addons it builds.
     pub(crate) building: Option<&'a Busy>,
+    /// The name of the game on screen while it plays its addons from the store ([`Shell::playing_in_place`]): no
+    /// installed addon is replaced until it closes.
+    pub(crate) playing_in_place: Option<&'static str>,
     /// The sign-in of an account that plays career rooms.
     pub(crate) room_token: Option<&'a str>,
 }
@@ -457,6 +460,7 @@ impl Hosted for Browser {
 impl Host<Browser> for Shell {
     fn split(&mut self) -> (&mut Browser, BrowserNeeds<'_>) {
         let locked = self.data_move_locked();
+        let playing_in_place = self.playing_in_place();
         let library = match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
@@ -468,6 +472,7 @@ impl Host<Browser> for Shell {
                 library,
                 locked,
                 building: self.game.build.as_ref(),
+                playing_in_place,
                 room_token: self
                     .account
                     .session

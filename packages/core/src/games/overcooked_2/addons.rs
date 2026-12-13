@@ -25,6 +25,7 @@ pub type Store = store::Store<Manifest>;
 
 impl Shelved for Manifest {
     const GAME: &'static GameInfo = &OVERCOOKED_2;
+    const LOADS_IN_PLACE: bool = true;
 
     fn load(dir: &Path) -> Result<Self> {
         Manifest::load(dir)

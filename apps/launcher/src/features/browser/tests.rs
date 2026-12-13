@@ -11,8 +11,8 @@ use super::jobs::{RetryAction, installed_version, requested_version_available, r
 use super::model::{Activity, Batch, Job, Op, Progress, Verb};
 use super::state::Feed;
 use super::updates::{
-    due_updates, game_due, held_failure, registry_installed, takes_updates, updated_addons, updates_game,
-    updates_line,
+    due_updates, game_due, held_failure, playing_in_place, registry_installed, takes_updates, updated_addons,
+    updates_game, updates_line,
 };
 use crate::services::library::{AddonItem, Source};
 use crate::services::test_library::TestLibrary;
@@ -750,4 +750,38 @@ fn f1_manager_24s_update_all_takes_every_row_that_offers_update() {
     assert_eq!(update_all(F1Manager24, false, false), ["t.on", "t.off"]);
     assert_eq!(update_all(F1Manager24, false, true), ["t.on", "t.off"]);
     assert!(update_all(F1Manager24, true, false).is_empty());
+}
+
+#[test]
+fn only_a_game_that_plays_its_addons_from_the_store_holds_their_updates_while_it_runs() {
+    use swofty_core::game::GameId::{F1Manager24, Overcooked2};
+    let in_place = |game| {
+        swofty_core::games::def(game)
+            .addons
+            .is_some_and(|a| a.loads_in_place())
+    };
+    assert!(
+        in_place(Overcooked2),
+        "Overcooked 2 loads the addon assemblies from the store"
+    );
+    assert!(
+        !in_place(F1Manager24),
+        "F1 Manager 2024 plays the copies Play put in its folder"
+    );
+    assert_eq!(
+        playing_in_place("Overcooked 2", in_place(Overcooked2), true),
+        Some("Overcooked 2")
+    );
+    assert_eq!(
+        playing_in_place("Overcooked 2", in_place(Overcooked2), false),
+        None
+    );
+    assert_eq!(
+        playing_in_place("F1 Manager 2024", in_place(F1Manager24), true),
+        None
+    );
+    assert_eq!(
+        super::close_to_update("Overcooked 2"),
+        "Close Overcooked 2 before updating addons."
+    );
 }
