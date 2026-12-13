@@ -84,7 +84,7 @@ The build log names each track it builds, and the game's text it changes:
 
 ```text
 track names in en; a language switch takes effect at the next Play
-track: swofty.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
+track: twilight.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
 files: F1Manager24/Content/Localization/Volta/en/Volta.locres
 ```
 
@@ -148,5 +148,5 @@ One track goes in each slot. Two `track` records on one slot are a [conflict](/f
 Another addon changes a track with a [layer](/f1-manager-2024/std/layers):
 
 ```json
-{ "registry": "track", "layer": "swofty.f1m-bahrain-reverse/bahrain-reverse", "data": { "laps": 50 } }
+{ "registry": "track", "layer": "twilight.f1m-bahrain-reverse/bahrain-reverse", "data": { "laps": 50 } }
 ```

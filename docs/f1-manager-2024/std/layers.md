@@ -12,7 +12,7 @@ A layer changes another addon's record without touching its files. It names the 
   "records": [
     {
       "registry": "track",
-      "layer": "swofty.f1m-bahrain-reverse/bahrain-reverse",
+      "layer": "twilight.f1m-bahrain-reverse/bahrain-reverse",
       "data": { "laps": 50, "name": "Bahrain Reverse Sprint" }
     }
   ]
@@ -30,8 +30,8 @@ With Bahrain Reverse and this addon on, the track is Bahrain Reverse as its auth
 - A layer is left out with a warning when its record isn't there: the addon is off, or has no such record.
 
 ```text
-yourname.bahrain-50: registry/bahrain-50.json: the track layer on swofty.f1m-bahrain-reverse/bahrain-reverse is left out: no addon on has that record
-yourname.bahrain-50: registry/bahrain-50.json: the track layer on swofty.f1m-bahrain-reverse/bahrain-reverse is left out: with it, laps is -1, less than 1
+yourname.bahrain-50: registry/bahrain-50.json: the track layer on twilight.f1m-bahrain-reverse/bahrain-reverse is left out: no addon on has that record
+yourname.bahrain-50: registry/bahrain-50.json: the track layer on twilight.f1m-bahrain-reverse/bahrain-reverse is left out: with it, laps is -1, less than 1
 ```
 
 <!-- TODO(docs): from the build lane's build/records.rs and build/schema.rs (cdd295669). "Layers apply ... to the record that won" and the "laps ... less than 1" line depend on the track schema; check both when the track lane's schema lands. -->
