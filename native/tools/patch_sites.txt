@@ -81,6 +81,7 @@ helper core/capacity/skidmark_records_clamp_attach.inc \battach\(NAME,
 helper core/capacity/tyre_damage_nodes_guard_attach.inc \battach\(NAME,
 helper core/capacity/particle_cars_clamp_attach.inc \battach\(NAME,
 helper core/capacity/smallblock_fallback_attach.inc \battach\(NAME,
+helper core/capacity/car_distance_buffer_attach.inc \battach\(NAME,
 helper core/capacity/result_rows_attach.inc \battach\(NAME,
 helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
 helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
@@ -201,6 +202,10 @@ core/capacity/particle_cars_clamp_attach.inc: void install() => none
 core/capacity/particle_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam particle car slots")) => mid image steam_1_0_145 REGISTER_COUNT_RVA BARE_COUNT_RVA EVENT_READ_RVA
 core/capacity/smallblock_fallback_attach.inc: void install() => none
 core/capacity/smallblock_fallback_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam smallblock lockfree capacity fallback")) => mid image steam_1_0_145 COMMIT_READ_RVA
+core/capacity/car_distance_buffer_attach.inc: void install() => none
+core/capacity/car_distance_buffer_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics distance buffer")) => mid image steam_1_0_145 DEFAULT_STORE_RVA NEAR_STORE_RVA PTR_LOAD_RVA
+core/capacity/plans_car_physics_slots.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 CTOR_END_RVA INIT_STEP_RVA UNREG_STEP_RVA FRAME_STRIDE_RVA
+core/capacity/plans_car_physics_slots.cpp: auto inl = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_slot_float)); => inline image steam_1_0_145 SLOT_FLOAT_THUNK_RVA
 core/capacity/result_rows_attach.inc: void install() => none
 core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
 core/capacity/minimap_markers_attach.inc: void install() => none
