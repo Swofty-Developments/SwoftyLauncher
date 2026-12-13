@@ -2347,3 +2347,35 @@ fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track(
     assert_eq!(dbs(&schemas, json!({ "set": set, "when": { "track": ["a", "b"] } })), Ok(()));
     assert!(dbs(&schemas, json!({ "set": set, "when": {} })).is_err());
 }
+
+#[test]
+fn a_legacy_database_file_a_db_record_names_is_not_also_applied_to_the_stock_database() {
+    let t = Tree::new("legacy-named");
+    let stock = volta_stock(&t);
+    t.addon("a.named", "database".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/a.named/database/laps.sql",
+        b"UPDATE Races_Tracks SET Laps = 9 WHERE TrackID = 1;",
+    );
+    t.file(
+        "data/games/f1_manager_24/addons/a.named/database/free.sql",
+        b"UPDATE Races_Tracks SET Laps = 8 WHERE TrackID = 2;",
+    );
+    record_file(
+        &t,
+        "a.named",
+        "career.json",
+        json!([
+            { "registry": "career", "key": "2021", "data": { "name": "2021", "year": 2021, "art": { "card": "c.png" } } },
+            { "registry": "db", "key": "laps", "when": { "career": "2021" }, "data": { "sql": "database/laps.sql" } }
+        ]),
+    );
+    t.enable(&["a.named"]);
+    let built = run(&t, &stock, None);
+    let (rows, _) = container_volta(&built, &t.0);
+    assert_eq!(rows[0].2, 58);
+    assert_eq!(rows[1].2, 8);
+    let career = rows_of(&built.careers[0].path, "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID");
+    assert_eq!(career[0].1, "9");
+    assert_eq!(career[1].1, "57");
+}
