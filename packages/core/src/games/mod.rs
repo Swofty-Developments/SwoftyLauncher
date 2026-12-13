@@ -528,6 +528,12 @@ impl Conflict {
 pub trait Addons: Sync {
     /// The game's folder in the data folder `root`.
     fn dir(&self, root: &Path) -> PathBuf;
+    /// Whether the running game reads the installed addons from their folders here (its assemblies and the files
+    /// they load), so an update has to wait for it to close. A game Play gives copies of the addons' files to
+    /// keeps playing those while the store changes.
+    fn loads_in_place(&self) -> bool {
+        false
+    }
     /// The folder the addons are installed in.
     fn addons_dir(&self, root: &Path) -> PathBuf;
     fn list(&self, root: &Path) -> Listing;

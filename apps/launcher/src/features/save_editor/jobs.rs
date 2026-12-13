@@ -11,6 +11,7 @@ use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::art::Art;
 use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::{loc, names};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, RoomCareer};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
@@ -82,6 +83,7 @@ impl Shell {
                         this.save_editor.cell = None;
                         this.save_editor.gate.saved_over = false;
                         this.save_editor.open = Some(Opened::new(path, career));
+                        this.career_room_check(cx);
                         this.career_clear_search(window, cx);
                         this.career_read_pictures(cx);
                         this.career_read_customs(cx);
@@ -186,6 +188,7 @@ impl Shell {
         self.save_editor.open = None;
         self.save_editor.cell = None;
         self.save_editor.gate.saved_over = false;
+        self.career_room_check(cx);
         self.list_career_saves(cx);
         cx.notify();
     }
@@ -471,6 +474,12 @@ impl Shell {
             return;
         };
         let name = open.name.clone();
+        let room = (self.save_editor.gate.room == RoomCareer::Host).then(|| {
+            (
+                career.path.clone(),
+                mp::edit_summary(career.changes().iter().map(|c| c.label.as_str())),
+            )
+        });
         self.save_editor.saving = true;
         self.save_editor.cell = None;
         let root = self.store.root.clone();
@@ -507,6 +516,9 @@ impl Shell {
                             )),
                             cx,
                         );
+                        if let Some((path, summary)) = room {
+                            this.manager_career_edited(path, summary, cx);
+                        }
                     }
                     Err(e) => {
                         crate::app::app_log::action("save a career").failed(&e);
@@ -516,6 +528,7 @@ impl Shell {
                         );
                     }
                 }
+                this.career_room_check(cx);
                 this.career_reload(cx);
             })
             .ok();

@@ -19,6 +19,7 @@ use swofty_i18n::{tr, trf};
 
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
+use crate::shell::notices::{Notification, post};
 use crate::shell::{Page, Shell};
 
 /// How often the open rooms are read again while the page shows them.
@@ -189,6 +190,22 @@ impl Ask {
 fn saves_folder() -> Result<PathBuf, String> {
     saves::folder().ok_or_else(|| {
         tr("F1 Manager 2024's saves folder wasn't found. Play the game once and save a career.").to_owned()
+    })
+}
+
+/// What a player is told when the room they are in brings a host's edit they hadn't seen: the newest one's summary.
+pub(crate) fn host_edit_news(was: Option<&Room>, now: Option<&Room>) -> Option<String> {
+    let (was, now) = (was?, now?);
+    let newest = now.edits.last().filter(|_| !now.host && was.code == now.code)?;
+    if was.edits.last().is_some_and(|e| e.version >= newest.version) {
+        return None;
+    }
+    Some(match newest.summary.trim() {
+        "" => tr("The host edited the career.").to_owned(),
+        summary => trf!(
+            "The host edited the career: {summary}",
+            summary = sentence(summary)
+        ),
     })
 }
 
@@ -370,7 +387,11 @@ impl Shell {
             busy: live.busy,
         };
         if view != self.manager.view {
+            if let Some(text) = host_edit_news(self.manager.view.room.as_ref(), view.room.as_ref()) {
+                post(Notification::info(text), cx);
+            }
             self.manager.view = view;
+            self.career_room_check(cx);
             cx.notify();
         }
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
@@ -467,6 +488,39 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Sends the host's DB Editor save of the room's save `path` to the room as the host's edit, changing what
+    /// `summary` says, off the UI thread.
+    pub(crate) fn manager_career_edited(&mut self, path: PathBuf, summary: String, cx: &mut Context<Self>) {
+        let ask = match self.manager_ask() {
+            Ok(a) => a,
+            Err(e) => {
+                post(Notification::error(e), cx);
+                return;
+            }
+        };
+        cx.spawn(async move |this, cx| {
+            let sent = cx
+                .background_executor()
+                .spawn(async move {
+                    let client = ask.ready()?;
+                    ask.with(|here| client.career_edited(&ask.token, here, &path, &summary))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match sent {
+                    Ok(room) => post(Notification::success(sentence(&room.status)), cx),
+                    Err(e) => post(
+                        Notification::error(trf!("Your edit didn't reach the room: {e}", e = e)),
+                        cx,
+                    ),
+                }
+                this.manager_tick(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Runs `job` off the UI thread for `work` with what an action needs, then `done` with its result.

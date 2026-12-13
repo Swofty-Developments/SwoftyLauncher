@@ -49,14 +49,14 @@ define([], function () {
         var Component = std.preact.Component;
         var bridge = String((std.options && std.options.bridge) || "").replace(/\/+$/, "");
 
-        function MultiplayerPage(props) {
-            Component.call(this, props);
-            this.state = { doc: null, error: null, busy: false };
-            this.inFlight = false;
-            this.timer = null;
+        class MultiplayerPage extends Component {
+            constructor(props) {
+                super(props);
+                this.state = { doc: null, error: null, busy: false };
+                this.inFlight = false;
+                this.timer = null;
+            }
         }
-        MultiplayerPage.prototype = Object.create(Component.prototype);
-        MultiplayerPage.prototype.constructor = MultiplayerPage;
 
         MultiplayerPage.prototype.request = function (method, path, body) {
             var self = this;

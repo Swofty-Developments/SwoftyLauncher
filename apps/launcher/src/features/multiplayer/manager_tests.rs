@@ -1,7 +1,7 @@
-use swofty_core::games::f1_manager_24::multiplayer::{Link, Refusal, Room, Standing};
+use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Refusal, Room, Standing};
 
 use super::manager::{
-    Access, Mood, access, link_line, refused, room_code, sentence, standing_word, synced_line,
+    Access, Mood, access, host_edit_news, link_line, refused, room_code, sentence, standing_word, synced_line,
 };
 
 #[test]
@@ -93,4 +93,42 @@ fn a_links_code_reads_as_the_room_server_keeps_it() {
     assert_eq!(room_code(" f1-abc123 "), "F1-ABC123");
     assert_eq!(room_code("abc123"), "F1-ABC123");
     assert_eq!(room_code("F1-ABC123"), "F1-ABC123");
+}
+
+#[test]
+fn a_player_is_told_once_of_each_host_edit_they_take() {
+    let room = |host, edits: &[(u64, &str)]| Room {
+        code: "F1-ABC123".into(),
+        host,
+        edits: edits
+            .iter()
+            .map(|(version, summary)| HostEdit {
+                version: *version,
+                at: 0,
+                summary: (*summary).into(),
+            })
+            .collect(),
+        ..Room::default()
+    };
+    let before = room(false, &[]);
+    let after = room(false, &[(4, "ferrari: balance")]);
+    assert_eq!(
+        host_edit_news(Some(&before), Some(&after)).as_deref(),
+        Some("The host edited the career: Ferrari: balance.")
+    );
+    assert_eq!(host_edit_news(Some(&after), Some(&after)), None);
+    assert_eq!(
+        host_edit_news(None, Some(&after)),
+        None,
+        "not on the launcher's first look"
+    );
+    assert_eq!(
+        host_edit_news(Some(&room(true, &[])), Some(&room(true, &[(4, "x")]))),
+        None,
+        "the host made it"
+    );
+    assert_eq!(
+        host_edit_news(Some(&after), Some(&room(false, &[(4, "x"), (6, "")]))).as_deref(),
+        Some("The host edited the career.")
+    );
 }

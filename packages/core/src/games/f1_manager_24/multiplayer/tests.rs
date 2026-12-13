@@ -1,10 +1,15 @@
+use std::path::{Path, PathBuf};
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use md5::{Digest, Md5};
 use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, answer, install, set_bridge};
-use super::{Link, Live, Look, Refusal, Room, Standing};
+use super::{
+    Link, Live, Look, MissingAddon, Refusal, Room, RoomAddons, RoomCareer, SUMMARY_MAX, Standing,
+    edit_summary, get_room_addons,
+};
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
 use crate::games::f1_manager_24::career::tests::fixture_db;
@@ -221,4 +226,131 @@ fn a_module_the_server_refuses_reads_as_no_access_and_none_on_the_server_as_unsu
         status: 0,
     };
     assert_eq!(Refusal::of(&away).reason, "");
+}
+
+#[test]
+fn the_db_editor_edits_a_room_career_only_as_its_host_on_the_rooms_save() {
+    let slot = PathBuf::from("/saves/save1.sav");
+    let room = |host| Room {
+        host,
+        slot: Some(slot.clone()),
+        career_key: Some("K1".into()),
+        host_edits: true,
+        ..Room::default()
+    };
+    let other = Path::new("/saves/autosave.sav");
+    assert_eq!(RoomCareer::of(None, "K1", &slot), RoomCareer::Not);
+    assert_eq!(RoomCareer::of(Some(&room(true)), "K2", other), RoomCareer::Not);
+    assert_eq!(RoomCareer::of(Some(&room(true)), "K1", &slot), RoomCareer::Host);
+    assert_eq!(RoomCareer::of(Some(&room(true)), "K1", other), RoomCareer::Copy);
+    assert_eq!(
+        RoomCareer::of(Some(&room(false)), "K1", other),
+        RoomCareer::Member
+    );
+    assert_eq!(
+        RoomCareer::of(Some(&room(false)), "K9", &slot),
+        RoomCareer::Member
+    );
+    assert!(RoomCareer::Member.read_only() && RoomCareer::Copy.read_only());
+    assert!(!RoomCareer::Host.read_only() && !RoomCareer::Not.read_only());
+    let read: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "host": true, "career_key": "K1", "editing": 1700000000,
+        "edits": [{ "version": 4, "at": 1700000001, "summary": "Ferrari: balance" }],
+    }))
+    .unwrap();
+    assert_eq!(read.career_key.as_deref(), Some("K1"));
+    assert_eq!(read.editing, Some(1700000000));
+    assert_eq!(read.edits[0].summary, "Ferrari: balance");
+}
+
+#[test]
+fn a_room_from_the_first_published_module_leaves_the_db_editor_as_it_was() {
+    let slot = Path::new("/saves/save1.sav");
+    let first = |host: bool| -> Room {
+        serde_json::from_value(json!({
+            "code": "F1-ABC123", "name": "Room", "host": host, "user": "100", "career": "c1",
+            "career_key": "K1", "slot": slot, "team": 2, "team_name": "Ferrari", "version": 3,
+            "members": [], "warnings": [], "status": "", "at": 0,
+        }))
+        .unwrap()
+    };
+    for host in [true, false] {
+        let room = first(host);
+        assert!(!room.host_edits && room.editing.is_none() && room.edits.is_empty());
+        assert_eq!(RoomCareer::of(Some(&room), "K1", slot), RoomCareer::Not);
+        assert_eq!(
+            RoomCareer::of(Some(&room), "K1", Path::new("/saves/autosave.sav")),
+            RoomCareer::Not
+        );
+    }
+    let mut now = first(true);
+    now.host_edits = true;
+    assert_eq!(RoomCareer::of(Some(&now), "K1", slot), RoomCareer::Host);
+}
+
+#[test]
+fn an_edits_summary_names_each_change_once_and_counts_the_rest() {
+    assert_eq!(edit_summary([]), "");
+    assert_eq!(
+        edit_summary([
+            "Ferrari: Balance",
+            " ",
+            "Lewis Hamilton: Cornering",
+            "Ferrari: Balance"
+        ]),
+        "Ferrari: Balance; Lewis Hamilton: Cornering"
+    );
+    let many: Vec<String> = (1..=9).map(|i| format!("Change {i}")).collect();
+    assert_eq!(
+        edit_summary(many.iter().map(String::as_str)),
+        "Change 1; Change 2; Change 3; Change 4; Change 5; Change 6; and 3 more"
+    );
+    let long = "x".repeat(SUMMARY_MAX + 50);
+    let cut = edit_summary([long.as_str()]);
+    assert_eq!(cut.chars().count(), SUMMARY_MAX);
+    assert!(cut.ends_with('…'));
+}
+
+#[test]
+fn a_room_addon_installed_here_at_the_rooms_version_is_turned_on() {
+    let root = temp("mp-room-addons");
+    let src = root.join("src/a.track");
+    std::fs::create_dir_all(src.join("ui/swofty/addons/a.track")).unwrap();
+    std::fs::write(
+        src.join("swofty.json"),
+        json!({
+            "id": "a.track", "name": "A track", "version": "0.1.4", "author": "swofty",
+            "compat": { "game": "f1_manager_24" }, "kind": ["ui"],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("ui/swofty/addons/a.track/main.js"),
+        b"define([], function () {});",
+    )
+    .unwrap();
+    let data = root.join("data");
+    let store = Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    store.set_enabled("a.track", false).unwrap();
+    assert!(store.on().is_empty());
+    let missing = [MissingAddon {
+        id: "a.track".into(),
+        version: "0.1.4".into(),
+        have: None,
+    }];
+    assert_eq!(
+        get_room_addons(&data, None, &missing).unwrap(),
+        ["turned a.track 0.1.4 on"]
+    );
+    assert_eq!(store.on()[0].manifest.id, "a.track");
+    assert_eq!(get_room_addons(&data, None, &[]).unwrap(), Vec::<String>::new());
+    let read: RoomAddons = serde_json::from_value(json!({
+        "addons": [{ "id": "a.track", "version": "0.1.4" }],
+        "missing": [{ "id": "a.track", "version": "0.1.4", "have": "0.1.3" }],
+        "other": [],
+    }))
+    .unwrap();
+    assert_eq!(read.missing[0].have.as_deref(), Some("0.1.3"));
 }

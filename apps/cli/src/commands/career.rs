@@ -1,12 +1,13 @@
 //! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
 //! section or a table, change a cell, add and remove a section's rows, put races on and off the calendar, swap the
 //! tracks of its rounds, and export or import the whole database. Every write backs the save up first. The CLI makes edits the launcher doesn't offer
-//! yet (no box run has shown the game takes them), for those box runs.
+//! yet (no box run has shown the game takes them), for those box runs. `set` and `edit` with `--room` save a
+//! multiplayer room's career as the launcher's DB Editor does on the host's launcher: the edit goes to the room.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::Subcommand;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::compare::Differs;
@@ -15,8 +16,10 @@ use swofty_core::games::f1_manager_24::career::history::{Finish, Session};
 use swofty_core::games::f1_manager_24::career::swap::{self, Custom, Offer};
 use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, RoomCareer};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_core::games::f1_manager_24::tracks::careers;
+use swofty_core::online::server::sign_in;
 
 use crate::commands::{Execute, Invocation};
 
@@ -61,6 +64,11 @@ pub(crate) enum CareerCommand {
         value: String,
         #[arg(long)]
         dir: Option<PathBuf>,
+        #[arg(
+            long,
+            help = "The save is the room's career on the host's launcher: send the edit to the room, as the DB Editor's Save does (needs this data folder's sign-in)"
+        )]
+        room: bool,
     },
     #[command(
         about = "Set a field of a section's row (by the row id `show --section` prints; several as 1,4,7, or all) and write the save back after a backup"
@@ -73,6 +81,11 @@ pub(crate) enum CareerCommand {
         value: String,
         #[arg(long)]
         dir: Option<PathBuf>,
+        #[arg(
+            long,
+            help = "The save is the room's career on the host's launcher: send the edit to the room, as the DB Editor's Save does (needs this data folder's sign-in)"
+        )]
+        room: bool,
     },
     #[command(
         about = "Add a row to a section, or to a list under a row (section/list/row id): a copy of row --from, or a fresh one; then write the save back after a backup"
@@ -388,11 +401,16 @@ impl Execute for CareerCommand {
                 field,
                 value,
                 dir,
+                room,
             } => {
-                let path = locate(&save, dir)?;
+                let path = locate(&save, dir.clone())?;
                 let mut career = Career::open(&path)?;
+                let to = room.then(|| RoomSend::check(root, &career, dir)).transpose()?;
                 let made = career.set_raw(&table, rowid, &field, &value)?;
                 write(root, &mut career, &made)?;
+                if let Some(to) = to {
+                    to.send(&made)?;
+                }
             }
             Self::Swap { save, a, b, dir } => {
                 let path = locate(&save, dir)?;
@@ -407,9 +425,11 @@ impl Execute for CareerCommand {
                 field,
                 value,
                 dir,
+                room,
             } => {
-                let path = locate(&save, dir)?;
+                let path = locate(&save, dir.clone())?;
                 let mut career = Career::open(&path)?;
+                let to = room.then(|| RoomSend::check(root, &career, dir)).transpose()?;
                 let view = career.view(&section)?;
                 if let Some(f) = view.field(&field).map(|i| &view.fields[i]).filter(|f| !f.proven) {
                     eprintln!(
@@ -430,6 +450,9 @@ impl Execute for CareerCommand {
                 };
                 let made = career.set_rows(&section, &rows, &field, &value)?;
                 write(root, &mut career, &made)?;
+                if let Some(to) = to {
+                    to.send(&made)?;
+                }
             }
             Self::AddRow {
                 save,
@@ -876,6 +899,76 @@ fn offer_text(offer: &Offer, customs: &[Custom]) -> String {
         }
     }
     out
+}
+
+/// Where an edit to a room's career goes once written: the room this data folder's launcher hosts.
+struct RoomSend {
+    client: std::sync::Arc<Client>,
+    token: String,
+    here: Here,
+    path: PathBuf,
+}
+
+impl RoomSend {
+    /// Checks, before anything is written, that `career` is the room's own save on the host's launcher.
+    fn check(root: &Path, career: &Career, dir: Option<PathBuf>) -> Result<Self> {
+        let token = sign_in::load(root)
+            .context(
+                "sign in to the launcher with this data folder first: a room's career goes with its sign-in",
+            )?
+            .token;
+        let client =
+            mp::load(root, &token).map_err(|e| anyhow!("the multiplayer module isn't ready: {}", e.why))?;
+        let room = client
+            .room()
+            .context("this data folder's launcher is in no F1 Manager 2024 room")?;
+        let key = career
+            .meta()
+            .map(|m| m.career_id)
+            .context("the save has no career description")?;
+        let slot = room
+            .slot
+            .as_deref()
+            .map_or_else(String::new, |s| s.display().to_string());
+        let path = std::path::absolute(&career.path)?;
+        if !room.host_edits {
+            bail!(
+                "the multiplayer module here doesn't take the host's edits yet; update the launcher's modules first"
+            );
+        }
+        match RoomCareer::of(Some(&room), &key, &path) {
+            RoomCareer::Host => {}
+            RoomCareer::Member => bail!("only the host can edit a room career"),
+            RoomCareer::Copy => bail!(
+                "{} is another save of room {}'s career; only the room's own save ({slot}) reaches the players",
+                path.display(),
+                room.code
+            ),
+            RoomCareer::Not => bail!(
+                "{} isn't room {}'s career (its save is {slot})",
+                path.display(),
+                room.code
+            ),
+        }
+        let saves = folder(dir)?;
+        Ok(Self {
+            client,
+            here: Here::read(root, &saves, None),
+            token,
+            path,
+        })
+    }
+
+    /// Sends the room's save, written with the changes `made`, to the room as the host's edit.
+    fn send(&self, made: &[Change]) -> Result<()> {
+        let summary = mp::edit_summary(made.iter().map(|c| c.label.as_str()));
+        let room = self
+            .client
+            .career_edited(&self.token, &self.here, &self.path, &summary)
+            .map_err(|e| anyhow!("the edit didn't reach the room: {e}"))?;
+        println!("room {}: {}", room.code, room.status);
+        Ok(())
+    }
 }
 
 fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
