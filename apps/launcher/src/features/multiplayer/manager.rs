@@ -322,7 +322,7 @@ pub(crate) fn ago(at: i64, now: i64) -> String {
 }
 
 impl Shell {
-    fn manager_token(&self) -> Option<String> {
+    pub(crate) fn manager_token(&self) -> Option<String> {
         let s = self.account.session.as_ref()?;
         (s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
     }
@@ -934,6 +934,7 @@ pub(crate) fn before_start(
     root: &Path,
     copy: &Path,
     intent: Option<&mp::launch::LaunchIntent>,
+    token: Option<&str>,
 ) -> Result<(), String> {
     let client = mp::loaded();
     let set: Vec<AddonAt> = client
@@ -947,12 +948,57 @@ pub(crate) fn before_start(
         }
     }
     if let (Some(c), Some(i)) = (client.as_ref(), intent) {
-        c.set_launch_intent(i).map_err(|e| sentence(&e))?;
+        let token = token.ok_or_else(|| tr("Sign in to play multiplayer.").to_owned())?;
+        let here = Here::read(root, &saves_folder()?, Some(copy));
+        set_intent(
+            &ClientSteps {
+                client: c,
+                token,
+                here: &here,
+            },
+            i,
+        )?;
     }
     for line in client.map(|c| c.session_start(copy)).unwrap_or_default() {
         note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
     }
     Ok(())
+}
+
+/// What the launcher asks of the module to hand the game its launch intent.
+pub(super) trait IntentSteps {
+    fn has_room(&self) -> bool;
+    fn live_start(&self) -> Result<(), String>;
+    fn set_intent(&self, intent: &mp::launch::LaunchIntent) -> Result<(), String>;
+}
+
+struct ClientSteps<'a> {
+    client: &'a Client,
+    token: &'a str,
+    here: &'a Here,
+}
+
+impl IntentSteps for ClientSteps<'_> {
+    fn has_room(&self) -> bool {
+        self.client.room().is_some()
+    }
+
+    fn live_start(&self) -> Result<(), String> {
+        self.client.live_start(self.token, self.here)
+    }
+
+    fn set_intent(&self, intent: &mp::launch::LaunchIntent) -> Result<(), String> {
+        self.client.set_launch_intent(intent)
+    }
+}
+
+/// Sets the launch intent. A create has no room yet, and the module answers the launch ops only while its watcher runs
+/// (it idles without a room), so the watcher starts first.
+pub(super) fn set_intent(steps: &impl IntentSteps, intent: &mp::launch::LaunchIntent) -> Result<(), String> {
+    if !steps.has_room() {
+        steps.live_start().map_err(|e| sentence(&e))?;
+    }
+    steps.set_intent(intent).map_err(|e| sentence(&e))
 }
 
 /// After the game closed, or a start that didn't start it: the bridge stops, the room's session ends and the player's

@@ -1029,6 +1029,7 @@ impl Shell {
         let name = side.def.info.name;
         let room = game == GameId::F1Manager24 && self.manager_starting();
         let intent = self.manager_intent().filter(|_| room);
+        let token = self.manager_token();
         crate::app::app_log::note(&format!(
             "play: starting {name} in {} for {opening:?}",
             copy.display()
@@ -1052,7 +1053,12 @@ impl Shell {
                         )),
                     };
                     let ready = match room {
-                        true => crate::features::multiplayer::before_start(&root, &copy, intent.as_ref()),
+                        true => crate::features::multiplayer::before_start(
+                            &root,
+                            &copy,
+                            intent.as_ref(),
+                            token.as_deref(),
+                        ),
                         false => Ok(()),
                     };
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {

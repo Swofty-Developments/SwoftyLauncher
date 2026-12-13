@@ -506,6 +506,45 @@ mod tests {
     }
 
     #[test]
+    fn a_create_starts_the_watcher_before_it_sets_the_intent() {
+        use std::cell::RefCell;
+        struct Fake {
+            room: bool,
+            calls: RefCell<Vec<&'static str>>,
+        }
+        impl super::super::manager::IntentSteps for Fake {
+            fn has_room(&self) -> bool {
+                self.room
+            }
+            fn live_start(&self) -> Result<(), String> {
+                self.calls.borrow_mut().push("live.start");
+                Ok(())
+            }
+            fn set_intent(&self, _: &LaunchIntent) -> Result<(), String> {
+                self.calls.borrow_mut().push("launch.set");
+                Ok(())
+            }
+        }
+        let intent = ready().intent("Ada", "Lovelace").unwrap();
+        let create = Fake {
+            room: false,
+            calls: Default::default(),
+        };
+        super::super::manager::set_intent(&create, &intent).unwrap();
+        assert_eq!(*create.calls.borrow(), ["live.start", "launch.set"]);
+        let play = Fake {
+            room: true,
+            calls: Default::default(),
+        };
+        super::super::manager::set_intent(&play, &intent).unwrap();
+        assert_eq!(
+            *play.calls.borrow(),
+            ["launch.set"],
+            "a room's watcher already runs"
+        );
+    }
+
+    #[test]
     fn the_dialog_makes_the_games_new_career_intent() {
         let c = Create {
             guidance: true,
