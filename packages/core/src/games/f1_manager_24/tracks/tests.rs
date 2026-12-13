@@ -1614,3 +1614,86 @@ fn stock_value(paks: &Paks, rel: &str) -> usize {
     };
     key("ERaceTrack::Shanghai") - key("ERaceTrack::Bahrain") - 8
 }
+
+#[test]
+fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_two_ask() {
+    let dir = Dir::new("migrate-find");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "UPDATE Races SET TrackID = 16 WHERE RaceID = 151; UPDATE Races SET TrackID = 8 WHERE RaceID = 152;",
+    );
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    dir.file(
+        "SaveGames/autosave.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let addon = |id: &str, key: &str, name: &str, at: u32| {
+        let dir_of = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{dir_of}/swofty.json"),
+            json!({ "id": id, "name": name, "version": "0.2.0", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{dir_of}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": key,
+                "data": { "slot": "new", "id": at, "base": "bahrain", "layout": "reverse", "name": name } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    addon(
+        "twilight.f1m-bahrain-reverse",
+        "bahrain-reverse",
+        "Bahrain Reverse",
+        43,
+    );
+    addon("twilight.f1m-saudi-reverse", "saudi-reverse", "Saudi Reverse", 44);
+    addon("pajko.f1m-jerez", "jerez", "Jerez", 36);
+    assert_eq!(careers::to_migrate_with(&root, &saves, &schemas), vec![], "off");
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["twilight.f1m-bahrain-reverse"]}"#,
+    );
+    let found = careers::to_migrate_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].slot, found[0].slot_name.as_str()), (16, "Sochi"));
+    assert_eq!(found[0].saves.len(), 2, "autosave and save2 are one career");
+    assert_eq!(found[0].choices.len(), 1);
+    assert!(!found[0].ask() && found[0].choices[0].on && found[0].choices[0].to == 43);
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["twilight.f1m-bahrain-reverse", "twilight.f1m-saudi-reverse"]}"#,
+    );
+    let found = careers::to_migrate_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 2);
+    let eight = found.iter().find(|c| c.slot == 8).unwrap();
+    assert!(eight.ask());
+    assert_eq!(
+        eight.choices.iter().map(|c| (c.to, c.on)).collect::<Vec<_>>(),
+        vec![(44, true), (36, false)]
+    );
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["twilight.f1m-saudi-reverse", "pajko.f1m-jerez"]}"#,
+    );
+    let found = careers::to_migrate_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 1, "Sochi has no addon on now");
+    assert_eq!(
+        found[0]
+            .choices
+            .iter()
+            .map(|c| (c.to, c.name.as_str(), c.on))
+            .collect::<Vec<_>>(),
+        vec![(44, "Saudi Arabia Reverse", true), (36, "Jerez", true)]
+    );
+}

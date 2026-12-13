@@ -105,6 +105,40 @@ pub struct CareerAtRisk {
     pub back: Option<String>,
 }
 
+/// A track an old career's rounds can move to, by the id the track's addon has now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotChoice {
+    pub to: i64,
+    pub name: String,
+    /// Its addon is on, so a career can play it.
+    pub on: bool,
+}
+
+/// A career with rounds in a track slot a track addon of the old kind used (Sochi 16, Paul Ricard 8), where the addon now
+/// has an id of its own. Play moves it after a backup; with more than one `choices` the player says which track those
+/// rounds were, once per career, and [`Launch::migrate_careers`] takes the answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareerMigration {
+    /// The career's id, which the answer names: its saves (autosave and save1 alike) share it.
+    pub key: String,
+    /// The manager's name.
+    pub career: String,
+    pub saves: Vec<PathBuf>,
+    pub slot: i64,
+    /// The stock track the slot is, such as "Paul Ricard".
+    pub slot_name: String,
+    /// The unfinished and finished rounds of those saves at the slot, by the game's race id.
+    pub races: Vec<i64>,
+    pub choices: Vec<SlotChoice>,
+}
+
+impl CareerMigration {
+    /// More than one addon had the slot: the player is asked.
+    pub fn ask(&self) -> bool {
+        self.choices.len() > 1
+    }
+}
+
 /// A program for the caller to run in its own place: what Steam's launch option turns Steam's launch into.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exec {
@@ -158,6 +192,17 @@ pub trait Launch: Sync {
     /// asks about them before it starts the game.
     fn careers_at_risk(&self, _root: &Path) -> Vec<CareerAtRisk> {
         Vec::new()
+    }
+
+    /// The careers with rounds in a free stock slot that an addon on now has at an id of its own.
+    fn careers_to_migrate(&self, _root: &Path) -> Vec<CareerMigration> {
+        Vec::new()
+    }
+
+    /// Moves those careers' rounds and records to the new ids, backing each save up first: the careers with one choice
+    /// (that addon on), and the others as `answers` (career key, slot, id) settles them. Gives a line for each.
+    fn migrate_careers(&self, _root: &Path, _answers: &[(String, i64, i64)]) -> crate::Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     /// Puts [`CareerAtRisk::back`] on the rounds of this season `risk` races on a track that is off, in its save; the
