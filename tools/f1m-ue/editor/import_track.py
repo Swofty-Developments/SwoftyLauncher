@@ -10,8 +10,12 @@ label that puts the folder in its own cook chunk.
 - Axes: it first imports a calibration box (glb.calibration) and reads back its bounds, which gives the matrix M the
   engine's glTF importer maps glTF to UE with. Every actor then gets K * P * M^-1, so the level matches the
   pipeline's fixed mapping glb.K whatever the importer does (P is a node's or a substitution's glTF placement).
-- Meshes come from the engine's glTF importer, into a staging folder; then they move to Meshes/. A mesh whose
-  bounds show the importer baked its node's transform in gets K * M^-1 alone.
+- Meshes come from the engine's glTF importer, into a staging folder; then they move to Meshes/. The importer
+  names a mesh asset after a node and bakes that node's transform in, and leaves out meshes on no node, so it gets a
+  copy of the glb (glb.meshes_only, in --work) with each placed mesh once, under a node of its own short unique name
+  (glb.mesh_names) with no transform and no textures. Every asset then matches its glb mesh by name, holds the mesh
+  in its own space, and gets one actor per node of the glb that places it. The creator's unplaced LOD meshes are
+  left out.
 - Materials are always our own MaterialInstanceConstants of the glTF masters the game itself ships
   (/Interchange/gltf/..., cooked into the game's pakchunk0), so no material of ours needs shaders compiled to match
   the game's: base colour, metallic-roughness, normal, occlusion and emissive textures and factors from the glb.
@@ -307,21 +311,6 @@ def primitive_materials(doc, mesh_index):
     return [p.get('material') for p in doc['meshes'][mesh_index].get('primitives', [])]
 
 
-def match_mesh(doc, mesh, used):
-    """The glTF mesh an imported StaticMesh came from, by name."""
-    name = safe(str(mesh.get_name())).lower()
-    best = None
-    for i, m in enumerate(doc.get('meshes', [])):
-        if i in used:
-            continue
-        n = safe(m.get('name') or f'Mesh{i}').lower()
-        if name == n or name == 'sm_' + n:
-            return i
-        if n in name and best is None:
-            best = i
-    return best
-
-
 def assign_materials(doc, mesh, materials, mesh_index):
     slots = mesh.get_editor_property('static_materials')
     wanted = primitive_materials(doc, mesh_index) if mesh_index is not None else []
@@ -335,31 +324,6 @@ def assign_materials(doc, mesh, materials, mesh_index):
             index = wanted[k]
         mesh.set_material(k, materials.get(index))
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
-
-
-def gltf_bounds(doc, mesh_index, world, m):
-    lo, hi = [math.inf] * 3, [-math.inf] * 3
-    for prim in doc['meshes'][mesh_index].get('primitives', []):
-        a = doc['accessors'][prim['attributes']['POSITION']]
-        for corner in [(x, y, z) for x in (a['min'][0], a['max'][0]) for y in (a['min'][1], a['max'][1])
-                       for z in (a['min'][2], a['max'][2])]:
-            g = corner
-            if world is not None:
-                g = [sum(world[r][c] * corner[c] for c in range(3)) + world[r][3] for r in range(3)]
-            u = [sum(m[r][c] * g[c] for c in range(3)) for r in range(3)]
-            lo = [min(lo[k], u[k]) for k in range(3)]
-            hi = [max(hi[k], u[k]) for k in range(3)]
-    return lo, hi
-
-
-def baked(mesh, doc, mesh_index, world, m):
-    box = mesh.get_bounding_box()
-    got = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z]
-
-    def off(bounds):
-        return sum(abs(a - b) for a, b in zip(bounds[0] + bounds[1], got))
-
-    return off(gltf_bounds(doc, mesh_index, world, m)) < off(gltf_bounds(doc, mesh_index, None, m))
 
 
 def spawn(mesh, m4, label, cast_shadow=True):
@@ -457,21 +421,27 @@ def build(a):
     report['importer_axes'] = m
     doc, binary = glb.read(a.glb)
     doc['_path'] = a.glb
+    on_nodes = set(glb.placed_meshes(doc))
+    names = {i: n for i, n in glb.mesh_names(doc).items() if i in on_nodes}
+    source = os.path.join(work, f'{name}.meshes.glb')
+    glb.write(source, glb.meshes_only(doc, names), binary)
     staging = f'{root}/_Import'
-    imported = import_files([a.glb], staging)
+    imported = import_files([source], staging)
     meshes = loaded(imported, unreal.StaticMesh)
     if not meshes:
-        raise RuntimeError(f'the glTF importer made no static mesh from {a.glb}')
-    log(f'{len(meshes)} static meshes from {a.glb}')
+        raise RuntimeError(f'the glTF importer made no static mesh from {source}')
+    log(f'{len(meshes)} static meshes for the {len(names)} placed meshes of {a.glb}')
     table = load_table(a.substitutes, a.catalog)
     textures = Textures(doc, binary, work, f'{root}/Textures', table)
     materials = Materials(doc, textures, f'{root}/Materials')
+    index = {n.lower(): i for i, n in names.items()}
     placed = []
-    used = set()
     for mesh in meshes:
-        i = match_mesh(doc, mesh, used)
-        if i is not None:
-            used.add(i)
+        key = safe(str(mesh.get_name())).lower()
+        i = index.get(key, index.get(key[3:]) if key.startswith('sm_') else None)
+        if i is None:
+            warn(f'{mesh.get_name()} is none of the placed meshes; left out')
+            continue
         assign_materials(doc, mesh, materials, i)
         new = f'{root}/Meshes/{mesh.get_name()}'
         old = mesh.get_path_name().split('.')[0]
@@ -479,6 +449,9 @@ def build(a):
             warn(f'could not move {old} to {new}')
         placed.append((unreal.load_asset(new) or mesh, i))
     unreal.EditorAssetLibrary.delete_directory(staging)
+    missing = sorted(set(names) - {i for _, i in placed})
+    if missing:
+        warn(f'{len(missing)} placed meshes did not import: ' + ', '.join(names[i] for i in missing[:8]))
     level = report['level']
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     if not les.new_level(level):
@@ -488,19 +461,8 @@ def build(a):
         mi = doc['nodes'][n].get('mesh')
         if mi is not None:
             nodes.setdefault(mi, []).append((n, world))
-    single = len(placed) == 1 and len(doc.get('meshes', [])) > 1
     actors = 0
     for mesh, i in placed:
-        if single or i is None or i not in nodes:
-            spawn(mesh, corr, str(mesh.get_name()))
-            actors += 1
-            continue
-        if baked(mesh, doc, i, nodes[i][0][1], m):
-            if len(nodes[i]) > 1:
-                warn(f'{mesh.get_name()}: the importer baked node transforms into a mesh {len(nodes[i])} nodes share')
-            spawn(mesh, corr, str(mesh.get_name()))
-            actors += 1
-            continue
         for n, world in nodes[i]:
             node_name = doc['nodes'][n].get('name') or f'Node{n}'
             spawn(mesh, glb.matmul(glb.gltf_to_ue_matrix(world), corr), safe(node_name))
@@ -508,6 +470,7 @@ def build(a):
     report['actors'] = actors
     report['substitutions'] = substitutions(a.substitutions, table)
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    report['bounds'] = surfaces.bounds(eas.get_all_level_actors())
     report['surfaces'] = surfaces.apply(eas.get_all_level_actors())
     les.save_current_level()
     label(root, name)
