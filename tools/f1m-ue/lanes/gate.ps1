@@ -12,6 +12,7 @@ uelane <lane> <command>:
   up                          start the box if it is stopped (uebox up)
   push <local> <in/dir>       copy a local file or folder into your in/dir (also scripts/...)
   pull <out/path> <local dir> copy a file or folder back (out/, logs/, in/, scripts/)
+  ship <out/path> <dir>       copy a file or folder box to box onto the f1m box, into /srv/re/<lane>/<dir>
   cook <Name> <in/x.glb> [--skip-import] [--substitutions in/..] [--catalog in/..]
        [--post tools/<script>.py|scripts/<script>.py [args...]]
                               queue run.ps1 in your workspace; prints the job id
@@ -168,5 +169,39 @@ switch ($verb) {
     }
     'push' { Fail 'push goes through uelane <lane> push <local> <in/dir>' }
     'pull' { Fail 'pull goes through uelane <lane> pull <path> <local dir>' }
+    'ship' {
+        if ($rest.Count -ne 2) { Fail 'ship takes a path and a folder on the f1m box, such as out/Jerez jerez' }
+        $p = Rel $rest[0] @('in', 'out', 'logs', 'work')
+        if (-not (Test-Path $p)) { Fail "no $($rest[0])" }
+        $d = $rest[1].TrimEnd('/')
+        if ($d -notmatch '^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*$' -or
+            (@($d -split '/') | Where-Object { $_ -eq '..' -or $_ -eq '.' })) { Fail "bad folder $d" }
+        $ship = 'C:\f1m\ship'
+        if (-not (Test-Path "$ship\target")) { Fail 'shipping to the f1m box is not set up on this box' }
+        $target = (Get-Content "$ship\target" -TotalCount 1).Trim()
+        Get-ChildItem $L.Work -Filter 'ship-*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-6) } | Remove-Item -Force -ErrorAction SilentlyContinue
+        $stem = Join-Path $L.Work ('ship-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $err = $null
+        try {
+            & tar -cf "$stem.tar" -C (Split-Path -Parent $p) (Split-Path -Leaf $p)
+            if ($LASTEXITCODE) { $err = "tar failed ($LASTEXITCODE)" }
+            else {
+                $ssh = "C:\Windows\System32\OpenSSH\ssh.exe -i $ship\key -o BatchMode=yes -o IdentitiesOnly=yes " +
+                    "-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ship\known_hosts -o ConnectTimeout=20 " +
+                    "-o ServerAliveInterval=15 $target `"receive $Lane $d`""
+                $line = "cmd /v:on /c `"$ssh < `"$stem.tar`" > `"$stem.log`" 2>&1 & echo exit !ERRORLEVEL! >> `"$stem.log`"`""
+                $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line }
+                if ($r.ReturnValue) { $err = "could not start ssh ($($r.ReturnValue))" }
+                else {
+                    while (Get-Process -Id $r.ProcessId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }
+                    $log = @(Get-Content "$stem.log" -ErrorAction SilentlyContinue)
+                    $log | Where-Object { $_ -notmatch '^exit ' }
+                    if (-not ($log -match '^exit 0\s*$')) { $err = 'the f1m box did not take it' }
+                }
+            }
+        } finally { Remove-Item "$stem.tar", "$stem.log" -Force -ErrorAction SilentlyContinue }
+        if ($err) { Fail $err }
+    }
     default { Fail "unknown command $verb (uelane <lane> help)" }
 }
