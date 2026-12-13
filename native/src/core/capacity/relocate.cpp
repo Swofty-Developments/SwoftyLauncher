@@ -1162,6 +1162,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/standing_grid_setup_attach.inc"
 #include "core/capacity/rule_black_flag_masks_attach.inc"
 #include "core/capacity/helper_property_masks_attach.inc"
+#include "core/capacity/telemetry_classification_clamp_attach.inc"
 
 void apply_all()
 {
@@ -1239,6 +1240,7 @@ void apply_all()
     standing_grid_setup_attach::install();
     rule_black_flag_masks_attach::install();
     helper_property_masks_attach::install();
+    telemetry_classification_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/apply/tracks/box.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/career/my_team/economy.hpp"
 #include "core/career/rnd/rnd.hpp"
 #include "core/career/my_team/economy_logic.hpp"
@@ -488,19 +489,43 @@ std::string player_car_unbound()
     return {};
 }
 
+struct ActiveVehicleTable {
+    uint8_t **table = nullptr;
+    uint32_t count = 0;
+    int limit = 26;
+};
+
+bool active_vehicle_table(ActiveVehicleTable &out)
+{
+    const auto live = swofty_core::capacity::live_vehicle_table();
+    if (live.table && live.count && live.table != ga.vehicle_table) {
+        auto *count = reinterpret_cast<const uint8_t *>(live.count);
+        auto **table = reinterpret_cast<uint8_t **>(live.table);
+        if (!runtime::readable(count, 1) || !runtime::readable(table, sizeof(uint8_t *) * swofty_core::capacity::VEHICLES))
+            return false;
+        out = {table, *count, int(swofty_core::capacity::VEHICLES)};
+        return true;
+    }
+    auto *count = reinterpret_cast<const uint32_t *>(ga.vehicle_count);
+    auto **table = reinterpret_cast<uint8_t **>(ga.vehicle_table);
+    if (!runtime::readable(count, 4) || !runtime::readable(table, sizeof(uint8_t *) * 26))
+        return false;
+    out = {table, *count, 26};
+    return true;
+}
+
 uint8_t *car_at(int index, std::string &why)
 {
-    auto *count = reinterpret_cast<uint32_t *>(ga.vehicle_count);
-    auto **table = reinterpret_cast<uint8_t **>(ga.vehicle_table);
-    if (!runtime::readable(count, 4) || !runtime::readable(table, 8 * 26)) {
+    ActiveVehicleTable vt;
+    if (!active_vehicle_table(vt)) {
         why = "the vehicle table is not readable";
         return nullptr;
     }
-    if (index < 0 || index >= 26 || uint32_t(index) >= *count) {
-        why = "no car " + std::to_string(index) + " (the session has " + std::to_string(*count) + ")";
+    if (index < 0 || index >= vt.limit || uint32_t(index) >= vt.count) {
+        why = "no car " + std::to_string(index) + " (the session has " + std::to_string(vt.count) + ")";
         return nullptr;
     }
-    uint8_t *car = table[index];
+    uint8_t *car = vt.table[index];
     if (!car || !runtime::readable(car, 0x5b0)) {
         why = "car " + std::to_string(index) + " is not loaded";
         return nullptr;
@@ -513,19 +538,19 @@ std::atomic<int> ai_player{-1};
 
 int player_index(std::string &why)
 {
-    auto *count = reinterpret_cast<uint32_t *>(ga.vehicle_count);
-    if (!runtime::readable(count, 4) || !*count) {
+    ActiveVehicleTable vt;
+    if (!active_vehicle_table(vt) || !vt.count) {
         why = "no cars in the session";
         return -1;
     }
-    for (int i = 0; i < int(*count) && i < 26; i++) {
+    for (int i = 0; i < int(vt.count) && i < vt.limit; i++) {
         std::string w;
         uint8_t *car = car_at(i, w);
         if (car && car[CAR_IS_AI] == 0)
             return i;
     }
     int held = ai_player.load();
-    if (held >= 0 && held < int(*count))
+    if (held >= 0 && held < int(vt.count) && held < vt.limit)
         return held;
     why = "no car is driven by a human (every CarLive.is_ai is set)";
     return -1;

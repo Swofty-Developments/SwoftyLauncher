@@ -44,6 +44,14 @@ struct Extension {
     uintptr_t vtable = 0;
     uint64_t used = 0;
     std::array<Entry, EXTRA> entries{};
+
+    void reset()
+    {
+        for (Entry &e : entries) {
+            e.value = uint8_t(e.key & 1u);
+            e.flags &= uint8_t(~2u);
+        }
+    }
 };
 
 // What to add to an index register so that [owner + index * 8 + disp] lands on the same field of the core's entry:

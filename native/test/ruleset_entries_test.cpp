@@ -37,6 +37,10 @@ int main()
     assert(store->find(owner, 0x1457dc840) == &x);
     assert(!store->find(owner, 0x1457e6f70));
     x.entries[3].flags |= 2;
+    x.entries[3].key = 1;
+    x.entries[3].value = 0;
+    x.reset();
+    assert(x.entries[3].flags == 1 && x.entries[3].value == 1);
     re::Extension &again = store->make(owner, 0x1457e6f70, 3);
     assert(&again == &x && again.entries[3].flags == 3 && again.vtable == 0x1457e6f70);
 

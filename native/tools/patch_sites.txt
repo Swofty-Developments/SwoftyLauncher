@@ -93,6 +93,7 @@ helper core/capacity/netresult_bound_attach.inc \battach\(NAME,
 helper core/capacity/garage_crew_slots_clamp_attach.inc \battach\(NAME,
 helper core/capacity/rule_black_flag_masks_attach.inc \battach\(NAME,
 helper core/capacity/helper_property_masks_attach.inc \battach\(NAME,
+helper core/capacity/telemetry_classification_clamp_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -153,7 +154,7 @@ core/capacity/placement_attach.inc: void install() => none
 core/capacity/placement_attach.inc: if (!replace(pending[written].at, pending[written].replacement)) => bytes=row image-rows steam_1_0_145 core/capacity/placement_sites.inc:GT3_PATCHES image steam_1_0_145 RELEASE_SITE:5
 core/capacity/placement_attach.inc: restored = replace(p.at, p.old) && restored; => via
 core/capacity/ruleset_entries_attach.inc: void install() => none
-core/capacity/ruleset_entries_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image-rows steam_1_0_145 SITES image steam_1_0_145 CTOR
+core/capacity/ruleset_entries_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image-rows steam_1_0_145 SITES image steam_1_0_145 CTOR RESET_A RESET_B
 core/capacity/session_bounds_attach.inc: void install() => none
 core/capacity/session_bounds_attach.inc: void install() => none
 core/capacity/session_bounds_attach.inc: void install() => none
@@ -240,6 +241,8 @@ core/capacity/helper_property_masks_attach.inc: void install() => none
 core/capacity/helper_property_masks_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam VehicleHelper property masks")) => mid image steam_1_0_145 0x2f28c90 0x2f55380 0x2f555b6 0x2f559c8 0x2f561b0 0x2f569b4 0x2f5737d 0x2f580b0 0x2f593e3 0x2f5a086 0x2f5aee0 0x2f5c520 0x2f5e938 0x2f5ede5 0x2f5f6b6 0x2f60af3 0x2f61193 0x2f6234d 0x2f58c73 0x2f5a77b 0x2f5fd9d 0x2f60e18 0x2f61433 0x2f61745 0x2f61d39 0x2f6270b 0x2f561f5 0x2f60e6c 0x2f60bd9 0x2f6125f 0x2f623a1 0x2f62730 0x2f61871 0x2f61df1 0x2f56f00 0x2f61474 0x2f5b535 0x2f5825c 0x2f61974 0x2f61e36 0x2f58cf0 0x2f5fdd4 0x2f5fe0f 0x2f5c59d 0x2f5c61c 0x2f5c6dc 0x2f5a7d4 0x2f5a858 0x2f5a911 0x2f56ac3 0x2f56d1c 0x2f5b4e4
 core/capacity/helper_property_masks_attach.inc: safetyhook::InlineHook::create(reinterpret_cast<void *>(ww_ext.at), reinterpret_cast<void *>(&on_wrong_way_setter)); => inline image steam_1_0_145 WRONG_WAY_THUNK_RVA
 core/capacity/helper_property_masks_attach.inc: auto h_dt = safetyhook::InlineHook::create(reinterpret_cast<void *>(dt_ext.at), reinterpret_cast<void *>(&on_dist_setter)); => inline image steam_1_0_145 DIST_THUNK_RVA
+core/capacity/telemetry_classification_clamp_attach.inc: void install() => none
+core/capacity/telemetry_classification_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam UDP final classification 24-slot clamp")) => mid image steam_1_0_145 COUNT_TEST_RVA ROW_ID_CMP_RVA
 core/capacity/plans_misconduct_pairs.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 ROW_STRIDE_RVA PAIR_STRIDE_RVA
 core/capacity/strategy_replay_bound_attach.inc: void install() => none
 core/capacity/strategy_replay_bound_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_read)); => inline image steam_1_0_145 READ_THUNK_RVA
