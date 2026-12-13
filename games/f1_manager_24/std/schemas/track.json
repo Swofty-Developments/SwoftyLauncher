@@ -288,6 +288,168 @@
           }
         }
       }
+    },
+    "info": {
+      "description": "What the Circuits screens say about the track, written into the track's own rows only. A value left out keeps the slot's row; a left-out `lap_record` means the layout never hosted a race (the game shows an empty lap time and a dash). The record's own `db` wins over `info`. Real values (first GP, lap record, history) are public facts of the real layout; never invent one.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "circuit_type": {
+          "enum": [
+            "balanced",
+            "downforce",
+            "power"
+          ],
+          "description": "The circuit type badge (Races_Tracks.TypeOfTrack)."
+        },
+        "first_gp": {
+          "type": "integer",
+          "description": "Year of the layout's first Formula 1 Grand Prix (Races_Tracks.FirstRace)."
+        },
+        "lap_record": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "time",
+            "driver",
+            "year"
+          ],
+          "description": "The fastest race lap on the layout.",
+          "properties": {
+            "time": {
+              "type": "number",
+              "description": "Seconds, 83.135 for 1:23.135."
+            },
+            "driver": {
+              "type": "integer",
+              "description": "A Staff_DriverData id: the game's, or one of `staff`."
+            },
+            "year": {
+              "type": "integer"
+            }
+          }
+        },
+        "safety_car_chance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pit_loss": {
+          "type": "number",
+          "description": "Seconds a pit stop costs (PitLaneTimeLoss)."
+        },
+        "green_flag_loss": {
+          "type": "number",
+          "description": "The Pit Lane Time Loss row's value (GreenFlagTimeLoss)."
+        },
+        "safety_car_loss": {
+          "type": "number"
+        },
+        "start_finish_offset_km": {
+          "type": "number"
+        },
+        "staff": {
+          "type": "array",
+          "description": "Retired historic drivers the game has no row for (a lap record holder), added for new careers like the game's own record holders. Free ids from 536; one id per person across all addons.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "first_name",
+              "last_name",
+              "country_id",
+              "born"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 536
+              },
+              "first_name": {
+                "type": "string"
+              },
+              "last_name": {
+                "type": "string"
+              },
+              "country_id": {
+                "type": "integer"
+              },
+              "born": {
+                "type": "string",
+                "description": "1967-05-18"
+              }
+            }
+          }
+        },
+        "history": {
+          "type": "array",
+          "description": "Real past Grands Prix on the layout in a season the game database holds (2020 to 2023), shown under Historic Results and Previous Race Results.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "season",
+              "date",
+              "results"
+            ],
+            "properties": {
+              "season": {
+                "type": "integer",
+                "minimum": 2020,
+                "maximum": 2023
+              },
+              "date": {
+                "type": "string"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pos",
+                    "driver",
+                    "team",
+                    "laps",
+                    "start"
+                  ],
+                  "properties": {
+                    "pos": {
+                      "type": "integer"
+                    },
+                    "driver": {
+                      "type": "integer"
+                    },
+                    "team": {
+                      "type": "integer"
+                    },
+                    "laps": {
+                      "type": "integer"
+                    },
+                    "time": {
+                      "type": "number",
+                      "description": "Race time in seconds for a finisher on the lead lap, else 0."
+                    },
+                    "fastest_lap": {
+                      "type": "number"
+                    },
+                    "points": {
+                      "type": "integer"
+                    },
+                    "dnf": {
+                      "type": "boolean"
+                    },
+                    "start": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "examples": [

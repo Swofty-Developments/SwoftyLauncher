@@ -343,8 +343,8 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
             (1, 1, 2, 20),
             (2, 2, 2, 57),
             (3, 1, 16, 53),
-            (4, 1, 43, 20),
-            (5, 2, 43, 57)
+            (4, 1, 43, 18),
+            (5, 2, 43, 50)
         ]
     );
     let races: Vec<i64> = c
@@ -1877,9 +1877,22 @@ fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Ve
         let quoted: Vec<String> = columns.iter().map(|n| format!("quote(\"{n}\")")).collect();
         let keyed = columns.iter().any(|n| n == "TrackID");
         let ids: Vec<String> = new.iter().map(u32::to_string).collect();
-        let filter = match keyed && !ids.is_empty() {
-            true => format!(" WHERE \"TrackID\" NOT IN ({})", ids.join(", ")),
-            false => String::new(),
+        let mut parts: Vec<String> = Vec::new();
+        if keyed && !ids.is_empty() {
+            parts.push(format!("\"TrackID\" NOT IN ({})", ids.join(", ")));
+        }
+        if !ids.is_empty() && columns.iter().any(|n| n == "StaffID") {
+            parts.push("\"StaffID\" < 536".to_owned());
+        }
+        if !ids.is_empty() && t != "Races" && columns.iter().any(|n| n == "RaceID") {
+            parts.push(format!(
+                "\"RaceID\" NOT IN (SELECT RaceID FROM Races WHERE TrackID IN ({}))",
+                ids.join(", ")
+            ));
+        }
+        let filter = match parts.is_empty() {
+            true => String::new(),
+            false => format!(" WHERE {}", parts.join(" AND ")),
         };
         let sql = format!(
             "SELECT {} FROM \"{}\"{filter}",
@@ -2045,6 +2058,55 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
     );
     for (table, rows) in &stock_rows {
         assert!(rows == &built_rows[table], "{table}: a stock row changed");
+    }
+    let c = Connection::open(dir.0.join("built.db")).unwrap();
+    if ids.contains(&36) {
+        let (time, driver, year, first, kind): (f64, i64, i64, i64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapDriverID, FastestLapYear, FirstRace, TypeOfTrack FROM Races_Tracks \
+                 WHERE TrackID = 36",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((time, driver, year, first, kind), (83.135, 536, 1997, 1986, 0));
+        let name: String = c
+            .query_row(
+                "SELECT LastName FROM Staff_BasicData WHERE StaffID = 536",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(name, "Frentzen");
+        let past: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races WHERE TrackID = 36 AND SeasonID < 2024",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(past, 0, "a track that never hosted a race has no history");
+    }
+    if ids.contains(&38) {
+        let results: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races_Results r JOIN Races x ON x.RaceID = r.RaceID WHERE x.TrackID = 38 \
+                 AND x.SeasonID = 2020",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(results, 20);
+    }
+    if ids.contains(&43) {
+        let (time, year): (f64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapYear FROM Races_Tracks WHERE TrackID = 43",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((time, year), (0.0, 0), "a reverse layout has no lap record");
     }
 }
 
