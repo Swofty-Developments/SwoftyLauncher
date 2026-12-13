@@ -41,10 +41,10 @@ impl Shell {
         }
         self.addons.shown = (matched, total);
         let bulk = self.bulk_bar(p, cx);
-        let body = if matched == 0 {
-            no_matches(p, cx)
-        } else {
-            self.list_body(highlight.cloned(), p, cx)
+        let body = match (matched, total) {
+            (0, 0) if !self.addons.list_items.is_empty() => self.list_body(highlight.cloned(), p, cx),
+            (0, _) => no_matches(p, cx),
+            _ => self.list_body(highlight.cloned(), p, cx),
         };
         v_flex()
             .relative()

@@ -358,7 +358,11 @@ impl Shell {
     fn row_pills(&self, m: &AddonItem, p: Palette) -> Div {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
-        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count() + self.side_lost(&m.manifest.id);
+        let lost = match self.addon_on(m) {
+            true => self.side_lost(&m.manifest.id),
+            false => 0,
+        };
+        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count() + lost;
         let kept = self.stock_removals(m);
         h_flex()
             .flex_shrink_0()
