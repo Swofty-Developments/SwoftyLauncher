@@ -1,16 +1,6 @@
 {
   "records": [
     {
-      "registry": "option",
-      "key": "bridge",
-      "data": {
-        "label": "Room bridge",
-        "description": "The address of the room's bridge in the launcher, which the launcher sets while you are in a room.",
-        "default": "",
-        "hidden": true
-      }
-    },
-    {
       "registry": "menu.page",
       "key": "room",
       "data": { "title": "Multiplayer", "component": "MultiplayerPage" }
