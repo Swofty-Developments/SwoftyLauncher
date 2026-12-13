@@ -352,6 +352,194 @@ fn an_ai_line_becomes_a_race_line_like_its_hosts() {
     assert!(made.corners >= 2, "{}", made.corners);
 }
 
+/// Every corner's speeds fall steadily to its apex: along each corner stretch, from where it starts to its slowest
+/// node, no node is faster than the one before it.
+fn falls_to_each_apex(c: &Component) {
+    let t = c.track_nodes as usize;
+    let n = &c.nodes[..t];
+    let number = |k: usize| n[k % t].corner_number;
+    for s in (0..t).filter(|&k| number(k) != number(k + t - 1)) {
+        let stretch: Vec<usize> = (s..s + t)
+            .take_while(|&k| number(k) == number(s))
+            .map(|k| k % t)
+            .collect();
+        let slowest = (0..stretch.len())
+            .min_by(|&a, &b| n[stretch[a]].max_speed.total_cmp(&n[stretch[b]].max_speed))
+            .unwrap();
+        for w in stretch[..=slowest].windows(2) {
+            assert!(
+                n[w[1]].max_speed <= n[w[0]].max_speed,
+                "corner {}: node {} at {} km/h after node {} at {} km/h",
+                number(s),
+                w[1],
+                n[w[1]].max_speed,
+                w[0],
+                n[w[0]].max_speed
+            );
+        }
+    }
+}
+
+/// An oval of 300 m straights and 50 m radius bends with a point every 3 m, and a pit lane 20 m south of the first
+/// straight with a point every 3 m: far more points than a race line may have.
+fn dense_oval() -> AiLine {
+    let mut lap = Vec::new();
+    let arc = |cx: f64, from: f64, lap: &mut Vec<[f64; 3]>| {
+        for i in 0..52 {
+            let a = from + std::f64::consts::PI * i as f64 / 52.0;
+            lap.push([cx + 5000.0 * a.cos(), 5000.0 + 5000.0 * a.sin(), 0.0]);
+        }
+    };
+    for i in 0..100 {
+        lap.push([i as f64 * 300.0, 0.0, 0.0]);
+    }
+    arc(30000.0, -std::f64::consts::FRAC_PI_2, &mut lap);
+    for i in 0..100 {
+        lap.push([30000.0 - i as f64 * 300.0, 10000.0, 0.0]);
+    }
+    arc(0.0, std::f64::consts::FRAC_PI_2, &mut lap);
+    let mut pit = Vec::new();
+    for i in 0..10 {
+        pit.push([3000.0 + i as f64 * 300.0, -i as f64 * 200.0, 0.0]);
+    }
+    for i in 0..30 {
+        pit.push([6000.0 + i as f64 * 300.0, -2000.0, 0.0]);
+    }
+    for i in 0..11 {
+        pit.push([15000.0 + i as f64 * 300.0, -2000.0 + i as f64 * 200.0, 0.0]);
+    }
+    AiLine {
+        lap,
+        pit,
+        start: [1500.0, 0.0, 0.0],
+        pit_stops: vec![[9000.0, -2000.0, 0.0], [11000.0, -2000.0, 0.0]],
+        ..AiLine::default()
+    }
+}
+
+#[test]
+fn a_dense_ai_line_is_thinned_to_the_stock_density_with_speeds_falling_to_each_apex() {
+    let host = oval();
+    let ai = dense_oval();
+    assert!(ai.lap.len() + ai.pit.len() > MAX_NODES);
+    let made = build(&Source::Ai(Box::new(ai.clone())), &host).unwrap();
+    valid(&made);
+    reaches_past_the_last_pit_node(&made);
+    falls_to_each_apex(&made);
+    assert!(made.nodes.len() <= THIN_TO, "{} nodes", made.nodes.len());
+    assert!(made.track_nodes > 20, "{}", made.track_nodes);
+    assert!((lap_metres(&made) - 914.0).abs() < 15.0, "{}", lap_metres(&made));
+    let t = made.track_nodes as usize;
+    let apexes: Vec<f32> = made.nodes[..t]
+        .iter()
+        .filter(|n| n.node_type == 0 && n.max_speed < FLAT_OUT)
+        .map(|n| n.max_speed)
+        .collect();
+    assert!(
+        apexes.len() >= 2 && apexes.iter().all(|v| (120.0..175.0).contains(v)),
+        "{apexes:?}"
+    );
+    assert!(made.corners >= 2, "{}", made.corners);
+    let limiter = made.nodes[t..].iter().filter(|n| n.node_type == 2).count();
+    assert!(limiter >= 3, "{limiter} limiter nodes");
+    assert_eq!(
+        made.edges.iter().filter(|e| idx(e.node) < t).count(),
+        ai.lap.len()
+    );
+    for e in &made.edges {
+        let k = idx(e.node);
+        let next = if k < t {
+            (k + 1) % t
+        } else {
+            (k + 1).min(made.nodes.len() - 1)
+        };
+        let len = metres(made.nodes[k].pos, made.nodes[next].pos) as f32;
+        assert!(e.distance <= len + 1e-3, "{e:?} on a {len} m segment");
+    }
+    assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+}
+
+#[test]
+fn a_race_line_over_the_node_budget_is_refused() {
+    assert!(fits(&oval()).is_ok());
+    let over = Component {
+        nodes: vec![Node::default(); MAX_NODES + 1],
+        track_nodes: MAX_NODES as i32 - 9,
+        pit_nodes: 10,
+        ..Component::default()
+    };
+    let err = fits(&over).unwrap_err().to_string();
+    assert!(err.contains("201 nodes") && err.contains("hangs"), "{err}");
+}
+
+#[test]
+fn an_ai_line_takes_its_hosts_line_offsets_and_kerbs_by_share_unless_it_has_its_own() {
+    let mut host = oval();
+    let t = host.track_nodes as usize;
+    for k in 0..t {
+        host.nodes[k].dynamic_line_offset = if (10..18).contains(&k) { 9.0 } else { -2.0 };
+    }
+    host.nodes[14].high_risk_kerb = 1;
+    host.nodes[30].high_risk_kerb = 1;
+    let mut ai = dense_oval();
+    let made = from_ai(&ai, &host).unwrap();
+    let mt = made.track_nodes as usize;
+    let lap = &made.nodes[..mt];
+    assert_eq!(lap.iter().filter(|n| n.high_risk_kerb != 0).count(), 2);
+    assert!(lap.iter().any(|n| n.dynamic_line_offset == -2.0));
+    assert!(lap.iter().any(|n| n.dynamic_line_offset > 3.0));
+    assert!(lap.iter().all(|n| n.dynamic_line_offset.abs() <= 4.0 + 1e-4));
+
+    ai.offsets = vec![0.5; ai.lap.len()];
+    ai.kerbs = vec![0; ai.lap.len()];
+    ai.kerbs[10] = 1;
+    let made = from_ai(&ai, &host).unwrap();
+    let lap = &made.nodes[..made.track_nodes as usize];
+    assert!(lap.iter().all(|n| n.dynamic_line_offset == 0.5));
+    assert_eq!(lap.iter().filter(|n| n.high_risk_kerb != 0).count(), 1);
+    ai.kerbs.pop();
+    assert!(from_ai(&ai, &host).is_err());
+}
+
+/// The port of a circuit's AI line from `F1M_AI_LINES_DIR/<name>.line.json`, a line file as an addon has it; `None`
+/// without it.
+fn port_line(name: &str) -> Option<AiLine> {
+    let dir = std::env::var_os("F1M_AI_LINES_DIR")?;
+    let bytes = std::fs::read(PathBuf::from(dir).join(format!("{name}.line.json"))).unwrap();
+    Some(serde_json::from_slice(&bytes).unwrap())
+}
+
+#[test]
+fn the_dense_jerez_line_on_bahrain_is_thinned_under_the_budget_with_speeds_falling_to_each_apex() {
+    let (Some(base), Some(ai)) = (real_bahrain(), port_line("jerez")) else {
+        return;
+    };
+    assert!(ai.lap.len() + ai.pit.len() > MAX_NODES);
+    let made = build(&Source::Ai(Box::new(ai)), &base).unwrap();
+    valid(&made);
+    reaches_past_the_last_pit_node(&made);
+    falls_to_each_apex(&made);
+    assert!(made.nodes.len() <= THIN_TO, "{} nodes", made.nodes.len());
+    let km = lap_metres(&made) / 1000.0;
+    assert!((4.1..4.5).contains(&km), "{km}");
+    assert!((8..=20).contains(&made.corners), "{}", made.corners);
+    let t = made.track_nodes as usize;
+    let kerbs = made.nodes[..t].iter().filter(|n| n.high_risk_kerb != 0).count();
+    let base_kerbs = base.nodes[..base.track_nodes as usize]
+        .iter()
+        .filter(|n| n.high_risk_kerb != 0)
+        .count();
+    assert!(
+        kerbs + 3 >= base_kerbs && kerbs <= base_kerbs,
+        "{kerbs} of {base_kerbs}"
+    );
+    assert!(made.nodes[..t].iter().any(|n| n.dynamic_line_offset != 0.0));
+    assert!(made.nodes[t..].iter().any(|n| n.node_type == 2));
+    assert_eq!(made.pit_lane_mapping[0].track_node, made.pit_entrance);
+    assert_eq!(made.pit_lane_mapping[0].track_distance, 0.0);
+    assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+}
+
 /// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
 /// else from the game in `F1M_GAME_DIR`; `None` with neither.
 fn real_line(level: &str) -> Option<Component> {
