@@ -72,8 +72,8 @@ pub(super) fn pill(icon: IconName, text: impl Into<SharedString>, color: Hsla) -
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
-        .child(Icon::new(icon).size(px(11.)))
-        .child(text.into())
+        .child(Icon::new(icon).size(px(11.)).flex_shrink_0())
+        .child(div().min_w_0().truncate().child(text.into()))
 }
 
 impl Shell {
@@ -445,7 +445,8 @@ impl Shell {
                     pill(IconName::TriangleAlert, first, p.warning)
                         .id(SharedString::from(format!("side-warning-{id}")))
                         .max_w(px(240.))
-                        .truncate()
+                        .flex_shrink_1()
+                        .min_w_0()
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
                 )
             })
