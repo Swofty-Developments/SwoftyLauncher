@@ -28,6 +28,7 @@ import json
 import math
 import os
 import re
+import sys
 
 BASE_COLOR = re.compile(r'base_?colou?r$', re.I)
 
@@ -151,20 +152,22 @@ def main():
     ap.add_argument('--overrides')
     ap.add_argument('--rules')
     a = ap.parse_args()
-    with open(a.substitutions) as f:
+    with open(a.substitutions, encoding='utf-8') as f:
         placements = json.load(f)
     textures = []
     if isinstance(placements, dict):
         textures = placements.get('textures', [])
         placements = placements.get('placements', [])
-    with open(a.catalog) as f:
+    with open(a.catalog, encoding='utf-8') as f:
         catalog = json.load(f)
     overrides = {}
     if a.overrides:
-        with open(a.overrides) as f:
+        with open(a.overrides, encoding='utf-8') as f:
             overrides = json.load(f)
     rules_path = a.rules or os.path.join(os.path.dirname(os.path.abspath(a.catalog)), 'substitute-rules.json')
-    with open(rules_path) as f:
+    if not os.path.isfile(rules_path):
+        sys.exit(f'no rules at {rules_path}: put substitute-rules.json beside the catalog or pass --rules')
+    with open(rules_path, encoding='utf-8') as f:
         rules = json.load(f)
     if isinstance(rules, list):
         rules = {'meshes': rules}
@@ -175,11 +178,11 @@ def main():
     for sid, rule in texture_table.items():
         table.setdefault(sid, rule)
     os.makedirs(a.out, exist_ok=True)
-    with open(os.path.join(a.out, 'substitutes.json'), 'w') as f:
+    with open(os.path.join(a.out, 'substitutes.json'), 'w', encoding='utf-8') as f:
         json.dump(table, f, indent=1, sort_keys=True)
     assets = sorted({r['asset'] for r in table.values() if r.get('asset')})
     classes = {p: catalog.get(p, {}).get('class', 'StaticMesh') for p in assets}
-    with open(os.path.join(a.out, 'game-assets.json'), 'w') as f:
+    with open(os.path.join(a.out, 'game-assets.json'), 'w', encoding='utf-8') as f:
         json.dump([{'path': p, 'class': classes[p]} for p in assets], f, indent=1)
     print(f'{len(table) - len(texture_table)} stock assets placed and {len(texture_table)} stock textures matched with '
           f'{len(assets)} game assets; {len(unplaced)} not placed, {len(skipped)} textures left out')
