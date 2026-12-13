@@ -205,7 +205,7 @@
           "type": "string"
         },
         "loading": {
-          "description": "PNG for the screen shown while the track loads (not applied yet: the Sochi slot shows the game's generic loading image).",
+          "description": "PNG for the screen shown while the track loads, in place of the slot's own loading picture, cropped from its middle to 16:9 (3840x2160). Not applied yet in the Sochi slot, whose loading picture is the startup screen's too, or at a new id, since the loading screen lists pictures for track ids 0 to 26 only.",
           "type": "string"
         },
         "flag": {

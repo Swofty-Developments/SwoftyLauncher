@@ -565,6 +565,46 @@ fn names_and_pictures_become_runtime_records() {
     );
 }
 
+#[test]
+fn the_loading_art_takes_the_slots_own_loading_image() {
+    let dir = Dir::new("loading");
+    dir.file("art/loading.png", b"not read until the stock image is");
+    let on = vec![addon(&dir.0)];
+    let stock = Files::default();
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &stock,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let art = json!({ "loading": "art/loading.png" });
+    let sochi = record(
+        &on[0],
+        json!({ "slot": "sochi", "base": "bahrain", "name": "Night", "art": art }),
+    );
+    assert!(
+        loading_art(&planned(&sochi, &on[0]), "art/loading.png", &cx)
+            .unwrap()
+            .is_none()
+    );
+    let mut new = planned(&sochi, &on[0]);
+    new.slot = Slot::new_id(38).unwrap();
+    assert!(loading_art(&new, "art/loading.png", &cx).unwrap().is_none());
+    let ricard = record(
+        &on[0],
+        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Night", "art": art }),
+    );
+    let err = loading_art(&planned(&ricard, &on[0]), "art/loading.png", &cx)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("F1Manager24/Content/Loading/Tracks/Paul_Ricard/PaulRicard.uasset"),
+        "{err}"
+    );
+}
+
 /// Stock files by path, for the game text: only `file` has anything.
 #[derive(Default)]
 struct Files(BTreeMap<String, Vec<u8>>);

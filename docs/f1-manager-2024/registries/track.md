@@ -66,7 +66,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
 - **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week. Swofty's own track addons leave `calendar` out: the player puts a custom track into a career with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**. See [Racing a custom track](/f1-manager-2024/guide/tracks#racing-a-custom-track).
 - **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must be framed as the level's `MiniMapComponent` maps the world: with a `layout` line file, the slot's level gets a square of its own, turned as the base's, the AI line's `lap` centred across it and 8 % of its side from its top and longer sides (`tools/f1m-ue/minimap.py` draws the picture that way); other layouts keep the base's square.
-- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own, but for `flag`, `thumbnail` and `header`. `loading` isn't applied yet: the slot shows the game's own loading screen, and the build warns.
+- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own, but for `flag`, `thumbnail` and `header`. `loading` takes the place of the slot's own loading screen picture, cropped from its middle to 16:9 (3840x2160). `loading` isn't applied yet in the `sochi` slot, whose loading picture is the startup screen's too, or at a new id, since the loading screen lists pictures for track ids 0 to 26 only; the build warns.
 - The flag in game is `art.flag`. Without it, it is the stock flag of `country` when a stock track has one (`Bahrain`, `Japan`, `United States`, `USA`, `Great Britain`, `UK`, `UAE`, ...), else the `base` track's flag.
 - The banner and background photos in game are `art.thumbnail` and `art.header`. Without them, they are the `base` track's stock photos, so a track in the Paul Ricard slot doesn't show Paul Ricard. A track with `levels` keeps the slot's own, and at an id of its own, which has none, shows no photo. An outline with no `minimap` SVG and no base of the same shape (a `base` or `reverse` layout without `levels`) is the slot's own, and empty at an id of its own.
 - A track in the `sochi` or `paul_ricard` slot, or at an id of its own, shows the sun or the moon in its weather as its `base` track does, and the base track's country on Home's race preparation tile.
@@ -125,10 +125,17 @@ A track with `time_of_day` says so:
 track: pajko.f1m-jerez/jerez runs its sessions in daylight
 ```
 
-A track with `art.loading` builds, with a warning:
+A track with `art.loading` says so:
 
 ```text
-yourname.tracks: registry/track.json: track imola-night: the loading art isn't applied yet; the imola slot shows the game's own
+track: yourname.tracks/imola-night shows art/loading.png while it loads
+```
+
+In the `sochi` slot or at a new id it builds with a warning instead:
+
+```text
+yourname.tracks: registry/track.json: track sochi-night: the sochi slot shows the game's generic loading picture, which the startup screen shares, so art/loading.png isn't applied
+yourname.tracks: registry/track.json: track hanoi: the loading screen lists pictures for track ids 0 to 26 only, so art/loading.png isn't applied at id 31
 ```
 
 ## Line files

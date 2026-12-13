@@ -8,6 +8,7 @@ pub mod cameras;
 pub mod careers;
 pub mod component;
 pub mod generate;
+pub mod loading;
 pub mod minimap;
 pub mod reverse;
 pub mod strings;
@@ -630,11 +631,31 @@ impl Applier for Tracks {
                     }
                 ));
             }
-            if p.track.art.contains_key("loading") {
-                out.warnings.push(format!(
-                    "{}: {}: track {}: the loading art isn't applied yet; the {} slot shows the game's own",
-                    p.record.addon, p.record.file, p.record.key, p.slot.key
-                ));
+            if let Some(rel) = p.track.art.get("loading") {
+                match loading_art(p, rel, cx) {
+                    Ok(Some(package)) => {
+                        out.packages.push(package);
+                        out.lines.push(format!("track: {} shows {rel} while it loads", p.record.id));
+                    }
+                    Ok(None) if p.slot.is_new() => out.warnings.push(format!(
+                        "{}: {}: track {}: the loading screen lists pictures for track ids 0 to {} only, so {rel} \
+                         isn't applied at id {}",
+                        p.record.addon,
+                        p.record.file,
+                        p.record.key,
+                        COUNT_ID - 1,
+                        p.slot.id
+                    )),
+                    Ok(None) => out.warnings.push(format!(
+                        "{}: {}: track {}: the {} slot shows the game's generic loading picture, which the startup \
+                         screen shares, so {rel} isn't applied",
+                        p.record.addon, p.record.file, p.record.key, p.slot.key
+                    )),
+                    Err(e) => out.warnings.push(format!(
+                        "{}: {}: track {}: the loading art is left out: {e}",
+                        p.record.addon, p.record.file, p.record.key
+                    )),
+                }
             }
         }
     }
@@ -811,6 +832,17 @@ fn lap_ratio(p: &Planned, cx: &Ctx) -> Result<f64> {
     let (line, _) = layout_line(p, &zen, at, &layout)?;
     let own = reverse::lap_metres(&component::Component::parse(&line)?);
     Ok(own / base)
+}
+
+/// The slot's own loading picture showing the addon's PNG `rel`; `None` when the slot has none of its own.
+fn loading_art(p: &Planned, rel: &str, cx: &Ctx) -> Result<Option<Package>> {
+    let Some(path) = loading::package(p.slot.id) else {
+        return Ok(None);
+    };
+    let stock = cx.stock.package(&path)?;
+    let data = loading::texture(&stock, &addon_file(&p.addon.dir, rel)?)?;
+    let store = Some(cx.stock.store_entry(&path)?);
+    Ok(Some(Package { path, data, store }))
 }
 
 /// The race-sim data assets with every slot's entries taken from its base and its sessions at the record's time of
