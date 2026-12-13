@@ -44,7 +44,7 @@ The sidebar groups the sections:
   - **Car performance**: each part on each team's car: the figure and score of every stat the game uses. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it. The bars compare every team's score out of 100.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
-  - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates and tracks move before the season's first race; the weather changes any time.
+  - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates, tracks and formats move before the season's first race; the weather changes any time. [Swap tracks](#swap-tracks), at the top, puts another track on a round that hasn't started.
   - **Weather director**: the sky and temperature of each weekend. See [Weather director](#weather-director).
   - **Race results**: this season's Formula 1 drivers in championship order: position, team, points, wins, and their finish in every race run, or `DNF`.
   - **Constructors**: this season's teams in championship order: position, points, wins, podiums, poles and retirements.
@@ -133,6 +133,27 @@ Race            Race °C            Sunday
 The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or **Heavy rain**. The game reads the weekend's weather when the weekend starts, for its forecast and the sessions. A weekend under way or run keeps its weather and can't be changed.
 
 <!-- TODO(docs): the Weather director is the editor-race lane's sections/race.rs (c685ef6e7, 73fcaa2a6), proven in run 20261212-142832-editor-race (Bahrain: Friday heavy rain, Saturday moderate rain, race 16.0 °C in the Strategy Prep mail). The docs-f shots were taken before it was offered and don't show it in the sidebar: add a shot of it. -->
+
+## Swap tracks
+
+**Swap tracks**, at the top of **Calendar**, puts another track on a round of this season: a stock track, or a custom track of a [track addon](/f1-manager-2024/guide/tracks) that is on. Each round keeps its date and format. Only this season changes: the next season's calendar is the game's own again.
+
+1. **Pick a round**: one that hasn't started.
+2. **Pick its new track**: each with the game's photo of it. A custom track the career doesn't race yet says `Custom`, and a track on the calendar its round, such as `R3`.
+
+The round shows as it is and as it will be. **Swap tracks** does it: `Round 1 keeps its date and format and takes the weather Bahrain Reverse usually has.` **Save** writes it into the career, and **Undo** takes it back.
+
+![Swap tracks: Bahrain Reverse not in this career yet, round 1 Bahrain picked and Bahrain Reverse as its new track](/screenshots/f1-manager-2024/db-editor-swap.png)
+
+A custom track the career doesn't race yet is named above the rounds, `A custom track from Bahrain Reverse 0.1.4, not in this career yet.`, with the round it fits: `Goes on round 1, Bahrain, on 2 Mar, 2024`. **Put Bahrain Reverse into this career** swaps it onto that round. **Pick the round** picks it as the new track, to choose the round yourself.
+
+A track already on the calendar trades rounds with the round you pick: `Rounds 2 and 3 trade tracks, each with its weather. Both keep their dates and formats.`
+
+![Rounds 2 and 3 trading tracks: Jeddah to Albert Park and Albert Park to Jeddah, with round 1 already Bahrain Reverse](/screenshots/f1-manager-2024/db-editor-swap-trade.png)
+
+A round in a free slot that no track addon on fills, such as one whose addon you turned off, says so: `Round 1 is at the Sochi slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.`
+
+<!-- TODO(docs): the career lane's core career/swap.rs and calendar.rs swap (bb1b01f59), the launcher's save_editor/swap.rs (67b88300d, on since b18c03ed9), the CLI's career tracks and swap-track (037b1d0ea), and the track names in every list (0a1dde3c3). Proven in run 20261213-033211-career: Bahrain Reverse swapped into round 1 of the sample career, raced live to lap 9 of 33. Shots: proof/career/docs-swap-03 and 05 (sample career, Bahrain Reverse on), cropped to the card. The unfilled-slot line is not in a shot. -->
 
 ## Inbox and News desk
 
@@ -291,6 +312,8 @@ swofty --game f1_manager_24 career remove-race save1 6                    # a ra
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
 swofty --game f1_manager_24 career prepare-track save1 --addon swofty.f1m-bahrain-reverse   # a track addon's slot readied, as a new career has it
+swofty --game f1_manager_24 career tracks save1                           # the rounds and the tracks each can take, custom tracks included
+swofty --game f1_manager_24 career swap-track save1 127 "Bahrain Reverse"  # a track on a round, by the race id tracks prints
 swofty --game f1_manager_24 career weather save1                          # the Weather director: each weekend's sky and temperature
 swofty --game f1_manager_24 career weather save1 --race 3 --day race --sky "heavy rain" --temp 16
 swofty --game f1_manager_24 career weather save1 --preset wet             # dry, wet, wet-qualifying, reroll or chaos, for every race to come
@@ -305,7 +328,7 @@ swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `prepare-track`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `prepare-track` gives the save the rows a track addon's slot needs, the ones a career started with that addon on has, and keeps the career's own; the addon may be off. It doesn't put the track on the calendar. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `prepare-track`, `swap-track`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `prepare-track` gives the save the rows a track addon's slot needs, the ones a career started with that addon on has, and keeps the career's own; the addon may be off. It doesn't put the track on the calendar. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
 
 `swap` takes two people of one kind. A free agent takes the other's seat.
 
