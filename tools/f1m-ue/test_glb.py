@@ -53,14 +53,25 @@ class NeutralMaterialNames(unittest.TestCase):
 
 
 class MeshNames(unittest.TestCase):
-    def test_unplaced_lods_are_left_out_and_clashes_numbered_most_placed_first(self):
+    def test_unplaced_lods_are_left_out_and_every_name_is_neutral(self):
         names = glb.mesh_names(doc())
         self.assertNotIn(1, names)
         self.assertNotIn(4, names)
-        self.assertEqual(names[0], 'sponsor_1')
-        self.assertEqual(names[2], 'sponsor_1_2')
-        self.assertEqual(names[3], 'road')
-        self.assertEqual(names[5], 'bin')
+        self.assertRegex(names[0], r'^SM_sign_[0-9a-f]{8}$')
+        self.assertRegex(names[3], r'^SM_ground_[0-9a-f]{8}$')
+        self.assertRegex(names[5], r'^SM_prop_[0-9a-f]{8}$')
+        self.assertEqual(len(set(names.values())), len(names))
+        self.assertNotIn('sponsor', ' '.join(names.values()))
+
+    def test_meshes_with_one_source_name_are_numbered_most_placed_first(self):
+        d = doc()
+        d['meshes'][2]['name'] = d['meshes'][0]['name']
+        names = glb.mesh_names(d)
+        self.assertEqual(names[2], names[0] + '_2')
+
+    def test_texture_names_are_neutral(self):
+        self.assertRegex(glb.neutral_texture_name('core_track_tint_a_01_dh.tif'), r'^T_ground_[0-9a-f]{8}$')
+        self.assertRegex(glb.neutral_texture_name('jer_banner_03.png'), r'^T_sign_[0-9a-f]{8}$')
 
     def test_a_cut_name_never_ends_in_an_underscore(self):
         self.assertEqual(glb.short_name('wall.idf:' + 'a' * 55 + '_b'), 'a' * 55)
@@ -75,8 +86,8 @@ class MeshesOnly(unittest.TestCase):
         d = doc()
         names = {i: n for i, n in glb.mesh_names(d).items() if i in set(glb.placed_meshes(d))}
         out = glb.meshes_only(d, names)
-        self.assertEqual([n['name'] for n in out['nodes']], ['sponsor_1', 'sponsor_1_2', 'road'])
-        self.assertEqual([m['name'] for m in out['meshes']], ['sponsor_1', 'sponsor_1_2', 'road'])
+        self.assertEqual([n['name'] for n in out['nodes']], [names[0], names[2], names[3]])
+        self.assertEqual([m['name'] for m in out['meshes']], [names[0], names[2], names[3]])
         self.assertTrue(all(set(n) == {'name', 'mesh'} for n in out['nodes']))
         self.assertEqual(out['materials'], [{'name': 'asphalt'}])
         self.assertNotIn('images', out)

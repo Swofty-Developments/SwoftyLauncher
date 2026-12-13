@@ -37,8 +37,9 @@ class Plan(unittest.TestCase):
             plan = json.load(open(os.path.join(out, 'plan.json')))
         self.assertEqual([m['name'] for m in doc['materials']], ['MI_' + glb.neutral_material_name(SOURCE)])
         self.assertNotIn('eaid', json.dumps(doc['materials']))
-        self.assertEqual([m['name'] for m in doc['meshes']], ['wall_a_LOD1', 'wall_a_LOD2'])
-        self.assertEqual([r['lod'] for r in plan['lods']['wall_a']], [1, 2])
+        base = glb.neutral_mesh_name('wall_0.idf:wall_a')
+        self.assertEqual([m['name'] for m in doc['meshes']], [base + '_LOD1', base + '_LOD2'])
+        self.assertEqual([r['lod'] for r in plan['lods'][base]], [1, 2])
 
 
 if __name__ == '__main__':

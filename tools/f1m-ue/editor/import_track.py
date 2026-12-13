@@ -183,8 +183,8 @@ class Textures:
             return sub
         data, mime = glb.image_bytes(self.doc, self.bin, image)
         img = self.doc['images'][image]
-        base = safe(img.get('name') or tex.get('name') or f'Image{image}')
-        name = f'T_{base}' + ('' if use == 'color' else f'_{use}')
+        name = glb.neutral_texture_name(img.get('name') or tex.get('name') or f'Image{image}') + (
+            '' if use == 'color' else f'_{use}')
         if data is None:
             src = os.path.join(os.path.dirname(self.doc.get('_path', self.work)), mime or '')
             if not mime or not os.path.exists(src):

@@ -164,7 +164,7 @@ def main(argv=None):
         cap = a.terrain_cap if '/terrain/' in uri else a.cap
         sides[side] += 1
         if side > cap and k in uses_t:
-            assets = sorted({'T_' + glb.safe_name(im.get('name') or t.get('name') or f'Image{k}')
+            assets = sorted({glb.neutral_texture_name(im.get('name') or t.get('name') or f'Image{k}')
                              for t in doc['textures'] if t.get('source') == k})
             caps[uri] = {'image': k, 'assets': assets, 'side': side, 'max_texture_size': cap,
                          'uses': sorted(uses_t[k])}

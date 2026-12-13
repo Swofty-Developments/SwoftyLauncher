@@ -57,7 +57,41 @@ def neutral_material_name(source_name):
     `mat`, and eight hex digits of a hash of the source name, so no path of the source game reaches a container."""
     pm = surface_pm('MI_' + safe_name(source_name))
     word = next((w for _, p, w in SURFACES if p == pm), 'mat')
-    return f'{word}_{hashlib.sha1(source_name.encode()).hexdigest()[:8]}'
+    return f'{word}_{source_hash(source_name)}'
+
+
+PARTS = [
+    (r'wall|barrier|armco|fenc|guard|tecpro|bollard|rail|catch', 'barrier'),
+    (r'stand|tribune|seat|arena|crowd', 'stand'),
+    (r'tree|bush|palm|hedge|shrub|plant|vegetation|foliage', 'plant'),
+    (r'build|house|hall|garage|tower|bridge|gantry|pit|paddock|hotel|office|roof', 'building'),
+    (r'sign|board|banner|advert|logo|sponsor|flag|billboard|hoarding', 'sign'),
+    (r'kerb|curb|rumble', 'kerb'),
+    (r'light|lamp|pole|mast|camera|speaker', 'pole'),
+    (r'terrain|ground|road|asphalt|tarmac|track|grass|sand|gravel|concrete', 'ground'),
+]
+
+
+def part_word(source_name):
+    low = source_name.split(':')[-1].lower()
+    return next((word for pattern, word in PARTS if re.search(pattern, low)), 'prop')
+
+
+def source_hash(source_name):
+    return hashlib.sha1(source_name.encode()).hexdigest()[:8]
+
+
+def neutral_mesh_name(source_name):
+    """A placed mesh's asset name in the cooked set: SM_<part>_<hash8>, the part a generic word for what the source
+    name suggests, the hash that of the full source name; nothing of the source game's own names reaches a container."""
+    return f'SM_{part_word(source_name)}_{source_hash(source_name)}'
+
+
+def neutral_texture_name(source_name):
+    """A texture asset's name: T_<surface or part>_<hash8> (the use suffix is the importer's)."""
+    pm = surface_pm('MI_' + safe_name(source_name))
+    word = next((w for _, p, w in SURFACES if p == pm), None) or part_word(source_name)
+    return f'T_{word}_{source_hash(source_name)}'
 
 
 def to_ue(p):
@@ -116,7 +150,7 @@ def mesh_names(doc):
     keep = [i for i, n in enumerate(names) if not (LOD_MESH.match(n) and not uses.get(i))]
     taken, out = set(), {}
     for i in sorted(keep, key=lambda i: (-uses.get(i, 0), i)):
-        s = short_name(names[i])
+        s = neutral_mesh_name(names[i])
         name, k = s, 1
         while name.lower() in taken:
             k += 1
