@@ -44,6 +44,171 @@ define([], function () {
         return !!(std.screen && std.screen.is && std.screen.is("mainmenu"));
     }
 
+
+    var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
+    var MENU_SETTLE_MS = 1500;
+    var HUB_WAIT_MS = 120000;
+    var FETCH_TRIES = 5;
+
+    function bridgeCall(bridge, method, path, body) {
+        return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            xhr.open(method, bridge + path, true);
+            xhr.timeout = 10000;
+            xhr.onload = function () {
+                var doc = null;
+                try {
+                    doc = JSON.parse(xhr.responseText);
+                } catch (e) {
+                    doc = null;
+                }
+                if (xhr.status >= 200 && xhr.status < 300 && doc)
+                    resolve(doc);
+                else
+                    reject(new Error((doc && doc.error) || "The launcher answered " + xhr.status + "."));
+            };
+            xhr.onerror = function () { reject(new Error("The launcher isn't answering.")); };
+            xhr.ontimeout = xhr.onerror;
+            xhr.send(method === "POST" ? JSON.stringify(body || {}) : null);
+        });
+    }
+
+    function seasonsApi(std) {
+        var career = std.career;
+        if (!career || typeof career.newCareer !== "function" || typeof career.load !== "function")
+            return null;
+        return {
+            newCareer: function (intent) {
+                var s = intent.settings || {};
+                var m = intent.manager || {};
+                return career.newCareer({
+                    team: intent.team,
+                    show: false,
+                    settings: {
+                        firstName: m.first,
+                        lastName: m.last,
+                        guidance: s.first_time_guidance,
+                        raceAI: s.race_sim_ai_difficulty,
+                        carDevelopment: s.car_dev_difficulty,
+                    },
+                });
+            },
+            load: function (slot) {
+                return career.load(slot, { show: false });
+            },
+        };
+    }
+
+    function createLaunch(deps) {
+        var started = false;
+        var tries = 0;
+        var busy = false;
+
+        function fail(step, why) {
+            deps.log("room launch failed at " + step + ": " + why);
+            return deps.post("/room/failed", { step: step, why: String(why) }).then(null, function () { return null; })
+                .then(function () { return "failed"; });
+        }
+
+        function report(path, slot, step) {
+            return deps.post(path, { slot: slot }).then(function () { return step; },
+                function (e) { return fail("report", (e && e.message) || e); });
+        }
+
+        function load(intent, api) {
+            if (!SLOT.test(String(intent.slot || "")))
+                return fail("load", "the launcher named no slot");
+            return Promise.resolve().then(function () { return api.load(intent.slot); })
+                .then(function () { return deps.waitHub(HUB_WAIT_MS); })
+                .then(function (reached) {
+                    if (!reached)
+                        return fail("load", "the career did not open");
+                    return report("/room/loaded", intent.slot, "loaded");
+                }, function (e) { return fail("load", (e && e.message) || e); });
+        }
+
+        function create(intent, api) {
+            if (!(Number(intent.team) >= 1) || !intent.manager || !intent.manager.first || !intent.manager.last)
+                return fail("create", "the launcher's new career has no team or manager");
+            return Promise.resolve().then(function () { return api.newCareer(intent); })
+                .then(function (made) {
+                    var slot = made && made.slot;
+                    if (!slot || !SLOT.test(String(slot)))
+                        return fail("save", "the game did not report the new slot");
+                    return report("/room/created", String(slot), "created");
+                }, function (e) { return fail("create", (e && e.message) || e); });
+        }
+
+        function act(intent) {
+            if (intent.action === "none")
+                return Promise.resolve("none");
+            var api = deps.api();
+            if (!api)
+                return fail("api", "this game build has no std.career.newCareer and load");
+            if (intent.action === "load")
+                return load(intent, api);
+            if (intent.action === "create")
+                return create(intent, api);
+            return fail("launch", "the launcher asked for `" + intent.action + "`");
+        }
+
+        function run() {
+            if (started || busy || !deps.atMenu())
+                return Promise.resolve("skipped");
+            busy = true;
+            return deps.wait(MENU_SETTLE_MS).then(function () {
+                if (!deps.atMenu())
+                    return "skipped";
+                return deps.fetch().then(function (intent) {
+                    started = true;
+                    return act(intent || { action: "none" });
+                }, function (e) {
+                    tries += 1;
+                    if (tries >= FETCH_TRIES)
+                        started = true;
+                    deps.log("room launch not asked: " + ((e && e.message) || e));
+                    return "unanswered";
+                });
+            }).then(function (r) { busy = false; return r; }, function (e) { busy = false; throw e; });
+        }
+
+        return { run: run, started: function () { return started; } };
+    }
+
+    function wire(std) {
+        var bridge = String((std.options && std.options.bridge) || "").replace(/\/+$/, "");
+        if (!bridge || !std.events)
+            return null;
+        var launch = createLaunch({
+            atMenu: function () { return atMenu(std); },
+            wait: function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); },
+            fetch: function () { return bridgeCall(bridge, "GET", "/room/launch"); },
+            post: function (path, body) { return bridgeCall(bridge, "POST", path, body); },
+            api: function () { return seasonsApi(std); },
+            log: function (line) { std.log.info(line); },
+            waitHub: function (ms) {
+                return new Promise(function (resolve) {
+                    var sub = null;
+                    var timer = setTimeout(function () { if (sub) sub.remove(); resolve(false); }, ms);
+                    var seen = function (e) {
+                        if (e && e.id === "hub") {
+                            clearTimeout(timer);
+                            if (sub) sub.remove();
+                            resolve(true);
+                        }
+                    };
+                    sub = std.events.on("screen", seen);
+                    if (std.screen && std.screen.is && std.screen.is("hub"))
+                        seen({ id: "hub" });
+                });
+            },
+        });
+        var again = function () { launch.run().then(null, function (e) { std.log.error("room launch: " + e); }); };
+        std.events.on("screen", function (e) { if (e && e.id === "mainmenu") again(); });
+        again();
+        return launch;
+    }
+
     function build(std) {
         var h = std.h;
         var Component = std.preact.Component;
@@ -164,8 +329,11 @@ define([], function () {
         load: function (std) {
             std.css("main.css");
             Page = build(std);
+            wire(std);
             std.log.info("multiplayer page ready" + (std.options && std.options.bridge ? "" : " (no launcher address)"));
         },
+        createLaunch: createLaunch,
+        seasonsApi: seasonsApi,
         MultiplayerPage: function (props) {
             var std = props.std;
             if (!Page)

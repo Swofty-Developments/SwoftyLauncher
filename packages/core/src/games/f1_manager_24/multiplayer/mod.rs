@@ -6,6 +6,7 @@
 
 mod grant;
 mod host;
+pub mod launch;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -810,6 +811,24 @@ impl Client {
             "career.edit",
             json!({ "token": token, "here": here, "save": save, "set": set, "summary": summary }),
         )
+    }
+
+    /// Sets what the game does at its main menu when the launcher starts it for the room: load the room's slot, or
+    /// run New Career for the room and save it into a new slot. Set it after the room is open and before
+    /// [`Client::session_start`]; it replaces an earlier intent and forgets its outcome.
+    pub fn set_launch_intent(&self, intent: &launch::LaunchIntent) -> Result<(), String> {
+        self.call("launch.set", json!({ "intent": intent })).map(drop)
+    }
+
+    /// How the game's launch went: poll it while the game runs. `Created { slot }` is the launcher's cue to hand the
+    /// slot to the module (`room.create_new`).
+    pub fn launch_outcome(&self) -> Result<launch::LaunchOutcome, String> {
+        self.read("launch.outcome", Value::Null)
+    }
+
+    /// Forgets the launch intent and its outcome.
+    pub fn clear_launch_intent(&self) -> Result<(), String> {
+        self.call("launch.clear", Value::Null).map(drop)
     }
 
     /// Asks the room's watcher for a sync now.

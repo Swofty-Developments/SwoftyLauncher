@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const source = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/main.js"), "utf8");
+
+function addon() {
+    let factory = null;
+    vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout });
+    return factory();
+}
+
+const { createLaunch, seasonsApi } = addon();
+
+function rig(intent, over = {}) {
+    const calls = { fetch: 0, posts: [], careers: [], loads: [] };
+    const state = { menu: true, hub: true, intent };
+    const deps = {
+        atMenu: () => state.menu,
+        wait: () => Promise.resolve(),
+        fetch: () => {
+            calls.fetch += 1;
+            return state.intent instanceof Error ? Promise.reject(state.intent) : Promise.resolve(state.intent);
+        },
+        post: (p, body) => { calls.posts.push([p, body]); return Promise.resolve({ ok: true }); },
+        api: () => ({
+            newCareer: (i) => { calls.careers.push(i); return Promise.resolve({ slot: "save8" }); },
+            load: (slot) => { calls.loads.push(slot); return Promise.resolve(); },
+        }),
+        waitHub: () => Promise.resolve(state.hub),
+        log: () => {},
+        ...over,
+    };
+    return { launch: createLaunch(deps), calls, state };
+}
+
+const create = {
+    action: "create", team: 3, manager: { first: "Ada", last: "Lovelace" },
+    settings: { first_time_guidance: false, race_sim_ai_difficulty: 2, car_dev_difficulty: 1 },
+};
+
+test("none does nothing and is asked once", async () => {
+    const { launch, calls } = rig({ action: "none" });
+    assert.equal(await launch.run(), "none");
+    assert.equal(await launch.run(), "skipped");
+    assert.equal(calls.fetch, 1);
+    assert.deepEqual(calls.posts, []);
+});
+
+test("load loads the given slot once and reports it", async () => {
+    const { launch, calls } = rig({ action: "load", slot: "save7" });
+    assert.equal(await launch.run(), "loaded");
+    assert.equal(await launch.run(), "skipped");
+    assert.deepEqual(calls.loads, ["save7"]);
+    assert.deepEqual(calls.careers, []);
+    assert.deepEqual(calls.posts, [["/room/loaded", { slot: "save7" }]]);
+});
+
+test("create runs the new career with no picker and reports the new slot", async () => {
+    const { launch, calls } = rig(create);
+    assert.equal(await launch.run(), "created");
+    assert.equal(calls.careers.length, 1);
+    assert.equal(calls.careers[0].team, 3);
+    assert.deepEqual(calls.loads, []);
+    assert.deepEqual(calls.posts, [["/room/created", { slot: "save8" }]]);
+});
+
+test("nothing happens off the main menu, and it waits for it", async () => {
+    const { launch, calls, state } = rig({ action: "load", slot: "save7" });
+    state.menu = false;
+    assert.equal(await launch.run(), "skipped");
+    assert.equal(calls.fetch, 0);
+    state.menu = true;
+    assert.equal(await launch.run(), "loaded");
+});
+
+test("two runs at once act once", async () => {
+    const { launch, calls } = rig({ action: "load", slot: "save7" });
+    const both = await Promise.all([launch.run(), launch.run()]);
+    assert.deepEqual(both.sort(), ["loaded", "skipped"]);
+    assert.equal(calls.loads.length, 1);
+});
+
+test("a bridge that does not answer is not acted on and can be asked again", async () => {
+    const { launch, calls, state } = rig(new Error("down"));
+    assert.equal(await launch.run(), "unanswered");
+    assert.deepEqual(calls.posts, []);
+    state.intent = { action: "load", slot: "save7" };
+    assert.equal(await launch.run(), "loaded");
+});
+
+test("a bridge that never answers stops being asked", async () => {
+    const { launch, calls } = rig(new Error("down"));
+    for (let i = 0; i < 8; i++) await launch.run();
+    assert.equal(calls.fetch, 5);
+    assert.equal(launch.started(), true);
+});
+
+test("a failed load posts failed with the step", async () => {
+    const { launch, calls } = rig({ action: "load", slot: "save7" }, {
+        api: () => ({ load: () => Promise.reject(new Error("boom")), newCareer: () => Promise.reject(new Error("x")) }),
+    });
+    assert.equal(await launch.run(), "failed");
+    assert.deepEqual(calls.posts, [["/room/failed", { step: "load", why: "boom" }]]);
+});
+
+test("a career that never opens posts failed, not loaded", async () => {
+    const { launch, calls, state } = rig({ action: "load", slot: "save7" });
+    state.hub = false;
+    assert.equal(await launch.run(), "failed");
+    assert.equal(calls.posts[0][0], "/room/failed");
+    assert.equal(calls.posts[0][1].step, "load");
+});
+
+test("a new career with no slot reported fails at save", async () => {
+    const { launch, calls } = rig(create, {
+        api: () => ({ newCareer: () => Promise.resolve({ slot: null }), load: () => Promise.resolve() }),
+    });
+    assert.equal(await launch.run(), "failed");
+    assert.equal(calls.posts[0][1].step, "save");
+});
+
+test("a bad slot name or team is refused before the game is touched", async () => {
+    let r = rig({ action: "load", slot: "../autosave" });
+    assert.equal(await r.launch.run(), "failed");
+    assert.deepEqual(r.calls.loads, []);
+    r = rig({ ...create, team: 0 });
+    assert.equal(await r.launch.run(), "failed");
+    assert.deepEqual(r.calls.careers, []);
+});
+
+test("a game build without the seasons API fails at api and stays at the menu", async () => {
+    const { launch, calls } = rig({ action: "load", slot: "save7" }, { api: () => null });
+    assert.equal(await launch.run(), "failed");
+    assert.equal(calls.posts[0][1].step, "api");
+    assert.equal(seasonsApi({ career: {} }), null);
+    assert.equal(seasonsApi({}), null);
+});
+
+test("a failing report is itself reported as failed", async () => {
+    const posts = [];
+    const { launch } = rig({ action: "load", slot: "save7" }, {
+        post: (p, b) => { posts.push([p, b.step]); return p === "/room/loaded" ? Promise.reject(new Error("409")) : Promise.resolve({}); },
+    });
+    assert.equal(await launch.run(), "failed");
+    assert.deepEqual(posts, [["/room/loaded", undefined], ["/room/failed", "report"]]);
+});
+
+test("the seasons adapter maps the launcher's settings onto std.career.newCareer", async () => {
+    let seen = null;
+    const api = seasonsApi({ career: { newCareer: (o) => { seen = o; return Promise.resolve({ slot: "save1" }); }, load: () => Promise.resolve() } });
+    await api.newCareer(create);
+    assert.deepEqual(seen, {
+        team: 3, show: false,
+        settings: { firstName: "Ada", lastName: "Lovelace", guidance: false, raceAI: 2, carDevelopment: 1 },
+    });
+});
