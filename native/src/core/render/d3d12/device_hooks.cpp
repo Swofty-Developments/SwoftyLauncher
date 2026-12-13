@@ -2,6 +2,7 @@
 
 #include "core/diagnostics/perf.hpp"
 #include "core/render/d3d12/hooking.hpp"
+#include "core/render/d3d12/depth_writer_probe.hpp"
 #include "core/render/d3d12/subscribers.hpp"
 
 #include <safetyhook.hpp>
@@ -32,6 +33,7 @@ void STDMETHODCALLTYPE exec_hook(ID3D12CommandQueue *q, UINT n, ID3D12CommandLis
     ExecPlan plan;
     for (int i = 0, k = subscribers.execs.n.load(); i < k; i++)
         subscribers.execs.fns[i](q, n, lists, plan);
+    depth_writer_submit(q, n, lists);
     run_plan(plan, q, n, lists, [](ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *first) {
         perf::Pause game;
         hooks.exec.call<void>(queue, count, first);
@@ -62,6 +64,7 @@ void STDMETHODCALLTYPE om_hook(ID3D12GraphicsCommandList *l, UINT n, const D3D12
     for (int i = 0, k = subscribers.render_targets.n.load(); i < k; i++)
         subscribers.render_targets.fns[i](l, n, rtv, single);
     hooks.om.call<void>(l, n, rtv, single, dsv);
+    depth_writer_target(l, dsv);
 }
 
 HRESULT STDMETHODCALLTYPE setname_hook(ID3D12Object *o, LPCWSTR name)

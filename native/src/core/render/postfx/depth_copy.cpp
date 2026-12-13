@@ -1,6 +1,7 @@
 #include "core/render/postfx/depth_copy.hpp"
 
 #include "core/render/d3d12_hooks.hpp"
+#include "core/render/d3d12/depth_writer_probe.hpp"
 
 #include <swofty/mixin.hpp>
 
@@ -81,6 +82,7 @@ void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESO
         list->CopyResource(dst, src);
         d3d12::barrier_original(list, 2u, back);
         snapshot = {dst, src, frame_count};
+        d3d12::depth_writer_copy(list, src, dst);
         return;
     }
 }

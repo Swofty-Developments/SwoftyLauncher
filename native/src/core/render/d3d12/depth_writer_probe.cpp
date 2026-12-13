@@ -1,0 +1,472 @@
+#include "core/render/d3d12/depth_writer_probe.hpp"
+
+#include "core/render/d3d12/hooking.hpp"
+#include "core/render/d3d12_hooks.hpp"
+
+#include <swofty/mixin.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <atomic>
+#include <cmath>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+
+namespace render::d3d12 {
+namespace {
+
+struct Hooks {
+    safetyhook::InlineHook cbv, dsv, copy, copy_simple, root, pso, map, unmap, draw, indexed, indirect;
+};
+
+struct Descriptor {
+    D3D12_GPU_VIRTUAL_ADDRESS address = 0;
+    UINT size = 0;
+    ID3D12Resource *depth = nullptr;
+    bool readonly = false;
+};
+
+struct Mapping {
+    D3D12_GPU_VIRTUAL_ADDRESS base;
+    UINT64 size;
+    const std::byte *bytes;
+};
+
+struct TableSlot {
+    UINT table;
+    UINT offset;
+};
+
+using Coefficients = std::array<float, 4>;
+
+struct Writes {
+    unsigned recognized = 0, unknown_pipeline = 0, unknown_root = 0, unknown_cbv = 0, unknown_mapping = 0;
+    bool mixed = false;
+    std::optional<Coefficients> projection;
+
+    void add(const Coefficients &next)
+    {
+        if (projection && *projection != next)
+            mixed = true;
+        projection = next;
+        ++recognized;
+    }
+};
+
+struct List {
+    ID3D12Resource *target = nullptr;
+    ID3D12Resource *copy_source = nullptr, *copy = nullptr;
+    std::unordered_map<ID3D12Resource *, Writes> writes;
+};
+
+Hooks hooks;
+std::atomic<bool> enabled = false;
+DepthResourceFilter watched = nullptr;
+std::mutex mutex;
+std::unordered_map<SIZE_T, Descriptor> descriptors;
+std::unordered_map<ID3D12Resource *, Mapping> mappings;
+std::unordered_map<ID3D12RootSignature *, TableSlot> roots;
+std::unordered_map<ID3D12PipelineState *, bool> pipelines;
+std::unordered_map<ID3D12CommandList *, List> command_lists;
+uint64_t submitted = 0;
+unsigned trace_left = 200;
+
+void put(SIZE_T at, Descriptor value)
+{
+    if (value.address || value.depth)
+        descriptors[at] = value;
+    else
+        descriptors.erase(at);
+}
+
+void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUFFER_VIEW_DESC *desc,
+                                  D3D12_CPU_DESCRIPTOR_HANDLE at)
+{
+    hooks.cbv.call<void>(device, desc, at);
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    put(at.ptr, desc ? Descriptor{desc->BufferLocation, desc->SizeInBytes} : Descriptor{});
+}
+
+void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource,
+                                  const D3D12_DEPTH_STENCIL_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
+{
+    hooks.dsv.call<void>(device, resource, desc, at);
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    put(at.ptr, {0, 0, resource, desc && (desc->Flags & D3D12_DSV_FLAG_READ_ONLY_DEPTH)});
+}
+
+bool tracked_heap(D3D12_DESCRIPTOR_HEAP_TYPE type)
+{
+    return type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+}
+
+void copy_slots(SIZE_T dst, SIZE_T src, UINT count, UINT stride)
+{
+    for (UINT i = 0; i < count; ++i, dst += stride, src += stride) {
+        auto it = descriptors.find(src);
+        put(dst, it == descriptors.end() ? Descriptor{} : it->second);
+    }
+}
+
+void STDMETHODCALLTYPE copy_simple(ID3D12Device *device, UINT count, D3D12_CPU_DESCRIPTOR_HANDLE dst,
+                                   D3D12_CPU_DESCRIPTOR_HANDLE src, D3D12_DESCRIPTOR_HEAP_TYPE type)
+{
+    hooks.copy_simple.call<void>(device, count, dst, src, type);
+    if (!enabled || !tracked_heap(type))
+        return;
+    std::lock_guard lock(mutex);
+    copy_slots(dst.ptr, src.ptr, count, device->GetDescriptorHandleIncrementSize(type));
+}
+
+void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D12_CPU_DESCRIPTOR_HANDLE *dst,
+                                        const UINT *ds, UINT ns, const D3D12_CPU_DESCRIPTOR_HANDLE *src, const UINT *ss,
+                                        D3D12_DESCRIPTOR_HEAP_TYPE type)
+{
+    hooks.copy.call<void>(device, nd, dst, ds, ns, src, ss, type);
+    if (!enabled || !tracked_heap(type))
+        return;
+    std::lock_guard lock(mutex);
+    const UINT stride = device->GetDescriptorHandleIncrementSize(type);
+    UINT d = 0, s = 0, di = 0, si = 0;
+    while (d < nd && s < ns) {
+        const UINT dsize = ds ? ds[d] : 1;
+        const UINT ssize = ss ? ss[s] : 1;
+        const UINT count = (std::min)(dsize - di, ssize - si);
+        copy_slots(dst[d].ptr + SIZE_T(di) * stride, src[s].ptr + SIZE_T(si) * stride, count, stride);
+        di += count;
+        si += count;
+        if (di == dsize) {
+            ++d;
+            di = 0;
+        }
+        if (si == ssize) {
+            ++s;
+            si = 0;
+        }
+    }
+}
+
+std::optional<TableSlot> scene_table(const void *blob, SIZE_T size)
+{
+    auto deserialize = reinterpret_cast<decltype(&D3D12CreateVersionedRootSignatureDeserializer)>(
+        GetProcAddress(GetModuleHandleW(L"d3d12.dll"), "D3D12CreateVersionedRootSignatureDeserializer"));
+    if (!deserialize)
+        return {};
+    ID3D12VersionedRootSignatureDeserializer *reader = nullptr;
+    if (FAILED(deserialize(blob, size, IID_PPV_ARGS(&reader))))
+        return {};
+    const D3D12_VERSIONED_ROOT_SIGNATURE_DESC *desc = nullptr;
+    std::optional<TableSlot> result;
+    if (SUCCEEDED(reader->GetRootSignatureDescAtVersion(D3D_ROOT_SIGNATURE_VERSION_1_1, &desc))) {
+        const auto &signature = desc->Desc_1_1;
+        for (UINT t = 0; t < signature.NumParameters; ++t) {
+            const auto &param = signature.pParameters[t];
+            if (param.ParameterType != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE ||
+                (param.ShaderVisibility != D3D12_SHADER_VISIBILITY_ALL &&
+                 param.ShaderVisibility != D3D12_SHADER_VISIBILITY_VERTEX))
+                continue;
+            UINT offset = 0;
+            for (UINT i = 0; i < param.DescriptorTable.NumDescriptorRanges; ++i) {
+                const auto &range = param.DescriptorTable.pDescriptorRanges[i];
+                if (range.OffsetInDescriptorsFromTableStart != D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND)
+                    offset = range.OffsetInDescriptorsFromTableStart;
+                if (range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_CBV && range.RegisterSpace == 0 &&
+                    range.BaseShaderRegister <= 4 && 4 - range.BaseShaderRegister < range.NumDescriptors)
+                    result = TableSlot{t, offset + 4 - range.BaseShaderRegister};
+                offset += range.NumDescriptors;
+            }
+        }
+    }
+    reader->Release();
+    return result;
+}
+
+HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const void *blob, SIZE_T size, REFIID iid,
+                                      void **out)
+{
+    auto hr = hooks.root.call<HRESULT>(device, mask, blob, size, iid, out);
+    if (!enabled || FAILED(hr) || !out || !*out)
+        return hr;
+    auto slot = scene_table(blob, size);
+    std::lock_guard lock(mutex);
+    auto *root = static_cast<ID3D12RootSignature *>(*out);
+    if (slot)
+        roots[root] = *slot;
+    else
+        roots.erase(root);
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE create_pso(ID3D12Device *device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc, REFIID iid,
+                                     void **out)
+{
+    auto hr = hooks.pso.call<HRESULT>(device, desc, iid, out);
+    if (enabled && SUCCEEDED(hr) && out && *out && desc) {
+        std::lock_guard lock(mutex);
+        pipelines[static_cast<ID3D12PipelineState *>(*out)] =
+            desc->DepthStencilState.DepthEnable && desc->DepthStencilState.DepthWriteMask == D3D12_DEPTH_WRITE_MASK_ALL;
+    }
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE map(ID3D12Resource *resource, UINT sub, const D3D12_RANGE *range, void **out)
+{
+    auto hr = hooks.map.call<HRESULT>(resource, sub, range, out);
+    if (enabled && SUCCEEDED(hr) && sub == 0 && out && *out) {
+        const auto desc = resource->GetDesc();
+        if (desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) {
+            std::lock_guard lock(mutex);
+            mappings[resource] = {resource->GetGPUVirtualAddress(), desc.Width, static_cast<const std::byte *>(*out)};
+        }
+    }
+    return hr;
+}
+
+void STDMETHODCALLTYPE unmap(ID3D12Resource *resource, UINT sub, const D3D12_RANGE *range)
+{
+    if (enabled && sub == 0) {
+        std::lock_guard lock(mutex);
+        mappings.erase(resource);
+    }
+    hooks.unmap.call<void>(resource, sub, range);
+}
+
+std::optional<Descriptor> scene_descriptor(const GraphicsBindings &state, TableSlot slot)
+{
+    if (slot.table >= state.tables || !state.table[slot.table])
+        return {};
+    for (UINT i = 0; i < state.heaps; ++i) {
+        auto *heap = state.heap[i];
+        const auto desc = heap->GetDesc();
+        if (desc.Type != D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+            continue;
+        ID3D12Device *device = nullptr;
+        if (FAILED(heap->GetDevice(IID_PPV_ARGS(&device))))
+            return {};
+        const UINT stride = device->GetDescriptorHandleIncrementSize(desc.Type);
+        release(device);
+        const UINT64 begin = heap->GetGPUDescriptorHandleForHeapStart().ptr;
+        const UINT64 table = state.table[slot.table];
+        if (!stride || table < begin || (table - begin) % stride)
+            continue;
+        const UINT64 index = (table - begin) / stride + slot.offset;
+        if (index >= desc.NumDescriptors)
+            continue;
+        const SIZE_T at = heap->GetCPUDescriptorHandleForHeapStart().ptr + SIZE_T(index) * stride;
+        auto it = descriptors.find(at);
+        if (it != descriptors.end())
+            return it->second;
+    }
+    return {};
+}
+
+std::optional<Coefficients> read_projection(Descriptor cbv)
+{
+    // Steam 26566308 g_scene layout from the captured draw's DXIL.
+    constexpr UINT scene_size = 0x1700, projection = 576;
+    if (cbv.size != scene_size)
+        return {};
+    const auto address = cbv.address + projection + 40;
+    for (const auto &[resource, region] : mappings) {
+        if (address < region.base)
+            continue;
+        const UINT64 offset = address - region.base;
+        std::array<float, 6> row{};
+        if (offset > region.size || region.size - offset < sizeof row)
+            continue;
+        SIZE_T read = 0;
+        if (!ReadProcessMemory(GetCurrentProcess(), region.bytes + offset, row.data(), sizeof row, &read) ||
+            read != sizeof row || !std::isfinite(row[0]) || row[1] != -1.0f || !std::isfinite(row[4]) ||
+            row[4] <= 0 || row[5] != 0.0f)
+            return {};
+        return Coefficients{row[0], row[1], row[4], row[5]};
+    }
+    return {};
+}
+
+void record_draw(ID3D12GraphicsCommandList *list)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    auto found = command_lists.find(list);
+    if (found == command_lists.end() || !found->second.target)
+        return;
+    auto &writes = found->second.writes[found->second.target];
+    GraphicsBindings state;
+    if (!graphics_bindings(list, state)) {
+        ++writes.unknown_pipeline;
+        return;
+    }
+    auto pso = pipelines.find(state.pso);
+    if (pso == pipelines.end()) {
+        ++writes.unknown_pipeline;
+        return;
+    }
+    if (!pso->second)
+        return;
+    auto root = roots.find(state.root);
+    if (root == roots.end()) {
+        ++writes.unknown_root;
+        return;
+    }
+    const auto cbv = scene_descriptor(state, root->second);
+    if (!cbv || !cbv->address) {
+        ++writes.unknown_cbv;
+        return;
+    }
+    auto projection = read_projection(*cbv);
+    if (!projection) {
+        ++writes.unknown_mapping;
+        return;
+    }
+    writes.add(*projection);
+}
+
+void STDMETHODCALLTYPE draw(ID3D12GraphicsCommandList *list, UINT v, UINT n, UINT first, UINT base)
+{
+    if (v && n)
+        record_draw(list);
+    hooks.draw.call<void>(list, v, n, first, base);
+}
+
+void STDMETHODCALLTYPE indexed(ID3D12GraphicsCommandList *list, UINT indices, UINT n, UINT first, INT base, UINT start)
+{
+    if (indices && n)
+        record_draw(list);
+    hooks.indexed.call<void>(list, indices, n, first, base, start);
+}
+
+void STDMETHODCALLTYPE indirect(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *signature, UINT max,
+                                ID3D12Resource *args, UINT64 at, ID3D12Resource *count, UINT64 count_at)
+{
+    // An indirect signature may change the bound state. Leave the batch unresolved.
+    if (enabled && max) {
+        std::lock_guard lock(mutex);
+        auto found = command_lists.find(list);
+        if (found != command_lists.end() && found->second.target)
+            ++found->second.writes[found->second.target].unknown_pipeline;
+    }
+    hooks.indirect.call<void>(list, signature, max, args, at, count, count_at);
+}
+
+}
+
+void depth_writer_target(ID3D12GraphicsCommandList *list, const D3D12_CPU_DESCRIPTOR_HANDLE *dsv)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    auto it = dsv ? descriptors.find(dsv->ptr) : descriptors.end();
+    if (it != descriptors.end() && it->second.depth && !it->second.readonly && watched(it->second.depth)) {
+        command_lists[list].target = it->second.depth;
+    } else if (auto previous = command_lists.find(list); previous != command_lists.end()) {
+        previous->second.target = nullptr;
+    }
+}
+
+void depth_writer_copy(ID3D12GraphicsCommandList *list, ID3D12Resource *source, ID3D12Resource *copy)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    auto &entry = command_lists[list];
+    entry.copy_source = source;
+    entry.copy = copy;
+}
+
+void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    const auto batch = static_cast<unsigned long long>(++submitted);
+    for (UINT index = 0; index < count && trace_left; ++index) {
+        auto it = command_lists.find(lists[index]);
+        if (it == command_lists.end())
+            continue;
+        const auto &entry = it->second;
+        for (const auto &[depth, w] : entry.writes) {
+            if (!trace_left)
+                break;
+            const auto p = w.projection.value_or(Coefficients{});
+            swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                        batch, index, static_cast<void *>(queue), static_cast<void *>(depth), w.recognized,
+                        w.unknown_pipeline, w.unknown_root, w.unknown_cbv, w.unknown_mapping, int(w.mixed),
+                        p[0], p[1], p[2], p[3]);
+            --trace_left;
+        }
+        if (entry.copy && trace_left) {
+            swofty::log("[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p", batch, index, static_cast<void *>(queue),
+                        static_cast<void *>(entry.copy), static_cast<void *>(entry.copy_source));
+            --trace_left;
+        }
+    }
+}
+
+void depth_writer_reset(ID3D12GraphicsCommandList *list)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    command_lists.erase(list);
+}
+
+bool arm_depth_writer_probe(DepthResourceFilter filter)
+{
+    ID3D12Device *device = probe_device();
+    if (!device)
+        return false;
+    ID3D12CommandAllocator *allocator = nullptr;
+    ID3D12GraphicsCommandList *list = nullptr;
+    ID3D12Resource *buffer = nullptr;
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = 256;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    bool ok = SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) &&
+              SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, nullptr, IID_PPV_ARGS(&list))) &&
+              SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer)));
+    if (ok) {
+        auto **d = *reinterpret_cast<void ***>(device);
+        auto **l = *reinterpret_cast<void ***>(list);
+        auto **r = *reinterpret_cast<void ***>(buffer);
+        ok = install(hooks.cbv, d[17], reinterpret_cast<void *>(&create_cbv), "depth writer CreateConstantBufferView") &&
+             install(hooks.dsv, d[21], reinterpret_cast<void *>(&create_dsv), "depth writer CreateDepthStencilView") &&
+             install(hooks.copy, d[23], reinterpret_cast<void *>(&copy_descriptors), "depth writer CopyDescriptors") &&
+             install(hooks.copy_simple, d[24], reinterpret_cast<void *>(&copy_simple), "depth writer CopyDescriptorsSimple") &&
+             install(hooks.root, d[16], reinterpret_cast<void *>(&create_root), "depth writer CreateRootSignature") &&
+             install(hooks.pso, d[10], reinterpret_cast<void *>(&create_pso), "depth writer CreateGraphicsPipelineState") &&
+             install(hooks.map, r[8], reinterpret_cast<void *>(&map), "depth writer Map") &&
+             install(hooks.unmap, r[9], reinterpret_cast<void *>(&unmap), "depth writer Unmap") &&
+             install(hooks.draw, l[12], reinterpret_cast<void *>(&draw), "depth writer DrawInstanced") &&
+             install(hooks.indexed, l[13], reinterpret_cast<void *>(&indexed), "depth writer DrawIndexedInstanced") &&
+             install(hooks.indirect, l[59], reinterpret_cast<void *>(&indirect), "depth writer ExecuteIndirect");
+    }
+    if (list)
+        list->Close();
+    release(buffer);
+    release(list);
+    release(allocator);
+    release(device);
+    if (!ok)
+        hooks = {};
+    watched = filter;
+    enabled.store(ok);
+    return ok;
+}
+
+}

@@ -1,6 +1,7 @@
 #include "core/render/postfx/pipeline.hpp"
 
 #include "core/diagnostics/perf.hpp"
+#include "core/render/d3d12/depth_writer_probe.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/hud/hardware_settings.hpp"
@@ -64,7 +65,13 @@ void hook_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *const *lists, d
 
 void hook_present(IDXGISwapChain3 *sc, const d3d12::Swapchain *known, void *caller) { pipeline.on_present(sc, known, caller); }
 
-void hook_reset(ID3D12GraphicsCommandList *list) { pipeline.placement.on_reset(list); }
+void hook_reset(ID3D12GraphicsCommandList *list)
+{
+    d3d12::depth_writer_reset(list);
+    pipeline.placement.on_reset(list);
+}
+
+bool watches_depth(ID3D12Resource *resource) { return (pipeline.watched.bits(resource) & W_DEPTH) != 0; }
 
 void hook_render_targets(ID3D12GraphicsCommandList *list, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE *rtvs, BOOL single)
 {
@@ -375,6 +382,9 @@ void Pipeline::setup()
     placement.state_armed = d3d12::arm_list_state();
     if (!placement.state_armed)
         swofty::log("[postfx] the command list state hooks did not arm; passes run only between the game's lists");
+    if (placement.state_armed && runtime::running_build() == runtime::build_proof::Build::steam_1_0_145 &&
+        GetEnvironmentVariableA("SWOFTY_DEPTH_WRITER_TRACE", v, sizeof v) && std::strcmp(v, "1") == 0)
+        swofty::log("[depth-writer] F1 25 Steam probe %s", d3d12::arm_depth_writer_probe(watches_depth) ? "armed" : "unavailable");
     if (!d3d12::arm_swapchain())
         swofty::log("[postfx] the swapchain hooks did not arm; toggle keys, live settings and traces are off");
     swofty::log("[postfx] %zu pass(es) and %zu texture(s) wait for the game's picture%s%s", config.passes.size(),

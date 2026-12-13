@@ -132,8 +132,18 @@ struct ListState {
     ID3D12RootSignature *graphics_root = nullptr;
     UINT tables = 0;
     UINT64 table[64] = {};
+    uint64_t live_graphics_tables = 0;
 };
 
+struct GraphicsBindings {
+    ID3D12PipelineState *pso = nullptr;
+    ID3D12RootSignature *root = nullptr;
+    UINT heaps = 0, tables = 0;
+    ID3D12DescriptorHeap *heap[2] = {};
+    UINT64 table[64] = {};
+};
+
+bool graphics_bindings(ID3D12GraphicsCommandList *list, GraphicsBindings &out);
 bool arm_list_state();
 ID3D12PipelineState *bound_pipeline(ID3D12GraphicsCommandList *list);
 bool list_state(ID3D12GraphicsCommandList *list, ListState &out);
