@@ -26,7 +26,8 @@ int64_t now_ms()
 struct Need {
     Hook hook;
     const char *row;
-    // The capabilities that need the hook; empty for every one (the engine tick, which every capability's @game has).
+    // The capabilities that need the hook; empty for every one that needs the game (the engine tick, which every such
+    // capability's @game has), so not those the loader applies.
     std::vector<const char *> caps;
 };
 
@@ -90,7 +91,8 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     for (const auto &n : needs()) {
         std::vector<std::string> caps;
         for (const auto &[name, s] : table.all())
-            if (n.caps.empty() || std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) { return name == c; }) != n.caps.end())
+            if (n.caps.empty() ? !loader_applied(name)
+                               : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) { return name == c; }) != n.caps.end())
                 caps.push_back(name);
         bool wanted = false;
         for (const auto &c : caps)

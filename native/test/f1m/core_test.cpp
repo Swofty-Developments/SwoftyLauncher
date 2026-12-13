@@ -548,6 +548,25 @@ static void core_start()
     }
     {
         Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"track.slots\"]", "{\"swofty.tracks\": [\"track.slots\"]}"));
+        g.env.track_slots = "ok";
+        g.env.track_slot_list = {{"Autopolis", 29}};
+        Core c;
+        c.start(g.env);
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["game"].as_string() == std::string("unavailable: ") + NO_GAME_NEEDED &&
+                   hello["capabilities"]["track.slots"].as_string() == "unavailable: track.slots.enum_params",
+               "an arm of only track.slots starts the core, and its hello says game is off: nothing armed needs it");
+        auto lines = check::read(g.env.saved_dir / "Swofty" / "native.log");
+        expect(has(lines, std::string("game thread queue: unavailable: ") + NO_GAME_NEEDED) &&
+                   has(lines, "track.slots (the loader, before the game started): ok"),
+               "the log says the queue is off for that, and what the loader did");
+        c.stop();
+        f1m::log().close();
+    }
+    {
+        Game g(STEAM);
         check::write(g.env.native_dir / "session.json", grant_json(NOW - 7200, NOW - 3600, "[\"race.puppet\"]"));
         Core c;
         c.start(g.env);

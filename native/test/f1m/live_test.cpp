@@ -117,12 +117,23 @@ f1m::Arm arm_all()
     return a;
 }
 
-// The table with every signature row resolved and every pending row missing.
-f1m::CapabilityTable table()
+f1m::Arm arm_of(std::vector<std::string> caps)
+{
+    f1m::Arm a;
+    a.capabilities = std::move(caps);
+    a.addons.push_back({"swofty.tracks", a.capabilities});
+    return a;
+}
+
+// The table with every signature row resolved and every pending row missing, for `arm` (every capability by
+// default); with `slots`, the loader said track.slots went in.
+f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false)
 {
     f1m::TableInputs in;
     in.build = "Steam 1.11.0";
-    in.arm = arm_all();
+    in.arm = arm;
+    if (slots)
+        in.loader["track.slots"] = "ok";
     in.row_missing = [](const std::string &row) {
         for (const auto &r : SWOFTY_F1M_SITE_ROWS)
             if (row == r.id)
@@ -317,6 +328,37 @@ static void hooks()
         auto t = table();
         l.start(nullptr, rows, t, nullptr, [](const std::string &) {});
         expect(t.status("race.read").reason == "hook UGameEngine::Tick: no game to hook", "with no game, nothing is hooked");
+    }
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"track.slots"}), true);
+        std::vector<std::string> lines;
+        l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+        expect(p.hooks.empty() && lines.empty(), "an arm of only track.slots puts no hook in the game");
+        expect(t.status("track.slots").ok() && t.status("game").reason == NO_GAME_NEEDED,
+               "track.slots keeps the loader's ok, and game is off: no capability that needs the game is armed");
+        expect(!game_queue().available() && game_queue().post(nullptr).reason == NO_GAME_NEEDED,
+               "the queue is off with game's reason");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::engine_tick};
+        Live l;
+        auto t = table(arm_of({"track.slots", "race.read"}), true);
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(t.status("track.slots").ok() && !t.status("race.read").ok() && !t.status("game").ok(),
+               "an engine tick that does not go in leaves track.slots, which the loader applied, as it was");
+    }
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"track.slots", "race.read"}), true);
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(p.hooks.size() == 2 && p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick),
+               "track.slots with race.read puts in the engine tick and the race tick, and nothing else");
+        expect(t.status("game").ok() && t.status("race.read").ok() && t.status("track.slots").ok() && game_queue().available(),
+               "with race.read armed, game is ok and the queue is on");
     }
 }
 

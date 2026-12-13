@@ -63,6 +63,14 @@ const std::vector<CapabilityDef> &capability_defs()
 
 bool loader_applied(std::string_view capability) { return capability == "track.slots"; }
 
+bool needs_game(const Arm &arm)
+{
+    for (const auto &c : arm.capabilities)
+        if (!loader_applied(c))
+            return true;
+    return false;
+}
+
 const CapabilityDef *capability_def(std::string_view name)
 {
     for (const auto &d : capability_defs())
@@ -84,6 +92,8 @@ void CapabilityTable::compute(const TableInputs &in, const std::vector<Capabilit
             s = Status::unavailable("conflicting mod " + in.conflict);
         } else if (!in.arm.armed(d.name)) {
             s = Status::unavailable("not armed (no addon on asks for it)");
+        } else if (d.name == "game" && !needs_game(in.arm)) {
+            s = Status::unavailable(NO_GAME_NEEDED);
         } else {
             for (const auto &row : d.rows) {
                 std::string why = in.row_missing ? in.row_missing(row) : std::string("not resolved");
