@@ -73,6 +73,13 @@ define([], function () {
         });
     }
 
+    var DIFFICULTY = ["veryEasy", "easy", "medium", "hard", "veryHard"];
+
+    function difficulty(n) {
+        var d = DIFFICULTY[Number(n)];
+        return d === undefined ? undefined : d;
+    }
+
     function seasonsApi(std) {
         var career = std.career;
         if (!career || typeof career.newCareer !== "function" || typeof career.load !== "function")
@@ -88,8 +95,8 @@ define([], function () {
                         firstName: m.first,
                         lastName: m.last,
                         guidance: s.first_time_guidance,
-                        raceAI: s.race_sim_ai_difficulty,
-                        carDevelopment: s.car_dev_difficulty,
+                        raceAI: difficulty(s.race_sim_ai_difficulty),
+                        carDevelopment: difficulty(s.car_dev_difficulty),
                     },
                 });
             },
@@ -132,10 +139,10 @@ define([], function () {
                 return fail("create", "the launcher's new career has no team or manager");
             return Promise.resolve().then(function () { return api.newCareer(intent); })
                 .then(function (made) {
-                    var slot = made && made.slot;
-                    if (!slot || !SLOT.test(String(slot)))
-                        return fail("save", "the game did not report the new slot");
-                    return report("/room/created", String(slot), "created");
+                    var slot = made && made.slot ? String(made.slot) : null;
+                    if (slot !== null && !SLOT.test(slot))
+                        return fail("save", "the game reported a slot name the launcher can't use");
+                    return report("/room/created", slot, "created");
                 }, function (e) { return fail("create", (e && e.message) || e); });
         }
 

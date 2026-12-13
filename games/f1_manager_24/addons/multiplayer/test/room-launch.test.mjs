@@ -117,9 +117,17 @@ test("a career that never opens posts failed, not loaded", async () => {
     assert.equal(calls.posts[0][1].step, "load");
 });
 
-test("a new career with no slot reported fails at save", async () => {
+test("a new career whose slot the game did not name is reported with a null slot for the launcher to find", async () => {
     const { launch, calls } = rig(create, {
         api: () => ({ newCareer: () => Promise.resolve({ slot: null }), load: () => Promise.resolve() }),
+    });
+    assert.equal(await launch.run(), "created");
+    assert.deepEqual(plain(calls.posts), [["/room/created", { slot: null }]]);
+});
+
+test("a slot name the launcher can't use fails at save", async () => {
+    const { launch, calls } = rig(create, {
+        api: () => ({ newCareer: () => Promise.resolve({ slot: "../x" }), load: () => Promise.resolve() }),
     });
     assert.equal(await launch.run(), "failed");
     assert.equal(calls.posts[0][1].step, "save");
@@ -157,6 +165,16 @@ test("the seasons adapter maps the launcher's settings onto std.career.newCareer
     await api.newCareer(create);
     assert.deepEqual(plain(seen), {
         team: 3, show: false,
-        settings: { firstName: "Ada", lastName: "Lovelace", guidance: false, raceAI: 2, carDevelopment: 1 },
+        settings: { firstName: "Ada", lastName: "Lovelace", guidance: false, raceAI: "medium", carDevelopment: "easy" },
     });
+});
+
+test("the adapter maps every difficulty number to the game's names and leaves others unset", async () => {
+    const seen = [];
+    const api = seasonsApi({ career: { newCareer: (o) => { seen.push(o.settings); return Promise.resolve({ slot: "s" }); }, load: () => Promise.resolve() } });
+    for (const n of [0, 1, 2, 3, 4, 9]) {
+        await api.newCareer({ ...create, settings: { ...create.settings, race_sim_ai_difficulty: n, car_dev_difficulty: 4 - (n % 5) } });
+    }
+    assert.deepEqual(seen.map((x) => x.raceAI ?? null), ["veryEasy", "easy", "medium", "hard", "veryHard", null]);
+    assert.deepEqual(seen.map((x) => x.carDevelopment ?? null), ["veryHard", "hard", "medium", "easy", "veryEasy", "veryEasy"]);
 });
