@@ -88,6 +88,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
         Vec::new()
     }
 
+    /// The career types of the game's saves and addons in the data folder `root` ([`Addons::careers`]).
+    fn careers(_root: &Path) -> super::Careers {
+        super::Careers::default()
+    }
+
     /// Sets one of the core's options in the data folder `root` ([`Addons::set_core_option`]).
     fn set_core_option(_root: &Path, id: &str, _value: serde_json::Value) -> Result<()> {
         Err(Error::Other(format!("this game's core has no option {id}")))
@@ -667,6 +672,10 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn core_problems(&self, root: &Path) -> Vec<String> {
         M::core_problems(root)
+    }
+
+    fn careers(&self, root: &Path) -> super::Careers {
+        M::careers(root)
     }
 
     fn set_core_option(&self, root: &Path, id: &str, value: serde_json::Value) -> Result<()> {

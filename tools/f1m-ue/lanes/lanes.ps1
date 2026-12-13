@@ -2,7 +2,7 @@
 $F1m = 'C:\f1m'
 $Tools = "$F1m\tools"
 $Queue = "$F1m\queue"
-$LaneNames = @('port-ue', 'port-prod-1', 'port-prod-2', 'port-prod-3')
+$LaneNames = @('port-ue', 'port-prod-1', 'port-prod-2', 'port-prod-3', 'seasons-cars')
 $Engine = 'C:\UE'
 $GameConfig = "$F1m\game-config"
 $Template = "$F1m\F1Manager24"

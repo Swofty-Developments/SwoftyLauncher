@@ -180,6 +180,50 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
+        about = "Add a round at a track (a stock track may be there twice) on --date of the current season, in any season state, and write the save back after a backup. A custom track's slot is made ready first"
+    )]
+    AddRound {
+        save: String,
+        #[arg(help = "The track: its id or its name, a custom track's included")]
+        track: String,
+        #[arg(long, help = "The race day as YYYY-MM-DD; a Saturday or Sunday")]
+        date: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Make a track (a custom track's slot is readied first) race every season from the next one on, in --week of the year; --remove stops it"
+    )]
+    EverySeason {
+        save: String,
+        track: String,
+        #[arg(long, default_value_t = 0)]
+        week: i64,
+        #[arg(long)]
+        remove: bool,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Take a round that hasn't started off the current season and write the save back after a backup"
+    )]
+    RemoveRound {
+        save: String,
+        race: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Move the rounds a track addon of the old kind left at Sochi (16) or Paul Ricard (8) to the addon's own id, after a backup; --pick SLOT=ID answers a slot more than one addon had"
+    )]
+    MigrateSlots {
+        save: String,
+        #[arg(long, help = "SLOT=ID, e.g. 8=44 for Saudi Arabia Reverse")]
+        pick: Vec<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
         about = "Ready a save for races in an installed track addon's slot: give it the slot's rows a career started with that addon on has, keeping the career's own, then write it back after a backup"
     )]
     PrepareTrack {
@@ -326,13 +370,20 @@ impl Execute for CareerCommand {
         match self {
             Self::List { dir } => {
                 let dir = folder(dir)?;
-                let listed = saves::list(&dir);
+                let listed = saves::career_type::typed(root, saves::list(&dir));
                 if listed.is_empty() {
                     println!("no career saves in {}", dir.display());
                 }
                 for l in listed {
                     let career = l.meta.as_ref().map_or_else(String::new, describe);
-                    println!("{:12} {}  {career}", l.name, stamp(l.modified));
+                    let kind = l
+                        .career
+                        .as_ref()
+                        .map_or_else(String::new, |c| match c.addon.as_deref() {
+                            Some(addon) if !c.is_stock() => format!("{} ({addon})", c.name),
+                            _ => c.name.clone(),
+                        });
+                    println!("{:12} {}  {kind}  {career}", l.name, stamp(l.modified));
                 }
             }
             Self::Show {
@@ -554,6 +605,82 @@ impl Execute for CareerCommand {
                     .transpose()?;
                 let made = career.add_race(track, day)?;
                 write(root, &mut career, &made)?;
+            }
+            Self::AddRound {
+                save,
+                track,
+                date,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let customs = swap::customs(root);
+                career.name_tracks(&customs)?;
+                let track = choice_id(&career.swap_offer(&customs)?, &track)?;
+                let day = names::day(&date).with_context(|| format!("{date} is not a YYYY-MM-DD date"))?;
+                let (race, made) = career.add_round(track, day, &customs)?;
+                println!("round added: race {race}");
+                write(root, &mut career, &made)?;
+            }
+            Self::EverySeason {
+                save,
+                track,
+                week,
+                remove,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let customs = swap::customs(root);
+                career.name_tracks(&customs)?;
+                let track = choice_id(&career.swap_offer(&customs)?, &track)?;
+                let made = match remove {
+                    true => career.remove_from_every_season(track)?,
+                    false => career.add_to_every_season(track, week, &customs)?,
+                };
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRound { save, race, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_round(race)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::MigrateSlots { save, pick, dir } => {
+                let path = locate(&save, dir)?;
+                let answers = pick
+                    .iter()
+                    .map(|p| {
+                        let (a, b) = p.split_once('=').with_context(|| format!("{p} is not SLOT=ID"))?;
+                        Ok((a.parse::<i64>()?, b.parse::<i64>()?))
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                let done = careers::migrate_stock_slot_rounds(root, &path, &answers)?;
+                for (from, to) in &done.moved {
+                    println!(
+                        "track {from} -> {to}: races {:?}, and the career's records",
+                        done.races
+                    );
+                }
+                for q in &done.questions {
+                    let options: Vec<String> = q
+                        .options
+                        .iter()
+                        .map(|o| format!("{}={} ({})", q.slot, o.to, o.name))
+                        .collect();
+                    println!(
+                        "slot {} (races {:?}) is ambiguous: --pick one of {}",
+                        q.slot,
+                        q.races,
+                        options.join(", ")
+                    );
+                }
+                if !done.waiting.is_empty() {
+                    println!("weekend started, left for later: {:?}", done.waiting);
+                }
+                if let Some(b) = done.backup {
+                    println!("backup: {}", b.display());
+                }
             }
             Self::PrepareTrack { save, addon, dir } => {
                 let path = locate(&save, dir)?;

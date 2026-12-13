@@ -28,7 +28,7 @@ const ROOMS_EVERY: Duration = Duration::from_secs(20);
 /// How long a watcher that couldn't be set up waits before it is tried again.
 const ARM_RETRY: Duration = Duration::from_secs(30);
 /// The most players a room seats: the ten Formula 1 teams.
-const SEATS: u32 = 10;
+pub(crate) const SEATS: u32 = 10;
 
 /// Who may use the section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +140,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) code: Entity<InputState>,
     pub(crate) scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
+    pub(crate) shown: super::manager_shown::Shown,
 }
 
 impl ManagerRooms {
@@ -163,6 +164,7 @@ impl ManagerRooms {
             code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
             scroll: ScrollHandle::new(),
             smooth: Default::default(),
+            shown: Default::default(),
         }
     }
 }
@@ -313,13 +315,21 @@ pub(crate) fn synced_line(room: &Room, now: i64) -> String {
     if room.status.is_empty() || room.at <= 0 {
         return tr("Not synced yet.").to_owned();
     }
-    let mins = (now - room.at).max(0) / 60;
-    let ago = match mins {
+    format!(
+        "{} · {}",
+        sentence(&room.status).trim_end_matches('.'),
+        ago(room.at, now)
+    )
+}
+
+/// How long ago `at` was at `now`, both in Unix seconds: "just now", "4 min ago", "2 h ago".
+pub(crate) fn ago(at: i64, now: i64) -> String {
+    let mins = (now - at).max(0) / 60;
+    match mins {
         0 => tr("just now").to_owned(),
         1..60 => trf!("{count} min ago", count = mins),
         _ => trf!("{count} h ago", count = mins / 60),
-    };
-    format!("{} · {ago}", sentence(&room.status).trim_end_matches('.'))
+    }
 }
 
 impl Shell {
@@ -396,6 +406,9 @@ impl Shell {
     /// Keeps the module's room watcher running while this launcher is in a room and signed in, and the page's view
     /// of the room current. Runs each second.
     pub(crate) fn manager_tick(&mut self, cx: &mut Context<Self>) {
+        if super::manager_preview::hold(self, cx) {
+            return;
+        }
         let token = self.manager_token();
         if let Some(t) = &token
             && mp::loaded().is_none()
@@ -452,6 +465,9 @@ impl Shell {
         }
         self.career_lease(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
+        if shown {
+            self.manager_read_logos(cx);
+        }
         let due = self.manager.rooms_read.is_none_or(|t| t.elapsed() >= ROOMS_EVERY);
         if shown && due && self.manager.view.room.is_none() {
             self.manager_list(cx);
@@ -498,6 +514,7 @@ impl Shell {
     /// Opens the section: the open rooms read again.
     pub(crate) fn enter_manager_rooms(&mut self, cx: &mut Context<Self>) {
         self.manager.rooms_read = None;
+        self.manager_read_shown(cx);
         self.manager_tick(cx);
     }
 

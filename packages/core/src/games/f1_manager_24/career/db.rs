@@ -173,7 +173,8 @@ impl Db {
         db.conn
             .execute_batch(
                 "PRAGMA temp_store = MEMORY; \
-                 CREATE TEMP TABLE track_names (TrackID INTEGER PRIMARY KEY, Name TEXT NOT NULL)",
+                 CREATE TEMP TABLE track_names (TrackID INTEGER PRIMARY KEY, Name TEXT NOT NULL); \
+                 CREATE TEMP TABLE added_rounds (RaceID INTEGER PRIMARY KEY)",
             )
             .map_err(sql)?;
         Ok(db)

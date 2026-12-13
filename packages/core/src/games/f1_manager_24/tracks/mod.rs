@@ -8,6 +8,7 @@ pub mod cameras;
 pub mod careers;
 pub mod component;
 pub mod generate;
+pub mod loading;
 pub mod minimap;
 pub mod reverse;
 pub mod strings;
@@ -192,8 +193,8 @@ impl Slot {
     }
 }
 
-/// Why the `track` records of the addon folder `dir` aren't ready to play: a track in a stock track's own slot takes
-/// its place in every career, the ones the player already has too, and a track with an id of its own needs what this
+/// Why the `track` records of the addon folder `dir` aren't ready to play: a track in a stock track's own slot needs
+/// an update, since a track only adds a track of its own id, and a track with an id of its own needs what this
 /// launcher doesn't have yet ([`NEW_SLOTS`]). In slot order, each once.
 pub fn not_ready(dir: &Path) -> Vec<NotReady> {
     let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
@@ -218,9 +219,7 @@ pub fn not_ready(dir: &Path) -> Vec<NotReady> {
                         .unwrap_or(0) as u32;
                     Some((id, NotReady::NewTrackId(id)))
                 }
-                Some(key) => Slot::by_key(key)
-                    .filter(|s| s.raced)
-                    .map(|s| (s.id, NotReady::StockTrack(s.key.to_owned()))),
+                Some(key) => Slot::by_key(key).map(|s| (s.id, NotReady::StockTrack(s.key.to_owned()))),
                 None => None,
             };
             out.extend(why.filter(|w| !out.contains(w)));
@@ -372,9 +371,9 @@ const KEYS: [(&str, Field); 6] = [
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Calendar {
-    /// The stock race whose calendar week the track takes in new careers; that track stays in the game, out of the
-    /// default calendar.
-    pub replaces: String,
+    /// Refused: a track never takes a stock race's place.
+    #[serde(default)]
+    pub replaces: Option<String>,
     #[serde(default)]
     pub sprint: Option<bool>,
 }
@@ -425,7 +424,8 @@ impl Track {
             .collect()
     }
 
-    /// Its slot and its base track, which has to be a stock track with a level.
+    /// Its slot, which is always a track of its own id past the stock tracks, and its base track, which has to be a
+    /// stock track with a level.
     pub fn slots(&self) -> Result<(&'static Slot, &'static Slot)> {
         let slot = match self.slot.as_str() {
             "new" => self.id.and_then(Slot::new_id).ok_or_else(|| {
@@ -434,7 +434,13 @@ impl Track {
                     MAX_ID + 1
                 ))
             })?,
-            key => Slot::by_key(key).ok_or_else(|| Error::Other(format!("no slot \"{key}\"")))?,
+            key if Slot::by_key(key).is_some() => {
+                return Err(Error::Other(format!(
+                    "this track needs an update: it takes the game's own {key} slot, and a track only adds a track of \
+                     its own id now"
+                )));
+            }
+            key => return Err(Error::Other(format!("no slot \"{key}\""))),
         };
         let base = Slot::by_key(&self.base)
             .filter(|b| b.raced)
@@ -483,6 +489,26 @@ impl Applier for Tracks {
                 Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
         }
+        let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
+        let mut clash = Vec::new();
+        for p in &planned {
+            if let Some(first) = claimed.insert(p.slot.id, p.record.id.as_str()) {
+                clash.push((p.slot.id, first.to_owned(), p.record.id.clone()));
+            }
+        }
+        for (id, first, second) in &clash {
+            for p in planned.iter().filter(|p| p.slot.id == *id) {
+                out.left_out(
+                    &p.record.addon,
+                    format!(
+                        "{}: {}: track {} is left out: {first} and {second} both take the track id {id}; turn one of \
+                         them off",
+                        p.record.addon, p.record.file, p.record.key
+                    ),
+                );
+            }
+        }
+        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id));
         let mut built = Vec::new();
         for mut p in planned {
             if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
@@ -563,11 +589,13 @@ impl Applier for Tracks {
                  stock names: {e}"
             )),
         }
+        let mut listed = Vec::new();
         for p in &built {
             pictures(p, out);
             names(p, out);
             if p.slot.native() {
-                out.track_slots.push((p.slot.name.to_owned(), p.slot.id));
+                out.track_slots
+                    .push((p.slot.name.to_owned(), p.slot.id, p.base.id));
             }
             out.lines.push(format!(
                 "track: {} \"{}\" in the {} slot, built from {} ({})",
@@ -604,13 +632,26 @@ impl Applier for Tracks {
                     }
                 ));
             }
-            if p.track.art.contains_key("loading") {
-                out.warnings.push(format!(
-                    "{}: {}: track {}: the loading art isn't applied yet; the {} slot shows the game's own",
-                    p.record.addon, p.record.file, p.record.key, p.slot.key
-                ));
+            if let Some(rel) = p.track.art.get("loading") {
+                match loading_art(p, rel, cx) {
+                    Ok(Some(package)) if p.slot.is_new() => listed.push((p, rel, package)),
+                    Ok(Some(package)) => {
+                        out.packages.push(package);
+                        out.lines.push(format!("track: {} shows {rel} while it loads", p.record.id));
+                    }
+                    Ok(None) => out.warnings.push(format!(
+                        "{}: {}: track {}: the {} slot shows the game's generic loading picture, which the startup \
+                         screen shares, so {rel} isn't applied",
+                        p.record.addon, p.record.file, p.record.key, p.slot.key
+                    )),
+                    Err(e) => out.warnings.push(format!(
+                        "{}: {}: track {}: the loading art is left out: {e}",
+                        p.record.addon, p.record.file, p.record.key
+                    )),
+                }
             }
         }
+        list_loading(listed, cx, out);
     }
 }
 
@@ -642,13 +683,11 @@ fn plan<'a>(r: &'a Record, cx: &'a Ctx) -> Result<Planned<'a>> {
     let track: Track = serde_json::from_value(r.data.clone())
         .map_err(|e| Error::Other(format!("its data doesn't read as a track: {e}")))?;
     let (slot, base) = track.slots()?;
-    if let Some(c) = &track.calendar
-        && !Slot::by_key(&c.replaces).is_some_and(|s| s.raced)
-    {
-        return Err(Error::Other(format!(
-            "calendar.replaces \"{}\" is not a race in the stock calendar",
-            c.replaces
-        )));
+    if track.calendar.as_ref().is_some_and(|c| c.replaces.is_some()) {
+        return Err(Error::Other(
+            "calendar.replaces would take a stock race off the calendar, which a track no longer does"
+                .to_owned(),
+        ));
     }
     let index = cx
         .on
@@ -699,41 +738,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
         Layout::Base => stock.clone(),
         layout => {
             let zen = Zen::parse(&stock)?;
-            let at = zen
-                .exports()
-                .iter()
-                .position(|e| e.name == "RaceTrackSpline")
-                .ok_or_else(|| Error::Other(format!("{rel} has no RaceTrackSpline export")))?;
-            let line = match layout {
-                Layout::Reverse => {
-                    reverse::reverse(&component::Component::parse(zen.export_data(at)?)?).to_bytes()
-                }
-                Layout::File(file) => {
-                    let line = addon_file(&p.addon.dir, file)?;
-                    let parsed = component::Component::parse(&line)
-                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    generate::fits(&parsed).map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    line
-                }
-                Layout::Line(file) => {
-                    let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
-                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    let base = component::Component::parse(zen.export_data(at)?)?;
-                    let built =
-                        generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    lap = Some(match &source {
-                        generate::Source::Ai(ai) => ai.lap.clone(),
-                        generate::Source::Splice(_) => built
-                            .nodes
-                            .iter()
-                            .take(built.track_nodes as usize)
-                            .map(|n| n.pos)
-                            .collect(),
-                    });
-                    built.to_bytes()
-                }
-                Layout::Base => unreachable!("the base layout keeps the level"),
-            };
+            let at = spline_at(&zen, &rel)?;
+            let (line, shape) = layout_line(p, &zen, at, layout)?;
+            lap = shape;
             zen.replace_export(at, &line)?
         }
     };
@@ -764,6 +771,121 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     }))
 }
 
+fn spline_at(zen: &Zen, rel: &str) -> Result<usize> {
+    zen.exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .ok_or_else(|| Error::Other(format!("{rel} has no RaceTrackSpline export")))
+}
+
+type Lap = Vec<[f64; 3]>;
+
+fn layout_line(p: &Planned, zen: &Zen, at: usize, layout: &Layout) -> Result<(Vec<u8>, Option<Lap>)> {
+    let mut lap = None;
+    let line = match layout {
+        Layout::Reverse => reverse::reverse(&component::Component::parse(zen.export_data(at)?)?).to_bytes(),
+        Layout::File(file) => {
+            let line = addon_file(&p.addon.dir, file)?;
+            let parsed =
+                component::Component::parse(&line).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            generate::fits(&parsed).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            line
+        }
+        Layout::Line(file) => {
+            let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
+                .map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            let base = component::Component::parse(zen.export_data(at)?)?;
+            let built = generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            lap = Some(match &source {
+                generate::Source::Ai(ai) => ai.lap.clone(),
+                generate::Source::Splice(_) => built
+                    .nodes
+                    .iter()
+                    .take(built.track_nodes as usize)
+                    .map(|n| n.pos)
+                    .collect(),
+            });
+            built.to_bytes()
+        }
+        Layout::Base => unreachable!("the base layout keeps the level"),
+    };
+    Ok((line, lap))
+}
+
+/// The slot's lap length over its base's, from the two race lines; 1 when the slot keeps the base's line.
+fn lap_ratio(p: &Planned, cx: &Ctx) -> Result<f64> {
+    let layout = p.track.layout();
+    if layout == Layout::Base {
+        return Ok(1.0);
+    }
+    let rel = p.base.level();
+    let stock = cx.stock.package(&rel)?;
+    let zen = Zen::parse(&stock)?;
+    let at = spline_at(&zen, &rel)?;
+    let base = reverse::lap_metres(&component::Component::parse(zen.export_data(at)?)?);
+    let (line, _) = layout_line(p, &zen, at, &layout)?;
+    let own = reverse::lap_metres(&component::Component::parse(&line)?);
+    Ok(own / base)
+}
+
+/// Lists each new-id track's loading picture in the loading screen's settings and ships the pictures with them, or
+/// warns for each when the settings can't take them.
+fn list_loading(listed: Vec<(&Planned, &String, Package)>, cx: &Ctx, out: &mut Out) {
+    if listed.is_empty() {
+        return;
+    }
+    let own = listed
+        .iter()
+        .map(|(p, ..)| (p.slot.id, loading::own(p.slot.folder).2))
+        .collect();
+    match cx
+        .stock
+        .file(loading::CONFIG)
+        .and_then(|ini| loading::images(&ini, &own))
+    {
+        Ok(ini) => {
+            out.files.push((loading::CONFIG.to_owned(), ini));
+            for (p, rel, package) in listed {
+                out.packages.push(package);
+                out.lines.push(format!(
+                    "track: {} shows {rel} while it loads (the loading screen's picture {})",
+                    p.record.id, p.slot.id
+                ));
+            }
+        }
+        Err(e) => {
+            for (p, ..) in listed {
+                out.warnings.push(format!(
+                    "{}: {}: track {}: the loading art is left out: {e}",
+                    p.record.addon, p.record.file, p.record.key
+                ));
+            }
+        }
+    }
+}
+
+/// The slot's loading picture showing the addon's PNG `rel`: the slot's own, or for a slot past the stock tracks a copy
+/// of [`loading::TEMPLATE`]'s under a name of its own; `None` when the slot shares the generic one.
+fn loading_art(p: &Planned, rel: &str, cx: &Ctx) -> Result<Option<Package>> {
+    let id = if p.slot.is_new() {
+        loading::TEMPLATE
+    } else {
+        p.slot.id
+    };
+    let Some(stock_path) = loading::package(id) else {
+        return Ok(None);
+    };
+    let mut data = loading::texture(&cx.stock.package(&stock_path)?, &addon_file(&p.addon.dir, rel)?)?;
+    let mut path = stock_path.clone();
+    if p.slot.is_new() {
+        let (own_path, name, _) = loading::own(p.slot.folder);
+        data = Zen::parse(&data)?.rename(&name)?;
+        path = own_path;
+    }
+    let store = Some(cx.stock.store_entry(&stock_path)?);
+    Ok(Some(Package { path, data, store }))
+}
+
 /// The race-sim data assets with every slot's entries taken from its base and its sessions at the record's time of
 /// day.
 fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
@@ -772,13 +894,20 @@ fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
         .iter()
         .filter_map(|p| Some((p.slot, p.track.time_of_day?)))
         .collect();
+    let mut scales: Vec<(&Slot, f64)> = Vec::new();
+    for p in built {
+        let ratio = lap_ratio(p, cx).map_err(|e| Error::Other(format!("{}: {e}", p.record.key)))?;
+        if (ratio - 1.0).abs() > 1e-4 {
+            scales.push((p.slot, ratio));
+        }
+    }
     let mut out = Vec::new();
     for rel in [assets::TRACK_DATA, assets::AUTOGENERATED] {
         let stock = cx.stock.package(rel)?;
         let data = if rel == assets::TRACK_DATA {
-            assets::track_data(&stock, &pairs, &times)
+            assets::track_data(&stock, &pairs, &times, &scales)
         } else {
-            assets::autogenerated(&stock, &pairs)
+            assets::autogenerated(&stock, &pairs, &scales)
         }
         .map_err(|e| Error::Other(format!("{rel}: {e}")))?;
         if data != stock {
@@ -948,27 +1077,14 @@ fn slot_changes(
              Disabled) SELECT {id}, {weather}, WeekOfYear, WeekendType, StartingWeekDay, 1 FROM Races_Templates \
              WHERE TrackID = {from}"
         ));
-    } else if slot != base {
-        templates.push(format!(
-            "UPDATE Races_Templates SET ({weather}) = (SELECT {weather} FROM Races_Templates WHERE TrackID = {from}) \
-             WHERE TrackID = {id}"
-        ));
     }
-    if let (Some(c), Target::Game) = (&track.calendar, target) {
-        let taken = Slot::by_key(&c.replaces).map_or(0, |s| s.id);
-        if taken != id {
-            templates.push(format!(
-                "UPDATE Races_Templates SET (WeekOfYear, WeekendType, StartingWeekDay, Disabled) = \
-                 (SELECT WeekOfYear, WeekendType, StartingWeekDay, 0 FROM Races_Templates WHERE TrackID = {taken}) \
-                 WHERE TrackID = {id}; UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = {taken}"
-            ));
-        }
-        if let Some(sprint) = c.sprint {
-            templates.push(format!(
-                "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {id}",
-                i32::from(sprint)
-            ));
-        }
+    if let (Some(c), Target::Game) = (&track.calendar, target)
+        && let Some(sprint) = c.sprint
+    {
+        templates.push(format!(
+            "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {id}",
+            i32::from(sprint)
+        ));
     }
     if !templates.is_empty() {
         out.push(("races_templates".to_owned(), Change::Sql(templates)));

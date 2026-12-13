@@ -33,6 +33,9 @@ enum class Hook {
     // career.humans.ai_team_filter_site: the lea that loads BuildAITeamList's filter, pointed at a relay to
     // Live::on_ai_team_filter, with `target` the game's filter.
     ai_team_filter,
+    // race.ai_setup: the AI strategist's setup, where it picks its per-track tables by track id; Live::on_ai_setup_track
+    // names the id it sees.
+    ai_setup,
 };
 
 const char *hook_name(Hook h);

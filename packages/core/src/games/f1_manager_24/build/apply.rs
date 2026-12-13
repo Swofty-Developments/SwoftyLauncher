@@ -40,8 +40,8 @@ pub struct Out {
     /// The records left out that Play won't start the game without, which are warnings too.
     pub dropped: Vec<Dropped>,
     /// The tracks built past the game's stock ids that only Swofty Std native's `track.slots` makes known, as their
-    /// `ERaceTrack` name (without the `ERaceTrack::`) and id.
-    pub track_slots: Vec<(String, u32)>,
+    /// `ERaceTrack` name (without the `ERaceTrack::`), id and the stock track they are built from.
+    pub track_slots: Vec<(String, u32, u32)>,
 }
 
 impl Out {

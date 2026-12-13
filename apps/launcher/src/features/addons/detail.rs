@@ -151,6 +151,7 @@ impl Shell {
             .children(self.problem_list(id, p, cx))
             .children(self.side_core_problems(id))
             .child(main)
+            .children(self.side_careers_block(id, p))
             .into_any_element()
     }
 

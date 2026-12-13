@@ -33,12 +33,16 @@ impl Shell {
             return;
         }
         self.save_editor.listing = true;
+        let root = self.store.root.clone();
         cx.spawn(async move |this, cx| {
             let (folder, listed) = cx
                 .background_executor()
                 .spawn(async move {
                     let folder = saves::folder();
-                    let listed = folder.as_deref().map(saves::list).unwrap_or_default();
+                    let listed = folder
+                        .as_deref()
+                        .map(|f| saves::career_type::typed(&root, saves::list(f)))
+                        .unwrap_or_default();
                     (folder, listed)
                 })
                 .await;

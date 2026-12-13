@@ -34,8 +34,8 @@ def log(msg):
 
 def make(path, cls):
     lib = unreal.EditorAssetLibrary
-    if path.startswith('/Game/SwoftyTracks/'):
-        raise ValueError(f'{path}: stand-ins never go under /Game/SwoftyTracks/, which is shipped')
+    if path.startswith(('/Game/SwoftyTracks/', '/Game/Swofty/')):
+        raise ValueError(f'{path}: stand-ins never go under /Game/SwoftyTracks/ or /Game/Swofty/, which ship')
     if lib.does_asset_exist(path):
         existing = lib.load_asset(path)
         if lib.get_metadata_tag(existing, TAG) != '1':

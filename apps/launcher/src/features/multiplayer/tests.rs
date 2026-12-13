@@ -8,7 +8,7 @@ use swofty_core::online::multiplayer::types::{
 
 use super::model::{
     GameState, OwnPrint, Start, Tile, Tone, content_check, content_word, exit_leaves, exit_notice, joined,
-    member_word, refusal, refusal_text, restart_ok_text, room_meta, room_tiles, round_trip_ms,
+    member_word, refusal, refusal_text, restart_ok_text, room_meta_players, room_tiles, round_trip_ms,
 };
 use super::model::{
     RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fix_lines, game_after_room,
@@ -196,7 +196,7 @@ fn own(digest: &str, addons: &[(&str, &str)]) -> OwnPrint {
 
 #[test]
 fn describes_a_room_and_strips_its_addons_without_the_built_in_ones() {
-    assert_eq!(room_meta(&room(3, 8, None)), "swofty \u{00b7} 3/8 players");
+    assert_eq!(room_meta_players(&room(3, 8, None)), "3/8 players");
     let names = |r: &RoomSummary| {
         room_tiles(r, None)
             .into_iter()

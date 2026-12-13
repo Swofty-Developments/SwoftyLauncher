@@ -57,8 +57,8 @@ and loading art are documented with the build).
 | `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element when the game draws it, `overlay` hides the stock element and keeps the component drawn in that element's area (below) for the whole view, also when the game wouldn't show the element, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
-| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
-| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
+| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice`, `slider` or `text` (a free string, read-only in the menu). `options` in `swofty.json` stay valid and mean the same |
+| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track is added to Create a Season's track picker under its own id. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
 
 A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any other label is shown as written.
 
@@ -359,7 +359,7 @@ in `swofty.json`, and the launcher shows the list on the addon page as a permiss
 ```
 
 The capabilities are `game` (state and events, for any addon that lists one besides `track.slots`),
-`career.live`, `career.humans`, `career.flow`, `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
+`career.live`, `career.humans`, `career.flow`, `career.looks` (a season career's car look: class defaults of the car data and material assets, put back at unload), `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
 reaches only the ones it lists; `career.live`, `career.humans`, `race.control` and `race.puppet` also need the session
 the launcher grants when it starts the game for a multiplayer room. Each one can be unavailable on a player's game
 (another game build, a site the core didn't find, no Swofty Std native at all), so read the status before relying on

@@ -3,14 +3,17 @@
     iostore.py list <utoc>                              the files and packages of a container
     iostore.py subset <utoc> <prefix> <outdir> <stem>   the files under <prefix> (a path like
                                                         F1Manager24/Content/SwoftyTracks/) as a container of their own
-    iostore.py check <utoc> [--prefix /Game/SwoftyTracks/]
-                                                        a cooked track set: every package under the prefix, versioned
-                                                        (tagged properties), no shader library references
+    iostore.py check <utoc> [--prefix /Game/SwoftyTracks/] [--report <json>]
+                                                        a cooked set: every package under the prefix, versioned
+                                                        (tagged properties), no shader library references; --report
+                                                        writes the files, the entries outside the prefix and the
+                                                        problems as json
 
 Reads uncompressed, unencrypted containers only (the cook writes them that way). The packages and bulk data of a
 subset keep their chunks and chunk hashes; the container header is rebuilt with their store entries.
 """
 
+import json
 import os
 import struct
 import sys
@@ -313,7 +316,7 @@ def summary(data):
     return dict(versioned=bool(has_ver) and not flags & PKG_UNVERSIONED, flags=flags)
 
 
-def check(utoc, prefix='/Game/SwoftyTracks/'):
+def check(utoc, prefix='/Game/SwoftyTracks/', report=None):
     c = Container(utoc)
     entries = c.store_entries()
     problems = []
@@ -347,6 +350,11 @@ def check(utoc, prefix='/Game/SwoftyTracks/'):
     print(f'{utoc}: {len(c.paths)} files, {packages} packages, {len(outside)} imported packages from the game')
     for p in problems:
         print('  ' + p)
+    if report:
+        stray = sorted(path for path in c.paths if (package_name(path) or '').startswith(prefix) is False)
+        with open(report, 'w') as f:
+            json.dump({'utoc': os.path.basename(utoc), 'prefix': prefix, 'files': len(c.paths), 'packages': packages,
+                       'outside_prefix': stray, 'problems': problems, 'ok': not problems}, f, indent=1)
     return not problems
 
 
@@ -366,7 +374,8 @@ def main(argv):
         return 0
     if len(argv) >= 2 and argv[0] == 'check':
         prefix = argv[argv.index('--prefix') + 1] if '--prefix' in argv else '/Game/SwoftyTracks/'
-        return 0 if check(argv[1], prefix) else 1
+        report = argv[argv.index('--report') + 1] if '--report' in argv else None
+        return 0 if check(argv[1], prefix, report) else 1
     print(__doc__)
     return 2
 

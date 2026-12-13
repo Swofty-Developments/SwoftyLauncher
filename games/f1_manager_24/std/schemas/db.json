@@ -35,12 +35,18 @@
       }
     },
     "when": {
-      "description": "Scopes the change to career types: it goes into those types' databases only, never the stock database. Without when.career the change goes into the stock database only. career is a key of the same addon's career records, a full <addon id>/<key>, or a list of either (any of them).",
+      "description": "Scopes the change. career: it goes into those career types' databases only, never the stock database; without it the change goes into the stock database only. career is a key of the same addon's career records, a full <addon id>/<key>, or a list of either (any of them). track: the change is used only when an enabled addon registers a track record with that key (or its full <addon id>/<key>), or one of a list; otherwise it is left out silently. With both, both must hold.",
       "type": "object",
-      "required": ["career"],
       "additionalProperties": false,
+      "anyOf": [{ "required": ["career"] }, { "required": ["track"] }],
       "properties": {
         "career": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "track": {
           "oneOf": [
             { "type": "string", "minLength": 1 },
             { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
@@ -67,6 +73,7 @@
     { "sql": "database/bahrain.sql" },
     { "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 33 } } },
     { "insert": { "table": "Races_Templates", "rows": [{ "TemplateID": 900, "TrackID": 16 }], "or": "replace" } },
-    { "when": { "career": "2021" }, "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 58 } } }
+    { "when": { "career": "2021" }, "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 58 } } },
+    { "when": { "career": "2020", "track": "nurburgring" }, "insert": { "table": "Races_Templates", "rows": [{ "TemplateID": 901, "TrackID": 38 }], "or": "ignore" } }
   ]
 }

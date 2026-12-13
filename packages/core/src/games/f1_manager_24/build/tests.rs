@@ -1396,6 +1396,65 @@ fn the_schema_check_names_the_field_that_breaks_it() {
 }
 
 #[test]
+fn every_bundled_addons_records_and_options_pass_the_std_libs_schemas() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&repo.join("std/schemas"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let option = schemas.get("option").unwrap();
+    assert!(
+        schema::check(option, &json!({ "hidden": true })).is_err(),
+        "an option record without a type and a default must fail"
+    );
+    assert!(schema::check(option, &json!({ "type": "text", "default": 1 })).is_err());
+    assert_eq!(
+        schema::check(option, &json!({ "type": "text", "default": "", "hidden": true })),
+        Ok(())
+    );
+    let mut checked = BTreeMap::<String, usize>::new();
+    let mut addons = 0;
+    for root in ["addons", "examples"] {
+        let Ok(entries) = std::fs::read_dir(repo.join(root)) else {
+            continue;
+        };
+        for dir in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            addons += 1;
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let mut records: Vec<(String, String, Value)> = Vec::new();
+            let manifest: Value = crate::read_json(&dir.join("swofty.json")).unwrap();
+            for o in manifest["options"].as_array().into_iter().flatten() {
+                let mut data = o.as_object().cloned().unwrap();
+                let id = data.remove("id").unwrap().as_str().unwrap().to_owned();
+                records.push(("option".into(), id, Value::Object(data)));
+            }
+            for (rel, path) in ui::files_under(&dir.join(records::DIR)) {
+                if !rel.ends_with(".json") {
+                    continue;
+                }
+                let doc: Value = crate::read_json(&path).unwrap();
+                for r in doc["records"].as_array().into_iter().flatten() {
+                    let text = |k: &str| r[k].as_str().unwrap_or_default().to_owned();
+                    records.push((text("registry"), text("key"), r["data"].clone()));
+                }
+            }
+            for (registry, key, data) in records {
+                let Some(schema) = schemas.get(&registry) else {
+                    continue;
+                };
+                assert_eq!(
+                    schema::check(schema, &data),
+                    Ok(()),
+                    "{name}: {registry}/{key}: {data}"
+                );
+                *checked.entry(registry).or_default() += 1;
+            }
+        }
+    }
+    assert!(addons >= 2, "{addons}");
+    assert!(checked.get("option").copied().unwrap_or(0) >= 1, "{checked:?}");
+    assert!(checked.get("menu.page").copied().unwrap_or(0) >= 1, "{checked:?}");
+}
+
+#[test]
 fn the_std_libs_schemas_read_and_their_examples_pass() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
     let (schemas, warnings) = Schemas::built_in().with_dir(&dir);
@@ -2236,4 +2295,118 @@ fn the_career_schema_and_when_career_check_their_fields() {
         Ok(())
     );
     assert!(schema::check(db, &json!({ "set": set, "when": { "option": "x", "is": 1 } })).is_err());
+}
+
+#[test]
+fn car_look_records_are_checked_gated_by_career_and_warn_without_the_native_capability() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&dir);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let look = schemas.get("car.look").unwrap();
+    let write = json!({ "class": "CarActor", "property": "CarDataAssetObject",
+        "asset": "/Game/Swofty/Seasons/2021/Cars/DA.DA" });
+    assert_eq!(
+        schema::check(look, &json!({ "writes": [write], "when": { "career": "2021" } })),
+        Ok(())
+    );
+    let mut exact = write.clone();
+    exact["exact"] = json!(true);
+    exact["class_asset"] = json!("/Game/Cars/CarActor.CarActor");
+    assert_eq!(schema::check(look, &json!({ "writes": [exact] })), Ok(()));
+    for bad in [
+        json!({ "writes": [] }),
+        json!({ "writes": [{ "class": "Car Actor", "property": "P", "asset": "/Game/Swofty/Seasons/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P-1", "asset": "/Game/Swofty/Seasons/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Other/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Swofty/Seasons/x", "exact": "yes" }] }),
+    ] {
+        assert!(schema::check(look, &bad).is_err(), "{bad}");
+    }
+
+    let t = Tree::new("carlook");
+    for (id, native) in [("a.looks", json!(["career.looks"])), ("b.nolooks", json!([]))] {
+        t.addon(id, "ui".into(), json!({ "native": native }));
+        record_file(
+            &t,
+            id,
+            "r.json",
+            json!([
+                { "registry": "career", "key": "2021", "data": { "name": "2021", "year": 2021, "art": { "card": "c.png" } } },
+                { "registry": "car.look", "key": "2021", "when": { "career": "2021" }, "data": { "writes": [write] } }
+            ]),
+        );
+    }
+    t.enable(&["a.looks", "b.nolooks"]);
+    let (mut on, _) = Folder::new(&t.data()).on();
+    on[0].native = vec![records::CAREER_LOOKS.to_owned()];
+    on[1].native.clear();
+    let resolved = records::resolve(&on, &schemas, &Default::default());
+    assert_eq!(resolved.of("car.look").len(), 2);
+    assert_eq!(
+        resolved.of("car.look")[0].data["when"],
+        json!({ "career": "2021" })
+    );
+    assert!(
+        resolved
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("b.nolooks: it has car.look records")),
+        "{:?}",
+        resolved.warnings
+    );
+    assert!(
+        !resolved
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("a.looks: it has car.look"))
+    );
+    let registry = registry::Registry::new(Default::default(), &on, &resolved, &[]);
+    assert_eq!(registry.records["car.look"].len(), 2);
+}
+
+#[test]
+fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track() {
+    let t = Tree::new("whentrack");
+    let (stock, std_lib) = season_fixture(&t, true);
+    record_file(
+        &t,
+        "s.season",
+        "t.json",
+        json!([
+            { "registry": "db", "key": "ring", "when": { "career": "2021", "track": "reverse" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 41 } } } },
+            { "registry": "db", "key": "other", "when": { "career": "2021", "track": ["nope", "t.track/reverse"] }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 42 } } } },
+            { "registry": "db", "key": "missing", "when": { "career": "2021", "track": "nurburgring" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 99 } } } },
+            { "registry": "db", "key": "stockring", "when": { "track": "reverse" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 11 } } } },
+            { "registry": "db", "key": "stockmissing", "when": { "track": "nurburgring" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 12 } } } }
+        ]),
+    );
+    let built = run_std(&t, &stock, &std_lib);
+    assert!(
+        !built.warnings.iter().any(|w| w.contains("nurburgring")),
+        "{:?}",
+        built.warnings
+    );
+    let career = rows_of(
+        &built.careers[0].path,
+        "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID",
+    );
+    assert_eq!(career[0].1, "42");
+    assert_eq!(career[1].1, "58");
+    let (stock_rows, _) = container_volta(&built, &t.0);
+    assert_eq!(stock_rows[1].2, 11);
+    assert_eq!(stock_rows[0].2, 58);
+    let dbs = |s: &Schemas, v: Value| schema::check(s.get("db").unwrap(), &v);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let (schemas, _) = Schemas::built_in().with_dir(&dir);
+    let set = json!({ "table": "T", "where": { "a": 1 }, "values": { "b": 2 } });
+    assert_eq!(
+        dbs(&schemas, json!({ "set": set, "when": { "track": ["a", "b"] } })),
+        Ok(())
+    );
+    assert!(dbs(&schemas, json!({ "set": set, "when": {} })).is_err());
 }

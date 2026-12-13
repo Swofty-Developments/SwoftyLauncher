@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -220,4 +221,185 @@ fn real_saves_read_back_byte_for_byte() {
         read_any = true;
     }
     assert!(read_any, "no career saves in {dir}");
+}
+
+fn sqlite(dir: &Path, name: &str, marker: bool) -> Vec<u8> {
+    let path = dir.join(name);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY); INSERT INTO Teams VALUES (1);")
+        .unwrap();
+    if marker {
+        career_type::stamp_marker(&conn);
+    }
+    drop(conn);
+    std::fs::read(&path).unwrap()
+}
+
+#[test]
+fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_cached() {
+    let t = temp("career-type");
+    let dir = t.join("SaveGames");
+    let root = t.join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = sqlite(&t, "plain.db", false);
+    let marked = sqlite(&t, "marked.db", true);
+    std::fs::write(dir.join("stock.sav"), career_file([&plain, &plain, &plain])).unwrap();
+    std::fs::write(dir.join("season.sav"), career_file([&marked, &plain, &plain])).unwrap();
+    std::fs::write(dir.join("indexed.sav"), career_file([&plain, &plain, &plain])).unwrap();
+
+    let by_name = |listed: Vec<Listed>| -> BTreeMap<String, Listed> {
+        listed.into_iter().map(|l| (l.name.clone(), l)).collect()
+    };
+    assert!(list(&dir).iter().all(|l| l.career.is_none()));
+    let got = by_name(career_type::typed(&root, list(&dir)));
+    assert_eq!(
+        got["stock"].career.as_ref().unwrap(),
+        &career_type::CareerType::stock()
+    );
+    let season = got["season"].career.as_ref().unwrap();
+    assert_eq!(
+        (season.id.as_str(), season.name.as_str(), season.year, season.from),
+        (
+            "s.season/2021",
+            "2021 Season",
+            Some(2021),
+            career_type::Origin::Marker
+        )
+    );
+    assert_eq!(season.addon.as_deref(), Some("s.season"));
+    assert!(root.join(career_type::DIR).join("marker-cache.json").is_file());
+
+    std::fs::remove_file(dir.join("season.sav")).unwrap();
+    std::fs::write(dir.join("season.sav"), career_file([&plain, &plain, &plain])).unwrap();
+    let got = by_name(career_type::typed(&root, list(&dir)));
+    assert!(got["season"].career.as_ref().unwrap().is_stock());
+
+    career_type::index(
+        &root,
+        "14AB3A7D80C56D21706021A9BEE6A2C5",
+        career_type::Indexed {
+            career: "s.season/2020".into(),
+            addon: "s.season".into(),
+            name: None,
+            year: Some(2020),
+            version: "1.0.0".into(),
+            created: "2026-12-14T00:00:00Z".into(),
+        },
+    )
+    .unwrap();
+    let got = by_name(career_type::typed(&root, list(&dir)));
+    let indexed = got["indexed"].career.as_ref().unwrap();
+    assert_eq!(
+        (indexed.id.as_str(), indexed.name.as_str()),
+        ("s.season/2020", "2020")
+    );
+    assert_eq!(indexed.from, career_type::Origin::Index);
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn stamping_a_save_writes_the_marker_with_a_new_checksum_a_backup_and_an_index_entry() {
+    let t = temp("stamp");
+    let dir = t.join("SaveGames");
+    let root = t.join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = sqlite(&t, "plain.db", false);
+    let path = dir.join("save0.sav");
+    let before = career_file([&plain, &plain, &plain]);
+    std::fs::write(&path, &before).unwrap();
+    let rows = [
+        ("career", "s.season/2021".to_owned()),
+        ("addon", "s.season".to_owned()),
+        ("version", "1.0.0".to_owned()),
+        ("year", "2021".to_owned()),
+        ("name", "2021 Season".to_owned()),
+        ("created", "2026-12-14T01:02:03Z".to_owned()),
+    ];
+    let backup = career_type::stamp(&root, &path, &rows).unwrap().unwrap();
+    assert_eq!(std::fs::read(&backup).unwrap(), before);
+    let save = read(&path).unwrap();
+    assert_eq!(save.older, [plain.clone(), plain.clone()]);
+    assert_eq!(checksum(&save, "MetaData", 0), hex(&Md5::digest(&save.db).into()));
+    assert_eq!(
+        checksum(&save, "m_metadataBackup", 0),
+        hex(&Md5::digest(&plain).into())
+    );
+    let marker = career_type::marker_of(&save.db).unwrap().unwrap();
+    assert_eq!(marker["created"], "2026-12-14T01:02:03Z");
+    assert_eq!(marker["career"], "s.season/2021");
+    let typed = career_type::of(&root, &path).unwrap();
+    assert_eq!(
+        (typed.id.as_str(), typed.created.as_deref()),
+        ("s.season/2021", Some("2026-12-14T01:02:03Z"))
+    );
+    let index: serde_json::Value = crate::read_json(&root.join(career_type::DIR).join("index.json")).unwrap();
+    assert_eq!(
+        index["careers"]["14AB3A7D80C56D21706021A9BEE6A2C5"]["type"],
+        "s.season/2021"
+    );
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_types() {
+    let t = temp("career-warn");
+    let dir = t.join("SaveGames");
+    let root = t.join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = sqlite(&t, "plain.db", false);
+    let marked = sqlite(&t, "marked.db", true);
+    std::fs::write(dir.join("a.sav"), career_file([&marked, &plain, &plain])).unwrap();
+    std::fs::write(dir.join("b.sav"), career_file([&plain, &plain, &plain])).unwrap();
+    let addon = root.join("games/f1_manager_24/addons/s.season");
+    std::fs::create_dir_all(addon.join("registry")).unwrap();
+    std::fs::write(
+        addon.join("swofty.json"),
+        serde_json::json!({ "id": "s.season", "name": "SWOFTY 2021", "version": "1.0.0", "author": "S",
+            "compat": { "game": "f1_manager_24" }, "kind": "ui" })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        addon.join("registry/career.json"),
+        r#"{"records":[{"registry":"career","key":"2021","data":{"name":"2021 Season","year":2021}},
+            {"registry":"db","key":"x","data":{}}]}"#,
+    )
+    .unwrap();
+
+    let off = career_type::careers_in(&root, Some(&dir));
+    assert_eq!(off.warnings.len(), 1);
+    let w = &off.warnings[0];
+    assert_eq!(
+        (
+            w.save.as_str(),
+            w.career.as_str(),
+            w.addon_name.as_str(),
+            w.installed
+        ),
+        ("a", "2021 Season", "SWOFTY 2021", true)
+    );
+    let types = &off.of_addon["s.season"];
+    assert_eq!(
+        (types[0].id.as_str(), types[0].saves.as_slice()),
+        ("s.season/2021", ["a".to_owned()].as_slice())
+    );
+
+    std::fs::write(
+        root.join("games/f1_manager_24/enabled.json"),
+        r#"{"enabled":["s.season"]}"#,
+    )
+    .unwrap();
+    assert!(career_type::careers_in(&root, Some(&dir)).warnings.is_empty());
+
+    std::fs::remove_dir_all(&addon).unwrap();
+    let missing = career_type::careers_in(&root, Some(&dir));
+    assert_eq!(
+        (
+            missing.warnings[0].installed,
+            missing.warnings[0].addon_name.as_str()
+        ),
+        (false, "s.season")
+    );
+    assert!(missing.of_addon.is_empty());
+    std::fs::remove_dir_all(&t).ok();
 }

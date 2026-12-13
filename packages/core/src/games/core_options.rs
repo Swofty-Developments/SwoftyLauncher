@@ -21,6 +21,8 @@ pub struct CoreOption {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,
+    /// Kept off the launcher's settings; the value still reaches the addon.
+    pub hidden: bool,
 }
 
 /// One value an option can take, with the text that shows it.
@@ -54,6 +56,7 @@ impl CoreOption {
             min: number("min"),
             max: number("max"),
             step: number("step"),
+            hidden: o.get("hidden").and_then(Value::as_bool).unwrap_or(false),
         };
         if let Some(v) = value.filter(|v| option.check(v).is_ok()) {
             option.value = v.clone();
@@ -62,7 +65,7 @@ impl CoreOption {
     }
 
     /// Whether the option can take `value`: a toggle a bool, a choice one of its values, a slider a number in its
-    /// range.
+    /// range, a text any string.
     pub fn check(&self, value: &Value) -> Result<()> {
         let fits = match self.kind {
             OptionType::Toggle => value.is_boolean(),
@@ -72,6 +75,7 @@ impl CoreOption {
             OptionType::Slider => value
                 .as_f64()
                 .is_some_and(|n| self.min.is_none_or(|min| n >= min) && self.max.is_none_or(|max| n <= max)),
+            OptionType::Text => value.is_string(),
         };
         match fits {
             true => Ok(()),
@@ -79,10 +83,10 @@ impl CoreOption {
         }
     }
 
-    /// The values a choice or a slider offers, in order; a toggle offers none.
+    /// The values a choice or a slider offers, in order; a toggle and a text offer none.
     pub fn states(&self) -> Vec<State> {
         match self.kind {
-            OptionType::Toggle => Vec::new(),
+            OptionType::Toggle | OptionType::Text => Vec::new(),
             OptionType::Choice => self
                 .values
                 .iter()
@@ -156,6 +160,22 @@ mod tests {
         assert!(
             CoreOption::from_manifest(&json!({"id": "x", "type": "colour", "default": 1}), None).is_none()
         );
+    }
+
+    #[test]
+    fn a_text_takes_any_string_and_hides_when_asked() {
+        let o = json!({"id": "bridge", "type": "text", "default": "", "hidden": true});
+        let text = CoreOption::from_manifest(&o, Some(&json!("http://127.0.0.1:47990/swofty/f1m/s/options")))
+            .unwrap();
+        assert_eq!(text.kind, OptionType::Text);
+        assert!(text.hidden);
+        assert_eq!(text.value, json!("http://127.0.0.1:47990/swofty/f1m/s/options"));
+        assert!(text.check(&json!("")).is_ok() && text.check(&json!("anything at all")).is_ok());
+        assert!(text.check(&json!(1)).is_err() && text.check(&json!(true)).is_err());
+        assert!(text.states().is_empty());
+        let shown =
+            CoreOption::from_manifest(&json!({"id": "n", "type": "text", "default": "a"}), None).unwrap();
+        assert!(!shown.hidden);
     }
 
     #[test]
