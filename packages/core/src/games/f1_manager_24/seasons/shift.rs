@@ -23,7 +23,7 @@ const NOT_DELTA: &[&str] = &[
     MARKER,
 ];
 
-const DAYS: &[(&str, &[&str])] = &[
+pub(super) const DAYS: &[(&str, &[&str])] = &[
     ("Player_State", &["Day"]),
     ("Player", &["FirstGameDay"]),
     ("Player_History", &["StartDay"]),
@@ -328,10 +328,21 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year)?;
+    conn.execute_batch(&format!(
+        "DELETE FROM {CALENDAR_DAYS} WHERE Day > 40000 AND strftime('%m-%d', date('1899-12-30', '+' || Day || ' days')) = '02-29' \
+         AND NOT ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 4 = 0 \
+                  AND ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 100 <> 0 \
+                       OR (CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 400 = 0))"
+    ))
+    .map_err(sql)?;
     for (t, cols) in DAYS {
         for c in *cols {
             let c = quote(c);
-            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {delta}", quote(t)))
+            let shifted = match *t {
+                CALENDAR_DAYS => calendar_expr(&c, yd),
+                _ => day_expr(&c, delta, yd),
+            };
+            conn.execute_batch(&format!("UPDATE {} SET {c} = {shifted}", quote(t)))
                 .map_err(sql)?;
         }
     }
@@ -342,11 +353,13 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
                 .map_err(sql)?;
         }
     }
+    let made = day_expr("DayCreated", delta, yd);
+    let completed = day_expr("DayCompleted", delta, yd);
     conn.execute_batch(&format!(
         "DELETE FROM Board_TeamRating WHERE SeasonID NOT IN (SELECT SeasonID FROM Seasons);\
          DELETE FROM Board_Confidence WHERE Season NOT IN (SELECT SeasonID FROM Seasons);\
-         UPDATE Parts_Designs SET DayCreated = DayCreated - {delta} WHERE DayCreated > 40000;\
-         UPDATE Parts_Designs SET DayCompleted = DayCompleted - {delta} WHERE DayCompleted > 40000;\
+         UPDATE Parts_Designs SET DayCreated = {made} WHERE DayCreated > 40000;\
+         UPDATE Parts_Designs SET DayCompleted = {completed} WHERE DayCompleted > 40000;\
          UPDATE Parts_Designs SET ValidFrom = ValidFrom - {yd} WHERE ValidFrom >= {base};\
          DELETE FROM Staff_PerformanceStats_StartOfMonth;\
          INSERT INTO Staff_PerformanceStats_StartOfMonth (StaffID, StatID, Val) SELECT StaffID, StatID, Val FROM Staff_PerformanceStats;"
@@ -462,6 +475,32 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
     Ok(())
 }
 
+const CALENDAR_DAYS: &str = "Staff_PitCrew_DevelopmentPlan";
+
+fn day_expr(col: &str, delta: i64, yd: i64) -> String {
+    let date = format!("date('1899-12-30', '+' || {col} || ' days')");
+    format!(
+        "CASE WHEN {col} < 40000 THEN {col} \
+         WHEN strftime('%d', {date}) = '01' OR strftime('%m-%d', {date}) = '12-31' THEN {} \
+         ELSE {col} - {delta} END",
+        same_date(col, yd)
+    )
+}
+
+fn calendar_expr(col: &str, yd: i64) -> String {
+    format!(
+        "CASE WHEN {col} < 40000 THEN {col} ELSE {} END",
+        same_date(col, yd)
+    )
+}
+
+fn same_date(col: &str, yd: i64) -> String {
+    let date = format!("date('1899-12-30', '+' || {col} || ' days')");
+    format!(
+        "CAST(julianday(printf('%04d-%s', CAST(strftime('%Y', {date}) AS INTEGER) - {yd}, strftime('%m-%d', {date}))) - julianday('1899-12-30') AS INTEGER)"
+    )
+}
+
 fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
     let rows: Vec<(i64, i64)> = conn
         .prepare("SELECT DeadlineType, Day FROM Seasons_Deadlines")
@@ -473,7 +512,7 @@ fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
         .map_err(sql)?;
     for (kind, day) in rows {
         insert
-            .execute(rusqlite::params![year, kind, dates::deadline(day, delta, yd)])
+            .execute(rusqlite::params![year, kind, dates::shift_day(day, delta, yd)])
             .map_err(sql)?;
     }
     Ok(())

@@ -45,7 +45,7 @@ pub fn anchored(serial: i64) -> bool {
     d == 1 || (m == 12 && d == 31)
 }
 
-pub fn deadline(day: i64, delta: i64, year_delta: i64) -> i64 {
+pub fn shift_day(day: i64, delta: i64, year_delta: i64) -> i64 {
     match anchored(day) {
         true => {
             let (y, m, d) = civil(day);
