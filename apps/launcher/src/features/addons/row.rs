@@ -331,12 +331,18 @@ impl Shell {
             return None;
         }
         let working = self.browser.installing(&id);
-        let tip = match self.update_skipped(&id) {
-            true => trf!(
+        let waits = self.playing_in_place();
+        let tip = match (waits, self.update_skipped(&id)) {
+            (Some(game), _) => trf!(
+                "v{v} is available. Close {game} to update.",
+                v = update.to.version,
+                game = game
+            ),
+            (None, true) => trf!(
                 "v{v} is available. You skipped it in the play bar.",
                 v = update.to.version
             ),
-            false => trf!("v{v} is available", v = update.to.version),
+            (None, false) => trf!("v{v} is available", v = update.to.version),
         };
         Some(
             Button::new(SharedString::from(format!("row-update-{id}")))
@@ -346,7 +352,7 @@ impl Shell {
                 .label(tr("Update"))
                 .tooltip(tip)
                 .loading(working)
-                .disabled(working || self.launching())
+                .disabled(working || waits.is_some() || self.launching())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     Browser::install(this, &id, cx);

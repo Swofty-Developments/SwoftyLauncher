@@ -79,6 +79,12 @@ pub(super) fn game_due<'a>(
         .collect()
 }
 
+/// The game's name when updating its installed addons has to wait: it reads them from the store (`in_place`) and is
+/// starting or running (`playing`).
+pub(super) fn playing_in_place(name: &'static str, in_place: bool, playing: bool) -> Option<&'static str> {
+    (in_place && playing).then_some(name)
+}
+
 /// How old the addon updates of a game without an Addon Browser now get before its catalog is checked again.
 pub(crate) const ELSEWHERE_STALE: Duration = Duration::from_secs(30 * 60);
 
@@ -203,6 +209,17 @@ impl Shell {
                 (due > 0).then_some((game, due))
             })
             .collect()
+    }
+
+    /// The name of the game on screen while it starts or runs and reads its addons from their folders in the store
+    /// ([`swofty_core::games::Addons::loads_in_place`]), so its installed addons are only updated once it closes.
+    pub(crate) fn playing_in_place(&self) -> Option<&'static str> {
+        let side = self.games.side()?;
+        playing_in_place(
+            side.def.info.name,
+            side.shelf.loads_in_place(),
+            side.run.is_some() || side.starting,
+        )
     }
 
     /// The library of `game`: F1 25's, or a side game's.
@@ -377,10 +394,15 @@ impl Shell {
             || (matches!(state, PlayState::Ready | PlayState::Crashed(_)) && !self.addon_updates().is_empty())
     }
 
-    /// Updates the addons [`Shell::addon_updates`] offers in the game on screen. F1 25 has to be closed first; a
-    /// game with its own store takes them as its rows' Update does, its files following once it is closed.
+    /// Updates the addons [`Shell::addon_updates`] offers in the game on screen. F1 25 has to be closed first, and so
+    /// does a game that plays its addons from the store ([`Shell::playing_in_place`]); F1 Manager 2024 takes them
+    /// while it runs, as its rows' Update does, its files following once it is closed.
     pub(crate) fn update_addons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let side = self.games.side().is_some();
+        if let Some(game) = self.playing_in_place() {
+            window.notify(Notification::error(super::jobs::close_to_update(game)), cx);
+            return;
+        }
         if !side
             && matches!(
                 self.play_state(),

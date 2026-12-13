@@ -44,6 +44,9 @@ pub fn options_lock() -> std::sync::MutexGuard<'static, ()> {
 pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     /// The game the addons are for; the store is `<data>/games/<its id>/`.
     const GAME: &'static GameInfo;
+    /// The running game loads the addons from their folders in the store, rather than from copies Play placed, so
+    /// an installed addon is only replaced while the game is closed ([`Addons::loads_in_place`]).
+    const LOADS_IN_PLACE: bool = false;
 
     /// Reads and checks the `swofty.json` in `dir`.
     fn load(dir: &Path) -> Result<Self>;
@@ -580,6 +583,10 @@ impl<M> Default for Shelf<M> {
 impl<M: Shelved> Addons for Shelf<M> {
     fn dir(&self, root: &Path) -> PathBuf {
         Store::<M>::new(root).dir
+    }
+
+    fn loads_in_place(&self) -> bool {
+        M::LOADS_IN_PLACE
     }
 
     fn addons_dir(&self, root: &Path) -> PathBuf {
