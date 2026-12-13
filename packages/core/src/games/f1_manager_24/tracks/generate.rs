@@ -371,8 +371,8 @@ fn catmull(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], p3: [f64; 3], u: f64) -> [f
     mix(b1, b2, t1, t2)
 }
 
-/// The race line `draft` describes; the properties it doesn't model (the incident curves, development status and
-/// barriers) are `host`'s.
+/// The race line `draft` describes, with its incident totals counted; the properties it doesn't model (the debug and
+/// dynamic line settings and the barriers) are `host`'s.
 pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
     let (t, p) = (draft.lap.len(), draft.pit.len());
     if t < 3 || p < 4 {
@@ -483,7 +483,7 @@ pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
         .collect();
     incidents.sort_by_key(|(k, _)| *k);
 
-    Ok(Component {
+    let mut c = Component {
         nodes,
         edges,
         last_race_edge: last_race as i32,
@@ -511,7 +511,10 @@ pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
         incidents,
         tail: host.tail.clone(),
         tail_properties: host.tail_properties.clone(),
-    })
+        ..Component::default()
+    };
+    c.track_incidents = c.count_incidents();
+    Ok(c)
 }
 
 /// Speeds, braking and corner types for the nodes worked out from the shape: each bend tighter than [`CORNER`] has

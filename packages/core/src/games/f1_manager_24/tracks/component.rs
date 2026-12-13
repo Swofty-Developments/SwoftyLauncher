@@ -7,10 +7,13 @@
 
 use crate::{Error, Result};
 
-/// The component's last property this reads and writes, the incidents map. Those after it (the track incident
-/// curves, the development status, the barrier splines) are kept as they are.
+/// The incidents map and the totals of it, the component's last property this reads and writes. Those after it
+/// (the debug and dynamic line settings, the barrier splines) are kept as they are.
 const INCIDENTS: usize = 24;
+const TRACK_INCIDENTS: usize = 25;
+/// An incidents map entry's fields: whether it is locked, then a severity per kind of incident.
 const INCIDENT_FLAGS: usize = 11;
+const INCIDENT_KINDS: usize = INCIDENT_FLAGS - 1;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Node {
@@ -88,9 +91,19 @@ pub struct Component {
     pub pit_lane_mapping: Vec<PitMapping>,
     /// Per node, flags for the kinds of incident that can happen there.
     pub incidents: Vec<(i32, [u8; INCIDENT_FLAGS])>,
-    /// The properties after the incidents map, as read, and which they are.
+    pub track_incidents: TrackIncidents,
+    /// The properties after the incident totals, as read, and which they are.
     pub tail: Vec<u8>,
     pub tail_properties: Vec<usize>,
+}
+
+/// Totals of the incidents map and the nodes: per kind of incident, how many map entries have it minor (severity 1)
+/// and how many have it at all, and how many nodes are high-risk kerbs. Every stock line matches its map and nodes.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TrackIncidents {
+    pub minor: [u8; INCIDENT_KINDS],
+    pub any: [u8; INCIDENT_KINDS],
+    pub high_risk_kerbs: u32,
 }
 
 /// One field of an unversioned header: its index and whether it is zero (left out).
@@ -258,6 +271,26 @@ fn read_struct<T: Default>(
     Ok(out)
 }
 
+fn track_incidents(r: &mut Reader, zero: bool) -> Result<TrackIncidents> {
+    read_struct(r, zero, |r, t: &mut TrackIncidents, k| {
+        match k {
+            _ if k < INCIDENT_KINDS => {
+                (t.minor[k], t.any[k]) = read_struct(r, false, |r, v: &mut (u8, u8), f| {
+                    match f {
+                        0 => v.0 = r.u8()?,
+                        1 => v.1 = r.u8()?,
+                        _ => return Err(unknown("incident totals", f)),
+                    }
+                    Ok(())
+                })?;
+            }
+            INCIDENT_KINDS => t.high_risk_kerbs = r.u32()?,
+            _ => return Err(unknown("track incidents", k)),
+        }
+        Ok(())
+    })
+}
+
 fn unknown(what: &str, k: usize) -> Error {
     Error::Other(format!(
         "the race line's {what} has a field {k} this does not know"
@@ -351,7 +384,7 @@ impl Component {
         let fields = header(&mut r)?;
         let mut tail_at = None;
         for &(k, zero) in &fields {
-            if k > INCIDENTS {
+            if k > TRACK_INCIDENTS {
                 if zero {
                     return Err(Error::Other(format!(
                         "the race line's property {k} is zero, which this cannot keep"
@@ -388,8 +421,9 @@ impl Component {
                 21 => c.start = int(&mut r)?,
                 22 => c.pit_lane_start_trigger = int(&mut r)?,
                 23 => c.pit_lane_mapping = r.array(zero, pit_mapping)?,
-                _ if zero => {}
-                _ => {
+                TRACK_INCIDENTS => c.track_incidents = track_incidents(&mut r, zero)?,
+                INCIDENTS if zero => {}
+                INCIDENTS => {
                     r.i32()?;
                     let n = r.count()?;
                     for _ in 0..n {
@@ -406,6 +440,7 @@ impl Component {
                         c.incidents.push((key, flags));
                     }
                 }
+                _ => return Err(unknown("race line", k)),
             }
         }
         c.tail = data[tail_at.unwrap_or(r.pos)..].to_vec();
@@ -422,7 +457,7 @@ impl Component {
     /// The component's bytes, every field written out.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        let present: Vec<usize> = (0..=INCIDENTS)
+        let present: Vec<usize> = (0..=TRACK_INCIDENTS)
             .chain(self.tail_properties.iter().copied())
             .collect();
         put_header(&mut out, &present);
@@ -511,7 +546,29 @@ impl Component {
             put_header(&mut out, &flags);
             out.extend_from_slice(f);
         }
+        let kinds: Vec<usize> = (0..=INCIDENT_KINDS).collect();
+        put_header(&mut out, &kinds);
+        for (minor, any) in self.track_incidents.minor.iter().zip(&self.track_incidents.any) {
+            put_header(&mut out, &[0, 1]);
+            out.extend_from_slice(&[*minor, *any]);
+        }
+        out.extend_from_slice(&self.track_incidents.high_risk_kerbs.to_le_bytes());
         out.extend_from_slice(&self.tail);
+        out
+    }
+
+    /// The incident totals the incidents map and the nodes add up to, which the race sim keeps beside them.
+    pub fn count_incidents(&self) -> TrackIncidents {
+        let mut out = TrackIncidents {
+            high_risk_kerbs: self.nodes.iter().filter(|n| n.high_risk_kerb != 0).count() as u32,
+            ..TrackIncidents::default()
+        };
+        for (_, flags) in &self.incidents {
+            for (k, &severity) in flags[1..].iter().enumerate() {
+                out.minor[k] = out.minor[k].saturating_add(u8::from(severity == 1));
+                out.any[k] = out.any[k].saturating_add(u8::from(severity != 0));
+            }
+        }
         out
     }
 
