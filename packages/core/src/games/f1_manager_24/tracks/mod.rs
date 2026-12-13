@@ -4,6 +4,7 @@
 //! and pictures become `string` and `image` records for the runtime. Records come in settled: one per slot.
 
 pub mod assets;
+pub mod cameras;
 pub mod careers;
 pub mod component;
 pub mod generate;
@@ -302,6 +303,9 @@ pub struct Track {
     pub translations: BTreeMap<String, Names>,
     #[serde(default)]
     pub levels: Option<Levels>,
+    /// A JSON file in the addon placing the race view's cameras ([`cameras::Cameras`]).
+    #[serde(default)]
+    pub cameras: Option<String>,
     /// When the slot's sessions run, which the game's lighting follows; the base track's sessions when left out.
     #[serde(default)]
     pub time_of_day: Option<TimeOfDay>,
@@ -586,6 +590,10 @@ impl Applier for Tracks {
                     levels.keep().join(", ")
                 ));
             }
+            if let Some(file) = &p.track.cameras {
+                out.lines
+                    .push(format!("track: {} places its cameras from {file}", p.record.id));
+            }
             if let Some(time) = p.track.time_of_day {
                 out.lines.push(format!(
                     "track: {} runs its sessions {}",
@@ -667,11 +675,21 @@ pub(crate) fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     std::fs::read(&full).map_err(|e| Error::Other(format!("{rel}: {e}")))
 }
 
+/// A record's `cameras` file, read and checked.
+fn cameras_file(dir: &Path, file: &str) -> Result<cameras::Cameras> {
+    let cameras: cameras::Cameras =
+        serde_json::from_slice(&addon_file(dir, file)?).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+    match cameras.problem() {
+        Some(why) => Err(Error::Other(format!("{file}: {why}"))),
+        None => Ok(cameras),
+    }
+}
+
 /// The slot's level: the base's level, its race line per the layout, under the slot's name. `None` when the slot
 /// keeps its own level as it is.
 fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     let layout = p.track.layout();
-    if p.slot == p.base && layout == Layout::Base && p.track.levels.is_none() {
+    if p.slot == p.base && layout == Layout::Base && p.track.levels.is_none() && p.track.cameras.is_none() {
         return Ok(None);
     }
     let rel = p.base.level();
@@ -721,6 +739,17 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     };
     if let Some(lap) = &lap {
         bytes = minimap::refit_level(bytes, lap)?;
+    }
+    if layout != Layout::Base || p.track.cameras.is_some() {
+        let file = match &p.track.cameras {
+            Some(file) => Some(cameras_file(&p.addon.dir, file)?),
+            None => None,
+        };
+        let rule = match &p.track.levels {
+            Some(levels) if !levels.add.is_empty() => cameras::Rule::Share,
+            _ => cameras::Rule::Position,
+        };
+        bytes = cameras::place(&stock, &bytes, rule, file.as_ref())?;
     }
     if let Some(levels) = &p.track.levels {
         bytes = tiles::restream_level(&bytes, &levels.keep(), &levels.add)?;
