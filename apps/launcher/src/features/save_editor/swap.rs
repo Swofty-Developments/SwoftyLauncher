@@ -12,6 +12,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::games::f1_manager_24::career::rounds::Free;
 use swofty_core::games::f1_manager_24::career::swap::{self, Choice, Custom, File, Offer, Round};
 use swofty_core::games::f1_manager_24::career::{Career, Cell, View, names};
 use swofty_i18n::{tr, trf};
@@ -67,6 +68,13 @@ pub(crate) struct Swap {
     /// The round picked, by RaceID, and the track picked for it, by TrackID.
     round: Option<i64>,
     track: Option<i64>,
+    /// Whether the panel adds a round rather than changing one.
+    adding: bool,
+    /// The free days a new round of the track picked can go on, and the one picked.
+    free: Option<Free>,
+    day: Option<i64>,
+    /// Why no round can be added now: the season has started.
+    locked: Option<String>,
     /// Whether the raw table shows in place of the season.
     pub(crate) table: bool,
 }
@@ -99,6 +107,22 @@ impl Swap {
         if track.is_none() || round.is_some_and(|r| Some(r.track) == self.track || r.fixed.is_some()) {
             self.track = None;
         }
+        self.locked = career.calendar_locked().ok().flatten();
+        self.read_free(career);
+    }
+
+    /// Reads the days a round of the track picked can go on, when it isn't on the calendar, and keeps the day picked
+    /// while it is still free.
+    fn read_free(&mut self, career: &Career) {
+        let free = self
+            .track
+            .filter(|t| self.offer.as_ref().and_then(|o| o.choice(*t)).is_some_and(|c| c.race.is_none()))
+            .and_then(|t| career.free_days(t, &self.customs).ok());
+        self.day = self
+            .day
+            .filter(|d| free.as_ref().is_some_and(|f| f.days.contains(d)))
+            .or_else(|| free.as_ref().and_then(|f| f.suggested));
+        self.free = free;
     }
 
     /// The flag a round or a track shows: its custom track's own, or its country's.
@@ -224,7 +248,9 @@ impl Shell {
         if let Some(open) = self.save_editor.open.as_mut() {
             let s = &mut open.swap;
             s.round = (s.round != Some(race)).then_some(race);
+            s.adding = false;
             s.track = None;
+            s.free = None;
             cx.notify();
         }
     }
@@ -232,8 +258,62 @@ impl Shell {
     fn career_swap_pick(&mut self, track: i64, cx: &mut Context<Self>) {
         if let Some(open) = self.save_editor.open.as_mut() {
             open.swap.track = (open.swap.track != Some(track)).then_some(track);
+            if let Some(career) = open.career.as_ref() {
+                open.swap.day = None;
+                open.swap.read_free(career);
+            }
             cx.notify();
         }
+    }
+
+    fn career_swap_adding(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            let s = &mut open.swap;
+            s.adding = !s.adding;
+            s.round = None;
+            s.track = None;
+            s.free = None;
+            cx.notify();
+        }
+    }
+
+    fn career_swap_day(&mut self, day: i64, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.swap.day = Some(day);
+            cx.notify();
+        }
+    }
+
+    /// Adds `track` to the season as a new round on `day` in the working copy; Save writes it into the career.
+    fn career_add_round(&mut self, track: i64, day: i64, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        let name = open.swap.offer.as_ref().and_then(|o| o.choice(track)).map(|c| c.name.clone());
+        match career.add_round(track, day, &open.swap.customs) {
+            Ok(_) => {
+                open.swap.track = None;
+                open.swap.adding = false;
+                if let Some(name) = name {
+                    post(
+                        Notification::success(trf!(
+                            "{track} is now a round on {date}. Save to write it into the career.",
+                            track = name,
+                            date = names::shown(day)
+                        )),
+                        cx,
+                    );
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
     }
 
     pub(super) fn career_season_table(&mut self, table: bool, cx: &mut Context<Self>) {
@@ -317,6 +397,7 @@ impl Shell {
             return v_flex().size_full().child(bar).into_any_element();
         };
         let picked = open.swap.round.and_then(|r| offer.round(r));
+        let adding = open.swap.adding;
         let unbacked: Vec<AnyElement> = offer
             .unbacked
             .iter()
@@ -335,17 +416,17 @@ impl Shell {
             .iter()
             .filter_map(|pr| open.swap.customs.get(pr.custom).map(|c| c.track.name.clone()))
             .collect();
-        let hint = (!ready.is_empty() && picked.is_none()).then(|| {
+        let hint = (!ready.is_empty() && picked.is_none() && !adding).then(|| {
             div()
-                .pb(px(10.))
+                .flex_1()
                 .text_size(px(12.))
                 .text_color(p.accent)
                 .child(trf!(
-                    "Custom tracks ready to go in: {tracks}. Pick a round, then choose one under Your custom tracks.",
+                    "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.",
                     tracks = ready.join(", ")
                 ))
         });
-        let compact = picked.is_some();
+        let compact = picked.is_some() || adding;
         let cards: Vec<AnyElement> = offer
             .rounds
             .iter()
@@ -364,12 +445,24 @@ impl Shell {
             .overflow_y_scroll()
             .pr(px(12.))
             .child(list);
-        let panel = picked.map(|r| self.career_season_panel(offer, view, r, p, cx));
+        let panel = match (picked, adding) {
+            (Some(r), _) => Some(self.career_season_panel(offer, view, Some(r), p, cx)),
+            (None, true) => Some(self.career_season_panel(offer, view, None, p, cx)),
+            _ => None,
+        };
+        let add_button = Button::new("career-season-add")
+            .tap_sm()
+            .icon(IconName::Plus)
+            .label(tr("Add a round"))
+            .when(adding, |b| b.primary())
+            .when(!adding, |b| b.ghost())
+            .on_click(cx.listener(|this, _, _, cx| this.career_swap_adding(cx)));
+        let top = h_flex().pb(px(10.)).gap(px(12.)).items_center().children(hint).child(div().flex_1().min_w_0()).child(add_button);
         v_flex()
             .size_full()
             .child(bar)
             .children(unbacked)
-            .children(hint)
+            .child(top)
             .child(
                 h_flex()
                     .flex_1()
@@ -503,7 +596,46 @@ impl Shell {
     }
 
     /// The panel of one round: its track, its weekend format and its weather in one place.
-    fn career_season_panel(&self, offer: &Offer, view: &View, round: &Round, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_panel(&self, offer: &Offer, view: &View, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        match round {
+            Some(round) => self.career_round_panel(offer, view, round, p, cx),
+            None => v_flex()
+                .id("career-season-panel")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .p(px(16.))
+                .gap(px(12.))
+                .rounded(px(12.))
+                .border_1()
+                .border_color(p.border_variant)
+                .bg(p.surface)
+                .child(
+                    h_flex()
+                        .gap(px(12.))
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("Add a round")),
+                        )
+                        .child(
+                            Button::new("career-season-close")
+                                .ghost()
+                                .tap_sm()
+                                .icon(IconName::X)
+                                .on_click(cx.listener(|this, _, _, cx| this.career_swap_adding(cx))),
+                        ),
+                )
+                .child(self.career_season_picker(offer, None, p, cx))
+                .into_any_element(),
+        }
+    }
+
+    fn career_round_panel(&self, offer: &Offer, view: &View, round: &Round, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let look = self.career_swap_look(round.custom, round.country, round.photo, &round.name);
         let race = round.race;
         let f = facts(view, race);
@@ -545,19 +677,24 @@ impl Shell {
             .field("weekend")
             .and_then(|i| view.fields[i].choices.clone())
             .unwrap_or_default();
-        let format_now = f.as_ref().map(|f| f.sprint);
+        let format_now = row
+            .and_then(|r| view.field("weekend").and_then(|i| r.cells.get(i)))
+            .and_then(|c| match c.value {
+                Cell::Int(n) => Some(n),
+                _ => None,
+            });
         let mut format = Segmented::new("career-season-format", p);
-        for (_, label) in &format_choices {
-            let sprint = label.to_lowercase().contains("sprint");
-            let (shell, label) = (shell.clone(), label.clone());
-            let shown = match sprint {
-                true => tr("Sprint"),
-                false => tr("Normal"),
+        for (value, label) in &format_choices {
+            let (shell, sent) = (shell.clone(), label.clone());
+            let shown = match label.to_lowercase().as_str() {
+                "sprint" => tr("Sprint").to_owned(),
+                "normal" => tr("Normal").to_owned(),
+                _ => label.clone(),
             };
-            format = format.item(shown, format_now == Some(sprint), move |_, cx| {
+            format = format.item(shown, format_now == Some(*value), move |_, cx| {
                 if format_open {
                     shell
-                        .update(cx, |this, cx| this.career_set_cell(race, "weekend", label.clone(), cx))
+                        .update(cx, |this, cx| this.career_set_cell(race, "weekend", sent.clone(), cx))
                         .ok();
                 }
             });
@@ -600,19 +737,21 @@ impl Shell {
                         .into_any_element()
                 })
                 .collect();
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(div().w(px(84.)).flex_shrink_0().text_size(px(12.)).text_color(p.text_muted).child(label))
-                .child(h_flex().flex_1().min_w_0().flex_wrap().gap(px(5.)).children(chips))
-                .child(div().w(px(52.)).flex_shrink_0().text_size(px(12.)).text_color(p.text_muted).child(degrees))
+            v_flex()
+                .gap(px(5.))
+                .child(
+                    h_flex()
+                        .child(div().flex_1().text_size(px(12.)).text_color(p.text_muted).child(label))
+                        .child(div().text_size(px(12.)).text_color(p.text_muted).child(degrees)),
+                )
+                .child(h_flex().flex_wrap().gap(px(5.)).children(chips))
                 .when(!open_cell, |d| d.opacity(0.5))
                 .into_any_element()
         })
         .collect();
         let track_open = round.fixed.is_none();
         let track = match track_open {
-            true => self.career_season_picker(offer, round, p, cx),
+            true => self.career_season_picker(offer, Some(round), p, cx),
             false => Callout::info(trf!(
                 "Its track is fixed: {reason}.",
                 reason = round.fixed.clone().unwrap_or_default()
@@ -632,20 +771,36 @@ impl Shell {
             .border_color(p.border_variant)
             .bg(p.surface)
             .child(header)
-            .child(self.career_panel_heading(tr("Weekend format").to_owned(), p))
-            .child(h_flex().gap(px(12.)).items_center().child(format).children(format_note.map(|n| {
-                div().text_size(px(12.)).text_color(p.text_muted).child(n)
-            })))
-            .child(self.career_panel_heading(tr("Weather").to_owned(), p))
-            .child(v_flex().gap(px(8.)).children(weather_rows))
-            .child(self.career_panel_heading(tr("Track").to_owned(), p))
-            .child(track)
+            .child(
+                h_flex()
+                    .gap(px(24.))
+                    .items_start()
+                    .child(
+                        v_flex()
+                            .w(px(300.))
+                            .flex_shrink_0()
+                            .gap(px(10.))
+                            .child(self.career_panel_heading(tr("Weekend format").to_owned(), p))
+                            .child(format)
+                            .children(format_note.map(|n| div().text_size(px(12.)).text_color(p.text_muted).child(n)))
+                            .child(self.career_panel_heading(tr("Weather").to_owned(), p))
+                            .child(v_flex().gap(px(10.)).children(weather_rows)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(10.))
+                            .child(self.career_panel_heading(tr("Track").to_owned(), p))
+                            .child(track),
+                    ),
+            )
             .into_any_element()
     }
 
     /// The tracks a round can take, in a grid grouped as custom tracks, tracks already on the calendar and the
     /// others, filtered by the search above it, and the change the pick makes with the button that applies it.
-    fn career_season_picker(&self, offer: &Offer, round: &Round, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_picker(&self, offer: &Offer, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
@@ -657,7 +812,7 @@ impl Shell {
         let calendar: Vec<&Choice> = offer
             .choices
             .iter()
-            .filter(|c| c.custom.is_none() && c.race.is_some() && matches(c))
+            .filter(|c| round.is_some() && c.custom.is_none() && c.race.is_some() && matches(c))
             .collect();
         let others: Vec<&Choice> = offer
             .choices
@@ -704,17 +859,16 @@ impl Shell {
         let calendar_tiles = tiles(&calendar, cx);
         let other_tiles = tiles(&others, cx);
         let nothing = customs.is_empty() && calendar.is_empty() && others.is_empty();
-        let preview = open
-            .swap
-            .track
-            .and_then(|t| offer.choice(t))
-            .map(|choice| self.career_swap_preview(offer, round, choice, p, cx));
+        let preview = open.swap.track.and_then(|t| offer.choice(t)).map(|choice| match (choice.race, round) {
+            (Some(_), Some(round)) => self.career_swap_preview(offer, round, choice, p, cx),
+            _ => self.career_add_preview(offer, choice, p, cx),
+        });
         v_flex()
             .gap(px(14.))
             .child(Input::new(&self.save_editor.picker).tap_sm())
             .children(preview)
             .child(group(tr("Your custom tracks").to_owned(), custom_hint, custom_tiles))
-            .child(group(tr("On this calendar").to_owned(), None, calendar_tiles))
+            .child(group(tr("On this calendar").to_owned(), None, calendar_tiles).when(round.is_none(), |d| d.hidden()))
             .child(group(tr("Other tracks").to_owned(), None, other_tiles))
             .when(nothing, |d| {
                 d.child(div().text_size(px(12.)).text_color(p.text_muted).child(tr("No track matches the search.")))
@@ -722,19 +876,21 @@ impl Shell {
             .into_any_element()
     }
 
-    fn career_season_tile(&self, offer: &Offer, c: &Choice, round: &Round, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_season_tile(&self, offer: &Offer, c: &Choice, round: Option<&Round>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let look = self.career_swap_look(c.custom, c.country, c.photo, &c.name);
         let chosen = self.save_editor.open.as_ref().and_then(|o| o.swap.track) == Some(c.track);
         let at = c.race.and_then(|race| offer.round(race));
-        let here = round.track == c.track;
+        let here = round.is_some_and(|r| r.track == c.track);
+        let locked = self.save_editor.open.as_ref().and_then(|o| o.swap.locked.clone());
         let blocked = match at {
             _ if here => Some(tr("This round's track").to_owned()),
+            Some(_) if round.is_none() => Some(tr("Already on this calendar").to_owned()),
             Some(r) => r.fixed.clone(),
-            None => None,
+            None => locked.map(|why| trf!("No round can be added: {reason}.", reason = why)),
         };
         let badge = match (look.custom, at) {
             (_, Some(r)) => Some(pill(trf!("R{round}", round = r.round), p.text_muted, p)),
-            (true, None) => Some(pill(tr("Not in this career yet").to_owned(), p.warning, p)),
+            (true, None) => Some(pill(tr("Not on the calendar").to_owned(), p.warning, p)),
             (false, None) => None,
         };
         let track = c.track;
@@ -786,6 +942,116 @@ impl Shell {
                 .on_click(cx.listener(move |this, _, _, cx| this.career_swap_pick(track, cx)))
                 .into_any_element(),
         }
+    }
+
+    /// The track picked as a new round: its picture, the free days it can go on, and the button that adds it.
+    fn career_add_preview(&self, offer: &Offer, choice: &Choice, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return div().into_any_element();
+        };
+        let look = self.career_swap_look(choice.custom, choice.country, choice.photo, &choice.name);
+        let free = open.swap.free.clone().unwrap_or_default();
+        let day = open.swap.day;
+        let locked = open.swap.locked.clone();
+        let round_no = day.map(|d| offer.rounds.iter().filter(|r| r.day < d).count() as i64 + 1);
+        let chips: Vec<AnyElement> = free
+            .days
+            .iter()
+            .map(|d| {
+                let d = *d;
+                let label = match Some(d) == free.suggested {
+                    true => trf!("{date} (suggested)", date = short_day(d)),
+                    false => short_day(d),
+                };
+                Chip::new(format!("career-add-day-{d}"), label)
+                    .on(Some(d) == day)
+                    .on_click(cx.listener(move |this, _, _, cx| this.career_swap_day(d, cx)))
+                    .into_any_element()
+            })
+            .collect();
+        let track = choice.track;
+        let editable = self.save_editor.editable() && locked.is_none();
+        let why = self.save_editor.why_not();
+        let line = match (day, round_no) {
+            (Some(d), Some(n)) => trf!(
+                "Adds {track} as round {round} on {date}. No round is replaced.",
+                track = choice.name,
+                round = n,
+                date = names::shown(d)
+            ),
+            _ => tr("No free day is left for this track.").to_owned(),
+        };
+        let line = match (choice.custom.is_some(), choice.race) {
+            (true, None) => format!("{line} {}", tr("The track is put into this career first.")),
+            _ => line,
+        };
+        v_flex()
+            .gap(px(10.))
+            .p(px(12.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(p.accent.opacity(0.5))
+            .bg(p.accent.opacity(0.06))
+            .child(
+                h_flex()
+                    .gap(px(14.))
+                    .items_start()
+                    .child(
+                        div()
+                            .w(px(SIDE_W))
+                            .flex_shrink_0()
+                            .rounded(px(10.))
+                            .overflow_hidden()
+                            .child(photo_box(look.photo, 110., p)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(8.))
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .items_center()
+                                    .child(flag_box(look.flag, 21., p))
+                                    .child(
+                                        div()
+                                            .text_size(px(15.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .when(look.custom, |d| d.text_color(p.accent))
+                                            .child(look.name),
+                                    ),
+                            )
+                            .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr("Pick the day")))
+                            .child(
+                                div()
+                                    .id("career-add-days")
+                                    .max_h(px(110.))
+                                    .overflow_y_scroll()
+                                    .child(h_flex().flex_wrap().gap(px(5.)).children(chips)),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(
+                        Button::new("career-add-apply")
+                            .primary()
+                            .icon(IconName::Plus)
+                            .label(tr("Add round"))
+                            .disabled(!editable || day.is_none())
+                            .when_some(why, |b, why| b.tooltip(why))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(d) = day {
+                                    this.career_add_round(track, d, cx);
+                                }
+                            })),
+                    )
+                    .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(p.text_muted).child(line)),
+            )
+            .into_any_element()
     }
 
     /// The picked round before and after it takes the picked track, and the button that applies it; when the track
@@ -852,22 +1118,7 @@ impl Shell {
                     tr("Swap"),
                 )
             }
-            None if choice.custom.is_some() => (
-                trf!(
-                    "Puts {track} into this career, then on round {round}, which keeps its date and format.",
-                    track = choice.name,
-                    round = round.round
-                ),
-                tr("Put in"),
-            ),
-            None => (
-                trf!(
-                    "Round {round} keeps its date and format and takes the weather {track} usually has.",
-                    round = round.round,
-                    track = choice.name
-                ),
-                tr("Replace"),
-            ),
+            None => (String::new(), tr("Swap")),
         };
         let (race, track) = (round.race, choice.track);
         let editable = self.save_editor.editable();

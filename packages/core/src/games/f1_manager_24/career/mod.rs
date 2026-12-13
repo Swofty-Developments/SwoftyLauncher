@@ -16,6 +16,7 @@ pub mod names;
 pub mod news;
 mod person;
 pub mod presets;
+pub mod rounds;
 #[cfg(test)]
 mod race_tests;
 pub mod sections;
@@ -292,6 +293,24 @@ impl Career {
     /// What the Calendar's Swap tracks area shows, with `customs` the custom tracks of the addons on.
     pub fn swap_offer(&self, customs: &[swap::Custom]) -> Result<swap::Offer> {
         swap::offer(&self.db, customs)
+    }
+
+    /// The days a round at `track` can still go on in the current season, with `customs` the custom tracks of the
+    /// addons on.
+    pub fn free_days(&self, track: i64, customs: &[swap::Custom]) -> Result<rounds::Free> {
+        rounds::free_days(&self.db, track, customs.iter().find(|c| c.slot == track))
+    }
+
+    /// Adds a round at `track` on `day`: a new race, never a stock round's place. A custom track of `customs` in that
+    /// slot gets the slot's rows ready first.
+    pub fn add_round(&mut self, track: i64, day: i64, customs: &[swap::Custom]) -> Result<(i64, Vec<Change>)> {
+        let custom = customs.iter().find(|c| c.slot == track);
+        self.write(|w| {
+            if let Some(c) = custom {
+                super::tracks::prepare_save(&w.db().conn, &c.track)?;
+            }
+            rounds::add_round(w, track, day, custom)
+        })
     }
 
     /// Puts `track` on the race `race` of the current season, which hasn't started: the race keeps its day and format
