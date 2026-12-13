@@ -416,3 +416,13 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     assert!(c.photo.is_none(), "a picture outside the addon isn't read");
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn a_round_and_a_choice_name_their_country_for_a_search() {
+    let path = save_with("swap-place", TRACK_ROWS);
+    let career = Career::open(&path).unwrap();
+    let offer = career.swap_offer(&[]).unwrap();
+    let silverstone = offer.choice(10).unwrap();
+    assert_eq!(silverstone.place, "United Kingdom");
+    assert_eq!(offer.rounds.iter().find(|r| r.track == 10).unwrap().place, "United Kingdom");
+}
