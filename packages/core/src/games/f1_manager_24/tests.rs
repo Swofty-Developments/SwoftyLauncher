@@ -8,14 +8,21 @@ use crate::session::Config;
 
 const STEAM: StoreId = StoreId::Steam { app_id: 2_591_280 };
 
-struct Tree(PathBuf);
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+struct Tree(PathBuf, #[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
 impl Tree {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("swofty-f1m-{tag}-{}", std::process::id()));
+        let hold = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-{tag}-{}-{n}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(dir, hold)
     }
 
     fn file(&self, rel: &str, bytes: &[u8]) -> PathBuf {
