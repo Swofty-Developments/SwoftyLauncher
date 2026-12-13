@@ -1271,7 +1271,6 @@ fn the_real_bahrain_places_a_cameras_file_and_is_left_alone_without_one() {
             resolved: &resolved,
             work: &dir.0,
             culture: None,
-            core: &serde_json::Map::new(),
         };
         let mut out = Out::default();
         Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
