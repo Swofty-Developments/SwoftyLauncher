@@ -1215,6 +1215,50 @@ fn dist(t: &Tree) -> PathBuf {
     t.0.join("dist")
 }
 
+#[test]
+fn native_files_are_found_by_env_then_in_the_bundle_beside_bin_then_up_a_checkout() {
+    let t = Tree::new("native-dist");
+    assert_eq!(
+        native::find_dist_for(Some(t.0.join("anywhere")), Some(&t.0.join("x/swofty"))),
+        Some(t.0.join("anywhere"))
+    );
+    let exes = ["swofty", "swofty-launcher", "swofty-launcher.exe"];
+    for (i, name) in exes.into_iter().enumerate() {
+        let exe = t.file(&format!("bundle{i}/bin/{name}"), b"");
+        let bundled = t.0.join(format!("bundle{i}/native/f1_manager_24"));
+        t.file(
+            &format!("bundle{i}/native/f1_manager_24/version.dll"),
+            b"MZ loader",
+        );
+        assert_eq!(
+            native::find_dist_for(None, Some(&exe)),
+            None,
+            "the loader alone is not the native files"
+        );
+        t.file(
+            &format!("bundle{i}/native/f1_manager_24/swofty/native/swofty_std.dll"),
+            b"MZ core",
+        );
+        assert_eq!(
+            native::find_dist_for(None, Some(&exe)),
+            Some(bundled.clone()),
+            "{name}: native/f1_manager_24 beside bin/, where release.yml packs it"
+        );
+        assert_eq!(
+            native::find_dist_for(Some(PathBuf::new()), Some(&exe)),
+            Some(bundled),
+            "an empty variable is no variable"
+        );
+    }
+    t.file("repo/native/dist-f1m/version.dll", b"MZ loader");
+    t.file("repo/native/dist-f1m/swofty/native/swofty_std.dll", b"MZ core");
+    assert_eq!(
+        native::find_dist_for(None, Some(&t.0.join("repo/target/debug/swofty"))),
+        Some(t.0.join("repo/native/dist-f1m"))
+    );
+    assert_eq!(native::find_dist_for(None, None), None);
+}
+
 fn native_addon(t: &Tree, rel: &str, id: &str, native: serde_json::Value) -> PathBuf {
     t.file(
         &format!("{rel}/swofty.json"),
