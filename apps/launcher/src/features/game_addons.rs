@@ -493,16 +493,6 @@ impl Shell {
             .collect()
     }
 
-    /// The native capabilities the side game's addon `id` asks for (F1 Manager 2024's Swofty Std native), for its
-    /// row.
-    pub(crate) fn side_native(&self, id: &str) -> Vec<String> {
-        self.games
-            .side()
-            .and_then(|side| side.listing.addons.iter().find(|a| a.manifest.id == id))
-            .map(|a| a.native.clone())
-            .unwrap_or_default()
-    }
-
     /// Why the side game's addon `id` isn't ready to play, though it is whole, a line each, for its row.
     pub(crate) fn side_not_ready(&self, id: &str) -> Vec<String> {
         self.games

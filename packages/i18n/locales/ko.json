@@ -1515,8 +1515,6 @@
   "{entry} button in the SWOFTY menu": "SWOFTY 메뉴의 {entry} 버튼",
   "{option} setting": "{option} 설정",
   "{change} database change": "{change} 데이터베이스 변경",
-  "Native game access ({list}): places files in the game folder": "네이티브 게임 접근({list}): 게임 폴더에 파일을 넣습니다",
-  "Native game access": "네이티브 게임 접근",
   "Addons, custom tracks, the DB Editor for your careers and a SWOFTY menu in the game.": "애드온, 커스텀 트랙, 커리어용 DB 편집기, 게임 속 SWOFTY 메뉴.",
   "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game loads mods from, so they stay between sessions. The game's own files are never changed, and Settings can take the addons back out at any time.": "Swofty Launcher는 게임이 모드를 불러오는 앱 데이터의 게임 Saved 폴더에 애드온을 보관하므로 세션이 바뀌어도 유지됩니다. 게임 자체 파일은 바뀌지 않으며, 설정에서 언제든 애드온을 다시 빼낼 수 있습니다.",
   "F1 Manager 2024 · shared career": "F1 Manager 2024 · 공유 커리어",

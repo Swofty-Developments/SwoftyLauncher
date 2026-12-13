@@ -1440,8 +1440,6 @@
   "{entry} button in the SWOFTY menu": "SWOFTY 菜单中的 {entry} 按钮",
   "{option} setting": "{option} 设置",
   "{change} database change": "{change} 数据库更改",
-  "Native game access ({list}): places files in the game folder": "原生游戏访问（{list}）：会在游戏文件夹中放置文件",
-  "Native game access": "原生游戏访问",
   "Addons, custom tracks, the DB Editor for your careers and a SWOFTY menu in the game.": "插件、自定义赛道、用于生涯的数据库编辑器，以及游戏内的 SWOFTY 菜单。",
   "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game loads mods from, so they stay between sessions. The game's own files are never changed, and Settings can take the addons back out at any time.": "Swofty Launcher 会将你的插件保存在应用数据中游戏的 Saved 文件夹里，游戏从这里加载模组，因此插件在不同会话之间都会保留。游戏自带的文件永远不会被更改，你也可以随时在“设置”中把插件取出。",
   "F1 Manager 2024 · shared career": "F1 Manager 2024 · 共享生涯",

@@ -370,7 +370,6 @@ impl Shell {
             false => Vec::new(),
         };
         let kept = self.stock_removals(m);
-        let native = self.side_native(&id);
         let not_ready = self.side_not_ready(&id);
         h_flex()
             .flex_shrink_0()
@@ -381,17 +380,6 @@ impl Shell {
                 d.child(
                     pill(IconName::TriangleAlert, tr("Not ready"), p.warning)
                         .id(SharedString::from(format!("not-ready-{id}")))
-                        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
-                )
-            })
-            .when(!native.is_empty(), |d| {
-                let why = trf!(
-                    "Native game access ({list}): places files in the game folder",
-                    list = native.join(", ")
-                );
-                d.child(
-                    pill(IconName::TriangleAlert, tr("Native game access"), p.warning)
-                        .id(SharedString::from(format!("native-{id}")))
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
                 )
             })

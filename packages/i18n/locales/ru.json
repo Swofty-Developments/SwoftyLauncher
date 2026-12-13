@@ -1440,8 +1440,6 @@
   "{entry} button in the SWOFTY menu": "пункт {entry} в меню SWOFTY",
   "{option} setting": "параметр {option}",
   "{change} database change": "изменение базы данных {change}",
-  "Native game access ({list}): places files in the game folder": "Нативный доступ к игре ({list}): кладёт файлы в папку игры",
-  "Native game access": "Нативный доступ к игре",
   "Addons, custom tracks, the DB Editor for your careers and a SWOFTY menu in the game.": "Аддоны, свои трассы, редактор базы данных для ваших карьер и меню SWOFTY в игре.",
   "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game loads mods from, so they stay between sessions. The game's own files are never changed, and Settings can take the addons back out at any time.": "Swofty Launcher хранит ваши аддоны в папке Saved игры в данных приложений, откуда игра загружает моды, поэтому они сохраняются между сессиями. Собственные файлы игры никогда не меняются, а в настройках аддоны можно убрать в любой момент.",
   "F1 Manager 2024 · shared career": "F1 Manager 2024 · общая карьера",
