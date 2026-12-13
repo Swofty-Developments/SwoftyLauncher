@@ -13,7 +13,6 @@ mod people;
 mod swap;
 
 pub(crate) use autosave::{PATIENCE, POLL};
-pub(crate) use page::describe;
 pub(crate) use swap::addon_art;
 
 use std::collections::HashMap;

@@ -605,10 +605,10 @@ pub enum Plays {
     Other,
 }
 
-/// What a new room plays: the career in one of the player's saves, or a career the server keeps for them.
+/// What a new room plays: a career the server keeps for the player. Rooms are never made from a save: a new career
+/// the game just made goes through [`Client::create_new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    Save(PathBuf),
     Career(String),
 }
 
@@ -688,10 +688,26 @@ impl Client {
     ) -> Result<Room, String> {
         let mut args = json!({ "token": token, "user": user, "here": here, "public": public });
         match source {
-            Source::Save(path) => args["save"] = json!(path),
             Source::Career(id) => args["career"] = json!(id),
         }
         self.read("create", args)
+    }
+
+    /// Opens a room that plays the new career the game just saved into `slot` (a file in the saves folder), named
+    /// `name` when given, listed when `listed`. The module checks the career is new and marks it multiplayer's.
+    pub fn create_new(
+        &self,
+        token: &str,
+        user: &str,
+        here: &Here,
+        slot: &Path,
+        name: Option<&str>,
+        listed: bool,
+    ) -> Result<Room, String> {
+        let args = json!({
+            "token": token, "user": user, "here": here, "save": slot, "name": name, "listed": listed
+        });
+        self.read("room.create_new", args)
     }
 
     /// Joins the room `code` and reads its career's teams for the team pick.

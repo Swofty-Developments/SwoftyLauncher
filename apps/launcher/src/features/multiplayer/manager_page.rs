@@ -14,29 +14,26 @@ use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
 
 use super::manager::{
-    Access, Create, Dialog, Join, Mood, Pick, SEATS, Work, ago, can_get_addons, can_update_addons, link_line,
-    missing_line, sentence, standing_word, synced_line,
+    Access, Dialog, Join, Mood, SEATS, Work, ago, can_get_addons, can_update_addons, link_line, missing_line,
+    sentence, standing_word, synced_line,
 };
 use super::manager_preview;
 use super::manager_shown::{addon_count, career_place, team_colour};
 use super::room_dialog::dialog_card;
 use super::rooms::list_loading;
-use crate::features::save_editor::describe;
 use crate::features::social::people::{Person, host_then_friends};
 use crate::shell::{Page, Shell};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{
-    Callout, EmptyPanel, EmptyState, Field, Overlay, PageHeader, RAIL_WIDTH, RoomTile, SeatCard, Segmented,
-    StepState, TrackStep, badge, code_chip, fit_columns, fits_rail, numbered_step, rail_card, rail_note,
-    step_track, team_mark,
+    Callout, EmptyPanel, EmptyState, Field, Overlay, PageHeader, RAIL_WIDTH, RoomTile, SeatCard, StepState,
+    TrackStep, badge, code_chip, fit_columns, fits_rail, numbered_step, rail_card, rail_note, step_track,
+    team_mark,
 };
 
 /// The space between the page and its rail.
 const RAIL_GAP: f32 = 24.;
-/// The most of this computer's career saves the lobby's rail lists.
-const SAVES_SHOWN: usize = 4;
 
 fn mood_colour(mood: Mood, p: Palette) -> Hsla {
     match mood {
@@ -373,14 +370,14 @@ impl Shell {
 
     fn manager_lobby_rail(&self, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         vec![
-            self.manager_saves_card(p, cx).into_any_element(),
+            self.manager_rooms_card(p, cx).into_any_element(),
             self.manager_friends_card(p, cx).into_any_element(),
             rail_card(tr("HOW IT WORKS"), p)
                 .gap(px(14.))
                 .child(numbered_step(
                     1,
-                    tr("Host a career"),
-                    tr("Pick one of your saves. The room gets an invite code to share."),
+                    tr("Create a multiplayer career"),
+                    tr("The game starts a new career for the room and loads you into it. The room gets an invite code to share."),
                     p,
                 ))
                 .child(numbered_step(
@@ -397,68 +394,6 @@ impl Shell {
                 ))
                 .into_any_element(),
         ]
-    }
-
-    fn manager_saves_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let card = rail_card(tr("YOUR CAREERS"), p);
-        let Some(saves) = self.manager.shown.saves.as_ref() else {
-            return card.child(rail_note(tr("Reading your saves\u{2026}"), p));
-        };
-        if saves.is_empty() {
-            return card.child(rail_note(
-                tr("Start a career in F1 Manager 2024 and save it, then create the room."),
-                p,
-            ));
-        }
-        let blocked = self.manager_lobby_blocked();
-        card.children(saves.iter().take(SAVES_SHOWN).enumerate().map(|(i, l)| {
-            let (manager, team, when) = describe(l);
-            let team_id = l.meta.as_ref().map(|m| m.team_id).unwrap_or_default();
-            let pick = Pick::Save(l.path.clone());
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(team_mark(
-                    self.manager.shown.logos.get(&team_id),
-                    &team,
-                    team_colour(team_id),
-                    32.,
-                    p,
-                ))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(match team.is_empty() {
-                                    true => manager,
-                                    false => team,
-                                }),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(p.text_muted)
-                                .child(when),
-                        ),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("f1m-mp-host-{i}")))
-                        .outline()
-                        .tap_sm()
-                        .label(tr("Host"))
-                        .disabled(blocked)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.manager_open_create(cx);
-                            this.manager_pick(pick.clone(), cx);
-                        })),
-                )
-        }))
     }
 
     /// The player's friends in F1 Manager 2024 rooms they could join, with the room each is in.
@@ -1043,151 +978,6 @@ impl Shell {
         )
     }
 
-    fn manager_create_dialog(&self, c: &Create, p: Palette, cx: &mut Context<Self>) -> Div {
-        let working = self.manager.working;
-        let logos = &self.manager.shown.logos;
-        let create = Button::new("f1m-mp-create")
-            .primary()
-            .h(px(38.))
-            .px(px(18.))
-            .icon(IconName::Plus)
-            .label(tr("Create room"))
-            .loading(working == Some(Work::Create))
-            .disabled(c.pick.is_none() || working.is_some())
-            .on_click(cx.listener(|this, _, _, cx| this.manager_create(cx)));
-        let mut cards: Vec<AnyElement> = Vec::new();
-        for (i, l) in c.saves.iter().enumerate() {
-            let (manager, team, when) = describe(l);
-            let team_id = l.meta.as_ref().map(|m| m.team_id).unwrap_or_default();
-            let pick = Pick::Save(l.path.clone());
-            let on = c.pick.as_ref() == Some(&pick);
-            let title = match team.is_empty() {
-                true => manager.clone(),
-                false => team,
-            };
-            cards.push(
-                SeatCard::new(SharedString::from(format!("f1m-mp-save-{i}")), title)
-                    .colour(team_colour(team_id))
-                    .logo(logos.get(&team_id).cloned())
-                    .who(
-                        div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .text_color(p.text)
-                            .child(manager),
-                    )
-                    .status(format!("{when} \u{00b7} {}", l.name), p.text_muted)
-                    .picked(on)
-                    .on_click(cx.listener(move |this, _, _, cx| this.manager_pick(pick.clone(), cx)))
-                    .into_any_element(),
-            );
-        }
-        for career in &c.careers {
-            let pick = Pick::Career(career.career_id.clone());
-            let on = c.pick.as_ref() == Some(&pick);
-            let text = |k: &str| {
-                career
-                    .meta
-                    .get(k)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned()
-            };
-            let title = [text("label"), text("team")]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" \u{00b7} ");
-            let title = match title.is_empty() {
-                true => tr("Shared career").to_owned(),
-                false => title,
-            };
-            cards.push(
-                SeatCard::new(
-                    SharedString::from(format!("f1m-mp-career-{}", career.career_id)),
-                    title,
-                )
-                .status(
-                    trf!(
-                        "On the server \u{00b7} version {version}",
-                        version = career.version
-                    ),
-                    p.text_muted,
-                )
-                .picked(on)
-                .on_click(cx.listener(move |this, _, _, cx| this.manager_pick(pick.clone(), cx)))
-                .into_any_element(),
-            );
-        }
-        let careers: AnyElement = if c.loading {
-            list_loading(tr("Reading your saves\u{2026}"), p)
-        } else if cards.is_empty() {
-            super::rooms::list_note(
-                IconName::Database,
-                tr("No career saves yet").to_owned(),
-                tr("Start a career in F1 Manager 2024 and save it, then create the room."),
-                p,
-            )
-        } else {
-            div()
-                .w_full()
-                .grid()
-                .grid_cols(2)
-                .gap(px(10.))
-                .children(cards)
-                .into_any_element()
-        };
-        let shell = cx.entity().downgrade();
-        let pick = move |public: bool| {
-            let shell = shell.clone();
-            move |_: &mut Window, cx: &mut App| {
-                shell.update(cx, |s, cx| s.manager_public(public, cx)).ok();
-            }
-        };
-        let who = v_flex()
-            .gap(px(8.))
-            .child(
-                h_flex().child(
-                    Segmented::new("f1m-mp-who", p)
-                        .item(tr("Private"), !c.public, pick(false))
-                        .item(tr("Public"), c.public, pick(true)),
-                ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(p.text_muted)
-                    .child(match c.public {
-                        true => tr("Listed for every F1 Manager 2024 player."),
-                        false => tr("Players join with the invite code."),
-                    }),
-            );
-        dialog_card(680., p)
-            .child(self.dialog_head(
-                badge(IconName::Users, 44., p).into_any_element(),
-                tr("Create a room").to_owned(),
-                Some(tr("Pick the career the room plays. It goes into a save slot of its own, so your other saves are never written.").to_owned()),
-                p,
-                cx,
-            ))
-            .child(Field::new(tr("Career"), careers))
-            .child(Field::new(tr("Who can join"), who))
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(hint(
-                        tr("The room plays with the addons you have on now. Players get them before they play."),
-                        p,
-                    ))
-                    .child(hint(
-                        tr("The host's game runs the career, so its difficulty and created team are the host's. A seat is fixed once the career moves past the day it was taken."),
-                        p,
-                    )),
-            )
-            .children(self.manager.error.clone().map(Callout::error))
-            .child(self.dialog_foot(create, cx))
-    }
-
     fn manager_join_dialog(&self, j: &Join, p: Palette, cx: &mut Context<Self>) -> Div {
         let working = self.manager.working;
         let Some(look) = &j.look else {
@@ -1227,7 +1017,7 @@ impl Shell {
             .label(tr("Join room"))
             .loading(working == Some(Work::Join))
             .disabled(j.team.is_none() || blocked || working.is_some())
-            .on_click(cx.listener(|this, _, _, cx| this.manager_join(cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.manager_join(window, cx)));
         let logos = &self.manager.shown.logos;
         let teams =
             div()

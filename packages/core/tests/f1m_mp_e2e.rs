@@ -1,7 +1,7 @@
 //! F1 Manager 2024 multiplayer end to end against a real room server, without the game. A host and a member, each
 //! with a data folder and a saves folder of their own, play a round of a shared career through the
 //! `mp-f1m-launcher` module, which each opens the way the launcher does (`games::f1_manager_24::multiplayer`): the
-//! host opens a room from a career save, the member joins and picks a team, changes their team in the save with the
+//! host opens a room from the new career the game just made (F1M_MP_E2E_SAVE must be a fresh one), the member joins and picks a team, changes their team in the save with the
 //! career editor and syncs, the host's module merges the change when the room's websocket says it arrived, and the
 //! member's takes the new version the same way. The saves the modules write go through this launcher's save
 //! container, and are checked the way the game reads them.
@@ -23,9 +23,7 @@ use std::time::{Duration, Instant};
 use md5::Digest as _;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::career::Career;
-use swofty_core::games::f1_manager_24::multiplayer::{
-    self as mp, Client, Here, Link, Live, Plays, Room, Source,
-};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, Link, Live, Plays, Room};
 use swofty_core::games::f1_manager_24::saves::{self, Meta};
 use swofty_core::online::modules;
 
@@ -312,7 +310,6 @@ fn a_round_of_a_shared_career_on_the_room_server() {
     let dir = PathBuf::from(env("F1M_MP_E2E_DIR"));
     let scratch = dir.join("db");
     std::fs::create_dir_all(&scratch).unwrap();
-    let original = std::fs::read(&source).unwrap();
     let links = broken_links(&database(&source, &scratch));
     let mut problems = Vec::new();
     let (host, member) = (sign_in(&server, false), sign_in(&server, true));
@@ -332,28 +329,13 @@ fn a_round_of_a_shared_career_on_the_room_server() {
     std::fs::copy(&source, &mine).unwrap();
     let room = h
         .client
-        .create(
-            h.token(),
-            &h.account.id,
-            &h.here(),
-            &Source::Save(mine.clone()),
-            false,
-        )
+        .create_new(h.token(), &h.account.id, &h.here(), &mine, None, false)
         .unwrap();
     let id = room.career.clone().expect("the career is shared");
     let slot_h = room.slot.clone().unwrap();
     assert!(room.host && room.version == 1, "{room:?}");
-    assert_eq!(
-        slot_h,
-        h.saves.join("save1.sav"),
-        "the room's career goes into a free slot"
-    );
-    assert_eq!(
-        std::fs::read(&mine).unwrap(),
-        original,
-        "the host's own save is never written"
-    );
-    assert_eq!(std::fs::read(&slot_h).unwrap(), original);
+    assert_eq!(slot_h, mine, "the game's new slot is the room's slot");
+    let original = std::fs::read(&slot_h).unwrap();
     let doc = career_doc(&server, &h.account, &id);
     assert_eq!(doc["version"], 1);
     assert_eq!(doc["save"]["sha256"], sha256(&original));
@@ -486,12 +468,7 @@ fn a_round_of_a_shared_career_on_the_room_server() {
         sha256(&std::fs::read(&slot_h).unwrap()),
         "the server has the host's merged save"
     );
-    assert_eq!(
-        std::fs::read(&mine).unwrap(),
-        original,
-        "the host's own save is never written"
-    );
-    assert_eq!(h.files(), ["save0.sav", "save1.sav"]);
+    assert_eq!(h.files(), ["save0.sav"]);
 
     let pulled = wait_for("the member's pull", Duration::from_secs(60), || {
         m.room().version == 2

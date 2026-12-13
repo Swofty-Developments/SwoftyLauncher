@@ -12,8 +12,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{
-    self as mp, AddonAt, Career, Client, GAME, Here, Link, Listed, Look, MissingAddon, Plays, Refusal, Room,
-    Source, Standing,
+    self as mp, AddonAt, Client, GAME, Here, Link, Listed, Look, MissingAddon, Plays, Refusal, Room, Standing,
 };
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
@@ -71,7 +70,6 @@ pub(crate) struct View {
 /// What the page is doing off the UI thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Work {
-    Saves,
     Create,
     Look,
     Join,
@@ -92,24 +90,7 @@ pub(crate) enum Dialog {
     Rejoin,
 }
 
-/// Creating a room: the career it plays and whether it is listed.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Create {
-    pub(crate) loading: bool,
-    /// The career saves in the game's saves folder.
-    pub(crate) saves: Vec<saves::Listed>,
-    /// The careers the server keeps for this player, which they own.
-    pub(crate) careers: Vec<Career>,
-    pub(crate) pick: Option<Pick>,
-    pub(crate) public: bool,
-}
-
-/// The career a new room plays.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Pick {
-    Save(PathBuf),
-    Career(String),
-}
+pub(crate) use super::manager_born::{Create, Pending};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Join {
@@ -123,7 +104,7 @@ pub(crate) struct ManagerRooms {
     arming: bool,
     arm_failed: Option<Instant>,
     /// The game the launcher started for the room runs, with the module's session around it.
-    playing: bool,
+    pub(super) playing: bool,
     pub(crate) view: View,
     pub(crate) rooms: Vec<Listed>,
     pub(crate) rooms_loaded: bool,
@@ -135,6 +116,10 @@ pub(crate) struct ManagerRooms {
     pub(crate) working: Option<Work>,
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
+    pub(crate) pending: Option<Pending>,
+    pub(crate) first: Entity<InputState>,
+    pub(crate) last: Entity<InputState>,
+    pub(crate) room_name: Entity<InputState>,
     /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
     pub(crate) missing: Vec<MissingAddon>,
     pub(crate) code: Entity<InputState>,
@@ -160,6 +145,10 @@ impl ManagerRooms {
             working: None,
             error: None,
             dialog: None,
+            pending: None,
+            first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
+            last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
+            room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
             missing: Vec::new(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
             scroll: ScrollHandle::new(),
@@ -171,13 +160,13 @@ impl ManagerRooms {
 
 /// What an action needs off the UI thread.
 #[derive(Debug, Clone)]
-struct Ask {
-    root: PathBuf,
-    token: String,
-    user: String,
+pub(super) struct Ask {
+    pub(super) root: PathBuf,
+    pub(super) token: String,
+    pub(super) user: String,
     /// The account's display name, which a player new to a career starts it with.
     display: String,
-    copy: Option<PathBuf>,
+    pub(super) copy: Option<PathBuf>,
 }
 
 impl Ask {
@@ -195,7 +184,7 @@ impl Ask {
     }
 }
 
-fn saves_folder() -> Result<PathBuf, String> {
+pub(super) fn saves_folder() -> Result<PathBuf, String> {
     saves::folder().ok_or_else(|| {
         tr("F1 Manager 2024's saves folder wasn't found. Play the game once and save a career.").to_owned()
     })
@@ -374,7 +363,7 @@ impl Shell {
         })
     }
 
-    fn manager_ask(&self) -> Result<Ask, String> {
+    pub(super) fn manager_ask(&self) -> Result<Ask, String> {
         let s = self
             .account
             .session
@@ -464,6 +453,7 @@ impl Shell {
             cx.notify();
         }
         self.career_lease(cx);
+        self.manager_born_tick(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown {
             self.manager_read_logos(cx);
@@ -635,77 +625,6 @@ impl Shell {
         cx.notify();
     }
 
-    pub(crate) fn manager_open_create(&mut self, cx: &mut Context<Self>) {
-        self.manager.error = None;
-        self.manager.dialog = Some(Dialog::Create(Create {
-            loading: true,
-            ..Create::default()
-        }));
-        self.manager_run(
-            Work::Saves,
-            |ask, client| {
-                let listed = saves::folder().map(|f| saves::list(&f)).unwrap_or_default();
-                let careers = client.careers(&ask.token).unwrap_or_default();
-                Ok((listed, careers))
-            },
-            |this, got: Result<(Vec<saves::Listed>, Vec<Career>), String>, _| {
-                let Some(Dialog::Create(c)) = this.manager.dialog.as_mut() else {
-                    return;
-                };
-                c.loading = false;
-                match got {
-                    Ok((listed, careers)) => {
-                        c.saves = listed.into_iter().filter(|l| l.meta.is_some()).collect();
-                        c.careers = careers.into_iter().filter(|c| c.owned).collect();
-                    }
-                    Err(e) => this.manager.error = Some(e),
-                }
-            },
-            cx,
-        );
-    }
-
-    pub(crate) fn manager_pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
-        if let Some(Dialog::Create(c)) = self.manager.dialog.as_mut() {
-            c.pick = Some(pick);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn manager_public(&mut self, public: bool, cx: &mut Context<Self>) {
-        if let Some(Dialog::Create(c)) = self.manager.dialog.as_mut() {
-            c.public = public;
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn manager_create(&mut self, cx: &mut Context<Self>) {
-        let Some(Dialog::Create(c)) = self.manager.dialog.as_ref() else {
-            return;
-        };
-        let Some(pick) = c.pick.clone() else {
-            return;
-        };
-        let public = c.public;
-        self.manager_run(
-            Work::Create,
-            move |ask, client| {
-                ask.with(|here| {
-                    let source = match &pick {
-                        Pick::Save(path) => Source::Save(path.clone()),
-                        Pick::Career(id) => Source::Career(id.clone()),
-                    };
-                    client.create(&ask.token, &ask.user, here, &source, public)
-                })
-            },
-            |this, made: Result<Room, String>, _| match made {
-                Ok(_) => this.manager.dialog = None,
-                Err(e) => this.manager.error = Some(e),
-            },
-            cx,
-        );
-    }
-
     pub(crate) fn manager_open_join(&mut self, cx: &mut Context<Self>) {
         self.manager.error = None;
         self.manager.dialog = Some(Dialog::Join(Join::default()));
@@ -797,7 +716,7 @@ impl Shell {
         }
     }
 
-    pub(crate) fn manager_join(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn manager_join(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Join(Join {
             look: Some(look),
             team: Some(team),
@@ -806,13 +725,24 @@ impl Shell {
             return;
         };
         let (code, team) = (look.code.clone(), *team);
+        let handle = window.window_handle();
         self.manager_run(
             Work::Join,
             move |ask, client| {
                 ask.with(|here| client.join(&ask.token, &ask.user, &ask.display, here, &code, team))
             },
-            |this, joined: Result<Room, String>, _| match joined {
-                Ok(_) => this.manager.dialog = None,
+            move |this, joined: Result<Room, String>, cx| match joined {
+                Ok(_) => {
+                    this.manager.dialog = None;
+                    let shell = cx.entity();
+                    cx.defer(move |cx| {
+                        handle
+                            .update(cx, |_, window, cx| {
+                                shell.update(cx, |s, cx| s.manager_play_room(window, cx));
+                            })
+                            .ok();
+                    });
+                }
                 Err(e) => this.manager.error = Some(e),
             },
             cx,
@@ -972,7 +902,8 @@ impl Shell {
 
     /// Whether a start of F1 Manager 2024 is the room's: this launcher is in a room and its watcher runs.
     pub(crate) fn manager_starting(&self) -> bool {
-        self.manager.watching.is_some() && self.manager.view.room.is_some()
+        self.manager.pending.is_some()
+            || (self.manager.watching.is_some() && self.manager.view.room.is_some())
     }
 
     /// The game started for the room: the module keeps the session and the bridge until it closes.
@@ -983,6 +914,7 @@ impl Shell {
     /// The game the launcher started for the room closed: the bridge stops, the career's newest save goes into the
     /// room's slot and is synced, and the player's own autosave comes back, off the UI thread.
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
+        self.manager_born_closed(cx);
         if !std::mem::take(&mut self.manager.playing) {
             return;
         }
@@ -998,7 +930,11 @@ impl Shell {
 /// game reads at start, the player's own autosave kept aside, and the in-game page's bridge; a module that runs live
 /// sessions may ask for the copy's native grant until [`session_over`]. Refused, before anything changes, when a room
 /// addon isn't installed at the room's version.
-pub(crate) fn before_start(root: &Path, copy: &Path) -> Result<(), String> {
+pub(crate) fn before_start(
+    root: &Path,
+    copy: &Path,
+    intent: Option<&mp::launch::LaunchIntent>,
+) -> Result<(), String> {
     let client = mp::loaded();
     let set: Vec<AddonAt> = client
         .as_ref()
@@ -1009,6 +945,9 @@ pub(crate) fn before_start(root: &Path, copy: &Path) -> Result<(), String> {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
+    }
+    if let (Some(c), Some(i)) = (client.as_ref(), intent) {
+        c.set_launch_intent(i).map_err(|e| sentence(&e))?;
     }
     for line in client.map(|c| c.session_start(copy)).unwrap_or_default() {
         note(&format!("play: F1 Manager 2024: multiplayer: {line}"));

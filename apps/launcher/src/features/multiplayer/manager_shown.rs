@@ -1,5 +1,4 @@
-//! What F1 Manager 2024's Multiplayer page shows beside the rooms: the teams' colours and logos, and the career saves
-//! on this computer that a room can play.
+//! What F1 Manager 2024's Multiplayer page shows beside the rooms: the teams' colours and logos.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,7 +8,6 @@ use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::art::{Art, Wanted};
 use swofty_core::games::f1_manager_24::career::names;
 use swofty_core::games::f1_manager_24::multiplayer::ListedCareer;
-use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf, trn};
 
 use crate::app::app_log::note;
@@ -76,16 +74,12 @@ pub(crate) struct Shown {
     /// The Formula 1 teams' logos from this computer's copy of the game, by TeamID; empty without a copy.
     pub(crate) logos: HashMap<i64, Arc<Image>>,
     logos_asked: bool,
-    /// The career saves in the game's saves folder, newest first; none until they are read.
-    pub(crate) saves: Option<Vec<saves::Listed>>,
-    saves_reading: bool,
 }
 
 impl Shell {
     /// Reads the teams' logos once and this computer's career saves again, off the UI thread.
     pub(crate) fn manager_read_shown(&mut self, cx: &mut Context<Self>) {
         self.manager_read_logos(cx);
-        self.manager_read_saves(cx);
     }
 
     /// Reads the teams' logos from the game's copy, once there is one.
@@ -125,35 +119,6 @@ impl Shell {
                         "multiplayer: F1 Manager 2024: no team logos from the game: {e}"
                     )),
                 }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn manager_read_saves(&mut self, cx: &mut Context<Self>) {
-        if self.manager.shown.saves_reading || super::manager_preview::active() {
-            return;
-        }
-        self.manager.shown.saves_reading = true;
-        cx.spawn(async move |this, cx| {
-            let listed = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut listed: Vec<saves::Listed> = saves::folder()
-                        .map(|f| saves::list(&f))
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|l| l.meta.is_some())
-                        .collect();
-                    listed.sort_by_key(|l| std::cmp::Reverse(l.modified));
-                    listed
-                })
-                .await;
-            this.update(cx, |this, cx| {
-                this.manager.shown.saves_reading = false;
-                this.manager.shown.saves = Some(listed);
                 cx.notify();
             })
             .ok();
