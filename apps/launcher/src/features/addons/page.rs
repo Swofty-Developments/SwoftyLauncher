@@ -564,7 +564,9 @@ pub(super) fn subtitle_counts<'a>(
 ) -> (usize, usize) {
     listed
         .filter(|m| m.source != Source::Builtin)
-        .fold((0, 0), |(installed, n), m| (installed + 1, n + usize::from(on(m))))
+        .fold((0, 0), |(installed, n), m| {
+            (installed + 1, n + usize::from(on(m)))
+        })
 }
 
 impl Shell {
@@ -684,7 +686,10 @@ mod tests {
         ];
         let on = |m: &AddonItem| m.enabled || m.locked;
         assert_eq!(subtitle_counts(addons.iter(), on), (4, 3));
-        let bar = addons.iter().filter(|m| m.source != Source::Builtin && m.enabled).count();
+        let bar = addons
+            .iter()
+            .filter(|m| m.source != Source::Builtin && m.enabled)
+            .count();
         assert_eq!(subtitle_counts(addons.iter(), on).1, bar);
         assert_eq!(subtitle_counts(addons[..1].iter(), on), (0, 0));
     }
