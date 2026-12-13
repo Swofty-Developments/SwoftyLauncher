@@ -455,7 +455,11 @@ fn a_room_session_plays_exactly_the_rooms_addons_and_gives_the_players_back_afte
         ["a.track", ADDON_ID],
         "a second start keeps the profile to go back to"
     );
-    let back = play_own(&data, false, 1000 + START_GRACE);
+    assert!(
+        play_own(&data, false, 1000 + START_GRACE).is_empty(),
+        "the second start's grace counts"
+    );
+    let back = play_own(&data, false, 1010 + START_GRACE);
     assert_eq!(back.len(), 1, "{back:?}");
     assert_eq!(store.active_profile(), own);
     assert_eq!(on(&store), mine, "the player's addons are back");
@@ -464,4 +468,40 @@ fn a_room_session_plays_exactly_the_rooms_addons_and_gives_the_players_back_afte
     play_room_set(&data, &[at("b.cars", "1.0.0")], 6000).unwrap();
     play_own(&data, true, 6001);
     assert_eq!(on(&store), mine, "the session's end gives them back at once");
+}
+
+#[test]
+fn a_second_play_without_the_session_end_still_goes_back_to_the_players_own_profile() {
+    use crate::online::multiplayer::matching::ROOM_PROFILE;
+    let data = temp("mp-room-second-play").join("data");
+    for (id, v) in [("a.track", "0.1.4"), ("c.mine", "2.0.0")] {
+        installed(&data, id, v);
+    }
+    let store = Store::new(&data);
+    store.create_profile("Mine", None).unwrap();
+    store.switch_profile("Mine").unwrap();
+    store.set_enabled("c.mine", true).unwrap();
+    let ids = ["a.track".to_owned()];
+    assert_eq!(store.play_room_profile(ROOM_PROFILE, &ids).unwrap(), "Mine");
+    assert_eq!(store.active_profile(), ROOM_PROFILE);
+    assert_eq!(
+        store.play_room_profile(ROOM_PROFILE, &ids).unwrap(),
+        "Mine",
+        "a second Play keeps the player's own profile, not the room's"
+    );
+
+    play_room_set(&data, &[at("a.track", "0.1.4")], 1000).unwrap();
+    play_room_set(&data, &[at("a.track", "0.1.4")], 1001).unwrap();
+    assert_eq!(play_own(&data, true, 1002).len(), 1);
+    assert_eq!(store.active_profile(), "Mine");
+    let on: Vec<String> = store.on().into_iter().map(|a| a.manifest.id).collect();
+    assert_eq!(on, ["c.mine"], "the player's own addons are back");
+
+    store.play_room_profile(ROOM_PROFILE, &ids).unwrap();
+    store.delete_profile("Mine").unwrap();
+    assert_eq!(
+        store.play_room_profile(ROOM_PROFILE, &ids).unwrap(),
+        crate::games::store::profiles::DEFAULT_PROFILE,
+        "a deleted own profile falls back to the default one"
+    );
 }

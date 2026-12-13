@@ -55,20 +55,10 @@ pub fn play_room_set(root: &Path, set: &[AddonAt], now: i64) -> Result<Vec<Strin
         ids.push(ADDON_ID.to_owned());
     }
     let own: Vec<String> = store.on().into_iter().map(|a| a.manifest.id).collect();
-    let left = store
+    let back_to = store
         .play_room_profile(ROOM_PROFILE, &ids)
         .map_err(|e| e.to_string())?;
-    let path = back_path(&store);
-    if left != ROOM_PROFILE || !path.is_file() {
-        crate::write_json(
-            &path,
-            &Back {
-                back_to: left,
-                at: now,
-            },
-        )
-        .map_err(|e| e.to_string())?;
-    }
+    crate::write_json(&back_path(&store), &Back { back_to, at: now }).map_err(|e| e.to_string())?;
     let off: Vec<&str> = own
         .iter()
         .filter(|id| !ids.contains(id))
@@ -94,7 +84,7 @@ pub fn play_own(root: &Path, over: bool, now: i64) -> Vec<String> {
     }
     let to = match store.profile_names() {
         Ok(names) if names.contains(&back.back_to) && back.back_to != ROOM_PROFILE => back.back_to,
-        _ => crate::games::store::profiles::DEFAULT_PROFILE.to_owned(),
+        _ => store.back_from_room(ROOM_PROFILE),
     };
     match store.switch_profile(&to) {
         Ok(()) => {
