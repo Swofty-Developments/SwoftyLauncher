@@ -1,7 +1,8 @@
 use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Refusal, Room, Standing};
 
 use super::manager::{
-    Access, Mood, access, host_edit_news, link_line, refused, room_code, sentence, standing_word, synced_line,
+    Access, Mood, access, host_edit_news, link_line, missing_line, refused, room_addons_news, room_code,
+    sentence, standing_word, synced_line,
 };
 
 #[test]
@@ -130,5 +131,56 @@ fn a_player_is_told_once_of_each_host_edit_they_take() {
     assert_eq!(
         host_edit_news(Some(&after), Some(&room(false, &[(4, "x"), (6, "")]))).as_deref(),
         Some("The host edited the career.")
+    );
+}
+
+#[test]
+fn a_player_is_told_when_the_host_updates_the_rooms_addons_and_what_is_missing() {
+    use swofty_core::games::f1_manager_24::multiplayer::{AddonAt, MissingAddon};
+    let at = |id: &str, version: &str| AddonAt {
+        id: id.into(),
+        version: version.into(),
+    };
+    let room = |host, addons: Vec<AddonAt>| Room {
+        code: "F1-ABC123".into(),
+        host,
+        addons,
+        ..Room::default()
+    };
+    let before = room(false, vec![at("a.track", "0.1.3")]);
+    let after = room(false, vec![at("a.track", "0.1.4")]);
+    assert_eq!(
+        room_addons_news(Some(&before), Some(&after)).as_deref(),
+        Some("The host updated the room's addons. Get them before the next session.")
+    );
+    assert_eq!(room_addons_news(Some(&after), Some(&after)), None);
+    assert_eq!(
+        room_addons_news(Some(&room(false, vec![])), Some(&after)),
+        None,
+        "not when the launcher first reads the set"
+    );
+    assert_eq!(
+        room_addons_news(
+            Some(&room(true, vec![])),
+            Some(&room(true, vec![at("a.track", "0.1.4")]))
+        ),
+        None,
+        "the host made it"
+    );
+    let missing = [
+        MissingAddon {
+            id: "a.track".into(),
+            version: "0.1.4".into(),
+            have: Some("0.1.3".into()),
+        },
+        MissingAddon {
+            id: "b.cars".into(),
+            version: "1.0.0".into(),
+            have: None,
+        },
+    ];
+    assert_eq!(
+        missing_line(&missing),
+        "a.track 0.1.4 (you have 0.1.3), b.cars 1.0.0"
     );
 }

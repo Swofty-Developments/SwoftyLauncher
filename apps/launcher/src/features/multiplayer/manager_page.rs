@@ -12,7 +12,8 @@ use swofty_core::games::f1_manager_24::multiplayer::{Link, Listed, Room};
 use swofty_i18n::{tr, trf};
 
 use super::manager::{
-    Access, Create, Dialog, Join, Mood, Pick, Work, link_line, sentence, standing_word, synced_line,
+    Access, Create, Dialog, Join, Mood, Pick, Work, link_line, missing_line, sentence, standing_word,
+    synced_line,
 };
 use super::room_dialog::dialog_card;
 use super::rooms::{action_card, list_loading, list_note};
@@ -386,6 +387,21 @@ impl Shell {
                     .disabled(closed || v.busy || m.working.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.manager_sync_now(cx))),
             )
+            .children(room.host.then(|| {
+                Button::new("f1m-mp-update-addons")
+                    .ghost()
+                    .h(px(36.))
+                    .px(px(14.))
+                    .icon(IconName::Package)
+                    .label(tr("Update room addons"))
+                    .tooltip(tr(
+                        "Make the addons you have on now the room's, between sessions. The players get them before the \
+                         next one.",
+                    ))
+                    .loading(m.working == Some(Work::UpdateAddons))
+                    .disabled(closed || m.working.is_some() || self.manager_running())
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx)))
+            }))
             .child(div().flex_1())
             .children(invite)
             .child(
@@ -439,11 +455,28 @@ impl Shell {
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
             ))
         });
+        let missing = (!m.missing.is_empty()).then(|| {
+            Callout::warning(trf!(
+                "This room plays with addons you don't have at its versions: {list}. Room sessions turn on exactly the \
+                 room's addons, and your own come back after.",
+                list = missing_line(&m.missing)
+            ))
+            .actions(
+                Button::new("f1m-mp-get-addons")
+                    .primary()
+                    .tap_sm()
+                    .label(tr("Get room addons"))
+                    .loading(m.working == Some(Work::GetAddons))
+                    .disabled(m.working.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
+            )
+        });
         let card = self.room_card(p).child(head).child(status).child(buttons);
         v_flex()
             .gap(px(16.))
             .child(card)
             .children(reopen)
+            .children(missing)
             .children(editing)
             .children(edited)
             .children(warnings)
@@ -793,6 +826,15 @@ impl Shell {
                     .join(" "),
             )
             .title(tr("Your game can't play this career"))
+            .actions(
+                Button::new("f1m-mp-join-get-addons")
+                    .primary()
+                    .tap_sm()
+                    .label(tr("Get room addons"))
+                    .loading(working == Some(Work::GetAddons))
+                    .disabled(working.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
+            )
         });
         dialog_card(560., p)
             .child(self.dialog_head(

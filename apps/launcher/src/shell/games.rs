@@ -868,11 +868,13 @@ impl Shell {
                             program.display()
                         )),
                     };
-                    if room {
-                        crate::features::multiplayer::before_start();
-                    }
-                    let started =
-                        start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note);
+                    let ready = match room {
+                        true => crate::features::multiplayer::before_start(&root),
+                        false => Ok(()),
+                    };
+                    let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {
+                        start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note)
+                    });
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
@@ -880,7 +882,7 @@ impl Shell {
                     let room = match (&started, room) {
                         (Ok(Begun::Started(_)), true) => true,
                         (_, true) => {
-                            crate::features::multiplayer::session_over();
+                            crate::features::multiplayer::session_over(&root);
                             false
                         }
                         (_, false) => false,
