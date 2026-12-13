@@ -1375,5 +1375,12 @@
   "Put back by the launcher · {container}": "Devuelta por el launcher · {container}",
   "The game applied the last restore: {detail}": "El juego aplicó la última restauración: {detail}",
   "The game could not apply the last restore: {detail}": "El juego no pudo aplicar la última restauración: {detail}",
-  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "No se pudo cargar el módulo de integridad, así que la Contrarreloj está bloqueada en el juego durante esta sesión. Vuelve a iniciar el juego con una conexión que funcione, o desactiva Clasificaciones de Contrarreloj en Ajustes para jugarla sin las clasificaciones."
+  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "No se pudo cargar el módulo de integridad, así que la Contrarreloj está bloqueada en el juego durante esta sesión. Vuelve a iniciar el juego con una conexión que funcione, o desactiva Clasificaciones de Contrarreloj en Ajustes para jugarla sin las clasificaciones.",
+  "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024 está abierto. Cierra el juego para editar trayectorias: mantiene la trayectoria cargada y su próximo guardado reemplazaría tus cambios.",
+  "Close F1 Manager 2024 to edit": "Cierra F1 Manager 2024 para editar",
+  "Reload the career or keep your copy first": "Primero recarga la trayectoria o conserva tu copia",
+  "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "F1 Manager 2024 guardó esta trayectoria mientras estaba abierta. Recárgala para descartar tus cambios y ver la partida guardada del juego, o sigue editando tu copia: al guardarla, reemplazará la partida guardada del juego.",
+  "Reload": "Recargar",
+  "Keep editing my copy": "Seguir editando mi copia",
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 guardó {name} mientras estaba abierta, así que el editor la volvió a leer."
 }

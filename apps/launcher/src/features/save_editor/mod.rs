@@ -4,6 +4,7 @@
 
 mod car;
 mod desk;
+mod gate;
 mod grid;
 mod jobs;
 mod page;
@@ -103,6 +104,8 @@ pub(crate) struct Opened {
     pub(crate) pictures: Pictures,
     pub(crate) found: Option<Found>,
     pub(crate) inbox: desk::Inbox,
+    /// The save file as it was when the career was read or last saved.
+    pub(crate) stamp: Option<gate::Stamp>,
 }
 
 impl Opened {
@@ -110,6 +113,7 @@ impl Opened {
         let name = path
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let stamp = gate::Stamp::of(&path);
         let mut open = Self {
             name,
             career: Some(career),
@@ -129,6 +133,7 @@ impl Opened {
             pictures: Pictures::default(),
             found: None,
             inbox: desk::Inbox::default(),
+            stamp,
         };
         open.reload("");
         open
@@ -296,6 +301,7 @@ pub(crate) struct SaveEditor {
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
     pub(crate) desk: desk::Desk,
+    pub(crate) gate: gate::Gate,
     _search: Subscription,
 }
 
@@ -324,13 +330,28 @@ impl SaveEditor {
             smooth: Default::default(),
             rows_motion: Default::default(),
             desk: desk::Desk::new(window, cx),
+            gate: gate::Gate::default(),
             _search: changed,
         }
     }
 
-    /// Whether edits can be made now: a save is open and isn't being written.
+    /// Whether edits can be made now: a save is open, isn't being written, and F1 Manager 2024 doesn't hold it.
     pub(crate) fn editable(&self) -> bool {
+        gate::editable(
+            self.saving,
+            self.gate,
+            self.open.as_ref().is_some_and(|o| o.career.is_some()),
+        )
+    }
+
+    /// Whether the open career can be read, for an export: it is there and isn't being written.
+    pub(crate) fn readable(&self) -> bool {
         !self.saving && self.open.as_ref().is_some_and(|o| o.career.is_some())
+    }
+
+    /// Why a button that changes the career is off, for its tooltip.
+    pub(crate) fn why_not(&self) -> Option<&'static str> {
+        self.gate.why()
     }
 }
 
