@@ -843,8 +843,19 @@ impl Shell {
         self.social.call(cx, move |c| c.block(&id), |_, _, _| {});
     }
 
-    /// Opens a room from a friend's activity or an invite, through the normal join by code.
-    pub(crate) fn social_join_room(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a room from a friend's activity or an invite, through the normal join by code: an F1 Manager 2024 room
+    /// (`shared_career`) on that game's Multiplayer page.
+    pub(crate) fn social_join_room(
+        &mut self,
+        code: String,
+        shared_career: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if shared_career {
+            self.manager_join_from(code, window, cx);
+            return;
+        }
         self.open_page(Page::Multiplayer, cx);
         self.room_join_by_code(code, window, cx);
     }
@@ -890,16 +901,20 @@ impl Shell {
             return;
         }
         let running = matches!(self.play_state(), PlayState::Running);
-        let room = self.rooms.room_state().and_then(|state| {
-            let info = state.room.as_ref()?;
-            Some(RoomNow {
-                code: info.code.clone(),
-                coop: self.rooms.coop_room(),
-                shared_career: false,
-                members: state.members.len(),
-                seats: info.max_members,
+        let room = self
+            .rooms
+            .room_state()
+            .and_then(|state| {
+                let info = state.room.as_ref()?;
+                Some(RoomNow {
+                    code: info.code.clone(),
+                    coop: self.rooms.coop_room(),
+                    shared_career: false,
+                    members: state.members.len(),
+                    seats: info.max_members,
+                })
             })
-        });
+            .or_else(|| self.manager_room_now());
         self.social_note_raced_with();
         let now = presence::activity(running, false, room.as_ref());
         let changed = self.social.activity.as_ref().is_none_or(|(a, _)| a != &now);

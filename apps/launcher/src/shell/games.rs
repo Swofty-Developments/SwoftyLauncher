@@ -211,6 +211,7 @@ pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
             Tab::SaveEditor,
             Tab::Discover,
             Tab::Store,
+            Tab::Multiplayer,
         ];
     }
     let def = games::def(game);
@@ -222,7 +223,8 @@ pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
 }
 
 /// Whether a game has `page`: F1 25 has every page but Levels; a game with its own addon store has the news, its
-/// addons, its Addon Browser, its levels when it has custom levels, and the launcher's own pages.
+/// addons, its Addon Browser, its levels when it has custom levels, and the launcher's own pages. F1 Manager 2024
+/// also has its DB Editor and its own Multiplayer page.
 pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
@@ -230,6 +232,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     }
     if page == Page::SaveEditor {
         return game == GameId::F1Manager24;
+    }
+    if page == Page::Multiplayer && game == GameId::F1Manager24 {
+        return true;
     }
     match def.addons {
         None => true,
@@ -475,10 +480,10 @@ impl Shell {
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();
                     }
-                    let mut ended = false;
+                    let mut ended = Vec::new();
                     for side in &mut this.games.sides {
                         if let Some(status) = side.reap() {
-                            ended = true;
+                            ended.push(side.game());
                             crate::app::app_log::note(&format!(
                                 "games: {} closed ({status})",
                                 side.def.info.name
@@ -486,9 +491,13 @@ impl Shell {
                             cx.notify();
                         }
                     }
-                    if ended {
+                    if ended.contains(&GameId::F1Manager24) {
+                        this.manager_game_closed(cx);
+                    }
+                    if !ended.is_empty() {
                         this.update_discord_presence();
                     }
+                    this.manager_tick(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
                     }
@@ -600,13 +609,14 @@ impl Shell {
         let stage = side.stage.clone();
         let game = side.game();
         let name = side.def.info.name;
+        let room = game == GameId::F1Manager24 && self.manager_starting();
         crate::app::app_log::note(&format!(
             "play: starting {name} in {} for {opening:?}",
             copy.display()
         ));
         let asked = opening.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (started, report) = cx
+            let (started, report, room) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut note = |n: ClientNote| match n {
@@ -621,15 +631,26 @@ impl Shell {
                             program.display()
                         )),
                     };
+                    if room {
+                        crate::features::multiplayer::before_start();
+                    }
                     let started = start_game(launch, &root, &copy, opening, set_up, how, &mut note);
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
                     };
+                    let room = match (&started, room) {
+                        (Ok(Begun::Started(_)), true) => true,
+                        (_, true) => {
+                            crate::features::multiplayer::session_over();
+                            false
+                        }
+                        (_, false) => false,
+                    };
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    (started, report)
+                    (started, report, room)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -653,6 +674,9 @@ impl Shell {
                             stopping: false,
                             usage: report,
                         });
+                        if room {
+                            this.manager_started();
+                        }
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
@@ -1099,7 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn f1_manager_24_has_home_library_its_db_editor_discover_and_donate_and_no_f1_25_pages() {
+    fn f1_manager_24_has_home_library_its_db_editor_discover_donate_and_multiplayer_and_no_f1_25_pages() {
         assert_eq!(
             tabs_of(GameId::F1Manager24),
             [
@@ -1107,7 +1131,8 @@ mod tests {
                 Tab::Library,
                 Tab::SaveEditor,
                 Tab::Discover,
-                Tab::Store
+                Tab::Store,
+                Tab::Multiplayer
             ]
         );
         for page in [
@@ -1116,18 +1141,25 @@ mod tests {
             Page::Browser,
             Page::Store,
             Page::Settings,
+            Page::Multiplayer,
         ] {
             assert!(has_page(GameId::F1Manager24, page));
         }
+        assert!(page_for(GameId::F1Manager24, Page::Multiplayer) == Page::Multiplayer);
+        assert!(Tab::Multiplayer.home() == Page::Multiplayer);
         for page in [
             Page::Levels,
             Page::Shaders,
             Page::Careers,
             Page::Database,
-            Page::Multiplayer,
+            Page::Online,
+            Page::Moderation,
+            Page::Coop,
         ] {
             assert!(!has_page(GameId::F1Manager24, page));
         }
+        assert!(!tabs_of(GameId::Overcooked2).contains(&Tab::Multiplayer));
+        assert!(!has_page(GameId::Overcooked2, Page::Multiplayer));
         let config = Config {
             game: Some("f1_manager_24".into()),
             ..Config::default()

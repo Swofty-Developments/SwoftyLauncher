@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
+use swofty_core::game::GameId;
 use swofty_core::social::Status;
 use swofty_i18n::{tr, trn};
 
@@ -126,7 +127,12 @@ impl Shell {
         self.account.display_name().is_some()
     }
 
+    /// Whether the Multiplayer tab opens its rooms: F1 25's need the server's beta access, and F1 Manager 2024's page
+    /// opens for anyone signed in and says itself when the server refuses the account.
     pub(crate) fn nav_mp(&self) -> bool {
+        if self.games.active == GameId::F1Manager24 {
+            return self.signed_in();
+        }
         self.account.allowed() || (cfg!(debug_assertions) && std::env::var_os("SWOFTY_FAKE_MP").is_some())
     }
 
@@ -183,7 +189,7 @@ impl Shell {
                 ],
                 3,
             ),
-            Some(Tab::Multiplayer) if self.tt_admin() => {
+            Some(Tab::Multiplayer) if self.tt_admin() && !own_store => {
                 let links: Vec<Link> = online_pages(self.nav_mp(), true)
                     .into_iter()
                     .map(|page| match page {

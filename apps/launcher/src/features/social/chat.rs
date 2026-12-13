@@ -65,8 +65,11 @@ impl Shell {
             .and_then(|pr| pr.activity.as_ref())
             .and_then(|a| a.room.as_ref())
             .filter(|r| r.joinable)
-            .and_then(|r| r.code.clone())
-            .filter(|_| !self.rooms.in_room());
+            .filter(|r| match r.shared_career() {
+                true => !self.manager_in_room(),
+                false => !self.rooms.in_room(),
+            })
+            .and_then(|r| Some((r.code.clone()?, r.shared_career())));
         let invite = self.invite_target(user);
         let id = user.id.clone();
         let menu_open = self.social.ui.menu;
@@ -110,14 +113,14 @@ impl Shell {
                             .child(format::status_line(user, now)),
                     ),
             )
-            .children(join.map(|code| {
+            .children(join.map(|(code, shared)| {
                 Button::new("chat-join")
                     .primary()
                     .tap_sm()
                     .icon(IconName::LogIn)
                     .label(tr("Join"))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.social_join_room(code.clone(), window, cx);
+                        this.social_join_room(code.clone(), shared, window, cx);
                     }))
             }))
             .children(invite.map(|(code, sent)| {

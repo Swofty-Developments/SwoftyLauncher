@@ -124,7 +124,7 @@ pub(super) fn nav_row(
 }
 
 /// The manager, team, date and round a save's load screen shows.
-fn describe(l: &Listed) -> (String, String, String) {
+pub(crate) fn describe(l: &Listed) -> (String, String, String) {
     match &l.meta {
         Some(m) => (
             format!("{} {}", m.first_name, m.last_name).trim().to_owned(),
