@@ -503,26 +503,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
 
     let slotWatch = null;
 
-    function nameRows() {
-        for (const row of career.saveRows()) {
-            const info = career.cached(row.slot);
-            if (!info || info.stock || !info.year)
-                continue;
-            const type = career.find(info.career);
-            if (!type)
-                continue;
-            const ctx = ["Save", "Saves", row.key];
-            const now = m.DS.getValue(ctx, "team");
-            const suffix = " \u00b7 " + type.name;
-            if (typeof now === "string" && now.endsWith(suffix))
-                continue;
-            const id = m.DS.getValue(ctx, "teamID");
-            const entry = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(id)) : null;
-            const base = (now ? m.Localisation.translate(now) : "") || (entry ? entry.name : "");
-            m.DS.setValue(ctx, "team", base ? base + suffix : type.name);
-        }
-    }
-
     function watchSlots() {
         if (slotWatch)
             clearInterval(slotWatch);
@@ -537,12 +517,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             for (const slot of names) {
                 if (!career.cached(slot))
                     career.lookup(slot);
-            }
-            try {
-                nameRows();
-            }
-            catch (e) {
-                log.core.error("naming the save rows failed", e);
             }
         }, SLOT_WATCH_TICK_MS);
     }
