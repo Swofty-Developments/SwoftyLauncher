@@ -25,6 +25,13 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return slots.status === "ok" && (n === 27 || slots.ids.has(n));
     }
 
+    function available(id) {
+        const n = Number(id);
+        if (!needsSlots(n))
+            return true;
+        return slots.status === null || allowed(n);
+    }
+
     function takesBase(id, base) {
         const n = Number(id);
         const b = Number(base);
@@ -86,6 +93,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     exports.needsSlots = needsSlots;
     exports.allowed = allowed;
+    exports.available = available;
     exports.takesBase = takesBase;
     exports.setBase = setBase;
     exports.baseOf = baseOf;

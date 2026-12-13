@@ -137,6 +137,25 @@ fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
         .collect()
 }
 
+/// The own-id tracks of the addons installed in `folder` that are off: id, track, addon id and name.
+pub fn off_tracks(folder: &Folder, schemas: &Schemas) -> Vec<(u32, String, String, String)> {
+    let (on, _) = folder.on();
+    let mut out = Vec::new();
+    for a in folder
+        .installed()
+        .into_iter()
+        .filter(|a| !on.iter().any(|o| o.id == a.id))
+    {
+        for (id, name) in taken(std::slice::from_ref(&a), schemas, &Picks::default()) {
+            if id >= 27 {
+                out.push((id, name, a.id.clone(), a.name.clone()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 fn career_name(save: &Listed) -> String {
     let manager = save
         .meta
@@ -290,8 +309,9 @@ pub fn line(a: &CareerAtRisk) -> String {
         },
     };
     format!(
-        "career {} races {track} {when}, at {place} no track addon on takes, so that weekend can't load; {fix}",
-        a.career
+        "career {} (save {}) races {track} {when}, at {place} no track addon on takes, so that weekend can't load; {fix}",
+        a.career,
+        a.save.display()
     )
 }
 
@@ -554,8 +574,9 @@ pub fn migrate_all_with(
 ) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     for c in to_migrate_with(root, saves_dir, schemas) {
-        let to = match c.choices.as_slice() {
-            [only] => Some(only.clone()),
+        let mut on = c.choices.iter().filter(|x| x.on);
+        let to = match (on.next(), on.next()) {
+            (Some(only), None) => Some(only.clone()),
             _ => answers
                 .iter()
                 .find(|(k, s, _)| *k == c.key && *s == c.slot)

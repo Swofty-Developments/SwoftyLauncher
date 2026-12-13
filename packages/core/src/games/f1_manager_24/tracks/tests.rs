@@ -1772,6 +1772,20 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
     addon("twilight.f1m-saudi-reverse", "saudi-reverse", "Saudi Reverse", 44);
     addon("pajko.f1m-jerez", "jerez", "Jerez", 36);
     assert_eq!(careers::to_migrate_with(&root, &saves, &schemas), vec![], "off");
+    assert_eq!(
+        careers::off_tracks(
+            &crate::games::f1_manager_24::build::addons::Folder::new(&root),
+            &schemas
+        )
+        .iter()
+        .map(|t| (t.0, t.2.as_str()))
+        .collect::<Vec<_>>(),
+        vec![
+            (36, "pajko.f1m-jerez"),
+            (43, "twilight.f1m-bahrain-reverse"),
+            (44, "twilight.f1m-saudi-reverse")
+        ]
+    );
     dir.file(
         "data/games/f1_manager_24/enabled.json",
         br#"{"enabled": ["twilight.f1m-bahrain-reverse"]}"#,
@@ -1789,7 +1803,7 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
     let found = careers::to_migrate_with(&root, &saves, &schemas);
     assert_eq!(found.len(), 2);
     let eight = found.iter().find(|c| c.slot == 8).unwrap();
-    assert!(eight.ask());
+    assert!(!eight.ask(), "only Saudi Reverse is on, so it is the one answer");
     assert_eq!(
         eight.choices.iter().map(|c| (c.to, c.on)).collect::<Vec<_>>(),
         vec![(44, true), (36, false)]
@@ -1808,6 +1822,7 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
             .collect::<Vec<_>>(),
         vec![(44, "Saudi Arabia Reverse", true), (36, "Jerez", true)]
     );
+    assert!(found[0].ask(), "two installed addons on claim the slot");
 }
 
 #[test]

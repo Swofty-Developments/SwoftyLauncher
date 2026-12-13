@@ -48,6 +48,18 @@ pub struct Registry {
     /// The career types of the addons on, for the New Career picker; the stock career is not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub careers: Vec<super::careers::Career>,
+    /// The own-id tracks of addons installed but off, which the in-game core names when the next race is at one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_tracks: Vec<OffTrack>,
+}
+
+/// A track of an installed addon that is off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OffTrack {
+    pub id: u32,
+    pub name: String,
+    pub addon: String,
+    pub addon_name: String,
 }
 
 /// The launcher's bridge URLs.
@@ -187,6 +199,7 @@ impl Registry {
             bridge: None,
             home: None,
             careers: Vec::new(),
+            off_tracks: Vec::new(),
         }
     }
 

@@ -521,9 +521,12 @@ pub fn start_with(
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
     }
+    let mut risks: Vec<String> = Vec::new();
     if let Some(saves) = host.saves() {
         for a in tracks::careers::at_risk(root, &saves) {
-            note(ClientNote::Log(format!("warning: {}", tracks::careers::line(&a))));
+            let line = tracks::careers::line(&a);
+            note(ClientNote::Log(format!("warning: {line}")));
+            risks.push(line);
         }
     }
     let bridge = match bridge::serve(root) {
@@ -561,6 +564,12 @@ pub fn start_with(
     let now = crate::catalog::now_secs();
     let dir = store.next_session_dir(now);
     std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    if !risks.is_empty() {
+        let text: String = risks.iter().map(|l| format!("{l}\n")).collect();
+        if let Err(e) = std::fs::write(dir.join("careers.log"), text) {
+            note(ClientNote::Log(format!("could not write careers.log: {e}")));
+        }
+    }
     let session = Session {
         launcher: launcher(),
         game_dir: game_dir.to_path_buf(),

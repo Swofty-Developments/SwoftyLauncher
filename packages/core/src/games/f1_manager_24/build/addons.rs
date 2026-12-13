@@ -154,6 +154,11 @@ pub trait Source {
     fn home(&self) -> Option<super::super::home::Home> {
         None
     }
+
+    /// The own-id tracks of the addons installed and off: id, track, addon id and name.
+    fn off_tracks(&self, _schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
+        Vec::new()
+    }
 }
 
 /// Another source with the options bridge URL `url` and the launcher's home data `home`, which leaves out the
@@ -220,6 +225,10 @@ impl Source for Bridged<'_> {
 
     fn home(&self) -> Option<super::super::home::Home> {
         self.home.clone()
+    }
+
+    fn off_tracks(&self, schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
+        self.source.off_tracks(schemas)
     }
 }
 
@@ -381,5 +390,9 @@ impl Source for Folder {
 
     fn strings(&self) -> Vec<super::records::Record> {
         crate::games::f1_manager_24::career::strings::records(&self.dir)
+    }
+
+    fn off_tracks(&self, schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
+        crate::games::f1_manager_24::tracks::careers::off_tracks(self, schemas)
     }
 }

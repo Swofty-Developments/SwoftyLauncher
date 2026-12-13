@@ -134,9 +134,9 @@ pub struct CareerMigration {
 }
 
 impl CareerMigration {
-    /// More than one addon had the slot: the player is asked.
+    /// More than one installed addon that is on had the slot: the player is asked.
     pub fn ask(&self) -> bool {
-        self.choices.len() > 1
+        self.choices.iter().filter(|c| c.on).count() > 1
     }
 }
 

@@ -386,6 +386,8 @@ pub fn build(
         serde_json::to_string(&picks).unwrap_or_default(),
         serde_json::to_string(&strings).unwrap_or_default()
     );
+    let off_tracks = source.off_tracks(&std_lib.schemas);
+    let extra = format!("{extra}\noff {off_tracks:?}");
     let bridge = source.bridge();
     let extra = match &bridge {
         Some(url) => format!("{extra}\nbridge {url}"),
@@ -545,6 +547,15 @@ pub fn build(
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
+        off_tracks: off_tracks
+            .iter()
+            .map(|(id, name, addon, addon_name)| registry::OffTrack {
+                id: *id,
+                name: name.clone(),
+                addon: addon.clone(),
+                addon_name: addon_name.clone(),
+            })
+            .collect(),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());

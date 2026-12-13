@@ -1289,21 +1289,6 @@ impl Shell {
     }
 }
 
-/// A custom track's flag and photo.
-pub(crate) type AddonArt = (Option<Arc<Image>>, Option<Arc<Image>>);
-
-/// The flag and photo of every custom track the addons in the data folder `root` have, by addon id, for a dialog
-/// outside the editor that shows a track.
-pub(crate) fn addon_art(root: &std::path::Path) -> HashMap<String, AddonArt> {
-    swap::customs(root)
-        .into_iter()
-        .map(|c| {
-            let art = (c.flag.as_ref().and_then(image), c.photo.as_ref().and_then(image));
-            (c.addon, art)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
