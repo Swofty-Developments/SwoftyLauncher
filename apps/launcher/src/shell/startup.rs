@@ -6,6 +6,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use swofty_core::game::GameId;
 use swofty_core::store::Store;
 
 use super::account::Account;
@@ -373,7 +374,7 @@ impl Shell {
     fn poll_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok((store, rediscover, seen, profile, banner_due, saves_open)) =
+                let Ok((store, rediscover, seen, profile, banner_due, saves_open, manager)) =
                     this.update(cx, |s, _| {
                         let r = s.game.take_rediscover();
                         let profile = s.library.profile.name.clone();
@@ -385,17 +386,20 @@ impl Shell {
                             profile,
                             due,
                             s.navigation.page == Page::Careers,
+                            s.games.active == GameId::F1Manager24 || s.save_editor.open.is_some(),
                         )
                     })
                 else {
                     break;
                 };
-                let probe =
-                    cx.background_executor()
-                        .spawn(async move {
-                            game::probe(&store, rediscover, seen, &profile, banner_due, saves_open)
-                        })
-                        .await;
+                let probe = cx
+                    .background_executor()
+                    .spawn(async move {
+                        game::probe(
+                            &store, rediscover, seen, &profile, banner_due, saves_open, manager,
+                        )
+                    })
+                    .await;
                 if this
                     .update_in(cx, |s, window, cx| s.apply(probe, window, cx))
                     .is_err()

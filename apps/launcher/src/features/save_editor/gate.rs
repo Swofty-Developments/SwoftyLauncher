@@ -1,0 +1,322 @@
+//! The DB Editor while F1 Manager 2024 runs. The game keeps the career it loaded and writes it back at its next save,
+//! so the editor only reads until the game closes. If the game saved over the open career meanwhile, the editor reads
+//! it again, or, when edits wait to be saved, asks whether to keep the game's save or the edits.
+
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime};
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{Disableable, h_flex};
+use gpui_kit::*;
+use swofty_core::games::f1_manager_24::career::Career;
+use swofty_i18n::{tr, trf};
+
+use super::Opened;
+use crate::shell::Shell;
+use crate::shell::notices::{Notification, post};
+use crate::ui::Callout;
+use crate::ui::scale::{Hit, px};
+use crate::ui::tokens::space::GUTTER;
+
+/// The banner's text while the game runs; Save gives the same refusal when it finds the game running.
+pub(crate) fn running_text() -> &'static str {
+    tr(
+        "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.",
+    )
+}
+
+/// What holds the editor to reading only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Gate {
+    /// F1 Manager 2024 is running.
+    pub(crate) game: bool,
+    /// The game saved over the open career while it ran, and the player hasn't yet chosen between the game's save and
+    /// the edits made before.
+    pub(crate) saved_over: bool,
+}
+
+impl Gate {
+    /// Why nothing can be changed now, short enough for a button's tooltip; None when edits can be made.
+    pub(crate) fn why(&self) -> Option<&'static str> {
+        match (self.game, self.saved_over) {
+            (true, _) => Some(tr("Close F1 Manager 2024 to edit")),
+            (false, true) => Some(tr("Reload the career or keep your copy first")),
+            (false, false) => None,
+        }
+    }
+
+    pub(crate) fn open(&self) -> bool {
+        self.why().is_none()
+    }
+}
+
+/// Whether edits can be made: a career is open, it isn't being written and nothing in `gate` holds it.
+pub(crate) fn editable(saving: bool, gate: Gate, open: bool) -> bool {
+    open && !saving && gate.open()
+}
+
+/// What happens to the open career when the game closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnClose {
+    /// The game didn't write the save: editing carries on.
+    Carry,
+    /// The game wrote it and no edits wait to be saved: it is read again.
+    Reload,
+    /// The game wrote it while edits wait to be saved: the player chooses.
+    Ask,
+}
+
+pub(crate) fn on_close(written: bool, dirty: bool) -> OnClose {
+    match (written, dirty) {
+        (false, _) => OnClose::Carry,
+        (true, false) => OnClose::Reload,
+        (true, true) => OnClose::Ask,
+    }
+}
+
+/// When a file was last written and how long it is, to tell whether anything wrote it since.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    pub(crate) fn of(path: &Path) -> Option<Stamp> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(Stamp {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+        })
+    }
+}
+
+impl Opened {
+    /// Whether something other than the editor wrote the save since it was read or last saved.
+    pub(crate) fn written_elsewhere(&self) -> bool {
+        self.career
+            .as_ref()
+            .is_some_and(|c| Stamp::of(&c.path) != self.stamp)
+    }
+}
+
+impl Shell {
+    /// Follows F1 Manager 2024 starting and closing, as the game probe sees it.
+    pub(crate) fn career_game_running(&mut self, running: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let e = &mut self.save_editor;
+        if e.gate.game == running {
+            return;
+        }
+        e.gate.game = running;
+        e.cell = None;
+        e.bulk = None;
+        cx.notify();
+        if running {
+            return;
+        }
+        let Some(open) = e.open.as_ref() else {
+            self.list_career_saves(cx);
+            return;
+        };
+        if e.saving {
+            return;
+        }
+        match on_close(open.written_elsewhere(), open.dirty()) {
+            OnClose::Carry => {}
+            OnClose::Reload => self.career_reread(true, window, cx),
+            OnClose::Ask => self.save_editor.gate.saved_over = true,
+        }
+    }
+
+    /// Reads the open career again from its save, at the same place, dropping edits not saved; `told` says so in a
+    /// notice.
+    pub(crate) fn career_reread(&mut self, told: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return;
+        };
+        let Some(path) = open.career.as_ref().map(|c| c.path.clone()) else {
+            return;
+        };
+        if self.save_editor.opening.is_some() {
+            return;
+        }
+        self.save_editor.opening = Some(path.clone());
+        let started = Instant::now();
+        cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn({
+                    let path = path.clone();
+                    async move { Career::open(&path).map_err(|e| e.to_string()) }
+                })
+                .await;
+            this.update_in(cx, |this, _, cx| {
+                this.save_editor.opening = None;
+                this.career_reread_done(path, read, told, started, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn career_reread_done(
+        &mut self,
+        path: PathBuf,
+        read: Result<Career, String>,
+        told: bool,
+        started: Instant,
+        cx: &mut Context<Self>,
+    ) {
+        let career = match read {
+            Ok(career) => career,
+            Err(e) => {
+                crate::app::app_log::action("read a career again").failed(&e);
+                post(Notification::error(e), cx);
+                return;
+            }
+        };
+        let Some(open) = self
+            .save_editor
+            .open
+            .as_mut()
+            .filter(|o| o.career.as_ref().is_some_and(|c| c.path == path))
+        else {
+            return;
+        };
+        crate::app::app_log::note(&format!(
+            "db editor: read {} again in {} ms",
+            path.display(),
+            started.elapsed().as_millis()
+        ));
+        open.career = Some(career);
+        open.stamp = Stamp::of(&path);
+        open.found = None;
+        open.person = None;
+        open.inbox.letter = None;
+        self.save_editor.gate.saved_over = false;
+        self.save_editor.cell = None;
+        self.save_editor.bulk = None;
+        if told {
+            post(
+                Notification::info(trf!(
+                    "F1 Manager 2024 saved {name} while it was open, so the editor read it again.",
+                    name = open.name
+                )),
+                cx,
+            );
+        }
+        self.career_reload(cx);
+    }
+
+    /// Keeps the edits made before the game saved over the career; Save then replaces the game's save, after the
+    /// usual backup.
+    pub(crate) fn career_keep_copy(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.stamp = open.career.as_ref().and_then(|c| Stamp::of(&c.path));
+        }
+        self.save_editor.gate.saved_over = false;
+        cx.notify();
+    }
+
+    /// The banner at the top of the DB Editor while the game holds it, or nothing.
+    pub(crate) fn career_gate_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let gate = self.save_editor.gate;
+        let callout = if gate.game {
+            Callout::warning(running_text()).icon(IconName::Gamepad2)
+        } else if gate.saved_over && self.save_editor.open.is_some() {
+            let busy = self.save_editor.opening.is_some();
+            Callout::warning(tr(
+                "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.",
+            ))
+            .actions(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("career-saved-over-reload")
+                            .primary()
+                            .tap_sm()
+                            .icon(IconName::RefreshCw)
+                            .label(tr("Reload"))
+                            .loading(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.career_reread(false, window, cx))),
+                    )
+                    .child(
+                        Button::new("career-saved-over-keep")
+                            .outline()
+                            .tap_sm()
+                            .label(tr("Keep editing my copy"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.career_keep_copy(cx))),
+                    ),
+            )
+        } else {
+            return None;
+        };
+        Some(
+            div()
+                .px(px(GUTTER))
+                .pb(px(14.))
+                .flex_shrink_0()
+                .child(callout)
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn nothing_changes_while_the_game_runs_or_waits_on_a_choice() {
+        let free = Gate::default();
+        let running = Gate {
+            game: true,
+            saved_over: false,
+        };
+        let choosing = Gate {
+            game: false,
+            saved_over: true,
+        };
+        assert!(editable(false, free, true));
+        assert!(!editable(false, running, true));
+        assert!(!editable(false, choosing, true));
+        assert!(!editable(true, free, true));
+        assert!(!editable(false, free, false));
+        assert_eq!(free.why(), None);
+        assert!(running.why().is_some());
+        assert!(choosing.why().is_some());
+        assert_ne!(running.why(), choosing.why());
+        let both = Gate {
+            game: true,
+            saved_over: true,
+        };
+        assert_eq!(both.why(), running.why());
+    }
+
+    #[test]
+    fn a_closed_game_that_saved_reloads_or_asks_when_edits_wait() {
+        assert_eq!(on_close(false, false), OnClose::Carry);
+        assert_eq!(on_close(false, true), OnClose::Carry);
+        assert_eq!(on_close(true, false), OnClose::Reload);
+        assert_eq!(on_close(true, true), OnClose::Ask);
+    }
+
+    #[test]
+    fn a_stamp_changes_when_the_file_is_written_again() {
+        let dir = std::env::temp_dir().join(format!("swofty-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("save0.sav");
+        std::fs::write(&file, b"one").unwrap();
+        let first = Stamp::of(&file);
+        assert!(first.is_some());
+        assert_eq!(Stamp::of(&file), first);
+        std::fs::write(&file, b"longer").unwrap();
+        assert_ne!(Stamp::of(&file), first);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(Stamp::of(&file), None);
+    }
+}

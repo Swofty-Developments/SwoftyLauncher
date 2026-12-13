@@ -90,6 +90,7 @@ impl Shell {
                 .icon(IconName::Plus)
                 .label(label)
                 .disabled(!self.save_editor.editable())
+                .when_some(self.save_editor.why_not(), |b, why| b.tooltip(why))
                 .on_click(cx.listener(move |this, _, _, cx| this.career_add_row(id, None, cx)))
         });
         let fields: Vec<(String, String)> = open
@@ -103,6 +104,7 @@ impl Shell {
                     .collect()
             })
             .unwrap_or_default();
+        let why = self.save_editor.why_not();
         let set = (BULK_PROVEN && !fields.is_empty() && shown > 1).then(|| {
             let shell = cx.entity().downgrade();
             Button::new("career-bulk")
@@ -116,6 +118,7 @@ impl Shell {
                 ))
                 .dropdown_caret(true)
                 .disabled(!self.save_editor.editable())
+                .when_some(why, |b, why| b.tooltip(why))
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                     for (key, label) in &fields {
                         let (shell, key) = (shell.clone(), key.clone());
