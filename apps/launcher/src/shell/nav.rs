@@ -87,7 +87,10 @@ impl Shell {
         if self.room_home() == Some(page) && was.tab() != page.tab() {
             self.rooms.show_room();
         }
-        if matches!(page, Page::Online | Page::Multiplayer | Page::Coop) {
+        let manager = self.games.active == swofty_core::game::GameId::F1Manager24;
+        if manager && page == Page::Multiplayer && was != Page::Multiplayer {
+            self.enter_manager_rooms(cx);
+        } else if !manager && matches!(page, Page::Online | Page::Multiplayer | Page::Coop) {
             crate::features::online::Online::enter(self, cx);
         }
         if page == Page::Shaders {

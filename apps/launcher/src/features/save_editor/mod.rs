@@ -10,6 +10,8 @@ mod jobs;
 mod page;
 mod people;
 
+pub(crate) use page::describe;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;

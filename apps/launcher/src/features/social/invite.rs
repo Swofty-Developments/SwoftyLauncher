@@ -43,21 +43,27 @@ impl InviteTo {
     }
 }
 
-/// Whether friends are invited to `game` itself, to meet through its own Steam multiplayer: not F1 25, which has
-/// rooms, nor F1 Manager 2024, which has no Steam multiplayer.
+/// Whether friends are invited to `game` itself, to meet through its own Steam multiplayer: not in the games with
+/// rooms ([`has_rooms`]), F1 25 and F1 Manager 2024, which has no Steam multiplayer either.
 pub(crate) fn takes_game_invites(game: GameId) -> bool {
-    !matches!(game, GameId::F1_25 | GameId::F1Manager24)
+    !has_rooms(game)
 }
 
-/// What the conversation header can invite `user` to while the launcher shows `shown`: in F1 25 the room this
-/// launcher is in (`room`), when they aren't in it; in a game that takes game invites, that game. Only someone
-/// online, away or busy can be invited.
+/// Whether friends meet in `game` through the launcher's rooms: F1 25's race and Co-op rooms, and F1 Manager 2024's
+/// shared careers.
+pub(crate) fn has_rooms(game: GameId) -> bool {
+    matches!(game, GameId::F1_25 | GameId::F1Manager24)
+}
+
+/// What the conversation header can invite `user` to while the launcher shows `shown`: in a game with rooms the room
+/// of that game this launcher is in (`room`), when they aren't in it; in a game that takes game invites, that game.
+/// Only someone online, away or busy can be invited.
 pub(crate) fn invite_for(shown: GameId, room: Option<&str>, user: &UserCard) -> Option<InviteTo> {
     let presence = user.presence.as_ref()?;
     if !matches!(presence.status, Status::Online | Status::Away | Status::Dnd) {
         return None;
     }
-    if shown != GameId::F1_25 {
+    if !has_rooms(shown) {
         return takes_game_invites(shown).then_some(InviteTo::Game(shown));
     }
     let code = room?;
@@ -138,6 +144,19 @@ impl Shell {
             None => Some(code),
         };
         cx.notify();
+    }
+
+    /// The code of the room of `game` this launcher is in: F1 25's room, or F1 Manager 2024's shared career.
+    pub(crate) fn room_code_in(&self, game: GameId) -> Option<String> {
+        match game {
+            GameId::F1_25 => self
+                .rooms
+                .room_state()
+                .and_then(|state| state.room.as_ref())
+                .map(|r| r.code.clone()),
+            GameId::F1Manager24 => self.manager.view.room.as_ref().map(|r| r.code.clone()),
+            _ => None,
+        }
     }
 
     /// Whether `user` is one of the player's friends.
@@ -469,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_invites_to_the_room_in_f1_25_and_to_the_game_elsewhere() {
+    fn the_header_invites_to_the_room_in_the_f1_games_and_to_the_game_elsewhere() {
         let friends = mock::friends(1_765_500_000).friends;
         let user = |handle: &str| {
             friends
@@ -499,14 +518,19 @@ mod tests {
         );
         assert_eq!(invite_for(GameId::Overcooked2, None, &tommaso), None, "offline");
         assert_eq!(
-            invite_for(GameId::F1Manager24, Some("F1-MINE"), &ashton),
-            None,
-            "no Steam multiplayer"
+            invite_for(GameId::F1Manager24, Some("F1-MGR001"), &ashton),
+            Some(InviteTo::Room("F1-MGR001".into())),
+            "the shared career this launcher is in"
         );
         assert_eq!(
-            invite_for(GameId::F1Manager24, None, &jordi),
+            invite_for(GameId::F1Manager24, None, &ashton),
             None,
-            "no Steam multiplayer"
+            "not in a shared career, and no Steam multiplayer to invite to"
+        );
+        assert_eq!(
+            invite_for(GameId::F1Manager24, Some("F1-ABC123"), &jordi),
+            None,
+            "already in it"
         );
         let mut hidden = ashton.clone();
         if let Some(p) = hidden.presence.as_mut() {

@@ -844,8 +844,19 @@ impl Shell {
         self.social.call(cx, move |c| c.block(&id), |_, _, _| {});
     }
 
-    /// Opens a room from a friend's activity or an invite, through the normal join by code.
-    pub(crate) fn social_join_room(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a room from a friend's activity or an invite, through the normal join by code: an F1 Manager 2024 room
+    /// (`shared_career`) on that game's Multiplayer page, any other on F1 25's.
+    pub(crate) fn social_join_room(
+        &mut self,
+        code: String,
+        shared_career: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if shared_career {
+            self.manager_join_from(code, window, cx);
+            return;
+        }
         if self.games.active != GameId::F1_25 {
             self.pick_game(GameId::F1_25, window, cx);
         }
@@ -893,15 +904,20 @@ impl Shell {
         if self.social.load != Load::Ready {
             return;
         }
-        let room = self.rooms.room_state().and_then(|state| {
-            let info = state.room.as_ref()?;
-            Some(RoomNow {
-                code: info.code.clone(),
-                coop: self.rooms.coop_room(),
-                members: state.members.len(),
-                seats: info.max_members,
+        let room = self
+            .rooms
+            .room_state()
+            .and_then(|state| {
+                let info = state.room.as_ref()?;
+                Some(RoomNow {
+                    code: info.code.clone(),
+                    coop: self.rooms.coop_room(),
+                    shared_career: false,
+                    members: state.members.len(),
+                    seats: info.max_members,
+                })
             })
-        });
+            .or_else(|| self.manager_room_now());
         self.social_note_raced_with();
         let now = presence::activity(self.social_playing(), false, room.as_ref(), self.games.active);
         let changed = self.social.activity.as_ref().is_none_or(|(a, _)| a != &now);
@@ -999,6 +1015,7 @@ impl Shell {
                 room_name: room_name.clone(),
                 kind,
                 friendship: Friendship::None,
+                game: None,
             };
             match self.social.raced_with.iter_mut().find(|p| p.user.id == m.id) {
                 Some(known) => *known = seen,

@@ -65,6 +65,8 @@ pub struct OnAddon {
     /// The option values the player set.
     pub saved: Map<String, Value>,
     pub dir: PathBuf,
+    /// The Swofty Std native capabilities it asks for, as its manifest names them.
+    pub native: Vec<String>,
 }
 
 impl OnAddon {
@@ -147,6 +149,8 @@ struct Manifest {
     entry: Option<String>,
     #[serde(default)]
     options: Vec<Value>,
+    #[serde(default)]
+    native: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -244,6 +248,7 @@ impl Folder {
             option_list: m.options,
             saved,
             dir,
+            native: m.native,
         })
     }
 }

@@ -1,0 +1,96 @@
+use swofty_core::games::f1_manager_24::multiplayer::{Link, Refusal, Room, Standing};
+
+use super::manager::{
+    Access, Mood, access, link_line, refused, room_code, sentence, standing_word, synced_line,
+};
+
+#[test]
+fn the_section_opens_for_anyone_signed_in_unless_the_server_refuses_the_account() {
+    assert_eq!(access(false, None), Access::SignedOut);
+    assert_eq!(access(false, Some(true)), Access::SignedOut);
+    assert_eq!(
+        access(true, None),
+        Access::Open,
+        "a server before the per-game gate"
+    );
+    assert_eq!(access(true, Some(true)), Access::Open);
+    assert_eq!(access(true, Some(false)), Access::Denied);
+}
+
+#[test]
+fn an_old_server_and_a_refused_account_close_the_section_and_other_refusals_pass() {
+    let refusal = |status: u16, reason: &str, message: &str| Refusal {
+        status,
+        reason: reason.into(),
+        message: message.into(),
+    };
+    assert_eq!(
+        refused(&refusal(
+            400,
+            "unsupported",
+            "the room server doesn't support F1 Manager 2024 multiplayer yet"
+        ))
+        .as_deref(),
+        Some("The room server doesn't support F1 Manager 2024 multiplayer yet.")
+    );
+    assert_eq!(
+        refused(&refusal(
+            403,
+            "not_allowed",
+            "your Discord account does not have F1 Manager 2024 multiplayer access"
+        ))
+        .as_deref(),
+        Some("Your Discord account does not have F1 Manager 2024 multiplayer access.")
+    );
+    assert_eq!(refused(&refusal(0, "", "couldn't reach the server")), None);
+    assert_eq!(refused(&refusal(502, "", "bad gateway")), None);
+    assert_eq!(sentence("  done!  "), "Done!");
+    assert_eq!(sentence(""), "");
+}
+
+#[test]
+fn the_room_says_how_each_player_stands_and_how_it_is_connected() {
+    assert_eq!(standing_word(Standing::Host).1, Mood::Good);
+    assert_eq!(standing_word(Standing::Current), ("Up to date", Mood::Good));
+    assert_eq!(standing_word(Standing::Waiting).1, Mood::Waiting);
+    assert_eq!(standing_word(Standing::Behind).1, Mood::Waiting);
+    assert_eq!(standing_word(Standing::Nothing).1, Mood::Muted);
+
+    assert_eq!(link_line(&Link::Off), None);
+    assert_eq!(link_line(&Link::Live), Some(("Connected".into(), Mood::Good)));
+    assert_eq!(
+        link_line(&Link::Down("the room's live connection dropped".into())),
+        Some((
+            "Reconnecting: The room's live connection dropped.".into(),
+            Mood::Waiting
+        ))
+    );
+    assert_eq!(
+        link_line(&Link::Closed("the room closed".into())),
+        Some(("The room closed.".into(), Mood::Waiting))
+    );
+}
+
+#[test]
+fn the_last_sync_reads_as_what_it_did_and_how_long_ago() {
+    let mut room = Room::default();
+    assert_eq!(synced_line(&room, 1_000), "Not synced yet.");
+    room.status = "took version 4 (day 45740)".into();
+    room.at = 1_000;
+    assert_eq!(synced_line(&room, 1_030), "Took version 4 (day 45740) · just now");
+    assert_eq!(
+        synced_line(&room, 1_000 + 5 * 60),
+        "Took version 4 (day 45740) · 5 min ago"
+    );
+    assert_eq!(
+        synced_line(&room, 1_000 + 3 * 3600),
+        "Took version 4 (day 45740) · 3 h ago"
+    );
+}
+
+#[test]
+fn a_links_code_reads_as_the_room_server_keeps_it() {
+    assert_eq!(room_code(" f1-abc123 "), "F1-ABC123");
+    assert_eq!(room_code("abc123"), "F1-ABC123");
+    assert_eq!(room_code("F1-ABC123"), "F1-ABC123");
+}

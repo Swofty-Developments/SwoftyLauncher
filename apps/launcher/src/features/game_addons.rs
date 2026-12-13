@@ -646,7 +646,13 @@ impl Shell {
                                     .truncate()
                                     .child(d)
                             }))
-                            .children(conflicts),
+                            .children(conflicts)
+                            .children((!a.native.is_empty()).then(|| {
+                                div().text_size(px(12.)).text_color(p.warning).child(trf!(
+                                    "Native game access ({list}): places files in the game folder",
+                                    list = a.native.join(", ")
+                                ))
+                            })),
                     )
                     .child(menu)
                     .child(toggle),

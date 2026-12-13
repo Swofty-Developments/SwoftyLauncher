@@ -1,0 +1,524 @@
+//! F1 Manager 2024 multiplayer: rooms whose players share one career. The room client and the shared career's logic
+//! are the signed `mp-f1m-launcher` module, which this launcher downloads, verifies and loads the way it hosts F1
+//! 25's `mp-launcher`; this file loads it, sends it requests and reads its answers. The launcher keeps the save
+//! container, the in-game Multiplayer addon and the game, and answers the module's own requests for them
+//! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
+
+mod host;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+pub use host::ADDON_ID;
+
+use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::{self, Kind, Unavailable};
+use crate::online::server::api::Api;
+
+/// The module's name on the server and the ABI this launcher speaks to it.
+pub const MODULE: &str = "mp-f1m-launcher";
+pub const MODULE_ABI: u32 = 1;
+/// The game a room plays, as rooms, careers and the account's multiplayer access name it.
+pub const GAME: &str = "f1_manager_24";
+/// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a load
+/// asked for directly, [`RETRY_LATER`] for one started in the background.
+const RETRY_SOON: Duration = Duration::from_secs(30);
+const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
+
+/// One opened module: the launcher's side of it for one data folder.
+pub struct Client {
+    library: Library,
+}
+
+enum State {
+    Idle,
+    Loading,
+    Loaded(Arc<Client>),
+    Failed(Failure),
+}
+
+struct Failure {
+    why: Unavailable,
+    at: Instant,
+    token: String,
+}
+
+static STATE: Mutex<State> = Mutex::new(State::Idle);
+static CHANGED: Condvar = Condvar::new();
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The module this process loaded, if it did.
+pub fn loaded() -> Option<Arc<Client>> {
+    match &*lock(&STATE) {
+        State::Loaded(client) => Some(client.clone()),
+        _ => None,
+    }
+}
+
+/// Makes the module ready for the signed-in session `token`: fetched and verified (or the cached copy, or a debug
+/// build's local file), then loaded once for this process with the data folder `data`. A load another thread runs
+/// is waited for; a load that failed less than [`RETRY_SOON`] ago with the same `token` is answered with that
+/// failure.
+pub fn load(data: &Path, token: &str) -> Result<Arc<Client>, Unavailable> {
+    {
+        let mut state = lock(&STATE);
+        loop {
+            match &*state {
+                State::Loaded(client) => return Ok(client.clone()),
+                State::Loading => state = CHANGED.wait(state).unwrap_or_else(|e| e.into_inner()),
+                State::Failed(f) if f.token == token && f.at.elapsed() < RETRY_SOON => {
+                    return Err(f.why.clone());
+                }
+                State::Idle | State::Failed(_) => break,
+            }
+        }
+        *state = State::Loading;
+    }
+    let api = Api::new(token);
+    let opened = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|_| {})
+        .and_then(|module| Client::open(&module, data, api.server()).map_err(Unavailable::from));
+    let mut state = lock(&STATE);
+    let result = match opened {
+        Ok(client) => {
+            let client = Arc::new(client);
+            *state = State::Loaded(client.clone());
+            Ok(client)
+        }
+        Err(why) => {
+            *state = State::Failed(Failure {
+                why: why.clone(),
+                at: Instant::now(),
+                token: token.to_owned(),
+            });
+            Err(why)
+        }
+    };
+    drop(state);
+    CHANGED.notify_all();
+    result
+}
+
+/// Starts [`load`] on its own thread unless the module is loaded, a load is running, or a load with the same
+/// `token` failed less than [`RETRY_LATER`] ago. Returns at once.
+pub fn load_in_background(data: &Path, token: &str) {
+    match &*lock(&STATE) {
+        State::Loaded(_) | State::Loading => return,
+        State::Failed(f) if f.token == token && f.at.elapsed() < RETRY_LATER => return,
+        State::Idle | State::Failed(_) => {}
+    }
+    let (data, token) = (data.to_path_buf(), token.to_owned());
+    std::thread::Builder::new()
+        .name("f1m-mp-module".into())
+        .spawn(move || load(&data, &token).ok())
+        .ok();
+}
+
+/// Settles a room session that ended while the launcher wasn't watching, once the game is closed: the room's
+/// career goes into its slot and the player's own autosave comes back. Nothing while the module isn't loaded.
+pub fn settle(root: &Path) -> Vec<String> {
+    let Some(client) = loaded() else {
+        return Vec::new();
+    };
+    let Some(saves) = super::saves::folder() else {
+        return Vec::new();
+    };
+    client.settle(&Here::read(root, &saves, None))
+}
+
+/// What this computer brings to a room, as the module reads it: the game's saves folder and game folder, Steam's
+/// build of the game, the addons on (by id and version) and whether the game runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Here {
+    pub saves: PathBuf,
+    pub game_dir: Option<PathBuf>,
+    pub steam_build: Option<u64>,
+    pub addons: Vec<(String, String)>,
+    pub running: bool,
+}
+
+impl Here {
+    /// This computer for the data folder `root`, with the game's saves in `saves` and the copy Play starts in
+    /// `game_dir`.
+    pub fn read(root: &Path, saves: &Path, game_dir: Option<&Path>) -> Self {
+        let steam_build = swofty_addon::game::F1_MANAGER_24
+            .steam_app_id()
+            .and_then(crate::platform::steam::find_app)
+            .and_then(|i| i.build_id);
+        let addons = super::addons::Store::new(root)
+            .on()
+            .into_iter()
+            .map(|a| (a.manifest.id.clone(), a.manifest.version.to_string()))
+            .filter(|(id, _)| id != ADDON_ID)
+            .collect();
+        Self {
+            saves: saves.to_path_buf(),
+            game_dir: game_dir.map(Path::to_path_buf),
+            steam_build,
+            addons,
+            running: !super::play::running().is_empty(),
+        }
+    }
+}
+
+/// How far a player is with the career, for the room's list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Standing {
+    Host,
+    /// Sent changes the host hasn't taken in yet.
+    Waiting,
+    /// Their last copy was made on the current version.
+    Current,
+    /// Their last copy was made on an older version.
+    Behind,
+    /// Sent nothing yet.
+    #[default]
+    Nothing,
+}
+
+/// A player in the room.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Member {
+    pub user: String,
+    pub name: String,
+    pub host: bool,
+    pub team: Option<i64>,
+    pub team_name: Option<String>,
+    pub standing: Standing,
+}
+
+/// The room this launcher is in, as the page shows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Room {
+    pub code: String,
+    pub name: String,
+    /// Whether this player hosts it: their game runs the career.
+    pub host: bool,
+    /// This player's account id.
+    pub user: String,
+    /// The server's id for the career the room plays, once the host has shared it.
+    pub career: Option<String>,
+    /// The room's own save slot.
+    pub slot: Option<PathBuf>,
+    /// The team this player manages, and its name.
+    pub team: Option<i64>,
+    pub team_name: Option<String>,
+    /// The career version this game has.
+    pub version: u64,
+    /// The career's day as last sent or taken.
+    pub day: Option<i64>,
+    pub members: Vec<Member>,
+    /// What the host should know about the career.
+    pub warnings: Vec<String>,
+    /// What the last sync did, in words, and when it ran in Unix seconds.
+    pub status: String,
+    pub at: i64,
+}
+
+/// A team on the team pick: free, or managed by another player.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub team: i64,
+    pub name: String,
+    pub taken: Option<String>,
+}
+
+/// A room as a player sees it before picking a team.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub code: String,
+    pub name: String,
+    pub host: String,
+    /// Whether the host has shared the career yet.
+    pub shared: bool,
+    /// The ten teams a player can pick from.
+    pub choices: Vec<Choice>,
+    /// Why this computer can't play the career.
+    pub problems: Vec<String>,
+}
+
+/// A public room in the room list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Listed {
+    pub code: String,
+    pub name: String,
+    pub host: Option<ListedHost>,
+    pub members: u32,
+    pub max_members: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ListedHost {
+    pub id: String,
+    pub name: String,
+}
+
+/// A shared career the server keeps for this player.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Career {
+    pub career_id: String,
+    /// Whether this player owns it, which lets them host it.
+    pub owned: bool,
+    pub version: u64,
+    pub meta: Value,
+}
+
+/// A refusal from the room server, or no answer at all (`status` 0).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Refusal {
+    pub status: u16,
+    /// The server's code for it, such as `unsupported` or `not_allowed`; empty when it gave none.
+    pub reason: String,
+    pub message: String,
+}
+
+impl Refusal {
+    /// The module couldn't be loaded: refused for this account reads as `not_allowed`, none on the server as
+    /// `unsupported`, and anything else as a passing failure.
+    pub fn of(e: &Unavailable) -> Self {
+        let (reason, message) = match e.kind {
+            Kind::Refused if e.why.trim() == "none published" => (
+                "unsupported",
+                "the server doesn't offer F1 Manager 2024 multiplayer yet".to_owned(),
+            ),
+            Kind::Refused if e.status != 401 => ("not_allowed", e.why.clone()),
+            _ => ("", e.why.clone()),
+        };
+        Self {
+            status: e.status,
+            reason: reason.into(),
+            message,
+        }
+    }
+}
+
+/// The room's live connection.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "state", content = "why", rename_all = "snake_case")]
+pub enum Link {
+    /// In no room.
+    Off,
+    Connecting,
+    Live,
+    /// Lost; tried again shortly.
+    Down(String),
+    /// The room is gone for this player, and only joining or opening it again brings it back.
+    Closed(String),
+}
+
+/// What the room's watcher says now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Live {
+    /// None while no watcher runs.
+    pub link: Option<Link>,
+    /// Whether each player's launcher is connected to the room, by account id.
+    pub online: BTreeMap<String, bool>,
+    /// A sync is running or asked for.
+    pub busy: bool,
+    /// How many syncs the watcher ran, so a page sees a new one.
+    pub syncs: u64,
+}
+
+/// Which launcher flow a room from a link opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plays {
+    Manager,
+    Other,
+}
+
+/// What a new room plays: the career in one of the player's saves, or a career the server keeps for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Save(PathBuf),
+    Career(String),
+}
+
+#[derive(Deserialize)]
+struct Lines {
+    lines: Vec<String>,
+}
+
+impl Client {
+    /// Opens the verified `module` for the data folder `data` and the room server `server`.
+    pub fn open(module: &modules::Module, data: &Path, server: &str) -> Result<Client, String> {
+        let config = json!({
+            "data": data,
+            "server": server,
+            "launcher": crate::updates::release::current_version().to_string(),
+        });
+        let hooks = Hooks {
+            call: Box::new(host::answer),
+            notify: Box::new(|_| {}),
+        };
+        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library })
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, String> {
+        self.library.call(op, args)
+    }
+
+    fn read<T: DeserializeOwned>(&self, op: &str, args: Value) -> Result<T, String> {
+        serde_json::from_value(self.call(op, args)?)
+            .map_err(|e| format!("the answer to `{op}` is not what the launcher reads: {e}"))
+    }
+
+    /// The room this launcher is in, if any.
+    pub fn room(&self) -> Option<Room> {
+        serde_json::from_value(self.call("room", Value::Null).ok()?).ok()
+    }
+
+    /// The public rooms of F1 Manager 2024 for the signed-in session `token`.
+    pub fn rooms(&self, token: &str) -> Result<Vec<Listed>, Refusal> {
+        #[derive(Deserialize)]
+        struct Answer {
+            #[serde(default)]
+            rooms: Vec<Listed>,
+            #[serde(default)]
+            refused: Option<Refusal>,
+        }
+        let answer: Answer = self
+            .read("rooms", json!({ "token": token }))
+            .map_err(|message| Refusal {
+                message,
+                ..Refusal::default()
+            })?;
+        match answer.refused {
+            Some(r) => Err(r),
+            None => Ok(answer.rooms),
+        }
+    }
+
+    /// The careers the server keeps for this player.
+    pub fn careers(&self, token: &str) -> Result<Vec<Career>, String> {
+        self.read("careers", json!({ "token": token }))
+    }
+
+    /// Opens a room that plays the career of `source`, with this player (`user`) as its host, listed when `public`.
+    pub fn create(
+        &self,
+        token: &str,
+        user: &str,
+        here: &Here,
+        source: &Source,
+        public: bool,
+    ) -> Result<Room, String> {
+        let mut args = json!({ "token": token, "user": user, "here": here, "public": public });
+        match source {
+            Source::Save(path) => args["save"] = json!(path),
+            Source::Career(id) => args["career"] = json!(id),
+        }
+        self.read("create", args)
+    }
+
+    /// Joins the room `code` and reads its career's teams for the team pick.
+    pub fn look(&self, token: &str, here: &Here, code: &str) -> Result<Look, String> {
+        self.read("look", json!({ "token": token, "here": here, "code": code }))
+    }
+
+    /// The game of the room `code` from a link that doesn't say it.
+    pub fn plays(&self, token: &str, code: &str) -> Plays {
+        match self.call("plays", json!({ "token": token, "code": code })) {
+            Ok(v) if v == "manager" => Plays::Manager,
+            _ => Plays::Other,
+        }
+    }
+
+    /// Joins the room `code` to manage the team `team`, as the account `user` whose display name is `display`.
+    pub fn join(
+        &self,
+        token: &str,
+        user: &str,
+        display: &str,
+        here: &Here,
+        code: &str,
+        team: i64,
+    ) -> Result<Room, String> {
+        self.read(
+            "join",
+            json!({ "token": token, "user": user, "display": display, "here": here, "code": code, "team": team }),
+        )
+    }
+
+    /// Leaves the room `code` on the server after a look that didn't end in a join.
+    pub fn forget(&self, token: &str, code: &str) -> Result<(), String> {
+        self.call("forget", json!({ "token": token, "code": code }))
+            .map(drop)
+    }
+
+    /// Leaves the room this launcher is in. The career's save stays in its slot.
+    pub fn leave(&self, token: &str) -> Result<(), String> {
+        self.call("leave", json!({ "token": token })).map(drop)
+    }
+
+    /// Opens the room again for its career after it closed, as its host.
+    pub fn reopen(&self, token: &str, here: &Here) -> Result<Room, String> {
+        self.read("reopen", json!({ "token": token, "here": here }))
+    }
+
+    /// Joins the host's new room `code` for the same career after the old room closed.
+    pub fn rejoin(&self, token: &str, here: &Here, code: &str) -> Result<Room, String> {
+        self.read("rejoin", json!({ "token": token, "here": here, "code": code }))
+    }
+
+    /// Starts the room's watcher with the signed-in session `token`, or keeps the one running with it.
+    pub fn live_start(&self, token: &str, here: &Here) -> Result<(), String> {
+        self.call("live.start", json!({ "token": token, "here": here }))
+            .map(drop)
+    }
+
+    /// Stops the room's watcher.
+    pub fn live_stop(&self) {
+        self.call("live.stop", Value::Null).ok();
+    }
+
+    /// What the room's watcher says now.
+    pub fn live(&self) -> Live {
+        self.read("live.state", Value::Null).unwrap_or_default()
+    }
+
+    /// Asks the room's watcher for a sync now.
+    pub fn want(&self) -> Result<(), String> {
+        self.call("live.want", Value::Null).map(drop)
+    }
+
+    /// Gets the room ready before the launcher starts the game for it: the room's save synced and in the list the
+    /// game reads at start, the player's own autosave kept aside, and the in-game page's bridge. Gives a line for
+    /// anything that went wrong.
+    pub fn session_start(&self) -> Vec<String> {
+        self.read::<Lines>("session.start", Value::Null)
+            .map_or_else(|e| vec![e], |a| a.lines)
+    }
+
+    /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,
+    /// the career's newest save goes into the room's slot and is synced, and the player's own autosave comes back.
+    pub fn session_exited(&self) -> Vec<String> {
+        self.read::<Lines>("session.exited", Value::Null)
+            .map_or_else(|e| vec![e], |a| a.lines)
+    }
+
+    /// Settles a room session that ended while no launcher watched, once the game is closed.
+    pub fn settle(&self, here: &Here) -> Vec<String> {
+        self.read::<Lines>("settle", json!({ "here": here }))
+            .map_or_else(|e| vec![e], |a| a.lines)
+    }
+}

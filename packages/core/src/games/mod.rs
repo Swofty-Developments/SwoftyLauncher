@@ -421,6 +421,8 @@ pub struct Installed {
     pub icon: Option<PathBuf>,
     /// It adds content custom levels use, so a level can list it.
     pub level_content: bool,
+    /// The native capabilities it asks for (F1 Manager 2024's Swofty Std native), shown like a permission.
+    pub native: Vec<String>,
 }
 
 /// An installed addon folder the store can't read, with why.

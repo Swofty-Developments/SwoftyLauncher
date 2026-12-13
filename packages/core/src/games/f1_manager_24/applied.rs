@@ -1,18 +1,21 @@
 //! What Play keeps for a copy between sessions: the files it placed in the folder [`super::files_dir`] names (the
 //! game folder's `F1Manager24/Content/Paks/~mods/`, or `Paks/` in the game's own `Saved` folder), where the game
-//! loads them, so a start from Steam's library has the addons too.
+//! loads them, so a start from Steam's library has the addons too. When an addon on asks for native capabilities,
+//! the Swofty Std native files go beside the game's exe ([`super::native`]), named `@win64/<path>` here: the one
+//! place in the game folder the launcher puts files in.
 //!
 //! An apply writes down what it is about to put in and take out before it changes anything, writes each file under
 //! a temporary name and renames it over the old one, and records what it placed, and where, once it is done. An
 //! apply cut short is settled the next time: every file it named that holds bytes the launcher wrote is kept as the
 //! launcher's, and the rest is the player's. A file is only replaced or taken out while it still holds what the
-//! launcher put there, and nothing outside that folder is ever touched.
+//! launcher put there, and nothing outside that folder and those native files is ever touched.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::addons::Store;
+use super::native;
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::{Error, Result, io_err};
 
@@ -29,12 +32,12 @@ pub const PART: &str = ".swofty-part";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct File {
-    /// Its name in the folder.
+    /// Its name in the folder, or `@win64/<path>` for a native file ([`target`]).
     pub name: String,
     pub sha256: String,
 }
 
-/// A file Play wants in the folder, and the file it is copied from.
+/// A file Play wants in the folder (or beside the game's exe, [`target`]), and the file it is copied from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wanted {
     pub name: String,
@@ -82,6 +85,11 @@ impl Applied {
         or_mods(&self.dir, &self.game_dir)
     }
 
+    /// Where its file `name` is.
+    pub fn target(&self, name: &str) -> PathBuf {
+        target(&self.game_dir, &self.files_dir(), name)
+    }
+
     fn sha(&self, name: &str) -> Option<&str> {
         self.files
             .iter()
@@ -123,6 +131,60 @@ fn plain(name: &str) -> bool {
         && !name.ends_with(PART)
 }
 
+/// A name the journal takes: a plain file name in the folder, or `@win64/` and a path of plain names, at most three
+/// deep, under the game's exe folder.
+fn placeable(name: &str) -> bool {
+    match name.strip_prefix(native::WIN64) {
+        Some(rel) => {
+            let parts: Vec<&str> = rel.split('/').collect();
+            parts.len() <= 3 && parts.iter().all(|p| plain(p))
+        }
+        None => plain(name),
+    }
+}
+
+/// Where the file the journal names `name` is, for the copy in `game_dir` with its files in `mods`.
+pub fn target(game_dir: &Path, mods: &Path, name: &str) -> PathBuf {
+    match name.strip_prefix(native::WIN64) {
+        Some(rel) => rel
+            .split('/')
+            .fold(native::win64_dir(game_dir), |p, part| p.join(part)),
+        None => mods.join(name),
+    }
+}
+
+/// Takes out the folders the native file `name` was in once they are empty, up to the game's exe folder.
+fn prune(game_dir: &Path, name: &str) {
+    if !native::is_native(name) {
+        return;
+    }
+    let stop = native::win64_dir(game_dir);
+    let mut dir = target(game_dir, &stop, name).parent().map(Path::to_path_buf);
+    while let Some(d) = dir.filter(|d| d.starts_with(&stop) && *d != stop) {
+        if std::fs::remove_dir(&d).is_err() {
+            break;
+        }
+        dir = d.parent().map(Path::to_path_buf);
+    }
+}
+
+/// The files of `wanted` that a file the launcher didn't place stands in the way of, for the copy in `game_dir` with
+/// its files in `mods`: one there now that holds other bytes than the launcher's record of it.
+pub fn foreign(store: &Store, game_dir: &Path, mods: &Path, wanted: &[Wanted]) -> Result<Vec<PathBuf>> {
+    let before = Applied::read(store).filter(|a| a.game_dir == game_dir && a.files_dir() == mods);
+    let mut out = Vec::new();
+    for w in wanted {
+        let path = target(game_dir, mods, &w.name);
+        let ours = before.as_ref().and_then(|b| b.sha(&w.name));
+        if let Some(d) = sha256_opt(&path)?
+            && Some(d.as_str()) != ours
+        {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
 /// Settles an apply that was cut short: the files it named that hold bytes the launcher wrote are recorded as the
 /// launcher's, its half-written files are deleted, and the record's inputs are cleared so the next apply finishes
 /// the job. Gives a line for what it did.
@@ -147,7 +209,7 @@ pub fn settle(store: &Store) -> Vec<String> {
     names.dedup();
     let mut files = Vec::new();
     for name in names {
-        let path = mods.join(name);
+        let path = target(&applying.game_dir, &mods, name);
         std::fs::remove_file(part_of(&path)).ok();
         let Ok(Some(sha)) = sha256_opt(&path) else {
             continue;
@@ -198,7 +260,7 @@ pub fn apply(
     inputs: &str,
 ) -> Result<Vec<String>> {
     let mut lines = settle(store);
-    if let Some(bad) = wanted.iter().find(|w| !plain(&w.name)) {
+    if let Some(bad) = wanted.iter().find(|w| !placeable(&w.name)) {
         return Err(Error::Other(format!(
             "{:?} is not a file name Play can place",
             bad.name
@@ -213,7 +275,7 @@ pub fn apply(
     let mut put = Vec::new();
     for w in wanted {
         let sha = sha256_file(&w.src)?;
-        let path = mods.join(&w.name);
+        let path = target(game_dir, mods, &w.name);
         let on_disk = sha256_opt(&path)?;
         let ours = before.sha(&w.name);
         match on_disk {
@@ -225,7 +287,7 @@ pub fn apply(
                 return Err(Error::Other(format!(
                     "{} isn't a file the launcher placed; move it out of {} and press Play again",
                     path.display(),
-                    mods.display()
+                    path.parent().unwrap_or(mods).display()
                 )));
             }
             _ => put.push((
@@ -242,7 +304,7 @@ pub fn apply(
         if wanted.iter().any(|w| w.name == f.name) {
             continue;
         }
-        let path = mods.join(&f.name);
+        let path = target(game_dir, mods, &f.name);
         match sha256_opt(&path)? {
             Some(d) if d == f.sha256 => take.push(f.clone()),
             Some(_) => lines.push(format!(
@@ -276,11 +338,11 @@ pub fn apply(
     };
     std::fs::create_dir_all(&store.dir).map_err(io_err(&store.dir))?;
     crate::write_json(&applying_path(store), &applying)?;
-    if !put.is_empty() {
-        std::fs::create_dir_all(mods).map_err(io_err(mods))?;
-    }
     for (w, f) in &put {
-        let path = mods.join(&w.name);
+        let path = target(game_dir, mods, &w.name);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(io_err(dir))?;
+        }
         let part = part_of(&path);
         let replaced = path.exists();
         std::fs::copy(&w.src, &part).map_err(io_err(&part))?;
@@ -292,9 +354,13 @@ pub fn apply(
             &f.sha256[..12]
         ));
     }
+    if take.iter().any(|f| native::is_native(&f.name)) {
+        native::revoke_grant(game_dir)?;
+    }
     for f in &take {
-        let path = mods.join(&f.name);
+        let path = target(game_dir, mods, &f.name);
         std::fs::remove_file(&path).map_err(io_err(&path))?;
+        prune(game_dir, &f.name);
         lines.push(format!("took {} out", path.display()));
     }
     after.write(store)?;
@@ -306,6 +372,9 @@ pub fn apply(
 /// itself once it is empty.
 fn take_out(store: &Store, applied: &Applied) -> Result<Vec<String>> {
     let mods = applied.files_dir();
+    if applied.files.iter().any(|f| native::is_native(&f.name)) {
+        native::revoke_grant(&applied.game_dir)?;
+    }
     let applying = Applying {
         game_dir: applied.game_dir.clone(),
         dir: mods.clone(),
@@ -318,11 +387,12 @@ fn take_out(store: &Store, applied: &Applied) -> Result<Vec<String>> {
     }
     let mut lines = Vec::new();
     for f in &applied.files {
-        let path = mods.join(&f.name);
+        let path = applied.target(&f.name);
         std::fs::remove_file(part_of(&path)).ok();
         match sha256_opt(&path)? {
             Some(d) if d == f.sha256 => {
                 std::fs::remove_file(&path).map_err(io_err(&path))?;
+                prune(&applied.game_dir, &f.name);
                 lines.push(format!("took {} out", path.display()));
             }
             Some(_) => lines.push(format!(

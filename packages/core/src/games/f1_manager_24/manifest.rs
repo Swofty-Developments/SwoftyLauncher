@@ -1,5 +1,6 @@
 //! An F1 Manager 2024 addon's `swofty.json`: who it is, the game it is for, its kinds (`ui`, `pak`, `database`,
-//! `track`), the module the in-game core starts it with and its options.
+//! `track`), the module the in-game core starts it with, its options and the Swofty Std native capabilities it asks
+//! for.
 
 use std::path::Path;
 
@@ -63,6 +64,10 @@ pub struct Manifest {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
+    /// The Swofty Std native capabilities its scripts call (`game`, `career.live`, ...), which arm the native core
+    /// in the game while the addon is on; shown on its addon page like a permission.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native: Vec<String>,
 }
 
 impl Manifest {
@@ -107,6 +112,20 @@ impl Manifest {
             )));
         }
         Ok(())
+    }
+
+    /// What a load says about the manifest without refusing it: the `native` names this launcher doesn't know,
+    /// which a later launcher may.
+    pub fn warnings(&self) -> Vec<String> {
+        super::native::unknown(&self.native)
+            .into_iter()
+            .map(|n| {
+                format!(
+                    "{} asks for the native capability {n:?}, which this launcher doesn't know; it is left out",
+                    self.id
+                )
+            })
+            .collect()
     }
 
     /// The kinds `kind` names, each once, and the names this game doesn't have.

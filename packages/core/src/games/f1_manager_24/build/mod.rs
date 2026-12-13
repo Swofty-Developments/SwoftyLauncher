@@ -64,10 +64,17 @@ pub struct Built {
     /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Each addon on that asks for Swofty Std native capabilities, with the names it gave, in load order.
+    #[serde(default)]
+    pub native: Vec<(String, Vec<String>)>,
     /// Why Play mustn't place the build: Swofty Std's schemas folder is missing or unreadable, or records outside the
     /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// The names past the game's stock track ids the build's tracks need, which `arm.json` carries for the
+    /// `track.slots` capability ([`super::native::TrackSlot`]).
+    #[serde(default)]
+    pub track_slots: Vec<super::native::TrackSlot>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -293,13 +300,21 @@ pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Prob
     all
 }
 
-/// The build for the copy in `game_dir` with the addons on in the data folder `root`.
+/// The build for the copy in `game_dir` with the addons on in the data folder `root`, with the Swofty Std native
+/// files when an addon on asks for native capabilities ([`super::native::arm`]).
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
     let source = Bridged {
         source: &Folder::new(root),
         url: super::bridge::build_url(root),
     };
-    run_with(root, game_dir, &source, &Std::find())
+    let mut built = run_with(root, game_dir, &source, &Std::find())?;
+    super::native::arm(
+        &build_dir(root),
+        game_dir,
+        super::native::find_dist().as_deref(),
+        &mut built,
+    )?;
+    Ok(built)
 }
 
 /// [`run`] with where the addons and the std lib come from.
@@ -363,6 +378,11 @@ pub fn build(
             .chain(left.iter().map(|d| Problem::of(&on, d, false)))
             .collect(),
         warnings: left.into_iter().map(|d| d.text).collect(),
+        native: on
+            .iter()
+            .filter(|a| !a.native.is_empty())
+            .map(|a| (a.id.clone(), a.native.clone()))
+            .collect(),
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());

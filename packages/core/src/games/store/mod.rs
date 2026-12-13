@@ -53,6 +53,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
         Vec::new()
     }
 
+    /// The native capabilities it asks for, which its addon page shows like a permission.
+    fn native(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The options of the game's own core with their values in the data folder `root` ([`Addons::core_options`]).
     fn core_options(_root: &Path) -> Vec<CoreOption> {
         Vec::new()
@@ -501,6 +506,7 @@ pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
         dir: a.dir.clone(),
         enabled: a.enabled,
         level_content: a.manifest.level_content(),
+        native: a.manifest.native(),
     }
 }
 

@@ -57,6 +57,10 @@ impl Shelved for Manifest {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }
 
+    fn native(&self) -> Vec<String> {
+        self.native.clone()
+    }
+
     fn core_options(root: &Path) -> Vec<CoreOption> {
         let values = core_options(&Store::new(root));
         movies::core_options()

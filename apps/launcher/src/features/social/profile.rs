@@ -13,7 +13,8 @@ use swofty_core::games::overcooked_2::levels::api::Level;
 use swofty_core::online::multiplayer::types::CareerKind;
 use swofty_core::social::client::{Client, Requested, SocialError, Target};
 use swofty_core::social::{
-    Badge, CoopCareer, FriendRequest, Friendship, Presence, Profile, Status, UserCard, clock, mock,
+    Badge, CoopCareer, FriendRequest, Friendship, Presence, Profile, SharedCareers, Status, UserCard, clock,
+    mock,
 };
 use swofty_i18n::{tr, trf, trn};
 
@@ -257,6 +258,19 @@ impl Banner {
 }
 
 /// A Co-op career's name as its card says it, "Progressive · 2012".
+/// What the overview says of a player's shared careers in a game: how many they play, host, and share with how many
+/// people, or that they play none yet.
+pub(crate) fn shared_facts(s: &SharedCareers) -> Vec<(&'static str, String)> {
+    if s.careers == 0 {
+        return vec![(tr("Shared careers"), tr("None yet").to_owned())];
+    }
+    vec![
+        (tr("Shared careers"), s.careers.to_string()),
+        (tr("Hosted"), s.hosted.to_string()),
+        (tr("Played with"), s.players.to_string()),
+    ]
+}
+
 pub(crate) fn coop_title(career: &CoopCareer) -> String {
     match (CareerKind::of(Some(&career.kind)), career.season) {
         (Some(CareerKind::Progressive), Some(season)) => {
@@ -1479,6 +1493,18 @@ impl Shell {
                     .into_any_element(),
                 None => text(tr("Not picked").to_owned(), true),
             });
+        let shared = profile
+            .multiplayer
+            .get(GameId::F1Manager24.id())
+            .filter(|_| self.games.active == GameId::F1Manager24)
+            .map(|s| {
+                let none = s.careers == 0;
+                h_flex().gap(px(24.)).children(
+                    shared_facts(s)
+                        .into_iter()
+                        .map(|(title, value)| block(title, text(value, none))),
+                )
+            });
         let made = levels.map(|t| {
             h_flex()
                 .gap(px(24.))
@@ -1552,6 +1578,7 @@ impl Shell {
                     )),
             )
             .children(made)
+            .children(shared)
             .children(mutual)
     }
 
@@ -1709,6 +1736,26 @@ mod tests {
         assert_eq!(month_year(1_000_000), "January 1970");
         assert_eq!(month_year(1_765_500_000), "December 2025");
         assert_eq!(month_year(951_782_400), "February 2000");
+    }
+
+    #[test]
+    fn the_overview_counts_shared_careers_or_says_there_are_none() {
+        let none = SharedCareers::default();
+        assert_eq!(shared_facts(&none), [("Shared careers", "None yet".to_owned())]);
+        let some = SharedCareers {
+            careers: 2,
+            hosted: 1,
+            players: 3,
+            last_played_at: Some(1),
+        };
+        assert_eq!(
+            shared_facts(&some),
+            [
+                ("Shared careers", "2".to_owned()),
+                ("Hosted", "1".to_owned()),
+                ("Played with", "3".to_owned()),
+            ]
+        );
     }
 
     #[test]

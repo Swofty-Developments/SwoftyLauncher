@@ -5,6 +5,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
+use swofty_core::game::GameId;
 
 use super::{Page, PlayState, Shell};
 
@@ -111,6 +112,7 @@ impl Render for Shell {
             Page::Shaders => self.shaders.clone().into_any_element(),
             Page::Database => self.db_page(p, cx),
             Page::Careers => self.careers_page(p, wide, cx),
+            Page::Multiplayer if self.games.active == GameId::F1Manager24 => self.manager_page(p, cx),
             Page::Multiplayer => self.multiplayer_page(p, window, cx),
             Page::Coop => self.coop_page(p, window, cx),
             Page::Online => self.online_page(p, window, cx),
@@ -206,6 +208,7 @@ impl Render for Shell {
             .children(self.task_dialog(p, window, cx))
             .children(self.crash_overlay(p, cx).filter(|_| !own_store))
             .children(self.multiplayer_dialog(p, cx).filter(|_| !own_store))
+            .children(self.manager_dialog(p, cx))
             .children(self.multiplayer_outro(p, cx).filter(|_| !own_store))
             .children(self.ban_overlay(p, cx))
             .children(self.login_sheet_overlay(p, cx))

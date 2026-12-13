@@ -48,6 +48,8 @@ pub struct Shell {
     pub(crate) online: crate::features::online::Online,
     pub(crate) library: Library,
     pub(crate) rooms: crate::features::multiplayer::Multiplayer,
+    /// F1 Manager 2024's rooms, which play a career their players share.
+    pub(crate) manager: crate::features::multiplayer::ManagerRooms,
     pub(crate) seen: Seen,
     pub(crate) sliders: HashMap<String, SliderSlot>,
     pub(crate) requests: Option<SystemTime>,

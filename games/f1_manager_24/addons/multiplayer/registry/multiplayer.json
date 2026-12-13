@@ -1,0 +1,14 @@
+{
+  "records": [
+    {
+      "registry": "menu.page",
+      "key": "room",
+      "data": { "title": "Multiplayer", "component": "MultiplayerPage" }
+    },
+    {
+      "registry": "menu.entry",
+      "key": "open",
+      "data": { "label": "Multiplayer", "opens": "room" }
+    }
+  ]
+}
