@@ -176,7 +176,7 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 8, "eight capabilities in std-native 1.0");
+    expect(defs.size() == 9, "nine capabilities (std-native 1.0 and career.looks)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");

@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "platform.hpp"
 
@@ -19,8 +20,27 @@ inline constexpr uint32_t BLOCK_BYTES = 0x20000, ENTRY_STRIDE = 2, MAX_BLOCKS = 
 inline constexpr uintptr_t ARRAY_OBJECTS = 0x10, ARRAY_COUNT = 0x24;
 inline constexpr uint32_t CHUNK_ITEMS = 64 * 1024, ITEM_SIZE = 0x18;
 // UObjectBase.
-inline constexpr uintptr_t OBJ_CLASS = 0x10, OBJ_NAME = 0x18, OBJ_OUTER = 0x20;
+inline constexpr uintptr_t OBJ_FLAGS = 0x8, OBJ_CLASS = 0x10, OBJ_NAME = 0x18, OBJ_OUTER = 0x20;
+// EObjectFlags: the class default object and the archetypes (blueprint component templates) are not live instances.
+inline constexpr uint32_t RF_CLASS_DEFAULT = 0x10, RF_ARCHETYPE = 0x20;
+// The array item's own flags (EInternalObjectFlags), after the object pointer: garbage and unreachable objects are
+// already dead to the engine.
+inline constexpr uintptr_t ITEM_FLAGS = 0x8;
+inline constexpr uint32_t ITEM_GARBAGE = 1u << 21, ITEM_UNREACHABLE = 1u << 23;
+// UStruct: SuperStruct, the first FProperty of ChildProperties. FField: its FFieldClass, Next, Name. FFieldClass: Name
+// first. FProperty: ElementSize, Offset_Internal.
+inline constexpr uintptr_t STRUCT_SUPER = 0x40, STRUCT_CHILD_PROPS = 0x50, STRUCT_PROPS_SIZE = 0x58;
+inline constexpr uintptr_t FIELD_CLASS = 0x8, FIELD_NEXT = 0x20, FIELD_NAME = 0x28;
+inline constexpr uintptr_t PROP_ELEMENT_SIZE = 0x3c, PROP_OFFSET = 0x4c;
+inline constexpr int MAX_CHAIN = 64, MAX_PROPS = 4096;
 } // namespace ue
+
+struct Property {
+    uintptr_t field = 0;
+    uint32_t offset = 0, size = 0;
+    // The property's class name: "SoftObjectProperty", "ObjectProperty", "StrProperty", ...
+    std::string type;
+};
 
 class Reflection {
 public:
@@ -38,6 +58,25 @@ public:
     // The first live object of the class with this name (the class's own name, without its U prefix), skipping the
     // class default object; 0 for none.
     uintptr_t find_by_class(std::string_view cls) const;
+    // The array item's flags for slot i (ITEM_*), 0 when it does not read.
+    uint32_t item_flags(int32_t i) const;
+    // The object's flags (RF_*), 0 when they do not read.
+    uint32_t object_flags(uintptr_t obj) const;
+    // The class an object has (its UClass), 0 when it does not read.
+    uintptr_t class_of(uintptr_t obj) const;
+    // A struct's parent, 0 for none.
+    uintptr_t super_of(uintptr_t structure) const;
+    // Whether `cls` is the class named `name` or has it among its parents (by name, up to MAX_CHAIN parents).
+    bool derives_from(uintptr_t cls, std::string_view name) const;
+    // A property by name on a struct or its parents; nullopt when there is none or the chain does not read.
+    std::optional<Property> find_property(uintptr_t structure, std::string_view name) const;
+    // The classes (objects whose own class is a Class, a BlueprintGeneratedClass or any class named *Class) with this
+    // name.
+    std::vector<uintptr_t> find_classes(std::string_view name) const;
+    // The first object of this exact name and class name, 0 for none.
+    uintptr_t find_object(std::string_view cls, std::string_view name) const;
+    // A function by name under a class (an object of class "Function" whose outer is the class named `owner`).
+    uintptr_t find_function(std::string_view owner, std::string_view name) const;
     // The comparison index of a name already in the pool, for calls that take an FName.
     std::optional<uint32_t> find_name(std::string_view text) const;
 

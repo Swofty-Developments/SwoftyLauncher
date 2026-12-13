@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "capabilities.hpp"
+#include "looks.hpp"
 #include "platform.hpp"
 #include "race.hpp"
 #include "sites.hpp"
@@ -62,6 +64,10 @@ public:
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done);
+    // career.looks: on the game thread through the queue; the status is read there too.
+    Status looks_apply(std::string json, Done done);
+    Status looks_restore(Done done);
+    Status looks_status(Done done);
     // career.humans
     Status set_human_teams(std::string_view json, std::string *result);
     Status human_teams(std::string *json);
@@ -74,6 +80,7 @@ public:
     uintptr_t sim();
 
 private:
+    Looks *looks();
     uintptr_t row(const char *id) const;
     bool resolved(const char *id) const;
     uintptr_t save_handler();
@@ -106,6 +113,7 @@ private:
         std::string stopped_by;
         Done done;
     } advance_;
+    std::unique_ptr<Looks> looks_;
     std::set<int64_t> humans_, humans_applied_;
     bool list_built_ = false;
 };
