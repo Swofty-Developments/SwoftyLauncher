@@ -570,6 +570,58 @@ fn an_ai_line_from_its_own_shape_moves_towards_the_middle_in_bends_with_a_kerb_e
     );
 }
 
+#[test]
+fn an_ai_line_with_the_real_turns_numbers_one_corner_per_turn_from_the_finish_line() {
+    let host = oval();
+    let mut ai = dense_oval();
+    let shaped = from_ai(&ai, &host).unwrap();
+    let turns = [(1, 360.0), (2, 590.0), (3, 820.0)];
+    ai.corners = turns.iter().map(|&(turn, at)| Turn { turn, at }).collect();
+    let made = build(&Source::Ai(Box::new(ai.clone())), &host).unwrap();
+    valid(&made);
+    assert_eq!(made.corners, 3, "worked out from the shape: {}", shaped.corners);
+    let t = made.track_nodes as usize;
+    let line = line_of(&made);
+    let finish = line.lap_at[made.finish as usize];
+    let from_finish = |k: usize| (line.lap_at[k] - finish).rem_euclid(line.lap);
+    let mut order: Vec<usize> = (0..t).collect();
+    order.sort_by(|&a, &b| from_finish(a).total_cmp(&from_finish(b)));
+    let numbers: Vec<u8> = order.iter().map(|&k| made.nodes[k].corner_number).collect();
+    let first = numbers.iter().position(|&n| n == 1).unwrap();
+    assert!(numbers[..first].iter().all(|&n| n == 3), "{numbers:?}");
+    assert!(
+        numbers[first..]
+            .windows(2)
+            .all(|w| w[1] == w[0] || w[1] == w[0] + 1),
+        "{numbers:?}"
+    );
+    for (turn, at) in turns {
+        let k = (0..t)
+            .min_by(|&a, &b| {
+                (from_finish(a) - at)
+                    .abs()
+                    .total_cmp(&(from_finish(b) - at).abs())
+            })
+            .unwrap();
+        assert_eq!(
+            made.nodes[k].corner_number,
+            turn,
+            "the node {} m from the finish",
+            from_finish(k)
+        );
+    }
+
+    for bad in [
+        vec![(1, 360.0), (3, 590.0)],
+        vec![(1, 590.0), (2, 360.0)],
+        vec![(1, 360.0), (2, 5000.0)],
+        vec![(1, 0.0)],
+    ] {
+        ai.corners = bad.iter().map(|&(turn, at)| Turn { turn, at }).collect();
+        assert!(from_ai(&ai, &host).is_err(), "{bad:?}");
+    }
+}
+
 /// The port of a circuit's AI line from `F1M_AI_LINES_DIR/<name>.line.json`, a line file as an addon has it; `None`
 /// without it.
 fn port_line(name: &str) -> Option<AiLine> {

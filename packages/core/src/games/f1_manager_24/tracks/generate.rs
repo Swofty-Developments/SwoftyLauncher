@@ -214,6 +214,19 @@ pub struct AiLine {
     /// instead of taking the host's by share of the lap.
     #[serde(default)]
     pub from_shape: bool,
+    /// The real circuit's turns in lap order, from turn 1. Given, the lap has one corner per turn, numbered as the
+    /// circuit numbers them, instead of one per bend worked out from the shape; speeds, braking and corner types
+    /// still come from the shape.
+    #[serde(default)]
+    pub corners: Vec<Turn>,
+}
+
+/// One of a real circuit's turns: its number and how far its apex is along the lap from the finish line, in metres.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turn {
+    pub turn: u8,
+    pub at: f64,
 }
 
 /// A line file of an addon: an AI line, or cuts in the base track's own line.
@@ -1306,6 +1319,98 @@ fn shape(pos: &[[f64; 3]], finish: usize) -> (Vec<Node>, Vec<bool>) {
     (nodes, starts)
 }
 
+/// Numbers the points of the lap through `pos` by the real circuit's `turns` in place of the corners worked out
+/// from its shape. Each turn's stretch starts at the first worked out corner start (`starts`) between halfway from
+/// the turn before and its apex; without one, [`BRAKING`] before its apex, or halfway if that is nearer. A stretch
+/// runs to the next turn's, and the last turn's runs on over the finish line to turn 1's. Gives the point each
+/// turn's stretch starts at.
+fn number_turns(
+    nodes: &mut [Node],
+    starts: &[bool],
+    pos: &[[f64; 3]],
+    finish: usize,
+    turns: &[Turn],
+) -> Result<Vec<usize>> {
+    let t = pos.len();
+    let mut lap_at = vec![0.0];
+    for k in 0..t {
+        lap_at.push(lap_at[k] + metres(pos[k], pos[(k + 1) % t]));
+    }
+    let lap = lap_at[t];
+    let from_finish = |k: usize| (lap_at[k] - lap_at[finish]).rem_euclid(lap);
+    if turns.len() > u8::MAX as usize {
+        return Err(Error::Other(format!(
+            "the AI line has {} corners, and a race line numbers at most {}",
+            turns.len(),
+            u8::MAX
+        )));
+    }
+    for (i, turn) in turns.iter().enumerate() {
+        if turn.turn as usize != i + 1 {
+            return Err(Error::Other(format!(
+                "the AI line's corners are turns 1, 2, 3 and on in lap order, and corner {} is turn {}",
+                i + 1,
+                turn.turn
+            )));
+        }
+        if !(turn.at > 0.0 && turn.at < lap) {
+            return Err(Error::Other(format!(
+                "turn {} is {} m from the finish line, off the {lap:.0} m lap",
+                turn.turn, turn.at
+            )));
+        }
+        if i > 0 && turn.at <= turns[i - 1].at {
+            return Err(Error::Other(format!(
+                "turn {} at {} m comes before turn {} at {} m",
+                turn.turn,
+                turn.at,
+                turns[i - 1].turn,
+                turns[i - 1].at
+            )));
+        }
+    }
+    let order: Vec<usize> = (1..t).map(|i| (finish + i) % t).collect();
+    let mut first: Vec<usize> = Vec::with_capacity(turns.len());
+    for (i, turn) in turns.iter().enumerate() {
+        let before = match i {
+            0 => turns[turns.len() - 1].at - lap,
+            _ => turns[i - 1].at,
+        };
+        let half = (before + turn.at) / 2.0;
+        let floor = first.last().map_or(0.0, |&k| from_finish(k));
+        let after = |k: usize, from: f64| from_finish(k) > floor && from_finish(k) >= from;
+        let at = order
+            .iter()
+            .copied()
+            .find(|&k| starts[k] && after(k, half) && from_finish(k) <= turn.at)
+            .or_else(|| {
+                order
+                    .iter()
+                    .copied()
+                    .find(|&k| after(k, (turn.at - BRAKING).max(half)))
+            })
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "turn {} at {} m has no lap point of its own before the finish line",
+                    turn.turn, turn.at
+                ))
+            })?;
+        first.push(at);
+    }
+    for (i, &at) in first.iter().enumerate() {
+        let end = first.get(i + 1).copied().unwrap_or(first[0]);
+        let mut k = at;
+        loop {
+            nodes[k].corner_number = (i + 1) as u8;
+            k = (k + 1) % t;
+            if k == end {
+                break;
+            }
+        }
+    }
+    Ok(first)
+}
+
 /// How far `q` is from the segment `a`-`b` on the ground, in metres.
 fn off_chord(q: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -1467,7 +1572,12 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
             "the pit lane leaves and joins the lap at the same node".into(),
         ));
     }
-    let (shaped, starts) = shape(&dense, ends[1]);
+    let (mut shaped, mut starts) = shape(&dense, ends[1]);
+    if !ai.corners.is_empty() {
+        for k in number_turns(&mut shaped, &starts, &dense, ends[1], &ai.corners)? {
+            starts[k] = true;
+        }
+    }
     let bend = bends(&dense);
     if ai.from_shape {
         from_shape(&mut pts, &shaped, &bend);
