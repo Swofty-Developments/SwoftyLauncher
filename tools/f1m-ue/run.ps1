@@ -53,7 +53,7 @@ function Editor-Pass($Step, $Script) {
 }
 function Cook {
     if ($Post) { Editor-Pass 'post' $Post }
-    & "$Tools\cook.ps1" -Name $Name -Project $Project -Engine $Engine -Out $Out -Logs $Logs -Stage "$Work\stage-$Name"
+    & "$Tools\cook.ps1" -Name $Name -Project $Project -Engine $Engine -Out $Out -Logs $Logs -Stage "$Work\stage-$Name" -Report "$Out\check.json"
 }
 
 Step 'project'

@@ -16,6 +16,9 @@ uelane <lane> <command>:
   cook <Name> <in/x.glb> [--skip-import] [--substitutions in/..] [--catalog in/..]
        [--post tools/<script>.py|scripts/<script>.py [args...]]
                               queue run.ps1 in your workspace; prints the job id
+  car <Year> <Team> <in/dir/car.json> [--script tools/<x>.py|scripts/<x>.py] [--assets in/..json]
+                              queue run-car.ps1: a season car's import, naming, cook and the only-/Game/Swofty/Seasons/
+                              check, out/Car<Team><Year>/SwoftyCar_<Team><Year>.{utoc,ucas,pak} + car-report.json
   jobs                        your jobs, and the queue
   tail <path> [lines]         the end of a log or file (logs/run-<job>.log is a job's own)
   cancel <job>                drop a queued job or stop a running one of yours
@@ -98,6 +101,40 @@ switch ($verb) {
         Start-Queue
         $ahead = @(Get-ChildItem "$Queue\pending" -Filter *.json | Where-Object { $_.BaseName -lt $job.id }).Count
         "queued $($job.id) ($ahead ahead of it, $(Slots) slots); its log: logs/run-$($job.id).log"
+    }
+    'car' {
+        if ($rest.Count -lt 3) { Fail 'car <Year> <Team> <in/dir/car.json> [--script ..] [--assets ..]' }
+        if ($rest[0] -notmatch '^(19[5-9]\d|20\d\d)$') { Fail 'the year is four digits, such as 2021' }
+        if ($rest[1] -cnotmatch '^[A-Z][A-Za-z0-9]{1,39}$') { Fail 'the team is one CamelCase word, such as RedBull' }
+        $year = [int]$rest[0]; $team = $rest[1]
+        $car = Rel $rest[2] @('in')
+        if (-not (Test-Path $car -PathType Leaf)) { Fail "no $($rest[2]); push it first" }
+        $script = if (Test-Path "$Tools\editor\car_import.py") { "$Tools\editor\car_import.py" } else { '' }
+        $assets = ''
+        $i = 3
+        while ($i -lt $rest.Count) {
+            switch ($rest[$i]) {
+                '--script' {
+                    $s = $rest[$i + 1]
+                    if ($s -match '^tools/([A-Za-z0-9_]+\.py)$') { $script = "$Tools\editor\$($Matches[1])" }
+                    elseif ($s -match '^scripts/[A-Za-z0-9_./\-]+\.py$') { $script = Rel $s @('scripts') }
+                    else { Fail '--script takes tools/<script>.py or scripts/<script>.py' }
+                    $i += 2
+                }
+                '--assets' { $assets = Rel $rest[$i + 1] @('in'); $i += 2 }
+                default { Fail "unknown car option $($rest[$i])" }
+            }
+        }
+        if (-not $script -or -not (Test-Path $script)) { Fail 'no importer: pass --script scripts/car_import.py (push it first)' }
+        $name = "Car$team$year"
+        $job = [ordered]@{ id = ('{0:yyyyMMdd-HHmmss}-{1}-{2}' -f (Get-Date).ToUniversalTime(), $Lane, $name)
+                           lane = $Lane; kind = 'car'; name = $name; year = $year; team = $team; car = $car; script = $script
+                           assets = $assets; state = 'queued'; queued = (Get-Date).ToUniversalTime().ToString('o') }
+        foreach ($d in 'pending', 'running', 'done', 'pids') { New-Item -ItemType Directory -Force -Path "$Queue\$d" | Out-Null }
+        Write-Job ([pscustomobject]$job) "$Queue\pending\$($job.id).json"
+        Start-Queue
+        $ahead = @(Get-ChildItem "$Queue\pending" -Filter *.json | Where-Object { $_.BaseName -lt $job.id }).Count
+        "queued $($job.id) ($ahead ahead of it, $(Slots) slots); its log: logs/run-$($job.id).log; the set lands in out/$name"
     }
     'jobs' {
         foreach ($d in 'running', 'pending') {
