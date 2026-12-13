@@ -25,6 +25,7 @@
 
 static wchar_t exe_path[MAX_PATH], native_dir[MAX_PATH];
 static int forwards_missing;
+static wchar_t forwards_to[MAX_PATH];
 static HANDLE log_file = INVALID_HANDLE_VALUE;
 static char lines[16384];
 static size_t lines_len;
@@ -274,7 +275,8 @@ static DWORD WINAPI arm_worker(LPVOID param)
     }
     note("swofty std native loader (version.dll proxy), pid %lu", GetCurrentProcessId());
     note("host: %ls", exe_path);
-    note("forwards: %d of %d resolved", (int)NFWD - forwards_missing, (int)NFWD);
+    note("forwards: %d of %d resolved, to %ls", (int)NFWD - forwards_missing, (int)NFWD,
+         forwards_to[0] ? forwards_to : L"(no system version.dll loaded)");
 
     wchar_t arm_path[MAX_PATH];
     swprintf(arm_path, MAX_PATH, L"%ls\\arm.json", native_dir);
@@ -348,6 +350,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     wchar_t sys[MAX_PATH * 2];
     SWOFTY_FWD_ATTACH(self, sys, real, missing)
     forwards_missing = missing;
+    if (real)
+        GetModuleFileNameW(real, forwards_to, MAX_PATH);
 
     GetModuleFileNameW(NULL, exe_path, MAX_PATH);
     wchar_t *slash = wcsrchr(exe_path, L'\\');
