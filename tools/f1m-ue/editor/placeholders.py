@@ -7,7 +7,8 @@ them. Runs in the editor:
 game-assets.json lists the game assets a level uses: [{"path": "/Game/Environment/Props/SM_Garage", "class":
 "StaticMesh"}, ...], class one of StaticMesh, Material, MaterialInstanceConstant, Texture2D. Each becomes a copy of an
 engine basic asset at that path and name (a cube, the basic shape material, the default texture), tagged
-swofty.placeholder. A cooked level then imports the game's package by the same path and object name, and the game
+swofty.placeholder (an earlier run's stand-ins are found after a scan of /Game, which a commandlet doesn't do by
+itself). A cooked level then imports the game's package by the same path and object name, and the game
 loads its own asset; the stand-ins are cooked into the project's chunk 0 and never shipped (iostore.py check refuses a
 container holding anything outside /Game/SwoftyTracks/). A stand-in's geometry and bounds don't reach the game, so
 substitutions use plain StaticMeshActors, never instanced or merged meshes whose cooked data would bake them in.
@@ -60,6 +61,7 @@ def main():
     ap.add_argument('--assets', required=True)
     a = ap.parse_args()
     made = kept = 0
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/Game'], True)
     for entry in json.load(open(a.assets)):
         if make(entry['path'], entry.get('class', 'StaticMesh')):
             made += 1

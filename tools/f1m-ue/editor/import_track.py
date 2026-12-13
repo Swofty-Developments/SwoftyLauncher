@@ -414,6 +414,7 @@ def build(a):
     work = a.work or os.path.join(os.path.dirname(os.path.abspath(a.glb)), '_ue_work')
     os.makedirs(work, exist_ok=True)
     report = dict(name=name, root=root, level=f'{root}/Lvl_{name}', warnings=WARNINGS)
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/Game'], True)
     if unreal.EditorAssetLibrary.does_directory_exist(root):
         unreal.EditorAssetLibrary.delete_directory(root)
     m = calibrate(work)

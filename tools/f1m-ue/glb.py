@@ -68,7 +68,7 @@ def write(path, doc, binary=b''):
 def short_name(name, cap=56):
     base = re.sub(r'\.idf$', '', name.split(':')[-1])
     out = ''.join(c if c.isalnum() or c == '_' else '_' for c in base).strip('_') or 'Unnamed'
-    return out[:cap]
+    return out[:cap].rstrip('_') or 'Unnamed'
 
 
 def mesh_names(doc):

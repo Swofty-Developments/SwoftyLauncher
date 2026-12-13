@@ -77,6 +77,7 @@ def bounds(actors):
 
 
 def apply(actors):
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([PM_DIR], True)
     made, meshes, mics, solid_actors = {}, {}, {}, []
     for actor in actors:
         if not isinstance(actor, unreal.StaticMeshActor):
