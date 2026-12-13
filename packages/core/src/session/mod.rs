@@ -81,6 +81,8 @@ pub struct Policy {
 pub struct Config {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reduce_motion: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub light_mode: bool,
     #[serde(default)]
     pub launch: LaunchConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]

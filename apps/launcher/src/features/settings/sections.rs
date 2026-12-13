@@ -246,6 +246,15 @@ impl Shell {
                         )),
                 )
                 .row(
+                    SettingRow::new(tr("Light mode")).control(
+                        Switch::new("settings-light-mode")
+                            .checked(self.store.config().light_mode)
+                            .on_click(cx.listener(|this, on: &bool, window, cx| {
+                                this.set_light_mode(*on, window, cx);
+                            })),
+                    ),
+                )
+                .row(
                     SettingRow::new(tr("Reduce motion"))
                         .description(tr("Reduce launcher animations. When off, the launcher follows your system setting."))
                         .control(

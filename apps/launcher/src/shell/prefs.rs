@@ -92,6 +92,16 @@ impl Shell {
         cx.notify();
     }
 
+    pub(crate) fn set_light_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut config = self.store.config();
+        config.light_mode = on;
+        match self.store.save_config(&config) {
+            Ok(()) => crate::ui::theme::apply(on, cx),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        cx.notify();
+    }
+
     pub(crate) fn set_reduced_motion(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut config = self.store.config();
         config.reduce_motion = on;

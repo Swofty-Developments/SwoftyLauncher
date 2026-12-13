@@ -83,6 +83,7 @@ impl Shell {
         } = prepared;
         swofty_i18n::set_language(config.language.as_deref());
         super::prefs::apply_motion(config.reduce_motion, cx);
+        crate::ui::theme::apply(config.light_mode, cx);
         let scaling = crate::shell::ui_mode::Scaling::new(&config, window, cx);
         let prefs = crate::shell::prefs::Prefs::from_config(&config);
         Self::guard_close(window, cx);
