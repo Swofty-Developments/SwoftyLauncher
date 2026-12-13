@@ -10,10 +10,12 @@ editor import puts the scenery. It carries:
 - widths: the track either side of each lap point from its gate's track limits, (inside, outside) in metres, where
   inside is the right of the driving direction (checked against the points, not assumed);
 - pit: the pit lane's racing line from where it leaves the lap to where it joins it (ai_line.pit_route);
-- start: the start/finish timing line; sectors: the other timing lines in lap order. When the grid stands well past
+- start: the start/finish timing line; sectors: the other timing lines in lap order (an export that lists a timing
+  line twice gives it once). When the grid stands well past
   that line (pole more than 30 m beyond it, as at Buddh and Yeongam, where F1 25 has one timing line for both), the
   line is the finish and the start goes 5 m ahead of pole, as stock Bahrain has it;
-- drs: each zone's detection, activation start and activation end;
+- drs: each zone's detection, activation start and activation end; a zone without its own detection shares the
+  zone before it's (Sepang's 1b);
 - grid, garages, pit_stops: the vehicle placements (GridSlotN, PitGarageN, PitBoxN) in slot order, as many as a stock
   F1 Manager 2024 line has (22, 22, 11) unless told otherwise;
 - runoff, with --walls: metres from the track limit to the first wall either side of each lap point, [inside,
@@ -118,6 +120,29 @@ def start_and_finish(lap, line_at, pole):
     return line_at, None
 
 
+def unique(items, key):
+    """items without the repeats of an earlier one by key: some exports list each timing line twice."""
+    seen, kept = set(), []
+    for item in items:
+        if key(item) not in seen:
+            seen.add(key(item))
+            kept.append(item)
+    return kept
+
+
+def drs_zones(zones):
+    """Each DRS zone's detection, activation start and end, in lap order; a zone without its own detection shares
+    the zone before it's."""
+    out, detection = [], None
+    for zone in sorted(zones, key=lambda z: z['activation']['start']):
+        detection = zone.get('detection', detection)
+        if detection is None:
+            raise ValueError('racing.json\'s first DRS zone has no detection line')
+        out.append([ue(detection['start_position']), ue(zone['activation']['start_position']),
+                    ue(zone['activation']['end_position'])])
+    return out
+
+
 def convert(racing, grid, garages, pit_stops, walls=None):
     ai = racing['ai_line']
     track, pit = ai['track_route'], ai['pit_route']
@@ -126,14 +151,12 @@ def convert(racing, grid, garages, pit_stops, walls=None):
     if share < 0.9:
         raise ValueError(f'the right track limit is on the right of the driving direction at {share:.0%} of the lap '
                          'points only: racing.json is not in glTF space, or its sides are swapped')
-    timing = sorted(racing['summary']['timing_lines'], key=lambda t: t['fraction'])
+    timing = sorted(unique(racing['summary']['timing_lines'], lambda t: (t['name'], round(t['fraction'], 6))),
+                    key=lambda t: t['fraction'])
     start = [t for t in timing if t['name'] == 'start_finish']
     if len(start) != 1:
         raise ValueError('racing.json has no single start_finish timing line')
-    drs = []
-    for zone in sorted(racing['summary'].get('drs_zones', []), key=lambda z: z['activation']['start']):
-        drs.append([ue(zone['detection']['start_position']), ue(zone['activation']['start_position']),
-                    ue(zone['activation']['end_position'])])
+    drs = drs_zones(racing['summary'].get('drs_zones', []))
     placements = racing['placements']
     slots = placed(placements, 'GridWheelMarker', 'GridSlot', grid)
     begin, finish = start_and_finish(lap, ue(start[0]['position']), slots[0])

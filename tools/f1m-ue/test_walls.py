@@ -79,5 +79,26 @@ class StartLine(unittest.TestCase):
         self.assertEqual((start, finish), ([10000.0, 0.0, 0.0], None))
 
 
+class Summary(unittest.TestCase):
+    def zone(self, start, detection=True):
+        z = {'activation': {'start': start, 'start_position': [start, 0.0, 0.0],
+                            'end_position': [start + 1.0, 0.0, 0.0]}}
+        if detection:
+            z['detection'] = {'start_position': [start - 1.0, 0.0, 0.0]}
+        return z
+
+    def test_a_timing_line_listed_twice_counts_once(self):
+        lines = [{'name': 'start_finish', 'fraction': 0.0}, {'name': 'sector_1', 'fraction': 0.5}]
+        twice = lines + [dict(t, fraction=t['fraction'] + 1e-9) for t in lines]
+        self.assertEqual(line.unique(twice, lambda t: (t['name'], round(t['fraction'], 6))), lines)
+
+    def test_a_drs_zone_without_detection_shares_the_one_before(self):
+        zones = line.drs_zones([self.zone(30.0, False), self.zone(10.0)])
+        self.assertEqual(zones[0][0], zones[1][0])
+        self.assertEqual(zones[1][1], line.ue([30.0, 0.0, 0.0]))
+        with self.assertRaises(ValueError):
+            line.drs_zones([self.zone(10.0, False)])
+
+
 if __name__ == '__main__':
     unittest.main()
