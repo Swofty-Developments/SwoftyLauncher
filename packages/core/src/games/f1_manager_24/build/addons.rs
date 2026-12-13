@@ -97,12 +97,18 @@ pub trait Source {
     fn bridge(&self) -> Option<String> {
         None
     }
+
+    /// The launcher's home data for the main menu.
+    fn home(&self) -> Option<super::super::home::Home> {
+        None
+    }
 }
 
-/// Another source with the options bridge URL `url`.
+/// Another source with the options bridge URL `url` and the launcher's home data `home`.
 pub struct Bridged<'a> {
     pub source: &'a dyn Source,
     pub url: Option<String>,
+    pub home: Option<super::super::home::Home>,
 }
 
 impl Source for Bridged<'_> {
@@ -120,6 +126,10 @@ impl Source for Bridged<'_> {
 
     fn bridge(&self) -> Option<String> {
         self.url.clone()
+    }
+
+    fn home(&self) -> Option<super::super::home::Home> {
+        self.home.clone()
     }
 }
 

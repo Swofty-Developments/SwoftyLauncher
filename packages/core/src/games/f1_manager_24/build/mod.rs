@@ -298,6 +298,7 @@ pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
     let source = Bridged {
         source: &Folder::new(root),
         url: super::bridge::build_url(root),
+        home: Some(super::home::Home::cached(root)),
     };
     run_with(root, game_dir, &source, &Std::find())
 }
@@ -461,8 +462,13 @@ pub fn build(
         &resolved,
         &out.records,
     );
+    let home = source.home();
+    for p in home.iter().flat_map(|h| h.pictures()) {
+        tree.put(&format!("{}/{}", super::home::DIR, p.name), p.bytes.clone());
+    }
     let registry = registry::Registry {
-        bridge: bridge.map(|options| registry::Bridge { options }),
+        bridge: bridge.map(registry::Bridge::at),
+        home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());
