@@ -528,6 +528,7 @@ impl Shell {
                         );
                     }
                 }
+                this.career_room_check(cx);
                 this.career_reload(cx);
             })
             .ok();
