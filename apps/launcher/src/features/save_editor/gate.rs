@@ -397,6 +397,7 @@ mod tests {
             host,
             slot: Some(slot.to_path_buf()),
             career_key: Some("K1".into()),
+            host_edits: true,
             ..mp::Room::default()
         };
         let open = Some(("K1", slot));
@@ -432,6 +433,17 @@ mod tests {
             Some((RoomCareer::Member, None)),
             "and the check after the write sees the room"
         );
+        let first = |host| mp::Room {
+            host_edits: false,
+            ..room(host)
+        };
+        for r in [first(true), first(false)] {
+            assert_eq!(
+                regate(RoomCareer::Not, false, open, Some(&r)),
+                None,
+                "a module without the host's edits leaves the editor as it was and tells it nothing"
+            );
+        }
     }
 
     #[test]

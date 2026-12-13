@@ -232,6 +232,9 @@ pub struct Room {
     pub editing: Option<i64>,
     /// The host's edits this player took, newest last.
     pub edits: Vec<HostEdit>,
+    /// The module takes the host's DB Editor edits of the room's career (`career.editing`, `career.edited`). A room
+    /// read from an older module doesn't say so, and the DB Editor treats its saves as any other.
+    pub host_edits: bool,
 }
 
 /// A version of the room's career the host made in the DB Editor.
@@ -259,11 +262,12 @@ pub enum RoomCareer {
 }
 
 impl RoomCareer {
-    /// What the editor may do with the save at `path` of the career `key`, while this launcher is in `room`.
+    /// What the editor may do with the save at `path` of the career `key`, while this launcher is in `room`. Nothing
+    /// in a room from a module that doesn't take the host's edits ([`Room::host_edits`]).
     pub fn of(room: Option<&Room>, key: &str, path: &Path) -> Self {
-        let Some(room) =
-            room.filter(|r| r.career_key.as_deref() == Some(key) || r.slot.as_deref() == Some(path))
-        else {
+        let Some(room) = room.filter(|r| {
+            r.host_edits && (r.career_key.as_deref() == Some(key) || r.slot.as_deref() == Some(path))
+        }) else {
             return Self::Not;
         };
         match (room.host, room.slot.as_deref() == Some(path)) {

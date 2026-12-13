@@ -931,6 +931,11 @@ impl RoomSend {
             .as_deref()
             .map_or_else(String::new, |s| s.display().to_string());
         let path = std::path::absolute(&career.path)?;
+        if !room.host_edits {
+            bail!(
+                "the multiplayer module here doesn't take the host's edits yet; update the launcher's modules first"
+            );
+        }
         match RoomCareer::of(Some(&room), &key, &path) {
             RoomCareer::Host => {}
             RoomCareer::Member => bail!("only the host can edit a room career"),

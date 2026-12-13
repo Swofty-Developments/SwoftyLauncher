@@ -235,6 +235,7 @@ fn the_db_editor_edits_a_room_career_only_as_its_host_on_the_rooms_save() {
         host,
         slot: Some(slot.clone()),
         career_key: Some("K1".into()),
+        host_edits: true,
         ..Room::default()
     };
     let other = Path::new("/saves/autosave.sav");
@@ -260,6 +261,31 @@ fn the_db_editor_edits_a_room_career_only_as_its_host_on_the_rooms_save() {
     assert_eq!(read.career_key.as_deref(), Some("K1"));
     assert_eq!(read.editing, Some(1700000000));
     assert_eq!(read.edits[0].summary, "Ferrari: balance");
+}
+
+#[test]
+fn a_room_from_the_first_published_module_leaves_the_db_editor_as_it_was() {
+    let slot = Path::new("/saves/save1.sav");
+    let first = |host: bool| -> Room {
+        serde_json::from_value(json!({
+            "code": "F1-ABC123", "name": "Room", "host": host, "user": "100", "career": "c1",
+            "career_key": "K1", "slot": slot, "team": 2, "team_name": "Ferrari", "version": 3,
+            "members": [], "warnings": [], "status": "", "at": 0,
+        }))
+        .unwrap()
+    };
+    for host in [true, false] {
+        let room = first(host);
+        assert!(!room.host_edits && room.editing.is_none() && room.edits.is_empty());
+        assert_eq!(RoomCareer::of(Some(&room), "K1", slot), RoomCareer::Not);
+        assert_eq!(
+            RoomCareer::of(Some(&room), "K1", Path::new("/saves/autosave.sav")),
+            RoomCareer::Not
+        );
+    }
+    let mut now = first(true);
+    now.host_edits = true;
+    assert_eq!(RoomCareer::of(Some(&now), "K1", slot), RoomCareer::Host);
 }
 
 #[test]
