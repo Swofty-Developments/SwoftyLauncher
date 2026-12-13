@@ -2304,3 +2304,40 @@ fn car_look_records_are_checked_gated_by_career_and_warn_without_the_native_capa
     let registry = registry::Registry::new(Default::default(), &on, &resolved, &[]);
     assert_eq!(registry.records["car.look"].len(), 2);
 }
+
+#[test]
+fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track() {
+    let t = Tree::new("whentrack");
+    let (stock, std_lib) = season_fixture(&t, true);
+    record_file(
+        &t,
+        "s.season",
+        "t.json",
+        json!([
+            { "registry": "db", "key": "ring", "when": { "career": "2021", "track": "reverse" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 41 } } } },
+            { "registry": "db", "key": "other", "when": { "career": "2021", "track": ["nope", "t.track/reverse"] }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 42 } } } },
+            { "registry": "db", "key": "missing", "when": { "career": "2021", "track": "nurburgring" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 1 }, "values": { "Laps": 99 } } } },
+            { "registry": "db", "key": "stockring", "when": { "track": "reverse" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 11 } } } },
+            { "registry": "db", "key": "stockmissing", "when": { "track": "nurburgring" }, "data": { "set": {
+                "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 12 } } } }
+        ]),
+    );
+    let built = run_std(&t, &stock, &std_lib);
+    assert!(!built.warnings.iter().any(|w| w.contains("nurburgring")), "{:?}", built.warnings);
+    let career = rows_of(&built.careers[0].path, "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID");
+    assert_eq!(career[0].1, "42");
+    assert_eq!(career[1].1, "58");
+    let (stock_rows, _) = container_volta(&built, &t.0);
+    assert_eq!(stock_rows[1].2, 11);
+    assert_eq!(stock_rows[0].2, 58);
+    let dbs = |s: &Schemas, v: Value| schema::check(s.get("db").unwrap(), &v);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let (schemas, _) = Schemas::built_in().with_dir(&dir);
+    let set = json!({ "table": "T", "where": { "a": 1 }, "values": { "b": 2 } });
+    assert_eq!(dbs(&schemas, json!({ "set": set, "when": { "track": ["a", "b"] } })), Ok(()));
+    assert!(dbs(&schemas, json!({ "set": set, "when": {} })).is_err());
+}

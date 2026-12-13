@@ -64,6 +64,8 @@ A record has exactly one of `set`, `sql` and `insert`.
 
 A JSON `true` or `false` is `1` or `0`. Names in the game's tables are localisation keys, such as `[StaffName_Surname_Norris]`. A name of your own is `[STRING_LITERAL:Value=|Text|]`, as the game writes the names of drivers you create.
 
+A record with `when.track: "<track key>"` (or a list) is used only while an enabled addon registers that track; otherwise it is left out without a warning.
+
 A record with `when.career` goes into that [career type](/f1-manager-2024/registries/career)'s database instead, and never into the stock one.
 
 An addon's `database/*.sql` files and the `db.set` changes in its `database/*.json` files are `db` records too, keyed `database/<file>`.
