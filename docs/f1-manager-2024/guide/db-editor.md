@@ -311,7 +311,7 @@ swofty --game f1_manager_24 career remove-row save1 drivers 412          # someo
 swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
-swofty --game f1_manager_24 career prepare-track save1 --addon swofty.f1m-bahrain-reverse   # a track addon's slot readied, as a new career has it
+swofty --game f1_manager_24 career prepare-track save1 --addon twilight.f1m-bahrain-reverse   # a track addon's slot readied, as a new career has it
 swofty --game f1_manager_24 career tracks save1                           # the rounds and the tracks each can take, custom tracks included
 swofty --game f1_manager_24 career swap-track save1 127 "Bahrain Reverse"  # a track on a round, by the race id tracks prints
 swofty --game f1_manager_24 career weather save1                          # the Weather director: each weekend's sky and temperature
