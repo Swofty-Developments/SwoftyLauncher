@@ -30,6 +30,8 @@ With no addon installed, the list says `No addons yet` and `Find addons for F1 M
 
 Each profile keeps its own addons, their load order and their settings, as in F1 25. The first time the launcher reads your profiles, your addons and settings become the `default` profile, so nothing changes. Switching saves the profile you leave and puts the next one's addons and settings in place. The files in the game follow at the next Play, or once the game closes.
 
+Turning off **Use profiles** in [Settings](/using/settings#general) hides the profiles here too: the Library works on the active profile, or on `default` while `vanilla` is active, as for F1 25.
+
 `vanilla` is built in: it plays F1 Manager 2024 without addons, with nothing of the launcher's in the game, not even the startup intro. Its addons can't be turned on: switch to another profile first.
 
 The profiles are in `$DATA/games/f1_manager_24/profiles/<name>.json` and the active one in `profile.json`. The active profile's addons are also `enabled.json` and its settings each addon's `addon-data/<id>/options.json`, which the build reads.

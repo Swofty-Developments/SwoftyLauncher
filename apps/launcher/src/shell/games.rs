@@ -441,6 +441,53 @@ impl Shell {
         }
     }
 
+    /// With profiles turned off, every game whose active profile is vanilla goes to the profile the launcher then
+    /// works on: its default one, else its first modded one.
+    pub(crate) fn leave_vanilla_everywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::profiles::implicit_profile;
+        use crate::services::library::ProfileItem;
+        let active = self.library.profile.name.clone();
+        if let Some(name) = implicit_profile(&self.library.profiles, &active) {
+            self.launching.play_pending.cancel();
+            if let Err(e) = self.store.set_active_profile(&name) {
+                crate::app::app_log::action("switch profile").failed(&e);
+                window.notify(Notification::error(e.to_string()), cx);
+            }
+            self.reload_in_background(cx);
+        }
+        let root = self.store.root.clone();
+        let mut moved = false;
+        for side in &mut self.games.sides {
+            let profiles: Vec<ProfileItem> = side
+                .shelf
+                .profile_names(&root)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|name| ProfileItem {
+                    name,
+                    addons: Vec::new(),
+                })
+                .collect();
+            let Some(name) = implicit_profile(&profiles, &side.shelf.active_profile(&root)) else {
+                continue;
+            };
+            if let Err(e) = side.shelf.switch_profile(&root, &name) {
+                crate::app::app_log::action("switch profile").failed(&e);
+                window.notify(Notification::error(e.to_string()), cx);
+                continue;
+            }
+            side.reload(&root);
+            moved = true;
+        }
+        if moved {
+            if let Some(side) = self.games.side() {
+                self.browser.sync_updates(&side.library);
+            }
+            self.tidy_or_check_games(false, cx);
+            cx.notify();
+        }
+    }
+
     /// Reads the active game's library again after a change; a side game's files follow once it is closed.
     pub(crate) fn reload_lib(&mut self, cx: &mut Context<Self>) {
         match self.games.side() {
