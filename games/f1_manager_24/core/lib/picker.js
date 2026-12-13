@@ -503,6 +503,26 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
 
     let slotWatch = null;
 
+    function nameRows() {
+        for (const row of career.saveRows()) {
+            const info = career.cached(row.slot);
+            if (!info || info.stock || !info.year)
+                continue;
+            const type = career.find(info.career);
+            if (!type)
+                continue;
+            const ctx = ["Save", "Saves", row.key];
+            const now = m.DS.getValue(ctx, "team");
+            const suffix = " \u00b7 " + type.name;
+            if (typeof now === "string" && now.endsWith(suffix))
+                continue;
+            const id = m.DS.getValue(ctx, "teamID");
+            const entry = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(id)) : null;
+            const base = (now ? m.Localisation.translate(now) : "") || (entry ? entry.name : "");
+            m.DS.setValue(ctx, "team", base ? base + suffix : type.name);
+        }
+    }
+
     function watchSlots() {
         if (slotWatch)
             clearInterval(slotWatch);
@@ -518,6 +538,12 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             for (const slot of names) {
                 if (!career.cached(slot))
                     career.lookup(slot);
+            }
+            try {
+                nameRows();
+            }
+            catch (e) {
+                log.core.error("naming the save rows failed", e);
             }
             const seen = names.join(",");
             if (seen !== logged) {
@@ -563,7 +589,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     const year = day && day[6] >= 1950 ? day[6] : info.year;
                     item.season = Math.max(1, year - info.year + 1);
                     const type = career.find(info.career);
-                    if (type && !item.__swoftyNamed) {
+                    if (type && !item.__swoftyNamed && !String(item.teamName || "").endsWith(" \u00b7 " + type.name)) {
                         const row = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(item.teamID)) : null;
                         const team = m.Localisation.translate(item.teamName || "") || (row ? row.name : "");
                         item.teamName = team ? team + " \u00b7 " + type.name : type.name;

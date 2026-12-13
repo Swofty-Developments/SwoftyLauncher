@@ -304,6 +304,19 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         return out;
     }
 
+    function saveRows() {
+        const keys = new Set(data.children(["Save", "Saves"], { prop: "slotName", limit: 64 }));
+        for (const k of SLOT_GUESSES)
+            keys.add(k);
+        const out = [];
+        for (const key of keys) {
+            const slot = data.get(["Save", "Saves", key], "slotName", null);
+            if (slot)
+                out.push({ key: String(key), slot: String(slot) });
+        }
+        return out;
+    }
+
     function slotNames() {
         return Object.keys(slotKeys());
     }
@@ -657,6 +670,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     exports.newCareer = newCareer;
     exports.load = load;
     exports.slotNames = slotNames;
+    exports.saveRows = saveRows;
     exports.blocksStock = blocksStock;
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
