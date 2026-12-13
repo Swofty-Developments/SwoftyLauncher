@@ -2059,6 +2059,51 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
     for (table, rows) in &stock_rows {
         assert!(rows == &built_rows[table], "{table}: a stock row changed");
     }
+    let c = Connection::open(dir.0.join("built.db")).unwrap();
+    if ids.contains(&36) {
+        let (time, driver, year, first, kind): (f64, i64, i64, i64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapDriverID, FastestLapYear, FirstRace, TypeOfTrack FROM Races_Tracks \
+                 WHERE TrackID = 36",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((time, driver, year, first, kind), (83.135, 536, 1997, 1986, 0));
+        let name: String = c
+            .query_row("SELECT LastName FROM Staff_BasicData WHERE StaffID = 536", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "Frentzen");
+        let past: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races WHERE TrackID = 36 AND SeasonID < 2024",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(past, 0, "a track that never hosted a race has no history");
+    }
+    if ids.contains(&38) {
+        let results: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races_Results r JOIN Races x ON x.RaceID = r.RaceID WHERE x.TrackID = 38 \
+                 AND x.SeasonID = 2020",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(results, 20);
+    }
+    if ids.contains(&43) {
+        let (time, year): (f64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapYear FROM Races_Tracks WHERE TrackID = 43",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((time, year), (0.0, 0), "a reverse layout has no lap record");
+    }
 }
 
 #[test]
