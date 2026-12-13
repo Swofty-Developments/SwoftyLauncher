@@ -94,7 +94,7 @@ pub struct Component {
 }
 
 /// One field of an unversioned header: its index and whether it is zero (left out).
-type Field = (usize, bool);
+pub type Field = (usize, bool);
 
 fn header(r: &mut Reader) -> Result<Vec<Field>> {
     let mut fragments = Vec::new();
@@ -141,9 +141,14 @@ fn header(r: &mut Reader) -> Result<Vec<Field>> {
 
 /// Where the fields of the struct whose unversioned header starts at `at` begin.
 pub fn fields_at(data: &[u8], at: usize) -> Result<usize> {
+    header_at(data, at).map(|(_, pos)| pos)
+}
+
+/// The fields the unversioned header at `at` lists, and where they begin.
+pub fn header_at(data: &[u8], at: usize) -> Result<(Vec<Field>, usize)> {
     let mut r = Reader { data, pos: at };
-    header(&mut r)?;
-    Ok(r.pos)
+    let fields = header(&mut r)?;
+    Ok((fields, r.pos))
 }
 
 /// A header saying every field in `present` follows and none is zero.
