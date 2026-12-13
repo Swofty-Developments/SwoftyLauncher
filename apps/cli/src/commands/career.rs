@@ -18,6 +18,7 @@ use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, RoomCareer};
 use swofty_core::games::f1_manager_24::saves;
+use swofty_core::games::f1_manager_24::seasons::routes::{Career as Starter, Place};
 use swofty_core::games::f1_manager_24::tracks::careers;
 use swofty_core::online::server::sign_in;
 
@@ -29,6 +30,17 @@ const PAGE: i64 = 50;
 
 #[derive(Subcommand)]
 pub(crate) enum CareerCommand {
+    #[command(
+        about = "Rewrite a fresh career save into a career type's season (needs the launcher's build with that type), after a backup next to the save"
+    )]
+    Start {
+        #[arg(long, help = "The save slot number, or its name; the newest save when left out")]
+        slot: Option<String>,
+        #[arg(long = "type", help = "The career type: its id (<addon>/<key>) or its key, such as 2023")]
+        kind: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     #[command(about = "List the career saves, newest first")]
     List {
         #[arg(
@@ -324,6 +336,24 @@ impl Execute for CareerCommand {
         }
         let root = &invocation.store.root;
         match self {
+            Self::Start { slot, kind, dir } => {
+                let here = Place {
+                    saves: dir,
+                    volta: None,
+                };
+                let slot = slot.map(serde_json::Value::String);
+                let (name, started) = Starter::at(root, here)
+                    .start_slot(&kind, slot.as_ref())
+                    .map_err(|e| anyhow!(e))?;
+                println!(
+                    "{name}: {} started in {} on day {} with {} races; the save before is {}",
+                    started.career,
+                    started.year,
+                    started.day,
+                    started.races,
+                    started.backup.display()
+                );
+            }
             Self::List { dir } => {
                 let dir = folder(dir)?;
                 let listed = saves::list(&dir);

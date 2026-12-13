@@ -15,6 +15,7 @@ pub mod multiplayer;
 pub mod native;
 pub mod play;
 pub mod saves;
+pub mod seasons;
 pub mod tracks;
 pub mod volta;
 
