@@ -171,11 +171,6 @@ const TABLE_RULES: &[(&str, &str)] = &[
     ),
     (
         "Races",
-        "SELECT 'a track is on the calendar of ' || SeasonID || ' twice' FROM Races GROUP BY SeasonID, TrackID \
-         HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
-    ),
-    (
-        "Races",
         "SELECT 'two races of ' || a.SeasonID || ' are ' || abs(a.Day - b.Day) || ' days apart' FROM Races a \
          JOIN Races b ON b.SeasonID = a.SeasonID AND b.RaceID > a.RaceID \
          WHERE abs(a.Day - b.Day) BETWEEN 1 AND 5 ORDER BY a.SeasonID DESC LIMIT 1",
