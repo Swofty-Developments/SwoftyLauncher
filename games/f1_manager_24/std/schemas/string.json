@@ -76,10 +76,7 @@
     },
     "when": {
       "type": "object",
-      "description": "Applies the record only while one of the addon's own options matches: is (equal to the value) or not (different from it). Applied live as the player changes the option; a ui.element record that switches off brings the stock element back.",
-      "required": [
-        "option"
-      ],
+      "description": "Applies the record only while one of the addon's own options matches: is (equal to the value) or not (different from it). Applied live as the player changes the option; a ui.element record that switches off brings the stock element back. career (a career type, see the career registry) can be used instead of or with option: the record then applies only while a career of that type is active.",
       "properties": {
         "option": {
           "type": "string",
@@ -91,20 +88,62 @@
         },
         "not": {
           "description": "the record applies while the option differs from this"
+        },
+        "career": {
+          "description": "a career type that the record applies in: a key of the same addon's career records, a full <addon id>/<key>, or a list of either (any of them). With option, both must hold.",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
         }
       },
-      "oneOf": [
+      "anyOf": [
         {
           "required": [
-            "is"
+            "option"
           ]
         },
         {
           "required": [
-            "not"
+            "career"
           ]
         }
       ],
+      "if": {
+        "required": [
+          "option"
+        ]
+      },
+      "then": {
+        "oneOf": [
+          {
+            "required": [
+              "is"
+            ]
+          },
+          {
+            "required": [
+              "not"
+            ]
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "is": false,
+          "not": false
+        }
+      },
       "additionalProperties": false
     }
   },

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://launcher.swofty.net/std/f1_manager_24/schemas/db.json",
   "title": "db",
-  "description": "A change to the game's stock database (Volta), which new careers copy; existing saves never change. Exactly one of sql, set or insert. Each record runs in its own savepoint after the records before it in load order; one that fails is left out with a warning and the rest still apply.",
+  "description": "A change to the game's stock database (Volta), which new careers copy; existing saves never change. Exactly one of sql, set or insert. Each record runs in its own savepoint after the records before it in load order; one that fails is left out with a warning and the rest still apply. With when.career, the change goes into the database of that career type instead of the stock one (see the career registry).",
   "type": "object",
   "properties": {
     "sql": {
@@ -33,6 +33,20 @@
         "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/row" } },
         "or": { "enum": ["replace", "ignore"] }
       }
+    },
+    "when": {
+      "description": "Scopes the change to career types: it goes into those types' databases only, never the stock database. Without when.career the change goes into the stock database only. career is a key of the same addon's career records, a full <addon id>/<key>, or a list of either (any of them).",
+      "type": "object",
+      "required": ["career"],
+      "additionalProperties": false,
+      "properties": {
+        "career": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          ]
+        }
+      }
     }
   },
   "additionalProperties": false,
@@ -52,6 +66,7 @@
   "examples": [
     { "sql": "database/bahrain.sql" },
     { "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 33 } } },
-    { "insert": { "table": "Races_Templates", "rows": [{ "TemplateID": 900, "TrackID": 16 }], "or": "replace" } }
+    { "insert": { "table": "Races_Templates", "rows": [{ "TemplateID": 900, "TrackID": 16 }], "or": "replace" } },
+    { "when": { "career": "2021" }, "set": { "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 58 } } }
   ]
 }
