@@ -648,7 +648,7 @@ impl Writer<'_> {
         self.added(&table, rowid)
     }
 
-    fn added(&mut self, table: &str, rowid: i64) -> Result<i64> {
+    pub(super) fn added(&mut self, table: &str, rowid: i64) -> Result<i64> {
         let row = self.db.row(table, rowid)?;
         self.changes
             .push(Change::of_row(Did::Insert, table, rowid, row, self.label.clone()));

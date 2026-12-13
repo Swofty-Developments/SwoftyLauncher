@@ -18,6 +18,7 @@ mod person;
 pub mod presets;
 #[cfg(test)]
 mod race_tests;
+pub mod rounds;
 pub mod sections;
 pub mod strings;
 pub mod swap;
@@ -287,6 +288,36 @@ impl Career {
     /// Takes the race `race` off the current season's calendar before its first race.
     pub fn remove_race(&mut self, race: i64) -> Result<Vec<Change>> {
         self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
+    }
+
+    /// Adds a round at `track` on `day` of the current season ([`rounds::add_round`]); a custom track of `customs` in
+    /// that slot gets the slot's rows ready first. Gives the new round's `RaceID` and the changes.
+    pub fn add_round(
+        &mut self,
+        track: i64,
+        day: i64,
+        customs: &[swap::Custom],
+    ) -> Result<(i64, Vec<Change>)> {
+        let custom = customs.iter().find(|c| c.slot == track);
+        self.write(|w| {
+            if let Some(c) = custom {
+                super::tracks::prepare_save(&w.db().conn, &c.track)?;
+            }
+            w.label(format!("Calendar: round added on {}", names::date(day)));
+            let race = rounds::add_round(&w.db().conn, track, day)?;
+            w.added("Races", race)?;
+            Ok(race)
+        })
+    }
+
+    /// Takes a round that hasn't started off the current season ([`rounds::remove_added_round`]).
+    pub fn remove_round(&mut self, race: i64) -> Result<Vec<Change>> {
+        self.write(|w| {
+            w.label("Calendar: round taken off");
+            rounds::removable(&w.db().conn, race)?;
+            w.delete("Races", race)
+        })
+        .map(|(_, made)| made)
     }
 
     /// What the Calendar's Swap tracks area shows, with `customs` the custom tracks of the addons on.
