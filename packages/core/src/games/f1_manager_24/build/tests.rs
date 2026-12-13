@@ -914,6 +914,35 @@ fn the_registry_lists_each_addons_native_permissions_for_std_native() {
 }
 
 #[test]
+fn a_build_where_no_addon_lists_native_asks_for_nothing_and_the_registry_lists_none() {
+    let t = Tree::new("registry-no-native");
+    let core = t.core();
+    t.addon("swofty.plain", "ui".into(), serde_json::json!({}));
+    t.addon("swofty.empty", "ui".into(), serde_json::json!({ "native": [] }));
+    t.enable(&["swofty.plain", "swofty.empty"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(built.native.is_empty(), "{:?}", built.native);
+    assert!(
+        !built
+            .files
+            .iter()
+            .any(|f| f.name.contains("swofty/native/") || f.name.ends_with("version.dll")),
+        "{:?}",
+        built.files.iter().map(|f| &f.name).collect::<Vec<_>>()
+    );
+    let text = String::from_utf8(read_pak(&built.files[0].src)[&ui_path(registry::PATH)].clone()).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(
+        doc["addons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a.get("native").is_none()),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_db_editors_career_texts_reach_the_registry_as_string_records() {
     let t = Tree::new("career-strings");
     let core = t.core();
