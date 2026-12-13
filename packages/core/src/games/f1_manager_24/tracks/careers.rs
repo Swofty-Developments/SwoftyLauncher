@@ -218,10 +218,13 @@ pub fn installed_track(root: &Path, addon: &str) -> Result<Track> {
         &Std::find().schemas,
         &Picks::default(),
     );
-    let record = resolved
-        .of("track")
-        .first()
-        .ok_or_else(|| Error::Other(format!("{addon} has no track")))?;
+    let record = resolved.of("track").first().ok_or_else(|| {
+        let why: Vec<&str> = resolved.dropped.iter().map(|d| d.text.as_str()).collect();
+        Error::Other(match why.is_empty() {
+            true => format!("{addon} has no track"),
+            false => format!("{addon} has no track that reads: {}", why.join("; ")),
+        })
+    })?;
     serde_json::from_value(record.data.clone())
         .map_err(|e| Error::Other(format!("{addon}'s track doesn't read: {e}")))
 }
