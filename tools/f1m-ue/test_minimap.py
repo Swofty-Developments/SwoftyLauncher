@@ -1,4 +1,5 @@
-"""minimap.py's turn from a creator's picture and its finish line mark, on made-up laps and pictures:
+"""minimap.py's turn from a creator's picture, its finish line mark and the race view's frame, on made-up laps and
+pictures:
 python -m unittest discover -s tools/f1m-ue."""
 
 import json
@@ -127,6 +128,41 @@ class FinishMark(unittest.TestCase):
         line = {'lap': self.lap(), 'start': [5000.0, 0.0, 0.0]}
         at, f = self.mark(line)
         self.assertLess(math.dist(at, f((5000.0, 0.0))), 0.01)
+
+
+class RaceView(unittest.TestCase):
+    def test_the_lap_sits_centred_across_and_the_margin_from_the_top(self):
+        pts = [(x * 10.0, y * 10.0) for x, y in lap_shape()]
+        f, corner, side = minimap.race_view(pts, 340)
+        q = [f(p) for p in pts]
+        xs, ys = [p[0] for p in q], [p[1] for p in q]
+        m = 340 * minimap.RACE_VIEW_MARGIN
+        self.assertAlmostEqual(min(xs), m)
+        self.assertAlmostEqual(max(xs), 340 - m)
+        self.assertAlmostEqual(min(ys), m)
+        self.assertLess(max(ys), 340 - m)
+        tall = [(y, x) for x, y in pts]
+        f, corner, side = minimap.race_view(tall, 340)
+        q = [f(p) for p in tall]
+        xs, ys = [p[0] for p in q], [p[1] for p in q]
+        self.assertAlmostEqual(min(ys), m)
+        self.assertAlmostEqual(max(ys), 340 - m)
+        self.assertAlmostEqual((min(xs) + max(xs)) / 2, 170)
+
+    def test_the_component_frame_maps_the_world_as_the_picture_does(self):
+        world = [(x * 37.0 - 9000, y * -51.0 + 4000) for x, y in lap_shape()]
+        for k in (0, 3, 5, 6):
+            turned = [minimap.turned(p, k) for p in world]
+            f, corner, side = minimap.race_view(turned, 340)
+            (lx, ly), yaw, side = minimap.world_frame(k, corner, side)
+            t = math.radians(yaw)
+            ax, ay = (math.cos(t), math.sin(t)), (-math.sin(t), math.cos(t))
+            for p, q in zip(world[::7], turned[::7]):
+                d = (p[0] - lx, p[1] - ly)
+                u = (d[0] * ax[0] + d[1] * ax[1]) / side * 340
+                v = (d[0] * ay[0] + d[1] * ay[1]) / side * 340
+                self.assertLess(math.dist((u, v), f(q)), 1e-6, (k, yaw))
+        self.assertAlmostEqual(minimap.world_frame(6, (0.0, 0.0), 1.0)[1], 90.0)
 
 
 if __name__ == '__main__':
