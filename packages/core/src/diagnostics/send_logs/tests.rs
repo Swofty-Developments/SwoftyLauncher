@@ -2272,8 +2272,8 @@ fn large_room_trace_fits_the_relay_and_keeps_the_last_event() {
     let (store, game) = fake_data(&root);
     let trace = game.join(NET_TRACE);
     put(&trace, "first event\n");
-    let mut file = std::fs::OpenOptions::new().append(true).open(&trace).unwrap();
-    file.set_len(16 << 20).unwrap();
+    let mut file = std::fs::File::create(&trace).unwrap();
+    file.write_all(&vec![b'x'; 16 << 20]).unwrap();
     file.write_all(b"\nlast event\n").unwrap();
     drop(file);
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261026-101010");
