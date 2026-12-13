@@ -44,6 +44,27 @@ const THIN_GAP: f64 = 150.0;
 const THIN_PIT_GAP: f64 = 60.0;
 /// A dynamic line offset from the host stays this far inside the track's narrower side, in metres.
 const OFFSET_MARGIN: f32 = 1.0;
+/// The runoff either side (inside, outside) of an AI line point without its own, in metres from the track's edge to
+/// the barriers: the median of the stock lines away from the street tracks.
+const RUNOFF: [f32; 2] = [9.1, 10.8];
+/// The most runoff a stock line has, in metres.
+const MAX_RUNOFF: f32 = 20.0;
+/// An AI line's bends are measured this far either side of a point, in metres: about a stock line's node spacing,
+/// over which the stock lines' corner types and dynamic line offsets go with the radius.
+const REACH: f64 = 45.0;
+/// A flat out stretch of an AI line is a bend where its radius is under this, in metres, and a straight where it is
+/// wider: about where the stock lines' corner types turn from one to the other.
+const STRAIGHT_RADIUS: f64 = 150.0;
+/// A dynamic line offset worked out from the shape moves the line this share of the way to the middle of the track
+/// in a bend at least as tight as [`OFFSET_BEND`], and less in wider ones, as the stock lines' offsets do.
+const OFFSET_SHARE: f64 = 0.25;
+/// See [`OFFSET_SHARE`], in metres.
+const OFFSET_BEND: f64 = 200.0;
+/// A worked out dynamic line offset is at most this, in metres; the stock lines' stay within about 3.
+const MAX_OFFSET: f64 = 3.0;
+/// A worked out high risk kerb is a corner stretch's point nearest an edge, where the line runs this close to it in
+/// metres in a bend tighter than twice [`CORNER`].
+const KERB_EDGE: f32 = 2.0;
 
 /// A point of a draft line.
 #[derive(Debug, Clone, Default)]
@@ -185,6 +206,27 @@ pub struct AiLine {
     /// Each lap point's high risk kerb flag; left out, the host's by share of the lap.
     #[serde(default)]
     pub kerbs: Vec<u8>,
+    /// Each lap point's runoff either side (inside, outside): metres from the track's edge to the first barrier or
+    /// wall, 0 for a wall at the edge, at most 20; left out, the stock tracks' usual away from the streets.
+    #[serde(default)]
+    pub runoff: Vec<[f32; 2]>,
+    /// Works out the dynamic line offsets and high risk kerbs the line doesn't carry from its own shape and widths
+    /// instead of taking the host's by share of the lap.
+    #[serde(default)]
+    pub from_shape: bool,
+    /// The real circuit's turns in lap order, from turn 1. Given, the lap has one corner per turn, numbered as the
+    /// circuit numbers them, instead of one per bend worked out from the shape; speeds, braking and corner types
+    /// still come from the shape.
+    #[serde(default)]
+    pub corners: Vec<Turn>,
+}
+
+/// One of a real circuit's turns: its number and how far its apex is along the lap from the finish line, in metres.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turn {
+    pub turn: u8,
+    pub at: f64,
 }
 
 /// A line file of an addon: an AI line, or cuts in the base track's own line.
@@ -1250,6 +1292,7 @@ fn median(mut xs: Vec<f32>) -> Option<f32> {
 struct Dense {
     pos: [f64; 3],
     width: [f32; 2],
+    runoff: [f32; 2],
     offset: Option<f32>,
     kerb: Option<u8>,
 }
@@ -1274,6 +1317,98 @@ fn shape(pos: &[[f64; 3]], finish: usize) -> (Vec<Node>, Vec<bool>) {
     let starts = corners(&mut nodes, &fresh, &line, pos, t);
     number(&mut nodes, &fresh, &starts, finish, t);
     (nodes, starts)
+}
+
+/// Numbers the points of the lap through `pos` by the real circuit's `turns` in place of the corners worked out
+/// from its shape. Each turn's stretch starts at the first worked out corner start (`starts`) between halfway from
+/// the turn before and its apex; without one, [`BRAKING`] before its apex, or halfway if that is nearer. A stretch
+/// runs to the next turn's, and the last turn's runs on over the finish line to turn 1's. Gives the point each
+/// turn's stretch starts at.
+fn number_turns(
+    nodes: &mut [Node],
+    starts: &[bool],
+    pos: &[[f64; 3]],
+    finish: usize,
+    turns: &[Turn],
+) -> Result<Vec<usize>> {
+    let t = pos.len();
+    let mut lap_at = vec![0.0];
+    for k in 0..t {
+        lap_at.push(lap_at[k] + metres(pos[k], pos[(k + 1) % t]));
+    }
+    let lap = lap_at[t];
+    let from_finish = |k: usize| (lap_at[k] - lap_at[finish]).rem_euclid(lap);
+    if turns.len() > u8::MAX as usize {
+        return Err(Error::Other(format!(
+            "the AI line has {} corners, and a race line numbers at most {}",
+            turns.len(),
+            u8::MAX
+        )));
+    }
+    for (i, turn) in turns.iter().enumerate() {
+        if turn.turn as usize != i + 1 {
+            return Err(Error::Other(format!(
+                "the AI line's corners are turns 1, 2, 3 and on in lap order, and corner {} is turn {}",
+                i + 1,
+                turn.turn
+            )));
+        }
+        if !(turn.at > 0.0 && turn.at < lap) {
+            return Err(Error::Other(format!(
+                "turn {} is {} m from the finish line, off the {lap:.0} m lap",
+                turn.turn, turn.at
+            )));
+        }
+        if i > 0 && turn.at <= turns[i - 1].at {
+            return Err(Error::Other(format!(
+                "turn {} at {} m comes before turn {} at {} m",
+                turn.turn,
+                turn.at,
+                turns[i - 1].turn,
+                turns[i - 1].at
+            )));
+        }
+    }
+    let order: Vec<usize> = (1..t).map(|i| (finish + i) % t).collect();
+    let mut first: Vec<usize> = Vec::with_capacity(turns.len());
+    for (i, turn) in turns.iter().enumerate() {
+        let before = match i {
+            0 => turns[turns.len() - 1].at - lap,
+            _ => turns[i - 1].at,
+        };
+        let half = (before + turn.at) / 2.0;
+        let floor = first.last().map_or(0.0, |&k| from_finish(k));
+        let after = |k: usize, from: f64| from_finish(k) > floor && from_finish(k) >= from;
+        let at = order
+            .iter()
+            .copied()
+            .find(|&k| starts[k] && after(k, half) && from_finish(k) <= turn.at)
+            .or_else(|| {
+                order
+                    .iter()
+                    .copied()
+                    .find(|&k| after(k, (turn.at - BRAKING).max(half)))
+            })
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "turn {} at {} m has no lap point of its own before the finish line",
+                    turn.turn, turn.at
+                ))
+            })?;
+        first.push(at);
+    }
+    for (i, &at) in first.iter().enumerate() {
+        let end = first.get(i + 1).copied().unwrap_or(first[0]);
+        let mut k = at;
+        loop {
+            nodes[k].corner_number = (i + 1) as u8;
+            k = (k + 1) % t;
+            if k == end {
+                break;
+            }
+        }
+    }
+    Ok(first)
 }
 
 /// How far `q` is from the segment `a`-`b` on the ground, in metres.
@@ -1341,17 +1476,24 @@ fn simplify(pos: &[[f64; 3]], anchors: &[usize], closed: bool, tol: f64, gap: f6
 
 /// The race line of another game's AI line, on the host track whose line is `host`: widths, marks left out, the pit
 /// limiter, and the dynamic line offsets and high risk kerbs the AI line doesn't carry take after the host's (the
-/// offsets kept inside the track's narrower side). Corner speeds and braking are worked out on every point of the
-/// AI line; a line with more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit
-/// ends, apexes and braking starts, and each kept lap node takes the slowest speed and the widths of the points from
-/// it to the next kept one.
+/// offsets kept inside the track's narrower side), or with `from_shape` are worked out from the line's own shape.
+/// Runoff the line doesn't carry is the stock tracks' usual, and the host's barriers are left out, since they stand
+/// where the host's roads run. Corner speeds and braking are worked out on every point of the AI line; a line with
+/// more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit ends, apexes and braking
+/// starts, and each kept lap node takes the slowest speed, the widths and runoff of the points from it to the next
+/// kept one, and, where it is flat out and not just past an apex, a bend's or a straight's type by the radius most of
+/// that stretch has.
 pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     if ai.lap.len() < 3 || ai.pit.len() < 2 {
         return Err(Error::Other(
             "an AI line needs at least 3 lap points and 2 pit lane points".into(),
         ));
     }
-    for (what, n) in [("offsets", ai.offsets.len()), ("kerbs", ai.kerbs.len())] {
+    for (what, n) in [
+        ("offsets", ai.offsets.len()),
+        ("kerbs", ai.kerbs.len()),
+        ("runoffs", ai.runoff.len()),
+    ] {
         if n != 0 && n != ai.lap.len() {
             return Err(Error::Other(format!(
                 "the AI line has {n} {what} for {} lap points",
@@ -1381,6 +1523,10 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         .map(|(i, &q)| Dense {
             pos: q,
             width: ai.widths.get(i).copied().unwrap_or(lap_width),
+            runoff: ai
+                .runoff
+                .get(i)
+                .map_or(RUNOFF, |r| r.map(|v| v.clamp(0.0, MAX_RUNOFF))),
             offset: ai.offsets.get(i).copied(),
             kerb: ai.kerbs.get(i).copied(),
         })
@@ -1426,7 +1572,16 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
             "the pit lane leaves and joins the lap at the same node".into(),
         ));
     }
-    let (shaped, starts) = shape(&dense, ends[1]);
+    let (mut shaped, mut starts) = shape(&dense, ends[1]);
+    if !ai.corners.is_empty() {
+        for k in number_turns(&mut shaped, &starts, &dense, ends[1], &ai.corners)? {
+            starts[k] = true;
+        }
+    }
+    let bend = bends(&dense);
+    if ai.from_shape {
+        from_shape(&mut pts, &shaped, &bend);
+    }
     let mut anchors = ends.to_vec();
     anchors.extend(
         (0..dt).filter(|&k| starts[k] || (shaped[k].max_speed < FLAT_OUT && shaped[k].node_type == 0)),
@@ -1502,6 +1657,17 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
             for j in k..end {
                 node.max_speed = node.max_speed.min(shaped[j % dt].max_speed);
             }
+            if node.corner_type >= 2 && node.max_speed >= FLAT_OUT {
+                let bent: f64 = (k..end)
+                    .filter(|&j| bend[j % dt] < STRAIGHT_RADIUS)
+                    .map(|j| unwrapped(j + 1) - unwrapped(j))
+                    .sum();
+                node.corner_type = if bent * 2.0 > unwrapped(end) - unwrapped(k) {
+                    2
+                } else {
+                    3
+                };
+            }
             let scale = metres(dense[k], dense[end % dt]) / (unwrapped(end) - unwrapped(k)).max(1e-6);
             let (lo, hi) = (share(k), share(end));
             let narrower = (pts[k].width[0].min(pts[k].width[1]) - OFFSET_MARGIN).max(0.0);
@@ -1509,7 +1675,7 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
                 .offset
                 .unwrap_or_else(|| host_offset(lo))
                 .clamp(-narrower, narrower);
-            node.high_risk_kerb = match ai.kerbs.is_empty() {
+            node.high_risk_kerb = match ai.kerbs.is_empty() && !ai.from_shape {
                 false => (k..end).filter_map(|j| pts[j % dt].kerb).max().unwrap_or(0),
                 true => host_kerbs
                     .iter()
@@ -1528,6 +1694,8 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
                     .map(|j| Edge {
                         inside: pts[j % dt].width[0],
                         outside: pts[j % dt].width[1],
+                        inside_offset: pts[j % dt].runoff[0],
+                        outside_offset: pts[j % dt].runoff[1],
                         distance: ((unwrapped(j) - unwrapped(k)) * scale) as f32,
                         ..Edge::default()
                     })
@@ -1695,7 +1863,58 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         },
         pit_lane_mapping: Vec::new(),
     };
-    generate(&draft, host)
+    let mut built = generate(&draft, host)?;
+    built.without_barriers()?;
+    Ok(built)
+}
+
+/// The radius at each point of the closed lap through `pos`, measured [`REACH`] either side, in metres.
+fn bends(pos: &[[f64; 3]]) -> Vec<f64> {
+    let t = pos.len();
+    let all: Vec<[f64; 3]> = pos.iter().copied().chain(std::iter::once(pos[0])).collect();
+    let line = Line::new(&all, t, 1);
+    let point = |s: f64| {
+        let (k, d) = line.at_arc(s);
+        along(pos[k], pos[(k + 1) % t], d)
+    };
+    (0..t)
+        .map(|k| {
+            radius(
+                point(line.lap_at[k] - REACH),
+                pos[k],
+                point(line.lap_at[k] + REACH),
+            )
+        })
+        .collect()
+}
+
+/// Dynamic line offsets and high risk kerbs, where the lap's points carry none, from its shape and widths. An offset
+/// moves the line towards the middle of the track in bends, as the stock lines' do; each corner stretch's kerb is its
+/// point nearest an edge where the line runs within [`KERB_EDGE`] of it in a bend.
+fn from_shape(pts: &mut [Dense], shaped: &[Node], bend: &[f64]) {
+    let mut nearest: BTreeMap<u8, (f32, usize)> = BTreeMap::new();
+    for (k, x) in pts.iter_mut().enumerate() {
+        let [inside, outside] = x.width;
+        let middle = f64::from(inside - outside) / 2.0;
+        let offset = OFFSET_SHARE * middle * (OFFSET_BEND / bend[k]).min(1.0);
+        x.offset
+            .get_or_insert(offset.clamp(-MAX_OFFSET, MAX_OFFSET) as f32);
+        let edge = inside.min(outside);
+        if edge <= KERB_EDGE && bend[k] < CORNER * 2.0 {
+            let at = nearest.entry(shaped[k].corner_number).or_insert((edge, k));
+            if edge < at.0 {
+                *at = (edge, k);
+            }
+        }
+    }
+    if pts.iter().all(|x| x.kerb.is_none()) {
+        for x in pts.iter_mut() {
+            x.kerb = Some(0);
+        }
+        for (_, k) in nearest.into_values() {
+            pts[k].kerb = Some(1);
+        }
+    }
 }
 
 #[cfg(test)]

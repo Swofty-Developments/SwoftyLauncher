@@ -11,7 +11,8 @@ use super::jobs::{RetryAction, installed_version, requested_version_available, r
 use super::model::{Activity, Batch, Job, Op, Progress, Verb};
 use super::state::Feed;
 use super::updates::{
-    due_updates, held_failure, registry_installed, takes_updates, updated_addons, updates_game, updates_line,
+    due_updates, game_due, held_failure, registry_installed, takes_updates, updated_addons, updates_game,
+    updates_line,
 };
 use crate::services::library::{AddonItem, Source};
 use crate::services::test_library::TestLibrary;
@@ -696,4 +697,57 @@ fn only_registry_addons_are_checked_for_updates_elsewhere() {
         .map(|m| m.id)
         .collect();
     assert_eq!(ids, ["t.plain"], "turned off still counts as installed");
+}
+
+fn update_all(game: swofty_core::game::GameId, vanilla: bool, off_too: bool) -> Vec<String> {
+    let mut library = crate::services::library::Library::of_game(game.id(), on_and_off().into());
+    if vanilla {
+        library.profile = swofty_core::profile::Profile::vanilla();
+    }
+    let updates = [
+        update("t.on", "1.1.0"),
+        update("t.off", "1.1.0"),
+        update("t.gone", "1.1.0"),
+    ];
+    game_due(
+        game,
+        &library,
+        &updates,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        off_too,
+    )
+    .iter()
+    .map(|u| u.id.clone())
+    .collect()
+}
+
+#[test]
+fn f1_25s_update_all_takes_what_its_play_bar_offers() {
+    use swofty_core::game::GameId::F1_25;
+    assert_eq!(update_all(F1_25, false, false), ["t.on"]);
+    assert_eq!(update_all(F1_25, false, true), ["t.on", "t.off"]);
+    assert!(update_all(F1_25, true, false).is_empty());
+}
+
+#[test]
+fn overcooked_2s_update_all_takes_every_row_that_offers_update() {
+    use swofty_core::game::GameId::Overcooked2;
+    assert_eq!(
+        update_all(Overcooked2, false, false),
+        ["t.on", "t.off"],
+        "a turned-off addon's row offers Update too; an addon it doesn't list has no row"
+    );
+    assert!(
+        update_all(Overcooked2, true, true).is_empty(),
+        "no rows offer Update in vanilla"
+    );
+}
+
+#[test]
+fn f1_manager_24s_update_all_takes_every_row_that_offers_update() {
+    use swofty_core::game::GameId::F1Manager24;
+    assert_eq!(update_all(F1Manager24, false, false), ["t.on", "t.off"]);
+    assert_eq!(update_all(F1Manager24, false, true), ["t.on", "t.off"]);
+    assert!(update_all(F1Manager24, true, false).is_empty());
 }

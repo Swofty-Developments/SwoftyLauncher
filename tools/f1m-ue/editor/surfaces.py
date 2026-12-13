@@ -64,8 +64,19 @@ def physical_material(name, made):
     return pm
 
 
+def bounds(actors):
+    lo, hi = [float('inf')] * 3, [float('-inf')] * 3
+    for actor in actors:
+        if not isinstance(actor, unreal.StaticMeshActor):
+            continue
+        origin, extent = actor.get_actor_bounds(False)
+        for k, (o, e) in enumerate(((origin.x, extent.x), (origin.y, extent.y), (origin.z, extent.z))):
+            lo[k], hi[k] = min(lo[k], o - e), max(hi[k], o + e)
+    return [lo, hi] if lo[0] <= hi[0] else None
+
+
 def apply(actors):
-    made, meshes, mics = {}, {}, {}
+    made, meshes, mics, solid_actors = {}, {}, {}, []
     for actor in actors:
         if not isinstance(actor, unreal.StaticMeshActor):
             continue
@@ -87,6 +98,7 @@ def apply(actors):
             continue
         comp.set_collision_profile_name('BlockAll')
         comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+        solid_actors.append(actor)
     for mesh, found in meshes.values():
         if found:
             body = mesh.get_editor_property('body_setup')
@@ -100,8 +112,10 @@ def apply(actors):
     for _, pm in mics.values():
         counts[pm] = counts.get(pm, 0) + 1
     solid = sum(1 for _, found in meshes.values() if found)
-    log(f'surfaces: {solid} of {len(meshes)} meshes collide; materials {counts}')
-    return dict(meshes=solid, materials=counts)
+    box = bounds(solid_actors)
+    log(f'surfaces: {solid} of {len(meshes)} meshes collide ({len(solid_actors)} actors, bounds {box}); '
+        f'materials {counts}')
+    return dict(meshes=solid, actors=len(solid_actors), materials=counts, bounds=box)
 
 
 def main():

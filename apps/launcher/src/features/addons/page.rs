@@ -1,5 +1,6 @@
 use super::SPLIT_AT;
 use super::model::{Facet, Group, Sort, State, chosen, pick, shown_addons};
+use crate::services::library::{AddonItem, Source};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
 use crate::ui::label;
@@ -555,13 +556,26 @@ pub(super) fn update_all_label(running: bool, due: usize, ready: usize) -> Strin
     }
 }
 
+/// How many listed addons the Addons page's subtitle says are installed and on. Built-in ones aren't counted, as
+/// the play bar doesn't count them.
+pub(super) fn subtitle_counts<'a>(
+    listed: impl Iterator<Item = &'a AddonItem>,
+    on: impl Fn(&AddonItem) -> bool,
+) -> (usize, usize) {
+    listed
+        .filter(|m| m.source != Source::Builtin)
+        .fold((0, 0), |(installed, n), m| {
+            (installed + 1, n + usize::from(on(m)))
+        })
+}
+
 impl Shell {
     fn addons_subtitle(&self) -> String {
-        let installed = trf!("{count} installed", count = self.lib().listed().count());
+        let (installed, on) = subtitle_counts(self.lib().listed(), |m| self.addon_on(m));
+        let installed = trf!("{count} installed", count = installed);
         if self.vanilla() {
             installed
         } else {
-            let on = self.lib().listed().filter(|m| self.addon_on(m)).count();
             let line = match self.prefs.use_profiles {
                 true => trf!(
                     "{installed} · {on} on in {name}",
@@ -640,7 +654,45 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::update_all_label;
+    use super::{subtitle_counts, update_all_label};
+    use crate::services::library::{AddonItem, Source};
+    use swofty_core::manifest::AddonManifest;
+
+    fn item(id: &str, source: Source, enabled: bool, locked: bool) -> AddonItem {
+        let manifest = AddonManifest::parse(&format!(
+            r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t","compat":{{"game":"f1_25"}}}}"#
+        ))
+        .unwrap();
+        AddonItem {
+            manifest,
+            enabled,
+            locked,
+            icon: None,
+            track: false,
+            package: false,
+            source,
+            left_out: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_subtitle_counts_addons_on_as_the_play_bar_does_without_the_built_in_ones() {
+        let addons = [
+            item(swofty_core::addons::builtin::CORE_ID, Source::Builtin, true, true),
+            item("t.weekend", Source::Installed, true, false),
+            item("t.track", Source::Installed, true, false),
+            item("t.off", Source::Installed, false, false),
+            item("t.db", Source::DbEditor, true, false),
+        ];
+        let on = |m: &AddonItem| m.enabled || m.locked;
+        assert_eq!(subtitle_counts(addons.iter(), on), (4, 3));
+        let bar = addons
+            .iter()
+            .filter(|m| m.source != Source::Builtin && m.enabled)
+            .count();
+        assert_eq!(subtitle_counts(addons.iter(), on).1, bar);
+        assert_eq!(subtitle_counts(addons[..1].iter(), on), (0, 0));
+    }
 
     #[test]
     fn the_update_button_says_all_only_when_it_updates_every_one() {

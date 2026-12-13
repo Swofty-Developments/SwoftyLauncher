@@ -15,7 +15,7 @@ use swofty_core::manifest::AddonManifest;
 use swofty_i18n::{fill, tr, trf, trn};
 
 use super::*;
-use crate::services::library::AddonItem;
+use crate::services::library::{AddonItem, Library};
 use crate::shell::play_bar::link;
 use crate::shell::{PlayState, Shell};
 use crate::ui::scale::px;
@@ -49,6 +49,33 @@ pub(super) fn updated_addons(addons: &[AddonItem], vanilla: bool, off_too: bool)
         .iter()
         .filter(|a| off_too || (!vanilla && takes_updates(a)))
         .map(|a| a.manifest.id.as_str())
+        .collect()
+}
+
+/// The updates `game`'s Update all installs, from the updates found for `library`'s addons. F1 25 updates what its
+/// play bar offers: the addons on in the active profile or shader-only, or every one with `off_too`, less the
+/// versions that failed (`held`) or were skipped. A game with its own store updates every addon whose Library row
+/// offers Update: each one it lists with a newer version, in a modded profile.
+pub(super) fn game_due<'a>(
+    game: GameId,
+    library: &Library,
+    updates: &'a [Update],
+    held: &BTreeMap<String, (semver::Version, String)>,
+    skipped: &BTreeMap<String, semver::Version>,
+    off_too: bool,
+) -> Vec<&'a Update> {
+    let vanilla = library.profile.is_vanilla();
+    if swofty_core::games::def(game).addons.is_none() {
+        let on = updated_addons(&library.addons, vanilla, off_too);
+        return due_updates(updates, &on, held, skipped);
+    }
+    if vanilla {
+        return Vec::new();
+    }
+    let listed: HashSet<&str> = library.listed().map(|a| a.manifest.id.as_str()).collect();
+    updates
+        .iter()
+        .filter(|u| listed.contains(u.id.as_str()))
         .collect()
 }
 
@@ -142,22 +169,22 @@ pub(super) fn held_failure(error: &str) -> bool {
 }
 
 impl Shell {
-    /// The addon updates the play bar offers: every outdated registry addon that's on in the active
-    /// profile or shader-only, or every installed one with Update turned-off addons on, except the
-    /// ones that failed at this version and the versions skipped.
+    /// The addon updates the game on screen offers with Update all ([`game_due`]): in F1 25 the ones its play bar
+    /// offers, in a game with its own store every addon whose Library row offers Update.
     pub(crate) fn addon_updates(&self) -> Vec<&Update> {
-        let on = updated_addons(&self.library.addons, self.vanilla(), self.prefs.update_off_addons);
-        due_updates(
+        game_due(
+            self.games.active,
+            self.lib(),
             &self.browser.updates,
-            &on,
             &self.browser.held,
             &self.browser.skipped,
+            self.prefs.update_off_addons,
         )
     }
 
-    /// How many addon updates each game's Library offers, in the game picker's order, for the games that have any.
-    /// A game with an Addon Browser now (the one on screen and the one shown before) counts its browser's updates
-    /// as the play bar does; every other game counts what its last catalog check found.
+    /// How many addon updates each game's Update all offers ([`game_due`]), in the game picker's order, for the games
+    /// that have any. A game with an Addon Browser now (the one on screen and the one shown before) counts its
+    /// browser's updates; every other game counts what its last catalog check found.
     pub(crate) fn updates_by_game(&self) -> Vec<(GameId, usize)> {
         let none = BTreeMap::new();
         self.games
@@ -165,16 +192,12 @@ impl Shell {
             .into_iter()
             .filter_map(|game| {
                 let library = self.library_of(game)?;
-                let on = updated_addons(
-                    &library.addons,
-                    library.profile.is_vanilla(),
-                    self.prefs.update_off_addons,
-                );
+                let off_too = self.prefs.update_off_addons;
                 let due = match self.browser_of(game) {
-                    Some(b) => due_updates(&b.updates, &on, &b.held, &b.skipped).len(),
+                    Some(b) => game_due(game, library, &b.updates, &b.held, &b.skipped, off_too).len(),
                     None => {
                         let checked = self.games.checked.get(&game).map_or(&[][..], Vec::as_slice);
-                        due_updates(checked, &on, &none, &self.browser.skipped).len()
+                        game_due(game, library, checked, &none, &self.browser.skipped, off_too).len()
                     }
                 };
                 (due > 0).then_some((game, due))
@@ -183,7 +206,7 @@ impl Shell {
     }
 
     /// The library of `game`: F1 25's, or a side game's.
-    fn library_of(&self, game: GameId) -> Option<&crate::services::library::Library> {
+    fn library_of(&self, game: GameId) -> Option<&Library> {
         match self.games.side_of(game) {
             Some(side) => Some(&side.library),
             None => (game == GameId::F1_25).then_some(&self.library),
@@ -354,15 +377,20 @@ impl Shell {
             || (matches!(state, PlayState::Ready | PlayState::Crashed(_)) && !self.addon_updates().is_empty())
     }
 
+    /// Updates the addons [`Shell::addon_updates`] offers in the game on screen. F1 25 has to be closed first; a
+    /// game with its own store takes them as its rows' Update does, its files following once it is closed.
     pub(crate) fn update_addons(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(
-            self.play_state(),
-            PlayState::Running | PlayState::Elsewhere(_) | PlayState::Launching | PlayState::Preparing
-        ) {
+        let side = self.games.side().is_some();
+        if !side
+            && matches!(
+                self.play_state(),
+                PlayState::Running | PlayState::Elsewhere(_) | PlayState::Launching | PlayState::Preparing
+            )
+        {
             window.notify(Notification::error(tr("Close F1 25 before updating addons.")), cx);
             return;
         }
-        let building = self.game.build.clone();
+        let building = self.game.build.clone().filter(|_| !side);
         let (held, updates): (Vec<Update>, Vec<Update>) = self
             .addon_updates()
             .into_iter()
@@ -391,7 +419,7 @@ impl Shell {
                     .unwrap_or_else(|| update_identity(&update));
                 self.browser.queue.record_failure(
                     update.id.clone(),
-                    (addon, update.to.clone(), self.library.profile.name.clone()),
+                    (addon, update.to.clone(), self.lib().profile.name.clone()),
                     error.clone(),
                 );
                 if let Some(batch) = &mut self.browser.batch {

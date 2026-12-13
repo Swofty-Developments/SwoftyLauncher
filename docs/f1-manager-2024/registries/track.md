@@ -69,7 +69,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - The flag in game is `art.flag`. Without it, it is the stock flag of `country` when a stock track has one (`Bahrain`, `Japan`, `United States`, `USA`, `Great Britain`, `UK`, `UAE`, ...), else the `base` track's flag.
 - The banner and background photos in game are `art.thumbnail` and `art.header`. Without them, they are the `base` track's stock photos, so a track in the Paul Ricard slot doesn't show Paul Ricard. A track with `levels` keeps the slot's own.
 - A track in the `sochi` or `paul_ricard` slot, or at an id of its own, shows the sun or the moon in its weather as its `base` track does, and the base track's country on Home's race preparation tile.
-- A track at an id of its own plays the `base` track's race intro and cinematics. With `levels` it plays none, since they are filmed in the base track's scenery, and goes from the weekend straight to the race.
+- A track at an id of its own has no race intro: the game goes from the weekend straight to the race.
 - **`levels`**: scenery the addon brings as cooked levels (an F1 Manager 2024 / Unreal 5.1 IoStore cook) in its `paks/` folder, such as `{ "add": ["/Game/SwoftyTracks/Jerez/Lvl_Jerez"] }`. The slot's level streams them in place of the base track's scenery. It keeps the base's lighting levels unless `keep` lists other parts of package names (`[]` keeps none); the base's full-screen map goes, since it draws the base track's outline. A package name is `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes. When no container in `paks/` holds an added level, the build warns and the slot keeps the base's scenery. A different circuit's scenery needs its own race line too: `layout` naming a `.json` line file. Only the bases built as a World Composition take `levels`: `bahrain`, `jeddah`, `marina_bay`, `yas_marina`, `vegas` and `qatar`. The other stock levels are World Partitions, and a track with `levels` on one of them is left out with a warning.
 - **`time_of_day`**: when the slot's sessions run. The sky follows their start times and the floodlights their night flags. `"day"` runs them all in daylight: a base raced at night gets Suzuka's start times (practice from 11:30, the race at 14:00), a base raced by day keeps its own. `"night"` keeps the base track's night sessions and times, and on a base raced by day it runs practice 2, qualifying and the race at night at Bahrain's times. Left out, the sessions run when the base track's do. Every World Composition base is raced at night, so a track with `levels` usually wants `"day"`.
 - **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
@@ -111,12 +111,6 @@ A track with `time_of_day` says so:
 
 ```text
 track: swofty.f1m-jerez/jerez runs its sessions in daylight
-```
-
-When the game's cinematics can't be read, the build warns and the tracks still build:
-
-```text
-tracks with an id of their own go from the weekend to the race without the race intro: <error>
 ```
 
 A track with `art.loading` builds, with a warning:
@@ -179,7 +173,7 @@ track: yourname.tracks/jerez "Jerez" in the new_31 slot, built from bahrain (the
 
 <!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form is Bahrain Short and Shorter's (ids 29, 30; box run 061211 queued). Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
 
-<!-- TODO(docs): the race intro on a new id is d0068b11c (assets::cinematics, tracks::cinematics: the base's PerTrackWeekendFlowCinematics and PerTrackReactionCinematics entries for every new-id track without levels). Not proven in game yet: track box run 20261213-061211-track (Bahrain Shorter at 30) watches for the 3D intro. -->
+<!-- TODO(docs): the base track's race intro and cinematics on a new id (track d0068b11c) are held back: preview reverted them in feat at 8c33bca49 after a new-id run hung on loading, with the cinematics entries one of the suspects. Pending track's run 065227. No intro on a new id is the game's own behaviour for an id its cinematics lack (re's run 20261213-040524-re, port-ue's milestone 1). -->
 
 ## Slots
 
