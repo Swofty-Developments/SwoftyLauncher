@@ -250,6 +250,9 @@ pub(crate) struct Games {
     /// The Addon Browser of the game not shown, kept while the other one is.
     pub(crate) parked: Option<Browser>,
     pub(crate) art: HashMap<GameId, Option<Arc<Image>>>,
+    /// The addon updates of each game without an Addon Browser now, from its last catalog check or from its browser
+    /// when that was let go.
+    pub(crate) checked: HashMap<GameId, Vec<swofty_core::catalog::Update>>,
 }
 
 /// A side game in one pass of [`Shell::tidy_games`]: `apply` when it is neither running nor starting and the pass
@@ -379,6 +382,7 @@ impl Games {
             sides,
             parked: None,
             art,
+            checked: HashMap::new(),
         }
     }
 
@@ -554,6 +558,9 @@ impl Shell {
         let next = match self.games.parked.take() {
             Some(b) if b.game == game => b,
             parked => {
+                if let Some(gone) = &parked {
+                    self.games.checked.insert(gone.game, gone.updates.clone());
+                }
                 self.games.parked = parked;
                 Browser::new(&root, game, window, cx)
             }
@@ -637,12 +644,20 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let mut since = Instant::now();
             let mut tidied: Option<Instant> = None;
+            let started = Instant::now();
+            let mut checked: Option<Instant> = None;
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update(cx, |this, cx| {
                     if tidied.is_none_or(|t| t.elapsed() >= REDISCOVER) {
                         tidied = Some(Instant::now());
                         this.tidy_games(cx);
+                    }
+                    if started.elapsed() >= REDISCOVER
+                        && checked.is_none_or(|t| t.elapsed() >= crate::features::browser::ELSEWHERE_STALE)
+                    {
+                        checked = Some(Instant::now());
+                        this.check_elsewhere_updates(cx);
                     }
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();

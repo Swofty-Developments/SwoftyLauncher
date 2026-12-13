@@ -21,6 +21,14 @@ use crate::ui::scale::px;
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::store::Store;
 
+/// Where `game`'s catalog is listed and saved: its own store's feed, or F1 25's.
+pub(crate) fn feed_of(root: &Path, game: swofty_core::game::GameId) -> catalog::Feed {
+    match swofty_core::games::def(game).addons {
+        Some(shelf) => shelf.feed(root),
+        None => catalog::Feed::f1_25(root),
+    }
+}
+
 pub(crate) struct Browser {
     /// The game whose catalog this is.
     pub(crate) game: swofty_core::game::GameId,
@@ -107,10 +115,7 @@ impl Browser {
                 Browser::refresh_if_stale(shell, cx);
             }
         });
-        let source = match swofty_core::games::def(game).addons {
-            Some(shelf) => shelf.feed(root),
-            None => catalog::Feed::f1_25(root),
-        };
+        let source = feed_of(root, game);
         let cached = source.cached();
         let feed = Feed {
             saved: cached.is_some(),
