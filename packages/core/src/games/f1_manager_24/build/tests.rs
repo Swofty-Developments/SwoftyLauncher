@@ -2525,3 +2525,55 @@ fn records_for_disjoint_career_types_do_not_conflict_but_overlapping_or_unscoped
     assert_eq!(built.conflicts.len(), 1);
     assert_eq!(built.conflicts[0].winner, "s.2022");
 }
+
+#[test]
+fn the_core_runs_std_1_2_and_the_season_addons_resolve_and_build_against_it() {
+    let core_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/core");
+    let core = CoreDir(core_dir);
+    let std_version = core.versions().std.expect("core.json names the std");
+    assert_eq!(std_version, "1.2.0");
+    let have = semver::Version::parse(&std_version).unwrap();
+    for ask in ["^1.2", "^1.1", "^1"] {
+        assert!(semver::VersionReq::parse(ask).unwrap().matches(&have), "{ask}");
+    }
+    assert!(!semver::VersionReq::parse("^1.3").unwrap().matches(&have));
+
+    let t = Tree::new("std12");
+    let mut ids = Vec::new();
+    for (id, ask) in [
+        ("swofty.f1m-seasons-2020", "^1.2"),
+        ("swofty.f1m-seasons-2021", "^1.2"),
+        ("swofty.f1m-seasons-2022", "^1.2"),
+        ("swofty.f1m-seasons-2023", "^1.2"),
+        ("old.std11", "^1.1"),
+    ] {
+        t.addon(
+            id,
+            "ui".into(),
+            json!({ "category": "seasons", "compat": { "game": "f1_manager_24", "std": ask } }),
+        );
+        t.file(
+            &format!("data/games/f1_manager_24/addons/{id}/ui/swofty/addons/{id}/x.txt"),
+            b"x",
+        );
+        ids.push(id);
+    }
+    t.enable(&ids);
+    let built = run_std(&t, &volta_stock(&t), &std_of(Some(&core)));
+    assert!(
+        built.lines.iter().any(|l| l.starts_with("std 1.2.0 ")),
+        "{:?}",
+        built.lines
+    );
+    assert!(
+        built.lines.iter().any(|l| l.starts_with("5 addons on")),
+        "{:?}",
+        built.lines
+    );
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    assert!(
+        built.warnings.iter().all(|w| !w.to_lowercase().contains("std")),
+        "{:?}",
+        built.warnings
+    );
+}

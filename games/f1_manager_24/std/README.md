@@ -5,7 +5,7 @@ Swofty Std is the standard library F1 Manager 2024 addons are written against. A
 has an entry module that gets a `std` object. Addons never write CSS selectors against the game's UI and never read
 the game's DataStore paths: the std lib names the stock elements, images and data for them.
 
-Version **1.1.0**. Manifests ask for it with `"compat": { "game": "f1_manager_24", "std": "^1" }`, or `"^1.1"` for
+Version **1.2.0**. Manifests ask for it with `"compat": { "game": "f1_manager_24", "std": "^1" }`, or `"^1.1"` for
 the native capabilities (below). Later 1.x versions only add registries, fields, element ids and API members.
 
 ## An addon

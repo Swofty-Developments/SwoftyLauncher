@@ -6,7 +6,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const VERSION = "0.3.0";
-    const STD_VERSION = "1.1.0";
+    const STD_VERSION = "1.2.0";
     const POLL_MS = 250;
     const OPTIONS_SYNC_MS = 1000;
     const ADDON_TIMEOUT_MS = 15000;
