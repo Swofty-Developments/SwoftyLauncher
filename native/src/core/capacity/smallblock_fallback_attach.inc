@@ -1,15 +1,15 @@
 // Included by relocate.cpp to share the code-first Steam image and existing relocation-claim ledger.
 //
 // Ne_MemorySmallblockAllocatorLockfree_Alloc (0x14396dfd0) backs every NeMemoryHeapInternalSmallblocks sub-heap
-// through GLOBAL_SMALL_ALLOCS (0x14614c700, 1024 MiB virtual capacity). When both the size-class free list [rdi] and
-// the root pool's 1 MiB chunk stack [rcx + 0x2b8] are empty, 0x14396e2e9 calls Ne_SmallblockLockfree_CommitMoreBlocks
-// (0x14396ec90) for another 0x100000 bytes and unconditionally loops back to 0x14396e280 when [rdi] is still empty.
+// through GLOBAL_SMALL_ALLOCS (0x14614c700, 1024 MiB virtual capacity). After scanning every page in the size-class
+// list [rdi] and finding the root pool's 1 MiB free-chunk stack [rcx + 0x2b8] empty, 0x14396e2e9 calls
+// Ne_SmallblockLockfree_CommitMoreBlocks (0x14396ec90) for another 0x100000 bytes and loops back to 0x14396e280.
 // Once a 40+ car GT3 grid commits all 1024 MiB ([rcx + 0xd8] + 0x100000 > [rcx + 0xd0]), CommitMoreBlocks refuses with
 // non-fatal heap error 0xe and the allocator spins forever until Ne_Watchdog_KillTimeout terminates the process, even
 // though Ne_MemoryHeap_AllocLocked (0x143964620), Free (0x143966473), Realloc (0x1516a832a) and GetAllocSize
 // (0x143967d24) all fall back to the caller heap's own main block whenever the smallblock allocator returns null.
 //
-// When a commit of 0x100000 bytes would exceed [rcx + 0xd0] and neither [rcx + 0x2b8] nor [rdi] gained a free entry,
+// When a commit of 0x100000 bytes would exceed [rcx + 0xd0] and [rcx + 0x2b8] still has no free 1 MiB chunk,
 // the hook leaves at 0x14396e7c5 with r14 = 0 (null) so the caller heap allocates from its main block.
 //
 // SWOFTY_CAP_SMALLBLOCK_FALLBACK=1 turns it on (off by default), on the exact Steam 1.0.145 image.
@@ -40,8 +40,7 @@ void commit_read(safetyhook::Context &c)
     if (committed + COMMIT_STEP <= capacity)
         return;
     const uint64_t free_chunks = *reinterpret_cast<const uint64_t *>(c.rcx + FREE_CHUNKS_OFF);
-    const uint64_t free_pages = *reinterpret_cast<const uint64_t *>(c.rdi);
-    if ((free_chunks & PTR_MASK) != 0 || (free_pages & PTR_MASK) != 0) {
+    if ((free_chunks & PTR_MASK) != 0) {
         c.rax = c.rsi;
         c.rip = image_base() + RETRY_LOOP_RVA;
         return;
