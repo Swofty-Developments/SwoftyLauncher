@@ -13,6 +13,7 @@ use super::records::{Dropped, Record, Resolved};
 use super::stock::Stock;
 use super::ui::Tree;
 use crate::games::f1_manager_24::volta::{self, Named};
+use crate::games::store::inside;
 use crate::{Error, Result, io_err};
 
 /// The folder of the type databases, in the build's folder.
@@ -232,7 +233,7 @@ pub struct Team {
 
 /// The `careers` list of the registry: each career type in `resolved` by year then load order, its files resolved
 /// to paths under `/Game/UIGameface/` and checked against `tree`; a file that isn't there is a warning and left out.
-pub fn list(on: &[OnAddon], resolved: &Resolved, tree: &Tree, warnings: &mut Vec<String>) -> Vec<Career> {
+pub fn list(on: &[OnAddon], resolved: &Resolved, tree: &mut Tree, warnings: &mut Vec<String>) -> Vec<Career> {
     let mut out: Vec<Career> = Vec::new();
     for r in resolved.of("career") {
         let Some(addon) = on.iter().find(|a| a.id == r.addon) else {
@@ -240,11 +241,20 @@ pub fn list(on: &[OnAddon], resolved: &Resolved, tree: &Tree, warnings: &mut Vec
         };
         let mut file = |rel: &str| {
             let path = format!("swofty/addons/{}/{rel}", addon.id);
+            let beside = || {
+                let from = rel.split('/').fold(addon.dir.clone(), |p, part| p.join(part));
+                inside(rel).then(|| std::fs::read(from).ok()).flatten()
+            };
+            if !tree.files.contains_key(&path)
+                && let Some(bytes) = beside()
+            {
+                tree.put(&path, bytes);
+            }
             match tree.files.contains_key(&path) {
                 true => Some(path),
                 false => {
                     warnings.push(format!(
-                        "{}: {}: career {}: {rel} is not a file in the addon's ui/swofty/addons/{}/ folder, so it is left out",
+                        "{}: {}: career {}: {rel} is not a file in the addon's folder or its ui/swofty/addons/{}/ folder, so it is left out",
                         r.addon, r.file, r.key, addon.id
                     ));
                     None

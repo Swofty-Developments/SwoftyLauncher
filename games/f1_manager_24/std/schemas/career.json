@@ -40,7 +40,7 @@
         "card": {
           "type": "string",
           "minLength": 1,
-          "description": "the picker card, a 16:9 image in the addon's folder ui/swofty/addons/<id>/"
+          "description": "the picker card, a 16:9 image in the addon's folder, or in its ui/swofty/addons/<id>/ folder"
         },
         "background": {
           "type": "string",
@@ -99,7 +99,7 @@
           "logo": {
             "type": "string",
             "minLength": 1,
-            "description": "a PNG, JPG or WebP file in the addon's folder ui/swofty/addons/<id>/"
+            "description": "a PNG, JPG or WebP file in the addon's folder, or in its ui/swofty/addons/<id>/ folder"
           },
           "colour": {
             "type": "string",
