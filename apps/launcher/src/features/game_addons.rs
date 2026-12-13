@@ -1,7 +1,7 @@
-//! What the Library shows on top of F1 25's for a game that keeps its addons in its own store: the Swofty card,
-//! that changes apply once the game closes, each addon's settings from its manifest and its option records, the
-//! conflicts it loses in the last build with a way to pick it, installs from a file or a folder, and the folder the
-//! addons are in.
+//! What the Library shows on top of F1 25's for a game that keeps its addons in its own store: that changes apply
+//! once the game closes, why Play would refuse the next build, each addon's settings from its manifest and its
+//! option records and the Swofty Core's own, the conflicts it loses in the last build with a way to pick it,
+//! installs from a file or a folder, and the folder the addons are in.
 
 use crate::shell::Shell;
 use crate::shell::games::Side;
@@ -16,7 +16,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::{Conflict, CoreOption, NotReady, Setup, Won};
+use swofty_core::addons::builtin::CORE_ID;
+use swofty_core::games::{Conflict, CoreOption, NotReady, Won};
 use swofty_core::manifest::OptionType;
 use swofty_i18n::{tr, trf};
 
@@ -53,8 +54,9 @@ impl Shell {
             })
     }
 
-    /// What shows over the list: that changes apply once the game closes while it runs, and the Swofty card.
-    pub(crate) fn side_library_notes(&self, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// What shows over the list: that changes apply once the game closes while it runs, and why Play would refuse
+    /// the next build.
+    pub(crate) fn side_library_notes(&self) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
@@ -68,11 +70,9 @@ impl Shell {
             .title(tr("Applies when the game closes"))
             .into_any_element()
         });
-        let shown = side.core.is_some() || !side.core_problems.is_empty() || !side.core_options.is_empty();
-        let core = shown.then(|| self.side_core_card(side, p, cx));
         waits
             .into_iter()
-            .chain(core)
+            .chain(self.side_core_problems(CORE_ID))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
     }
@@ -110,10 +110,26 @@ impl Shell {
 
     /// How many settings the addon `id` has, from its manifest and its option records.
     pub(crate) fn side_settings_count(&self, id: &str) -> usize {
-        self.games
-            .side()
-            .and_then(|s| s.addon_options.get(id))
-            .map_or(0, Vec::len)
+        self.games.side().map_or(0, |s| match id == CORE_ID {
+            true => s.core_options.len(),
+            false => s.addon_options.get(id).map_or(0, Vec::len),
+        })
+    }
+
+    /// Why Play would refuse the next build, for the Swofty Core `id`; none for another addon.
+    pub(crate) fn side_core_problems(&self, id: &str) -> Option<AnyElement> {
+        let side = self.games.side().filter(|_| id == CORE_ID)?;
+        (!side.core_problems.is_empty()).then(|| {
+            Callout::error(side.core_problems.join("\n"))
+                .icon(IconName::TriangleAlert)
+                .title(tr("Play won't start the game until this is fixed"))
+                .into_any_element()
+        })
+    }
+
+    /// The folder of the Swofty Core `id`, for its menu; none for another addon or for F1 25's.
+    pub(crate) fn side_core_folder(&self, id: &str) -> Option<std::path::PathBuf> {
+        self.games.side().filter(|_| id == CORE_ID)?.core.clone()
     }
 
     /// The settings of the addon `id`: when they apply, Reset to defaults once one differs, and each one's control.
@@ -121,23 +137,25 @@ impl Shell {
         let Some(side) = self.games.side() else {
             return div().into_any_element();
         };
-        let Some(a) = side.listing.addons.iter().find(|a| a.manifest.id == id) else {
-            return div().into_any_element();
+        let (owner, options, applies) = match side.listing.addons.iter().find(|a| a.manifest.id == id) {
+            _ if id == CORE_ID => (
+                Owner::Core,
+                side.core_options.clone(),
+                tr("Changes apply the next time the game starts").to_owned(),
+            ),
+            None => return div().into_any_element(),
+            Some(a) => (
+                Owner::Addon(a.manifest.id.clone()),
+                side.addon_options.get(id).cloned().unwrap_or_default(),
+                match a.enabled {
+                    true => tr("Changes apply the next time the game starts").to_owned(),
+                    false => trf!("Changes apply once {addon} is on", addon = a.manifest.name),
+                },
+            ),
         };
-        let m = &a.manifest;
-        let options = side.addon_options.get(id).cloned().unwrap_or_default();
         if options.is_empty() {
-            return div()
-                .text_size(px(12.))
-                .text_color(p.text_muted)
-                .child(trf!("{addon} has no settings.", addon = m.name))
-                .into_any_element();
+            return div().into_any_element();
         }
-        let owner = Owner::Addon(m.id.clone());
-        let applies = match a.enabled {
-            true => tr("Changes apply the next time the game starts").to_owned(),
-            false => trf!("Changes apply once {addon} is on", addon = m.name),
-        };
         v_flex()
             .gap(px(8.))
             .child(
@@ -179,95 +197,6 @@ impl Shell {
                 ),
                 false => d.children(lines),
             })
-            .into_any_element()
-    }
-
-    /// The Swofty card: the Swofty Core that loads the game's addons, its version, its folder and a way to take the
-    /// files Play placed back out, why Play would refuse the next build, then the core's own options, each with its
-    /// control and description, and Reset to defaults once one differs from its default.
-    fn side_core_card(&self, side: &Side, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let game = side.def.info.name;
-        let (options, problems) = (&side.core_options, &side.core_problems);
-        let refused = (!problems.is_empty()).then(|| {
-            Callout::error(problems.join("\n"))
-                .icon(IconName::TriangleAlert)
-                .title(tr("Play won't start the game until this is fixed"))
-        });
-        let reset = self.side_reset(&Owner::Core, options, p, cx);
-        let rows = (!options.is_empty()).then(|| self.side_option_rows(&Owner::Core, options, p, cx));
-        let about = match options.is_empty() {
-            true => trf!("The Swofty Core that loads your {game} addons", game = game),
-            false => trf!(
-                "Settings of the Swofty Core that loads your {game} addons",
-                game = game
-            ),
-        };
-        let version = side
-            .core_version()
-            .map(|v| trf!("Swofty Core {version}", version = v));
-        let folder = side.core.clone().map(|dir| {
-            Button::new("side-core-folder")
-                .ghost()
-                .small()
-                .icon(IconName::FolderOpen)
-                .label(tr("Open folder"))
-                .on_click(move |_, _, cx| crate::services::reveal::show(&dir, cx))
-        });
-        let undo = match &side.made_setup {
-            Some(Setup::KeptFiles { outside, .. }) => {
-                let game = side.game();
-                Some(
-                    Button::new("side-core-undo")
-                        .outline()
-                        .small()
-                        .label(match outside {
-                            true => tr("Remove addon files"),
-                            false => tr("Restore game files"),
-                        })
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)),
-                        ),
-                )
-            }
-            _ => None,
-        };
-        v_flex()
-            .gap(px(8.))
-            .child(
-                h_flex()
-                    .gap(px(12.))
-                    .items_end()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .items_baseline()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(tr("Swofty")),
-                                    )
-                                    .children(version.map(|v| {
-                                        div().text_size(px(12.)).text_color(p.text_placeholder).child(v)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(p.text_placeholder)
-                                    .child(about),
-                            ),
-                    )
-                    .children(reset)
-                    .children(folder)
-                    .children(undo),
-            )
-            .children(refused)
-            .children(rows)
             .into_any_element()
     }
 

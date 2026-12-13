@@ -156,9 +156,12 @@ pub fn addable(db: &Db) -> Result<Vec<(i64, String)>> {
 
 fn track_name(db: &Db, track: i64) -> Result<String> {
     db.conn
-        .query_row("SELECT Name FROM Races_Tracks WHERE TrackID = ?1", [track], |r| {
-            r.get::<_, String>(0)
-        })
+        .query_row(
+            "SELECT coalesce(n.Name, t.Name) FROM Races_Tracks t \
+             LEFT JOIN temp.track_names n ON n.TrackID = t.TrackID WHERE t.TrackID = ?1",
+            [track],
+            |r| r.get::<_, String>(0),
+        )
         .optional()
         .map_err(sql)?
         .map(|n| names::spaced(&names::pretty(&n)))

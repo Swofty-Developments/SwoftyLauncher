@@ -170,7 +170,30 @@ impl Db {
             .map_err(|e| Error::Other(format!("the save's database doesn't open: {e}")))?;
         // Foreign keys are checked after each batch of edits instead, so an edit never sets off a cascade.
         db.conn.execute_batch("PRAGMA foreign_keys = OFF").map_err(sql)?;
+        db.conn
+            .execute_batch(
+                "PRAGMA temp_store = MEMORY; \
+                 CREATE TEMP TABLE track_names (TrackID INTEGER PRIMARY KEY, Name TEXT NOT NULL)",
+            )
+            .map_err(sql)?;
         Ok(db)
+    }
+
+    /// Names the slots custom track addons take, for every list that names a track: `temp.track_names`, which never
+    /// goes into the save, where the save itself keeps the slot's own name (Sochi, Paul Ricard).
+    pub fn name_tracks(&self, names: &[(i64, String)]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM temp.track_names", [])
+            .map_err(sql)?;
+        for (track, name) in names {
+            self.conn
+                .execute(
+                    "INSERT OR REPLACE INTO temp.track_names (TrackID, Name) VALUES (?1, ?2)",
+                    rusqlite::params![track, name],
+                )
+                .map_err(sql)?;
+        }
+        Ok(())
     }
 
     /// The database's bytes as they are now.

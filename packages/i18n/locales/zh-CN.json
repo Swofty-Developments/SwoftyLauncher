@@ -1386,8 +1386,6 @@
   "Reload": "重新载入",
   "Keep editing my copy": "继续编辑我的副本",
   "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 在打开期间保存了 {name}，编辑器已重新读取。",
-  "The Swofty Core that loads your {game} addons": "加载你的 {game} 插件的 Swofty Core",
-  "Swofty Core {version}": "Swofty Core {version}",
   "Round {round} is now at {track}. Save to write it into the career.": "第 {round} 轮现在在 {track} 举行。保存后写入生涯。",
   "Round {round} is at the {track} slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.": "第 {round} 轮位于 {track} 槽位，但没有已开启的赛道插件占用它，因此游戏在那里没有可比赛的赛道。请在“库”中开启该赛道的插件，或把这一轮换成其他赛道。",
   "Swap tracks": "更换赛道",
@@ -1417,5 +1415,10 @@
   "Not ready: it replaces {track} in every career, the ones you have too": "未就绪：它会在所有生涯中替换 {track}，包括你已有的生涯",
   "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet": "未就绪：它的赛道有自己的 ID {id}，此启动器暂时无法将其加入游戏",
   "Not ready": "未就绪",
-  "{slot} track slot": "{slot} 赛道位置"
+  "{slot} track slot": "{slot} 赛道位置",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "将你的 {game} 插件加载到游戏中。它随 Swofty Launcher 提供，始终开启。",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "放回原版赛道只会改动该存档的这一轮，存档会先备份。",
+  "Put {track} back in round {round}": "将 {track} 放回第 {round} 轮",
+  "Couldn't put {track} back": "无法放回 {track}",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} 已回到第 {round} 轮。被替换的存档保存在备份中。"
 }

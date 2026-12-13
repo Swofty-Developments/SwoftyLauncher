@@ -1462,8 +1462,6 @@
   "Reload": "Recarregar",
   "Keep editing my copy": "Continuar editando minha cópia",
   "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "O F1 Manager 2024 salvou {name} enquanto estava aberto, então o editor leu de novo.",
-  "The Swofty Core that loads your {game} addons": "O Swofty Core que carrega seus complementos de {game}",
-  "Swofty Core {version}": "Swofty Core {version}",
   "Round {round} is now at {track}. Save to write it into the career.": "A etapa {round} agora é em {track}. Salve para gravar isso na carreira.",
   "Round {round} is at the {track} slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.": "A etapa {round} está no espaço de {track}, que nenhum complemento de pista ativado preenche, então o jogo não tem pista para correr ali. Ative o complemento da pista na Biblioteca ou troque a etapa por outra pista.",
   "Swap tracks": "Trocar pistas",
@@ -1493,5 +1491,10 @@
   "Not ready: it replaces {track} in every career, the ones you have too": "Não está pronto: substitui {track} em todas as carreiras, inclusive nas que você já tem",
   "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet": "Não está pronto: a pista tem o ID próprio {id}, que este launcher ainda não consegue adicionar ao jogo",
   "Not ready": "Não está pronto",
-  "{slot} track slot": "Slot de pista {slot}"
+  "{slot} track slot": "Slot de pista {slot}",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Carrega seus complementos de {game} no jogo. Vem com o Swofty Launcher e está sempre ativado.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "Voltar uma pista original muda só essa etapa do save, que tem um backup feito antes.",
+  "Put {track} back in round {round}": "Voltar {track} na etapa {round}",
+  "Couldn't put {track} back": "Não foi possível voltar {track}",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} voltou à etapa {round}. Os saves substituídos ficam nos backups."
 }

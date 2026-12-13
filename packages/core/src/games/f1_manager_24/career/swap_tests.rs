@@ -8,6 +8,7 @@ use super::*;
 use crate::games::f1_manager_24::build::addons::Folder;
 use crate::games::f1_manager_24::build::records::Schemas;
 use crate::games::f1_manager_24::saves::tests::{career_file, temp};
+use crate::games::f1_manager_24::tracks::careers;
 
 /// The columns a track slot takes from its base track, and what a save's templates keep, for custom tracks; a past
 /// race in the Paul Ricard slot without results, which a custom track there takes away; Monaco in its country.
@@ -239,6 +240,82 @@ fn a_custom_track_goes_into_the_career_in_its_own_slot() {
 }
 
 #[test]
+fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_slots_name() {
+    let path = save_with("swap-names", TRACK_ROWS);
+    let mut career = Career::open(&path).unwrap();
+    let customs = [monaco_reverse()];
+    career.swap_track(3, 8, &customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Paul Ricard");
+
+    career.name_tracks(&customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
+    assert_eq!(
+        career.view("weather").unwrap().rows[2].label,
+        "Round 3 Monaco Reverse"
+    );
+    career.undo().unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Silverstone");
+    let made = career.swap_track(3, 8, &customs).unwrap();
+    assert!(made[0].label.contains("to Monaco Reverse"), "{}", made[0].label);
+    let back = career.swap_track(3, 10, &customs).unwrap();
+    assert!(
+        back[0].label.contains("from Monaco Reverse to Silverstone"),
+        "{}",
+        back[0].label
+    );
+    career.discard().unwrap();
+    career.swap_track(3, 8, &customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
+
+    let out = temp("swap-names-export").join("career.db");
+    career.export(&out).unwrap();
+    let raw = rusqlite::Connection::open(&out).unwrap();
+    let name: String = raw
+        .query_row("SELECT Name FROM Races_Tracks WHERE TrackID = 8", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_ne!(name, "Monaco Reverse");
+    let named: i64 = raw
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'track_names'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(named, 0);
+}
+
+#[test]
+fn a_round_on_a_track_that_is_off_goes_back_to_the_stock_track_raced_nearest_its_week() {
+    let path = save_with("swap-back", TRACK_ROWS);
+    let saves = path.parent().unwrap().to_path_buf();
+    let root = saves.join("data");
+    let mut career = Career::open(&path).unwrap();
+    career.swap_track(3, 8, &[monaco_reverse()]).unwrap();
+    assert_eq!(
+        swap::back(&career.db, 3).unwrap(),
+        Some((10, "Silverstone".to_owned()))
+    );
+    assert_eq!(swap::back(&career.db, 1).unwrap(), None, "run");
+    assert_eq!(swap::back(&career.db, 2).unwrap(), None, "at a stock track");
+    career.save(&root).unwrap();
+
+    let found = careers::at_risk_with(&root, &saves, &Schemas::built_in());
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].slot.as_str(), found[0].round, found[0].races.as_slice()),
+        ("paul_ricard", Some(3), [3].as_slice())
+    );
+    assert_eq!(found[0].back.as_deref(), Some("Silverstone"));
+    careers::put_back(&root, &path, &found[0].races).unwrap();
+    let mut after = Career::open(&path).unwrap();
+    assert_eq!(races(&after)[2].1, 10);
+    assert!(careers::at_risk_with(&root, &saves, &Schemas::built_in()).is_empty());
+    assert!(after.put_back(&[3]).is_err(), "Silverstone stays");
+}
+
+#[test]
 fn a_custom_track_fits_the_round_at_its_base_track() {
     let path = save_with("swap-fits", TRACK_ROWS);
     let career = Career::open(&path).unwrap();
@@ -285,9 +362,20 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
         r#"{ "records": [{ "registry": "track", "key": "off", "data": { "slot": "paul_ricard", "base": "monaco",
              "name": "Off" } }] }"#,
     );
+    let new = game.join("addons/x.new");
+    write(
+        &new.join("swofty.json"),
+        r#"{ "id": "x.new", "name": "New", "version": "1.0.0", "kind": ["track"],
+             "compat": { "game": "f1_manager_24", "std": "^1" } }"#,
+    );
+    write(
+        &new.join("registry/track.json"),
+        r#"{ "records": [{ "registry": "track", "key": "new", "data": { "slot": "new", "id": 29, "base": "bahrain",
+             "name": "New" } }] }"#,
+    );
     write(
         &game.join("enabled.json"),
-        r#"{ "enabled": ["x.bahrain-reverse"] }"#,
+        r#"{ "enabled": ["x.bahrain-reverse", "x.new"] }"#,
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
     let mut schemas = Schemas::built_in();
@@ -295,7 +383,14 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     schemas.insert("track", crate::read_json(&repo.join("track.json")).unwrap());
 
     let found = customs_of(&Folder::new(&root), &schemas);
-    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found.len(),
+        match crate::games::f1_manager_24::tracks::NEW_SLOTS {
+            true => 2,
+            false => 1,
+        },
+        "a track at an id of its own waits for track slots"
+    );
     let c = &found[0];
     assert_eq!(
         (c.addon.as_str(), c.addon_name.as_str(), c.version.as_str()),

@@ -155,7 +155,7 @@ impl Side {
             })
             .filter(|(_, options)| !options.is_empty())
             .collect();
-        self.library = Library::of_side(self.shelf, root, &self.listing);
+        self.library = Library::of_side(self.shelf, root, &self.listing, self.core_manifest());
     }
 
     /// The copy Play uses: the one the player picked while it is there, else the first one found.
@@ -173,6 +173,26 @@ impl Side {
         swofty_core::games::overcooked_2::core_dir::CoreDir(dir.to_path_buf())
             .versions()
             .core
+    }
+
+    /// The Swofty Core as the Library lists it: the built-in addon that loads the game's addons, with the version
+    /// in its `core.json`; none while the core is missing.
+    pub(crate) fn core_manifest(&self) -> Option<swofty_core::manifest::AddonManifest> {
+        self.core.as_ref()?;
+        let game = self.def.info.name;
+        let value = serde_json::json!({
+            "schema_version": 1,
+            "id": swofty_core::addons::builtin::CORE_ID,
+            "name": "Swofty Core",
+            "version": self.core_version().unwrap_or_else(|| "0.0.0".to_owned()),
+            "author": "Swofty",
+            "description": trf!(
+                "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.",
+                game = game
+            ),
+            "compat": { "game": self.def.info.id },
+        });
+        serde_json::from_value(value).ok()
     }
 
     pub(crate) fn state(&self) -> SideState {

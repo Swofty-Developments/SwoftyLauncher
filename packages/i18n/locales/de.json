@@ -1462,8 +1462,6 @@
   "Reload": "Neu laden",
   "Keep editing my copy": "Meine Kopie weiter bearbeiten",
   "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 hat {name} gespeichert, während sie offen war, daher hat der Editor sie neu eingelesen.",
-  "The Swofty Core that loads your {game} addons": "Der Swofty Core, der deine {game}-Addons lädt",
-  "Swofty Core {version}": "Swofty Core {version}",
   "Round {round} is now at {track}. Save to write it into the career.": "Runde {round} findet jetzt in {track} statt. Speichere, um es in die Karriere zu schreiben.",
   "Round {round} is at the {track} slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.": "Runde {round} liegt im Slot {track}, den kein eingeschaltetes Strecken-Addon füllt, daher hat das Spiel dort keine Strecke. Schalte das Addon der Strecke in der Bibliothek ein oder tausche die Runde gegen eine andere Strecke.",
   "Swap tracks": "Strecken tauschen",
@@ -1493,5 +1491,10 @@
   "Not ready: it replaces {track} in every career, the ones you have too": "Nicht bereit: Es ersetzt {track} in jeder Karriere, auch in deinen bestehenden",
   "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet": "Nicht bereit: Seine Strecke hat die eigene ID {id}, die dieser Launcher dem Spiel noch nicht hinzufügen kann",
   "Not ready": "Nicht bereit",
-  "{slot} track slot": "Strecken-Slot {slot}"
+  "{slot} track slot": "Strecken-Slot {slot}",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Lädt deine {game}-Addons ins Spiel. Er ist im Swofty Launcher enthalten und immer an.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "Eine Standardstrecke zurückzusetzen ändert nur diese Runde des Spielstands, der vorher gesichert wird.",
+  "Put {track} back in round {round}": "{track} wieder in Runde {round} setzen",
+  "Couldn't put {track} back": "{track} konnte nicht zurückgesetzt werden",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} ist wieder in Runde {round}. Die ersetzten Spielstände liegen in den Sicherungen."
 }

@@ -1386,8 +1386,6 @@
   "Reload": "Перезагрузить",
   "Keep editing my copy": "Продолжить редактировать мою копию",
   "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 сохранила {name}, пока она была открыта, поэтому редактор прочитал её заново.",
-  "The Swofty Core that loads your {game} addons": "Swofty Core, который загружает ваши аддоны для {game}",
-  "Swofty Core {version}": "Swofty Core {version}",
   "Round {round} is now at {track}. Save to write it into the career.": "Этап {round} теперь проходит на трассе {track}. Сохраните, чтобы записать это в карьеру.",
   "Round {round} is at the {track} slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.": "Этап {round} стоит в слоте {track}, который не занимает ни один включённый аддон трассы, поэтому в игре там нет трассы. Включите аддон трассы в Библиотеке или замените этап другой трассой.",
   "Swap tracks": "Замена трасс",
@@ -1417,5 +1415,10 @@
   "Not ready: it replaces {track} in every career, the ones you have too": "Не готово: заменяет {track} во всех карьерах, в том числе в уже начатых",
   "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet": "Не готово: у его трассы свой ID {id}, который этот лаунчер пока не может добавить в игру",
   "Not ready": "Не готово",
-  "{slot} track slot": "Слот трассы {slot}"
+  "{slot} track slot": "Слот трассы {slot}",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Загружает ваши аддоны для {game} в игру. Входит в Swofty Launcher и всегда включён.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "Возврат стандартной трассы меняет только этот этап сохранения, а само сохранение сначала копируется в резервные.",
+  "Put {track} back in round {round}": "Вернуть {track} на этап {round}",
+  "Couldn't put {track} back": "Не удалось вернуть {track}",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track} снова на этапе {round}. Заменённые сохранения лежат в резервных копиях."
 }

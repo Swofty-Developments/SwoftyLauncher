@@ -1462,8 +1462,6 @@
   "Reload": "다시 불러오기",
   "Keep editing my copy": "내 사본 계속 편집",
   "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024가 열려 있는 동안 {name}을(를) 저장해서 편집기가 다시 읽었습니다.",
-  "The Swofty Core that loads your {game} addons": "{game} 애드온을 불러오는 Swofty Core",
-  "Swofty Core {version}": "Swofty Core {version}",
   "Round {round} is now at {track}. Save to write it into the career.": "라운드 {round}은(는) 이제 {track}에서 열립니다. 커리어에 기록하려면 저장하세요.",
   "Round {round} is at the {track} slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.": "라운드 {round}은(는) {track} 슬롯에 있는데, 켜진 트랙 애드온 중 이 슬롯을 채우는 것이 없어 게임에 달릴 트랙이 없습니다. 라이브러리에서 트랙 애드온을 켜거나 라운드를 다른 트랙으로 바꾸세요.",
   "Swap tracks": "트랙 바꾸기",
@@ -1493,5 +1491,10 @@
   "Not ready: it replaces {track} in every career, the ones you have too": "준비 안 됨: 모든 커리어(기존 커리어 포함)에서 {track}을(를) 대체합니다",
   "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet": "준비 안 됨: 트랙에 고유 ID {id}가 있으며, 이 런처는 아직 이를 게임에 추가할 수 없습니다",
   "Not ready": "준비 안 됨",
-  "{slot} track slot": "{slot} 트랙 슬롯"
+  "{slot} track slot": "{slot} 트랙 슬롯",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "{game} 애드온을 게임에 불러옵니다. Swofty Launcher에 포함되어 있으며 항상 켜져 있습니다.",
+  "Putting a stock track back changes only that round of the save, which is backed up first.": "기본 트랙을 되돌리면 저장 파일의 해당 라운드만 바뀌며, 저장 파일은 먼저 백업됩니다.",
+  "Put {track} back in round {round}": "라운드 {round}에 {track} 되돌리기",
+  "Couldn't put {track} back": "{track}을(를) 되돌리지 못했습니다",
+  "{track} is back in round {round}. The saves it replaced are kept in the backups.": "{track}이(가) 라운드 {round}에 돌아왔습니다. 교체된 저장 파일은 백업에 보관됩니다."
 }
