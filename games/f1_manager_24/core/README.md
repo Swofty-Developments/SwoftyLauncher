@@ -30,6 +30,7 @@ needs to read or patch a stock file.
 | `std/images.js` | The `image` registry: wraps the getters of `project/utils/TrackUtil` and `TeamLogoConfig` |
 | `std/fonts.js` | The `font` registry: `@font-face` rules |
 | `std/elements.js` | The stock element catalogue and the `ui.element` registry (below) |
+| `std/tracks.js` | Track ids without a stock track of their own: answers for the record's `base`, and the `track.slots` gate |
 | `lib/log.js` | The log: Gameface console, the menu's Log page and the launcher's sink |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
 | `lib/guard.js` | Render guards for every component an addon renders |
@@ -42,6 +43,7 @@ needs to read or patch a stock file.
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
 | `lib/home.js` | The main menu's home panel: who is signed in to Discord, the launcher's version and player count, the latest video |
 | `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) the bridge, the registry read and the home panel use |
+| `lib/native.js` | Swofty Std native's hello (`track.slots` and the ids it added), until `std.native` is in the core |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
 
@@ -135,6 +137,18 @@ slot, it gives the stock flag of the record's `country` when a stock track has t
 `track.<id>.banner`, `.background` and `.scenario` images when `image` records set them. Otherwise, for a `track`
 record whose `base` is another track and that has no `levels`, they give the base track's stock photos, so a track
 in the Paul Ricard slot doesn't show Paul Ricard.
+
+The game's own UI code has per-track rules only for the stock ids. For a track with no stock track of its own (the
+free slots 8 and 16, id 28, and `"slot": "new"` with its `id`), the core answers for the record's `base` in
+`StageManager.isNightTimeSession` (the sun or moon weather icons) and `TrackUtil.getTrackName` (the country token
+on the Home GP Prep tile), so a Bahrain-based track in the Sochi slot gets Bahrain's night sessions.
+
+Ids 27 and 29 up exist in the game only through Swofty Std native's `track.slots` (STD-native.md). When the registry
+has such a track, the core reads the native hello once per view (`lib/native.js`: a WebSocket to 127.0.0.1, ports
+47830-47839, `/swofty/std/hello`) and uses the track (Create a Season, the flag and photo fallbacks, the `base`
+answers) only while `track.slots` is `"ok"`, and an id from 29 up only when the hello's `track_slots` lists it. The
+log says `track.slots: <status>; tracks <ids> on` or `stay out`, and the Tracks page marks a track that stays out.
+Without such a track nothing is read. Once `std.native` is in the core, it takes the status from there.
 
 ### Options and conditions
 

@@ -11,6 +11,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         unitedarabemirates: "abudhabi", uae: "abudhabi", holland: "netherlands",
     };
     let stockFlag = null;
+    let gate = () => true;
 
     function texture(url) {
         return "'" + url + "'";
@@ -51,6 +52,8 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     function sourceOf(kind) {
         return (id) => {
+            if (!gate(id))
+                return undefined;
             const entry = sources[kind].get(Number(id));
             return entry ? entry.source : undefined;
         };
@@ -96,6 +99,10 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     function photosFrom(id, source, owner) {
         return takeFrom("photos", id, source, owner);
+    }
+
+    function setGate(fn) {
+        gate = typeof fn === "function" ? fn : () => true;
     }
 
     function variant(type) {
@@ -160,6 +167,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.set = set;
     exports.flagFrom = flagFrom;
     exports.photosFrom = photosFrom;
+    exports.setGate = setGate;
     exports.trackForCountry = trackForCountry;
     exports.find = find;
     exports.removeOwner = removeOwner;
