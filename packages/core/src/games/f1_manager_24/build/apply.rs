@@ -5,8 +5,6 @@
 
 use std::path::Path;
 
-use serde_json::{Map, Value};
-
 use super::addons::OnAddon;
 use super::container::Package;
 use super::records::{Dropped, Record, Resolved};
@@ -22,8 +20,6 @@ pub struct Ctx<'a> {
     pub work: &'a Path,
     /// The culture the game's text shows in, when it isn't English.
     pub culture: Option<&'a str>,
-    /// The core's option values the player set, such as `startup_intro`.
-    pub core: &'a Map<String, Value>,
 }
 
 /// What appliers add to a build.

@@ -8,8 +8,11 @@ pub mod bridge;
 pub mod build;
 pub mod career;
 pub mod elements;
+pub mod home;
 pub mod manifest;
 pub mod movies;
+pub mod multiplayer;
+pub mod native;
 pub mod play;
 pub mod saves;
 pub mod tracks;
@@ -175,12 +178,21 @@ impl Launch for Play {
         play::restore(root)
     }
 
+    fn setup(&self, root: &Path, game_dir: &Path) -> Result<Option<Setup>> {
+        play::setup(root, game_dir)
+    }
+
+    fn set_up(&self, root: &Path, game_dir: &Path, note: Note<'_>) -> Result<()> {
+        play::set_up(root, game_dir, note)
+    }
+
     fn made_setup(&self, root: &Path, game_dir: &Path) -> Option<Setup> {
         applied::Applied::read(&addons::Store::new(root))
             .filter(|a| a.game_dir == game_dir && !a.files.is_empty())
             .map(|a| Setup::KeptFiles {
                 files: a.files.len(),
-                outside: a.files_dir() != applied::mods_dir(&a.game_dir),
+                outside: a.files_dir() != applied::mods_dir(&a.game_dir)
+                    && !a.files.iter().any(|f| native::is_native(&f.name)),
             })
     }
 

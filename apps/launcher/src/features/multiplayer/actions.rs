@@ -304,6 +304,9 @@ impl Shell {
     }
 
     pub(super) fn room_close_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.games.active == swofty_core::game::GameId::F1Manager24 {
+            self.manager_close_dialog(cx);
+        }
         self.rooms.dialog = None;
         self.rooms.error = None;
         cx.notify();

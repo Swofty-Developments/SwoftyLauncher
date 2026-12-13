@@ -163,7 +163,7 @@ fn hit_count(row: Stateful<Div>, n: usize, p: Palette) -> Stateful<Div> {
 }
 
 /// The manager, team, date and round a save's load screen shows.
-fn describe(l: &Listed) -> (String, String, String) {
+pub(crate) fn describe(l: &Listed) -> (String, String, String) {
     match &l.meta {
         Some(m) => (
             format!("{} {}", m.first_name, m.last_name).trim().to_owned(),
@@ -248,7 +248,13 @@ impl Shell {
         } else {
             self.career_save_cards(p, cx)
         };
-        v_flex().size_full().child(header).child(body).into_any_element()
+        let banner = self.career_gate_banner(cx);
+        v_flex()
+            .size_full()
+            .child(header)
+            .children(banner)
+            .child(body)
+            .into_any_element()
     }
 
     fn career_save_cards(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -373,11 +379,13 @@ impl Shell {
 
     fn career_editor(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let header = self.career_header(p, cx);
+        let banner = self.career_gate_banner(cx);
         let nav = self.career_nav(p, cx);
         let body = self.career_body(p, cx);
         v_flex()
             .size_full()
             .child(header)
+            .children(banner)
             .child(
                 h_flex()
                     .flex_1()
@@ -413,6 +421,8 @@ impl Shell {
         };
         let dirty = open.dirty();
         let editable = e.editable();
+        let readable = e.readable();
+        let why = e.why_not();
         let undoable = open.career.as_ref().and_then(|c| c.undoable()).map(str::to_owned);
         let save_label = match open.changes {
             0 => tr("Save").to_owned(),
@@ -440,16 +450,19 @@ impl Shell {
                         .icon(IconName::Sparkles)
                         .label(tr("Tools"))
                         .dropdown_caret(true)
-                        .disabled(!editable)
+                        .disabled(!readable)
+                        .when_some(why, |b, why| b.tooltip(why))
                         .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                             for preset in &presets {
                                 let shell = shell.clone();
                                 let id = preset.id;
-                                menu = menu.item(PopupMenuItem::new(tr(preset.title)).on_click(
-                                    move |_, _, cx| {
-                                        shell.update(cx, |this, cx| this.career_preset(id, cx)).ok();
-                                    },
-                                ));
+                                menu = menu.item(
+                                    PopupMenuItem::new(tr(preset.title)).disabled(!editable).on_click(
+                                        move |_, _, cx| {
+                                            shell.update(cx, |this, cx| this.career_preset(id, cx)).ok();
+                                        },
+                                    ),
+                                );
                             }
                             if grid::PROVEN {
                                 if !presets.is_empty() {
@@ -465,13 +478,17 @@ impl Shell {
                                                 .ok();
                                         },
                                     ))
-                                    .item(PopupMenuItem::new(tr("Import grid…")).on_click(
-                                        move |_, window, cx| {
-                                            import
-                                                .update(cx, |this, cx| this.career_grid_import(window, cx))
-                                                .ok();
-                                        },
-                                    ));
+                                    .item(
+                                        PopupMenuItem::new(tr("Import grid…"))
+                                            .disabled(!editable)
+                                            .on_click(move |_, window, cx| {
+                                                import
+                                                    .update(cx, |this, cx| {
+                                                        this.career_grid_import(window, cx)
+                                                    })
+                                                    .ok();
+                                            }),
+                                    );
                             }
                             menu
                         }),
@@ -483,7 +500,7 @@ impl Shell {
                     .tap_sm()
                     .icon(IconName::Download)
                     .label(tr("Export database"))
-                    .disabled(!editable)
+                    .disabled(!readable)
                     .on_click(cx.listener(|this, _, window, cx| this.career_export(window, cx))),
             )
             .child(
@@ -493,6 +510,7 @@ impl Shell {
                     .icon(IconName::Upload)
                     .label(tr("Import database"))
                     .disabled(!editable)
+                    .when_some(why, |b, why| b.tooltip(why))
                     .on_click(cx.listener(|this, _, window, cx| this.career_import(window, cx))),
             )
             .child(
@@ -501,9 +519,10 @@ impl Shell {
                     .tap_sm()
                     .icon(IconName::Undo2)
                     .label(tr("Undo"))
-                    .when_some(undoable.clone(), |b, what| {
+                    .when_some(undoable.clone().filter(|_| why.is_none()), |b, what| {
                         b.tooltip(trf!("Undo {what}", what = what))
                     })
+                    .when_some(why, |b, why| b.tooltip(why))
                     .disabled(!editable || undoable.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.career_undo(cx))),
             )
@@ -513,6 +532,7 @@ impl Shell {
                     .tap_sm()
                     .icon(IconName::RotateCcw)
                     .label(tr("Discard"))
+                    .when_some(why.filter(|_| dirty), |b, why| b.tooltip(why))
                     .disabled(!editable || !dirty)
                     .on_click(cx.listener(|this, _, _, cx| this.career_discard(cx))),
             )
@@ -523,6 +543,7 @@ impl Shell {
                     .icon(IconName::Save)
                     .label(save_label)
                     .loading(e.saving)
+                    .when_some(why.filter(|_| dirty), |b, why| b.tooltip(why))
                     .disabled(!editable || !dirty)
                     .on_click(cx.listener(|this, _, _, cx| this.career_save(cx))),
             );

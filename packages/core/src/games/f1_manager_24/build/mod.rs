@@ -64,10 +64,17 @@ pub struct Built {
     /// `ui.file`, two addons' files over one game file. The launcher shows them on the addons that lost.
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// Each addon on that asks for Swofty Std native capabilities, with the names it gave, in load order.
+    #[serde(default)]
+    pub native: Vec<(String, Vec<String>)>,
     /// Why Play mustn't place the build: Swofty Std's schemas folder is missing or unreadable, or records outside the
     /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// The names past the game's stock track ids the build's tracks need, which `arm.json` carries for the
+    /// `track.slots` capability ([`super::native::TrackSlot`]).
+    #[serde(default)]
+    pub track_slots: Vec<super::native::TrackSlot>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,
@@ -293,13 +300,22 @@ pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Prob
     all
 }
 
-/// The build for the copy in `game_dir` with the addons on in the data folder `root`.
+/// The build for the copy in `game_dir` with the addons on in the data folder `root`, with the Swofty Std native
+/// files when an addon on asks for native capabilities ([`super::native::arm`]).
 pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
     let source = Bridged {
         source: &Folder::new(root),
         url: super::bridge::build_url(root),
+        home: Some(super::home::Home::cached(root)),
     };
-    run_with(root, game_dir, &source, &Std::find())
+    let mut built = run_with(root, game_dir, &source, &Std::find())?;
+    super::native::arm(
+        &build_dir(root),
+        game_dir,
+        super::native::find_dist().as_deref(),
+        &mut built,
+    )?;
+    Ok(built)
 }
 
 /// [`run`] with where the addons and the std lib come from.
@@ -324,7 +340,6 @@ pub fn build(
     let (on, left) = source.on();
     let picks = source.picks();
     let strings = source.strings();
-    let core_options = source.core_options();
     let core = std_lib.core.as_ref();
     let stamp = format!(
         "{} build {} culture {}",
@@ -333,10 +348,9 @@ pub fn build(
         game.culture.as_deref().unwrap_or("-")
     );
     let extra = format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
         serde_json::to_string(&picks).unwrap_or_default(),
-        serde_json::Value::Object(core_options.clone()),
         serde_json::to_string(&strings).unwrap_or_default()
     );
     let bridge = source.bridge();
@@ -363,6 +377,11 @@ pub fn build(
             .chain(left.iter().map(|d| Problem::of(&on, d, false)))
             .collect(),
         warnings: left.into_iter().map(|d| d.text).collect(),
+        native: on
+            .iter()
+            .filter(|a| !a.native.is_empty())
+            .map(|a| (a.id.clone(), a.native.clone()))
+            .collect(),
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
@@ -422,7 +441,6 @@ pub fn build(
         resolved: &resolved,
         work: &work,
         culture: game.culture.as_deref(),
-        core: &core_options,
     };
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);
@@ -464,8 +482,13 @@ pub fn build(
         &resolved,
         &out.records,
     );
+    let home = source.home();
+    for p in home.iter().flat_map(|h| h.pictures()) {
+        tree.put(&format!("{}/{}", super::home::DIR, p.name), p.bytes.clone());
+    }
     let registry = registry::Registry {
-        bridge: bridge.map(|options| registry::Bridge { options }),
+        bridge: bridge.map(registry::Bridge::at),
+        home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());

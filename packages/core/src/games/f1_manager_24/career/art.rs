@@ -1,5 +1,5 @@
-//! The DB Editor's pictures, read from the player's own copy of the game: staff faces, team logos and country flags
-//! are UI textures in its IoStore containers. Nothing here ships with the launcher; a picture the copy doesn't have
+//! The DB Editor's pictures, read from the player's own copy of the game: staff faces, team logos, country flags and
+//! track photos are UI textures in its IoStore containers. Nothing here ships with the launcher; a picture the copy doesn't have
 //! falls back to initials and the team's colour on the page.
 
 use std::collections::HashMap;
@@ -11,6 +11,7 @@ use swofty_formats::unreal::iostore::{ChunkId, ChunkKind, Container, package_id,
 use swofty_formats::unreal::zen::Package;
 
 use super::super::build::stock;
+use super::super::tracks::SLOTS;
 use super::db::{Db, sql};
 use super::names;
 use crate::{Error, Result};
@@ -22,6 +23,8 @@ const UI: &str = "f1manager24/content/uitextures/";
 pub const FACE_SIDE: u32 = 192;
 /// The largest side of a logo or flag picture the page draws, in pixels.
 pub const BADGE_SIDE: u32 = 96;
+/// The largest side of a track photo the page draws, in pixels.
+pub const PHOTO_SIDE: u32 = 320;
 
 const BULKDATA_UNUSED: u32 = 0x20;
 const BULKDATA_FORCE_INLINE: u32 = 0x40;
@@ -84,6 +87,8 @@ pub enum Kind {
     Generated,
     Logo,
     Flag,
+    /// A track's photo, by the UI's name for its slot.
+    Track,
 }
 
 /// The face a person of the career has: a real person's by name, or a made-up person's by the look the game gave
@@ -102,20 +107,23 @@ pub enum Face {
     },
 }
 
-/// The pictures a career shows: every person's face, every team's logo and every country's flag.
+/// The pictures a career shows: every person's face, every team's logo, every country's flag and every track slot's
+/// photo, by the key of its picture.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {
     pub faces: Vec<(i64, Face)>,
     pub teams: Vec<i64>,
     pub countries: Vec<(i64, String)>,
+    pub tracks: Vec<(i64, String)>,
 }
 
-/// The pictures found for a [`Wanted`], as PNG files' bytes by StaffID, TeamID and CountryID.
+/// The pictures found for a [`Wanted`], as PNG files' bytes by StaffID, TeamID, CountryID and TrackID.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pictures {
     pub faces: HashMap<i64, Vec<u8>>,
     pub logos: HashMap<i64, Vec<u8>>,
     pub flags: HashMap<i64, Vec<u8>>,
+    pub tracks: HashMap<i64, Vec<u8>>,
 }
 
 /// What the career in `db` shows pictures of.
@@ -158,10 +166,12 @@ pub fn wanted(db: &Db) -> Result<Wanted> {
         .prepare("SELECT CountryID, EnumName FROM Countries ORDER BY CountryID")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(sql)?;
+    let tracks = SLOTS.iter().map(|s| (i64::from(s.id), plain_key(s.ui))).collect();
     Ok(Wanted {
         faces,
         teams,
         countries,
+        tracks,
     })
 }
 
@@ -239,6 +249,7 @@ fn classify(path: &str) -> Option<(Kind, String, u8)> {
             plain_key(name.strip_prefix("flag").unwrap_or(name)),
             0,
         )),
+        "tracks" => Some((Kind::Track, plain_key(name), 0)),
         _ => None,
     }
 }
@@ -438,6 +449,13 @@ impl Art {
                 && let Some(bytes) = get(Kind::Flag, key, BADGE_SIDE)
             {
                 out.flags.insert(*country, bytes);
+            }
+        }
+        for (track, key) in &wanted.tracks {
+            if self.has(Kind::Track, key)
+                && let Some(bytes) = get(Kind::Track, key.clone(), PHOTO_SIDE)
+            {
+                out.tracks.insert(*track, bytes);
             }
         }
         out
@@ -742,6 +760,10 @@ mod tests {
             ("TeamLogos/Small/RedBull.uasset", Some((Kind::Logo, "redbull", 1))),
             ("TeamLogos/Full/Ferrari.uasset", None),
             ("Flags/flagBritain.uasset", Some((Kind::Flag, "britain", 0))),
+            (
+                "Tracks/GreatBritain.uasset",
+                Some((Kind::Track, "greatbritain", 0)),
+            ),
             ("Logos/F1White.uasset", None),
         ];
         for (path, want) in cases {
@@ -876,6 +898,9 @@ mod tests {
         );
         assert_eq!(w.teams, [1, 2]);
         assert_eq!(w.countries, [(7, "Britain".to_owned())]);
+        assert_eq!(w.tracks.len(), 26);
+        assert!(w.tracks.contains(&(10, "greatbritain".to_owned())));
+        assert!(w.tracks.contains(&(16, "russia".to_owned())));
     }
 
     /// Reads the pictures of real careers from a copy of the game when `F1M_GAME_DIR` names one and

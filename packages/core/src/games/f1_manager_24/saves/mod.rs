@@ -264,6 +264,11 @@ pub fn peek(path: &Path) -> Result<Gvas> {
     .map(|(g, _)| g)
 }
 
+/// The career's description for the load screen in the save at `path`, read without unpacking its databases.
+pub fn peek_meta(path: &Path) -> Result<Option<Meta>> {
+    peek(path).map(|g| g.get(META, 0).and_then(Meta::of))
+}
+
 pub fn read(path: &Path) -> Result<Save> {
     let bytes = std::fs::read(path).map_err(io_err(path))?;
     Save::parse(&bytes).map_err(|e| Error::Other(format!("{}: {e}", path.display())))

@@ -20,8 +20,11 @@ pub mod presets;
 mod race_tests;
 pub mod sections;
 pub mod strings;
+pub mod swap;
 #[cfg(test)]
-mod tests;
+mod swap_tests;
+#[cfg(test)]
+pub(crate) mod tests;
 mod transfer;
 pub mod weather;
 
@@ -269,6 +272,25 @@ impl Career {
         self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
     }
 
+    /// What the Calendar's Swap tracks area shows, with `customs` the custom tracks of the addons on.
+    pub fn swap_offer(&self, customs: &[swap::Custom]) -> Result<swap::Offer> {
+        swap::offer(&self.db, customs)
+    }
+
+    /// Puts `track` on the race `race` of the current season, which hasn't started: the race keeps its day and format
+    /// and takes the track's weather, or trades tracks with the race at `track` when there is one. A custom track of
+    /// `customs` in that slot gets the slot's rows ready first, as its addon does for a new career.
+    pub fn swap_track(&mut self, race: i64, track: i64, customs: &[swap::Custom]) -> Result<Vec<Change>> {
+        let custom = customs.iter().find(|c| c.slot == track);
+        self.write(|w| {
+            if let Some(c) = custom {
+                super::tracks::prepare_save(&w.db().conn, &c.track)?;
+            }
+            calendar::swap(w, race, track, custom.map(|c| c.track.name.as_str()))
+        })
+        .map(|(_, made)| made)
+    }
+
     /// Swaps the seats of `a` and `b`, two people of one kind and one series: each takes the other's team, seat, car
     /// number and race engineer pairing. When one of them has no seat, they take the other's, who becomes a free
     /// agent.
@@ -484,8 +506,9 @@ impl Career {
     }
 }
 
-/// Brings the save's `MetaData` up to date with its database.
-fn describe(db: &Db, save: &mut Save) -> Result<()> {
+/// Brings the save's `MetaData` up to date with its database: the manager, the team, the day and the next race, for
+/// the load screen.
+pub fn describe(db: &Db, save: &mut Save) -> Result<()> {
     let one = |q: &str| -> Result<Option<Cell>> {
         match db.conn.query_row(q, [], |r| r.get_ref(0).map(Cell::of)) {
             Ok(c) => Ok(Some(c)),

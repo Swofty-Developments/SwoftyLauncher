@@ -809,6 +809,7 @@ impl Shell {
                             .icon(IconName::ArrowLeftRight)
                             .label(label)
                             .disabled(!self.save_editor.editable())
+                            .when_some(self.save_editor.why_not(), |b, why| b.tooltip(why))
                             .on_click(cx.listener(move |this, _, _, cx| this.career_swap(a, b, cx)))
                     }))
                     .child(

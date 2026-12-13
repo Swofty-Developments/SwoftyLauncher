@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
+use super::native;
 use super::{bridge, build, tracks};
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
-use crate::games::{Followed, How, Note, Process, Serving, Started};
+use crate::games::{Followed, How, Note, Process, Serving, Setup, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, client};
 use crate::{Error, Result, io_err};
@@ -280,9 +281,9 @@ fn launcher() -> String {
     crate::updates::release::current_version().to_string()
 }
 
-/// Builds the addons on in `root` and applies the build to the copy in `game_dir`, in the folder Play keeps the
-/// files in; with nothing on, no addon and none of the core's own things such as its startup intro, takes every
-/// file the launcher placed back out. Gives a line for what it built and each change.
+/// Builds the addons on in `root` with the core and applies the build to the copy in `game_dir`, in the folder Play
+/// keeps the files in; with the vanilla profile active, takes every file the launcher placed back out. Gives a line
+/// for what it built and each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
     apply_into(root, game_dir, &super::files_dir(game_dir)?)
 }
@@ -301,12 +302,24 @@ fn apply_unless(
 ) -> Result<Option<Vec<String>>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
-    if !addons::anything_on(&store) {
-        return match Applied::read(&store) {
-            Some(_) if busy() => Ok(None),
-            Some(_) => applied::restore(&store, &inputs).map(Some),
-            None => Ok(Some(Vec::new())),
+    if store.vanilla_active() {
+        let before = Applied::read(&store);
+        let placed = before.as_ref().is_some_and(|b| !b.files.is_empty());
+        if placed && busy() {
+            return Ok(None);
+        }
+        let lines = match before {
+            Some(_) => applied::restore(&store, &inputs)?,
+            None => Vec::new(),
         };
+        Applied {
+            game_dir: game_dir.to_path_buf(),
+            dir: dir.to_path_buf(),
+            files: Vec::new(),
+            inputs,
+        }
+        .write(&store)?;
+        return Ok(Some(lines));
     }
     let built = build::run(root, game_dir)?;
     if !built.problems.is_empty() {
@@ -318,7 +331,7 @@ fn apply_unless(
     }
     let mut lines = built.lines;
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
-    let wanted: Vec<Wanted> = built
+    let mut wanted: Vec<Wanted> = built
         .files
         .into_iter()
         .map(|p| Wanted {
@@ -326,8 +339,33 @@ fn apply_unless(
             src: p.src,
         })
         .collect();
+    let natives: Vec<Wanted> = wanted
+        .iter()
+        .filter(|w| native::is_native(&w.name))
+        .cloned()
+        .collect();
+    let blocked = applied::foreign(&store, game_dir, dir, &natives)?;
+    if !blocked.is_empty() {
+        wanted.retain(|w| !native::is_native(&w.name));
+        lines.push(format!(
+            "warning: native capabilities are off: {} in the game's exe folder belongs to another mod, and the \
+             launcher never replaces another mod's files",
+            blocked
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
     Ok(Some(lines))
+}
+
+/// Whether the launcher's files in the copy in `game_dir` arm Swofty Std native: the last apply placed `arm.json`.
+pub fn armed(root: &Path, game_dir: &Path) -> bool {
+    let arm = native::win64_name(&format!("{}/{}", native::NATIVE_DIR, native::ARM_FILE));
+    Applied::read(&Store::new(root))
+        .is_some_and(|a| a.game_dir == game_dir && a.files.iter().any(|f| f.name == arm))
 }
 
 fn already_running(r: &Running) -> Error {
@@ -411,6 +449,22 @@ pub fn start_with(
         applied: Applied::read(&store).map(|a| a.files).unwrap_or_default(),
     };
     crate::write_json(&dir.join(SESSION_FILE), &session)?;
+    let mut placed = Vec::new();
+    if armed(root, game_dir) {
+        let grant = native::start_session(game_dir, &dir, now)?;
+        note(ClientNote::Log(format!(
+            "native: {} names the session folder for native.log{}",
+            grant.display(),
+            match native::read_grant(game_dir)
+                .map(|g| g.capabilities)
+                .unwrap_or_default()
+            {
+                caps if caps.is_empty() => String::new(),
+                caps => format!(" and grants {} for this session", caps.join(", ")),
+            }
+        )));
+        placed.push(grant);
+    }
     let since = SystemTime::now();
     match route {
         Route::Steam(install) => {
@@ -478,10 +532,81 @@ pub fn start_with(
         process: Process::Found(Followed::new(pid, EXE)),
         session: dir,
         exe: game_dir.join(INNER_EXE),
-        placed: Vec::new(),
+        placed,
         record: None,
         serving: bridge.map(Serving::new),
     })
+}
+
+/// F1 Manager 2024 as a launch option change names it.
+pub const APP: steam::options::App = steam::options::App {
+    id: APP_ID,
+    name: "F1 Manager 2024",
+    running: || running().first().map(|r| r.pid),
+};
+
+/// Whether an addon on in `root` asks for a native capability this launcher knows.
+pub fn native_asked(root: &Path) -> bool {
+    Store::new(root).on().iter().any(|a| {
+        a.manifest
+            .native
+            .iter()
+            .any(|n| native::CAPABILITIES.contains(&n.as_str()))
+    })
+}
+
+/// The Steam install whose launch options for the copy in `game_dir` still need [`native::with_override`]: on
+/// Linux, for a copy Steam installed, when an addon on asks for native capabilities and the native files are
+/// installed with this launcher, while some Steam user's options lack it.
+pub fn needs_override(root: &Path, game_dir: &Path) -> Option<GameInstall> {
+    if cfg!(windows) || !native_asked(root) || native::find_dist().is_none() {
+        return None;
+    }
+    let install = steam::copy_in(APP_ID, game_dir, &steam::steam_roots())
+        .filter(|i| client::can_applaunch(&i.steam_root))?;
+    override_missing(&install.steam_root).then_some(install)
+}
+
+/// Whether some Steam user of `steam_root` has launch options for the game without [`native::with_override`].
+pub fn override_missing(steam_root: &Path) -> bool {
+    steam::plan_launch_options(steam_root, APP_ID, |o| Ok(native::with_override(o)))
+        .is_ok_and(|plan| plan.iter().any(|c| c.before != c.after))
+}
+
+/// The change Play needs first for the copy in `game_dir`: on Linux, the Steam launch option that has Proton load
+/// the native loader ([`needs_override`]).
+pub fn setup(root: &Path, game_dir: &Path) -> Result<Option<Setup>> {
+    if let Some(r) = running().first() {
+        return Err(already_running(r));
+    }
+    let Some(install) = needs_override(root, game_dir) else {
+        return Ok(None);
+    };
+    let mut client = steam::options::HereClient {
+        steam_root: install.steam_root,
+        app: APP,
+    };
+    let restarts = steam::options::Client::running(&mut client);
+    if let Some(why) = steam::options::Client::busy(&mut client).filter(|_| restarts) {
+        return Err(Error::Other(why));
+    }
+    Ok(Some(Setup::SteamLaunchOption { restarts }))
+}
+
+/// Makes the change [`setup`] names: every Steam user's launch options for the game get the version override, with
+/// Steam closed for the change and started again after.
+pub fn set_up(root: &Path, game_dir: &Path, note: Note<'_>) -> Result<()> {
+    let Some(install) = needs_override(root, game_dir) else {
+        return Ok(());
+    };
+    let mut client = steam::options::HereClient {
+        steam_root: install.steam_root.clone(),
+        app: APP,
+    };
+    steam::options::change_options(&install.steam_root, &APP, &mut client, note, |o| {
+        Ok(native::with_override(o))
+    })
+    .map(|_| ())
 }
 
 /// The copy Play uses for the data folder `root`.
@@ -518,15 +643,25 @@ pub fn tidy_with(
     if !running().is_empty() {
         return Vec::new();
     }
+    let mut lines = settle_room(root);
     let _held = match APPLYING.try_lock() {
         Ok(held) => held,
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
-        Err(TryLockError::WouldBlock) => return Vec::new(),
+        Err(TryLockError::WouldBlock) => return lines,
     };
-    let mut lines = applied::settle(&store);
+    lines.extend(applied::settle(&store));
     let Some(copy) = copy else {
         return lines;
     };
+    if native::stale_grant(copy, crate::catalog::now_secs()) {
+        match native::revoke_grant(copy) {
+            Ok(_) => lines.push(format!(
+                "took the session grant a start left out of {}",
+                native::grant_path(copy).display()
+            )),
+            Err(e) => lines.push(format!("could not take the session grant out: {e}")),
+        }
+    }
     let dir = match stale(&store, copy, place) {
         Ok(Some(dir)) => dir,
         Ok(None) => return lines,
@@ -543,13 +678,16 @@ pub fn tidy_with(
     lines
 }
 
+/// Settles a multiplayer session that ended while the launcher wasn't watching: the room's career goes into its
+/// slot and the player's own autosave comes back.
+fn settle_room(root: &Path) -> Vec<String> {
+    super::multiplayer::settle(root)
+}
+
 /// The folder `place` keeps the files of `copy` in when what Play would place there differs from what it placed last,
-/// `None` when nothing changed or nothing was ever placed and nothing is on.
+/// `None` when nothing changed.
 fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
     let before = Applied::read(store);
-    if before.is_none() && !addons::anything_on(store) {
-        return Ok(None);
-    }
     let dir = place.dir(copy)?;
     let inputs = addons::inputs(store, copy, &dir, &launcher());
     Ok((!before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy)).then_some(dir))
@@ -603,7 +741,16 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
 pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     let store = Store::new(root);
     let mut lines = vec![format!("copy {}", game_dir.display())];
-    let built = build::run(root, game_dir)?;
+    let on = !store.vanilla_active();
+    let built = if on {
+        build::run(root, game_dir)?
+    } else {
+        lines.push(format!(
+            "profile {}: the game starts without addons",
+            crate::profile::VANILLA
+        ));
+        build::Built::default()
+    };
     lines.extend(built.lines);
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     if !built.problems.is_empty() {
@@ -618,9 +765,8 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     );
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
-    let on = addons::anything_on(&store);
-    for p in built.files.iter().filter(|_| on) {
-        let path = mods.join(&p.name);
+    for p in &built.files {
+        let path = applied::target(game_dir, &mods, &p.name);
         let kept = before.as_ref().is_some_and(|b| {
             b.files_dir() == mods
                 && b.files.iter().any(|f| {
@@ -637,10 +783,16 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     }
     if let Some(b) = &before {
         for f in &b.files {
-            if !on || b.files_dir() != mods || !built.files.iter().any(|p| p.name == f.name) {
-                lines.push(format!("take out {}", b.files_dir().join(&f.name).display()));
+            if b.files_dir() != mods || !built.files.iter().any(|p| p.name == f.name) {
+                lines.push(format!("take out {}", b.target(&f.name).display()));
             }
         }
+    }
+    if on && built.files.iter().any(|p| native::is_native(&p.name)) {
+        lines.push(format!(
+            "write {} for the session (its folder for native.log, and a room's session grant)",
+            native::grant_path(game_dir).display()
+        ));
     }
     lines.push(match route(game_dir, how) {
         Ok(Route::Steam(install)) => {

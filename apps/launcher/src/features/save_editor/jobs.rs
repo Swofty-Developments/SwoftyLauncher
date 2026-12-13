@@ -14,6 +14,7 @@ use swofty_core::games::f1_manager_24::career::{loc, names};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
+use super::gate::{Stamp, running_text};
 use super::{BulkEdit, CellEdit, EditAt, Layout, Opened, Pictures, Place};
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
@@ -79,9 +80,11 @@ impl Shell {
                             started.elapsed().as_millis()
                         ));
                         this.save_editor.cell = None;
+                        this.save_editor.gate.saved_over = false;
                         this.save_editor.open = Some(Opened::new(path, career));
                         this.career_clear_search(window, cx);
                         this.career_read_pictures(cx);
+                        this.career_read_customs(cx);
                     }
                     Err(e) => {
                         crate::app::app_log::action("open a career save").failed(&e);
@@ -153,10 +156,11 @@ impl Shell {
                 match read {
                     Ok(read) => {
                         crate::app::app_log::note(&format!(
-                            "db editor: read {} faces, {} logos and {} flags from the game in {} ms",
+                            "db editor: read {} faces, {} logos, {} flags and {} track photos from the game in {} ms",
                             read.faces.len(),
                             read.logos.len(),
                             read.flags.len(),
+                            read.tracks.len(),
                             started.elapsed().as_millis()
                         ));
                         if let Some(open) = this.save_editor.open.as_mut().filter(|o| o.name == name) {
@@ -181,6 +185,7 @@ impl Shell {
         }
         self.save_editor.open = None;
         self.save_editor.cell = None;
+        self.save_editor.gate.saved_over = false;
         self.list_career_saves(cx);
         cx.notify();
     }
@@ -193,6 +198,7 @@ impl Shell {
             return;
         }
         let table = matches!(open.place, Place::Table(_)) || matches!(place, Place::Table(_));
+        let calendar = place == Place::Section("calendar");
         open.place = place;
         open.offset = 0;
         open.person = None;
@@ -206,6 +212,9 @@ impl Shell {
             .scroll_to_item(0, ScrollStrategy::Top);
         if table {
             self.career_clear_search(window, cx);
+        }
+        if calendar {
+            self.career_read_customs(cx);
         }
         self.career_reload(cx);
     }
@@ -453,6 +462,11 @@ impl Shell {
         if !open.dirty() {
             return;
         }
+        if open.written_elsewhere() {
+            self.save_editor.gate.saved_over = true;
+            cx.notify();
+            return;
+        }
         let Some(mut career) = open.career.take() else {
             return;
         };
@@ -466,10 +480,7 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     let written = match saves::game_running() {
-                        true => Err(tr(
-                            "Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.",
-                        )
-                        .to_owned()),
+                        true => Err(running_text().to_owned()),
                         false => career.save(&root).map_err(|e| e.to_string()),
                     };
                     (career, written)
@@ -478,6 +489,9 @@ impl Shell {
             this.update(cx, |this, cx| {
                 this.save_editor.saving = false;
                 if let Some(open) = this.save_editor.open.as_mut() {
+                    if written.is_ok() {
+                        open.stamp = Stamp::of(&career.path);
+                    }
                     open.career = Some(career);
                 }
                 match written {
@@ -512,6 +526,9 @@ impl Shell {
 
     /// Starts setting the field `field` on every row the section shows.
     pub(crate) fn career_bulk_start(&mut self, field: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
         let input = cx.new(|cx| InputState::new(window, cx));
         input.update(cx, |s, cx| s.focus(window, cx));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
@@ -634,6 +651,9 @@ impl Shell {
                 return;
             };
             this.update(cx, |this, cx| {
+                if !this.save_editor.editable() {
+                    return;
+                }
                 let Some(career) = this.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
                     return;
                 };
@@ -699,6 +719,9 @@ impl Shell {
                 return;
             };
             this.update(cx, |this, cx| {
+                if !this.save_editor.editable() {
+                    return;
+                }
                 let Some(career) = this.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
                     return;
                 };

@@ -1,13 +1,14 @@
-//! The Library of a game that keeps its addons in its own store: each addon with its switch, its folder and
-//! Uninstall, the conflicts it loses with a way to pick it, installs from a file, a folder or a drop, and a clean page
-//! when there are none.
+//! What the Library shows on top of F1 25's for a game that keeps its addons in its own store: the Swofty card,
+//! that changes apply once the game closes, each addon's settings from its manifest and its option records, the
+//! conflicts it loses in the last build with a way to pick it, installs from a file or a folder, and the folder the
+//! addons are in.
 
 use crate::shell::Shell;
+use crate::shell::games::Side;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
-use crate::ui::theme::ScrollArea;
 use crate::ui::tokens::space::GUTTER;
-use crate::ui::{Callout, EmptyState, PageHeader, Toggle, badge, label};
+use crate::ui::{Callout, Toggle};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -15,12 +16,16 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::{Conflict, CoreOption, Installed, NotReady, Won};
+use swofty_core::games::{Conflict, CoreOption, NotReady, Setup, Won};
 use swofty_core::manifest::OptionType;
-use swofty_i18n::{tr, trf, trn};
+use swofty_i18n::{tr, trf};
 
 impl Shell {
-    fn side_install_button(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(crate) fn side_install_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let shell = cx.entity().downgrade();
         Button::new(id)
             .outline()
@@ -48,37 +53,50 @@ impl Shell {
             })
     }
 
-    pub(crate) fn game_addons_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let root = self.store.root.clone();
+    /// What shows over the list: that changes apply once the game closes while it runs, and the Swofty card.
+    pub(crate) fn side_library_notes(&self, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
-            return div().into_any_element();
+            return Vec::new();
         };
         let name = side.def.info.name;
-        let folder = side.shelf.addons_dir(&root);
-        let listing = side.listing.clone();
-        let on = side.on();
-        let core = self.side_core_card(name, &side.core_options, &side.core_problems, p, cx);
         let waits = side.waits.then(|| {
-            div().px(px(GUTTER)).pb(px(8.)).child(
-                Callout::info(trf!(
-                    "{game} is running. The addon changes you made apply when it closes.",
-                    game = name
-                ))
-                .icon(IconName::Clock)
-                .title(tr("Applies when the game closes")),
-            )
+            Callout::info(trf!(
+                "{game} is running. The addon changes you made apply when it closes.",
+                game = name
+            ))
+            .icon(IconName::Clock)
+            .title(tr("Applies when the game closes"))
+            .into_any_element()
         });
-        let subtitle = match listing.addons.len() {
-            0 => trf!("The addons you install for {game} show here", game = name),
-            n => trf!(
-                "{addons} for {game} · {on} on · loaded in this order at Play",
-                addons = trn(n, "{count} addon", "{count} addons"),
-                game = name,
-                on = on
-            ),
-        };
-        let open_folder = {
-            let folder = folder.clone();
+        let shown = side.core.is_some() || !side.core_problems.is_empty() || !side.core_options.is_empty();
+        let core = shown.then(|| self.side_core_card(side, p, cx));
+        waits
+            .into_iter()
+            .chain(core)
+            .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
+            .collect()
+    }
+
+    /// The folder the addons are in, under the list.
+    pub(crate) fn side_folder_line(&self, p: Palette) -> Option<AnyElement> {
+        let side = self.games.side()?;
+        let folder = side.shelf.addons_dir(&self.store.root);
+        Some(
+            div()
+                .px(px(GUTTER))
+                .pb(px(14.))
+                .text_size(px(12.))
+                .text_color(p.text_placeholder)
+                .child(trf!("Installed in {folder}", folder = folder.display()))
+                .into_any_element(),
+        )
+    }
+
+    /// Opens the folder the addons are in.
+    pub(crate) fn side_open_folder_button(&self) -> Option<Button> {
+        let side = self.games.side()?;
+        let folder = side.shelf.addons_dir(&self.store.root);
+        Some(
             Button::new("side-open-folder")
                 .ghost()
                 .icon(IconName::FolderOpen)
@@ -86,138 +104,90 @@ impl Shell {
                 .on_click(move |_, _, cx| {
                     std::fs::create_dir_all(&folder).ok();
                     crate::services::reveal::show(&folder, cx);
-                })
+                }),
+        )
+    }
+
+    /// How many settings the addon `id` has, from its manifest and its option records.
+    pub(crate) fn side_settings_count(&self, id: &str) -> usize {
+        self.games
+            .side()
+            .and_then(|s| s.addon_options.get(id))
+            .map_or(0, Vec::len)
+    }
+
+    /// The settings of the addon `id`: when they apply, Reset to defaults once one differs, and each one's control.
+    pub(crate) fn side_addon_settings(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let Some(side) = self.games.side() else {
+            return div().into_any_element();
         };
-        let actions = h_flex()
-            .gap(px(8.))
-            .child(open_folder)
-            .child(self.side_install_button("side-install", cx));
-        let header = PageHeader::new(trf!("{game} addons", game = name))
-            .subtitle(subtitle)
-            .actions(actions);
-        if listing.addons.is_empty() && listing.unreadable.is_empty() {
-            let browse = Button::new("side-empty-browse")
-                .primary()
-                .icon(IconName::Compass)
-                .label(tr("Open Discover"))
-                .on_click(cx.listener(|this, _, _, cx| this.open_page(crate::shell::Page::Browser, cx)));
-            return v_flex()
-                .size_full()
-                .child(header)
-                .children(waits)
-                .children(core.map(|card| div().px(px(GUTTER)).pb(px(8.)).child(card)))
-                .child(
-                    EmptyState::new(IconName::Puzzle, trf!("No {game} addons yet", game = name))
-                        .body(trf!(
-                            "Find addons for {game} in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.",
-                            game = name
-                        ))
-                        .action(
-                            h_flex()
-                                .gap(px(8.))
-                                .child(browse)
-                                .child(self.side_install_button("side-empty-install", cx)),
-                        ),
-                )
+        let Some(a) = side.listing.addons.iter().find(|a| a.manifest.id == id) else {
+            return div().into_any_element();
+        };
+        let m = &a.manifest;
+        let options = side.addon_options.get(id).cloned().unwrap_or_default();
+        if options.is_empty() {
+            return div()
+                .text_size(px(12.))
+                .text_color(p.text_muted)
+                .child(trf!("{addon} has no settings.", addon = m.name))
                 .into_any_element();
         }
-        let split = self.layout.content_width >= crate::features::addons::SPLIT_AT;
-        let picked = side
-            .open
-            .clone()
-            .filter(|id| listing.addons.iter().any(|a| &a.manifest.id == id));
-        let open = picked.clone().or_else(|| {
-            listing
-                .addons
-                .iter()
-                .find(|a| side.addon_options.contains_key(&a.manifest.id))
-                .map(|a| a.manifest.id.clone())
-        });
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for (i, a) in listing.addons.iter().enumerate() {
-            let selected = split && open.as_ref() == Some(&a.manifest.id);
-            let under = (!split && picked.as_ref() == Some(&a.manifest.id))
-                .then(|| self.side_addon_panel(a, true, p, cx));
-            rows.push(self.side_addon_row(i == 0, a, selected || under.is_some(), under, p, cx));
-        }
-        for (i, u) in listing.unreadable.iter().enumerate() {
-            rows.push(
-                self.row(rows.is_empty() && i == 0, false, p)
-                    .child(
-                        h_flex()
-                            .h(px(54.))
-                            .px(px(14.))
-                            .gap(px(12.))
-                            .child(badge(IconName::TriangleAlert, 34., p).text_color(p.warning))
-                            .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .child(div().text_size(px(14.)).child(u.id.clone()))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(p.warning)
-                                            .truncate()
-                                            .child(trf!("Can't be used: {why}", why = u.reason)),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-        let list = self.list_under("side-addons", core, rows, p);
-        let panel = open
-            .filter(|_| split)
-            .and_then(|id| listing.addons.iter().find(|a| a.manifest.id == id))
-            .map(|a| self.side_addon_panel(a, false, p, cx));
-        let body = match panel {
-            None => list.into_any_element(),
-            Some(panel) => h_flex()
-                .flex_1()
-                .min_h_0()
-                .items_start()
-                .child(v_flex().flex_1().min_w_0().h_full().child(list))
-                .child(
-                    div()
-                        .h_full()
-                        .flex_shrink_0()
-                        .pt(px(4.))
-                        .pb(px(24.))
-                        .pr(px(GUTTER))
-                        .child(panel),
-                )
-                .into_any_element(),
+        let owner = Owner::Addon(m.id.clone());
+        let applies = match a.enabled {
+            true => tr("Changes apply the next time the game starts").to_owned(),
+            false => trf!("Changes apply once {addon} is on", addon = m.name),
         };
         v_flex()
-            .size_full()
-            .child(header)
-            .children(waits)
-            .child(body)
+            .gap(px(8.))
             .child(
-                div()
-                    .px(px(GUTTER))
-                    .pb(px(14.))
-                    .text_size(px(12.))
-                    .text_color(p.text_placeholder)
-                    .child(trf!("Installed in {folder}", folder = folder.display())),
+                h_flex()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .text_color(p.text_placeholder)
+                            .child(applies),
+                    )
+                    .children(self.side_reset(&owner, &options, p, cx)),
             )
+            .child(self.side_option_rows(&owner, &options, p, cx))
             .into_any_element()
     }
 
-    /// The Swofty card: why Play would refuse the next build, then the game's own core options, each with its control
-    /// and description, and Reset to defaults once one differs from its default; none for a game whose core has no
-    /// options and nothing wrong.
-    fn side_core_card(
-        &self,
-        game: &str,
-        options: &[CoreOption],
-        problems: &[String],
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if options.is_empty() && problems.is_empty() {
-            return None;
-        }
+    /// How many lines [`conflict_lines`] gives the addon `id`.
+    pub(crate) fn side_conflicts(&self, id: &str) -> usize {
+        self.games.side().map_or(0, |s| {
+            conflict_lines(&s.listing.conflicts, id, &|a| a.to_owned()).len()
+        })
+    }
+
+    /// The addon's conflicts in the last build, each with Use this one or Undo pick.
+    pub(crate) fn side_conflicts_block(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let lines = self.side_conflict_lines(id, p, cx);
+        v_flex()
+            .gap(px(8.))
+            .child(crate::ui::label(tr("CONFLICTS"), p))
+            .map(|d| match lines.is_empty() {
+                true => d.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .child(tr("No conflicts with other addons")),
+                ),
+                false => d.children(lines),
+            })
+            .into_any_element()
+    }
+
+    /// The Swofty card: the Swofty Core that loads the game's addons, its version, its folder and a way to take the
+    /// files Play placed back out, why Play would refuse the next build, then the core's own options, each with its
+    /// control and description, and Reset to defaults once one differs from its default.
+    fn side_core_card(&self, side: &Side, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let game = side.def.info.name;
+        let (options, problems) = (&side.core_options, &side.core_problems);
         let refused = (!problems.is_empty()).then(|| {
             Callout::error(problems.join("\n"))
                 .icon(IconName::TriangleAlert)
@@ -225,39 +195,80 @@ impl Shell {
         });
         let reset = self.side_reset(&Owner::Core, options, p, cx);
         let rows = (!options.is_empty()).then(|| self.side_option_rows(&Owner::Core, options, p, cx));
-        Some(
-            v_flex()
-                .gap(px(8.))
-                .child(
-                    h_flex()
-                        .gap(px(12.))
-                        .items_end()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(tr("Swofty")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(p.text_placeholder)
-                                        .child(trf!(
-                                            "Settings of the Swofty Core that loads your {game} addons",
-                                            game = game
-                                        )),
-                                ),
-                        )
-                        .children(reset),
+        let about = match options.is_empty() {
+            true => trf!("The Swofty Core that loads your {game} addons", game = game),
+            false => trf!(
+                "Settings of the Swofty Core that loads your {game} addons",
+                game = game
+            ),
+        };
+        let version = side
+            .core_version()
+            .map(|v| trf!("Swofty Core {version}", version = v));
+        let folder = side.core.clone().map(|dir| {
+            Button::new("side-core-folder")
+                .ghost()
+                .small()
+                .icon(IconName::FolderOpen)
+                .label(tr("Open folder"))
+                .on_click(move |_, _, cx| crate::services::reveal::show(&dir, cx))
+        });
+        let undo = match &side.made_setup {
+            Some(Setup::KeptFiles { outside, .. }) => {
+                let game = side.game();
+                Some(
+                    Button::new("side-core-undo")
+                        .outline()
+                        .small()
+                        .label(match outside {
+                            true => tr("Remove addon files"),
+                            false => tr("Restore game files"),
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)),
+                        ),
                 )
-                .children(refused)
-                .children(rows)
-                .into_any_element(),
-        )
+            }
+            _ => None,
+        };
+        v_flex()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_end()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .items_baseline()
+                                    .child(
+                                        div()
+                                            .text_size(px(14.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(tr("Swofty")),
+                                    )
+                                    .children(version.map(|v| {
+                                        div().text_size(px(12.)).text_color(p.text_placeholder).child(v)
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_placeholder)
+                                    .child(about),
+                            ),
+                    )
+                    .children(reset)
+                    .children(folder)
+                    .children(undo),
+            )
+            .children(refused)
+            .children(rows)
+            .into_any_element()
     }
 
     /// Reset to defaults for `options`, once one of them differs from its default.
@@ -397,342 +408,24 @@ impl Shell {
         }
     }
 
-    /// The open addon's panel: its name and what it is over its settings beside the list on wide pages, or only
-    /// its settings under its row (`inline`) on narrow ones.
-    fn side_addon_panel(
+    /// The addon `id`'s lines from [`conflict_lines`], each with its button; its registry and id show on hover.
+    pub(crate) fn side_conflict_lines(
         &self,
-        a: &Installed,
-        inline: bool,
+        id: &str,
         p: Palette,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let m = &a.manifest;
-        let options = self
-            .games
-            .side()
-            .and_then(|s| s.addon_options.get(&m.id))
-            .cloned()
-            .unwrap_or_default();
-        let owner = Owner::Addon(m.id.clone());
-        let settings = match options.is_empty() {
-            true => div()
-                .text_size(px(12.))
-                .text_color(p.text_muted)
-                .child(trf!("{addon} has no settings.", addon = m.name))
-                .into_any_element(),
-            false => {
-                let applies = match a.enabled {
-                    true => tr("Changes apply the next time the game starts").to_owned(),
-                    false => trf!("Changes apply once {addon} is on", addon = m.name),
-                };
-                v_flex()
-                    .gap(px(8.))
-                    .child(
-                        h_flex()
-                            .gap(px(12.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(12.))
-                                    .text_color(p.text_placeholder)
-                                    .child(applies),
-                            )
-                            .children(self.side_reset(&owner, &options, p, cx)),
-                    )
-                    .child(self.side_option_rows(&owner, &options, p, cx))
-                    .into_any_element()
-            }
-        };
-        if inline {
-            return v_flex()
-                .px(px(20.))
-                .pt(px(14.))
-                .pb(px(18.))
-                .bg(p.surface)
-                .border_t_1()
-                .border_color(p.border_variant)
-                .child(settings)
-                .into_any_element();
-        }
-        let author = (!m.author.is_empty()).then(|| trf!("by {author}", author = m.author));
-        let head = v_flex()
-            .flex_shrink_0()
-            .px(px(18.))
-            .pt(px(16.))
-            .pb(px(14.))
-            .gap(px(6.))
-            .border_b_1()
-            .border_color(p.border_variant)
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .items_baseline()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(m.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(12.))
-                            .text_color(p.text_placeholder)
-                            .child(m.version.to_string()),
-                    )
-                    .children(author.map(|a| {
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(12.))
-                            .text_color(p.text_placeholder)
-                            .child(a)
-                    })),
-            )
-            .children(m.description.clone().filter(|d| !d.trim().is_empty()).map(|d| {
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(p.text_muted)
-                    .child(d)
-            }));
-        v_flex()
-            .w(px(crate::features::addons::panel_fit::panel_width(
-                self.layout.content_width,
-            )))
-            .flex_shrink_0()
-            .h_full()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .overflow_hidden()
-            .child(head)
-            .child(
-                div().flex_1().min_h_0().child(
-                    v_flex()
-                        .size_full()
-                        .p(px(18.))
-                        .gap(px(10.))
-                        .child(label(tr("SETTINGS"), p))
-                        .child(settings)
-                        .scroll_y(SharedString::from(format!("side-panel-{}", m.id))),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn side_addon_row(
-        &self,
-        first: bool,
-        a: &Installed,
-        selected: bool,
-        under: Option<AnyElement>,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let m = &a.manifest;
-        let id = m.id.clone();
-        let icon = a
-            .icon
-            .as_ref()
-            .and_then(|path| std::fs::read(path).ok())
-            .map(|bytes| std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-        let icon = match icon {
-            Some(image) => div()
-                .size(px(34.))
-                .flex_shrink_0()
-                .rounded(px(8.))
-                .overflow_hidden()
-                .child(img(image).size_full())
-                .into_any_element(),
-            None => badge(IconName::Puzzle, 34., p).into_any_element(),
-        };
-        let author = (!m.author.is_empty()).then(|| trf!("by {author}", author = m.author));
-        let conflicts = self.side_conflict_lines(&id, p, cx);
-        let stock = a.not_ready.iter().map(|why| {
-            h_flex()
-                .gap(px(6.))
-                .min_w_0()
-                .text_size(px(12.))
-                .text_color(p.warning)
-                .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
-                .child(div().min_w_0().truncate().child(not_ready_text(why)))
-                .into_any_element()
-        });
-        let used = crate::features::levels::used_text(self.levels_using(&m.id));
-        let toggle = {
-            let id = id.clone();
-            Toggle::new(format!("side-toggle-{id}"), a.enabled).on_change(
-                cx.listener(move |this, on: &bool, window, cx| this.set_side_addon(&id, *on, window, cx)),
-            )
-        };
-        let menu = {
-            let (shell, dir, id) = (cx.entity().downgrade(), a.dir.clone(), id.clone());
-            Button::new(format!("side-menu-{id}"))
-                .ghost()
-                .icon(IconName::Ellipsis)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    let (dir, shell, id) = (dir.clone(), shell.clone(), id.clone());
-                    menu.item(
-                        PopupMenuItem::new(tr("Open folder"))
-                            .icon(IconName::FolderOpen)
-                            .on_click(move |_, _, cx| crate::services::reveal::show(&dir, cx)),
-                    )
-                    .separator()
-                    .item(
-                        PopupMenuItem::new(tr("Uninstall"))
-                            .icon(IconName::Trash)
-                            .on_click(move |_, window, cx| {
-                                shell
-                                    .update(cx, |s, cx| s.confirm_uninstall_side_addon(&id, window, cx))
-                                    .ok();
-                            }),
-                    )
-                })
-        };
-        let open = id.clone();
-        self.row(first, false, p)
-            .child(
-                h_flex()
-                    .id(SharedString::from(format!("side-row-{id}")))
-                    .relative()
-                    .min_h(px(62.))
-                    .px(px(14.))
-                    .py(px(8.))
-                    .gap(px(12.))
-                    .cursor_pointer()
-                    .map(|d| match selected {
-                        true => d.bg(p.selected).child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(3.))
-                                .bg(p.accent),
-                        ),
-                        false => d.hover(move |s| s.bg(p.hover)),
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_side_addon(&open, cx)))
-                    .child(icon)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .text_size(px(14.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .when(!a.enabled, |d| d.text_color(p.text_muted))
-                                            .child(m.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(p.text_placeholder)
-                                            .child(m.version.to_string()),
-                                    )
-                                    .children(author.map(|a| {
-                                        div().text_size(px(12.)).text_color(p.text_placeholder).child(a)
-                                    }))
-                                    .when(a.level_content, |d| {
-                                        d.child(crate::features::levels::level_content_tag(p))
-                                    }),
-                            )
-                            .children(
-                                used.map(|u| div().text_size(px(12.)).text_color(p.tab_levels).child(u)),
-                            )
-                            .children(m.description.clone().map(|d| {
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(p.text_muted)
-                                    .truncate()
-                                    .child(d)
-                            }))
-                            .children(stock)
-                            .children(conflicts),
-                    )
-                    .child(menu)
-                    .child(toggle),
-            )
-            .children(under)
-            .into_any_element()
-    }
-
-    /// A line for each conflict the addon `id` loses in the last build, with a button that gives it the target, and
-    /// for each one it has because the player picked it, with a button that takes the pick back. A track slot two
-    /// addons take shows on both, since only one of the tracks is in the game. The line names the target in words;
-    /// its registry and id show on hover.
-    fn side_conflict_lines(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    ) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
-        let name_of = |addon: &str| {
-            side.listing
-                .addons
-                .iter()
-                .find(|a| a.manifest.id == addon)
-                .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
-        };
-        let mine =
-            |c: &&Conflict| c.lost_by(id) || (c.winner == id && (c.by == Won::Pick || c.registry == "track"));
-        side.listing
-            .conflicts
-            .iter()
-            .filter(mine)
+        let name_of = |addon: &str| side_name(side, addon);
+        conflict_lines(&side.listing.conflicts, id, &name_of)
+            .into_iter()
             .enumerate()
-            .map(|(n, c)| {
-                let lost = c.lost_by(id);
-                let thing = conflict_thing(c);
-                let others = || {
-                    c.addons
-                        .iter()
-                        .filter(|a| **a != c.winner)
-                        .map(|a| name_of(a.as_str()))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                };
-                let picked = (c.by == Won::Pick).then(|| (tr("Undo pick"), None));
-                let (text, button) = match (lost, c.registry == "track") {
-                    (true, true) => (
-                        trf!(
-                            "Not in the game: {winner} takes the {thing} too. Turn one of them off",
-                            winner = name_of(&c.winner),
-                            thing = thing
-                        ),
-                        Some((tr("Use this one"), Some(id.to_owned()))),
-                    ),
-                    (true, false) => (
-                        trf!(
-                            "Its {thing} is replaced by {winner}'s",
-                            thing = thing,
-                            winner = name_of(&c.winner)
-                        ),
-                        Some((tr("Use this one"), Some(id.to_owned()))),
-                    ),
-                    (false, true) => (
-                        trf!(
-                            "{others} takes the {thing} too and is not in the game. Turn one of them off",
-                            others = others(),
-                            thing = thing
-                        ),
-                        picked,
-                    ),
-                    (false, false) => (
-                        trf!("Its {thing} is used because you picked it", thing = thing),
-                        picked,
-                    ),
-                };
-                let raw: SharedString = format!("{} {}", c.registry, c.target).into();
-                let key = c.key();
-                let button = button.map(|(label, pick)| {
+            .map(|(n, line)| {
+                let raw: SharedString = line.raw.into();
+                let key = line.key;
+                let button = line.button.map(|(label, pick)| {
                     Button::new(SharedString::from(format!("side-pick-{id}-{n}")))
                         .ghost()
                         .xsmall()
@@ -741,19 +434,24 @@ impl Shell {
                             this.pick_side_conflict(&key, pick.as_deref(), window, cx)
                         }))
                 });
-                let warn = lost || c.registry == "track";
                 h_flex()
                     .gap(px(6.))
+                    .items_start()
                     .min_w_0()
                     .text_size(px(12.))
-                    .text_color(if warn { p.warning } else { p.text_muted })
-                    .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
+                    .text_color(if line.warn { p.warning } else { p.text_muted })
+                    .child(
+                        div()
+                            .pt(px(2.))
+                            .flex_shrink_0()
+                            .child(Icon::new(IconName::TriangleAlert).size(px(12.))),
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("side-conflict-{id}-{n}")))
+                            .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .child(text)
+                            .child(line.text)
                             .tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx)),
                     )
                     .children(button)
@@ -761,6 +459,126 @@ impl Shell {
             })
             .collect()
     }
+
+    /// The native capabilities the side game's addon `id` asks for (F1 Manager 2024's Swofty Std native), for its
+    /// row.
+    pub(crate) fn side_native(&self, id: &str) -> Vec<String> {
+        self.games
+            .side()
+            .and_then(|side| side.listing.addons.iter().find(|a| a.manifest.id == id))
+            .map(|a| a.native.clone())
+            .unwrap_or_default()
+    }
+
+    /// Why the side game's addon `id` isn't ready to play, though it is whole, a line each, for its row.
+    pub(crate) fn side_not_ready(&self, id: &str) -> Vec<String> {
+        self.games
+            .side()
+            .and_then(|side| side.listing.addons.iter().find(|a| a.manifest.id == id))
+            .map(|a| a.not_ready.iter().map(not_ready_text).collect())
+            .unwrap_or_default()
+    }
+
+    /// The warnings of the addon `id`'s conflicts in the last build, for its row: the ones it loses and the track
+    /// slots it shares.
+    pub(crate) fn side_warnings(&self, id: &str) -> Vec<String> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        let name_of = |addon: &str| side_name(side, addon);
+        conflict_lines(&side.listing.conflicts, id, &name_of)
+            .into_iter()
+            .filter(|l| l.warn)
+            .map(|l| l.text)
+            .collect()
+    }
+}
+
+/// The name of the side game's addon `addon`, else its id.
+fn side_name(side: &Side, addon: &str) -> String {
+    side.listing
+        .addons
+        .iter()
+        .find(|a| a.manifest.id == addon)
+        .map_or_else(|| addon.to_owned(), |a| a.manifest.name.clone())
+}
+
+/// One conflict as the Library shows it on an addon: what it says, whether it is a warning, and its button, a label
+/// and the addon the pick gives the target to (`None` takes the pick back).
+#[derive(Debug, PartialEq)]
+pub(crate) struct ConflictLine {
+    pub(crate) text: String,
+    pub(crate) warn: bool,
+    pub(crate) button: Option<(&'static str, Option<String>)>,
+    pub(crate) key: String,
+    pub(crate) raw: String,
+}
+
+/// A line for each conflict the addon `id` loses, with Use this one, and for each one it has because the player
+/// picked it, with Undo pick. A track slot two addons take shows on both, since only one of the tracks is in the
+/// game. The line names the target in words.
+pub(crate) fn conflict_lines(
+    conflicts: &[Conflict],
+    id: &str,
+    name_of: &dyn Fn(&str) -> String,
+) -> Vec<ConflictLine> {
+    let mine =
+        |c: &&Conflict| c.lost_by(id) || (c.winner == id && (c.by == Won::Pick || c.registry == "track"));
+    conflicts
+        .iter()
+        .filter(mine)
+        .map(|c| {
+            let lost = c.lost_by(id);
+            let track = c.registry == "track";
+            let thing = conflict_thing(c);
+            let others = || {
+                c.addons
+                    .iter()
+                    .filter(|a| **a != c.winner)
+                    .map(|a| name_of(a.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let picked = (c.by == Won::Pick).then(|| (tr("Undo pick"), None));
+            let (text, button) = match (lost, track) {
+                (true, true) => (
+                    trf!(
+                        "Not in the game: {winner} takes the {thing} too. Turn one of them off",
+                        winner = name_of(&c.winner),
+                        thing = thing
+                    ),
+                    Some((tr("Use this one"), Some(id.to_owned()))),
+                ),
+                (true, false) => (
+                    trf!(
+                        "Its {thing} is replaced by {winner}'s",
+                        thing = thing,
+                        winner = name_of(&c.winner)
+                    ),
+                    Some((tr("Use this one"), Some(id.to_owned()))),
+                ),
+                (false, true) => (
+                    trf!(
+                        "{others} takes the {thing} too and is not in the game. Turn one of them off",
+                        others = others(),
+                        thing = thing
+                    ),
+                    picked,
+                ),
+                (false, false) => (
+                    trf!("Its {thing} is used because you picked it", thing = thing),
+                    picked,
+                ),
+            };
+            ConflictLine {
+                text,
+                warn: lost || track,
+                button,
+                key: c.key(),
+                raw: format!("{} {}", c.registry, c.target),
+            }
+        })
+        .collect()
 }
 
 /// Whose options a control in the Library sets: the game's own core's, or one addon's.
@@ -856,7 +674,7 @@ fn lower_first(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{conflict_thing, not_ready_text};
+    use super::{ConflictLine, conflict_lines, conflict_thing, not_ready_text};
     use swofty_core::games::NotReady;
     use swofty_core::games::{Conflict, Won};
 
@@ -909,5 +727,66 @@ mod tests {
             conflict_thing(&conflict("weather.preset", "big_storm")),
             "big storm"
         );
+    }
+
+    #[test]
+    fn two_tracks_in_one_slot_warn_on_both_and_the_one_left_out_can_take_it() {
+        let slot = Conflict {
+            registry: "track".into(),
+            target: "sochi".into(),
+            addons: vec!["you.reverse".into(), "me.ricard".into()],
+            winner: "me.ricard".into(),
+            by: Won::LoadOrder,
+        };
+        let name = |id: &str| match id {
+            "you.reverse" => "Bahrain Reverse".to_owned(),
+            "me.ricard" => "Paul Ricard".to_owned(),
+            other => other.to_owned(),
+        };
+        let conflicts = [slot];
+        assert_eq!(
+            conflict_lines(&conflicts, "you.reverse", &name),
+            [ConflictLine {
+                text: "Not in the game: Paul Ricard takes the Sochi track slot too. Turn one of them off"
+                    .into(),
+                warn: true,
+                button: Some(("Use this one", Some("you.reverse".into()))),
+                key: "track/sochi".into(),
+                raw: "track sochi".into(),
+            }]
+        );
+        assert_eq!(
+            conflict_lines(&conflicts, "me.ricard", &name),
+            [ConflictLine {
+                text: "Bahrain Reverse takes the Sochi track slot too and is not in the game. Turn one of them off"
+                    .into(),
+                warn: true,
+                button: None,
+                key: "track/sochi".into(),
+                raw: "track sochi".into(),
+            }]
+        );
+        assert!(conflict_lines(&conflicts, "someone.else", &name).is_empty());
+    }
+
+    #[test]
+    fn a_lost_element_offers_the_pick_and_a_picked_one_offers_it_back() {
+        let lost = conflict("ui.element", "race.fastest_lap");
+        let name = |id: &str| id.to_uppercase();
+        let lines = conflict_lines(std::slice::from_ref(&lost), "a", &name);
+        assert_eq!(lines[0].text, "Its fastest lap banner is replaced by B's");
+        assert_eq!(lines[0].button, Some(("Use this one", Some("a".into()))));
+        assert!(conflict_lines(std::slice::from_ref(&lost), "b", &name).is_empty());
+        let picked = Conflict {
+            by: Won::Pick,
+            ..lost
+        };
+        let lines = conflict_lines(std::slice::from_ref(&picked), "b", &name);
+        assert_eq!(
+            lines[0].text,
+            "Its fastest lap banner is used because you picked it"
+        );
+        assert!(!lines[0].warn);
+        assert_eq!(lines[0].button, Some(("Undo pick", None)));
     }
 }

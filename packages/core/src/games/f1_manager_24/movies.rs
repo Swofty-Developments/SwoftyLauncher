@@ -4,15 +4,15 @@
 //! its own paks; the stock file stays as it is. On Windows that file is the record's H.264 MP4. Under Proton an
 //! H.264 video Valve has no transcode of plays as Proton's colour-bars test pattern, while a WebM (VP9 + Opus) at
 //! the same path plays through Wine's GStreamer, so on Linux the build takes the record's `webm` instead. Records
-//! come in settled: one per key. The core's Swofty startup intro is the `startup` movie while its `startup_intro`
-//! option is on and no addon's `startup` record is used, so any addon's beats it without a conflict.
+//! come in settled: one per key. The core's Swofty startup intro is the `startup` movie whenever no addon's
+//! `startup` record is used, so any addon's beats it without a conflict.
 
 #[cfg(test)]
 mod tests;
 
 use std::path::Path;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::build::apply::{Applier, Ctx, Out};
 use super::build::records::{self, Record};
@@ -21,10 +21,6 @@ use crate::{Error, Result};
 
 pub const REGISTRY: &str = "movie";
 
-/// The core's id, under which its option values are kept like an addon's.
-pub const CORE_ID: &str = swofty_addon::CORE_ID;
-/// The core's option for its startup intro: [`ON_BY_DEFAULT`] until the player sets it.
-pub const STARTUP_INTRO: &str = "startup_intro";
 /// The key of the movie the game plays when it starts.
 pub const STARTUP: &str = "startup";
 
@@ -85,32 +81,6 @@ pub fn is_webm(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
 }
 
-/// Whether the startup intro is on until the player sets it: on everywhere, Proton included, where the WebM intro
-/// plays at the title movie's path and the game moves on to the main menu after it.
-pub const ON_BY_DEFAULT: bool = true;
-
-/// The core's options, as a manifest lists them.
-pub fn core_options() -> Vec<Value> {
-    let description = "Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game \
-                       starts. Another addon that replaces the startup movie takes its place. Applies the next time \
-                       you press Play.";
-    vec![json!({
-        "id": STARTUP_INTRO,
-        "type": "toggle",
-        "label": "Swofty startup intro",
-        "description": description,
-        "default": ON_BY_DEFAULT,
-        "multiplayer": "cosmetic"
-    })]
-}
-
-/// Whether the core's startup intro is on with the core option values `set` the player set.
-pub fn intro_on(set: &Map<String, Value>) -> bool {
-    set.get(STARTUP_INTRO)
-        .and_then(Value::as_bool)
-        .unwrap_or(ON_BY_DEFAULT)
-}
-
 /// Whether a record's `when` holds for its addon's option `values`; a record without one always does.
 pub fn when_holds(data: &Value, values: &Map<String, Value>) -> bool {
     let Some(when) = data.get("when") else {
@@ -158,12 +128,11 @@ impl Applier for Movies {
                 )),
             }
         }
-        if !taken.contains(&STARTUP) && intro_on(cx.core) {
+        if !taken.contains(&STARTUP) {
             let startup = Movie::by_key(STARTUP).expect("the catalogue has the startup movie");
             out.files.push((startup.path.to_owned(), INTRO.to_vec()));
-            out.lines.push(format!(
-                "movie {STARTUP}: the Swofty startup intro ({CORE_ID} option {STARTUP_INTRO})"
-            ));
+            out.lines
+                .push(format!("movie {STARTUP}: the Swofty startup intro"));
         }
     }
 }

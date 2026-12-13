@@ -593,6 +593,7 @@ mod tests {
             icon: None,
             level_content: true,
             not_ready: Vec::new(),
+            native: Vec::new(),
         }
     }
 

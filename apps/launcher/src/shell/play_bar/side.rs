@@ -202,6 +202,10 @@ impl Shell {
             0 => tr("No addons on").to_owned(),
             on => trn(on, "{count} addon on", "{count} addons on"),
         };
+        let addons = match self.prefs.use_profiles {
+            true => format!("{} · {addons}", side.library.profile.name),
+            false => addons,
+        };
         let line = |row: Div, colour: Hsla, text: String| {
             row.text_color(p.text_muted)
                 .child(dot(colour))
@@ -220,10 +224,13 @@ impl Shell {
             SideState::Stopping => line(row, p.warning, tr("Closing the game…").to_owned()),
             SideState::Starting => {
                 let text = match side.stage() {
-                    Some(stage) => tr(stage),
-                    None => tr("Starting with the Swofty Core…"),
+                    Some(stage) => tr(stage).to_owned(),
+                    None if self.prefs.use_profiles => {
+                        trf!("Starting with profile {name}…", name = side.library.profile.name)
+                    }
+                    None => tr("Starting with the Swofty Core…").to_owned(),
                 };
-                line(row, p.accent, text.to_owned())
+                line(row, p.accent, text)
             }
             _ if side.notice.is_some() => {
                 launch_failed(row, side.notice.as_deref().unwrap_or_default(), p).into_any_element()
@@ -236,12 +243,7 @@ impl Shell {
                 )))
                 .into_any_element(),
             SideState::Ready => {
-                let core = side
-                    .core
-                    .as_deref()
-                    .map(|d| swofty_core::games::overcooked_2::core_dir::CoreDir(d.to_path_buf()).versions())
-                    .and_then(|v| v.core);
-                let text = match (&side.ended, core) {
+                let text = match (&side.ended, side.core_version()) {
                     (Some(e), _) if !e.failed.is_empty() => trf!(
                         "{addons} · {count} failed to load last time",
                         addons = addons,

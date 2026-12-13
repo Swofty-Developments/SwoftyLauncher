@@ -4,10 +4,14 @@
 
 mod car;
 mod desk;
+mod gate;
 mod grid;
 mod jobs;
 mod page;
 mod people;
+mod swap;
+
+pub(crate) use page::describe;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -46,13 +50,14 @@ pub(crate) enum Layout {
     Table,
 }
 
-/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID and
-/// flags by CountryID. Empty until they are read, and for anything the game's files don't have.
+/// The open career's pictures, read from the player's own copy of the game: faces by StaffID, logos by TeamID, flags
+/// by CountryID and track photos by TrackID. Empty until they are read, and for anything the game's files don't have.
 #[derive(Default)]
 pub(crate) struct Pictures {
     pub(crate) faces: HashMap<i64, Arc<Image>>,
     pub(crate) logos: HashMap<i64, Arc<Image>>,
     pub(crate) flags: HashMap<i64, Arc<Image>>,
+    pub(crate) tracks: HashMap<i64, Arc<Image>>,
 }
 
 impl Pictures {
@@ -66,6 +71,7 @@ impl Pictures {
             faces: images(read.faces),
             logos: images(read.logos),
             flags: images(read.flags),
+            tracks: images(read.tracks),
         }
     }
 }
@@ -103,6 +109,9 @@ pub(crate) struct Opened {
     pub(crate) pictures: Pictures,
     pub(crate) found: Option<Found>,
     pub(crate) inbox: desk::Inbox,
+    /// The save file as it was when the career was read or last saved.
+    pub(crate) stamp: Option<gate::Stamp>,
+    pub(crate) swap: swap::Swap,
 }
 
 impl Opened {
@@ -110,6 +119,7 @@ impl Opened {
         let name = path
             .file_stem()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let stamp = gate::Stamp::of(&path);
         let mut open = Self {
             name,
             career: Some(career),
@@ -129,6 +139,8 @@ impl Opened {
             pictures: Pictures::default(),
             found: None,
             inbox: desk::Inbox::default(),
+            stamp,
+            swap: swap::Swap::default(),
         };
         open.reload("");
         open
@@ -151,6 +163,9 @@ impl Opened {
                         "car" => career.car_stats().unwrap_or_default(),
                         _ => Vec::new(),
                     };
+                    if *id == "calendar" {
+                        self.swap.reload(career);
+                    }
                     Ok(())
                 }
                 Err(e) => Err(e),
@@ -296,6 +311,7 @@ pub(crate) struct SaveEditor {
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
     pub(crate) desk: desk::Desk,
+    pub(crate) gate: gate::Gate,
     _search: Subscription,
 }
 
@@ -324,13 +340,28 @@ impl SaveEditor {
             smooth: Default::default(),
             rows_motion: Default::default(),
             desk: desk::Desk::new(window, cx),
+            gate: gate::Gate::default(),
             _search: changed,
         }
     }
 
-    /// Whether edits can be made now: a save is open and isn't being written.
+    /// Whether edits can be made now: a save is open, isn't being written, and F1 Manager 2024 doesn't hold it.
     pub(crate) fn editable(&self) -> bool {
+        gate::editable(
+            self.saving,
+            self.gate,
+            self.open.as_ref().is_some_and(|o| o.career.is_some()),
+        )
+    }
+
+    /// Whether the open career can be read, for an export: it is there and isn't being written.
+    pub(crate) fn readable(&self) -> bool {
         !self.saving && self.open.as_ref().is_some_and(|o| o.career.is_some())
+    }
+
+    /// Why a button that changes the career is off, for its tooltip.
+    pub(crate) fn why_not(&self) -> Option<&'static str> {
+        self.gate.why()
     }
 }
 
