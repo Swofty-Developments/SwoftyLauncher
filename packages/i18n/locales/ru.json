@@ -1376,6 +1376,9 @@
   "The game applied the last restore: {detail}": "Игра применила последнее восстановление: {detail}",
   "The game could not apply the last restore: {detail}": "Игра не смогла применить последнее восстановление: {detail}",
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "Не удалось загрузить модуль целостности, поэтому заезд на время заблокирован в игре на эту сессию. Запустите игру снова при работающем соединении или отключите «Таблицы заезда на время» в настройках, чтобы играть без таблиц.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "Буквы, цифры, - и _. У каждого профиля свои аддоны и их настройки.",
+  "Its choice of addons and their settings are deleted.": "Выбор аддонов и их настройки будут удалены.",
+  "{vanilla} plays {game} without addons": "{vanilla} запускает {game} без аддонов",
   "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024 запущена. Закройте игру, чтобы редактировать карьеры: она держит загруженную карьеру, и её следующее сохранение заменит ваши изменения.",
   "Close F1 Manager 2024 to edit": "Закройте F1 Manager 2024, чтобы редактировать",
   "Reload the career or keep your copy first": "Сначала перезагрузите карьеру или оставьте свою копию",
@@ -1400,5 +1403,6 @@
   "Custom": "Своя",
   "Round {round} · {date}": "Этап {round} · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "Этапы {a} и {b} меняются трассами, каждая со своей погодой. Оба сохраняют даты и форматы.",
-  "Round {round} keeps its date and format and takes the weather {track} usually has.": "Этап {round} сохраняет дату и формат и получает погоду, обычную для трассы {track}."
+  "Round {round} keeps its date and format and takes the weather {track} usually has.": "Этап {round} сохраняет дату и формат и получает погоду, обычную для трассы {track}.",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Загружает ваши аддоны для {game} в игру. Входит в Swofty Launcher и всегда включён."
 }

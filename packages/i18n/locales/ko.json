@@ -1452,6 +1452,9 @@
   "The game applied the last restore: {detail}": "게임이 마지막 복원을 적용했습니다: {detail}",
   "The game could not apply the last restore: {detail}": "게임이 마지막 복원을 적용하지 못했습니다: {detail}",
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "무결성 모듈을 불러오지 못해 이 세션에서는 게임 내 타임 트라이얼이 차단됩니다. 연결이 정상일 때 게임을 다시 시작하거나, 설정에서 타임 트라이얼 리더보드를 꺼서 리더보드 없이 플레이하세요.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "문자, 숫자, - 및 _를 사용할 수 있습니다. 프로필마다 애드온과 애드온 설정이 따로 보관됩니다.",
+  "Its choice of addons and their settings are deleted.": "선택한 애드온과 애드온 설정이 삭제됩니다.",
+  "{vanilla} plays {game} without addons": "{vanilla}은(는) 애드온 없이 {game}을(를) 플레이합니다",
   "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024가 실행 중입니다. 커리어를 편집하려면 게임을 종료하세요. 게임은 불러온 커리어를 유지하며 다음 저장 시 변경 사항을 덮어씁니다.",
   "Close F1 Manager 2024 to edit": "편집하려면 F1 Manager 2024를 종료하세요",
   "Reload the career or keep your copy first": "먼저 커리어를 다시 불러오거나 내 사본을 유지하세요",
@@ -1476,5 +1479,6 @@
   "Custom": "커스텀",
   "Round {round} · {date}": "라운드 {round} · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "라운드 {a}와(과) {b}이(가) 각자의 날씨와 함께 트랙을 맞바꿉니다. 두 라운드 모두 날짜와 형식은 그대로입니다.",
-  "Round {round} keeps its date and format and takes the weather {track} usually has.": "라운드 {round}은(는) 날짜와 형식을 유지하고 {track}의 평소 날씨를 받습니다."
+  "Round {round} keeps its date and format and takes the weather {track} usually has.": "라운드 {round}은(는) 날짜와 형식을 유지하고 {track}의 평소 날씨를 받습니다.",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "{game} 애드온을 게임에 불러옵니다. Swofty Launcher에 포함되어 있으며 항상 켜져 있습니다."
 }

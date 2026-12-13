@@ -117,6 +117,7 @@ impl Shell {
             root_focus: cx.focus_handle(),
             online: crate::features::online::Online::new(&root),
             rooms: crate::features::multiplayer::Multiplayer::new(window, cx),
+            manager: crate::features::multiplayer::ManagerRooms::new(window, cx),
             seen,
             sliders: HashMap::new(),
             requests: None,
@@ -229,7 +230,7 @@ impl Shell {
             }
             Ok("profile") => shell.open_profile_outside(None, cx),
             Ok(page) if page.starts_with("join:") => {
-                shell.join_from_invite(page.trim_start_matches("join:").to_owned(), false, window, cx);
+                shell.join_link(page.trim_start_matches("join:").to_owned(), window, cx);
             }
             Ok(page) if page.starts_with("profile:") => {
                 shell.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);

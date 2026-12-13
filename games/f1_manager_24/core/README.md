@@ -56,13 +56,13 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   "core": "0.2.0",
   "game_build": "17356935",
   "addons": [
-    { "id": "swofty.hello-weekend", "name": "Hello Weekend", "version": "0.2.0", "author": "Swofty", "kind": ["ui"],
+    { "id": "swofty.hello-weekend", "name": "Hello Weekend", "version": "0.2.1", "author": "Swofty", "kind": ["ui"],
       "order": 0, "entry": "swofty/addons/swofty.hello-weekend/main.js", "options": { "corner": "top-right" }, "errors": [] }
   ],
   "records": {
     "ui.element": [
       { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap",
-        "priority": 0, "data": { "mode": "replace", "component": "FastestLapBanner" } }
+        "priority": 0, "data": { "mode": "overlay", "component": "FastestLapBanner" } }
     ],
     "image": [
       { "id": "swofty.sepang/track.16.minimap.medium", "addon": "swofty.sepang", "key": "track.16.minimap.medium",
@@ -86,6 +86,11 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   a relative path is read against the addon's folder.
 * `log` is optional: where the core POSTs its log lines when the launcher listens.
 * `bridge` is optional: `bridge.options` is the launcher's options bridge while Play runs (see Options and conditions).
+* `home` is optional: F1 25's `home_menu.json` (schema 1: `launcher_version`, `discord { signed_in, name, avatar }`,
+  `video { title, url, thumbnail }`, `online`) for the main menu panel, with `avatar` and `thumbnail` as pak paths
+  under `swofty/home/`. Without it the panel shows nothing. While Play runs, `bridge.home` gives the same JSON fresh
+  with each picture at `bridge.home/<name>?v=<version>` (404 until the launcher has it), and `bridge.open` takes
+  `POST { url }` to open a YouTube video in the browser (400 for any other URL, 429 within 3 s of the last).
 * `schema: 1` registries (no `records`, `tracks: [{ addon, name, country, slot }]`) still load.
 
 ## Boot
@@ -145,7 +150,7 @@ written by the build while Play runs the bridge):
   warning on the addon; the next poll puts the launcher's value back.
 - Every view GETs `{ options: { <addon>: { <key>: value } } }` once a second, one request at a time, and applies any
   key that differs in place with an `option` event, so every `when` binding follows. A reply to a request that
-  started before a newer local change is dropped. Core options use the addon id `swofty.core`.
+  started before a newer local change is dropped.
 - If the bridge stops answering, the core logs it once, retries with backoff up to 10 s, and the menu's Addons page
   shows "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere." until it answers again.
 

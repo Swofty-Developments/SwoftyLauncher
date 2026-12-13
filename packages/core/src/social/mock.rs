@@ -10,8 +10,8 @@ use crate::online::server::sign_in::{Ban, Ends};
 use super::{
     Activity, ActivityKind, Badge, Comment, Comments, CoopCareer, DmPage, Event, Friend, FriendRequest,
     Friends, Friendship, Me, Message, Notification, NotificationKind, Notifications, PlayedKind, Presence,
-    Privacy, Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomRef, Status, Unread,
-    UserCard,
+    Privacy, Profile, ProfileStats, RecentPlayer, Report, ReportTarget, Reports, RoomRef, SharedCareers,
+    Status, Unread, UserCard,
 };
 
 /// The signed-in player in mock mode.
@@ -136,6 +136,7 @@ fn race_room(code: &str, members: u32, seats: u32) -> RoomRef {
         members,
         seats,
         joinable: true,
+        game: None,
     }
 }
 
@@ -355,6 +356,19 @@ fn profile_of(id: &str, now: i64) -> Profile {
             "swofty" => coop_careers(now, true),
             _ => Vec::new(),
         },
+        multiplayer: match user.handle.as_str() {
+            "jordi" | "swofty" => [(
+                "f1_manager_24".to_owned(),
+                SharedCareers {
+                    careers: 2,
+                    hosted: 1,
+                    players: 3,
+                    last_played_at: Some((now - DAY) * 1000),
+                },
+            )]
+            .into(),
+            _ => Default::default(),
+        },
         privacy: None,
         status: None,
         user,
@@ -565,6 +579,7 @@ pub fn recent(now: i64) -> Vec<RecentPlayer> {
                 room_name: room.into(),
                 kind,
                 friendship,
+                game: None,
             })
         })
         .collect()

@@ -34,7 +34,7 @@ impl Data {
         let data = Self(dir);
         data.file(
             "addon-data/swofty.core/options.json",
-            br#"{"startup_intro":true}"#,
+            br#"{"startup_intro":false}"#,
         );
         data
     }
@@ -144,16 +144,16 @@ fn startup() -> &'static str {
 }
 
 #[test]
-fn the_core_puts_its_intro_at_the_startup_path_unless_the_player_turned_it_off() {
+fn the_core_puts_its_intro_at_the_startup_path_whatever_an_old_setting_says() {
     let d = Data::new("core");
     d.addon("a.ui", json!([]), json!([]));
     d.enable(&["a.ui"]);
     let built = d.build();
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     assert!(
-        built.lines.contains(
-            &"movie startup: the Swofty startup intro (swofty.core option startup_intro)".to_owned()
-        ),
+        built
+            .lines
+            .contains(&"movie startup: the Swofty startup intro".to_owned()),
         "{:?}",
         built.lines
     );
@@ -161,19 +161,6 @@ fn the_core_puts_its_intro_at_the_startup_path_unless_the_player_turned_it_off()
     assert_eq!(movies_in(&p), [startup()]);
     assert_eq!(p[startup()], INTRO);
     assert!(if PROTON { is_webm(INTRO) } else { is_mp4(INTRO) });
-
-    let store = Store::new(&d.0);
-    assert_eq!(addons::core_options(&store)[STARTUP_INTRO], true);
-    addons::set_core_option(&store, STARTUP_INTRO, false.into()).unwrap();
-    assert_eq!(addons::core_options(&store)[STARTUP_INTRO], false);
-    let built = d.build();
-    assert!(!built.reused, "the core option is one of the build's inputs");
-    assert!(movies_in(&pak(&built)).is_empty());
-    assert!(
-        !built.lines.iter().any(|l| l.starts_with("movie ")),
-        "{:?}",
-        built.lines
-    );
 }
 
 #[test]
@@ -362,15 +349,19 @@ fn bad_movie_records_are_left_out_with_a_warning_naming_them() {
 }
 
 #[test]
-fn the_cores_option_changes_what_play_applies() {
+fn an_old_intro_setting_changes_nothing_play_applies() {
     let d = Data::new("inputs");
     d.addon("a.ui", json!([]), json!([]));
     d.enable(&["a.ui"]);
     let store = Store::new(&d.0);
     let game = Path::new("/games/F1 Manager 2024");
     let before = addons::inputs(&store, game, &d.0.join("paks"), "1.0.0");
-    addons::set_core_option(&store, STARTUP_INTRO, false.into()).unwrap();
-    assert_ne!(before, addons::inputs(&store, game, &d.0.join("paks"), "1.0.0"));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    d.file(
+        "addon-data/swofty.core/options.json",
+        br#"{"startup_intro":true}"#,
+    );
+    assert_eq!(before, addons::inputs(&store, game, &d.0.join("paks"), "1.0.0"));
 }
 
 #[test]
@@ -400,21 +391,6 @@ fn a_when_holds_by_is_or_not_and_the_catalogue_names_each_movie_once() {
             "{m:?}"
         );
     }
-    assert_eq!(intro_on(&Default::default()), ON_BY_DEFAULT);
-    let fresh = std::env::temp_dir().join(format!("swofty-f1m-movies-fresh-{}", std::process::id()));
-    assert_eq!(
-        addons::core_options(&Store::new(&fresh))[STARTUP_INTRO],
-        ON_BY_DEFAULT
-    );
-    assert_eq!(core_options()[0]["default"], ON_BY_DEFAULT);
-    assert!(
-        !core_options()[0]["description"]
-            .as_str()
-            .unwrap()
-            .contains("Linux")
-    );
-    let off = serde_json::from_value(json!({ STARTUP_INTRO: false })).unwrap();
-    assert!(!intro_on(&off));
     assert!(is_mp4(include_bytes!(
         "../../../../../../games/f1_manager_24/startup_intro/startup.mp4"
     )));

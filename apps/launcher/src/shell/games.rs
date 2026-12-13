@@ -11,14 +11,16 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
-use swofty_core::games::{self, Addons, Exit, Found, GameDef, How, Launch, Listing, Setup, Started};
+use swofty_core::games::{
+    self, Addons, CareerAtRisk, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+};
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
 use swofty_core::session::Config;
 use swofty_i18n::{tr, trf};
 
 use crate::features::browser::Browser;
-use crate::services::library::{AddonItem, Library, Source};
+use crate::services::library::Library;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
 use crate::shell::{Page, Shell};
@@ -97,8 +99,6 @@ pub(crate) struct Side {
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
-    /// The addon whose panel the Library shows, once the player picked one.
-    pub(crate) open: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -127,7 +127,6 @@ impl Side {
             core_options: Vec::new(),
             core_problems: Vec::new(),
             addon_options: HashMap::new(),
-            open: None,
             gave_up: None,
             following: false,
         };
@@ -156,22 +155,7 @@ impl Side {
             })
             .filter(|(_, options)| !options.is_empty())
             .collect();
-        let items = self
-            .listing
-            .addons
-            .iter()
-            .map(|a| AddonItem {
-                manifest: a.manifest.clone(),
-                enabled: a.enabled,
-                locked: false,
-                icon: None,
-                track: false,
-                package: false,
-                source: Source::Installed,
-                left_out: Vec::new(),
-            })
-            .collect();
-        self.library = Library::of_game(self.def.info.id, items);
+        self.library = Library::of_side(self.shelf, root, &self.listing, self.core_manifest());
     }
 
     /// The copy Play uses: the one the player picked while it is there, else the first one found.
@@ -181,6 +165,34 @@ impl Side {
 
     pub(crate) fn on(&self) -> usize {
         self.listing.addons.iter().filter(|a| a.enabled).count()
+    }
+
+    /// The version in the core's `core.json`, which every side game's core keeps the same way.
+    pub(crate) fn core_version(&self) -> Option<String> {
+        let dir = self.core.as_deref()?;
+        swofty_core::games::overcooked_2::core_dir::CoreDir(dir.to_path_buf())
+            .versions()
+            .core
+    }
+
+    /// The Swofty Core as the Library lists it: the built-in addon that loads the game's addons, with the version
+    /// in its `core.json`; none while the core is missing.
+    pub(crate) fn core_manifest(&self) -> Option<swofty_core::manifest::AddonManifest> {
+        self.core.as_ref()?;
+        let game = self.def.info.name;
+        let value = serde_json::json!({
+            "schema_version": 1,
+            "id": swofty_core::addons::builtin::CORE_ID,
+            "name": "Swofty Core",
+            "version": self.core_version().unwrap_or_else(|| "0.0.0".to_owned()),
+            "author": "Swofty",
+            "description": trf!(
+                "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.",
+                game = game
+            ),
+            "compat": { "game": self.def.info.id },
+        });
+        serde_json::from_value(value).ok()
     }
 
     pub(crate) fn state(&self) -> SideState {
@@ -251,7 +263,8 @@ struct TidyPass {
 }
 
 /// The default tabs for a game. A game with its own addon store can also have Levels after Discover, and has
-/// Friends on the right as every game does; F1 Manager 2024 has its DB Editor right of Library.
+/// Friends on the right as every game does; F1 Manager 2024 has its DB Editor right of Library, and its Multiplayer
+/// before Friends on the right, as F1 25 has its online tabs.
 pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
     if game == GameId::F1Manager24 {
         return &[
@@ -260,6 +273,7 @@ pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
             Tab::SaveEditor,
             Tab::Discover,
             Tab::Store,
+            Tab::Multiplayer,
             Tab::Friends,
         ];
     }
@@ -279,7 +293,8 @@ pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
 }
 
 /// Whether a game has `page`: F1 25 has every page but Levels; a game with its own addon store has the news, its
-/// addons, its Addon Browser, its levels when it has custom levels, friends, and the launcher's own pages.
+/// addons, its Addon Browser, its levels when it has custom levels, friends, and the launcher's own pages. F1 Manager
+/// 2024 also has its DB Editor and its own Multiplayer page.
 pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
@@ -287,6 +302,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     }
     if page == Page::SaveEditor {
         return game == GameId::F1Manager24;
+    }
+    if page == Page::Multiplayer && game == GameId::F1Manager24 {
+        return true;
     }
     match def.addons {
         None => true,
@@ -421,9 +439,91 @@ impl Shell {
 
     /// The library the Addon Browser compares the catalog with: the active game's.
     pub(crate) fn browser_library(&self) -> &Library {
+        self.lib()
+    }
+
+    /// The active game's library, which the Library page shows.
+    pub(crate) fn lib(&self) -> &Library {
         match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
+        }
+    }
+
+    pub(crate) fn lib_mut(&mut self) -> &mut Library {
+        match self.games.side_mut() {
+            Some(side) => &mut side.library,
+            None => &mut self.library,
+        }
+    }
+
+    /// Where the Library page changes the active game's addons.
+    pub(crate) fn game_store(&self) -> crate::services::game_store::GameStore {
+        use crate::services::game_store::GameStore;
+        match self.games.side() {
+            Some(side) => GameStore::Side {
+                addons: side.shelf,
+                root: self.store.root.clone(),
+            },
+            None => GameStore::F1(self.store.clone()),
+        }
+    }
+
+    /// With profiles turned off, every game whose active profile is vanilla goes to the profile the launcher then
+    /// works on: its default one, else its first modded one.
+    pub(crate) fn leave_vanilla_everywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dialogs::profiles::implicit_profile;
+        use crate::services::library::ProfileItem;
+        let active = self.library.profile.name.clone();
+        if let Some(name) = implicit_profile(&self.library.profiles, &active) {
+            self.launching.play_pending.cancel();
+            if let Err(e) = self.store.set_active_profile(&name) {
+                crate::app::app_log::action("switch profile").failed(&e);
+                window.notify(Notification::error(e.to_string()), cx);
+            }
+            self.reload_in_background(cx);
+        }
+        let root = self.store.root.clone();
+        let mut moved = false;
+        for side in &mut self.games.sides {
+            let profiles: Vec<ProfileItem> = side
+                .shelf
+                .profile_names(&root)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|name| ProfileItem {
+                    name,
+                    addons: Vec::new(),
+                })
+                .collect();
+            let Some(name) = implicit_profile(&profiles, &side.shelf.active_profile(&root)) else {
+                continue;
+            };
+            if let Err(e) = side.shelf.switch_profile(&root, &name) {
+                crate::app::app_log::action("switch profile").failed(&e);
+                window.notify(Notification::error(e.to_string()), cx);
+                continue;
+            }
+            side.reload(&root);
+            moved = true;
+        }
+        if moved {
+            if let Some(side) = self.games.side() {
+                self.browser.sync_updates(&side.library);
+            }
+            self.tidy_or_check_games(false, cx);
+            cx.notify();
+        }
+    }
+
+    /// Reads the active game's library again after a change; a side game's files follow once it is closed.
+    pub(crate) fn reload_lib(&mut self, cx: &mut Context<Self>) {
+        match self.games.side() {
+            Some(_) => {
+                self.reload_side(cx);
+                self.tidy_or_check_games(false, cx);
+            }
+            None => self.reload(cx),
         }
     }
 
@@ -470,6 +570,7 @@ impl Shell {
         self.navigation.page = Page::News;
         self.navigation.cursor = None;
         self.navigation.open_addon = None;
+        self.addons.clear_selection();
         self.open_page(page, cx);
         if self.navigation.page == Page::Profile {
             self.navigation.profile_from = profile_from;
@@ -537,10 +638,10 @@ impl Shell {
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();
                     }
-                    let mut ended = false;
+                    let mut ended = Vec::new();
                     for side in &mut this.games.sides {
                         if let Some(status) = side.reap() {
-                            ended = true;
+                            ended.push(side.game());
                             crate::app::app_log::note(&format!(
                                 "games: {} closed ({status})",
                                 side.def.info.name
@@ -548,9 +649,13 @@ impl Shell {
                             cx.notify();
                         }
                     }
-                    if ended {
+                    if ended.contains(&GameId::F1Manager24) {
+                        this.manager_game_closed(cx);
+                    }
+                    if !ended.is_empty() {
                         this.update_discord_presence();
                     }
+                    this.manager_tick(cx);
                     this.follow_games(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
@@ -708,13 +813,16 @@ impl Shell {
     /// Starts the side game for `opening`: its main menu, a custom level, or its level editor. A start that needs a
     /// change on this computer first, such as the game's Steam launch option, asks the player before it is made.
     pub(crate) fn start_side(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_side_with(opening, false, window, cx);
+        self.start_side_with(opening, false, false, window, cx);
     }
 
-    fn start_side_with(
+    /// [`Shell::start_side`], making the change the start needs first when `set_up`, and without asking about the
+    /// careers at risk when `careers_ok` (the player chose to play anyway).
+    pub(super) fn start_side_with(
         &mut self,
         opening: Opening,
         set_up: bool,
+        careers_ok: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -737,6 +845,7 @@ impl Shell {
         let stage = side.stage.clone();
         let game = side.game();
         let name = side.def.info.name;
+        let room = game == GameId::F1Manager24 && self.manager_starting();
         crate::app::app_log::note(&format!(
             "play: starting {name} in {} for {opening:?}",
             copy.display()
@@ -744,7 +853,7 @@ impl Shell {
         let asked = opening.clone();
         let pressed = SystemTime::now();
         cx.spawn_in(window, async move |this, cx| {
-            let (started, report) = cx
+            let (started, report, room) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut note = |n: ClientNote| match n {
@@ -759,15 +868,27 @@ impl Shell {
                             program.display()
                         )),
                     };
-                    let started = start_game(launch, &root, &copy, opening, set_up, how, &mut note);
+                    if room {
+                        crate::features::multiplayer::before_start();
+                    }
+                    let started =
+                        start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note);
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
                     };
+                    let room = match (&started, room) {
+                        (Ok(Begun::Started(_)), true) => true,
+                        (_, true) => {
+                            crate::features::multiplayer::session_over();
+                            false
+                        }
+                        (_, false) => false,
+                    };
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    (started, report)
+                    (started, report, room)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -792,9 +913,13 @@ impl Shell {
                             stopping: false,
                             usage: report,
                         });
+                        if room {
+                            this.manager_started();
+                        }
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
+                    Ok(Begun::Careers(risks)) => this.ask_careers(asked, risks, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
                         side.gave_up = side.gave_up.or(Some(pressed));
@@ -849,7 +974,7 @@ impl Shell {
                     window.close_dialog(cx);
                     let opening = opening.clone();
                     shell
-                        .update(cx, |s, cx| s.start_side_with(opening, true, window, cx))
+                        .update(cx, |s, cx| s.start_side_with(opening, true, true, window, cx))
                         .ok();
                     false
                 })
@@ -1008,8 +1133,14 @@ impl Shell {
         let Some(side) = self.games.side() else {
             return;
         };
-        if let Err(e) = side.shelf.set_enabled(&root, id, on) {
-            window.notify(Notification::error(e.to_string()), cx);
+        let launch = side.def.launch;
+        match side.shelf.set_enabled(&root, id, on) {
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+            Ok(()) => {
+                if let Some(launch) = launch.filter(|_| !on) {
+                    self.warn_careers(launch, id, window, cx);
+                }
+            }
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);
@@ -1061,17 +1192,6 @@ impl Shell {
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);
-    }
-
-    /// Opens the panel of the side game's addon `id` in the Library, or closes it when it is open.
-    pub(crate) fn open_side_addon(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(side) = self.games.side_mut() {
-            side.open = match side.open.as_deref() == Some(id) {
-                true => None,
-                false => Some(id.to_owned()),
-            };
-        }
-        cx.notify();
     }
 
     /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the
@@ -1183,23 +1303,34 @@ impl Shell {
     }
 }
 
-/// What a side game's start came to: the game started, or a change on this computer it needs first.
+/// What a side game's start came to: the game started, a change on this computer it needs first, or careers the
+/// addons on now would crash, for the player to decide on.
 enum Begun {
     Started(Started),
     Ask(Setup),
+    Careers(Vec<CareerAtRisk>),
 }
 
 /// Starts the copy in `copy` with `launch` for `opening`, making the change it needs first when `set_up`, else
-/// handing that change back to be asked about.
+/// handing that change back to be asked about. The careers at risk are handed back first unless `careers_ok` or
+/// `set_up`, which comes after the player saw them.
+#[allow(clippy::too_many_arguments)]
 fn start_game(
     launch: &'static dyn Launch,
     root: &Path,
     copy: &Path,
     opening: Opening,
     set_up: bool,
+    careers_ok: bool,
     how: How,
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
+    if !set_up && !careers_ok {
+        let risks = launch.careers_at_risk(root);
+        if !risks.is_empty() {
+            return Ok(Begun::Careers(risks));
+        }
+    }
     match set_up {
         true => launch.set_up(root, copy, note)?,
         false => {
@@ -1310,7 +1441,7 @@ mod tests {
     }
 
     #[test]
-    fn f1_manager_24_has_home_library_its_db_editor_discover_donate_and_friends_and_no_f1_25_pages() {
+    fn f1_manager_24_has_its_db_editor_multiplayer_and_friends_and_no_f1_25_pages() {
         assert_eq!(
             tabs_of(GameId::F1Manager24),
             [
@@ -1319,6 +1450,7 @@ mod tests {
                 Tab::SaveEditor,
                 Tab::Discover,
                 Tab::Store,
+                Tab::Multiplayer,
                 Tab::Friends
             ]
         );
@@ -1328,20 +1460,27 @@ mod tests {
             Page::Browser,
             Page::Store,
             Page::Settings,
+            Page::Multiplayer,
             Page::Friends,
             Page::Profile,
         ] {
             assert!(has_page(GameId::F1Manager24, page));
         }
+        assert!(page_for(GameId::F1Manager24, Page::Multiplayer) == Page::Multiplayer);
+        assert!(Tab::Multiplayer.home() == Page::Multiplayer);
         for page in [
             Page::Levels,
             Page::Shaders,
             Page::Careers,
             Page::Database,
-            Page::Multiplayer,
+            Page::Online,
+            Page::Moderation,
+            Page::Coop,
         ] {
             assert!(!has_page(GameId::F1Manager24, page));
         }
+        assert!(!tabs_of(GameId::Overcooked2).contains(&Tab::Multiplayer));
+        assert!(!has_page(GameId::Overcooked2, Page::Multiplayer));
         let config = Config {
             game: Some("f1_manager_24".into()),
             ..Config::default()
@@ -1367,15 +1506,21 @@ mod tests {
     }
 
     #[test]
-    fn friends_is_the_right_hand_group_in_every_game_and_the_f1_online_tabs_stay_f1_only() {
-        for game in GameId::ALL {
+    fn friends_ends_the_right_hand_group_in_every_game_and_only_the_f1_games_have_multiplayer() {
+        let group = |game| {
             let tabs = tabs_of(game);
-            assert_eq!(tabs.last(), Some(&Tab::Friends), "{game:?}");
-            let at = group_split(tabs).unwrap_or(tabs.len());
-            assert!(tabs[at..].contains(&Tab::Friends), "{game:?}");
+            &tabs[group_split(tabs).unwrap_or(tabs.len())..]
+        };
+        for game in GameId::ALL {
+            assert_eq!(group(game).last(), Some(&Tab::Friends), "{game:?}");
         }
+        assert_eq!(
+            group(GameId::F1_25),
+            [Tab::TimeTrial, Tab::Multiplayer, Tab::Coop, Tab::Friends]
+        );
+        assert_eq!(group(GameId::F1Manager24), [Tab::Multiplayer, Tab::Friends]);
+        assert_eq!(group(GameId::Overcooked2), [Tab::Friends]);
         let oc2 = tabs_of(GameId::Overcooked2);
-        assert_eq!(group_split(oc2), Some(oc2.len() - 1));
         for tab in [Tab::TimeTrial, Tab::Multiplayer, Tab::Coop] {
             assert!(!oc2.contains(&tab));
         }

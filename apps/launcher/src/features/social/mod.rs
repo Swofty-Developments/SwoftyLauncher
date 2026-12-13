@@ -300,12 +300,17 @@ impl Social {
         cx: &mut Context<Shell>,
     ) {
         shell.social.read_notification(&notification.id, cx);
+        let shared = notification
+            .data
+            .get("room")
+            .and_then(|r| serde_json::from_value::<swofty_core::social::RoomRef>(r.clone()).ok())
+            .is_some_and(|r| r.shared_career());
         if let Some(code) = notification
             .data
             .pointer("/room/code")
             .and_then(serde_json::Value::as_str)
         {
-            shell.social_join_room(code.to_owned(), window, cx);
+            shell.social_join_room(code.to_owned(), shared, window, cx);
         }
     }
 

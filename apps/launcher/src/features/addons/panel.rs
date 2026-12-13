@@ -129,7 +129,7 @@ impl Shell {
             return;
         }
         let shown: Vec<&str> = self
-            .library
+            .lib()
             .listed()
             .filter(|a| self.passes(a, query, None))
             .map(|a| a.manifest.id.as_str())
@@ -191,7 +191,10 @@ impl Shell {
         let name = man.name.clone();
         let shell = cx.entity().downgrade();
         let listed = self.browser.find(&id).is_some();
-        let folder = (m.source != Source::Builtin).then(|| self.store.addons_dir().join(&id));
+        let folder = match m.source {
+            Source::Builtin => self.side_core_folder(&id),
+            _ => Some(self.game_store().addons_dir().join(&id)),
+        };
         let shaders = man.is_shader_only();
         let db = m.source == Source::DbEditor;
         let checkable = !self.vanilla() && !self.addons.conflicts.checking && !self.launching();
@@ -329,7 +332,11 @@ impl Shell {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        match self.game.install.as_ref().and_then(|i| i.build_id) {
+        let build = match self.games.side() {
+            Some(side) => side.copy().and_then(|c| c.build_id),
+            None => self.game.install.as_ref().and_then(|i| i.build_id),
+        };
+        match build {
             _ if man.compat.game_builds.is_empty() => chip(None, tr("Works with any game version"), None, p),
             Some(b) if man.compat.accepts_build(b) => chip(
                 Some(IconName::Check),
@@ -358,8 +365,13 @@ impl Shell {
 
     /// Settings · Changelog · Conflicts, for an addon with settings.
     pub(super) fn panel_views(&self, m: &AddonItem, p: Palette, cx: &mut Context<Self>) -> Segmented {
-        let conflicts = self.pairs_of(&m.manifest.id).count();
-        let settings = m.manifest.options.len();
+        let (conflicts, settings) = match self.games.side() {
+            Some(_) => (
+                self.side_conflicts(&m.manifest.id),
+                self.side_settings_count(&m.manifest.id),
+            ),
+            None => (self.pairs_of(&m.manifest.id).count(), m.manifest.options.len()),
+        };
         let shell = cx.entity().downgrade();
         Tab::ALL
             .into_iter()

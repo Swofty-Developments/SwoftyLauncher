@@ -1,6 +1,7 @@
 //! F1 Manager 2024 in a bundle: under `f1_manager_24/`, its addons, the record of the addon files Play keeps, the
 //! newest sessions, the game's newest crash report (the shipping game writes no log file; a crash leaves a folder in
-//! `Saved/Crashes/`), any Unreal logs there are, and the summary's F1 Manager 2024 line and section, read from them.
+//! `Saved/Crashes/`), any Unreal logs there are, Swofty Std native's logs, and the summary's F1 Manager 2024 line and
+//! section, read from them.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -25,6 +26,8 @@ pub(super) const UE_LOG_CAP: u64 = 2 << 20;
 /// How many of the game's Unreal logs are sent, the newest first: the game renames the last one to
 /// `F1Manager24-backup-<time>.log` when it starts, so the second is the session before.
 const UE_LOGS: usize = 2;
+/// A Swofty Std native log is cut to this.
+const NATIVE_LOG_CAP: u64 = 1 << 20;
 /// A text file of the newest crash report is cut to this.
 const CRASH_CAP: u64 = 256 << 10;
 /// The newest crash report's minidump is sent when it is smaller than this, and left out otherwise.
@@ -102,6 +105,23 @@ impl F1Manager24 {
             .collect();
         logs.sort_by(|a, b| b.cmp(a));
         logs.into_iter().take(UE_LOGS).map(|(_, p)| p).collect()
+    }
+
+    /// The logs of Swofty Std native in the game's `Saved/Swofty/`: the loader's, and the core's for starts the
+    /// launcher didn't make.
+    fn native_logs(&self) -> Vec<PathBuf> {
+        let Some(dir) = self.saved_dir().map(|d| d.join("Swofty")) else {
+            return Vec::new();
+        };
+        let mut logs: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "log"))
+            .collect();
+        logs.sort();
+        logs
     }
 
     /// The game's crash report folders, the newest first.
@@ -314,8 +334,9 @@ impl F1Manager24 {
 
 impl Collector {
     /// The `f1_manager_24/` part: the addons, the record of the files Play keeps, every file of the newest sessions,
-    /// the game's newest Unreal logs cut to their start and end, if there are any, and the newest crash report's text
-    /// files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its minidump when that is small.
+    /// the game's newest Unreal logs cut to their start and end, if there are any, Swofty Std native's logs, and the
+    /// newest crash report's text files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its minidump when that is
+    /// small.
     pub(super) fn f1_manager_24(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
             return;
@@ -340,6 +361,14 @@ impl Collector {
                 &log,
                 UE_LOG_CAP,
                 UE_LOG_HEAD,
+            );
+        }
+        for log in f1m.native_logs() {
+            self.file_capped(
+                format!("{DIR}/native/{}", file_name(&log)),
+                &log,
+                None,
+                NATIVE_LOG_CAP,
             );
         }
         if let Some(crash) = f1m.newest_crash() {

@@ -181,6 +181,7 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
             &super::addons::Bridged {
                 source: &Folder::new(&t.data()),
                 url: url.map(str::to_owned),
+                home: None,
             },
             &FakeStock::pages(),
             &game("stock 1"),
@@ -199,7 +200,16 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
     let url = "http://127.0.0.1:47990/swofty/f1m/0123abcd/options";
     let first = bridged(Some(url));
     assert!(!first.reused);
-    assert_eq!(registry_of(&first).bridge.unwrap().options, url);
+    let named = registry_of(&first).bridge.unwrap();
+    assert_eq!(named.options, url);
+    assert_eq!(
+        named.home.as_deref(),
+        Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/home")
+    );
+    assert_eq!(
+        named.open.as_deref(),
+        Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/open")
+    );
     assert!(bridged(Some(url)).reused);
     let moved = bridged(Some("http://127.0.0.1:47991/swofty/f1m/0123abcd/options"));
     assert!(!moved.reused);
@@ -207,6 +217,52 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
         registry_of(&moved).bridge.unwrap().options,
         "http://127.0.0.1:47991/swofty/f1m/0123abcd/options"
     );
+}
+
+#[test]
+fn the_registry_carries_the_home_data_and_the_pak_its_pictures() {
+    let t = Tree::new("home");
+    let core = t.core();
+    let pics = t.data().join("pics");
+    std::fs::create_dir_all(&pics).unwrap();
+    std::fs::write(pics.join("a.png"), b"\x89PNG avatar").unwrap();
+    std::fs::write(pics.join("t.jpg"), [0xff, 0xd8, 7]).unwrap();
+    let home = crate::games::f1_manager_24::home::Home::read(crate::home::State {
+        schema: 1,
+        launcher_version: "1.11.7".into(),
+        discord: crate::home::Discord {
+            signed_in: true,
+            name: "swofty".into(),
+            avatar: Some(pics.join("a.png").to_string_lossy().into_owned()),
+        },
+        video: Some(crate::home::VideoCard {
+            title: "Latest".into(),
+            url: "https://youtu.be/abc".into(),
+            thumbnail: pics.join("t.jpg").to_string_lossy().into_owned(),
+        }),
+        online: None,
+    });
+    let built = build(
+        &build_dir(&t.data()),
+        &super::addons::Bridged {
+            source: &Folder::new(&t.data()),
+            url: None,
+            home: Some(home),
+        },
+        &FakeStock::pages(),
+        &game("stock 1"),
+        &std_of(Some(&core)),
+    )
+    .unwrap();
+    let pak = read_pak(&built.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let home = registry.home.unwrap();
+    assert_eq!(home["discord"]["name"], "swofty");
+    assert_eq!(home["discord"]["avatar"], "swofty/home/avatar.png");
+    assert_eq!(home["video"]["thumbnail"], "swofty/home/thumbnail.jpg");
+    assert!(home.get("online").is_none());
+    assert_eq!(pak[&ui_path("swofty/home/avatar.png")], b"\x89PNG avatar");
+    assert_eq!(pak[&ui_path("swofty/home/thumbnail.jpg")], [0xff, 0xd8, 7]);
 }
 
 #[test]

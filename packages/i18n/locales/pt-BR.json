@@ -1452,6 +1452,9 @@
   "The game applied the last restore: {detail}": "O jogo aplicou a última restauração: {detail}",
   "The game could not apply the last restore: {detail}": "O jogo não conseguiu aplicar a última restauração: {detail}",
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "Não foi possível carregar o módulo de integridade, então o Contrarrelógio está bloqueado no jogo nesta sessão. Inicie o jogo novamente com uma conexão funcionando ou desative as Classificações de Contrarrelógio nas Configurações para jogar sem as classificações.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "Letras, dígitos, - e _. Cada perfil mantém seus próprios complementos e as configurações deles.",
+  "Its choice of addons and their settings are deleted.": "A seleção de complementos e as configurações deles são excluídas.",
+  "{vanilla} plays {game} without addons": "{vanilla} joga {game} sem complementos",
   "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "O F1 Manager 2024 está aberto. Feche o jogo para editar carreiras: ele mantém a carreira carregada e o próximo salvamento substituiria suas alterações.",
   "Close F1 Manager 2024 to edit": "Feche o F1 Manager 2024 para editar",
   "Reload the career or keep your copy first": "Recarregue a carreira ou mantenha sua cópia primeiro",
@@ -1476,5 +1479,6 @@
   "Custom": "Personalizada",
   "Round {round} · {date}": "Etapa {round} · {date}",
   "Rounds {a} and {b} trade tracks, each with its weather. Both keep their dates and formats.": "As etapas {a} e {b} trocam de pista, cada uma com seu clima. As duas mantêm datas e formatos.",
-  "Round {round} keeps its date and format and takes the weather {track} usually has.": "A etapa {round} mantém a data e o formato e recebe o clima que {track} costuma ter."
+  "Round {round} keeps its date and format and takes the weather {track} usually has.": "A etapa {round} mantém a data e o formato e recebe o clima que {track} costuma ter.",
+  "Loads your {game} addons in the game. It comes with Swofty Launcher and is always on.": "Carrega seus complementos de {game} no jogo. Vem com o Swofty Launcher e está sempre ativado."
 }

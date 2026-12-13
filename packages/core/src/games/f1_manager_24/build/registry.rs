@@ -41,13 +41,35 @@ pub struct Registry {
     /// Where the in-game core reaches the launcher while the game runs; none without a bridge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge: Option<Bridge>,
+    /// The launcher's home data for the main menu as the build found it, F1 25's `home_menu.json`, its pictures in
+    /// the pak under [`super::super::home::DIR`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<Value>,
 }
 
 /// The launcher's bridge URLs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bridge {
-    /// `GET` gives every option value of the addons on and the core's; `POST` sets one.
+    /// `GET` gives every option value of the addons on; `POST` sets one.
     pub options: String,
+    /// `GET` gives the home data fresh, each picture at `<home>/<name>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    /// `POST {"url"}` opens a YouTube video in the browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
+}
+
+impl Bridge {
+    /// The bridge whose options URL is `options`; the other URLs sit beside it when it ends in `/options`.
+    pub fn at(options: String) -> Self {
+        let beside = |name: &str| options.strip_suffix("/options").map(|b| format!("{b}/{name}"));
+        Self {
+            home: beside("home"),
+            open: beside("open"),
+            options,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +173,7 @@ impl Registry {
             conflicts: resolved.conflicts.clone(),
             tracks,
             bridge: None,
+            home: None,
         }
     }
 

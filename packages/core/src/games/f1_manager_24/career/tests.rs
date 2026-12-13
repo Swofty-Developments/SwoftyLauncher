@@ -224,8 +224,12 @@ INSERT INTO Teams_PriorityList VALUES (1, 4, 1, NULL, NULL, 1), (2, 3, 1, NULL, 
   (4, 1, 1, 1, NULL, NULL);
 ";
 
-pub(super) fn fixture_db() -> Vec<u8> {
-    let t = temp("fixture-db");
+pub(crate) fn fixture_db() -> Vec<u8> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let t = temp(&format!(
+        "fixture-db-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let path = t.join("career.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(SCHEMA).unwrap();

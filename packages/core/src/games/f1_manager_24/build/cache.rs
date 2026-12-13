@@ -1,6 +1,6 @@
 //! What a build depends on, hashed, so a Play whose inputs haven't changed places the last build again: the
 //! launcher version, the game's base containers, the core's files, the registries' schemas, the player's picks and
-//! each addon on with its version, options and files.
+//! each addon on with its version, options, native capabilities and files.
 
 use std::path::Path;
 
@@ -41,13 +41,14 @@ pub fn inputs(stock: &str, core: Option<&Path>, extra: &str, on: &[OnAddon]) -> 
     hash.update(format!("std {extra}\n"));
     for a in on {
         hash.update(format!(
-            "addon {}\0{}\0{:?}\0{:?}\0{}\0{}\n",
+            "addon {}\0{}\0{:?}\0{:?}\0{}\0{}\0{:?}\n",
             a.id,
             a.version,
             a.kinds,
             a.entry,
             serde_json::Value::Array(a.option_list.clone()),
-            serde_json::Value::Object(a.saved.clone())
+            serde_json::Value::Object(a.saved.clone()),
+            a.native
         ));
         files(&mut hash, &a.dir);
     }

@@ -4,6 +4,7 @@
 
 use crate::bytes::Reader;
 use crate::unreal::archive::{count, i64, put_len, put_string, put_u8, put_u32, put_u64, string};
+use crate::unreal::cityhash::city_hash64;
 use crate::{Error, Result};
 
 const LOCRES_MAGIC: [u32; 4] = [0x7574_140e, 0xfc03_4a67, 0x9d90_154a, 0x1b7f_37c3];
@@ -11,6 +12,54 @@ const LOCMETA_MAGIC: [u32; 4] = [0xa14c_ee4f, 0x8355_4868, 0xbd46_4c6c, 0x7c50_d
 /// `Optimized_CRC32`: keys carry their hash and the header counts the entries. Later versions only change the hash.
 const HASHED_KEYS: u8 = 2;
 const NEWEST: u8 = 3;
+
+/// The reflected CRC-32 table `FCrc::StrCrc32` uses (polynomial 0xEDB88320).
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+            k += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
+/// `FCrc::StrCrc32`: each character as four bytes, low first.
+fn str_crc32(s: &str) -> u32 {
+    let mut crc = !0u32;
+    for c in s.encode_utf16() {
+        let mut ch = u32::from(c);
+        for _ in 0..4 {
+            crc = (crc >> 8) ^ CRC_TABLE[((crc ^ ch) & 0xFF) as usize];
+            ch >>= 8;
+        }
+    }
+    !crc
+}
+
+/// The hash a resource of `version` stores for a namespace or key `s`: `FCrc::StrCrc32` for `Optimized_CRC32` (2),
+/// CityHash64 of the UTF-16 text folded to 32 bits the way `GetTypeHash(uint64)` folds it for
+/// `Optimized_CityHash64_UTF16` (3).
+pub fn key_hash(version: u8, s: &str) -> u32 {
+    match version {
+        HASHED_KEYS => str_crc32(s),
+        _ => {
+            let bytes: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let h = city_hash64(&bytes);
+            (h as u32).wrapping_add(((h >> 32) as u32).wrapping_mul(23))
+        }
+    }
+}
 
 /// One localized string: its namespace and key with the hashes the file stores for them, the hash of the source
 /// text it was translated from, and the text.

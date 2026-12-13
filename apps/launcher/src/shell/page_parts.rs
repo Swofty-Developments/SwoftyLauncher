@@ -97,7 +97,7 @@ impl Shell {
     }
 
     pub(crate) fn vanilla(&self) -> bool {
-        self.library.profile.is_vanilla()
+        self.lib().profile.is_vanilla()
     }
 
     // On every page in the Addons group.

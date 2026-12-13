@@ -8424,6 +8424,7 @@ version = "1.11.7"
 dependencies = [
  "aes 0.9.4",
  "aws-lc-rs",
+ "base64 0.23.1",
  "flate2",
  "libc",
  "libloading 0.9.1",
