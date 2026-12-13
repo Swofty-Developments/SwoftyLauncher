@@ -6,7 +6,10 @@ use md5::{Digest, Md5};
 use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, answer, install, set_bridge};
-use super::{Link, Live, Look, Refusal, Room, RoomCareer, SUMMARY_MAX, Standing, edit_summary};
+use super::{
+    Link, Live, Look, MissingAddon, Refusal, Room, RoomAddons, RoomCareer, SUMMARY_MAX, Standing,
+    edit_summary, get_room_addons,
+};
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
 use crate::games::f1_manager_24::career::tests::fixture_db;
@@ -280,4 +283,48 @@ fn an_edits_summary_names_each_change_once_and_counts_the_rest() {
     let cut = edit_summary([long.as_str()]);
     assert_eq!(cut.chars().count(), SUMMARY_MAX);
     assert!(cut.ends_with('…'));
+}
+
+#[test]
+fn a_room_addon_installed_here_at_the_rooms_version_is_turned_on() {
+    let root = temp("mp-room-addons");
+    let src = root.join("src/a.track");
+    std::fs::create_dir_all(src.join("ui/swofty/addons/a.track")).unwrap();
+    std::fs::write(
+        src.join("swofty.json"),
+        json!({
+            "id": "a.track", "name": "A track", "version": "0.1.4", "author": "swofty",
+            "compat": { "game": "f1_manager_24" }, "kind": ["ui"],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("ui/swofty/addons/a.track/main.js"),
+        b"define([], function () {});",
+    )
+    .unwrap();
+    let data = root.join("data");
+    let store = Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    store.set_enabled("a.track", false).unwrap();
+    assert!(store.on().is_empty());
+    let missing = [MissingAddon {
+        id: "a.track".into(),
+        version: "0.1.4".into(),
+        have: None,
+    }];
+    assert_eq!(
+        get_room_addons(&data, None, &missing).unwrap(),
+        ["turned a.track 0.1.4 on"]
+    );
+    assert_eq!(store.on()[0].manifest.id, "a.track");
+    assert_eq!(get_room_addons(&data, None, &[]).unwrap(), Vec::<String>::new());
+    let read: RoomAddons = serde_json::from_value(json!({
+        "addons": [{ "id": "a.track", "version": "0.1.4" }],
+        "missing": [{ "id": "a.track", "version": "0.1.4", "have": "0.1.3" }],
+        "other": [],
+    }))
+    .unwrap();
+    assert_eq!(read.missing[0].have.as_deref(), Some("0.1.3"));
 }

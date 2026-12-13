@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
@@ -276,6 +276,82 @@ impl RoomCareer {
     pub fn read_only(self) -> bool {
         matches!(self, Self::Member | Self::Copy)
     }
+}
+
+/// An addon by id and version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddonAt {
+    pub id: String,
+    pub version: String,
+}
+
+/// A room addon this computer doesn't have on at the room's version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingAddon {
+    pub id: String,
+    pub version: String,
+    /// The version on here, if another one is.
+    pub have: Option<String>,
+}
+
+/// The room's addons next to this computer's, as the module reads them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct RoomAddons {
+    /// The room's set: the host's addons.
+    pub addons: Vec<AddonAt>,
+    pub missing: Vec<MissingAddon>,
+    /// The addons on here that the room doesn't play with.
+    pub other: Vec<AddonAt>,
+}
+
+/// One cell a script sets in the room's save: the column `field` of the row `rowid` of `table`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellSet {
+    pub table: String,
+    pub rowid: i64,
+    pub field: String,
+    pub value: Value,
+}
+
+/// Gets the room addons `missing` into the data folder `root`, each at the room's version: one installed here at that
+/// version is turned on, any other is downloaded from the registry (asked as `token`, for an addon it shows only to
+/// some accounts), installed and turned on. Gives a line for each.
+pub fn get_room_addons(
+    root: &Path,
+    token: Option<&str>,
+    missing: &[MissingAddon],
+) -> Result<Vec<String>, String> {
+    let store = super::addons::Store::new(root);
+    let mut lines = Vec::new();
+    for m in missing {
+        let here = store
+            .read()
+            .0
+            .iter()
+            .any(|a| a.manifest.id == m.id && a.manifest.version.to_string() == m.version);
+        if !here {
+            let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
+                crate::catalog::Trouble::Offline(e) | crate::catalog::Trouble::Failed(e) => e,
+            })?;
+            let v = addon
+                .listed()
+                .into_iter()
+                .find(|v| v.version.to_string() == m.version)
+                .ok_or_else(|| format!("the registry has no {} {}", m.id, m.version))?;
+            store
+                .install_listed(root, &addon, v, &|_| {})
+                .map_err(|e| format!("{} {}: {e}", m.id, m.version))?;
+        }
+        store
+            .set_enabled(&m.id, true)
+            .map_err(|e| format!("{}: {e}", m.id))?;
+        lines.push(match here {
+            true => format!("turned {} {} on", m.id, m.version),
+            false => format!("installed {} {}", m.id, m.version),
+        });
+    }
+    Ok(lines)
 }
 
 /// The longest summary of a host's edit the module sends.
@@ -592,6 +668,33 @@ impl Client {
         self.read(
             "career.edited",
             json!({ "token": token, "here": here, "save": save, "summary": summary }),
+        )
+    }
+
+    /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
+    /// not joined yet.
+    pub fn room_addons(&self, token: &str, here: &Here, code: Option<&str>) -> Result<RoomAddons, String> {
+        let mut args = json!({ "token": token, "here": here });
+        if let Some(code) = code {
+            args["code"] = json!(code);
+        }
+        self.read("room.addons", args)
+    }
+
+    /// The DB Editor's save of the room's career for a script: sets the cells `set` in the room's save at `save` on
+    /// the host's launcher, writes it after a backup and sends it to the room as the host's edit, with `summary` or
+    /// the cells set as its summary.
+    pub fn career_edit(
+        &self,
+        token: &str,
+        here: &Here,
+        save: &Path,
+        set: &[CellSet],
+        summary: Option<&str>,
+    ) -> Result<Room, String> {
+        self.read(
+            "career.edit",
+            json!({ "token": token, "here": here, "save": save, "set": set, "summary": summary }),
         )
     }
 
