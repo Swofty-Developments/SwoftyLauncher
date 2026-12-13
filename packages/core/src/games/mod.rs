@@ -100,6 +100,8 @@ pub struct CareerAtRisk {
     pub addon: Option<(String, String)>,
     /// The round of this season it races there next; none when only the seasons to come do.
     pub round: Option<i64>,
+    /// The game's date of that round, `YYYY-MM-DD`.
+    pub date: Option<String>,
     /// Its races there that haven't finished, by the game's race id: what a swap back to a stock track changes.
     pub races: Vec<i64>,
     /// The stock track [`Launch::put_back`] puts on that round, by name; none when no round of this season can change.

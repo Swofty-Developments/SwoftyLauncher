@@ -28,6 +28,8 @@ pub struct Unrun {
     pub races: Vec<i64>,
     /// The round of the first of them in its season.
     pub round: Option<i64>,
+    /// The game day of the first of them.
+    pub day: Option<i64>,
     /// Its template is on, so the seasons to come race there too.
     pub template: bool,
 }
@@ -65,14 +67,14 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
     let ids = free().map(|s| s.id).chain(own);
     for id in ids {
         let slot = Id { id };
-        let races: Vec<(i64, i64)> = conn
+        let races: Vec<(i64, i64, i64)> = conn
             .prepare(
-                "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day) \
+                "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day), r.Day \
                  FROM Races r WHERE r.TrackID = ?1 AND r.State <> 2 \
                  AND r.SeasonID >= coalesce((SELECT CurrentSeason FROM Player_State), 0) \
                  ORDER BY r.SeasonID, r.Day",
             )?
-            .query_map([slot.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map([slot.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let template = conn
             .prepare("SELECT 1 FROM Races_Templates WHERE TrackID = ?1 AND Disabled = 0")?
@@ -81,6 +83,7 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
             out.push(Unrun {
                 slot: slot.id,
                 round: races.first().map(|r| r.1),
+                day: races.first().map(|r| r.2),
                 races: races.into_iter().map(|r| r.0).collect(),
                 template,
             });
@@ -222,6 +225,7 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
                 addon: has.map(|(a, _)| (a.id.clone(), a.name.clone())),
                 back: unrun.round.and(back(&save.path, &unrun.races)),
                 round: unrun.round,
+                date: unrun.day.map(super::super::career::names::date),
                 races: unrun.races,
             });
         }
@@ -297,9 +301,10 @@ pub fn line(a: &CareerAtRisk) -> String {
         None => format!("the {} slot", slot_words(&a.slot)),
     };
     let track = a.track.clone().unwrap_or_else(|| format!("{place}'s track"));
-    let when = match a.round {
-        Some(n) => format!("in round {n}"),
-        None => "next season".to_owned(),
+    let when = match (a.round, &a.date) {
+        (Some(n), Some(d)) => format!("in round {n} on {d}"),
+        (Some(n), None) => format!("in round {n}"),
+        _ => "next season".to_owned(),
     };
     let fix = match &a.addon {
         Some((_, name)) => format!("turn {name} on to play it"),

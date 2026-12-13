@@ -1556,12 +1556,14 @@ fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_i
                 slot: 8,
                 races: vec![151],
                 round: Some(3),
+                day: Some(45714),
                 template: false
             },
             careers::Unrun {
                 slot: 16,
                 races: vec![152, 160],
                 round: Some(4),
+                day: Some(45728),
                 template: true
             },
         ]

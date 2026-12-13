@@ -152,8 +152,10 @@ impl Shell {
                     r.career,
                     r.save.display(),
                     r.track.as_deref().unwrap_or(&r.slot),
-                    r.round
-                        .map_or_else(|| "next season".to_owned(), |n| format!("round {n}")),
+                    r.round.map_or_else(
+                        || "next season".to_owned(),
+                        |n| format!("round {n} on {}", r.date.as_deref().unwrap_or("an unknown date"))
+                    ),
                 ));
             }
         })
