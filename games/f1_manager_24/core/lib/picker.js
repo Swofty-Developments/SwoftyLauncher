@@ -463,7 +463,10 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
                     const self = this;
                     const args = Array.prototype.slice.call(arguments);
-                    career.beginCreate(career.current(), flowTeam).then(() => send.apply(self, args), () => send.apply(self, args));
+                    career.beginCreate(career.current(), flowTeam).then(() => send.apply(self, args), (e) => {
+                        log.core.error("the new career was not started: " + (e && e.message));
+                        blocked("New Career", String((e && e.message) || e));
+                    });
                     return undefined;
                 }
                 if (name === "NewCareer" && !career.isPending() && career.blocksStock()) {
