@@ -6,8 +6,11 @@ glTF space; the editor import measures how the engine's glTF importer maps axes 
 the same place in the cooked level, the race line and the substitutions.
 """
 
+import collections
+import copy
 import json
 import math
+import re
 import struct
 import zlib
 
@@ -17,6 +20,7 @@ JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
 COMPONENTS = {5120: ('b', 1), 5121: ('B', 1), 5122: ('h', 2), 5123: ('H', 2), 5125: ('I', 4), 5126: ('f', 4)}
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT2': 4, 'MAT3': 9, 'MAT4': 16}
+LOD_MESH = re.compile(r'^(.*)_x(\d+):lod(\d+)$')
 
 
 def to_ue(p):
@@ -45,6 +49,67 @@ def read(path):
     if doc is None:
         raise ValueError(f'{path}: no JSON chunk')
     return doc, binary
+
+
+def write(path, doc, binary=b''):
+    body = json.dumps(doc, separators=(',', ':')).encode('utf-8')
+    body += b' ' * (-len(body) % 4)
+    binary = binary + b'\0' * (-len(binary) % 4)
+    total = 12 + 8 + len(body) + (8 + len(binary) if binary else 0)
+    with open(path, 'wb') as f:
+        f.write(struct.pack('<III', GLB_MAGIC, 2, total))
+        f.write(struct.pack('<II', len(body), JSON_CHUNK))
+        f.write(body)
+        if binary:
+            f.write(struct.pack('<II', len(binary), BIN_CHUNK))
+            f.write(binary)
+
+
+def short_name(name, cap=56):
+    base = re.sub(r'\.idf$', '', name.split(':')[-1])
+    out = ''.join(c if c.isalnum() or c == '_' else '_' for c in base).strip('_') or 'Unnamed'
+    return out[:cap]
+
+
+def mesh_names(doc):
+    """A short unique asset name for every mesh but a creator's unplaced LODs (<mesh>_xN:lodN, on no node): the
+    model's own name after the last ':', most placed first, a clash numbered _2, _3..."""
+    uses = collections.Counter(n['mesh'] for n in doc.get('nodes', []) if 'mesh' in n)
+    names = [m.get('name') or f'Mesh{i}' for i, m in enumerate(doc.get('meshes', []))]
+    keep = [i for i, n in enumerate(names) if not (LOD_MESH.match(n) and not uses.get(i))]
+    taken, out = set(), {}
+    for i in sorted(keep, key=lambda i: (-uses.get(i, 0), i)):
+        s = short_name(names[i])
+        name, k = s, 1
+        while name.lower() in taken:
+            k += 1
+            name = f'{s}_{k}'
+        taken.add(name.lower())
+        out[i] = name
+    return out
+
+
+def placed_meshes(doc):
+    return sorted({doc['nodes'][n]['mesh'] for n, _ in world_nodes(doc) if 'mesh' in doc['nodes'][n]})
+
+
+def meshes_only(doc, names):
+    """doc's meshes in `names` ({mesh index: name}), each once under a root node of that name with no transform, and
+    its materials by name alone (no textures): what the engine's importer turns into one asset per mesh, named as
+    asked and in the mesh's own space."""
+    out = {k: doc[k] for k in ('asset', 'buffers', 'bufferViews', 'accessors') if k in doc}
+    out['materials'] = [dict(name=m.get('name') or f'Material{k}', **({'doubleSided': True} if m.get('doubleSided')
+                                                                       else {}))
+                        for k, m in enumerate(doc.get('materials', []))]
+    out['meshes'], out['nodes'] = [], []
+    for i, name in sorted(names.items()):
+        mesh = copy.deepcopy(doc['meshes'][i])
+        mesh['name'] = name
+        out['nodes'].append({'name': name, 'mesh': len(out['meshes'])})
+        out['meshes'].append(mesh)
+    out['scenes'] = [{'nodes': list(range(len(out['nodes'])))}]
+    out['scene'] = 0
+    return out
 
 
 def buffer_view(doc, binary, index):

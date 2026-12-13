@@ -1,24 +1,27 @@
 # cook.ps1: cooks one track's scenery from the F1Manager24 project into a container set for a track addon's paks/.
 #   powershell -File cook.ps1 -Name Jerez [-Project C:\f1m\F1Manager24\F1Manager24.uproject]
-#              [-Engine 'C:\Program Files\Epic Games\UE_5.1'] [-Out C:\f1m\out\Jerez]
+#              [-Engine 'C:\Program Files\Epic Games\UE_5.1'] [-Out C:\f1m\out\Jerez] [-Logs C:\f1m\logs]
+#              [-Stage C:\f1m\stage\Jerez]
 # 1. The cook commandlet, versioned (no -unversioned: tagged properties, so the game's own classes need no exact
 #    stubs), headless (-nullrhi; shaders compile on the CPU in ShaderCompileWorker), the track's level and folder.
 # 2. UAT stages and paks the cooked set as IoStore, uncompressed, with chunks: the track's folder is chunk 1
-#    (its PrimaryAssetLabel), the engine, the stand-ins and everything else chunk 0, which is never shipped.
+#    (its PrimaryAssetLabel), the engine, the stand-ins and everything else chunk 0, which is never shipped. One
+#    UAT runs at a time on the box: another cook's waits for it (-WaitForUATMutex).
 # 3. iostore.py checks chunk 1 (only /Game/SwoftyTracks/<Name>/, versioned, no shader library); if chunking put
 #    anything else in it, the set is cut from the staged containers with iostore.py subset instead.
 param(
     [Parameter(Mandatory = $true)][string]$Name,
     [string]$Project = 'C:\f1m\F1Manager24\F1Manager24.uproject',
     [string]$Engine = 'C:\Program Files\Epic Games\UE_5.1',
-    [string]$Out = ''
+    [string]$Out = '',
+    [string]$Logs = 'C:\f1m\logs',
+    [string]$Stage = ''
 )
 $ErrorActionPreference = 'Stop'
 $Tools = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectDir = Split-Path -Parent $Project
 if (-not $Out) { $Out = "C:\f1m\out\$Name" }
-$Logs = 'C:\f1m\logs'
-$Stage = "C:\f1m\stage\$Name"
+if (-not $Stage) { $Stage = "C:\f1m\stage\$Name" }
 New-Item -ItemType Directory -Force -Path $Logs, $Out | Out-Null
 $Editor = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 $Uat = Join-Path $Engine 'Engine\Build\BatchFiles\RunUAT.bat'
@@ -35,7 +38,7 @@ if ($LASTEXITCODE -ne 0) { throw "cook failed ($LASTEXITCODE), see $Logs\cook-$N
 
 Step 'stage and pak (IoStore, chunks)'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
-$UatArgs = @('-nocompileeditor', '-nop4', '-unattended', '-utf8output', "-stagingdirectory=$Stage")
+$UatArgs = @('-nocompileeditor', '-nop4', '-unattended', '-utf8output', '-WaitForUATMutex', "-stagingdirectory=$Stage")
 if (Test-Path (Join-Path $Engine 'Engine\Binaries\DotNET\AutomationTool\AutomationTool.dll')) { $UatArgs += '-nocompileuat' }
 & $Uat BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping -skipcook -stage -pak -iostore -manifests @UatArgs `
     *> "$Logs\stage-$Name.log"
