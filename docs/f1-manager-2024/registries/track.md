@@ -176,18 +176,19 @@ track: yourname.tracks/jerez "Jerez" in the new_31 slot, built from bahrain (the
 
 A cameras file places the base level's race view cameras on the track. The base's cameras take its shots in turn, group by group: main, optional, static, pit, start, wire, helicopter.
 
-```json [layout/cameras.json]
+```json [cameras/jerez.cameras.json]
 {
   "main": [
-    { "name": "T1", "at": [42100, -3900, 950], "look": [43800, -2200, 130], "from": [40100, -1880, 120], "to": [45200, -2400, 118] },
-    { "name": "T2", "at": [47300, -1200, 700], "look": [46200, -2950, 117], "from": [45200, -2400, 118], "to": [40100, -1880, 120] }
+    { "name": "jer_rc_020", "at": [-7459.4, -8941.0, -2307.5], "look": [-9114.8, -8777.6, -2404.5], "from": [890.6, -13348.1, -2530.0], "to": [-19077.3, -4128.3, -2160.1] }
   ],
-  "statics": [{ "at": [39800, -4100, 1500], "look": [41250, -1830, 120], "from": [40100, -1880, 120], "to": [41250, -1830, 120] }],
-  "start": { "at": [40300, -2600, 400], "look": [40100, -1880, 120], "from": [39500, -1900, 120], "to": [40100, -1880, 120] },
-  "wire": { "from": [40100, -1880, 120], "to": [43900, -1710, 118] },
-  "helicams": [{ "at": [44000, -6000, 9000], "start": [41250, -1830, 120], "tangent": [1, 0, 0] }]
+  "statics": [{ "at": [-6200.0, -10400.0, -1900.0], "look": [-9114.8, -8777.6, -2404.5], "from": [890.6, -13348.1, -2530.0], "to": [-19077.3, -4128.3, -2160.1] }],
+  "start": { "at": [1500.0, -14200.0, -2300.0], "look": [890.6, -13348.1, -2530.0], "from": [-300.0, -13000.0, -2530.0], "to": [890.6, -13348.1, -2530.0] },
+  "wire": { "from": [890.6, -13348.1, -2530.0], "to": [-7459.4, -8941.0, -2400.0] },
+  "helicams": [{ "at": [-9000.0, -20000.0, 6000.0], "start": [890.6, -13348.1, -2530.0], "tangent": [-1.0, 0.4, 0.0] }]
 }
 ```
+
+Jerez's file has 17 `main`, 17 `optional`, 8 `statics`, 6 `pit` and 9 `helicams`.
 
 - Points are centimetres in the level, the same frame as a [line file](#line-files).
 - A shot stands at `at` and looks at `look` first. It covers the line from its point nearest `from` to its point nearest `to`. `name` is optional.
@@ -204,19 +205,19 @@ Without a cameras file, each of the base's cameras keeps its place, and its stre
 The game hangs loading a weekend whose cameras point past the race line's nodes, so the build checks every level it changes and leaves such a track out:
 
 ```text
-yourname.tracks: registry/track.json: track jerez is left out: layout/cameras.json: cameras.main is empty
-yourname.tracks: registry/track.json: track jerez is left out: the level's cameras point past its line's 132 lap and 18 pit nodes, which hangs the weekend load: Cam_T14 covers 140..152
+yourname.tracks: registry/track.json: track jerez is left out: cameras/jerez.cameras.json: cameras.main is empty
+yourname.tracks: registry/track.json: track bahrain-shorter is left out: the level's cameras point past its line's 72 lap and 17 pit nodes, which hangs the weekend load: C1 covers 106..1, …
 ```
 
 The build line:
 
 ```text
-track: yourname.tracks/jerez places its cameras from layout/cameras.json
+track: yourname.tracks/jerez places its cameras from cameras/jerez.cameras.json
 ```
 
 A track with `levels` has no map view yet: at 16x, and with the camera toggle, the race view's map view shows the cars over the sky. It uses a miniature level of the track, which ports don't have.
 
-<!-- TODO(docs): from port-ue's ecb354b3e (tracks/cameras.rs: Cameras, Shot, Stretch, Helicam, problem, place, check, Rule::Position/Share; tracks/mod.rs cameras_file and level(); schema `cameras`), in feat at 3227bf06d. Proven in game on Jerez (port-ue). The map view note is port-ue's. Coordinates, names and node counts in the examples are made up. -->
+<!-- TODO(docs): from port-ue's ecb354b3e (tracks/cameras.rs: Cameras, Shot, Stretch, Helicam, problem, place, check, Rule::Position/Share; tracks/mod.rs cameras_file and level(); schema `cameras`), in feat at 3227bf06d. Proven in game on Jerez (port-ue). The map view note is port-ue's. The main shot jer_rc_020 and the counts are Jerez's real file (port-ue, cameras/jerez.cameras.json from cameras.py); the other shots in the example are made up. The refusal is what Bahrain Shorter (72 lap + 17 pit nodes) would print unmapped: stock Bahrain has 108 lap + 17 pit, C1 covers 106..1 through the finish line and the pit cameras sit on 109..123; the mapping makes it build. -->
 
 ## Slots
 
