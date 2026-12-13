@@ -2,12 +2,14 @@
 // launcher's version and player count, and the latest video as one of the main menu's own picture tiles, which RB (E)
 // or a click opens in the browser through the launcher. The data is the registry's `home` (F1 25's home_menu.json,
 // pictures in the pak) and, while Play runs, `bridge.home`, read again every minute, with its pictures served live.
+// The poll, the open request and the live picture loads all go through the core's loopback queue (lib/http.js).
 define(["require", "exports", "./log", "./http", "./game", "../std/strings"], function (require, exports, log, http, game, strings) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const POLL_MS = 60000;
     const OPEN_GAP_MS = 3000;
+    const PICTURE_MS = 5000;
     const WATCH_INPUT = "UI_TabNext";
     const RIGHT_BOX = "MainMenu_rightBox";
     const BOTTOM_RIGHT = "MainMenu_bottomRightDisplay";
@@ -75,19 +77,26 @@ define(["require", "exports", "./log", "./http", "./game", "../std/strings"], fu
                 }
                 return;
             }
-            const img = new Image();
-            img.onload = () => {
+            load(list[i]).then(() => {
                 if (loading[name] !== wanted)
                     return;
                 if (pictures[name] !== list[i]) {
                     pictures[name] = list[i];
                     redraw();
                 }
-            };
-            img.onerror = () => next(i + 1);
-            img.src = list[i];
+            }, () => next(i + 1));
         };
         next(0);
+    }
+
+    function load(url) {
+        const once = () => new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve();
+            img.onerror = () => reject(new Error("cannot load " + url));
+            img.src = url;
+        });
+        return http.isLoopback(url) ? http.exclusive(once, null, PICTURE_MS) : once();
     }
 
     function pickAll() {
@@ -97,7 +106,7 @@ define(["require", "exports", "./log", "./http", "./game", "../std/strings"], fu
 
     function poll() {
         clearTimeout(timer);
-        http.request("GET", homeUrl).then((reply) => {
+        http.request("GET", homeUrl, undefined, undefined, "home.poll").then((reply) => {
             if (reply.status === 200 && valid(reply.json)) {
                 live = reply.json;
                 failing = false;
@@ -108,6 +117,8 @@ define(["require", "exports", "./log", "./http", "./game", "../std/strings"], fu
                 throw http.failure(reply);
             }
         }).catch((err) => {
+            if (err && err.dropped)
+                return;
             if (!failing)
                 log.core.warn("the launcher's home data is not available", err);
             failing = true;

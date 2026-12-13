@@ -1,15 +1,18 @@
 // The core's log: every line goes to the Gameface console with a `[swofty]` prefix, to a ring buffer the SWOFTY
-// menu shows, and to the launcher's sink when the registry names one.
-define(["require", "exports"], function (require, exports) {
+// menu shows, and to the launcher's sink when the registry names one, one POST at a time through the core's loopback
+// queue (lib/http.js).
+define(["require", "exports", "./http"], function (require, exports, http) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
     const LIMIT = 500;
+    const FLUSH_MS = 250;
     const lines = [];
     const listeners = [];
     let sink = null;
     let pending = [];
     let flushTimer = 0;
+    let flushing = false;
 
     function text(value) {
         if (typeof value === "string")
@@ -44,7 +47,7 @@ define(["require", "exports"], function (require, exports) {
         if (sink) {
             pending.push(stamp(new Date(line.time)) + " " + level.toUpperCase() + " " + tag + ": " + message);
             if (!flushTimer)
-                flushTimer = setTimeout(flush, 250);
+                flushTimer = setTimeout(flush, FLUSH_MS);
         }
         for (const listener of listeners.slice()) {
             try {
@@ -56,19 +59,19 @@ define(["require", "exports"], function (require, exports) {
 
     function flush() {
         flushTimer = 0;
-        if (!sink || !pending.length)
+        if (!sink || !pending.length || flushing)
             return;
-        const body = pending.join("\n") + "\n";
+        const sent = pending;
         pending = [];
-        try {
-            const xhr = new XMLHttpRequest();
-            xhr.open("POST", sink, true);
-            xhr.setRequestHeader("Content-Type", "text/plain");
-            xhr.send(body);
-        }
-        catch (e) {
-            sink = null;
-        }
+        flushing = true;
+        const done = (err) => {
+            flushing = false;
+            if (err && err.dropped)
+                pending = sent.concat(pending);
+            if (pending.length && !flushTimer)
+                flushTimer = setTimeout(flush, FLUSH_MS);
+        };
+        http.request("POST", sink, sent.join("\n") + "\n").then(() => done(null), done);
     }
 
     function scoped(tag) {

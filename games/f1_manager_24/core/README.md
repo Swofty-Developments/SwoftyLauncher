@@ -42,7 +42,7 @@ needs to read or patch a stock file.
 | `lib/menu.js` | The SWOFTY page: the game's own Settings screen (header, tabs, panel, check boxes, steppers, sliders) with the addons, tracks, about, log and `menu.page` pages |
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
 | `lib/home.js` | The main menu's home panel: who is signed in to Discord, the launcher's version and player count, the latest video |
-| `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) the bridge, the registry read and the home panel use |
+| `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) and the loopback queue: every request to 127.0.0.1 runs one at a time |
 | `lib/native.js` | Swofty Std native's hello (`track.slots` and the ids it added), until `std.native` is in the core |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
@@ -150,6 +150,26 @@ answers) only while `track.slots` is `"ok"`, and an id from 29 up only when the 
 log says `track.slots: <status>; tracks <ids> on` or `stay out`, and the Tracks page marks a track that stays out.
 Without such a track nothing is read. Once `std.native` is in the core, it takes the status from there.
 
+### Loopback requests, one at a time
+
+Overlapping loopback requests have deadlocked the game thread inside the engine's HTTP tick (STD-native.md), so
+every request the core makes to 127.0.0.1 goes through one queue in `lib/http.js` and runs alone: the options
+bridge's poll and saves, the home panel's poll, video open and live pictures, the log sink, and the native hello
+(each port's WebSocket, or its GET). Any other asynchronous XMLHttpRequest the view sends to 127.0.0.1, such as an
+addon's own, waits in the same queue: its `send()` returns at once and the request goes out on its turn, is aborted
+when it outlives its own `timeout` (or 5 s without one), and is never dropped. `coui://` reads such as the registry
+skip the queue.
+
+- A request that gets no reply within its limit (5 s, 2 s for a native port) is aborted and the next one starts. Any
+  job still running a second after its limit is given up the same way.
+- At most 8 requests wait. A poll or an option save carries a key; a newer one replaces the waiting one with the same
+  key. When the queue is full the oldest waiting keyed request is dropped, and with none to drop the new request is
+  refused. A dropped poll runs again at its next tick; a refused save is logged on the addon like a 4xx.
+- The queue is per view: each Gameface view runs its own core, so views open at the same time each keep to one
+  request of their own.
+- A minute after the view starts, and every 10 minutes after, the log says how it went: `loopback: <n> requests, one
+  at a time; <n> timed out, <n> dropped, <n> refused, at most <n> waiting`.
+
 ### Options and conditions
 
 Each addon's option values start from `addons[].options` in the registry (the launcher's values). A change in the
@@ -162,7 +182,8 @@ written by the build while Play runs the bridge):
 
 - `setOption` POSTs `{ addon, key, value }` (text/plain). The launcher checks it against the addon's `option` record,
   writes `addon-data/<id>/options.json` and replies with every addon's current values. A 4xx reply is logged as a
-  warning on the addon; the next poll puts the launcher's value back.
+  warning on the addon; the next poll puts the launcher's value back. A save still waiting in the loopback queue
+  (above) when the same option changes again is replaced by the newer one.
 - Every view GETs `{ options: { <addon>: { <key>: value } } }` once a second, one request at a time, and applies any
   key that differs in place with an `option` event, so every `when` binding follows. A reply to a request that
   started before a newer local change is dropped.
