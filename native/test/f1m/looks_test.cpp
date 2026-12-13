@@ -482,22 +482,26 @@ void capability_gate()
         return std::string("unknown");
     };
     t.compute(in);
-    expect(!t.status("career.looks").ok() && has(t.status("career.looks").reason, "career.looks.proven"),
-           "career.looks is unavailable until proven: " + text(t.status("career.looks")));
-    in.row_missing = [](const std::string &) { return std::string(); };
+    expect(t.status("career.looks").ok() && t.check_call("career.looks", "set", arm, &addon, nullptr).ok(),
+           "career.looks is ok on the shipped rows for an addon that lists it, with no session grant: " + text(t.status("career.looks")));
+    in.row_missing = [](const std::string &row) { return row == "ue.process_event" ? std::string("x") : std::string(); };
     t.compute(in);
-    expect(t.status("career.looks").ok() &&
-               t.check_call("career.looks", "set", arm, &addon, nullptr).ok(),
-           "with the proof row lifted it is ok for an addon that lists it, with no session grant");
+    expect(t.status("career.looks").reason == "ue.process_event", "a build where its row does not resolve: unavailable: ue.process_event");
+    in.build.clear();
+    t.compute(in);
+    expect(t.status("career.looks").reason == "build", "an unknown build: unavailable: build");
+    in.build = "Steam 1.11.0";
     arm.capabilities = {"game"};
     arm.addons[0].second = {"game"};
     in.arm = arm;
+    in.row_missing = [](const std::string &) { return std::string(); };
     t.compute(in);
     expect(!t.status("career.looks").ok() && has(t.status("career.looks").reason, "not armed"), "not armed unless an addon lists it");
     const CapabilityDef *d = capability_def("career.looks");
     expect(d && d->session == "-" && std::find(d->rows.begin(), d->rows.end(), "ue.process_event") != d->rows.end() &&
-               std::find(d->rows.begin(), d->rows.end(), "race.manager_tick") == d->rows.end(),
-           "it needs ue.process_event and no hook row of its own");
+               std::find(d->rows.begin(), d->rows.end(), "race.manager_tick") == d->rows.end() &&
+               std::find(d->rows.begin(), d->rows.end(), "career.looks.proven") == d->rows.end(),
+           "it needs ue.process_event and no hook row and no proof row");
 }
 
 } // namespace
