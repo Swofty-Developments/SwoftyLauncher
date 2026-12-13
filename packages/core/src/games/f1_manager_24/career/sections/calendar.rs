@@ -18,10 +18,11 @@ pub(super) const DOMAIN: Domain = Domain {
 /// The tracks a race can be on: the ones the game has a race weekend for, and any a race of the season is at
 /// already. A slot only a past season raced, such as Sochi, has no track to race.
 const TRACKS: Choices = Choices::of(
-    "SELECT t.TrackID, t.Name FROM Races_Tracks t \
+    "SELECT t.TrackID, coalesce(n.Name, t.Name) FROM Races_Tracks t \
+     LEFT JOIN temp.track_names n ON n.TrackID = t.TrackID \
      WHERE EXISTS (SELECT 1 FROM Races_Templates rt WHERE rt.TrackID = t.TrackID) \
      OR EXISTS (SELECT 1 FROM Races r WHERE r.TrackID = t.TrackID \
-       AND r.SeasonID = (SELECT CurrentSeason FROM Player_State)) ORDER BY t.Name",
+       AND r.SeasonID = (SELECT CurrentSeason FROM Player_State)) ORDER BY 2",
     Label::Spaced,
 );
 pub(super) const WEEKENDS: Choices = Choices::of(
@@ -74,7 +75,8 @@ fn new_race(w: &mut Writer, new: &New) -> Result<i64> {
 fn races(_: &Db, _: &str) -> Result<Spec> {
     Ok(Spec {
         row_id: "r.RaceID",
-        row_label: "char(30) || rt.Name".into(),
+        row_label: "char(30) || coalesce((SELECT n.Name FROM temp.track_names n WHERE n.TrackID = rt.TrackID), rt.Name)"
+            .into(),
         locked: "r.State = 2",
         from: "FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
                WHERE r.SeasonID = (SELECT CurrentSeason FROM Player_State) ORDER BY r.Day"

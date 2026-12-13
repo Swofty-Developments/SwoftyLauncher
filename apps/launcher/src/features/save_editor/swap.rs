@@ -197,7 +197,8 @@ fn tag(text: String, colour: Hsla, p: Palette) -> Div {
 }
 
 impl Shell {
-    /// Reads the custom tracks of the addons on, off the UI thread, for the open career's Swap tracks area.
+    /// Reads the custom tracks of the addons on, off the UI thread, for the open career's Swap tracks area and the
+    /// names of the slots they take.
     pub(crate) fn career_read_customs(&mut self, cx: &mut Context<Self>) {
         if !shown() || self.save_editor.open.is_none() {
             return;
@@ -210,12 +211,14 @@ impl Shell {
                 .await;
             this.update(cx, |this, cx| {
                 if let Some(open) = this.save_editor.open.as_mut() {
-                    open.swap.set_customs(customs);
-                    if let Some(career) = open.career.as_ref() {
-                        open.swap.reload(career);
+                    if let Some(career) = open.career.as_mut()
+                        && let Err(e) = career.name_tracks(&customs)
+                    {
+                        crate::app::app_log::note(&format!("db editor: custom track names: {e}"));
                     }
+                    open.swap.set_customs(customs);
                 }
-                cx.notify();
+                this.career_reload(cx);
             })
             .ok();
         })

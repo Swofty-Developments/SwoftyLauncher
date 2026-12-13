@@ -19,7 +19,8 @@ fn results(db: &Db, _: &str) -> Result<Spec> {
     let races: Vec<(i64, String)> = db
         .conn
         .prepare(
-            "SELECT r.RaceID, rt.Name FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
+            "SELECT r.RaceID, coalesce(n.Name, rt.Name) FROM Races r JOIN Races_Tracks rt ON rt.TrackID = r.TrackID \
+             LEFT JOIN temp.track_names n ON n.TrackID = r.TrackID \
              WHERE r.SeasonID = (SELECT CurrentSeason FROM Player_State) AND r.State = 2 ORDER BY r.Day",
         )
         .and_then(|mut s| {

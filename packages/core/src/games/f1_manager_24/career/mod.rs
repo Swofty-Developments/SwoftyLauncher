@@ -74,6 +74,7 @@ pub struct Career {
     replaced: bool,
     revision: u64,
     undo: VecDeque<Step>,
+    track_names: Vec<(i64, String)>,
 }
 
 impl Career {
@@ -94,7 +95,23 @@ impl Career {
             replaced: false,
             revision: 0,
             undo: VecDeque::new(),
+            track_names: Vec::new(),
         })
+    }
+
+    /// Names the slots the custom tracks of the addons on take after their tracks, so the editor's lists show
+    /// Bahrain Reverse where the save says Sochi. It holds across undo, discard and import.
+    pub fn name_tracks(&mut self, customs: &[swap::Custom]) -> Result<()> {
+        let names: Vec<(i64, String)> = customs.iter().map(|c| (c.slot, c.track.name.clone())).collect();
+        self.db.name_tracks(&names)?;
+        self.track_names = names;
+        self.revision += 1;
+        Ok(())
+    }
+
+    fn named(&self, db: Db) -> Result<Db> {
+        db.name_tracks(&self.track_names)?;
+        Ok(db)
     }
 
     pub fn db(&self) -> &Db {
@@ -433,7 +450,7 @@ impl Career {
             return Ok(None);
         };
         let bytes = zstd::decode_all(step.db.as_slice()).map_err(|e| Error::Other(format!("undo: {e}")))?;
-        self.db = Db::open(&bytes)?;
+        self.db = self.named(Db::open(&bytes)?)?;
         let step = self.undo.pop_back().expect("checked above");
         self.changes.truncate(step.changes);
         self.edits = step.edits;
@@ -443,7 +460,7 @@ impl Career {
 
     /// Throws away every change since the save was opened or last written.
     pub fn discard(&mut self) -> Result<()> {
-        self.db = Db::open(&self.save.db)?;
+        self.db = self.named(Db::open(&self.save.db)?)?;
         self.undo.clear();
         self.changes.clear();
         self.edits = 0;
@@ -477,7 +494,7 @@ impl Career {
             })?;
         }
         self.links = db.broken_links()?;
-        self.db = db;
+        self.db = self.named(db)?;
         self.undo.clear();
         self.changes.clear();
         self.edits = 0;

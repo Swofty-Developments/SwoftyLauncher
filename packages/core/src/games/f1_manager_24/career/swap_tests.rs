@@ -239,6 +239,53 @@ fn a_custom_track_goes_into_the_career_in_its_own_slot() {
 }
 
 #[test]
+fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_slots_name() {
+    let path = save_with("swap-names", TRACK_ROWS);
+    let mut career = Career::open(&path).unwrap();
+    let customs = [monaco_reverse()];
+    career.swap_track(3, 8, &customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Paul Ricard");
+
+    career.name_tracks(&customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
+    assert_eq!(
+        career.view("weather").unwrap().rows[2].label,
+        "Round 3 Monaco Reverse"
+    );
+    career.undo().unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Silverstone");
+    let made = career.swap_track(3, 8, &customs).unwrap();
+    assert!(made[0].label.contains("to Monaco Reverse"), "{}", made[0].label);
+    let back = career.swap_track(3, 10, &customs).unwrap();
+    assert!(
+        back[0].label.contains("from Monaco Reverse to Silverstone"),
+        "{}",
+        back[0].label
+    );
+    career.discard().unwrap();
+    career.swap_track(3, 8, &customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
+
+    let out = temp("swap-names-export").join("career.db");
+    career.export(&out).unwrap();
+    let raw = rusqlite::Connection::open(&out).unwrap();
+    let name: String = raw
+        .query_row("SELECT Name FROM Races_Tracks WHERE TrackID = 8", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_ne!(name, "Monaco Reverse");
+    let named: i64 = raw
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'track_names'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(named, 0);
+}
+
+#[test]
 fn a_custom_track_fits_the_round_at_its_base_track() {
     let path = save_with("swap-fits", TRACK_ROWS);
     let career = Career::open(&path).unwrap();
