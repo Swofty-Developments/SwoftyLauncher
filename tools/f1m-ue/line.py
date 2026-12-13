@@ -10,7 +10,9 @@ editor import puts the scenery. It carries:
 - widths: the track either side of each lap point from its gate's track limits, (inside, outside) in metres, where
   inside is the right of the driving direction (checked against the points, not assumed);
 - pit: the pit lane's racing line from where it leaves the lap to where it joins it (ai_line.pit_route);
-- start: the start/finish timing line; sectors: the other timing lines in lap order;
+- start: the start/finish timing line; sectors: the other timing lines in lap order. When the grid stands well past
+  that line (pole more than 30 m beyond it, as at Buddh and Yeongam, where F1 25 has one timing line for both), the
+  line is the finish and the start goes 5 m ahead of pole, as stock Bahrain has it;
 - drs: each zone's detection, activation start and activation end;
 - grid, garages, pit_stops: the vehicle placements (GridSlotN, PitGarageN, PitBoxN) in slot order, as many as a stock
   F1 Manager 2024 line has (22, 22, 11) unless told otherwise;
@@ -76,6 +78,46 @@ def length(points, closed):
     return sum(math.dist(points[k], points[(k + 1) % len(points)]) for k in range(n)) / 100.0
 
 
+FAR = 3000.0
+AHEAD = 500.0
+
+
+def arcs(points):
+    out = [0.0]
+    for k in range(len(points)):
+        out.append(out[-1] + math.dist(points[k][:2], points[(k + 1) % len(points)][:2]))
+    return out
+
+
+def project(points, at, q):
+    best = None
+    for k in range(len(points)):
+        a, b = points[k], points[(k + 1) % len(points)]
+        ab = (b[0] - a[0], b[1] - a[1])
+        n = ab[0] * ab[0] + ab[1] * ab[1] or 1.0
+        f = max(0.0, min(1.0, ((q[0] - a[0]) * ab[0] + (q[1] - a[1]) * ab[1]) / n))
+        d = math.dist((a[0] + ab[0] * f, a[1] + ab[1] * f), q[:2])
+        if best is None or d < best[0]:
+            best = (d, at[k] + f * math.sqrt(n))
+    return best[1]
+
+
+def point_at(points, at, s):
+    s %= at[-1]
+    k = max(i for i in range(len(points)) if at[i] <= s)
+    a, b = points[k], points[(k + 1) % len(points)]
+    f = (s - at[k]) / ((at[k + 1] - at[k]) or 1.0)
+    return [round(a[i] + (b[i] - a[i]) * f, 1) for i in range(3)]
+
+
+def start_and_finish(lap, line_at, pole):
+    at = arcs(lap)
+    ahead = (project(lap, at, pole) - project(lap, at, line_at)) % at[-1]
+    if FAR < ahead < at[-1] / 2:
+        return point_at(lap, at, project(lap, at, pole) + AHEAD), line_at
+    return line_at, None
+
+
 def convert(racing, grid, garages, pit_stops, walls=None):
     ai = racing['ai_line']
     track, pit = ai['track_route'], ai['pit_route']
@@ -93,17 +135,21 @@ def convert(racing, grid, garages, pit_stops, walls=None):
         drs.append([ue(zone['detection']['start_position']), ue(zone['activation']['start_position']),
                     ue(zone['activation']['end_position'])])
     placements = racing['placements']
+    slots = placed(placements, 'GridWheelMarker', 'GridSlot', grid)
+    begin, finish = start_and_finish(lap, ue(start[0]['position']), slots[0])
     line = {
         'lap': lap,
         'widths': widths(track, ai['gates']),
         'pit': [ue(p) for p in pit['racing_line']],
-        'start': ue(start[0]['position']),
+        'start': begin,
         'sectors': [ue(t['position']) for t in timing if t['name'] != 'start_finish'],
         'drs': drs,
-        'grid': placed(placements, 'GridWheelMarker', 'GridSlot', grid),
+        'grid': slots,
         'garages': placed(placements, 'Garage', 'PitGarage', garages),
         'pit_stops': placed(placements, 'Pit', 'PitBox', pit_stops),
     }
+    if finish is not None:
+        line['finish'] = finish
     if walls is not None:
         import walls as walls_py
         line['runoff'], _ = walls_py.runoff(racing, os.path.join(walls, 'track.glb'),
@@ -127,6 +173,11 @@ def main():
         json.dump(line, f, separators=(',', ':'))
         f.write('\n')
     pole = math.dist(line['grid'][0], line['start']) / 100.0
+    if 'finish' in line:
+        gap = (project(line['lap'], arcs(line['lap']), line['start'])
+               - project(line['lap'], arcs(line['lap']), line['finish'])) % arcs(line['lap'])[-1] / 100.0
+        print(f'{a.out}: the grid stands past the timing line, so it is the finish; the start line is {gap:.0f} m '
+              'after it')
     if 'runoff' in line:
         import walls as walls_py
         print(f'{a.out}: runoff {walls_py.summary(line["runoff"])}')

@@ -1,4 +1,4 @@
-"""walls.py on a made-up straight: python -m unittest discover -s tools/f1m-ue."""
+"""walls.py and line.py's start line on a made-up straight: python -m unittest discover -s tools/f1m-ue."""
 
 import json
 import os
@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glb  # noqa: E402
+import line  # noqa: E402
 
 try:
     import numpy  # noqa: F401
@@ -61,6 +62,21 @@ class Runoff(unittest.TestCase):
             w.write(os.path.join(d, 'track.glb'))
             pairs, _ = walls.runoff(straight(), os.path.join(d, 'track.glb'), os.path.join(d, 'none.json'))
         self.assertEqual(pairs[0], [0.0, 20.0])
+
+
+class StartLine(unittest.TestCase):
+    def lap(self):
+        return [[x * 100.0, 0.0, 0.0] for x in range(0, 1000, 50)] + [[1000 * 100.0, 20000.0, 0.0],
+                                                                         [0.0, 20000.0, 0.0]]
+
+    def test_a_grid_past_the_timing_line_makes_it_the_finish(self):
+        start, finish = line.start_and_finish(self.lap(), [10000.0, 0.0, 0.0], [30000.0, 300.0, 0.0])
+        self.assertEqual(finish, [10000.0, 0.0, 0.0])
+        self.assertEqual(start, [30500.0, 0.0, 0.0])
+
+    def test_a_grid_behind_the_timing_line_keeps_one_line(self):
+        start, finish = line.start_and_finish(self.lap(), [10000.0, 0.0, 0.0], [9200.0, 300.0, 0.0])
+        self.assertEqual((start, finish), ([10000.0, 0.0, 0.0], None))
 
 
 if __name__ == '__main__':
