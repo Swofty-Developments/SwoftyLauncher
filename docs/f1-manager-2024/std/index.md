@@ -75,6 +75,7 @@ A record file is any `registry/*.json` in the addon, with a `records` list. The 
 - A record's full id is `<addon id>/<key>`, such as `yourname.monaco-classic/monaco-laps`. An addon creates records under its own id only.
 - Some registries are keyed by the game: a `string` record's key is the game's localisation key, an `image` record's key an [image key](/f1-manager-2024/catalogues/images) and a `ui.element` record's key an [element key](/f1-manager-2024/catalogues/elements).
 - Another addon changes a record with a [layer](./layers). When two records want the same thing, one rule decides: see [Conflicts](./conflicts).
+- What only native code can do, such as a track id past the game's own, is a [native capability](./native) the addon lists in `swofty.json`.
 
 ## Registries
 

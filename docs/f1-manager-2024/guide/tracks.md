@@ -17,7 +17,7 @@ A track in a stock track's slot says `replaces Imola`.
 
 ## Slots
 
-The game's database has 26 tracks. 24 have a level in the game files. **Sochi** and **Paul Ricard** are in the database with no level: a track in one of those slots races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on.
+The game's database has 26 tracks. 24 have a level in the game files. **Sochi** and **Paul Ricard** are in the database with no level: a track in one of those slots races next to the full stock calendar. A track in any other slot replaces that stock track while its addon is on. A track can also take an id of its own, past the game's 26: it races next to the full calendar too. See [Slots](/f1-manager-2024/registries/track#slots).
 
 ```text
 free       sochi  paul_ricard

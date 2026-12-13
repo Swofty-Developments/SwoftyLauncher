@@ -49,6 +49,7 @@ export default {
             { text: "Layers", link: "/f1-manager-2024/std/layers", icon: "file" },
             { text: "Conflicts", link: "/f1-manager-2024/std/conflicts", icon: "file" },
             { text: "Scopes", link: "/f1-manager-2024/std/scopes", icon: "file" },
+            { text: "Native capabilities", link: "/f1-manager-2024/std/native", icon: "file" },
           ],
         },
         {
