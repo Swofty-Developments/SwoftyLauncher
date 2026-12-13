@@ -146,7 +146,7 @@ def game_ini():
             'bDeterministicShaderCodeOrder=False', 'bSkipEditorContent=True', 'bSkipMovies=True', 'bCookAll=False',
             'bCookMapsOnly=False', 'IncludePrerequisites=False', 'IncludeCrashReporter=False',
             'IncludeDebugFiles=False', 'ForDistribution=False', 'InternationalizationPreset=English',
-            '-CulturesToStage=en', '+CulturesToStage=en',
+            '-CulturesToStage=en', '+CulturesToStage=en', '+DirectoriesToNeverCook=(Path="/Interchange/Pipelines")',
         ]),
         ('/Script/Engine.AssetManagerSettings', [
             '!PrimaryAssetTypesToScan=ClearArray',
@@ -405,7 +405,7 @@ def uproject(out, modules):
         'EngineAssociation': ENGINE_ASSOCIATION,
         'Category': '',
         'Description': 'Swofty Launcher track cook project for F1 Manager 2024 (UE 5.1.1)',
-        'Plugins': [{'Name': n, 'Enabled': e} for n, e in PLUGINS],
+        'Plugins': [{'Name': n, 'Enabled': e, 'TargetAllowList': ['Editor']} for n, e in PLUGINS],
     }
     if modules:
         d['Modules'] = [{'Name': m, 'Type': 'Runtime', 'LoadingPhase': 'Default'} for m in modules]
