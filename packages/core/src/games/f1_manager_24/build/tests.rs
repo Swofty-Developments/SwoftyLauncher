@@ -1396,6 +1396,65 @@ fn the_schema_check_names_the_field_that_breaks_it() {
 }
 
 #[test]
+fn every_bundled_addons_records_and_options_pass_the_std_libs_schemas() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&repo.join("std/schemas"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let option = schemas.get("option").unwrap();
+    assert!(
+        schema::check(option, &json!({ "hidden": true })).is_err(),
+        "an option record without a type and a default must fail"
+    );
+    assert!(schema::check(option, &json!({ "type": "text", "default": 1 })).is_err());
+    assert_eq!(
+        schema::check(option, &json!({ "type": "text", "default": "", "hidden": true })),
+        Ok(())
+    );
+    let mut checked = BTreeMap::<String, usize>::new();
+    let mut addons = 0;
+    for root in ["addons", "examples"] {
+        let Ok(entries) = std::fs::read_dir(repo.join(root)) else {
+            continue;
+        };
+        for dir in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            addons += 1;
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let mut records: Vec<(String, String, Value)> = Vec::new();
+            let manifest: Value = crate::read_json(&dir.join("swofty.json")).unwrap();
+            for o in manifest["options"].as_array().into_iter().flatten() {
+                let mut data = o.as_object().cloned().unwrap();
+                let id = data.remove("id").unwrap().as_str().unwrap().to_owned();
+                records.push(("option".into(), id, Value::Object(data)));
+            }
+            for (rel, path) in ui::files_under(&dir.join(records::DIR)) {
+                if !rel.ends_with(".json") {
+                    continue;
+                }
+                let doc: Value = crate::read_json(&path).unwrap();
+                for r in doc["records"].as_array().into_iter().flatten() {
+                    let text = |k: &str| r[k].as_str().unwrap_or_default().to_owned();
+                    records.push((text("registry"), text("key"), r["data"].clone()));
+                }
+            }
+            for (registry, key, data) in records {
+                let Some(schema) = schemas.get(&registry) else {
+                    continue;
+                };
+                assert_eq!(
+                    schema::check(schema, &data),
+                    Ok(()),
+                    "{name}: {registry}/{key}: {data}"
+                );
+                *checked.entry(registry).or_default() += 1;
+            }
+        }
+    }
+    assert!(addons >= 2, "{addons}");
+    assert!(checked.get("option").copied().unwrap_or(0) >= 1, "{checked:?}");
+    assert!(checked.get("menu.page").copied().unwrap_or(0) >= 1, "{checked:?}");
+}
+
+#[test]
 fn the_std_libs_schemas_read_and_their_examples_pass() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
     let (schemas, warnings) = Schemas::built_in().with_dir(&dir);

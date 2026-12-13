@@ -47,12 +47,13 @@ std.setOption("corner", "top-left")  // changes it at once, as the SWOFTY menu d
 ```
 
 - The key is the option's id.
-- **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types).
-- **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`.
+- **`type`**: `toggle`, `choice` or `slider`, as F1 25 addons' [option types](/reference/addons/settings#option-types), or `text`, which F1 25 addons don't have.
+- **`default`**: required. A boolean for `toggle`, a number for `slider`, one of `values` for `choice`, a string for `text`.
 - **`label`**, **`description`**: shown in the addon's panel in the Library and on the **SWOFTY** menu's **Addons** tab, where the description shows under the list while the option is focused.
 - **`values`**: required for `choice`. Each is a string, or `{ "value", "label" }`.
 - **`min`**, **`max`**: required for `slider`. **`step`** is optional.
 - An option can switch a record on and off: see [Conditions](/f1-manager-2024/std/#conditions).
+- **`text`**: a free string any value of which fits. It shows as read-only text in the SWOFTY menu and the launcher, so a `text` option is for a value the launcher or another tool sets, usually with `hidden`.
 - **`hidden`**: `true` keeps the option out of the launcher's settings and the **SWOFTY** menu. The addon still reads its value: the default, unless `std.setOption` changes it.
 
 The `options` list in `swofty.json` stays valid: each entry becomes an `option` record with its `id` as the key.
