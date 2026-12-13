@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime};
 use swofty_core::store::Store;
 
 pub(crate) mod account;
+mod career_risk;
 mod console_window;
 mod discord_presence;
 pub(crate) mod download_dock;

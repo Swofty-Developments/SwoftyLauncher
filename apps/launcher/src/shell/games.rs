@@ -11,7 +11,9 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
-use swofty_core::games::{self, Addons, Exit, Found, GameDef, How, Launch, Listing, Setup, Started};
+use swofty_core::games::{
+    self, Addons, CareerAtRisk, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+};
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
 use swofty_core::session::Config;
@@ -708,13 +710,16 @@ impl Shell {
     /// Starts the side game for `opening`: its main menu, a custom level, or its level editor. A start that needs a
     /// change on this computer first, such as the game's Steam launch option, asks the player before it is made.
     pub(crate) fn start_side(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_side_with(opening, false, window, cx);
+        self.start_side_with(opening, false, false, window, cx);
     }
 
-    fn start_side_with(
+    /// [`Shell::start_side`], making the change the start needs first when `set_up`, and without asking about the
+    /// careers at risk when `careers_ok` (the player chose to play anyway).
+    pub(super) fn start_side_with(
         &mut self,
         opening: Opening,
         set_up: bool,
+        careers_ok: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -759,7 +764,8 @@ impl Shell {
                             program.display()
                         )),
                     };
-                    let started = start_game(launch, &root, &copy, opening, set_up, how, &mut note);
+                    let started =
+                        start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note);
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
@@ -795,6 +801,7 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
+                    Ok(Begun::Careers(risks)) => this.ask_careers(asked, risks, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
                         side.gave_up = side.gave_up.or(Some(pressed));
@@ -849,7 +856,7 @@ impl Shell {
                     window.close_dialog(cx);
                     let opening = opening.clone();
                     shell
-                        .update(cx, |s, cx| s.start_side_with(opening, true, window, cx))
+                        .update(cx, |s, cx| s.start_side_with(opening, true, true, window, cx))
                         .ok();
                     false
                 })
@@ -1008,8 +1015,14 @@ impl Shell {
         let Some(side) = self.games.side() else {
             return;
         };
-        if let Err(e) = side.shelf.set_enabled(&root, id, on) {
-            window.notify(Notification::error(e.to_string()), cx);
+        let launch = side.def.launch;
+        match side.shelf.set_enabled(&root, id, on) {
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+            Ok(()) => {
+                if let Some(launch) = launch.filter(|_| !on) {
+                    self.warn_careers(launch, id, window, cx);
+                }
+            }
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);
@@ -1183,23 +1196,34 @@ impl Shell {
     }
 }
 
-/// What a side game's start came to: the game started, or a change on this computer it needs first.
+/// What a side game's start came to: the game started, a change on this computer it needs first, or careers the
+/// addons on now would crash, for the player to decide on.
 enum Begun {
     Started(Started),
     Ask(Setup),
+    Careers(Vec<CareerAtRisk>),
 }
 
 /// Starts the copy in `copy` with `launch` for `opening`, making the change it needs first when `set_up`, else
-/// handing that change back to be asked about.
+/// handing that change back to be asked about. The careers at risk are handed back first unless `careers_ok` or
+/// `set_up`, which comes after the player saw them.
+#[allow(clippy::too_many_arguments)]
 fn start_game(
     launch: &'static dyn Launch,
     root: &Path,
     copy: &Path,
     opening: Opening,
     set_up: bool,
+    careers_ok: bool,
     how: How,
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
+    if !set_up && !careers_ok {
+        let risks = launch.careers_at_risk(root);
+        if !risks.is_empty() {
+            return Ok(Begun::Careers(risks));
+        }
+    }
     match set_up {
         true => launch.set_up(root, copy, note)?,
         false => {
