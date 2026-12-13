@@ -8,6 +8,7 @@ the same place in the cooked level, the race line and the substitutions.
 
 import collections
 import copy
+import hashlib
 import json
 import math
 import re
@@ -21,6 +22,42 @@ BIN_CHUNK = 0x004E4942
 COMPONENTS = {5120: ('b', 1), 5121: ('B', 1), 5122: ('h', 2), 5123: ('H', 2), 5125: ('I', 4), 5126: ('f', 4)}
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT2': 4, 'MAT3': 9, 'MAT4': 16}
 LOD_MESH = re.compile(r'^(.*)_x(\d+):lod(\d+)$')
+
+
+SURFACES = [
+    (r'kerb|curb|rumble', 'PM_Kerbs', 'kerb'),
+    (r'gravel', 'PM_Gravel', 'gravel'),
+    (r'sand', 'PM_Sand', 'sand'),
+    (r'grass|turf', 'PM_Grass', 'grass'),
+    (r'concrete', 'PM_Concrete', 'concrete'),
+    (r'asphalt|tarmac|road|marking|pit_?lane|track_?surface|(^|_)(track|grid|line)_lt(_|$)|decal_line', 'PM_Asphalt',
+     'asphalt'),
+]
+
+
+def safe_name(name):
+    out = ''.join(c if c.isalnum() or c == '_' else '_' for c in name)
+    return out.strip('_') or 'Unnamed'
+
+
+def material_leaf(asset_name):
+    low = asset_name.lower()
+    if 'materials_' in low:
+        low = low.rsplit('materials_', 1)[1]
+    return re.sub(r'^stage\d+_', '', low)
+
+
+def surface_pm(asset_name):
+    leaf = material_leaf(asset_name)
+    return next((pm for pattern, pm, _ in SURFACES if re.search(pattern, leaf)), None)
+
+
+def neutral_material_name(source_name):
+    """The asset and slot name of a glTF material in the cooked set: its surface class (the words surfaces.py reads) or
+    `mat`, and eight hex digits of a hash of the source name, so no path of the source game reaches a container."""
+    pm = surface_pm('MI_' + safe_name(source_name))
+    word = next((w for _, p, w in SURFACES if p == pm), 'mat')
+    return f'{word}_{hashlib.sha1(source_name.encode()).hexdigest()[:8]}'
 
 
 def to_ue(p):

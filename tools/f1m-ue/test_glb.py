@@ -22,6 +22,36 @@ def doc():
             'bufferViews': [{'buffer': 0, 'byteLength': 12}], 'buffers': [{'byteLength': 12}]}
 
 
+class NeutralMaterialNames(unittest.TestCase):
+    SOURCE = 'eaid://environment_package/tracks/jerez/terrain/materials/stage4/asphalt_track.material'
+
+    def test_no_source_path_survives_and_the_surface_does(self):
+        name = glb.neutral_material_name(self.SOURCE)
+        self.assertRegex(name, r'^asphalt_[0-9a-f]{8}$')
+        self.assertEqual(glb.surface_pm('MI_' + name), 'PM_Asphalt')
+
+    def test_each_surface_class_reads_back_from_its_neutral_name(self):
+        for source, pm in (('eaid://x/materials/stage4/kerb.material', 'PM_Kerbs'),
+                           ('eaid://x/materials/stage4/gravel.material', 'PM_Gravel'),
+                           ('eaid://x/materials/stage4/sand.material', 'PM_Sand'),
+                           ('eaid://x/materials/stage4/grass.material', 'PM_Grass'),
+                           ('eaid://x/materials/stage4/concrete.material', 'PM_Concrete'),
+                           ('eaid://x/materials/stage37/road_marking.material', 'PM_Asphalt')):
+            self.assertEqual(glb.surface_pm('MI_' + glb.neutral_material_name(source)), pm)
+
+    def test_a_non_surface_material_is_plain_and_names_differ(self):
+        a = glb.neutral_material_name('eaid://x/materials/stage2/billboard.material')
+        b = glb.neutral_material_name('eaid://x/materials/stage2/billboard_b.material')
+        self.assertTrue(a.startswith('mat_'))
+        self.assertNotEqual(a, b)
+        self.assertIsNone(glb.surface_pm('MI_' + a))
+
+    def test_the_neutral_name_matches_what_the_old_names_gave(self):
+        for source in (self.SOURCE, 'eaid://x/materials/stage2/billboard.material', 'track_lt', 'grid_lt_2'):
+            old = glb.surface_pm('MI_' + glb.safe_name(source))
+            self.assertEqual(glb.surface_pm('MI_' + glb.neutral_material_name(source)), old, source)
+
+
 class MeshNames(unittest.TestCase):
     def test_unplaced_lods_are_left_out_and_clashes_numbered_most_placed_first(self):
         names = glb.mesh_names(doc())

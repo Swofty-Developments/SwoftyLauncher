@@ -257,7 +257,7 @@ class Materials:
         kind = 'UNLIT' if 'KHR_materials_unlit' in m.get('extensions', {}) else m.get('alphaMode', 'OPAQUE')
         parent_path = PARENTS[kind] + ('_TS' if m.get('doubleSided') else '')
         parent, (tex_names, scalar_names, vector_names) = self.parent(parent_path)
-        name = 'MI_' + safe(m.get('name') or f'Material{index}')
+        name = 'MI_' + glb.neutral_material_name(m.get('name') or f'Material{index}')
         if kind == 'UNLIT' and m.get('alphaMode', 'OPAQUE') == 'BLEND':
             warn(f'{name}: unlit and blended; the glTF masters have no unlit translucent instance, so it is opaque')
         path = f'{self.dest}/{name}'
@@ -311,6 +311,21 @@ def primitive_materials(doc, mesh_index):
     return [p.get('material') for p in doc['meshes'][mesh_index].get('primitives', [])]
 
 
+def rename_slots(mesh):
+    """The importer names a slot after its glTF material, a path of the source game; the cooked slot takes its
+    instance's neutral name instead (the instance's name, MI_<surface>_<hash>)."""
+    slots = mesh.get_editor_property('static_materials')
+    for k, slot in enumerate(slots):
+        mi = slot.get_editor_property('material_interface')
+        name = unreal.Name(str(mi.get_name()) if mi else f'slot_{k}')
+        slot.set_editor_property('material_slot_name', name)
+        slot.set_editor_property('imported_material_slot_name', name)
+    mesh.set_editor_property('static_materials', slots)
+    now = [str(s.get_editor_property('material_slot_name')) for s in mesh.get_editor_property('static_materials')]
+    if any('eaid' in n or '/' in n for n in now):
+        warn(f'{mesh.get_name()}: slot names still carry source paths: {now}')
+
+
 def assign_materials(doc, mesh, materials, mesh_index):
     slots = mesh.get_editor_property('static_materials')
     wanted = primitive_materials(doc, mesh_index) if mesh_index is not None else []
@@ -323,6 +338,7 @@ def assign_materials(doc, mesh, materials, mesh_index):
         if index is None and k < len(wanted):
             index = wanted[k]
         mesh.set_material(k, materials.get(index))
+    rename_slots(mesh)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
 
