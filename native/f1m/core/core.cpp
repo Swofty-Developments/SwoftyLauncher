@@ -286,8 +286,11 @@ void Core::run(const Call &call, Reply reply)
         s = live().flow_advance_to(args["day"].as_int(), queued);
         if (s.ok())
             return;
-    } else if (cap == SWOFTY_F1M_CAP_CAREER_LOOKS && (m == "set" || m == "restore" || m == "status")) {
-        s = m == "set" ? live().looks_apply(call.args, queued) : m == "restore" ? live().looks_restore(queued) : live().looks_status(queued);
+    } else if (cap == SWOFTY_F1M_CAP_CAREER_LOOKS && (m == "set" || m == "restore" || m == "status" || m == "probe")) {
+        s = m == "set" ? live().looks_apply(call.args, queued)
+            : m == "restore" ? live().looks_restore(queued)
+            : m == "probe" ? live().looks_probe(call.args, queued)
+                           : live().looks_status(queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "export") {

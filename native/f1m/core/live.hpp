@@ -68,6 +68,7 @@ public:
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
     Status looks_status(Done done);
+    Status looks_probe(std::string json, Done done);
     // career.humans
     Status set_human_teams(std::string_view json, std::string *result);
     Status human_teams(std::string *json);

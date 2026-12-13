@@ -305,6 +305,23 @@ void writes_and_restore()
     expect(st.ok() && has(out, "\"was_applied\":false") && s.stock(), "a second restore is a no-op");
 }
 
+void probe_reads_only()
+{
+    Scene s;
+    Looks l = s.make();
+    std::string out;
+    int calls = s.w.calls, writes = s.w.writes;
+    Status st = l.probe("{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\"},{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\"}]}", &out);
+    expect(st.ok() && has(out, "\"cdo\":3") && has(out, "\"archetype\":0") && has(out, "\"instances\":0") && has(out, "\"type\":\"StructProperty\"") &&
+               has(out, "\"offset\":256") && has(out, "\"archetype\":1"),
+           "probe lists the class defaults, archetypes and instances with the property's type and offset: " + out);
+    expect(s.w.calls == calls && s.w.writes == writes && !l.applied() && s.stock(), "probe calls nothing in the game and writes nothing");
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    st = l.probe("{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\"}]}", &out);
+    expect(has(out, "\"instances\":1") && has(out, "BP_BaseCar2022_Actor_C_0"), "an instance is counted and named");
+    expect(l.probe("{}", &out).code == Code::refused, "a probe with no writes is refused");
+}
+
 void exact_class()
 {
     Scene s;
@@ -488,6 +505,7 @@ void capability_gate()
 int main()
 {
     writes_and_restore();
+    probe_reads_only();
     exact_class();
     second_set_restores_first();
     refusals();

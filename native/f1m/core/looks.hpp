@@ -41,6 +41,10 @@ public:
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
     // only changes what the next spawn reads.
     Status restore(std::string *result);
+    // Reads only (no call into the game, no write): for each {class, property, exact?} of a set, the class and
+    // property as found (type, size, offset), and every object of the class with its object flags and item flags, so
+    // the flag constants can be checked against the live object array before the first write.
+    Status probe(std::string_view json, std::string *result) const;
     // {applied, set, writes: [{class, property, targets, stock}]}: "stock" is whether every target holds its stock
     // value now, read back from the game.
     std::string status_json() const;

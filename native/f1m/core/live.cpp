@@ -575,6 +575,20 @@ Status Live::looks_restore(Done done)
     });
 }
 
+Status Live::looks_probe(std::string json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, json = std::move(json), done = std::move(done)] {
+        Looks *l = looks();
+        std::string result;
+        Status st = l ? l->probe(json, &result) : Status::unavailable("ue.process_event");
+        if (log_)
+            log_("career.looks probe: " + text(st) + (result.empty() ? "" : " " + result));
+        done(st, std::move(result));
+    });
+}
+
 Status Live::looks_status(Done done)
 {
     if (!p_)

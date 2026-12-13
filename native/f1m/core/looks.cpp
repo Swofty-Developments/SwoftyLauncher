@@ -301,6 +301,62 @@ Status Looks::restore(std::string *result)
     return stock ? Status::good() : Status::failed("a stock value did not read back after the restore");
 }
 
+Status Looks::probe(std::string_view json, std::string *result) const
+{
+    swofty::json::Error err;
+    const swofty::json::Value in = swofty::json::parse(json, &err);
+    const auto *list = in["writes"].if_array();
+    if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES)
+        return Status::refused("probe takes {\"writes\": [{\"class\", \"property\", \"exact\"?}, ...]}");
+    swofty::json::Array out;
+    for (const auto &w : *list) {
+        std::string cls(w["class"].as_string()), property(w["property"].as_string());
+        bool exact = w["exact"].as_bool();
+        if (!name_ok(cls) || !name_ok(property))
+            return Status::refused("a probe entry needs plain class and property names");
+        swofty::json::Object e;
+        e["class"] = cls;
+        e["property"] = property;
+        auto classes = r_.find_classes(cls);
+        e["classes"] = static_cast<int64_t>(classes.size());
+        if (!classes.empty()) {
+            if (auto prop = r_.find_property(classes[0], property)) {
+                e["type"] = prop->type;
+                e["size"] = static_cast<int64_t>(prop->size);
+                e["offset"] = static_cast<int64_t>(prop->offset);
+            }
+        }
+        swofty::json::Array objs;
+        int64_t cdo = 0, archetype = 0, instances = 0;
+        int32_t n = r_.count();
+        for (int32_t i = 0; i < n; i++) {
+            uintptr_t obj = r_.object(i);
+            uintptr_t c = r_.class_of(obj);
+            if (!obj || !c || !(exact ? r_.object_name(c) == cls : r_.derives_from(c, cls)))
+                continue;
+            uint32_t flags = r_.object_flags(obj), item = r_.item_flags(i);
+            (flags & ue::RF_CLASS_DEFAULT ? cdo : flags & ue::RF_ARCHETYPE ? archetype : instances)++;
+            if (objs.size() < 32) {
+                swofty::json::Object o;
+                o["name"] = r_.object_name(obj);
+                o["class"] = r_.class_name(obj);
+                o["flags"] = static_cast<int64_t>(flags);
+                o["item_flags"] = static_cast<int64_t>(item);
+                objs.push_back(swofty::json::Value(std::move(o)));
+            }
+        }
+        e["cdo"] = cdo;
+        e["archetype"] = archetype;
+        e["instances"] = instances;
+        e["objects"] = swofty::json::Value(std::move(objs));
+        out.push_back(swofty::json::Value(std::move(e)));
+    }
+    swofty::json::Object o;
+    o["probe"] = swofty::json::Value(std::move(out));
+    *result = swofty::json::dump(swofty::json::Value(std::move(o)));
+    return Status::good();
+}
+
 std::string Looks::status_json() const
 {
     swofty::json::Object o;
