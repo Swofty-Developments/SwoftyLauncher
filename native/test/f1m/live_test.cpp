@@ -190,7 +190,7 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 8, "eight capabilities, with career.humans and track.slots");
+    expect(capability_defs().size() == 9, "nine capabilities, with career.humans, track.slots and track.ai_base");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() &&
                t.status("race.control").ok() && t.status("race.puppet").ok() && t.status("career.flow").ok(),
@@ -285,6 +285,7 @@ static void hooks()
                    p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
+        expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
         expect(game_queue().available(), "with the engine tick hooked the queue is on");
         size_t hooked = 0;
         for (const auto &[h, a] : p.hooks)
@@ -714,6 +715,26 @@ static void flow()
            "a run that does not stop on the day fails clearly");
 }
 
+static void ai_base()
+{
+    using namespace f1m;
+    Fake p;
+    Live l;
+    auto t = table();
+    std::vector<std::string> lines;
+    l.start(&p, all_rows(), t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+    lines.clear();
+    l.set_track_bases({{30, 16}, {32, 5}});
+    expect(l.on_ai_setup_track(30) == 16 && l.on_ai_setup_track(32) == 5, "a slot with a base reads its base's tables");
+    expect(l.on_ai_setup_track(31) == 0, "a slot without a base is left as it is");
+    expect(l.on_ai_setup_track(0) == 0 && l.on_ai_setup_track(16) == 0 && l.on_ai_setup_track(26) == 0,
+           "ids in the AI tables are never changed");
+    expect(lines.size() == 3 && has(lines[0], "track 16's tables for track 30") && has(lines[2], "track 31 has no base"),
+           "each id is logged once");
+    l.on_ai_setup_track(30);
+    expect(lines.size() == 3, "a second sight of an id logs nothing");
+}
+
 static void humans()
 {
     using namespace f1m;
@@ -747,6 +768,7 @@ int main()
     career();
     reflection();
     flow();
+    ai_base();
     humans();
     base64_round_trip();
     return check::done("f1m live");

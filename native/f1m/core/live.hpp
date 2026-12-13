@@ -49,6 +49,9 @@ public:
     void on_can_advance_day(bool can);
     // Whether the game's AI team list filter sees this team (a human team never reaches it, so it stays off the list).
     bool on_ai_team_filter(int64_t team);
+    // The track id the AI strategist's setup sees for the sim's `id`: the slot's base track for an own-id slot, else 0.
+    uint8_t on_ai_setup_track(uint8_t id);
+    void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
     // race.read
     Status frame(std::string *json);
@@ -93,6 +96,8 @@ private:
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     std::mutex m_;
+    std::vector<std::pair<int64_t, int64_t>> track_bases_;
+    std::set<uint8_t> track_base_logged_;
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;
 
