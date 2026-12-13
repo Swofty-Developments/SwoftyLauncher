@@ -33,22 +33,29 @@ int main()
 
     static rs::Extras extras;
     const uint64_t renderer = 0x1000, other = 0x2000;
-    assert(extras.get(renderer, rs::STOCK_SLOTS) == 0);
+    assert(extras.get(renderer, rs::STOCK_SLOTS, 0x5000 + rs::STOCK_SLOTS) == 0);
     extras.reset(renderer);
     for (size_t index = 0; index < cap::VEHICLES + 2; index++)
-        extras.set(index, 0x100 + index);
+        extras.set(index, 0x5000 + index, 0x100 + index);
     for (size_t index = 0; index < rs::STOCK_SLOTS; index++)
-        assert(extras.get(renderer, index) == 0);
+        assert(extras.get(renderer, index, 0x5000 + index) == 0);
     for (size_t index = rs::STOCK_SLOTS; index < cap::VEHICLES; index++) {
-        assert(extras.get(renderer, index) == 0x100 + index);
-        assert(extras.get(other, index) == 0);
-        assert(extras.get(0, index) == 0);
+        assert(extras.get(renderer, index, 0x5000 + index) == 0x100 + index);
+        assert(extras.get(renderer, index, 0x6000 + index) == 0);
+        assert(extras.get(renderer, index, 0) == 0);
+        assert(extras.get(other, index, 0x5000 + index) == 0);
+        assert(extras.get(0, index, 0x5000 + index) == 0);
     }
-    assert(extras.get(renderer, cap::VEHICLES) == 0);
+    assert(extras.get(renderer, cap::VEHICLES, 0x5000 + cap::VEHICLES) == 0);
+    extras.clear(other);
+    assert(extras.get(renderer, rs::STOCK_SLOTS, 0x5000 + rs::STOCK_SLOTS) == 0x100 + rs::STOCK_SLOTS);
+    extras.clear(renderer);
+    for (size_t index = rs::STOCK_SLOTS; index < cap::VEHICLES; index++)
+        assert(extras.get(renderer, index, 0x5000 + index) == 0);
     extras.reset(other);
     for (size_t index = rs::STOCK_SLOTS; index < cap::VEHICLES; index++) {
-        assert(extras.get(other, index) == 0);
-        assert(extras.get(renderer, index) == 0);
+        assert(extras.get(other, index, 0x5000 + index) == 0);
+        assert(extras.get(renderer, index, 0x5000 + index) == 0);
     }
     return 0;
 }

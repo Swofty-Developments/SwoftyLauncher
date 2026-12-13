@@ -33,6 +33,9 @@ constexpr uint8_t FILL_LOOP_TAIL[] = {0x45, 0x31, 0xe4, 0x48, 0x8d, 0x3d, 0x49, 
                                       0x89, 0xfa, 0xe8, 0xfa, 0x10, 0x79, 0x03, 0x4a, 0x89, 0x04, 0xe3, 0x49, 0xff,
                                       0xc4, 0x49, 0x83, 0xc7, 0x08, 0x4d, 0x39, 0xe6, 0x75, 0xda};
 constexpr uint8_t FILL_DONE[] = {0x48, 0x8b, 0xbe, 0x40, 0x01, 0x00, 0x00};
+constexpr uint8_t CLEAR_START[] = {0xc5, 0xf8, 0x57, 0xc0, 0xc5, 0xf8, 0x11, 0x86, 0x88, 0x0d,
+                                   0x00, 0x00, 0xc5, 0xf8, 0x11, 0x86, 0x78, 0x0d, 0x00, 0x00};
+constexpr uint8_t CLEAR_DONE[] = {0x48, 0xc7, 0x86, 0x38, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 constexpr uint8_t WALK_COUNT[] = {0x80, 0xf9, 0x1b, 0xb8, 0x1b, 0x00, 0x00, 0x00};
 constexpr uint8_t WALK_COUNT_PICK[] = {0x0f, 0x42, 0xc1};
 constexpr uint8_t WALK_RESERVE[] = {0x84, 0xc0, 0x0f, 0x84, 0x47, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0xf8, 0x49, 0x8b, 0x4f,
@@ -43,6 +46,7 @@ constexpr uint8_t WALK_SLOT[] = {0x4d, 0x8b, 0xb4, 0xdf, 0x78, 0x0d, 0x00, 0x00}
 constexpr uint8_t WALK_SLOT_TEST[] = {0x4d, 0x85, 0xf6, 0x74, 0xe5};
 constexpr uintptr_t FILL_COUNT_RVA = 0x80c84d, FILL_COUNT_PICK_RVA = 0x80c854, FILL_LOOP_RVA = 0x80c863,
                     FILL_TABLE_RVA = 0x80c86e, FILL_LOOP_TAIL_RVA = 0x80c875, FILL_DONE_RVA = 0x80c8a6;
+constexpr uintptr_t CLEAR_START_RVA = 0x1753f3, CLEAR_DONE_RVA = 0x17545f;
 constexpr uintptr_t WALK_COUNT_READ_RVA = 0x173d80, WALK_COUNT_RVA = 0x173d87, WALK_COUNT_PICK_RVA = 0x173d8f,
                     WALK_RESERVE_RVA = 0x173d92;
 constexpr uintptr_t WALK_NEXT_RVA = 0x173dff, WALK_SLOT_RVA = 0x173e0d, WALK_SLOT_TEST_RVA = 0x173e15;
@@ -116,14 +120,17 @@ void fill_done(safetyhook::Context &c)
     const auto *table = reinterpret_cast<const uint64_t *>(vehicle_table);
     size_t found = 0;
     for (size_t index = rs::STOCK_SLOTS; index < slots; index++) {
-        const uint64_t component = component_of(table[index], base);
-        extras.set(index, component);
+        const uint64_t car = table[index];
+        const uint64_t component = component_of(car, base);
+        extras.set(index, car, component);
         found += component != 0;
     }
     if (slots > rs::STOCK_SLOTS && !filled_reported.exchange(true))
         swofty::log("[cap] %s: %zu of the %zu cars past the renderer's %zu slots have an effects component (logged once)", NAME,
                     found, slots - rs::STOCK_SLOTS, rs::STOCK_SLOTS);
 }
+
+void clear_done(safetyhook::Context &c) { extras.clear(c.rsi); }
 
 void walk_count(safetyhook::Context &c)
 {
@@ -141,7 +148,9 @@ void walk_slot(safetyhook::Context &c)
 {
     if (c.rbx < rs::STOCK_SLOTS)
         return;
-    c.r14 = extras.get(c.r15, c.rbx);
+    const size_t cars = *reinterpret_cast<const uint8_t *>(vehicle_count);
+    const uint64_t car = c.rbx < cars ? reinterpret_cast<const uint64_t *>(vehicle_table)[c.rbx] : 0;
+    c.r14 = extras.get(c.r15, c.rbx, car);
     c.rip = image_base() + WALK_SLOT_TEST_RVA;
 }
 
@@ -151,7 +160,8 @@ void install()
         return;
     const exact_attach::ExactBytes checks[] = {{FILL_COUNT_RVA, RIP_READ_OP},       {FILL_COUNT_PICK_RVA, FILL_COUNT_PICK},
                                                {FILL_LOOP_RVA, FILL_LOOP_HEAD},     {FILL_LOOP_TAIL_RVA, FILL_LOOP_TAIL},
-                                               {WALK_COUNT_READ_RVA, RIP_READ_OP},  {WALK_COUNT_PICK_RVA, WALK_COUNT_PICK},
+                                               {CLEAR_START_RVA, CLEAR_START},      {WALK_COUNT_READ_RVA, RIP_READ_OP},
+                                               {WALK_COUNT_PICK_RVA, WALK_COUNT_PICK},
                                                {WALK_RESERVE_RVA, WALK_RESERVE},    {WALK_NEXT_RVA, WALK_NEXT},
                                                {WALK_SLOT_TEST_RVA, WALK_SLOT_TEST}};
     const cap::VehicleTable live = cap::live_vehicle_table();
@@ -164,6 +174,7 @@ void install()
     vehicle_count = live.count ? live.count : image_base() + VEHICLE_COUNT_RVA;
     vehicle_table = live.table ? live.table : image_base() + VEHICLE_TABLE_RVA;
     const exact_attach::ExactHook hooks[] = {{{FILL_DONE_RVA, FILL_DONE}, fill_done},
+                                             {{CLEAR_DONE_RVA, CLEAR_DONE}, clear_done},
                                              {{WALK_COUNT_RVA, WALK_COUNT}, walk_count},
                                              {{WALK_SLOT_RVA, WALK_SLOT}, walk_slot}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots"))

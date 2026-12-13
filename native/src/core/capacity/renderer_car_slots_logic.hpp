@@ -33,26 +33,45 @@ public:
     void reset(uint64_t owner)
     {
         owner_.store(0, std::memory_order_release);
-        for (auto &slot : slots_)
-            slot.store(0, std::memory_order_relaxed);
+        for (size_t i = 0; i < VEHICLES - STOCK_SLOTS; i++) {
+            cars_[i].store(0, std::memory_order_relaxed);
+            slots_[i].store(0, std::memory_order_relaxed);
+        }
         owner_.store(owner, std::memory_order_release);
     }
 
-    void set(size_t index, uint64_t component)
+    void clear(uint64_t owner)
     {
-        if (extra(index))
-            slots_[index - STOCK_SLOTS].store(component, std::memory_order_release);
+        uint64_t expected = owner;
+        if (!owner || !owner_.compare_exchange_strong(expected, 0, std::memory_order_acq_rel))
+            return;
+        for (size_t i = 0; i < VEHICLES - STOCK_SLOTS; i++) {
+            cars_[i].store(0, std::memory_order_release);
+            slots_[i].store(0, std::memory_order_release);
+        }
     }
 
-    uint64_t get(uint64_t owner, size_t index) const
+    void set(size_t index, uint64_t car, uint64_t component)
     {
-        if (!owner || !extra(index) || owner_.load(std::memory_order_acquire) != owner)
+        if (!extra(index))
+            return;
+        const bool live = car != 0 && component != 0;
+        cars_[index - STOCK_SLOTS].store(live ? car : 0, std::memory_order_release);
+        slots_[index - STOCK_SLOTS].store(live ? component : 0, std::memory_order_release);
+    }
+
+    uint64_t get(uint64_t owner, size_t index, uint64_t car) const
+    {
+        if (!owner || !car || !extra(index) || owner_.load(std::memory_order_acquire) != owner)
+            return 0;
+        if (cars_[index - STOCK_SLOTS].load(std::memory_order_acquire) != car)
             return 0;
         return slots_[index - STOCK_SLOTS].load(std::memory_order_acquire);
     }
 
 private:
     std::atomic<uint64_t> owner_{0};
+    std::atomic<uint64_t> cars_[VEHICLES - STOCK_SLOTS] = {};
     std::atomic<uint64_t> slots_[VEHICLES - STOCK_SLOTS] = {};
 };
 

@@ -224,7 +224,7 @@ core/capacity/broadcast_rundown_cards_attach.inc: if (!exact_attach::attach(NAME
 core/capacity/auto_reset_clamp_attach.inc: void install() => none
 core/capacity/auto_reset_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam auto reset timer")) => mid image steam_1_0_145 TIMER_RESET_RVA
 core/capacity/renderer_car_slots_attach.inc: void install() => none
-core/capacity/renderer_car_slots_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots")) => mid image steam_1_0_145 FILL_DONE_RVA WALK_COUNT_RVA WALK_SLOT_RVA
+core/capacity/renderer_car_slots_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots")) => mid image steam_1_0_145 FILL_DONE_RVA CLEAR_DONE_RVA WALK_COUNT_RVA WALK_SLOT_RVA
 core/capacity/virtual_entrant_pit_attach.inc: void install() => none
 core/capacity/virtual_entrant_pit_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam virtual entrant pit steps")) => mid image steam_1_0_145 STATUS_ID_RVA ENTER_A_ID_RVA ENTER_B_ID_RVA EXIT_ID_RVA
 core/capacity/netresult_bound_attach.inc: void install() => none
