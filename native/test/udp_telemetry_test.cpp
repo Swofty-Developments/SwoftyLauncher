@@ -222,9 +222,9 @@ static void car_status_and_telemetry_2026()
     CHECK(f->session.packets_seen & (1u << 6) && f->session.packets_seen & (1u << 7));
 }
 
-static void session_packet()
+static void session_packet(int format, size_t size)
 {
-    Bytes p = packet(2025, 1, 753);
+    Bytes p = packet(format, 1, size);
     p[29] = 2;
     p[30] = uint8_t(-3);
     p[31] = 21;
@@ -242,6 +242,7 @@ static void session_packet()
     SwoftyTelemetryFeed *f = fresh();
     CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
     const SwoftySessionState &s = f->session;
+    CHECK(s.udp_format == uint32_t(format) && (s.packets_seen & (1u << 1)));
     CHECK(s.weather == 2 && s.track_temp == -3.0f && s.air_temp == 21.0f && s.total_laps == 57);
     CHECK(s.track_length == 5303 && s.session_type == 15 && s.track == 10);
     CHECK(s.session_time_left == 3000.0f && s.pit_speed_limit == 80);
@@ -343,6 +344,9 @@ static void rejects()
     CHECK(!tel::decode(p.data(), p.size(), *f, nullptr));
     Bytes q = packet(2023, 2, 1285);
     CHECK(!tel::decode(q.data(), q.size(), *f, nullptr));
+    Bytes session = packet(2026, 1, 926);
+    CHECK(!tel::decode(session.data(), 925, *f, nullptr));
+    CHECK(!tel::decode(session.data(), 753, *f, nullptr));
     Bytes r = packet(2026, 7, 1444);
     CHECK(!tel::decode(r.data(), r.size(), *f, nullptr));
     CHECK(!tel::decode(nullptr, 0, *f, nullptr));
@@ -367,7 +371,9 @@ int main()
     lap_data_2024_and_2026();
     car_status_and_telemetry();
     car_status_and_telemetry_2026();
-    session_packet();
+    session_packet(2024, 753);
+    session_packet(2025, 753);
+    session_packet(2026, 926);
     participants_packet();
     event_packets();
     rejects();

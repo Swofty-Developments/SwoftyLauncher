@@ -10,7 +10,7 @@
 // buffer the game hands to sendto before the stock id rewrite touches it. Offsets from the packet start; the
 // header is 29 bytes (u16 format at 0, u8 packet id at 6, u8 player car index at 27). Layouts are the
 // published F1 24 and F1 25 UDP specification:
-//   Session (1), 753 bytes: weather 29, trackTemp i8 30, airTemp i8 31, totalLaps 32, trackLength u16 33,
+//   Session (1), 753 bytes (2026: 926 bytes): weather 29, trackTemp i8 30, airTemp i8 31, totalLaps 32, trackLength u16 33,
 //     sessionType 35, trackId i8 36, sessionTimeLeft u16 38, pitSpeedLimit 42, numMarshalZones 47, zones from 48
 //     (5 bytes: f32 start, i8 flag at +4), safetyCarStatus 153.
 //   Lap Data (2): entries from 29, then two u8 time trial indices. 2024: 22 x 50 bytes (deltas are u16 ms); 2025:
@@ -34,8 +34,8 @@
 //     f1-packets 2026.1.0 spec.
 //   2026 Car Status (7), 1445 bytes: 24 x 59 bytes; the fields read above sit at offsets 5..37 of the entry and
 //     the extra bytes are not catalogued.
-// The 2026 Session and Car Damage packets have other sizes whose field offsets are not catalogued, so they are
-// left alone.
+// The 2026 Session packet appends fields after the original 753 bytes (f1-packets 2026.1.0).
+// The 2026 Car Damage layout is still unsupported.
 
 namespace runtime::udp_tel {
 
@@ -53,6 +53,7 @@ inline const Spec *specs(size_t &n)
     static const Spec table[] = {
         {2024, 1, 753, 0, 0, 0},
         {2025, 1, 753, 0, 0, 0},
+        {2026, 1, 926, 0, 0, 0},
         {2024, 2, 1131, 50, 22, HEADER},
         {2025, 2, 1285, 57, 22, HEADER},
         {2026, 2, 1399, 57, 24, HEADER},
