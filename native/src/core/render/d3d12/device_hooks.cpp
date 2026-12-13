@@ -16,6 +16,20 @@ constinit QueueWatch queue_watch;
 
 namespace {
 
+std::recursive_mutex depth_submit_lock;
+
+template <class Submit>
+void submit_with_depth(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists, Submit submit)
+{
+    if (!depth_writer_active()) {
+        submit();
+        return;
+    }
+    std::lock_guard lock(depth_submit_lock);
+    depth_writer_submit(queue, count, lists);
+    submit();
+}
+
 // The device set: the queue's ExecuteCommandLists, the list's ResourceBarrier, OMSetRenderTargets, CopyTextureRegion
 // and CopyResource, and the device's SetName and CreateRenderTargetView.
 struct DeviceHooks : runtime::loader::HookSet<> {
@@ -34,9 +48,8 @@ void STDMETHODCALLTYPE exec_hook(ID3D12CommandQueue *q, UINT n, ID3D12CommandLis
     for (int i = 0, k = subscribers.execs.n.load(); i < k; i++)
         subscribers.execs.fns[i](q, n, lists, plan);
     run_plan(plan, q, n, lists, [](ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *first) {
-        depth_writer_submit(queue, count, first);
         perf::Pause game;
-        hooks.exec.call<void>(queue, count, first);
+        submit_with_depth(queue, count, first, [&] { hooks.exec.call<void>(queue, count, first); });
     });
 }
 
@@ -137,10 +150,13 @@ bool exec_hooked() { return bool(hooks.exec); }
 
 void exec_original(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *const *lists)
 {
-    if (hooks.exec && hud::arm_policy::vtable_slot_is(q, EXEC_SLOT, hooks.exec.target()))
-        hooks.exec.call<void>(q, n, lists);
-    else
-        q->ExecuteCommandLists(n, lists);
+    const auto run = [&] {
+        if (hooks.exec && hud::arm_policy::vtable_slot_is(q, EXEC_SLOT, hooks.exec.target()))
+            hooks.exec.call<void>(q, n, lists);
+        else
+            q->ExecuteCommandLists(n, lists);
+    };
+    submit_with_depth(q, n, lists, run);
 }
 
 void barrier_original(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESOURCE_BARRIER *b)

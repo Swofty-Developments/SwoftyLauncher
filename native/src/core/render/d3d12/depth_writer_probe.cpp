@@ -16,6 +16,11 @@
 #include <vector>
 
 namespace render::d3d12 {
+
+struct PendingDepthProjection {
+    DepthProjectionUpload *upload;
+};
+
 namespace {
 
 struct Hooks {
@@ -56,13 +61,15 @@ struct Writes {
     }
 };
 
-enum class EventKind { writes, clear, copy, unknown };
+enum class EventKind { writes, clear, copy, unknown, read };
 
 struct Event {
     EventKind kind;
     ID3D12Resource *depth;
     ID3D12Resource *copy = nullptr;
     Writes writes{};
+    std::weak_ptr<PendingDepthProjection> read{};
+    bool copied = false;
 };
 
 struct List {
@@ -110,6 +117,7 @@ uint64_t submitted = 0;
 unsigned trace_left = 0;
 std::unordered_map<ID3D12CommandSignature *, bool> indirect_draws;
 std::unordered_map<ID3D12Resource *, DepthGeneration> generations;
+std::unordered_map<ID3D12Resource *, DepthGeneration> copies;
 
 void put(SIZE_T at, Descriptor value)
 {
@@ -464,6 +472,31 @@ void depth_writer_texture_write(ID3D12GraphicsCommandList *list, ID3D12Resource 
     command_lists[list].events.push_back({EventKind::unknown, target});
 }
 
+bool depth_writer_active() { return enabled.load(std::memory_order_relaxed); }
+
+PendingDepthProjectionPtr depth_writer_read(ID3D12GraphicsCommandList *list, ID3D12Resource *depth, bool copied,
+                                           DepthProjectionUpload *upload)
+{
+    if (!enabled || !depth)
+        return {};
+    auto pending = std::make_shared<PendingDepthProjection>(PendingDepthProjection{upload});
+    std::lock_guard lock(mutex);
+    Event event{EventKind::read, depth};
+    event.read = pending;
+    event.copied = copied;
+    command_lists[list].events.push_back(std::move(event));
+    return pending;
+}
+
+void depth_writer_abandon(PendingDepthProjectionPtr &pending)
+{
+    if (!pending)
+        return;
+    std::lock_guard lock(mutex);
+    pending->upload = nullptr;
+    pending.reset();
+}
+
 void depth_writer_trace_next(unsigned limit)
 {
     if (!enabled)
@@ -483,6 +516,26 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
         if (it == command_lists.end())
             continue;
         for (const auto &event : it->second.events) {
+            if (event.kind == EventKind::read) {
+                auto pending = event.read.lock();
+                if (!pending || !pending->upload)
+                    continue;
+                const auto &sources = event.copied ? copies : generations;
+                auto owner = sources.find(event.depth);
+                const bool valid = owner != sources.end() && owner->second.queue == queue &&
+                                   !owner->second.unknown && owner->second.projection.has_value();
+                if (valid)
+                    *pending->upload = {1, *owner->second.projection};
+                pending->upload = nullptr;
+                if (trace_left) {
+                    const auto coeff = valid ? *owner->second.projection : Coefficients{};
+                    swofty::log("[depth-writer] read submit=%llu list=%u texture=%p copied=%d valid=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                                batch, index, static_cast<void *>(event.depth), int(event.copied), int(valid),
+                                coeff[0], coeff[1], coeff[2], coeff[3]);
+                    --trace_left;
+                }
+                continue;
+            }
             auto &state = generations[event.depth];
             if (event.kind == EventKind::clear) {
                 state = {queue, batch, false, {}};
@@ -499,8 +552,14 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
                 --trace_left;
             } else if (event.kind == EventKind::unknown) {
                 state.unknown = true;
-            } else if (trace_left) {
+            } else {
                 const bool valid = queue == state.queue && !state.unknown && state.projection.has_value();
+                if (valid)
+                    copies[event.copy] = state;
+                else
+                    copies.erase(event.copy);
+                if (!trace_left)
+                    continue;
                 const auto p = valid ? *state.projection : Coefficients{};
                 swofty::log("[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p clear=%llu known=%d coeff=%.9g,%.9g,%.9g,%.9g",
                             batch, index, static_cast<void *>(queue), static_cast<void *>(event.copy),
