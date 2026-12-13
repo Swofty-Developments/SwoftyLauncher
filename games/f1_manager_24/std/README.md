@@ -58,7 +58,7 @@ and loading art are documented with the build).
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
 | `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
-| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
+| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track is added to Create a Season's track picker under its own id. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
 
 A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any other label is shown as written.
 

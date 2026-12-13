@@ -31,13 +31,20 @@ pub const CAPABILITIES: [&str; 9] = [
     "race.control",
     "race.puppet",
     "track.slots",
+    "track.ai_base",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
+/// The capability that has the game's AI tables, which stop at the stock ids, read a [`TrackSlot`]'s `base` track in
+/// its place. Armed whenever [`TRACK_SLOTS`] adds a track, whether or not an addon asks for it.
+pub const TRACK_AI_BASE: &str = "track.ai_base";
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
 pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=127;
+/// The stock tracks a slot can take its AI data from: `ERaceTrack` 1 (Albert Park) to 26 (Qatar), the ids the game's
+/// own AI tables have entries for.
+pub const TRACK_SLOT_BASES: std::ops::RangeInclusive<u8> = 1..=26;
 /// The longest name [`TRACK_SLOTS`] takes.
 pub const TRACK_SLOT_NAME_MAX: usize = 63;
 /// The names `ERaceTrack` has already, and the two the game takes for its MAX.
@@ -156,11 +163,14 @@ pub fn find_dist() -> Option<PathBuf> {
 pub struct TrackSlot {
     pub name: String,
     pub id: u8,
+    /// The stock track (`ERaceTrack` id, [`TRACK_SLOT_BASES`]) the slot is built from. The game's AI tables stop at
+    /// the stock ids, so the loader reads them at this id for the slot's.
+    pub base: u8,
 }
 
 /// Why the loader would refuse `slots` (it then leaves the enum stock): a name that is not an ASCII identifier of at
-/// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, or an id outside
-/// [`TRACK_SLOT_IDS`]. Names compare without case, as the game's names do.
+/// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, an id outside
+/// [`TRACK_SLOT_IDS`], or a base outside [`TRACK_SLOT_BASES`]. Names compare without case, as the game's names do.
 pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
     let mut names = std::collections::BTreeSet::new();
     let mut ids = std::collections::BTreeSet::new();
@@ -186,6 +196,15 @@ pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
                 s.id,
                 TRACK_SLOT_IDS.start(),
                 TRACK_SLOT_IDS.end()
+            ));
+        }
+        if !TRACK_SLOT_BASES.contains(&s.base) {
+            return Some(format!(
+                "{} has the base track {}, outside {}..={}",
+                s.name,
+                s.base,
+                TRACK_SLOT_BASES.start(),
+                TRACK_SLOT_BASES.end()
             ));
         }
         if !names.insert(s.name.to_ascii_lowercase()) {
@@ -309,7 +328,15 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
         }),
         _ => Ok(()),
     };
-    if arm_of(&built.native, "").is_none() {
+    let mut asks = built.native.clone();
+    if !built.track_slots.is_empty()
+        && !asks
+            .iter()
+            .any(|(_, names)| names.iter().any(|n| n == TRACK_SLOTS))
+    {
+        asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
+    }
+    if arm_of(&asks, "").is_none() {
         return clear();
     }
     let Some(dist) = dist.filter(|d| holds_dist(d)) else {
@@ -329,22 +356,21 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
             return clear();
         }
     };
-    let Some(mut arm) = arm_of(&built.native, &sha) else {
+    let Some(mut arm) = arm_of(&asks, &sha) else {
         return clear();
     };
     if !built.track_slots.is_empty() {
         let mut slots = built.track_slots.clone();
         slots.sort_by_key(|s| s.id);
-        if !arm.capabilities.iter().any(|c| c == TRACK_SLOTS) {
-            built.warnings.push(format!(
-                "tracks past the game's stock ids ({}) need the native capability {TRACK_SLOTS}, which no addon on \
-                 asks for; the game won't know them",
-                slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")
-            ));
-        } else if let Some(why) = track_slots_problem(&slots) {
+        if let Some(why) = track_slots_problem(&slots) {
             built.warnings.push(format!("{TRACK_SLOTS} is left stock: {why}"));
         } else {
             arm.track_slots = slots;
+            if !arm.capabilities.iter().any(|c| c == TRACK_AI_BASE) {
+                arm.capabilities.push(TRACK_AI_BASE.to_owned());
+                arm.capabilities
+                    .sort_by_key(|c| CAPABILITIES.iter().position(|k| k == c));
+            }
         }
     }
     if sha != STEAM_1_11_0 {

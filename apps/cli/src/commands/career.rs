@@ -204,7 +204,9 @@ pub(crate) enum CareerCommand {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
-    #[command(about = "Take a round that hasn't started off the current season and write the save back after a backup")]
+    #[command(
+        about = "Take a round that hasn't started off the current season and write the save back after a backup"
+    )]
     RemoveRound {
         save: String,
         race: i64,
@@ -655,11 +657,23 @@ impl Execute for CareerCommand {
                     .collect::<anyhow::Result<Vec<_>>>()?;
                 let done = careers::migrate_stock_slot_rounds(root, &path, &answers)?;
                 for (from, to) in &done.moved {
-                    println!("track {from} -> {to}: races {:?}, and the career's records", done.races);
+                    println!(
+                        "track {from} -> {to}: races {:?}, and the career's records",
+                        done.races
+                    );
                 }
                 for q in &done.questions {
-                    let options: Vec<String> = q.options.iter().map(|o| format!("{}={} ({})", q.slot, o.to, o.name)).collect();
-                    println!("slot {} (races {:?}) is ambiguous: --pick one of {}", q.slot, q.races, options.join(", "));
+                    let options: Vec<String> = q
+                        .options
+                        .iter()
+                        .map(|o| format!("{}={} ({})", q.slot, o.to, o.name))
+                        .collect();
+                    println!(
+                        "slot {} (races {:?}) is ambiguous: --pick one of {}",
+                        q.slot,
+                        q.races,
+                        options.join(", ")
+                    );
                 }
                 if !done.waiting.is_empty() {
                     println!("weekend started, left for later: {:?}", done.waiting);

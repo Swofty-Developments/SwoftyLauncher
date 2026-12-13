@@ -489,10 +489,11 @@ pub fn build(
     built.lines.extend(out.lines.drain(..).chain(merged.lines));
     built
         .track_slots
-        .extend(out.track_slots.drain(..).filter_map(|(name, id)| {
+        .extend(out.track_slots.drain(..).filter_map(|(name, id, base)| {
             Some(super::native::TrackSlot {
                 name,
                 id: u8::try_from(id).ok()?,
+                base: u8::try_from(base).ok()?,
             })
         }));
     built
