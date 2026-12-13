@@ -215,11 +215,15 @@ impl Shell {
         match side.state() {
             SideState::Running => {
                 let pid = side.run.as_ref().map_or(0, |r| r.started.game_pid());
-                line(
-                    row,
-                    p.success,
-                    trf!("Running · {addons} · pid {pid}", addons = addons, pid = pid),
-                )
+                let text = match side.armed.is_empty() {
+                    true => trf!("Running · {addons} · pid {pid}", addons = addons, pid = pid),
+                    false => trf!(
+                        "Running · {addons} · room native on · pid {pid}",
+                        addons = addons,
+                        pid = pid
+                    ),
+                };
+                line(row, p.success, text)
             }
             SideState::Stopping => line(row, p.warning, tr("Closing the game…").to_owned()),
             SideState::Starting => {

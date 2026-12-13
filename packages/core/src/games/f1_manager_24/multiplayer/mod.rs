@@ -4,6 +4,7 @@
 //! container, the in-game Multiplayer addon and the game, and answers the module's own requests for them
 //! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
 
+mod grant;
 mod host;
 mod session;
 #[cfg(test)]
@@ -38,6 +39,7 @@ const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
 /// One opened module: the launcher's side of it for one data folder.
 pub struct Client {
     library: Library,
+    window: grant::Window,
 }
 
 enum State {
@@ -250,6 +252,9 @@ pub struct Room {
     /// The module keeps the room's addon set and takes `room.addons`, `room.addons.update` and the installed addons.
     /// A room read from an older module doesn't say so, and the launcher leaves room addons and sessions as they were.
     pub room_addons: bool,
+    /// The module runs live sessions and asks `native.grant` for them while one starts. A room read from a module that
+    /// doesn't say so arms no native capability.
+    pub live: bool,
 }
 
 impl Room {
@@ -576,11 +581,16 @@ impl Client {
             "server": server,
             "launcher": crate::updates::release::current_version().to_string(),
         });
+        let window = grant::Window::default();
+        let held = window.clone();
         let hooks = Hooks {
-            call: Box::new(host::answer),
+            call: Box::new(move |request| {
+                grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
+                    .unwrap_or_else(|| host::answer(request))
+            }),
             notify: Box::new(|_| {}),
         };
-        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library })
+        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library, window })
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, String> {
@@ -764,10 +774,13 @@ impl Client {
         self.call("live.want", Value::Null).map(drop)
     }
 
-    /// Gets the room ready before the launcher starts the game for it: the room's save synced and in the list the
-    /// game reads at start, the player's own autosave kept aside, and the in-game page's bridge. Gives a line for
-    /// anything that went wrong.
-    pub fn session_start(&self) -> Vec<String> {
+    /// Gets the room ready before the launcher starts the game for it in the copy `game_dir`: the room's save synced
+    /// and in the list the game reads at start, the player's own autosave kept aside, and the in-game page's bridge.
+    /// From here to [`Client::session_exited`], a module that runs live sessions may ask `native.grant` for the room.
+    /// Gives a line for anything that went wrong.
+    pub fn session_start(&self, game_dir: &Path) -> Vec<String> {
+        self.window
+            .open(grant::Opened::of(self.room().as_ref(), game_dir));
         self.read::<Lines>("session.start", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines)
     }
@@ -775,8 +788,11 @@ impl Client {
     /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,
     /// the career's newest save goes into the room's slot and is synced, and the player's own autosave comes back.
     pub fn session_exited(&self) -> Vec<String> {
-        self.read::<Lines>("session.exited", Value::Null)
-            .map_or_else(|e| vec![e], |a| a.lines)
+        let mut lines = self
+            .read::<Lines>("session.exited", Value::Null)
+            .map_or_else(|e| vec![e], |a| a.lines);
+        lines.extend(self.window.end());
+        lines
     }
 
     /// Settles a room session that ended while no launcher watched, once the game is closed.

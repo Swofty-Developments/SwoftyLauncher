@@ -92,6 +92,9 @@ pub(crate) struct Side {
     pub(crate) made_setup: Option<Setup>,
     /// An addon change waits for the game to close before the game's files follow it; set off the UI thread.
     pub(crate) waits: bool,
+    /// The native capabilities a multiplayer room's session armed for the copy, which the Library and the play bar
+    /// say; set off the UI thread.
+    pub(crate) armed: Vec<String>,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
@@ -124,6 +127,7 @@ impl Side {
             ended: None,
             made_setup: None,
             waits: false,
+            armed: Vec::new(),
             core_options: Vec::new(),
             core_problems: Vec::new(),
             addon_options: HashMap::new(),
@@ -260,6 +264,14 @@ struct TidyPass {
     launch: &'static dyn swofty_core::games::Launch,
     copy: Option<PathBuf>,
     apply: bool,
+}
+
+/// The native capabilities a multiplayer room's session holds a grant for in the F1 Manager 2024 copy `dir`.
+fn room_armed(dir: &Path) -> Vec<String> {
+    swofty_core::games::f1_manager_24::native::live_grant(dir, swofty_core::catalog::now_secs())
+        .filter(|g| g.is_for(dir))
+        .map(|g| g.capabilities)
+        .unwrap_or_default()
 }
 
 /// The default tabs for a game. A game with its own addon store can also have Levels after Discover, and has
@@ -712,21 +724,26 @@ impl Shell {
                             for line in &lines {
                                 crate::app::app_log::note(&format!("games: {}: {line}", s.name));
                             }
+                            let armed = match (s.game, &s.copy) {
+                                (GameId::F1Manager24, Some(dir)) => room_armed(dir),
+                                _ => Vec::new(),
+                            };
                             let made = (!lines.is_empty())
                                 .then(|| s.copy.and_then(|dir| s.launch.made_setup(&root, &dir)));
-                            (s.game, made, s.launch.waits_for_exit(&root))
+                            (s.game, made, s.launch.waits_for_exit(&root), armed)
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, made, waits) in done {
+                for (game, made, waits, armed) in done {
                     let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
                         continue;
                     };
-                    if side.waits != waits {
+                    if side.waits != waits || side.armed != armed {
                         side.waits = waits;
+                        side.armed = armed;
                         cx.notify();
                     }
                     if let Some(made) = made {
@@ -869,7 +886,7 @@ impl Shell {
                         )),
                     };
                     let ready = match room {
-                        true => crate::features::multiplayer::before_start(&root),
+                        true => crate::features::multiplayer::before_start(&root, &copy),
                         false => Ok(()),
                     };
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {

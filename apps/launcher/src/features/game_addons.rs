@@ -70,8 +70,17 @@ impl Shell {
             .title(tr("Applies when the game closes"))
             .into_any_element()
         });
+        let armed = (!side.armed.is_empty()).then(|| {
+            Callout::info(trf!(
+                "A multiplayer room armed Swofty Std native for this session: {capabilities}",
+                capabilities = side.armed.join(", ")
+            ))
+            .icon(IconName::Users)
+            .into_any_element()
+        });
         waits
             .into_iter()
+            .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
