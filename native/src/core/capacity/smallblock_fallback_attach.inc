@@ -17,7 +17,7 @@ namespace smallblock_fallback_attach {
 
 constexpr const char *NAME = "smallblock fallback";
 constexpr uint64_t COMMIT_STEP = 0x100000;
-constexpr uint64_t PTR_MASK = 0x8000ffffffffffffull;
+constexpr uint64_t PTR_MASK = 0x0000ffffffffffffull;
 constexpr uintptr_t CAPACITY_OFF = 0xd0;
 constexpr uintptr_t COMMITTED_OFF = 0xd8;
 constexpr uintptr_t FREE_CHUNKS_OFF = 0x2b8;
