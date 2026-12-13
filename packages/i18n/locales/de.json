@@ -1807,5 +1807,9 @@
   "Already on this calendar": "Schon in diesem Kalender",
   "No round can be added: {reason}.": "Es kann keine Runde hinzugefügt werden: {reason}.",
   "Not on the calendar": "Nicht im Kalender",
-  "No custom tracks yet": "Noch keine eigenen Strecken"
+  "No custom tracks yet": "Noch keine eigenen Strecken",
+  "This season only": "Nur diese Saison",
+  "Every season": "Jede Saison",
+  "It comes back every season in week {week}.": "Sie kehrt jede Saison in Woche {week} zurück.",
+  "No week is free to come back in every season.": "Keine Woche ist frei, um jede Saison zurückzukehren."
 }

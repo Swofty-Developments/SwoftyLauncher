@@ -1732,5 +1732,9 @@
   "Already on this calendar": "Уже в этом календаре",
   "No round can be added: {reason}.": "Нельзя добавить этап: {reason}.",
   "Not on the calendar": "Нет в календаре",
-  "No custom tracks yet": "Своих трасс пока нет"
+  "No custom tracks yet": "Своих трасс пока нет",
+  "This season only": "Только этот сезон",
+  "Every season": "Каждый сезон",
+  "It comes back every season in week {week}.": "Возвращается каждый сезон на неделе {week}.",
+  "No week is free to come back in every season.": "Нет свободной недели для возвращения каждый сезон."
 }

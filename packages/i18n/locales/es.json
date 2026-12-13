@@ -1732,5 +1732,9 @@
   "Already on this calendar": "Ya está en este calendario",
   "No round can be added: {reason}.": "No se puede añadir una ronda: {reason}.",
   "Not on the calendar": "No está en el calendario",
-  "No custom tracks yet": "Aún no hay circuitos propios"
+  "No custom tracks yet": "Aún no hay circuitos propios",
+  "This season only": "Solo esta temporada",
+  "Every season": "Cada temporada",
+  "It comes back every season in week {week}.": "Vuelve cada temporada en la semana {week}.",
+  "No week is free to come back in every season.": "No queda ninguna semana libre para volver cada temporada."
 }

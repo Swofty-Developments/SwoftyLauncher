@@ -12,7 +12,6 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::rounds::Free;
 use swofty_core::games::f1_manager_24::career::swap::{self, Choice, Custom, File, Offer, Round};
 use swofty_core::games::f1_manager_24::career::{Career, Cell, View, names};
 use swofty_i18n::{tr, trf};
@@ -71,8 +70,11 @@ pub(crate) struct Swap {
     /// Whether the panel adds a round rather than changing one.
     adding: bool,
     /// The free days a new round of the track picked can go on, and the one picked.
-    free: Option<Free>,
+    free: Vec<i64>,
     day: Option<i64>,
+    /// Whether the round also comes back every season, and the free weeks it could take.
+    every: bool,
+    weeks: Vec<i64>,
     /// Why no round can be added now: the season has started.
     locked: Option<String>,
     /// Whether the raw table shows in place of the season.
@@ -114,15 +116,21 @@ impl Swap {
     /// Reads the days a round of the track picked can go on, when it isn't on the calendar, and keeps the day picked
     /// while it is still free.
     fn read_free(&mut self, career: &Career) {
-        let free = self
+        let adding = self
             .track
-            .filter(|t| self.offer.as_ref().and_then(|o| o.choice(*t)).is_some_and(|c| c.race.is_none()))
-            .and_then(|t| career.free_days(t, &self.customs).ok());
+            .is_some_and(|t| self.offer.as_ref().and_then(|o| o.choice(t)).is_some_and(|c| c.race.is_none()));
+        self.free = adding.then(|| career.free_days().unwrap_or_default()).unwrap_or_default();
+        self.weeks = adding.then(|| career.free_weeks().unwrap_or_default()).unwrap_or_default();
         self.day = self
             .day
-            .filter(|d| free.as_ref().is_some_and(|f| f.days.contains(d)))
-            .or_else(|| free.as_ref().and_then(|f| f.suggested));
-        self.free = free;
+            .filter(|d| self.free.contains(d))
+            .or_else(|| self.free.first().copied());
+    }
+
+    /// The week a round on `day` takes every season: the free week nearest its own.
+    fn week_for(&self, day: i64) -> Option<i64> {
+        let own = names::week(day);
+        self.weeks.iter().copied().min_by_key(|w| (w - own).abs())
     }
 
     /// The flag a round or a track shows: its custom track's own, or its country's.
@@ -250,7 +258,7 @@ impl Shell {
             s.round = (s.round != Some(race)).then_some(race);
             s.adding = false;
             s.track = None;
-            s.free = None;
+            s.free.clear();
             cx.notify();
         }
     }
@@ -272,7 +280,14 @@ impl Shell {
             s.adding = !s.adding;
             s.round = None;
             s.track = None;
-            s.free = None;
+            s.free.clear();
+            cx.notify();
+        }
+    }
+
+    fn career_swap_every(&mut self, every: bool, cx: &mut Context<Self>) {
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.swap.every = every;
             cx.notify();
         }
     }
@@ -285,7 +300,7 @@ impl Shell {
     }
 
     /// Adds `track` to the season as a new round on `day` in the working copy; Save writes it into the career.
-    fn career_add_round(&mut self, track: i64, day: i64, cx: &mut Context<Self>) {
+    fn career_add_round(&mut self, track: i64, day: i64, every: bool, cx: &mut Context<Self>) {
         if !self.save_editor.editable() {
             return;
         }
@@ -296,7 +311,12 @@ impl Shell {
             return;
         };
         let name = open.swap.offer.as_ref().and_then(|o| o.choice(track)).map(|c| c.name.clone());
-        match career.add_round(track, day, &open.swap.customs) {
+        let week = open.swap.week_for(day).filter(|_| every);
+        let added = career.add_round(track, day, &open.swap.customs).and_then(|r| match week {
+            Some(w) => career.add_to_every_season(track, w, &open.swap.customs).map(|_| r),
+            None => Ok(r),
+        });
+        match added {
             Ok(_) => {
                 open.swap.track = None;
                 open.swap.adding = false;
@@ -858,20 +878,20 @@ impl Shell {
         let Some(open) = self.save_editor.open.as_ref() else {
             return div().into_any_element();
         };
+        let shell = cx.entity().downgrade();
         let look = self.career_swap_look(choice.custom, choice.country, choice.photo, &choice.name);
-        let free = open.swap.free.clone().unwrap_or_default();
+        let free = open.swap.free.clone();
         let day = open.swap.day;
+        let own_id = choice.custom.is_some_and(|i| open.swap.customs.get(i).is_some_and(|c| c.slot > 26));
+        let every = own_id && open.swap.every;
+        let week = day.and_then(|d| open.swap.week_for(d));
         let locked = open.swap.locked.clone();
         let round_no = day.map(|d| offer.rounds.iter().filter(|r| r.day < d).count() as i64 + 1);
         let chips: Vec<AnyElement> = free
-            .days
             .iter()
             .map(|d| {
                 let d = *d;
-                let label = match Some(d) == free.suggested {
-                    true => trf!("{date} (suggested)", date = short_day(d)),
-                    false => short_day(d),
-                };
+                let label = short_day(d);
                 Chip::new(format!("career-add-day-{d}"), label)
                     .on(Some(d) == day)
                     .on_click(cx.listener(move |this, _, _, cx| this.career_swap_day(d, cx)))
@@ -889,6 +909,11 @@ impl Shell {
                 date = names::shown(d)
             ),
             _ => tr("No free day is left for this track.").to_owned(),
+        };
+        let line = match (every, week) {
+            (true, Some(w)) => format!("{line} {}", trf!("It comes back every season in week {week}.", week = w)),
+            (true, None) => format!("{line} {}", tr("No week is free to come back in every season.")),
+            _ => line,
         };
         let line = match (choice.custom.is_some(), choice.race) {
             (true, None) => format!("{line} {}", tr("The track is put into this career first.")),
@@ -931,6 +956,23 @@ impl Shell {
                                             .child(look.name),
                                     ),
                             )
+                            .when(own_id, |d| {
+                                d.child(
+                                    Segmented::new("career-add-scope", p)
+                                        .item(tr("This season only"), !every, {
+                                            let shell = shell.clone();
+                                            move |_, cx| {
+                                                shell.update(cx, |this, cx| this.career_swap_every(false, cx)).ok();
+                                            }
+                                        })
+                                        .item(tr("Every season"), every, {
+                                            let shell = shell.clone();
+                                            move |_, cx| {
+                                                shell.update(cx, |this, cx| this.career_swap_every(true, cx)).ok();
+                                            }
+                                        }),
+                                )
+                            })
                             .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr("Pick the day")))
                             .child(
                                 div()
@@ -954,7 +996,7 @@ impl Shell {
                             .when_some(why, |b, why| b.tooltip(why))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(d) = day {
-                                    this.career_add_round(track, d, cx);
+                                    this.career_add_round(track, d, every, cx);
                                 }
                             })),
                     )

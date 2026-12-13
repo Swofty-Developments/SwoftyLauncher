@@ -290,6 +290,16 @@ impl Career {
         self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
     }
 
+    /// The days of the current season a round can still go on ([`rounds::free_days`]).
+    pub fn free_days(&self) -> Result<Vec<i64>> {
+        rounds::free_days(&self.db.conn)
+    }
+
+    /// The weeks of the year no enabled template takes ([`rounds::free_weeks`]).
+    pub fn free_weeks(&self) -> Result<Vec<i64>> {
+        rounds::free_weeks(&self.db.conn)
+    }
+
     /// Adds a round at `track` on `day` of the current season ([`rounds::add_round`]); a custom track of `customs` in
     /// that slot gets the slot's rows ready first. Gives the new round's `RaceID` and the changes.
     pub fn add_round(
