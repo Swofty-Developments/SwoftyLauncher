@@ -41,6 +41,8 @@ namespace runtime::udp_tel {
 
 constexpr size_t HEADER = 29;
 constexpr size_t MAX_CARS = 24;
+constexpr uint32_t OVERTAKE_FLAGS =
+    SWOFTY_CAR_FLAG_OVERTAKE_KNOWN | SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE | SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE;
 
 struct Spec {
     int format, id;
@@ -175,6 +177,8 @@ inline void lap_data(const uint8_t *p, const Spec &sp, SwoftyTelemetryFeed &f)
         c.driver_status = e[at + 12];
         c.result_status = e[at + 13];
         uint32_t flags = c.flags & (SWOFTY_CAR_FLAG_STATUS | SWOFTY_CAR_FLAG_DRS_ALLOWED);
+        if (sp.format == 2026)
+            flags |= c.flags & OVERTAKE_FLAGS;
         flags |= SWOFTY_CAR_FLAG_LAP_DATA;
         if (c.pit_status == 1 || c.pit_status == 2)
             flags |= SWOFTY_CAR_FLAG_IN_PIT_LANE;
@@ -303,7 +307,7 @@ inline void car_telemetry_2(const uint8_t *p, const Spec &sp, SwoftyTelemetryFee
     for (size_t i = 0; i < sp.cars; ++i) {
         const uint8_t *e = p + sp.first + i * sp.stride;
         auto &flags = f.cars[i].flags;
-        flags &= ~(SWOFTY_CAR_FLAG_OVERTAKE_KNOWN | SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE | SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE);
+        flags &= ~OVERTAKE_FLAGS;
         if (e[8] != 1)
             continue;
         flags |= SWOFTY_CAR_FLAG_OVERTAKE_KNOWN;

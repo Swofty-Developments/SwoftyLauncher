@@ -364,6 +364,13 @@ static void overtake_2026()
     e[8] = 0;
     CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
     CHECK(flags == SWOFTY_CAR_FLAG_STATUS);
+    e[8] = e[4] = 1;
+    CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
+    Bytes lap = packet(2026, 2, 1399);
+    CHECK(tel::decode(lap.data(), lap.size(), *f, nullptr));
+    CHECK(flags & SWOFTY_CAR_FLAG_OVERTAKE_KNOWN);
+    CHECK(flags & SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE);
+    CHECK(flags & SWOFTY_CAR_FLAG_LAP_DATA);
 }
 
 static void rejects()
