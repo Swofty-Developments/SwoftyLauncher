@@ -113,6 +113,7 @@ fn oval() -> Component {
         ..Component::default()
     };
     previous_edges(&mut c.nodes, &c.edges, t, t - 1);
+    c.track_incidents = c.count_incidents();
     c
 }
 
@@ -182,6 +183,14 @@ fn valid(c: &Component) {
         assert!(w[1] > w[0] && w[1] - w[0] <= 1.0 + 1e-3, "{w:?}");
     }
     assert!(c.pit_lane_mapping.iter().all(|m| idx(m.track_node) < t));
+    assert!(
+        c.incidents
+            .iter()
+            .all(|(k, f)| idx(*k) < t + p && f[1..].iter().all(|&s| s <= 2)),
+        "{:?}",
+        c.incidents
+    );
+    assert_eq!(c.track_incidents, c.count_incidents());
     reaches_the_exit_copy(c);
 }
 
@@ -440,6 +449,7 @@ fn every_real_line_splices_back_into_itself_and_reverses_into_a_valid_line() {
             start,
             pit_lane_start_trigger,
             pit_lane_mapping,
+            track_incidents,
             tail,
             tail_properties
         );
@@ -483,6 +493,29 @@ fn every_real_pit_lane_mapping_reaches_the_exit_copy_and_its_reverse_runs_past_t
                 slot.key
             ));
         }
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+#[test]
+fn every_real_line_adds_up_to_its_incident_totals_and_so_does_its_reverse() {
+    let mut report = Vec::new();
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let back = super::super::reverse::reverse(&line);
+        for (what, c) in [("stock", &line), ("reversed", &back)] {
+            if c.track_incidents != c.count_incidents() {
+                report.push(format!(
+                    "{} {what}: kept {:?}, counted {:?}",
+                    slot.key,
+                    c.track_incidents,
+                    c.count_incidents()
+                ));
+            }
+        }
+        assert_eq!(Component::parse(&back.to_bytes()).unwrap(), back);
     }
     assert!(report.is_empty(), "{}", report.join("\n"));
 }
