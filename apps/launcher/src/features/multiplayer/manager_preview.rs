@@ -1,17 +1,15 @@
 //! F1 Manager 2024's Multiplayer page drawn from made-up rooms, to look at it without a room server or a room. Debug
 //! builds only, like the F1 25 room previews: a release build never reads the variable.
 
-use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::*;
 use serde_json::{Value, json};
-use swofty_core::games::f1_manager_24::multiplayer::{Career, Link, Listed, Look, MissingAddon, Room};
-use swofty_core::games::f1_manager_24::saves::{Listed as Save, Meta};
+use swofty_core::games::f1_manager_24::multiplayer::{Link, Listed, Look, MissingAddon, Room};
 use swofty_core::social::Friend;
 
-use super::manager::{Create, Dialog, Join, Pick};
+use super::manager::{Create, Dialog, Join};
 use crate::shell::Shell;
 
 /// Names one of [`NAMES`]: the page as it shows that room, list or popup.
@@ -105,7 +103,6 @@ fn show(shell: &mut Shell, name: &str) {
         "lobby-empty" => Vec::new(),
         _ => rooms(),
     };
-    m.shown.saves = Some(saves());
     match name {
         "host" => {
             m.view.room = room(true);
@@ -129,11 +126,8 @@ fn show(shell: &mut Shell, name: &str) {
         }
         "create" => {
             m.dialog = Some(Dialog::Create(Create {
-                loading: false,
-                saves: saves(),
-                careers: careers(),
-                pick: Some(Pick::Save(PathBuf::from("/saves/save1.sav"))),
-                public: false,
+                team: Some(3),
+                ..Create::default()
             }));
         }
         "join" => m.dialog = Some(Dialog::Join(Join::default())),
@@ -257,57 +251,6 @@ fn online() -> std::collections::BTreeMap<String, bool> {
         .collect()
 }
 
-/// A save of the made-up manager Alex Morgan: its file, its team's name key and TeamID, its day and round, and how
-/// many minutes ago it was written.
-fn save(file: &str, (team, team_id): (&str, i64), day: i64, race: i64, minutes_ago: i64) -> Save {
-    let now = crate::services::game::now_secs() as i64;
-    Save {
-        path: PathBuf::from(format!("/saves/{file}")),
-        name: file.to_owned(),
-        modified: now - minutes_ago * 60,
-        size: 48 << 20,
-        meta: Some(Meta {
-            day,
-            team: team.to_owned(),
-            team_id,
-            current_race: race,
-            races_in_season: 24,
-            first_name: "Alex".to_owned(),
-            last_name: "Morgan".to_owned(),
-            ..Meta::default()
-        }),
-        career: None,
-    }
-}
-
-fn saves() -> Vec<Save> {
-    vec![
-        save("save1.sav", ("[TeamName_F1_McLaren]", 2), NOW_DAY, 9, 50),
-        save(
-            "save2.sav",
-            ("[TeamName_F1_Williams]", 6),
-            NOW_DAY - 200,
-            3,
-            2 * 1440,
-        ),
-        save(
-            "save3.sav",
-            ("[TeamName_F1_Ferrari]", 1),
-            NOW_DAY + 300,
-            17,
-            9 * 1440,
-        ),
-    ]
-}
-
-fn careers() -> Vec<Career> {
-    serde_json::from_value(json!([
-        {"career_id": "c-2207", "owned": true, "version": 31,
-         "meta": {"label": "Old room career", "team": "Haas"}},
-    ]))
-    .unwrap_or_default()
-}
-
 fn look() -> Option<Look> {
     let choice =
         |team: i64, name: &str, taken: Option<&str>| json!({"team": team, "name": name, "taken": taken});
@@ -364,6 +307,5 @@ mod tests {
         }));
         assert!(room(false).is_some_and(|r| !r.host && r.edits.len() == 2));
         assert!(look().is_some_and(|l| l.choices.len() == 10));
-        assert_eq!(careers().len(), 1);
     }
 }

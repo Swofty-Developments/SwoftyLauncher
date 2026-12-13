@@ -6,6 +6,7 @@ mod career_set;
 mod coop;
 mod fix;
 mod manager;
+mod manager_born;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
