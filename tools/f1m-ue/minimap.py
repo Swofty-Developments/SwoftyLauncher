@@ -1,0 +1,167 @@
+"""A port's track pictures: the base track's stock minimap SVGs with the port's lap drawn in place of the base's.
+
+    minimap.py <stock minimap dir> <base UI name> <base race line json> <line.json> <out dir>
+
+The stock SVGs are `minimap<UI name><Variant>.svg` from the game's UIGameface pak (never committed). The base race
+line json is the track lane's dump of the base level's RaceSimTrackComponent (m_trackNodes, m_trackNodesCount);
+line.json is the port's line file (track generate::AiLine, lap points in the level's frame, centimetres).
+
+The game draws a track picture as the lap seen from above, turned and mirrored as each circuit's artist chose. The
+turn is found by fitting the base's own lap to its stock Medium picture over the eight quarter turns and mirrors.
+The port's lap is drawn with that turn, fitted into each variant's square with the base's margin. The variants with
+one outline (Small, SmallDark, SmallLight, Medium, Large, LargeDark) get it in every `track` path, and the Small
+picture's finish line moves across the port's start line. Background, the base's outline as a filled shape, gets the
+lap as a white stroke. The race view's live map is drawn by the game from the race line, and Sectors and Speed stay
+the base's.
+"""
+
+import json
+import math
+import os
+import re
+import sys
+
+VARIANTS = ['Small', 'SmallDark', 'SmallLight', 'Medium', 'Large', 'LargeDark', 'Background']
+TOKEN = re.compile(r'[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
+ARGS = {'M': 2, 'L': 2, 'H': 1, 'V': 1, 'C': 6, 'S': 4, 'Q': 4, 'T': 2, 'A': 7, 'Z': 0}
+
+
+def path_points(d):
+    out, cur, start, cmd, i = [], (0.0, 0.0), (0.0, 0.0), None, 0
+    toks = TOKEN.findall(d)
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd = toks[i]
+            i += 1
+            if cmd in 'Zz':
+                cur = start
+                out.append(cur)
+                continue
+        n = ARGS[cmd.upper()]
+        a = [float(x) for x in toks[i:i + n]]
+        i += n
+        rel = cmd.islower()
+        x0, y0 = cur if rel else (0.0, 0.0)
+        u = cmd.upper()
+        if u == 'H':
+            cur = (a[0] + (cur[0] if rel else 0.0), cur[1])
+        elif u == 'V':
+            cur = (cur[0], a[0] + (cur[1] if rel else 0.0))
+        else:
+            cur = (a[-2] + x0, a[-1] + y0)
+        if u == 'M':
+            start = cur
+            cmd = 'l' if rel else 'L'
+        out.append(cur)
+    return out
+
+
+def turned(p, k):
+    x, y = p
+    if k & 4:
+        x, y = y, x
+    return (-x if k & 1 else x, -y if k & 2 else y)
+
+
+def fit(pts, size, margin):
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    s = (size - 2 * margin) / max(w, h)
+    ox = (size - w * s) / 2 - min(xs) * s
+    oy = (size - h * s) / 2 - min(ys) * s
+    return lambda q: (q[0] * s + ox, q[1] * s + oy)
+
+
+def spread(pts, step):
+    out = [pts[0]]
+    for q in pts[1:]:
+        if math.dist(q, out[-1]) >= step:
+            out.append(q)
+    return out
+
+
+def distance_to(pts, ref):
+    return sum(min(math.dist(p, r) for r in ref) for p in pts) / len(pts)
+
+
+def view(svg):
+    v = [float(x) for x in re.search(r'viewBox="([^"]+)"', svg).group(1).split()]
+    return v[2]
+
+
+def track_paths(svg):
+    return re.findall(r'<path[^>]*\bid="track(?:-\d+)?"[^>]*>', svg)
+
+
+def outline_paths(svg):
+    group = re.search(r'<g id="track">(.*?)</g>', svg, re.S)
+    if group and not track_paths(svg):
+        return re.findall(r'<path[^>]*>', group.group(1))
+    return track_paths(svg)
+
+
+def margin_of(svg):
+    size = view(svg)
+    pts = [q for tag in outline_paths(svg) for q in path_points(re.search(r'\bd="([^"]+)"', tag).group(1))]
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return min(min(xs), size - max(xs), min(ys), size - max(ys)), pts
+
+
+def main():
+    stock, ui, base_json, line_json, out = sys.argv[1:6]
+    base = json.load(open(base_json))
+    base_lap = [(n['m_pos'][0], n['m_pos'][1]) for n in base['m_trackNodes'][:base['m_trackNodesCount']]]
+    line = json.load(open(line_json))
+    lap = [(q[0], q[1]) for q in line['lap']]
+    medium = open(os.path.join(stock, f'minimap{ui}Medium.svg')).read()
+    margin, ref = margin_of(medium)
+    ref = spread(ref, 1.0)
+    scores = []
+    for k in range(8):
+        q = [turned(p, k) for p in base_lap]
+        f = fit(q, view(medium), margin)
+        scores.append((distance_to([f(p) for p in q], ref), k))
+    err, k = min(scores)
+    print(f'{ui}: turn {k} (swap {bool(k & 4)}, mirror x {bool(k & 1)}, y {bool(k & 2)}), mean error {err:.2f} '
+          f'of {view(medium):.0f}', flush=True)
+    os.makedirs(out, exist_ok=True)
+    port = [turned(p, k) for p in lap]
+    start = turned((line['start'][0], line['start'][1]), k)
+    for variant in VARIANTS:
+        src = os.path.join(stock, f'minimap{ui}{variant}.svg')
+        if not os.path.exists(src):
+            continue
+        svg = open(src).read()
+        size = view(svg)
+        vm, _ = margin_of(svg)
+        f = fit(port, size, vm)
+        d = 'M' + ' '.join(f'{x:.2f},{y:.2f}' for x, y in map(f, port)) + 'Z'
+        if track_paths(svg):
+            for tag in track_paths(svg):
+                svg = svg.replace(tag, re.sub(r'\bd="[^"]+"', f'd="{d}"', tag))
+        else:
+            width = size * 0.024
+            svg = re.sub(r'<g id="track">.*?</g>', f'<g id="track"><path fill="none" stroke="#fff" '
+                         f'stroke-width="{width:.1f}" stroke-linejoin="round" d="{d}"/></g>', svg, flags=re.S)
+        finish = re.search(r'<line[^>]*\bid="finish"[^>]*>', svg)
+        if finish:
+            tag = finish.group(0)
+            x1, y1, x2, y2 = (float(re.search(rf'\b{a}="([^"]+)"', tag).group(1)) for a in ('x1', 'y1', 'x2', 'y2'))
+            half = math.dist((x1, y1), (x2, y2)) / 2
+            drawn = [f(p) for p in port]
+            j = min(range(len(drawn)), key=lambda i: math.dist(drawn[i], f(start)))
+            (ax, ay), (bx, by) = drawn[j], drawn[(j + 1) % len(drawn)]
+            n = math.hypot(bx - ax, by - ay) or 1.0
+            nx, ny = -(by - ay) / n, (bx - ax) / n
+            sx, sy = f(start)
+            moved = tag
+            for a, v in (('x1', sx - nx * half), ('y1', sy - ny * half), ('x2', sx + nx * half), ('y2', sy + ny * half)):
+                moved = re.sub(rf'\b{a}="[^"]+"', f'{a}="{v:.2f}"', moved)
+            svg = svg.replace(tag, moved)
+        dst = os.path.join(out, f'{variant.lower()}.svg')
+        open(dst, 'w').write(svg)
+        print(f'{dst}: {len(port)} points in {size:.0f}, margin {vm:.1f}', flush=True)
+
+
+if __name__ == '__main__':
+    main()
