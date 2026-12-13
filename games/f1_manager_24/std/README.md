@@ -373,12 +373,12 @@ core didn't find, no Swofty Std native at all), so read the status before relyin
 | `std.native.call(capability, method, args)` | A promise of `{ status, reason, result }`; `status` is `ok`, `unavailable`, `busy` (retry later), `refused` or `failed`. It never rejects |
 | `std.native.on(event, fn)`, `std.native.off(event, fn)` | Native events (below). `connection` (`{ available, state, reason }`) is the std lib's own |
 | `std.native.plugin(name)` | `{ call(method, args), on(event, fn) }` for a native plugin or service; its events are `<name>.<event>` |
-| `std.career.export()`, `.import(bytes, mode)`, `.save(name)`, `.load(name)` | `career.live`: the live career as `{ size, bytes }` (base64); `import` takes the same, `mode` `"live"` or `"reload"`; save and load go to std-owned slots |
+| `std.career.export()`, `.import(bytes, mode)`, `.save(name)`, `.load(name)` | `career.live`: the live career as `{ size, bytes }` (base64); `import` takes the same, `mode` `"live"` or `"reload"`; save and load go to std-owned slots, never the player's saves (`name`: a-z, 0-9, `_`, `-`, up to 32) |
 | `std.career.setHumanTeams(ids)`, `.humanTeams()`, `.onDeadline(fn)` | `career.humans`: teams the game's AI doesn't manage, and `deadline_handled` |
 | `std.flow.hold(reason)`, `.release()`, `.advanceTo(day)`, `.closeBlockers()`, `.onContinue(fn)`, `.onAdvanced(fn)` | `career.flow`: while held, Continue is reported (`continue_pressed`) instead of advancing; `advanceTo` resolves to `{ day, target, stopped_by }` |
 | `std.race.frame()`, `.onTick(fn)`, `.onPose(fn)` | `race.read`: a full frame, once per sim second, and car poses |
 | `std.race.command(car, command, args)`, `.setControllers({ car: "player" \| "ai" \| "remote" })`, `.noPauseLayers(layers)`, `.onLocalCommand(fn)` | `race.control` |
-| `std.race.puppet.begin()`, `.end()`, `.apply(frame, poses)`, `.incidents(on)` | `race.puppet` |
+| `std.race.puppet.begin()`, `.end()`, `.apply(frame, poses)`, `.incidents(on)` | `race.puppet`: `frame` is a `std.race.frame()` result, `poses` `[{ car, at, position: [x, y, z], orientation: [x, y, z, w] }]` (cm, `at` in ms of the sender's session clock); `incidents(false)` stops local race control's own incidents |
 | `std.tracks.status`, `std.tracks.added`, `std.tracks.allowed(id)` | `track.slots`: its status, the ids from 29 up it added, and whether an id is on |
 
 The typed members resolve to the result and reject with an `Error` carrying `status` and `reason` when the answer
@@ -394,7 +394,9 @@ the sim's car index, `command` the name `race.command` takes (`pace`, `ers`, `li
 `defend`, `attack`, `ers_overtake`, `team_orders`, `strategy`, `delegation`, `pit_call_in`, `delay_pit`,
 `delay_pit_if_infront`, `pit_on_sc`, `retire`, `pit_release`, `pit_request`, `tyre_select`, `fuel_load`,
 `setup_update`, `setup_submit`, `quali_replace_part`, `radio`), plus `playback_rate` and `pause` with `car: null`.
-`args` is `{ value }` for a single value, else the game's own arguments as `{ values }`.
+`args` is `{ value }` for a single value, else the game's own arguments as `{ values }`. The std lib also sends each
+one to Swofty Std native on behalf of the first addon that lists `race.control`, which passes it to its other
+connections (a launcher module, say) as the same event.
 
 ### The escape hatch: `std.game`
 

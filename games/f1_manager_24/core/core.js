@@ -732,9 +732,9 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         const asking = registry.addons.filter((a) => a.native.length);
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
         if (asking.length) {
-            const orders = status.view === "RaceWeekend" && asking.some((a) => a.native.indexOf("race.control") >= 0);
-            native.start({ keep: true, orders });
-            log.core.info("Swofty Std native asked for by " + asking.map((a) => a.id + " (" + a.native.join(", ") + ")").join(", ") + (orders ? "; race orders are reported" : ""));
+            const orderer = status.view === "RaceWeekend" ? asking.find((a) => a.native.indexOf("race.control") >= 0) : null;
+            native.start({ keep: true, orders: orderer ? orderer.id : null });
+            log.core.info("Swofty Std native asked for by " + asking.map((a) => a.id + " (" + a.native.join(", ") + ")").join(", ") + (orderer ? "; race orders are reported for " + orderer.id : ""));
         }
         if (!gated.length)
             return Promise.resolve();
