@@ -238,8 +238,10 @@ pub(crate) fn post(popup: Popup, cx: &mut Context<Shell>) {
                         .ok();
                 })
         }
-        Act::Comment(n) => toast.action(tr("View"), move |_, cx| {
-            shell.update(cx, |s, cx| Social::open_comment(s, &n, cx)).ok();
+        Act::Comment(n) => toast.action(tr("View"), move |window, cx| {
+            shell
+                .update(cx, |s, cx| Social::open_comment(s, &n, window, cx))
+                .ok();
         }),
     };
     post_toast(toast, cx);

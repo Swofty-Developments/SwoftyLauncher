@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::social::client::{Client, Muted};
 use swofty_core::social::events::Poll;
 use swofty_core::social::{ActivityKind, ActivityReport, Notification, RecentPlayer, Status, UserCard};
@@ -40,6 +41,13 @@ pub(crate) struct Blocked {
     pub(crate) conversation: String,
     pub(crate) text: String,
     pub(crate) message: String,
+}
+
+/// The comment a notification points at, and the notification.
+struct Pointed {
+    notification: String,
+    addon: String,
+    comment: String,
 }
 
 /// The input boxes, scroll positions and open dialogs of the Friends page.
@@ -314,17 +322,79 @@ impl Social {
         }
     }
 
-    /// Opens the addon comment a notification is about.
-    pub(crate) fn open_comment(shell: &mut Shell, notification: &Notification, cx: &mut Context<Shell>) {
-        shell.social.read_notification(&notification.id, cx);
-        let field = |key: &str| notification.data.get(key).and_then(serde_json::Value::as_str);
-        match (field("addon"), field("comment_id")) {
-            (Some(addon), Some(comment)) => {
-                let (addon, comment) = (addon.to_owned(), comment.to_owned());
-                crate::features::comments::open_comment(shell, &addon, &comment, cx);
-            }
-            _ => shell.open_page(crate::shell::Page::Browser, cx),
+    /// Opens the addon comment a notification is about, in the addon's own game: a comment on an F1 Manager 2024
+    /// addon opened while F1 25 is on screen shows F1 Manager 2024 first. When neither the notification nor a
+    /// catalog the launcher holds says the game, the registry is asked.
+    pub(crate) fn open_comment(
+        shell: &mut Shell,
+        notification: &Notification,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        let field = |key: &str| {
+            notification
+                .data
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        };
+        let (Some(addon), Some(comment)) = (field("addon"), field("comment_id")) else {
+            shell.social.read_notification(&notification.id, cx);
+            shell.open_page(crate::shell::Page::Browser, cx);
+            return;
+        };
+        let to = Pointed {
+            notification: notification.id.clone(),
+            addon,
+            comment,
+        };
+        let known = crate::features::comments::known_game(notification, shell.held_catalogs());
+        match known {
+            Some(game) => Self::open_comment_in(shell, game, to, window, cx),
+            None => Self::find_comment_game(shell, to, window, cx),
         }
+    }
+
+    /// Shows `game` when another game is on screen, then opens the comment there and marks its notification read. The
+    /// notification stays unread while the launcher can't switch games yet.
+    fn open_comment_in(
+        shell: &mut Shell,
+        game: GameId,
+        to: Pointed,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if game != shell.games.active && shell.games.offered().contains(&game) {
+            shell.pick_game(game, window, cx);
+            if game != shell.games.active {
+                return;
+            }
+        }
+        shell.social.read_notification(&to.notification, cx);
+        crate::features::comments::open_comment(shell, &to.addon, &to.comment, cx);
+    }
+
+    /// Asks the registry which game the addon of `to` is for, then opens the comment there; in the game on screen
+    /// when the registry doesn't answer.
+    fn find_comment_game(shell: &mut Shell, to: Pointed, window: &mut Window, cx: &mut Context<Shell>) {
+        let root = shell.store.root.clone();
+        let addon = to.addon.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { swofty_core::catalog::fetch_one_as(&root, &addon, None) })
+                .await;
+            this.update_in(cx, |shell, window, cx| {
+                let game = found
+                    .ok()
+                    .as_ref()
+                    .and_then(crate::features::comments::addon_game)
+                    .unwrap_or(shell.games.active);
+                Self::open_comment_in(shell, game, to, window, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Opens the conversation with the user `user_id` on the Friends page.

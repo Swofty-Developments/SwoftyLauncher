@@ -298,7 +298,7 @@ impl Shell {
             }
             Act::View => {
                 self.navigation.popover = None;
-                Social::open_comment(self, n, cx);
+                Social::open_comment(self, n, window, cx);
             }
         }
     }
