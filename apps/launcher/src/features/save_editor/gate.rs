@@ -1,6 +1,8 @@
 //! The DB Editor while F1 Manager 2024 runs. The game keeps the career it loaded and writes it back at its next save,
 //! so the editor only reads until the game closes. If the game saved over the open career meanwhile, the editor reads
-//! it again, or, when edits wait to be saved, asks whether to keep the game's save or the edits.
+//! it again, or, when edits wait to be saved, asks whether to keep the game's save or the edits. A multiplayer room's
+//! career is the host's to edit: on a player's launcher the editor only reads it, and on the host's launcher saving
+//! the room's save sends the edit to the players.
 
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
@@ -10,6 +12,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, h_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::Career;
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, RoomCareer};
 use swofty_i18n::{tr, trf};
 
 use super::Opened;
@@ -34,15 +37,19 @@ pub(crate) struct Gate {
     /// The game saved over the open career while it ran, and the player hasn't yet chosen between the game's save and
     /// the edits made before.
     pub(crate) saved_over: bool,
+    /// What the open save is to the multiplayer room this launcher is in.
+    pub(crate) room: RoomCareer,
 }
 
 impl Gate {
     /// Why nothing can be changed now, short enough for a button's tooltip; None when edits can be made.
     pub(crate) fn why(&self) -> Option<&'static str> {
-        match (self.game, self.saved_over) {
-            (true, _) => Some(tr("Close F1 Manager 2024 to edit")),
-            (false, true) => Some(tr("Reload the career or keep your copy first")),
-            (false, false) => None,
+        match (self.game, self.saved_over, self.room) {
+            (true, _, _) => Some(tr("Close F1 Manager 2024 to edit")),
+            (false, _, RoomCareer::Member) => Some(tr("Only the host can edit a room career")),
+            (false, _, RoomCareer::Copy) => Some(tr("Open the room's own save to edit this career")),
+            (false, true, _) => Some(tr("Reload the career or keep your copy first")),
+            (false, false, _) => None,
         }
     }
 
@@ -220,6 +227,37 @@ impl Shell {
         cx.notify();
     }
 
+    /// Sets what the open save is to the room this launcher is in, and tells the module when the host's editor opens
+    /// or closes the room's save, so players' copies wait meanwhile. Nothing changes while a save is being written.
+    pub(crate) fn career_room_check(&mut self, cx: &mut Context<Self>) {
+        let e = &self.save_editor;
+        if e.saving {
+            return;
+        }
+        let room = self.manager.view.room.as_ref();
+        let now = e
+            .open
+            .as_ref()
+            .and_then(|o| o.career.as_ref())
+            .zip(room)
+            .and_then(|(c, _)| c.meta().map(|m| RoomCareer::of(room, &m.career_id, &c.path)))
+            .unwrap_or_default();
+        let was = e.gate.room;
+        if now == was {
+            return;
+        }
+        self.save_editor.gate.room = now;
+        if (was == RoomCareer::Host) != (now == RoomCareer::Host)
+            && let Some(client) = mp::loaded()
+        {
+            let on = now == RoomCareer::Host;
+            cx.background_executor()
+                .spawn(async move { client.career_editing(on).ok() })
+                .detach();
+        }
+        cx.notify();
+    }
+
     /// The banner at the top of the DB Editor while the game holds it, or nothing.
     pub(crate) fn career_gate_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let gate = self.save_editor.gate;
@@ -251,6 +289,10 @@ impl Shell {
                             .on_click(cx.listener(|this, _, _, cx| this.career_keep_copy(cx))),
                     ),
             )
+        } else if self.save_editor.open.is_some()
+            && let Some(text) = self.career_room_text()
+        {
+            Callout::info(text).icon(IconName::Users)
         } else {
             return None;
         };
@@ -265,6 +307,33 @@ impl Shell {
     }
 }
 
+impl Shell {
+    fn career_room_text(&self) -> Option<String> {
+        let code = self
+            .manager
+            .view
+            .room
+            .as_ref()
+            .map(|r| r.code.clone())
+            .unwrap_or_default();
+        Some(match self.save_editor.gate.room {
+            RoomCareer::Not => return None,
+            RoomCareer::Host => trf!(
+                "This is the career of room {code}. Saving sends your edit to the players, who take it before their next session; their changes wait while it is open here.",
+                code = code
+            ),
+            RoomCareer::Member => trf!(
+                "Only the host can edit a room career. This is the career of room {code}; the host's edits reach you with the room's next version.",
+                code = code
+            ),
+            RoomCareer::Copy => trf!(
+                "This is another save of room {code}'s career. Only the room's own save reaches the players: open that one to edit.",
+                code = code
+            ),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,11 +344,11 @@ mod tests {
         let free = Gate::default();
         let running = Gate {
             game: true,
-            saved_over: false,
+            ..Gate::default()
         };
         let choosing = Gate {
-            game: false,
             saved_over: true,
+            ..Gate::default()
         };
         assert!(editable(false, free, true));
         assert!(!editable(false, running, true));
@@ -293,8 +362,26 @@ mod tests {
         let both = Gate {
             game: true,
             saved_over: true,
+            room: RoomCareer::Member,
         };
         assert_eq!(both.why(), running.why());
+    }
+
+    #[test]
+    fn a_room_career_is_read_only_but_on_the_hosts_own_save() {
+        let room = |room| Gate {
+            room,
+            ..Gate::default()
+        };
+        assert!(editable(false, room(RoomCareer::Host), true));
+        assert!(editable(false, room(RoomCareer::Not), true));
+        assert!(!editable(false, room(RoomCareer::Member), true));
+        assert!(!editable(false, room(RoomCareer::Copy), true));
+        assert_eq!(
+            room(RoomCareer::Member).why(),
+            Some("Only the host can edit a room career")
+        );
+        assert_ne!(room(RoomCareer::Copy).why(), room(RoomCareer::Member).why());
     }
 
     #[test]

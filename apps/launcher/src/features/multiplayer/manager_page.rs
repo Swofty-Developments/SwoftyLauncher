@@ -428,11 +428,24 @@ impl Shell {
             .iter()
             .filter(|_| room.host)
             .map(|w| Callout::warning(sentence(w)));
+        let edited = room.edits.last().filter(|_| !room.host).map(|e| {
+            Callout::info(match e.summary.trim() {
+                "" => tr("The host edited the career.").to_owned(),
+                s => trf!("The host edited the career: {summary}", summary = sentence(s)),
+            })
+        });
+        let editing = room.editing.filter(|_| room.host).map(|_| {
+            Callout::info(tr(
+                "The career is open in your DB Editor. Players' changes wait until you close it there.",
+            ))
+        });
         let card = self.room_card(p).child(head).child(status).child(buttons);
         v_flex()
             .gap(px(16.))
             .child(card)
             .children(reopen)
+            .children(editing)
+            .children(edited)
             .children(warnings)
             .child(
                 v_flex()
