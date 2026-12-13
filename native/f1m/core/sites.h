@@ -126,6 +126,7 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"ue.fmemory_malloc", "func_start", ".udata", "48 89 5C 24 08 57 48 83 EC 20 48 8B F9 8B DA 48 8B 0D ?? ?? ?? ?? 48 85 C9", 0, 0, 0, 0, NULL, 0},
     {"ue.gengine", "data", ".udata", "48 8B 4C 24 48 48 89 05 ?? ?? ?? ?? 48 85 C9", 1, 5, 7, 8, NULL, 0},
     {"race.sim.session_end", "func_start", ".udata", "40 55 56 41 56 48 83 EC 50 48 8B F1", 0, 0, 0, 0, NULL, 0},
+    {"track.slots.enum_params", "data", ".udata", "48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 2D 69 7B 00", 1, 0, 7, 3, NULL, 0},
     {"career.slots", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.fields", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.incidents", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -144,6 +145,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"race.read", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.sim_car_setup,race.read.car_init,race.read.driver_commands"},
     {"race.control", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop"},
     {"race.puppet", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step"},
+    {"track.slots", "-", "track.slots.enum_params"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

@@ -46,6 +46,7 @@ typedef struct SwoftyF1mStatus {
 #define SWOFTY_F1M_CAP_RACE_READ "race.read"
 #define SWOFTY_F1M_CAP_RACE_CONTROL "race.control"
 #define SWOFTY_F1M_CAP_RACE_PUPPET "race.puppet"
+#define SWOFTY_F1M_CAP_TRACK_SLOTS "track.slots"
 
 #define SWOFTY_F1M_EVENT_STATE_CHANGED "state_changed"
 #define SWOFTY_F1M_EVENT_CAREER_LOADED "career_loaded"

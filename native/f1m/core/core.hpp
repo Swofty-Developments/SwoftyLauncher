@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +43,10 @@ struct Env {
     std::function<bool(uint16_t)> port_answers;
     std::string loader_log;
     double hash_seconds = 0;
+    // track.slots as the loader left it before the game started (boot.h): nullopt when arm.json does not list it, else
+    // "ok" or "unavailable: <why>", with the names it added to ERaceTrack.
+    std::optional<std::string> track_slots;
+    std::vector<TrackSlot> track_slot_list;
     uint16_t first_port = Bridge::FIRST_PORT;
     uint16_t last_port = Bridge::LAST_PORT;
     bool bridge = true;
@@ -61,10 +66,15 @@ public:
     // The session grant, when session.json was fresh.
     const Grant *grant() const { return grant_ok_ ? &grant_.grant : nullptr; }
     const std::string &build_sha() const { return sha_; }
+    // The names the loader added to ERaceTrack, in id order.
+    const std::vector<TrackSlot> &track_slots() const { return env_.track_slot_list; }
     std::filesystem::path log_path() const;
     uint16_t port() const { return bridge_ ? bridge_->port() : 0; }
 
     std::string hello_json() const;
+    // [{"name", "id"}] of the names track.slots added to ERaceTrack, empty unless it is ok (the hello's track_slots
+    // and track.slots.list).
+    std::string track_slots_json() const;
     // A call from the bridge.
     void dispatch(const Call &call, Reply reply);
     // Whether a native plugin's call may run (no addon check: plugins are the player's own native code).

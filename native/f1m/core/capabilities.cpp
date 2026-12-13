@@ -61,6 +61,8 @@ const std::vector<CapabilityDef> &capability_defs()
     return defs;
 }
 
+bool loader_applied(std::string_view capability) { return capability == "track.slots"; }
+
 const CapabilityDef *capability_def(std::string_view name)
 {
     for (const auto &d : capability_defs())
@@ -89,6 +91,14 @@ void CapabilityTable::compute(const TableInputs &in, const std::vector<Capabilit
                     s = Status::unavailable(row);
                     break;
                 }
+            }
+            if (s.ok() && loader_applied(d.name)) {
+                auto it = in.loader.find(d.name);
+                if (it == in.loader.end())
+                    s = Status::unavailable("the loader did not apply it (arm.json changed after the game started, or "
+                                            "an older loader)");
+                else if (it->second != "ok")
+                    s = Status::unavailable(it->second.rfind("unavailable: ", 0) == 0 ? it->second.substr(13) : it->second);
             }
         }
         statuses_.emplace_back(d.name, std::move(s));

@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,7 +37,13 @@ struct TableInputs {
     Arm arm;
     // Why a row did not resolve on this build; empty when it did.
     std::function<std::string(const std::string &row)> row_missing;
+    // What the loader did for a capability it applies itself before the game starts (loader_applied): "ok" or
+    // "unavailable: <why>". Such a capability is unavailable without an entry.
+    std::map<std::string, std::string> loader;
 };
+
+// A capability the loader applies before the game starts rather than the core (track.slots).
+bool loader_applied(std::string_view capability);
 
 class CapabilityTable {
 public:

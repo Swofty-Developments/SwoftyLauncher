@@ -25,6 +25,12 @@ struct Arm {
 
 std::optional<Arm> parse_arm(std::string_view text, std::string *why);
 
+// A name track.slots added to ERaceTrack (arm.json's track_slots, which the loader reads itself).
+struct TrackSlot {
+    std::string name;
+    int64_t id = 0;
+};
+
 // A grant lasts this long at most from when the launcher wrote it.
 inline constexpr int64_t GRANT_LIFE = 12 * 3600;
 // How far the launcher's clock may run ahead of the game's.

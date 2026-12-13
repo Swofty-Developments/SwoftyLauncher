@@ -290,6 +290,11 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     env.platform = &platform;
     env.loader_log = boot->loader_log ? boot->loader_log : "";
     env.hash_seconds = boot->hash_seconds;
+    if (boot->track_slots)
+        env.track_slots = std::string(boot->track_slots);
+    for (int32_t i = 0; boot->track_slot_list && i < boot->track_slot_count; i++)
+        env.track_slot_list.push_back({boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "",
+                                       boot->track_slot_list[i].id});
     return f1m::core().start(env);
 }
 

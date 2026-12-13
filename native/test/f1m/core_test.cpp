@@ -176,7 +176,11 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 7, "seven capabilities in std-native 1.0");
+    expect(defs.size() == 8, "eight capabilities in std-native 1.0");
+    auto *slots = capability_def("track.slots");
+    expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
+           "track.slots: no grant, its one row and none of the game's");
+    expect(loader_applied("track.slots") && !loader_applied("race.read"), "the loader applies track.slots");
     auto *live = capability_def("career.live");
     expect(live && live->needs_grant("import") && live->needs_grant("load_slot") && !live->needs_grant("export"),
            "career.live: import and load_slot need the grant, export does not");
@@ -235,6 +239,25 @@ static void table()
     const swofty::json::Value j = swofty::json::parse(t.json(), &err);
     expect(err.ok() && j["race.read"].as_string() == "ok" && has(j["race.control"].as_string(), "unavailable: not armed"),
            "the table as JSON: name to status text");
+
+    in.arm = *parse_arm(arm_json("[\"track.slots\"]", "{\"swofty.tracks\": [\"track.slots\"]}"), &why);
+    in.loader.clear();
+    t.compute(in);
+    expect(has(t.status("track.slots").reason, "the loader did not apply it"), "track.slots with no word from the loader");
+    in.loader["track.slots"] = "unavailable: track_slots: entry 0 (Autopolis): id 28 is outside 29..254";
+    t.compute(in);
+    expect(t.status("track.slots").reason == "track_slots: entry 0 (Autopolis): id 28 is outside 29..254",
+           "track.slots: the loader's reason");
+    in.loader["track.slots"] = "ok";
+    t.compute(in);
+    expect(t.status("track.slots").ok(), "track.slots: ok when the loader says so and its row resolves");
+    in.row_missing = [](const std::string &row) { return row == "track.slots.enum_params" ? std::string("x") : std::string(); };
+    t.compute(in);
+    expect(t.status("track.slots").reason == "track.slots.enum_params", "track.slots: its row first");
+    in.row_missing = [](const std::string &) { return std::string(); };
+    in.conflict = "F1M24OnlineNative";
+    t.compute(in);
+    expect(has(t.status("track.slots").reason, "conflicting mod"), "track.slots: a conflict first");
 }
 
 static void queue()
@@ -438,6 +461,8 @@ static void core_start()
         Game g(STEAM);
         check::write(g.env.native_dir / "arm.json",
                      arm_json("[\"race.read\", \"career.live\"]", "{\"swofty.mp\": [\"career.live\"], \"swofty.hud\": [\"race.read\"]}"));
+        g.env.track_slots = "ok";
+        g.env.track_slot_list = {{"Autopolis", 29}, {"Jerez", 30}};
         auto session = g.dir.path / "session folder";
         check::write(g.env.native_dir / "session.json",
                      grant_json(NOW - 5, NOW + 3600, "[\"career.live\"]", ", \"log\": \"" + json_path(session) + "\""));
@@ -456,6 +481,10 @@ static void core_start()
                    has(lines, "ue.guobjectarray: the exe has no .udata section") && has(lines, "granted career.live"),
                "the log has the build, the rows and why each does not resolve, and the grant");
         expect(has(lines, "game thread queue: unavailable: ue.guobjectarray"), "the log says the queue is off and why");
+        expect(has(lines, "track.slots (the loader, before the game started): ok; ERaceTrack gained Autopolis=29, Jerez=30"),
+               "the log says what the loader did for track.slots");
+        expect(c.track_slots().size() == 2 && c.track_slots()[1].name == "Jerez" && c.track_slots()[1].id == 30,
+               "the core keeps the names the loader added");
 
         swofty::json::Error err;
         const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
@@ -464,6 +493,8 @@ static void core_start()
                    hello["capabilities"]["race.read"].as_string() == "unavailable: ue.guobjectarray" &&
                    hello["session"]["state"].as_string() == "fresh" && hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
+        expect(hello["track_slots"].is_array() && hello["track_slots"].size() == 0,
+               "the hello lists no track names while track.slots is not ok");
 
         Answer a;
         c.dispatch({1, "swofty.mp", "", "capabilities", "null"}, catcher(a));

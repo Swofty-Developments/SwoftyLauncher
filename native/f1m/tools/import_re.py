@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Brings the RE lane's site database into native/f1m/re/db, then writes native/f1m/core/sites.h from it.
+"""Brings the RE lane's site database into native/f1m/re/db, then writes native/f1m/core/sites.h and
+native/f1m/common/loader_rows.h from it.
 
 The RE pipeline (run_all.sh in the RE lane's folder, run on the f1m box) makes signatures.json, functions.tsv,
 globals.tsv, verify.tsv, builds/*.json and structs/*.h from the exe itself. They are copied here as they are and never
@@ -18,6 +19,7 @@ import sites
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, '..', 're', 'db')
 OUT = os.path.join(HERE, '..', 'core', 'sites.h')
+LOADER_OUT = os.path.join(HERE, '..', 'common', 'loader_rows.h')
 DEFAULT = '/mnt/work/F1/f1m/scratch/mp/re/db'
 FILES = ['signatures.json', 'functions.tsv', 'globals.tsv', 'verify.tsv']
 DIRS = {'builds': '.json', 'structs': '.h'}
@@ -40,8 +42,8 @@ def main():
         for name in sorted(os.listdir(here)) if os.path.isdir(here) else []:
             if name.endswith(ext):
                 shutil.copyfile(os.path.join(here, name), os.path.join(dst, name))
-    rows = sites.write(DB, OUT)
-    print(f'import_re.py: {rows} rows from {src}; wrote {os.path.relpath(OUT)}')
+    rows = sites.write(DB, OUT, LOADER_OUT)
+    print(f'import_re.py: {rows} rows from {src}; wrote {os.path.relpath(OUT)} and {os.path.relpath(LOADER_OUT)}')
 
 
 if __name__ == '__main__':

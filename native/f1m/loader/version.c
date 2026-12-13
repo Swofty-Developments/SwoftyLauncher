@@ -9,12 +9,15 @@
 #include "sha256.h"
 #include "arm_gate.h"
 #include "boot.h"
+#include "loader_rows.h"
 
 /* Swofty Std native's loader for F1 Manager 2024: a proxy for the system version.dll (the game's exe imports it) that
    forwards every export through the stubs it shares with F1 25's loader (src/loader/version_forward.h). In any
    process but F1Manager24.exe, or when swofty\native\arm.json beside the exe is missing, it does nothing else. When
    that file names this exe's SHA-256 and at least one capability, a thread of its own loads swofty_std.dll from the
-   same folder, starts it, then has it load every DLL in swofty\native\plugins\ in name order. */
+   same folder, starts it, then has it load every DLL in swofty\native\plugins\ in name order. When the file lists
+   track.slots, DllMain itself hashes the exe first and extends ERaceTrack (track_slots_early), since UE builds that
+   enum during startup, before the thread would get to it. */
 
 #define HOST_EXE L"F1Manager24.exe"
 #define MAX_PLUGINS 64
@@ -25,6 +28,18 @@ static int forwards_missing;
 static HANDLE log_file = INVALID_HANDLE_VALUE;
 static char lines[16384];
 static size_t lines_len;
+
+static char exe_sha[65];
+static double exe_seconds;
+static int exe_hashed;
+static char early_text[SWOFTY_F1M_ARM_MAX_BYTES];
+static SwoftyF1mArm early_arm;
+static int track_listed;
+static char track_status[600];
+static SwoftyF1mTrackSlot track_added[SWOFTY_F1M_TRACK_SLOTS_MAX];
+static int track_added_count;
+static SwoftyF1mEnumerator track_table[SWOFTY_F1M_TRACK_TABLE_CAP];
+static char track_names[SWOFTY_F1M_TRACK_NAMES_BYTES];
 
 static void note(const char *fmt, ...)
 {
@@ -130,6 +145,87 @@ static int hash_file(const wchar_t *path, char hex[65], double *seconds)
     return 1;
 }
 
+/* track.slots, in DllMain under the loader lock and before any of the exe's own code runs: UE builds ERaceTrack from
+   its FEnumParams during startup, so the extended table has to be there first. Only kernel32 file reads, the hash's
+   VirtualAlloc and one VirtualProtect; every check (the gate, the slots, this build's row, the stock enum) comes before
+   the one write, which points the struct at a table in this DLL's own memory and never touches the exe file. A failed
+   check leaves the enum stock and says why in track_status; it never unarms the rest. */
+static void track_slots_early(const wchar_t *arm_path)
+{
+    if (!read_small(arm_path, early_text, sizeof early_text))
+        return;
+    if (swofty_f1m_arm_read(early_text, &early_arm) != SWOFTY_F1M_ARM_OK ||
+        !swofty_f1m_arm_lists(&early_arm, SWOFTY_F1M_CAP_TRACK_SLOTS_NAME))
+        return;
+    track_listed = 1;
+    if (!hash_file(exe_path, exe_sha, &exe_seconds)) {
+        snprintf(track_status, sizeof track_status, "unavailable: the exe could not be read to hash it, error %lu",
+                 GetLastError());
+        return;
+    }
+    exe_hashed = 1;
+    if (swofty_f1m_arm_for_exe(&early_arm, exe_sha) != SWOFTY_F1M_ARM_OK) {
+        snprintf(track_status, sizeof track_status, "unavailable: arm.json names another exe's SHA-256");
+        return;
+    }
+    if (early_arm.slots_error) {
+        snprintf(track_status, sizeof track_status, "unavailable: track_slots: %s", early_arm.slots_error);
+        note("track.slots: %s; ERaceTrack stays stock", track_status);
+        return;
+    }
+    uintptr_t base = (uintptr_t)GetModuleHandleW(NULL);
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
+    const IMAGE_NT_HEADERS64 *nt = (const IMAGE_NT_HEADERS64 *)(base + (uintptr_t)dos->e_lfanew);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || nt->Signature != IMAGE_NT_SIGNATURE) {
+        snprintf(track_status, sizeof track_status, "unavailable: the exe's image has no PE headers");
+        return;
+    }
+    char why[400];
+    SwoftyF1mTrackPlan plan;
+    if (!swofty_f1m_track_plan(base, nt->OptionalHeader.SizeOfImage, SWOFTY_F1M_LOADER_ROWS,
+                               sizeof SWOFTY_F1M_LOADER_ROWS / sizeof *SWOFTY_F1M_LOADER_ROWS, exe_sha, early_arm.slots,
+                               early_arm.slot_count, track_table, SWOFTY_F1M_TRACK_TABLE_CAP, track_names,
+                               sizeof track_names, &plan, why, sizeof why)) {
+        snprintf(track_status, sizeof track_status, "unavailable: %s", why);
+        note("track.slots: %s; ERaceTrack stays stock", track_status);
+        return;
+    }
+    uintptr_t at = (uintptr_t)plan.params;
+    if (!plan.entries) {
+        snprintf(track_status, sizeof track_status, "ok");
+        note("track.slots: ERaceTrack's FEnumParams at exe+%#llx checks out (stock, 30 enumerators); arm.json names no "
+             "track, so it stays stock",
+             (unsigned long long)(at - base));
+        return;
+    }
+    void *field = (void *)&plan.params->enumerators;
+    DWORD old = 0, back = 0;
+    if (!VirtualProtect(field, 12, PAGE_READWRITE, &old)) {
+        snprintf(track_status, sizeof track_status, "unavailable: VirtualProtect on ERaceTrack's FEnumParams failed, error %lu",
+                 GetLastError());
+        note("track.slots: %s; ERaceTrack stays stock", track_status);
+        return;
+    }
+    plan.params->enumerators = track_table;
+    MemoryBarrier();
+    plan.params->count = plan.entries;
+    VirtualProtect(field, 12, old, &back);
+    if (plan.params->enumerators != track_table || plan.params->count != plan.entries) {
+        snprintf(track_status, sizeof track_status, "unavailable: the write to ERaceTrack's FEnumParams did not hold");
+        note("track.slots: %s", track_status);
+        return;
+    }
+    for (int i = 0; i < early_arm.slot_count; i++)
+        track_added[i] = early_arm.slots[i];
+    track_added_count = early_arm.slot_count;
+    snprintf(track_status, sizeof track_status, "ok");
+    char list[400];
+    swofty_f1m_track_list(track_added, track_added_count, list, sizeof list);
+    note("track.slots: ERaceTrack's FEnumParams at exe+%#llx now has %d enumerators (page protection %#lx): %s; "
+         "ERaceTrack_MAX stays 28",
+         (unsigned long long)(at - base), plan.entries, old, list);
+}
+
 static int by_name(const void *a, const void *b) { return _wcsicmp((const wchar_t *)a, (const wchar_t *)b); }
 
 static void load_plugins(HMODULE core)
@@ -172,6 +268,10 @@ static DWORD WINAPI arm_worker(LPVOID param)
 {
     (void)param;
     open_log();
+    if (log_file != INVALID_HANDLE_VALUE && lines_len) {
+        DWORD wrote;
+        WriteFile(log_file, lines, (DWORD)lines_len, &wrote, NULL);
+    }
     note("swofty std native loader (version.dll proxy), pid %lu", GetCurrentProcessId());
     note("host: %ls", exe_path);
     note("forwards: %d of %d resolved", (int)NFWD - forwards_missing, (int)NFWD);
@@ -191,11 +291,14 @@ static DWORD WINAPI arm_worker(LPVOID param)
     }
     char sha[65];
     double seconds = 0;
-    if (!hash_file(exe_path, sha, &seconds)) {
+    if (exe_hashed) {
+        memcpy(sha, exe_sha, sizeof sha);
+        seconds = exe_seconds;
+    } else if (!hash_file(exe_path, sha, &seconds)) {
         note("not armed: the exe could not be read to hash it, error %lu", GetLastError());
         return 0;
     }
-    note("exe sha256 %s (hashed in %.2f s)", sha, seconds);
+    note("exe sha256 %s (hashed in %.2f s%s)", sha, seconds, exe_hashed ? ", in DllMain for track.slots" : "");
     code = swofty_f1m_arm_for_exe(&arm, sha);
     if (code != SWOFTY_F1M_ARM_OK) {
         note("not armed: arm.json: %s (it names %s)", swofty_f1m_arm_why(code), arm.exe_sha256);
@@ -224,7 +327,8 @@ static DWORD WINAPI arm_worker(LPVOID param)
         return 0;
     }
     note("core: loaded %ls", core_path);
-    SwoftyF1mBoot boot = {sizeof boot, SWOFTY_F1M_BOOT_VERSION, exe_path, native_dir, sha, lines, seconds};
+    SwoftyF1mBoot boot = {sizeof boot, SWOFTY_F1M_BOOT_VERSION, exe_path, native_dir, sha, lines, seconds,
+                          track_listed ? track_status : NULL, track_added, track_added_count};
     int started = start(&boot);
     if (started != 0) {
         note("core: SwoftyF1mCoreStart returned %d; plugins stay unloaded", started);
@@ -258,6 +362,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     swprintf(arm_path, MAX_PATH, L"%ls\\arm.json", native_dir);
     if (GetFileAttributesW(arm_path) == INVALID_FILE_ATTRIBUTES)
         return TRUE;
+    track_slots_early(arm_path);
     HANDLE t = CreateThread(NULL, 0, arm_worker, NULL, 0, NULL);
     if (t)
         CloseHandle(t);

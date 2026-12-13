@@ -2551,6 +2551,36 @@
    "used_by": [],
    "capability": "race.read",
    "match_count": 1
+  },
+  {
+   "id": "track.slots.enum_params",
+   "section": ".udata",
+   "pattern": "48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 2D 69 7B 00",
+   "match": "0x141eb08f0",
+   "anchor": "0x3",
+   "resolve": {
+    "kind": "riprel",
+    "insn": 0,
+    "len": 7
+   },
+   "target": "0x1474c4fc8",
+   "kind": "data",
+   "names": [
+    "Z_Construct_UEnum_RaceSim_ERaceTrack_Statics::EnumParams"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-13",
+     "by": "f1m-re",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "loader"
+   ],
+   "capability": "track.slots",
+   "match_count": 1
   }
  ]
 }

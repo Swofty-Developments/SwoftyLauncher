@@ -117,10 +117,20 @@ int Core::start(const Env &env)
                 log().line("  %s: %s", id.c_str(), r.why.c_str());
     }
 
+    if (env.track_slots) {
+        std::string added;
+        for (const auto &t : env.track_slot_list)
+            added += (added.empty() ? "" : ", ") + t.name + "=" + std::to_string(t.id);
+        log().line("track.slots (the loader, before the game started): %s%s%s", env.track_slots->c_str(),
+                   added.empty() ? "" : "; ERaceTrack gained ", added.c_str());
+    }
+
     TableInputs in;
     in.build = build_;
     in.conflict = conflict_.name;
     in.arm = arm_;
+    if (env.track_slots)
+        in.loader["track.slots"] = *env.track_slots;
     in.row_missing = [this](const std::string &row) -> std::string {
         auto it = rows_.find(row);
         return it == rows_.end() ? std::string("not in the database") : it->second.why;
@@ -158,6 +168,19 @@ void Core::stop()
 
 std::filesystem::path Core::log_path() const { return log().path(); }
 
+std::string Core::track_slots_json() const
+{
+    swofty::json::Array list;
+    if (table_.status(SWOFTY_F1M_CAP_TRACK_SLOTS).ok())
+        for (const auto &t : env_.track_slot_list) {
+            swofty::json::Object o;
+            o["name"] = t.name;
+            o["id"] = t.id;
+            list.emplace_back(std::move(o));
+        }
+    return swofty::json::dump(swofty::json::Value(std::move(list)));
+}
+
 std::string Core::hello_json() const
 {
     swofty::json::Object o;
@@ -169,6 +192,7 @@ std::string Core::hello_json() const
     o["available"] = true;
     swofty::json::Error err;
     o["capabilities"] = swofty::json::parse(table_.json(), &err);
+    o["track_slots"] = swofty::json::parse(track_slots_json(), &err);
     swofty::json::Object g;
     g["state"] = std::string(grant_state_name(grant_.state));
     swofty::json::Array caps;
@@ -226,7 +250,10 @@ void Core::run(const Call &call, Reply reply)
     const std::string &cap = call.capability, &m = call.method;
     std::string result;
     Status s = Status::refused("unknown method " + cap + "." + m);
-    if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "frame") {
+    if (cap == SWOFTY_F1M_CAP_TRACK_SLOTS && m == "list") {
+        result = track_slots_json();
+        s = Status::good();
+    } else if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "frame") {
         s = live().frame(&result);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "set_controllers") {
         s = live().set_controllers(call.args, &result);

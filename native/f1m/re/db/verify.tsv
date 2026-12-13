@@ -95,3 +95,4 @@ date	verifier	kind	item	claimed	verdict	evidence	notes
 2026-12-12	f1m-mp-re	func	0x1423e9220	L2	agree	static:mkdb.py unique match (1) in .udata, resolves to target	self-check on the KB build; needs an independent verifier and a runtime trace for L3
 2026-12-12	f1m-mp-re	global	0x14798bdb0	L2	agree	static:mkdb.py unique match (1) in .udata, resolves to target	self-check on the KB build; needs an independent verifier and a runtime trace for L3
 2026-12-12	f1m-mp-re	func	0x14227f6b0	L2	agree	static:mkdb.py unique match (1) in .udata, resolves to target	self-check on the KB build; needs an independent verifier and a runtime trace for L3
+2026-12-13	f1m-re	global	0x1474c4fc8	L2	agree	static:enumsig.py unique match (1) in .udata, resolves to target; Name/CppType, count, flags and all 30 enumerators read from the exe	self-check on the KB build; the verify-only box run checks it at runtime for L3

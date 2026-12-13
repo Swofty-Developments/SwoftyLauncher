@@ -3,11 +3,13 @@
 #include <stdint.h>
 #include <wchar.h>
 
+#include "track_slots.h"
+
 /* What the F1 Manager 2024 loader (loader/version.c) hands the core (swofty_std.dll) once arm.json armed this exe:
    the core's SwoftyF1mCoreStart export takes it, then SwoftyF1mCoreLoadPlugin takes each plugin in name order. The
    loader and the core ship together, so this is not part of the plugin ABI (swofty_f1m_api.h). */
 
-#define SWOFTY_F1M_BOOT_VERSION 1
+#define SWOFTY_F1M_BOOT_VERSION 2
 
 typedef struct SwoftyF1mBoot {
     uint32_t size;
@@ -22,6 +24,12 @@ typedef struct SwoftyF1mBoot {
     const char *loader_log;
     /* How long hashing the exe took. */
     double hash_seconds;
+    /* track.slots as the loader left it before the game started: NULL when arm.json does not list it, else "ok" or
+       "unavailable: <why>". */
+    const char *track_slots;
+    /* The names it added to ERaceTrack, in id order (none when it only checked the enum). */
+    const SwoftyF1mTrackSlot *track_slot_list;
+    int32_t track_slot_count;
 } SwoftyF1mBoot;
 
 typedef int (*SwoftyF1mCoreStartFn)(const SwoftyF1mBoot *boot);
