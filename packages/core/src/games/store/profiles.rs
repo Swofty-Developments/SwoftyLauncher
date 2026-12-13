@@ -250,6 +250,30 @@ impl<M> Store<M> {
         self.write_active(to)
     }
 
+    /// Makes the room profile `name` ([`crate::online::multiplayer::matching::is_room_profile`], kept out of the
+    /// Library's list) the active one with exactly the installed addons `ids` on, in that order, and the option
+    /// values of the profile active before: the room's addons for a multiplayer session, every other addon off.
+    /// Gives the profile it left, to switch back to after the session; the room profile itself when it was active
+    /// already, as after a session the launcher didn't see end.
+    pub fn play_room_profile(&self, name: &str, ids: &[String]) -> Result<String> {
+        if !crate::online::multiplayer::matching::is_room_profile(name) {
+            return Err(Error::Other(format!("{name} isn't a room profile")));
+        }
+        let from = self.active_profile();
+        let mut p = empty(name);
+        p.options = self.profile(&from)?.options;
+        p.addons = ids.iter().map(|id| on(id)).collect();
+        let dir = self.profiles_dir();
+        std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+        crate::write_json(&self.profile_path(name), &p)?;
+        if from == name {
+            self.save_enabled(self.installed_of(&p))?;
+        } else {
+            self.switch_profile(name)?;
+        }
+        Ok(from)
+    }
+
     /// Refuses a name that isn't a valid new profile name or that another profile holds, in any case, since
     /// Windows ignores case in file names.
     fn check_new_name(&self, name: &str) -> Result<()> {
