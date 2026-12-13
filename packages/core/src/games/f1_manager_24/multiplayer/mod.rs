@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
@@ -226,6 +226,165 @@ pub struct Room {
     /// What the last sync did, in words, and when it ran in Unix seconds.
     pub status: String,
     pub at: i64,
+    /// The career's CareerID in its saves, which tells the DB Editor a save of the room's career.
+    pub career_key: Option<String>,
+    /// When the host's DB Editor opened the room's career, in Unix seconds, while it has it open.
+    pub editing: Option<i64>,
+    /// The host's edits this player took, newest last.
+    pub edits: Vec<HostEdit>,
+    /// The module takes the host's DB Editor edits of the room's career (`career.editing`, `career.edited`). A room
+    /// read from an older module doesn't say so, and the DB Editor treats its saves as any other.
+    pub host_edits: bool,
+}
+
+/// A version of the room's career the host made in the DB Editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct HostEdit {
+    pub version: u64,
+    pub at: i64,
+    /// What the host changed, in the DB Editor's words.
+    pub summary: String,
+}
+
+/// What the DB Editor may do with a save, given the room this launcher is in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RoomCareer {
+    /// The save isn't the room's career: the editor works as always.
+    #[default]
+    Not,
+    /// The room's own save on the host's launcher: saving it sends the edit to the players.
+    Host,
+    /// The room's career on a player's launcher: read only, the host edits it.
+    Member,
+    /// Another save of the room's career on the host's launcher: read only, only the room's save reaches the players.
+    Copy,
+}
+
+impl RoomCareer {
+    /// What the editor may do with the save at `path` of the career `key`, while this launcher is in `room`. Nothing
+    /// in a room from a module that doesn't take the host's edits ([`Room::host_edits`]).
+    pub fn of(room: Option<&Room>, key: &str, path: &Path) -> Self {
+        let Some(room) = room.filter(|r| {
+            r.host_edits && (r.career_key.as_deref() == Some(key) || r.slot.as_deref() == Some(path))
+        }) else {
+            return Self::Not;
+        };
+        match (room.host, room.slot.as_deref() == Some(path)) {
+            (false, _) => Self::Member,
+            (true, true) => Self::Host,
+            (true, false) => Self::Copy,
+        }
+    }
+
+    pub fn read_only(self) -> bool {
+        matches!(self, Self::Member | Self::Copy)
+    }
+}
+
+/// An addon by id and version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddonAt {
+    pub id: String,
+    pub version: String,
+}
+
+/// A room addon this computer doesn't have on at the room's version.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingAddon {
+    pub id: String,
+    pub version: String,
+    /// The version on here, if another one is.
+    pub have: Option<String>,
+}
+
+/// The room's addons next to this computer's, as the module reads them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct RoomAddons {
+    /// The room's set: the host's addons.
+    pub addons: Vec<AddonAt>,
+    pub missing: Vec<MissingAddon>,
+    /// The addons on here that the room doesn't play with.
+    pub other: Vec<AddonAt>,
+}
+
+/// One cell a script sets in the room's save: the column `field` of the row `rowid` of `table`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellSet {
+    pub table: String,
+    pub rowid: i64,
+    pub field: String,
+    pub value: Value,
+}
+
+/// Gets the room addons `missing` into the data folder `root`, each at the room's version: one installed here at that
+/// version is turned on, any other is downloaded from the registry (asked as `token`, for an addon it shows only to
+/// some accounts), installed and turned on. Gives a line for each.
+pub fn get_room_addons(
+    root: &Path,
+    token: Option<&str>,
+    missing: &[MissingAddon],
+) -> Result<Vec<String>, String> {
+    let store = super::addons::Store::new(root);
+    let mut lines = Vec::new();
+    for m in missing {
+        let here = store
+            .read()
+            .0
+            .iter()
+            .any(|a| a.manifest.id == m.id && a.manifest.version.to_string() == m.version);
+        if !here {
+            let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
+                crate::catalog::Trouble::Offline(e) | crate::catalog::Trouble::Failed(e) => e,
+            })?;
+            let v = addon
+                .listed()
+                .into_iter()
+                .find(|v| v.version.to_string() == m.version)
+                .ok_or_else(|| format!("the registry has no {} {}", m.id, m.version))?;
+            store
+                .install_listed(root, &addon, v, &|_| {})
+                .map_err(|e| format!("{} {}: {e}", m.id, m.version))?;
+        }
+        store
+            .set_enabled(&m.id, true)
+            .map_err(|e| format!("{}: {e}", m.id))?;
+        lines.push(match here {
+            true => format!("turned {} {} on", m.id, m.version),
+            false => format!("installed {} {}", m.id, m.version),
+        });
+    }
+    Ok(lines)
+}
+
+/// The longest summary of a host's edit the module sends.
+pub const SUMMARY_MAX: usize = 1000;
+/// How many changes a summary names before it counts the rest.
+const SUMMARY_NAMED: usize = 6;
+
+/// What the host changed, for the players: the changes' labels in the order they were made, each once, the first
+/// few named and the rest counted.
+pub fn edit_summary<'a>(labels: impl IntoIterator<Item = &'a str>) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for label in labels.into_iter().map(str::trim).filter(|l| !l.is_empty()) {
+        if !seen.contains(&label) {
+            seen.push(label);
+        }
+    }
+    let mut text = seen
+        .iter()
+        .take(SUMMARY_NAMED)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("; ");
+    if seen.len() > SUMMARY_NAMED {
+        text.push_str(&format!("; and {} more", seen.len() - SUMMARY_NAMED));
+    }
+    match text.chars().count() > SUMMARY_MAX {
+        true => text.chars().take(SUMMARY_MAX - 1).chain(['…']).collect(),
+        false => text,
+    }
 }
 
 /// A team on the team pick: free, or managed by another player.
@@ -494,6 +653,53 @@ impl Client {
     /// What the room's watcher says now.
     pub fn live(&self) -> Live {
         self.read("live.state", Value::Null).unwrap_or_default()
+    }
+
+    /// The host's DB Editor opened (`on`) or closed the room's career: players' copies wait while it is open.
+    pub fn career_editing(&self, on: bool) -> Result<Room, String> {
+        self.read("career.editing", json!({ "on": on }))
+    }
+
+    /// The host's DB Editor saved the room's save at `save`, changing what `summary` says: the module sends it to
+    /// the room as the host's edit, which the players take before their next session.
+    pub fn career_edited(
+        &self,
+        token: &str,
+        here: &Here,
+        save: &Path,
+        summary: &str,
+    ) -> Result<Room, String> {
+        self.read(
+            "career.edited",
+            json!({ "token": token, "here": here, "save": save, "summary": summary }),
+        )
+    }
+
+    /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
+    /// not joined yet.
+    pub fn room_addons(&self, token: &str, here: &Here, code: Option<&str>) -> Result<RoomAddons, String> {
+        let mut args = json!({ "token": token, "here": here });
+        if let Some(code) = code {
+            args["code"] = json!(code);
+        }
+        self.read("room.addons", args)
+    }
+
+    /// The DB Editor's save of the room's career for a script: sets the cells `set` in the room's save at `save` on
+    /// the host's launcher, writes it after a backup and sends it to the room as the host's edit, with `summary` or
+    /// the cells set as its summary.
+    pub fn career_edit(
+        &self,
+        token: &str,
+        here: &Here,
+        save: &Path,
+        set: &[CellSet],
+        summary: Option<&str>,
+    ) -> Result<Room, String> {
+        self.read(
+            "career.edit",
+            json!({ "token": token, "here": here, "save": save, "set": set, "summary": summary }),
+        )
     }
 
     /// Asks the room's watcher for a sync now.
