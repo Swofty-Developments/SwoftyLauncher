@@ -5,7 +5,7 @@
 # are taken; anything else, a bad lane, a path outside /srv/re/<lane>, or a tar that would leave under 40G free on
 # the box (BOX.md) refuses the whole tar.
 set -euo pipefail
-LANES=' port-ue port-prod-1 port-prod-2 port-prod-3 '
+LANES=' port-ue port-prod-1 port-prod-2 port-prod-3 seasons-cars '
 CAP=$((40 * 1024 * 1024 * 1024))
 KEEP=$((40 * 1000 * 1000 * 1000))
 die() { echo "ship: $*" >&2; exit 2; }
