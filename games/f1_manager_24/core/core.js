@@ -65,6 +65,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     let slotsKnown = Promise.resolve();
     let appStarted = false;
     let redrawTimer = 0;
+    let redrawWhy = "";
 
     function viewName() {
         try {
@@ -728,6 +729,28 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return state;
     }
 
+    function slotsAnswer() {
+        const ids = tracks.slotIds();
+        return tracks.slotStatus() + (ids.length ? " (" + ids.join(", ") + ")" : "");
+    }
+
+    function slotsAgain(hello) {
+        const before = { status: tracks.slotStatus(), ids: tracks.slotIds() };
+        const was = slotsAnswer();
+        slotsFrom(hello);
+        const now = slotsAnswer();
+        if (now === was)
+            return;
+        if (before.status === "ok") {
+            tracks.setSlots(before.status, before.ids.map((id) => ({ id })));
+            log.core.warn("Swofty Std native now answers track.slots " + now + "; the core keeps the game's start answer " + was + ", which the career's calendar and Create a Season were built on");
+            return;
+        }
+        log.core.info("track.slots is now " + now + " (was " + was + "; Create a Season keeps the tracks it was given at boot)");
+        if (tracks.slotStatus() === "ok")
+            redrawLater("track.slots became ok on a reconnect");
+    }
+
     function startNative() {
         const asking = registry.addons.filter((a) => native.wantsSocket(a.native));
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
@@ -746,12 +769,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             native.onConnection((c) => {
                 if (c.state !== "open" && c.state !== "hello")
                     return;
-                const before = tracks.slotStatus();
-                native.hello().then((h) => {
-                    const now = slotsFrom(h);
-                    if (now !== before)
-                        log.core.info("track.slots is now " + now + " (Create a Season keeps the tracks it was given at boot)");
-                });
+                native.hello().then(slotsAgain);
             });
         }).catch((e) => log.core.error("reading Swofty Std native's track.slots failed", e));
     }
@@ -957,12 +975,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         catch (e) {
             log.core.warn("redrawing the game's screens failed", e);
         }
-        log.core.info("track answers arrived after the first render: redrew " + count + " components");
+        log.core.info(redrawWhy + ": redrew " + count + " components");
     }
 
-    function redrawLater() {
-        if (appStarted && !redrawTimer)
+    function redrawLater(why) {
+        if (appStarted && !redrawTimer) {
+            redrawWhy = typeof why === "string" ? why : "track answers arrived after the first render";
             redrawTimer = setTimeout(redrawStock, 0);
+        }
     }
 
     function holdEarly(stage) {
@@ -970,7 +990,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         const waits = [];
         if (stage) {
             waits.push(stage);
-            stage.then(redrawLater);
+            stage.then(() => redrawLater());
         }
         if (gated.length) {
             waits.push(slotsKnown);

@@ -173,6 +173,11 @@ log says so and every mounted component of the view is redrawn once it arrives. 
 track read takes the hello from it instead of opening its own. A track addon that lists only `track.slots` (the core
 adds its ids at the game's start, nothing calls it) leaves `std.native` idle.
 
+After an `"ok"` the core keeps that answer for the view: the native arms `track.slots` once, at the game's start, and
+the career's calendar and Create a Season were built on it, so a later hello with another answer (a reconnect to
+another listener) is only logged. When the first answer was not `"ok"` and a reconnect brings `"ok"`, the core takes
+it, logs `track.slots is now ...` and redraws the mounted components, as it does for an answer after the first render.
+
 ### Loopback requests, one at a time
 
 Overlapping loopback requests have deadlocked the game thread inside the engine's HTTP tick (STD-native.md), so
