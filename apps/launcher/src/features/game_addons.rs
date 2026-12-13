@@ -436,15 +436,21 @@ impl Shell {
                 });
                 h_flex()
                     .gap(px(6.))
+                    .items_start()
                     .min_w_0()
                     .text_size(px(12.))
                     .text_color(if line.warn { p.warning } else { p.text_muted })
-                    .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
+                    .child(
+                        div()
+                            .pt(px(2.))
+                            .flex_shrink_0()
+                            .child(Icon::new(IconName::TriangleAlert).size(px(12.))),
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("side-conflict-{id}-{n}")))
+                            .flex_1()
                             .min_w_0()
-                            .truncate()
                             .child(line.text)
                             .tooltip(move |window, cx| Tooltip::new(raw.clone()).build(window, cx)),
                     )
