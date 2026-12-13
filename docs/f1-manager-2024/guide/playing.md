@@ -26,6 +26,10 @@ With no addon installed, the list says `No addons yet` and `Find addons for F1 M
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`, which the line under the list names too.
 - **Uninstall**, in an addon's menu: removes the addon's folder and takes it out of every profile. Its data folder, `addon-data/<id>/`, stays.
 
+![The Library with Swofty Core under Built In and Hello Weekend selected: its Settings tab with Corner, Show the flag and Main menu button](/screenshots/f1-manager-2024/library-settings.png)
+
+<!-- TODO(docs): shot from the preview lane's shots sandbox on 8a0ac8e66 (proof/preview/docs/library-hello-weekend-settings.png), cropped below the top bar (its locked Multiplayer tab) and above the footer and the bottom bar. -->
+
 ### Profiles
 
 Each profile keeps its own addons, their load order and their settings, as in F1 25. The first time the launcher reads your profiles, your addons and settings become the `default` profile, so nothing changes. Switching saves the profile you leave and puts the next one's addons and settings in place. The files in the game follow at the next Play, or once the game closes.
