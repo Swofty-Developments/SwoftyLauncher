@@ -1385,5 +1385,7 @@
   "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "F1 Manager 2024 在此生涯打开期间保存了它。重新载入可放弃你的更改并查看游戏的存档，或继续编辑你的副本：之后保存会覆盖游戏的存档。",
   "Reload": "重新载入",
   "Keep editing my copy": "继续编辑我的副本",
-  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 在打开期间保存了 {name}，编辑器已重新读取。"
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 在打开期间保存了 {name}，编辑器已重新读取。",
+  "The Swofty Core that loads your {game} addons": "加载你的 {game} 插件的 Swofty Core",
+  "Swofty Core {version}": "Swofty Core {version}"
 }

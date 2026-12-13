@@ -16,7 +16,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::{Conflict, CoreOption, Won};
+use swofty_core::games::{Conflict, CoreOption, Setup, Won};
 use swofty_core::manifest::OptionType;
 use swofty_i18n::{tr, trf};
 
@@ -68,7 +68,8 @@ impl Shell {
             .title(tr("Applies when the game closes"))
             .into_any_element()
         });
-        let core = self.side_core_card(name, &side.core_options, &side.core_problems, p, cx);
+        let shown = side.core.is_some() || !side.core_problems.is_empty() || !side.core_options.is_empty();
+        let core = shown.then(|| self.side_core_card(side, p, cx));
         waits
             .into_iter()
             .chain(core)
@@ -181,20 +182,12 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The Swofty card: why Play would refuse the next build, then the game's own core options, each with its control
-    /// and description, and Reset to defaults once one differs from its default; none for a game whose core has no
-    /// options and nothing wrong.
-    fn side_core_card(
-        &self,
-        game: &str,
-        options: &[CoreOption],
-        problems: &[String],
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if options.is_empty() && problems.is_empty() {
-            return None;
-        }
+    /// The Swofty card: the Swofty Core that loads the game's addons, its version, its folder and a way to take the
+    /// files Play placed back out, why Play would refuse the next build, then the core's own options, each with its
+    /// control and description, and Reset to defaults once one differs from its default.
+    fn side_core_card(&self, side: &Side, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let game = side.def.info.name;
+        let (options, problems) = (&side.core_options, &side.core_problems);
         let refused = (!problems.is_empty()).then(|| {
             Callout::error(problems.join("\n"))
                 .icon(IconName::TriangleAlert)
@@ -202,39 +195,80 @@ impl Shell {
         });
         let reset = self.side_reset(&Owner::Core, options, p, cx);
         let rows = (!options.is_empty()).then(|| self.side_option_rows(&Owner::Core, options, p, cx));
-        Some(
-            v_flex()
-                .gap(px(8.))
-                .child(
-                    h_flex()
-                        .gap(px(12.))
-                        .items_end()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(tr("Swofty")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(p.text_placeholder)
-                                        .child(trf!(
-                                            "Settings of the Swofty Core that loads your {game} addons",
-                                            game = game
-                                        )),
-                                ),
-                        )
-                        .children(reset),
+        let about = match options.is_empty() {
+            true => trf!("The Swofty Core that loads your {game} addons", game = game),
+            false => trf!(
+                "Settings of the Swofty Core that loads your {game} addons",
+                game = game
+            ),
+        };
+        let version = side
+            .core_version()
+            .map(|v| trf!("Swofty Core {version}", version = v));
+        let folder = side.core.clone().map(|dir| {
+            Button::new("side-core-folder")
+                .ghost()
+                .small()
+                .icon(IconName::FolderOpen)
+                .label(tr("Open folder"))
+                .on_click(move |_, _, cx| crate::services::reveal::show(&dir, cx))
+        });
+        let undo = match &side.made_setup {
+            Some(Setup::KeptFiles { outside, .. }) => {
+                let game = side.game();
+                Some(
+                    Button::new("side-core-undo")
+                        .outline()
+                        .small()
+                        .label(match outside {
+                            true => tr("Remove addon files"),
+                            false => tr("Restore game files"),
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.undo_side_setup(game, window, cx)),
+                        ),
                 )
-                .children(refused)
-                .children(rows)
-                .into_any_element(),
-        )
+            }
+            _ => None,
+        };
+        v_flex()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .items_end()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .items_baseline()
+                                    .child(
+                                        div()
+                                            .text_size(px(14.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(tr("Swofty")),
+                                    )
+                                    .children(version.map(|v| {
+                                        div().text_size(px(12.)).text_color(p.text_placeholder).child(v)
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_placeholder)
+                                    .child(about),
+                            ),
+                    )
+                    .children(reset)
+                    .children(folder)
+                    .children(undo),
+            )
+            .children(refused)
+            .children(rows)
+            .into_any_element()
     }
 
     /// Reset to defaults for `options`, once one of them differs from its default.

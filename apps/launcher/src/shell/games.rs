@@ -165,6 +165,14 @@ impl Side {
         self.listing.addons.iter().filter(|a| a.enabled).count()
     }
 
+    /// The version in the core's `core.json`, which every side game's core keeps the same way.
+    pub(crate) fn core_version(&self) -> Option<String> {
+        let dir = self.core.as_deref()?;
+        swofty_core::games::overcooked_2::core_dir::CoreDir(dir.to_path_buf())
+            .versions()
+            .core
+    }
+
     pub(crate) fn state(&self) -> SideState {
         match &self.run {
             Some(run) if run.stopping => SideState::Stopping,

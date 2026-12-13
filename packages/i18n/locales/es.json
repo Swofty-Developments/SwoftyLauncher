@@ -1385,5 +1385,7 @@
   "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "F1 Manager 2024 guardó esta trayectoria mientras estaba abierta. Recárgala para descartar tus cambios y ver la partida guardada del juego, o sigue editando tu copia: al guardarla, reemplazará la partida guardada del juego.",
   "Reload": "Recargar",
   "Keep editing my copy": "Seguir editando mi copia",
-  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 guardó {name} mientras estaba abierta, así que el editor la volvió a leer."
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 guardó {name} mientras estaba abierta, así que el editor la volvió a leer.",
+  "The Swofty Core that loads your {game} addons": "El Swofty Core que carga tus complementos de {game}",
+  "Swofty Core {version}": "Swofty Core {version}"
 }

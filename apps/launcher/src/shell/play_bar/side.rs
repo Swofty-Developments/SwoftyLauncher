@@ -243,12 +243,7 @@ impl Shell {
                 )))
                 .into_any_element(),
             SideState::Ready => {
-                let core = side
-                    .core
-                    .as_deref()
-                    .map(|d| swofty_core::games::overcooked_2::core_dir::CoreDir(d.to_path_buf()).versions())
-                    .and_then(|v| v.core);
-                let text = match (&side.ended, core) {
+                let text = match (&side.ended, side.core_version()) {
                     (Some(e), _) if !e.failed.is_empty() => trf!(
                         "{addons} · {count} failed to load last time",
                         addons = addons,
