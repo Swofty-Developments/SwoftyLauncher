@@ -222,7 +222,8 @@ core/capacity/minimap_markers_attach.inc: if (!exact_attach::attach(NAME, checks
 core/capacity/broadcast_rundown_cards_attach.inc: void install() => none
 core/capacity/broadcast_rundown_cards_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown cards")) => mid image steam_1_0_145 LOOP_RVA
 core/capacity/auto_reset_clamp_attach.inc: void install() => none
-core/capacity/auto_reset_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam auto reset timer")) => mid image steam_1_0_145 TIMER_RESET_RVA
+core/capacity/auto_reset_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam auto reset timer")) => mid image steam_1_0_145 TIMER_RESET_RVA REPLAY_WRITE_RVA
+core/capacity/auto_reset_clamp_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_replay_read)); => inline image steam_1_0_145 REPLAY_READ_THUNK_RVA
 core/capacity/renderer_car_slots_attach.inc: void install() => none
 core/capacity/renderer_car_slots_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots")) => mid image steam_1_0_145 FILL_DONE_RVA CLEAR_DONE_RVA WALK_COUNT_RVA WALK_SLOT_RVA
 core/capacity/virtual_entrant_pit_attach.inc: void install() => none
