@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cmath>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -27,6 +28,7 @@ struct PendingDepthProjection {
 namespace {
 
 struct Hooks {
+    safetyhook::InlineHook heap, srv, uav;
     safetyhook::InlineHook cbv, dsv, copy, copy_simple, root, pso, map, unmap, draw, indexed, indirect, signature, clear;
 };
 
@@ -34,8 +36,6 @@ struct Hooks {
 constexpr UINT scene_size = 0x1700, projection_offset = 576;
 
 struct Descriptor {
-    D3D12_GPU_VIRTUAL_ADDRESS address = 0;
-    UINT size = 0;
     ID3D12Resource *depth = nullptr;
     bool readonly = false;
 };
@@ -168,12 +168,138 @@ Ret call_original(safetyhook::InlineHook &hook, Args... args)
     return hook.call<Ret>(args...);
 }
 
-void put(SIZE_T at, Descriptor value)
+using CbvSlot = std::atomic<D3D12_GPU_VIRTUAL_ADDRESS>;
+
+struct CbvHeap {
+    CbvHeap(SIZE_T begin, UINT stride, UINT count)
+        : begin(begin), stride(stride), count(count), slots(std::make_unique<CbvSlot[]>(count)) {}
+
+    const SIZE_T begin;
+    const UINT stride, count;
+    const std::unique_ptr<CbvSlot[]> slots;
+    std::atomic<bool> alive = true;
+
+    CbvSlot *lookup(SIZE_T at, UINT length) const
+    {
+        if (at < begin || !alive.load(std::memory_order_acquire))
+            return nullptr;
+        const SIZE_T offset = at - begin;
+        const SIZE_T index = offset / stride;
+        if (index >= count || length > count - index || offset % stride != 0)
+            return nullptr;
+        return slots.get() + index;
+    }
+};
+
+struct CbvHeapDirectory {
+    std::shared_mutex mutex;
+    std::map<SIZE_T, std::shared_ptr<CbvHeap>> heaps;
+};
+
+CbvHeapDirectory &cbv_directory()
 {
-    if (value.address || value.depth)
-        descriptors[at] = value;
-    else
-        descriptors.erase(at);
+    // D3D12 can destroy heaps during process shutdown.
+    static auto *directory = new CbvHeapDirectory;
+    return *directory;
+}
+
+class CbvHeapLifetime final : public IUnknown {
+  public:
+    explicit CbvHeapLifetime(std::shared_ptr<CbvHeap> heap) : heap_(std::move(heap)) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override
+    {
+        if (!out)
+            return E_POINTER;
+        *out = nullptr;
+        if (iid != __uuidof(IUnknown))
+            return E_NOINTERFACE;
+        *out = static_cast<IUnknown *>(this);
+        AddRef();
+        return S_OK;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        const ULONG references = --references_;
+        if (!references) {
+            heap_->alive.store(false, std::memory_order_release);
+            auto &directory = cbv_directory();
+            {
+                std::unique_lock lock(directory.mutex);
+                const auto it = directory.heaps.find(heap_->begin);
+                if (it != directory.heaps.end() && it->second == heap_)
+                    directory.heaps.erase(it);
+            }
+            delete this;
+        }
+        return references;
+    }
+
+  private:
+    std::atomic<ULONG> references_ = 1;
+    std::shared_ptr<CbvHeap> heap_;
+};
+
+class CbvSlotCache {
+  public:
+    CbvSlot *lookup(SIZE_T at, UINT length = 1)
+    {
+        if (heap_) {
+            if (auto *slot = heap_->lookup(at, length))
+                return slot;
+        }
+
+        auto &directory = cbv_directory();
+        std::shared_lock lock(directory.mutex);
+        auto it = directory.heaps.upper_bound(at);
+        if (it == directory.heaps.begin())
+            return nullptr;
+        --it;
+        auto *slot = it->second->lookup(at, length);
+        if (slot)
+            heap_ = it->second;
+        return slot;
+    }
+
+  private:
+    std::shared_ptr<CbvHeap> heap_;
+};
+
+HRESULT STDMETHODCALLTYPE create_heap(ID3D12Device *device, const D3D12_DESCRIPTOR_HEAP_DESC *desc, REFIID iid, void **out)
+{
+    const HRESULT result = call_original<HRESULT>(hooks.heap, device, desc, &iid, out);
+    if (!enabled || FAILED(result) || !out || !*out || !desc || desc->Type != D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
+        return result;
+
+    ID3D12DescriptorHeap *heap = nullptr;
+    if (FAILED(static_cast<IUnknown *>(*out)->QueryInterface(IID_PPV_ARGS(&heap))))
+        return result;
+
+    const SIZE_T begin = heap->GetCPUDescriptorHandleForHeapStart().ptr;
+    const UINT stride = device->GetDescriptorHandleIncrementSize(desc->Type);
+    if (begin && stride && desc->NumDescriptors) {
+        auto metadata = std::make_shared<CbvHeap>(begin, stride, desc->NumDescriptors);
+        auto *lifetime = new CbvHeapLifetime(metadata);
+        constexpr GUID key = {0x8310856e, 0x42fe, 0x4d21, {0x92, 0xf9, 0xb5, 0x28, 0x2b, 0xc2, 0x61, 0x83}};
+        if (SUCCEEDED(heap->SetPrivateDataInterface(key, lifetime))) {
+            auto &directory = cbv_directory();
+            std::unique_lock lock(directory.mutex);
+            directory.heaps.insert_or_assign(begin, std::move(metadata));
+        }
+        lifetime->Release();
+    }
+    heap->Release();
+    return result;
+}
+
+void set_cbv(SIZE_T at, D3D12_GPU_VIRTUAL_ADDRESS address)
+{
+    thread_local CbvSlotCache cache;
+    if (auto *slot = cache.lookup(at))
+        slot->store(address, std::memory_order_relaxed);
 }
 
 void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUFFER_VIEW_DESC *desc,
@@ -181,10 +307,49 @@ void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUF
 {
     DEPTH_PROFILE("CBV descriptors");
     call_original<void>(hooks.cbv, device, desc, at);
-    if (!enabled)
+    if (enabled)
+        set_cbv(at.ptr, desc && desc->SizeInBytes == scene_size ? desc->BufferLocation : 0);
+}
+
+void STDMETHODCALLTYPE create_srv(ID3D12Device *device, ID3D12Resource *resource,
+                                  const D3D12_SHADER_RESOURCE_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
+{
+    call_original<void>(hooks.srv, device, resource, desc, at);
+    if (enabled)
+        set_cbv(at.ptr, 0);
+}
+
+void STDMETHODCALLTYPE create_uav(ID3D12Device *device, ID3D12Resource *resource, ID3D12Resource *counter,
+                                  const D3D12_UNORDERED_ACCESS_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
+{
+    call_original<void>(hooks.uav, device, resource, counter, desc, at);
+    if (enabled)
+        set_cbv(at.ptr, 0);
+}
+
+void copy_cbvs(SIZE_T dst, SIZE_T src, UINT count)
+{
+    if (!count || dst == src)
         return;
-    std::lock_guard lock(mutex);
-    put(at.ptr, desc && desc->SizeInBytes == scene_size ? Descriptor{desc->BufferLocation, desc->SizeInBytes} : Descriptor{});
+    thread_local CbvSlotCache sources, destinations;
+    auto *destination = destinations.lookup(dst, count);
+    if (!destination)
+        return;
+    auto *source = sources.lookup(src, count);
+    // Preserve the source if two contiguous ranges overlap.
+    const bool backwards = source && dst > src;
+    for (UINT i = 0; i < count; ++i) {
+        const UINT index = backwards ? count - 1 - i : i;
+        destination[index].store(source ? source[index].load(std::memory_order_relaxed) : 0, std::memory_order_relaxed);
+    }
+}
+
+void put_dsv(SIZE_T at, Descriptor value)
+{
+    if (value.depth)
+        descriptors[at] = value;
+    else
+        descriptors.erase(at);
 }
 
 void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource,
@@ -195,7 +360,7 @@ void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
-    put(at.ptr, {0, 0, resource, desc && (desc->Flags & D3D12_DSV_FLAG_READ_ONLY_DEPTH)});
+    put_dsv(at.ptr, {resource, desc && (desc->Flags & D3D12_DSV_FLAG_READ_ONLY_DEPTH)});
 }
 
 bool tracked_heap(D3D12_DESCRIPTOR_HEAP_TYPE type)
@@ -203,17 +368,16 @@ bool tracked_heap(D3D12_DESCRIPTOR_HEAP_TYPE type)
     return type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV || type == D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
 }
 
-void copy_slots(SIZE_T dst, SIZE_T src, UINT count, UINT stride)
+void copy_dsvs(SIZE_T dst, SIZE_T src, UINT count, UINT stride)
 {
     if (!count || !stride || dst == src)
         return;
     if (count == 1) {
         const auto it = descriptors.find(src);
-        put(dst, it == descriptors.end() ? Descriptor{} : it->second);
+        put_dsv(dst, it == descriptors.end() ? Descriptor{} : it->second);
         return;
     }
-    // Only scene CBVs and DSVs are stored. A bulk copy need not visit any of
-    // the intervening descriptors that the observer does not use.
+    // A bulk copy only needs to visit tracked depth views.
     const SIZE_T bytes = SIZE_T(count) * stride;
     thread_local std::vector<std::pair<SIZE_T, Descriptor>> copied;
     copied.clear();
@@ -238,8 +402,12 @@ void STDMETHODCALLTYPE copy_simple(ID3D12Device *device, UINT count, D3D12_CPU_D
     call_original<void>(hooks.copy_simple, device, count, dst, src, type);
     if (!enabled || !tracked_heap(type))
         return;
-    std::lock_guard lock(mutex);
-    copy_slots(dst.ptr, src.ptr, count, device->GetDescriptorHandleIncrementSize(type));
+    if (type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) {
+        copy_cbvs(dst.ptr, src.ptr, count);
+    } else {
+        std::lock_guard lock(mutex);
+        copy_dsvs(dst.ptr, src.ptr, count, device->GetDescriptorHandleIncrementSize(type));
+    }
 }
 
 void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D12_CPU_DESCRIPTOR_HANDLE *dst,
@@ -250,14 +418,22 @@ void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D
     call_original<void>(hooks.copy, device, nd, dst, ds, ns, src, ss, type);
     if (!enabled || !tracked_heap(type))
         return;
-    std::lock_guard lock(mutex);
+    const bool cbv = type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    std::unique_lock lock(mutex, std::defer_lock);
+    if (!cbv)
+        lock.lock();
     const UINT stride = device->GetDescriptorHandleIncrementSize(type);
     UINT d = 0, s = 0, di = 0, si = 0;
     while (d < nd && s < ns) {
         const UINT dsize = ds ? ds[d] : 1;
         const UINT ssize = ss ? ss[s] : 1;
         const UINT count = (std::min)(dsize - di, ssize - si);
-        copy_slots(dst[d].ptr + SIZE_T(di) * stride, src[s].ptr + SIZE_T(si) * stride, count, stride);
+        const SIZE_T to = dst[d].ptr + SIZE_T(di) * stride;
+        const SIZE_T from = src[s].ptr + SIZE_T(si) * stride;
+        if (cbv)
+            copy_cbvs(to, from, count);
+        else
+            copy_dsvs(to, from, count, stride);
         di += count;
         si += count;
         if (di == dsize) {
@@ -660,11 +836,13 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
                 WriteProjection observed;
                 unsigned unknown_cbv = 0;
                 const auto observe = [&](SIZE_T at) {
-                    const auto cbv = descriptors.find(at);
-                    if (cbv == descriptors.end() || !cbv->second.address || cbv->second.size != scene_size)
-                        ++unknown_cbv;
+                    thread_local CbvSlotCache cache;
+                    const auto *slot = cache.lookup(at);
+                    const auto address = slot ? slot->load(std::memory_order_relaxed) : 0;
+                    if (address)
+                        observed.add(sample(address));
                     else
-                        observed.add(sample(cbv->second.address));
+                        ++unknown_cbv;
                 };
                 if (w.first)
                     observe(w.first);
@@ -742,7 +920,10 @@ static bool install_depth_writer_probe(DepthResourceFilter filter)
         auto **d = *reinterpret_cast<void ***>(device);
         auto **l = *reinterpret_cast<void ***>(list);
         auto **r = *reinterpret_cast<void ***>(buffer);
-        ok = install(hooks.cbv, d[17], reinterpret_cast<void *>(&create_cbv), "depth writer CreateConstantBufferView") &&
+        ok = install(hooks.heap, d[14], reinterpret_cast<void *>(&create_heap), "depth writer CreateDescriptorHeap") &&
+             install(hooks.srv, d[18], reinterpret_cast<void *>(&create_srv), "depth writer CreateShaderResourceView") &&
+             install(hooks.uav, d[19], reinterpret_cast<void *>(&create_uav), "depth writer CreateUnorderedAccessView") &&
+             install(hooks.cbv, d[17], reinterpret_cast<void *>(&create_cbv), "depth writer CreateConstantBufferView") &&
              install(hooks.dsv, d[21], reinterpret_cast<void *>(&create_dsv), "depth writer CreateDepthStencilView") &&
              install(hooks.copy, d[23], reinterpret_cast<void *>(&copy_descriptors), "depth writer CopyDescriptors") &&
              install(hooks.copy_simple, d[24], reinterpret_cast<void *>(&copy_simple), "depth writer CopyDescriptorsSimple") &&
