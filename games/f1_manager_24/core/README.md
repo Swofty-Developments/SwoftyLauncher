@@ -38,10 +38,9 @@ needs to read or patch a stock file.
 | `lib/style.js` | Stylesheets and raw hide rules |
 | `lib/screens.js` | Which screen is showing |
 | `lib/slots.js` | The areas above the game's UI (`std.ui.mount`) |
-| `lib/menu.js` | The SWOFTY menu panel and its pages |
-| `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu |
-| `lib/input.js` | Controller input for the menu through the game's input module |
-| `css/core.css` | Styles for the areas and the menu |
+| `lib/menu.js` | The SWOFTY page: the game's own Settings screen (header, tabs, panel, check boxes, steppers, sliders) with the addons, tracks, about, log and `menu.page` pages |
+| `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
+| `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
 
 ## The registry
@@ -108,7 +107,7 @@ In each view:
    `Frontend`) the main menu buttons are set up. In `Frontend`, `track` records in a free slot are pushed onto
    `CASRaceCalendarUtils.CAS_AVAILABLE_TRACKS`, which Create a Season reads when it opens.
 5. Polling starts (250 ms) and each addon's `load(std)` runs in load order, while the view renders for the first
-   time; after that render the areas, controller input and the SWOFTY button go live.
+   time; after that render the areas and the SWOFTY buttons go live.
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
 
@@ -155,6 +154,26 @@ re-reads that store every second and on `storage`, `focus` and `visibilitychange
 host gives views one store (the browser harness), not in game. Records with `data.when` are applied through one binding that adds or removes them as the
 option changes; removing a `ui.element` record gives the game's element back on its next render.
 
+### The SWOFTY page
+
+The SWOFTY page is the game's Settings screen built from the game's own components (`project/modules/options/SettingsHeader`,
+`project/components/TabBarWithInputIcons`, `PanelWithFocusableChildren`, `CheckBox`, `common/components/ListStepper`,
+`project/components/Slider`, `InfoPanelSubTitle`, `common/components/Layer`, `StandardBackground`) with the stock
+`Settings` stylesheet, so it looks, focuses and navigates like the game's Settings: a tab per page along the top (LB/RB
+or Q/E switch them), the page's rows in the panel, the focused option's description under them, and the back button
+(B or Esc) in the header. Every input goes through the game's `Focus` and `InputHelper`, under the page's own control
+context at the Settings priority.
+
+- In the main menu the SWOFTY button opens it on its own layer.
+- In the pause menu (the cog in Home and the race weekend, and the race view's menu) a SWOFTY button sits after
+  Settings. The game's `Options` screen hosts the page the way it hosts Settings, so Back returns to the options menu.
+- `std.menu.open(page)` and `window.swofty.open(page)` open it anywhere; when no options screen is up it opens on its
+  own layer.
+
+Option records become the game's controls: `toggle` a check box, `choice` a stepper, `slider` a slider and `fixed` a
+disabled stepper. `menu.page` records and `std.menu.page` pages render in the panel as before; text labels go through
+the `string` registry (`SWOFTY_TEXT_n`) because the stock components translate their labels.
+
 ### Redraws
 
 The game's Preact is a fork that skips a component's render when its props, state and context are shallow-equal and
@@ -173,6 +192,6 @@ README. Module ids are case-sensitive and must be spelt as the game's own module
 
 ## Log
 
-Every line goes to the Gameface console as `[swofty] LEVEL tag: message`, to the SWOFTY menu's **Log** page (the last
-500 lines) and, with `log.url`, to that URL as POSTed plain text. `window.swofty` holds
+Every line goes to the Gameface console as `[swofty] LEVEL tag: message`, to the SWOFTY page's **Log** tab (the last
+200 of the 500 lines kept) and, with `log.url`, to that URL as POSTed plain text. `window.swofty` holds
 `{ version, std, status, stdFor, setOption, open, close, log }` for debugging.
