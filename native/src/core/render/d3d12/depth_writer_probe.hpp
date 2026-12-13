@@ -27,7 +27,7 @@ struct PendingDepthProjection;
 using PendingDepthProjectionPtr = std::shared_ptr<PendingDepthProjection>;
 bool depth_writer_active();
 PendingDepthProjectionPtr depth_writer_read(ID3D12GraphicsCommandList *list, ID3D12Resource *depth, bool copied,
-                                           DepthProjectionUpload *upload);
+                                            DepthProjectionUpload *upload);
 void depth_writer_abandon(PendingDepthProjectionPtr &pending);
 void depth_writer_trace_next(unsigned limit);
 void depth_writer_reset(ID3D12GraphicsCommandList *list);

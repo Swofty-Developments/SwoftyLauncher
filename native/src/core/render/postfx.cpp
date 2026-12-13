@@ -383,12 +383,13 @@ void Pipeline::setup()
     placement.state_armed = d3d12::arm_list_state();
     if (!placement.state_armed)
         swofty::log("[postfx] the command list state hooks did not arm; passes run only between the game's lists");
-    const bool projection_requested = std::any_of(config.passes.begin(), config.passes.end(),
-                                                  [](const RenderPass &p) { return p.depth_projection && !p.off; });
+    const bool projection_requested =
+        std::any_of(config.passes.begin(), config.passes.end(), [](const RenderPass &p) { return p.depth_projection && !p.off; });
     const bool writer_trace = GetEnvironmentVariableA("SWOFTY_DEPTH_WRITER_TRACE", v, sizeof v) && std::strcmp(v, "1") == 0;
     if (placement.state_armed && (projection_requested || writer_trace) &&
         runtime::running_build() == runtime::build_proof::Build::steam_1_0_145)
-        swofty::log("[depth-writer] F1 25 Steam probe %s", d3d12::arm_depth_writer_probe(watches_depth) ? "armed" : "unavailable");
+        swofty::log("[depth-writer] F1 25 Steam probe %s",
+                    d3d12::arm_depth_writer_probe(watches_depth) ? "armed" : "unavailable");
     if (!d3d12::arm_swapchain())
         swofty::log("[postfx] the swapchain hooks did not arm; toggle keys, live settings and traces are off");
     swofty::log("[postfx] %zu pass(es) and %zu texture(s) wait for the game's picture%s%s", config.passes.size(),

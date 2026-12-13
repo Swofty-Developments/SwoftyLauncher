@@ -234,10 +234,7 @@ const ListState *recorded_depth_bindings(ID3D12GraphicsCommandList *list)
     return state->depth_writer ? state : nullptr;
 }
 
-void note_depth_target(ID3D12GraphicsCommandList *list, DepthWriterList *writer)
-{
-    tracked(list)->depth_writer = writer;
-}
+void note_depth_target(ID3D12GraphicsCommandList *list, DepthWriterList *writer) { tracked(list)->depth_writer = writer; }
 
 bool list_state(ID3D12GraphicsCommandList *list, ListState &out)
 {

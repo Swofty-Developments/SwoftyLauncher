@@ -126,9 +126,8 @@ struct DepthGeneration {
     {
         if (writes.recognized == 0 && !writes.unknown_pipeline && !writes.unknown_root && !writes.unknown_cbv)
             return;
-        if (queue != writer_queue || observed.mixed || writes.unknown_pipeline || writes.unknown_root ||
-            writes.unknown_cbv || observed.unknown_mapping || !observed.coefficients ||
-            (projection && *projection != *observed.coefficients))
+        if (queue != writer_queue || observed.mixed || writes.unknown_pipeline || writes.unknown_root || writes.unknown_cbv ||
+            observed.unknown_mapping || !observed.coefficients || (projection && *projection != *observed.coefficients))
             unknown = true;
         if (observed.coefficients)
             projection = observed.coefficients;
@@ -139,8 +138,8 @@ Hooks hooks;
 std::atomic<bool> enabled = false;
 bool profile_hooks = false;
 
-#define DEPTH_PROFILE(name)                                                            \
-    static const uint32_t profile_id = profile_hooks ? perf::probe("depth writer", name) : 0; \
+#define DEPTH_PROFILE(name)                                                                                                      \
+    static const uint32_t profile_id = profile_hooks ? perf::probe("depth writer", name) : 0;                                    \
     perf::Scope profile_scope(profile_id)
 DepthResourceFilter watched = nullptr;
 std::mutex mutex;
@@ -160,8 +159,7 @@ std::unordered_map<ID3D12Resource *, DepthGeneration> copies;
 // SafetyHook's synchronized call while the set is still being installed or
 // rolled back. Once armed, the trampoline is immutable and can run the
 // game's parallel D3D12 calls without a per-method lock.
-template <class Ret, class... Args>
-Ret call_original(safetyhook::InlineHook &hook, Args... args)
+template <class Ret, class... Args> Ret call_original(safetyhook::InlineHook &hook, Args... args)
 {
     if (enabled.load(std::memory_order_acquire))
         return hook.unsafe_call<Ret>(args...);
@@ -172,7 +170,9 @@ using CbvSlot = std::atomic<D3D12_GPU_VIRTUAL_ADDRESS>;
 
 struct CbvHeap {
     CbvHeap(SIZE_T begin, UINT stride, UINT count)
-        : begin(begin), stride(stride), count(count), slots(std::make_unique<CbvSlot[]>(count)) {}
+        : begin(begin), stride(stride), count(count), slots(std::make_unique<CbvSlot[]>(count))
+    {
+    }
 
     const SIZE_T begin;
     const UINT stride, count;
@@ -204,7 +204,7 @@ CbvHeapDirectory &cbv_directory()
 }
 
 class CbvHeapLifetime final : public IUnknown {
-  public:
+public:
     explicit CbvHeapLifetime(std::shared_ptr<CbvHeap> heap) : heap_(std::move(heap)) {}
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override
@@ -238,13 +238,13 @@ class CbvHeapLifetime final : public IUnknown {
         return references;
     }
 
-  private:
+private:
     std::atomic<ULONG> references_ = 1;
     std::shared_ptr<CbvHeap> heap_;
 };
 
 class CbvSlotCache {
-  public:
+public:
     CbvSlot *lookup(SIZE_T at, UINT length = 1)
     {
         if (heap_) {
@@ -264,7 +264,7 @@ class CbvSlotCache {
         return slot;
     }
 
-  private:
+private:
     std::shared_ptr<CbvHeap> heap_;
 };
 
@@ -311,8 +311,8 @@ void STDMETHODCALLTYPE create_cbv(ID3D12Device *device, const D3D12_CONSTANT_BUF
         set_cbv(at.ptr, desc && desc->SizeInBytes == scene_size ? desc->BufferLocation : 0);
 }
 
-void STDMETHODCALLTYPE create_srv(ID3D12Device *device, ID3D12Resource *resource,
-                                  const D3D12_SHADER_RESOURCE_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
+void STDMETHODCALLTYPE create_srv(ID3D12Device *device, ID3D12Resource *resource, const D3D12_SHADER_RESOURCE_VIEW_DESC *desc,
+                                  D3D12_CPU_DESCRIPTOR_HANDLE at)
 {
     call_original<void>(hooks.srv, device, resource, desc, at);
     if (enabled)
@@ -352,8 +352,8 @@ void put_dsv(SIZE_T at, Descriptor value)
         descriptors.erase(at);
 }
 
-void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource,
-                                  const D3D12_DEPTH_STENCIL_VIEW_DESC *desc, D3D12_CPU_DESCRIPTOR_HANDLE at)
+void STDMETHODCALLTYPE create_dsv(ID3D12Device *device, ID3D12Resource *resource, const D3D12_DEPTH_STENCIL_VIEW_DESC *desc,
+                                  D3D12_CPU_DESCRIPTOR_HANDLE at)
 {
     DEPTH_PROFILE("depth views");
     call_original<void>(hooks.dsv, device, resource, desc, at);
@@ -410,8 +410,8 @@ void STDMETHODCALLTYPE copy_simple(ID3D12Device *device, UINT count, D3D12_CPU_D
     }
 }
 
-void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D12_CPU_DESCRIPTOR_HANDLE *dst,
-                                        const UINT *ds, UINT ns, const D3D12_CPU_DESCRIPTOR_HANDLE *src, const UINT *ss,
+void STDMETHODCALLTYPE copy_descriptors(ID3D12Device *device, UINT nd, const D3D12_CPU_DESCRIPTOR_HANDLE *dst, const UINT *ds,
+                                        UINT ns, const D3D12_CPU_DESCRIPTOR_HANDLE *src, const UINT *ss,
                                         D3D12_DESCRIPTOR_HEAP_TYPE type)
 {
     DEPTH_PROFILE("descriptor ranges");
@@ -482,8 +482,7 @@ std::optional<TableSlot> scene_table(const void *blob, SIZE_T size)
     return result;
 }
 
-HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const void *blob, SIZE_T size, REFIID iid,
-                                      void **out)
+HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const void *blob, SIZE_T size, REFIID iid, void **out)
 {
     auto hr = call_original<HRESULT>(hooks.root, device, mask, blob, size, iid, out);
     if (!enabled || FAILED(hr) || !out || !*out)
@@ -498,8 +497,7 @@ HRESULT STDMETHODCALLTYPE create_root(ID3D12Device *device, UINT mask, const voi
     return hr;
 }
 
-HRESULT STDMETHODCALLTYPE create_pso(ID3D12Device *device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc, REFIID iid,
-                                     void **out)
+HRESULT STDMETHODCALLTYPE create_pso(ID3D12Device *device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc, REFIID iid, void **out)
 {
     auto hr = call_original<HRESULT>(hooks.pso, device, desc, iid, out);
     if (enabled && SUCCEEDED(hr) && out && *out && desc) {
@@ -537,8 +535,8 @@ SIZE_T scene_descriptor_slot(const ListState &state, TableSlot slot)
     if (slot.table >= state.tables || !(state.live_graphics_tables & (uint64_t{1} << slot.table)))
         return 0;
     auto &writer = *state.depth_writer;
-    const bool same_heap = writer.scene_heap &&
-        std::find(state.heap, state.heap + state.heaps, writer.scene_heap) != state.heap + state.heaps;
+    const bool same_heap =
+        writer.scene_heap && std::find(state.heap, state.heap + state.heaps, writer.scene_heap) != state.heap + state.heaps;
     if (!same_heap) {
         writer.scene_heap = nullptr;
         for (UINT i = 0; i < state.heaps; ++i) {
@@ -579,9 +577,8 @@ std::optional<Coefficients> read_projection(D3D12_GPU_VIRTUAL_ADDRESS cbv)
         if (offset > region.size || region.size - offset < sizeof row)
             continue;
         SIZE_T read = 0;
-        if (!ReadProcessMemory(GetCurrentProcess(), region.bytes + offset, row.data(), sizeof row, &read) ||
-            read != sizeof row || !std::isfinite(row[0]) || row[1] != -1.0f || !std::isfinite(row[4]) ||
-            row[4] <= 0 || row[5] != 0.0f)
+        if (!ReadProcessMemory(GetCurrentProcess(), region.bytes + offset, row.data(), sizeof row, &read) || read != sizeof row ||
+            !std::isfinite(row[0]) || row[1] != -1.0f || !std::isfinite(row[4]) || row[4] <= 0 || row[5] != 0.0f)
             return {};
         return Coefficients{row[0], row[1], row[4], row[5]};
     }
@@ -686,8 +683,9 @@ void STDMETHODCALLTYPE clear(ID3D12GraphicsCommandList *list, D3D12_CPU_DESCRIPT
             auto *resource = dsv->second.depth;
             auto &entry = command_lists[list];
             const auto desc = resource->GetDesc();
-            const bool entire = count == 0 || (count == 1 && rects && rects->left <= 0 && rects->top <= 0 &&
-                rects->right >= 0 && rects->bottom >= 0 && UINT64(rects->right) >= desc.Width && UINT(rects->bottom) >= desc.Height);
+            const bool entire =
+                count == 0 || (count == 1 && rects && rects->left <= 0 && rects->top <= 0 && rects->right >= 0 &&
+                               rects->bottom >= 0 && UINT64(rects->right) >= desc.Width && UINT(rects->bottom) >= desc.Height);
             const bool full = entire && desc.MipLevels == 1 && desc.DepthOrArraySize == 1;
             entry.events.push_back({full ? EventKind::clear : EventKind::unknown, resource});
         }
@@ -741,7 +739,7 @@ void depth_writer_texture_write(ID3D12GraphicsCommandList *list, ID3D12Resource 
 bool depth_writer_active() { return enabled.load(std::memory_order_relaxed); }
 
 PendingDepthProjectionPtr depth_writer_read(ID3D12GraphicsCommandList *list, ID3D12Resource *depth, bool copied,
-                                           DepthProjectionUpload *upload)
+                                            DepthProjectionUpload *upload)
 {
     if (!enabled || !depth)
         return {};
@@ -794,9 +792,8 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
     // once, as close as possible to the queue submission that uses those bytes.
     std::vector<std::pair<D3D12_GPU_VIRTUAL_ADDRESS, std::optional<Coefficients>>> samples;
     const auto sample = [&samples](D3D12_GPU_VIRTUAL_ADDRESS address) {
-        const auto known = std::find_if(samples.begin(), samples.end(), [address](const auto &entry) {
-            return entry.first == address;
-        });
+        const auto known =
+            std::find_if(samples.begin(), samples.end(), [address](const auto &entry) { return entry.first == address; });
         if (known != samples.end())
             return known->second;
         auto observed = read_projection(address);
@@ -814,16 +811,16 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
                     continue;
                 const auto &sources = event.copied ? copies : generations;
                 auto owner = sources.find(event.depth);
-                const bool valid = owner != sources.end() && owner->second.queue == queue &&
-                                   !owner->second.unknown && owner->second.projection.has_value();
+                const bool valid = owner != sources.end() && owner->second.queue == queue && !owner->second.unknown &&
+                                   owner->second.projection.has_value();
                 if (valid)
                     *pending->upload = {1, *owner->second.projection};
                 pending->upload = nullptr;
                 if (trace_left) {
                     const auto coeff = valid ? *owner->second.projection : Coefficients{};
                     swofty::log("[depth-writer] read submit=%llu list=%u texture=%p copied=%d valid=%d coeff=%.9g,%.9g,%.9g,%.9g",
-                                batch, index, static_cast<void *>(event.depth), int(event.copied), int(valid),
-                                coeff[0], coeff[1], coeff[2], coeff[3]);
+                                batch, index, static_cast<void *>(event.depth), int(event.copied), int(valid), coeff[0], coeff[1],
+                                coeff[2], coeff[3]);
                     --trace_left;
                 }
                 continue;
@@ -853,10 +850,11 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
                 if (!trace_left)
                     continue;
                 const auto p = observed.coefficients.value_or(Coefficients{});
-                swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d "
+                            "coeff=%.9g,%.9g,%.9g,%.9g",
                             batch, index, static_cast<void *>(queue), static_cast<void *>(event.depth), w.recognized,
-                            w.unknown_pipeline, w.unknown_root, w.unknown_cbv + unknown_cbv, observed.unknown_mapping, int(observed.mixed),
-                            p[0], p[1], p[2], p[3]);
+                            w.unknown_pipeline, w.unknown_root, w.unknown_cbv + unknown_cbv, observed.unknown_mapping,
+                            int(observed.mixed), p[0], p[1], p[2], p[3]);
                 --trace_left;
             } else if (event.kind == EventKind::unknown) {
                 state.unknown = true;
@@ -869,10 +867,10 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
                 if (!trace_left)
                     continue;
                 const auto p = valid ? *state.projection : Coefficients{};
-                swofty::log("[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p clear=%llu known=%d coeff=%.9g,%.9g,%.9g,%.9g",
-                            batch, index, static_cast<void *>(queue), static_cast<void *>(event.copy),
-                            static_cast<void *>(event.depth), static_cast<unsigned long long>(state.clear_submit),
-                            int(valid), p[0], p[1], p[2], p[3]);
+                swofty::log(
+                    "[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p clear=%llu known=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                    batch, index, static_cast<void *>(queue), static_cast<void *>(event.copy), static_cast<void *>(event.depth),
+                    static_cast<unsigned long long>(state.clear_submit), int(valid), p[0], p[1], p[2], p[3]);
                 --trace_left;
             }
         }
@@ -914,28 +912,29 @@ static bool install_depth_writer_probe(DepthResourceFilter filter)
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     bool ok = SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) &&
               SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, nullptr, IID_PPV_ARGS(&list))) &&
-              SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                                        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer)));
+              SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                        nullptr, IID_PPV_ARGS(&buffer)));
     if (ok) {
         auto **d = *reinterpret_cast<void ***>(device);
         auto **l = *reinterpret_cast<void ***>(list);
         auto **r = *reinterpret_cast<void ***>(buffer);
-        ok = install(hooks.heap, d[14], reinterpret_cast<void *>(&create_heap), "depth writer CreateDescriptorHeap") &&
-             install(hooks.srv, d[18], reinterpret_cast<void *>(&create_srv), "depth writer CreateShaderResourceView") &&
-             install(hooks.uav, d[19], reinterpret_cast<void *>(&create_uav), "depth writer CreateUnorderedAccessView") &&
-             install(hooks.cbv, d[17], reinterpret_cast<void *>(&create_cbv), "depth writer CreateConstantBufferView") &&
-             install(hooks.dsv, d[21], reinterpret_cast<void *>(&create_dsv), "depth writer CreateDepthStencilView") &&
-             install(hooks.copy, d[23], reinterpret_cast<void *>(&copy_descriptors), "depth writer CopyDescriptors") &&
-             install(hooks.copy_simple, d[24], reinterpret_cast<void *>(&copy_simple), "depth writer CopyDescriptorsSimple") &&
-             install(hooks.root, d[16], reinterpret_cast<void *>(&create_root), "depth writer CreateRootSignature") &&
-             install(hooks.pso, d[10], reinterpret_cast<void *>(&create_pso), "depth writer CreateGraphicsPipelineState") &&
-             install(hooks.map, r[8], reinterpret_cast<void *>(&map), "depth writer Map") &&
-             install(hooks.unmap, r[9], reinterpret_cast<void *>(&unmap), "depth writer Unmap") &&
-             install(hooks.draw, l[12], reinterpret_cast<void *>(&draw), "depth writer DrawInstanced") &&
-             install(hooks.indexed, l[13], reinterpret_cast<void *>(&indexed), "depth writer DrawIndexedInstanced") &&
-             install(hooks.indirect, l[59], reinterpret_cast<void *>(&indirect), "depth writer ExecuteIndirect") &&
-             install(hooks.signature, d[41], reinterpret_cast<void *>(&create_signature), "depth writer CreateCommandSignature") &&
-             install(hooks.clear, l[47], reinterpret_cast<void *>(&clear), "depth writer ClearDepthStencilView");
+        ok =
+            install(hooks.heap, d[14], reinterpret_cast<void *>(&create_heap), "depth writer CreateDescriptorHeap") &&
+            install(hooks.srv, d[18], reinterpret_cast<void *>(&create_srv), "depth writer CreateShaderResourceView") &&
+            install(hooks.uav, d[19], reinterpret_cast<void *>(&create_uav), "depth writer CreateUnorderedAccessView") &&
+            install(hooks.cbv, d[17], reinterpret_cast<void *>(&create_cbv), "depth writer CreateConstantBufferView") &&
+            install(hooks.dsv, d[21], reinterpret_cast<void *>(&create_dsv), "depth writer CreateDepthStencilView") &&
+            install(hooks.copy, d[23], reinterpret_cast<void *>(&copy_descriptors), "depth writer CopyDescriptors") &&
+            install(hooks.copy_simple, d[24], reinterpret_cast<void *>(&copy_simple), "depth writer CopyDescriptorsSimple") &&
+            install(hooks.root, d[16], reinterpret_cast<void *>(&create_root), "depth writer CreateRootSignature") &&
+            install(hooks.pso, d[10], reinterpret_cast<void *>(&create_pso), "depth writer CreateGraphicsPipelineState") &&
+            install(hooks.map, r[8], reinterpret_cast<void *>(&map), "depth writer Map") &&
+            install(hooks.unmap, r[9], reinterpret_cast<void *>(&unmap), "depth writer Unmap") &&
+            install(hooks.draw, l[12], reinterpret_cast<void *>(&draw), "depth writer DrawInstanced") &&
+            install(hooks.indexed, l[13], reinterpret_cast<void *>(&indexed), "depth writer DrawIndexedInstanced") &&
+            install(hooks.indirect, l[59], reinterpret_cast<void *>(&indirect), "depth writer ExecuteIndirect") &&
+            install(hooks.signature, d[41], reinterpret_cast<void *>(&create_signature), "depth writer CreateCommandSignature") &&
+            install(hooks.clear, l[47], reinterpret_cast<void *>(&clear), "depth writer ClearDepthStencilView");
     }
     if (list)
         list->Close();

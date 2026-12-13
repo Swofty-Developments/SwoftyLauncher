@@ -247,7 +247,8 @@ bool PassRecorder::record(const Where &w, int k)
         // Select passes and copy their data from the same snapshot.
         std::lock_guard<std::mutex> g(data_lock);
         live = pipeline.config.live_passes(v, &idle);
-        const bool load_depth_projection = d3d12::depth_writer_active() &&
+        const bool load_depth_projection =
+            d3d12::depth_writer_active() &&
             std::any_of(live.begin(), live.end(), [&](int i) { return pipeline.config.passes[size_t(i)].depth_projection; });
         pack_data(s, live, data_offsets, data_sizes, depth_offsets, load_depth_projection);
     }
@@ -374,8 +375,8 @@ bool PassRecorder::record(const Where &w, int k)
         }
     }
     if (pipeline.report.tracing() && depth)
-        swofty::log("[postfx] depth binding f=%u path=%s texture=%p", pipeline.frame_count,
-                    depth_copied ? "copy" : "direct", static_cast<void *>(depth));
+        swofty::log("[postfx] depth binding f=%u path=%s texture=%p", pipeline.frame_count, depth_copied ? "copy" : "direct",
+                    static_cast<void *>(depth));
     D3D12_RESOURCE_STATES depth_read = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
     bool depth_moved = depth && !depth_copied && !(w.depth_state & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     if (depth_moved)
