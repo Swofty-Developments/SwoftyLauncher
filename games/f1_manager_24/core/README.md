@@ -10,7 +10,7 @@ Every Gameface view (`Frontend.html`, `RaceWeekend.html`, `TeamManagement.html`,
 `swofty/registry.json`, applies the runtime registries, installs the SWOFTY menu and starts each addon's entry module
 with its `std` object.
 
-Version **0.2.0**, running std **1.0.0**.
+Version **0.3.0**, running std **1.1.0**.
 
 ## Files
 
@@ -21,7 +21,7 @@ needs to read or patch a stock file.
 
 | Path | What it is |
 |---|---|
-| `core.json` | `{ "core": "0.2.0", "std": "1.0.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
+| `core.json` | `{ "core": "0.3.0", "std": "1.1.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
 | `hook/RequireConfig.js` | The RequireJS config every view loads first: `baseUrl`, `paths.swofty`, `deps: ['swofty/core']` |
 | `core.js` | `swofty/core`: boot, the registry, the records, addon loading, the `std` object |
 | `std.js` | `swofty/std`: `VERSION`, `ready` and `forAddon(id)` for addon modules other than the entry module |
@@ -31,6 +31,8 @@ needs to read or patch a stock file.
 | `std/fonts.js` | The `font` registry: `@font-face` rules |
 | `std/elements.js` | The stock element catalogue and the `ui.element` registry (below) |
 | `std/tracks.js` | Track ids without a stock track of their own: answers for the record's `base`, and the `track.slots` gate |
+| `std/native.js` | `std.native`: the one WebSocket to Swofty Std native per view (from `lib/native.js`'s `connect()`), calls with the addon's id and its manifest's `native` list, events, and the player's race orders as `race.local_command` |
+| `std/wrappers.js` | `std.career`, `std.flow`, `std.tracks` and the native members of `std.race` over `std.native` |
 | `lib/log.js` | The log: Gameface console, the menu's Log page and the launcher's sink |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
 | `lib/guard.js` | Render guards for every component an addon renders |
@@ -166,8 +168,15 @@ log says `track.slots: <status>; tracks <ids> on` or `stay out`, and the Tracks 
 Without such a track nothing is read. The view's first render waits up to 2 s for the hello (and for the
 `StageManager` answers, for any track with a `base`), so the Home tile, the circuit cards and the weather icons
 start with the right picture and icons. When the answer comes later (the native core started after the view), the
-log says so and every mounted component of the view is redrawn once it arrives. Once `std.native` is in the core, it
-takes the status from there.
+log says so and every mounted component of the view is redrawn once it arrives. When an addon in the registry lists
+`native` capabilities other than `track.slots`, `std.native` connects at boot (the one persistent socket) and the
+track read takes the hello from it instead of opening its own. A track addon that lists only `track.slots` (the core
+adds its ids at the game's start, nothing calls it) leaves `std.native` idle.
+
+After an `"ok"` the core keeps that answer for the view: the native arms `track.slots` once, at the game's start, and
+the career's calendar and Create a Season were built on it, so a later hello with another answer (a reconnect to
+another listener) is only logged. When the first answer was not `"ok"` and a reconnect brings `"ok"`, the core takes
+it, logs `track.slots is now ...` and redraws the mounted components, as it does for an answer after the first render.
 
 ### Loopback requests, one at a time
 

@@ -5,8 +5,8 @@ Swofty Std is the standard library F1 Manager 2024 addons are written against. A
 has an entry module that gets a `std` object. Addons never write CSS selectors against the game's UI and never read
 the game's DataStore paths: the std lib names the stock elements, images and data for them.
 
-Version **1.0.0**. Manifests ask for it with `"compat": { "game": "f1_manager_24", "std": "^1" }`. Later 1.x
-versions only add registries, fields, element ids and API members.
+Version **1.1.0**. Manifests ask for it with `"compat": { "game": "f1_manager_24", "std": "^1" }`, or `"^1.1"` for
+the native capabilities (below). Later 1.x versions only add registries, fields, element ids and API members.
 
 ## An addon
 
@@ -348,6 +348,64 @@ control, and B or Esc goes back (to the pause menu when it was opened from there
 their error) with their options, the custom tracks, the addons' pages, the std version and the log. An addon page's
 component renders inside the panel, so it should be rows and text rather than a full screen.
 
+### Native capabilities: `std.native`, `std.career`, `std.flow`, `std.tracks` (std 1.1)
+
+A few things need the game's own code: the live career in memory, the day advance, the race simulation. Swofty Std
+native does them in the game process (STD-native.md has the contract). An addon asks for each capability it uses
+in `swofty.json`, and the launcher shows the list on the addon page as a permission:
+
+```json
+{ "compat": { "game": "f1_manager_24", "std": "^1.1" }, "native": ["career.flow", "race.read"] }
+```
+
+The capabilities are `game` (state and events, for any addon that lists one besides `track.slots`),
+`career.live`, `career.humans`, `career.flow`, `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
+reaches only the ones it lists; `career.live`, `career.humans`, `race.control` and `race.puppet` also need the session
+the launcher grants when it starts the game for a multiplayer room. Each one can be unavailable on a player's game
+(another game build, a site the core didn't find, no Swofty Std native at all), so read the status before relying on
+it.
+
+`track.slots` is a boot capability: the native adds the ids at the game's start and the core reads them from the
+hello. An addon whose list is only `track.slots` never opens the std lib's socket: its `ready` resolves to `false`
+(unless another addon opened it), `on()` and plugin calls stay off, and `allows("game")` is `false`.
+
+| Member | What it is |
+|---|---|
+| `std.native.available` | The view is connected to Swofty Std native |
+| `std.native.ready` | A promise of `available` once the first connection try is over |
+| `std.native.capabilities`, `std.native.status(name)` | `{ name: "ok" \| "unavailable: <reason>" }`; a capability the addon didn't list reads `unavailable: <addon> did not list <name> ...` |
+| `std.native.session`, `std.native.build`, `std.native.version`, `std.native.permissions` | The session grant (`{ state, capabilities }`), the game build, the native version, the addon's own list |
+| `std.native.call(capability, method, args)` | A promise of `{ status, reason, result }`; `status` is `ok`, `unavailable`, `busy` (retry later), `refused` or `failed`. It never rejects |
+| `std.native.on(event, fn)`, `std.native.off(event, fn)` | Native events (below). `connection` (`{ available, state, reason }`) is the std lib's own |
+| `std.native.plugin(name)` | `{ call(method, args), on(event, fn) }` for a native plugin or service; its events are `<name>.<event>` |
+| `std.career.export()`, `.import(bytes, mode)`, `.save(name)`, `.load(name)` | `career.live`: the live career as `{ size, bytes }` (base64); `import` takes the same, `mode` `"live"` or `"reload"`; save and load go to std-owned slots, never the player's saves (`name`: a-z, 0-9, `_`, `-`, up to 32) |
+| `std.career.setHumanTeams(ids)`, `.humanTeams()`, `.onDeadline(fn)` | `career.humans`: teams the game's AI doesn't manage, and `deadline_handled` |
+| `std.flow.hold(reason)`, `.release()`, `.advanceTo(day)`, `.closeBlockers()`, `.onContinue(fn)`, `.onAdvanced(fn)` | `career.flow`: while held, Continue is reported (`continue_pressed`) instead of advancing; `advanceTo` resolves to `{ day, target, stopped_by }` |
+| `std.race.frame()`, `.onTick(fn)`, `.onPose(fn)` | `race.read`: a full frame, once per sim second, and car poses |
+| `std.race.command(car, command, args)`, `.setControllers({ car: "player" \| "ai" \| "remote" })`, `.noPauseLayers(layers)`, `.onLocalCommand(fn)` | `race.control` |
+| `std.race.puppet.begin()`, `.end()`, `.apply(frame, poses)`, `.incidents(on)` | `race.puppet`: `frame` is a `std.race.frame()` result, `poses` `[{ car, at, position: [x, y, z], orientation: [x, y, z, w] }]` (cm, `at` in ms of the sender's session clock); `incidents(false)` stops local race control's own incidents |
+| `std.tracks.status`, `std.tracks.added`, `std.tracks.allowed(id)` | `track.slots`: its status, the ids from 29 up it added, and whether an id is on |
+
+The typed members resolve to the result and reject with an `Error` carrying `status` and `reason` when the answer
+isn't `ok`.
+
+Events: `state_changed`, `career_loaded`, `career_unloaded`, `day_advanced`, `weekend_stage_changed`,
+`session_started`, `session_ended` (`game`); `continue_pressed`, `advanced` (`career.flow`); `deadline_handled`
+(`career.humans`); `race.tick`, `race.pose` (`race.read`); `race.local_command` (`race.control`). An event of a
+capability the addon didn't list never fires for it (the log says so).
+
+`race.local_command` is every race order the player gives in this game, as `{ car, command, args, event }`: `car` is
+the sim's car index, `command` the name `race.command` takes (`pace`, `ers`, `lift_coast`, `clear_air`, `kerbs`,
+`defend`, `attack`, `ers_overtake`, `team_orders`, `strategy`, `delegation`, `pit_call_in`, `delay_pit`,
+`delay_pit_if_infront`, `pit_on_sc`, `retire`, `pit_release`, `pit_request`, `tyre_select`, `fuel_load`,
+`setup_update`, `setup_submit`, `quali_replace_part`, `radio`), plus `playback_rate` and `pause` with `car: null`.
+`args` is what `race.command` takes: `{ value }` for a single value, `pit_call_in` `{ value, reason }`, `pit_request`
+`{ tyre?, parts?, penalty? }` (the set to fit, and only what the pit screen asked for), `fuel_load` `{ fuel, laps? }`,
+`quali_replace_part` `{ part, replace }`, `radio` `{ accept, dilemma }`, `setup_submit` `{}`, `pause` `{ value, layer }`;
+any other order (`setup_update`, for now) gives the game's own arguments as `{ values }`. The std lib also sends each
+one to Swofty Std native on behalf of the first addon that lists `race.control`, which passes it to its other
+connections (a launcher module, say) as the same event.
+
 ### The escape hatch: `std.game`
 
 Unsupported: what it reaches changes with game updates, and anything an addon needs from it twice should become a
@@ -386,4 +444,5 @@ and those values come from the records from the first render.
 
 The runtime is `games/f1_manager_24/core/std/` and `core/core.js` (packed with the core into the generated pak at
 `UIGameface/swofty/`; the RequireJS module `swofty/std` gives an addon module `forAddon(id)`). This folder holds
-this document and the schemas; nothing in it is packed.
+this document and the schemas; nothing in it is packed. Native capabilities: `core/std/native.js` (the connection,
+calls, events and race orders) and `core/std/wrappers.js` (the typed members).

@@ -890,6 +890,59 @@ fn the_same_inputs_reuse_the_build_and_any_change_builds_again_byte_for_byte() {
 }
 
 #[test]
+fn the_registry_lists_each_addons_native_permissions_for_std_native() {
+    let t = Tree::new("registry-native");
+    let core = t.core();
+    t.addon(
+        "swofty.mp",
+        "ui".into(),
+        serde_json::json!({ "native": ["career.flow", "race.control"] }),
+    );
+    t.addon("swofty.plain", "ui".into(), serde_json::json!({}));
+    t.enable(&["swofty.mp", "swofty.plain"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    let pak = read_pak(&built.files[0].src);
+    let text = String::from_utf8(pak[&ui_path(registry::PATH)].clone()).unwrap();
+    let registry: registry::Registry = serde_json::from_str(&text).unwrap();
+    assert_eq!(registry.addons[0].native, ["career.flow", "race.control"]);
+    assert!(registry.addons[1].native.is_empty());
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(
+        doc["addons"][1].get("native").is_none(),
+        "an addon without native permissions has no native field"
+    );
+}
+
+#[test]
+fn a_build_where_no_addon_lists_native_asks_for_nothing_and_the_registry_lists_none() {
+    let t = Tree::new("registry-no-native");
+    let core = t.core();
+    t.addon("swofty.plain", "ui".into(), serde_json::json!({}));
+    t.addon("swofty.empty", "ui".into(), serde_json::json!({ "native": [] }));
+    t.enable(&["swofty.plain", "swofty.empty"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(built.native.is_empty(), "{:?}", built.native);
+    assert!(
+        !built
+            .files
+            .iter()
+            .any(|f| f.name.contains("swofty/native/") || f.name.ends_with("version.dll")),
+        "{:?}",
+        built.files.iter().map(|f| &f.name).collect::<Vec<_>>()
+    );
+    let text = String::from_utf8(read_pak(&built.files[0].src)[&ui_path(registry::PATH)].clone()).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(
+        doc["addons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a.get("native").is_none()),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_db_editors_career_texts_reach_the_registry_as_string_records() {
     let t = Tree::new("career-strings");
     let core = t.core();

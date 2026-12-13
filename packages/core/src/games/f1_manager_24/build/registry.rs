@@ -85,6 +85,9 @@ pub struct Entry {
     pub entry: Option<String>,
     /// Its option values: the player's where set, each `option` record's `default` otherwise.
     pub options: Map<String, Value>,
+    /// The Swofty Std native capabilities its manifest lists, which `std.native` lets it reach in game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native: Vec<String>,
 }
 
 /// A record as the runtime reads it.
@@ -167,6 +170,7 @@ impl Registry {
                     order,
                     entry: a.entry.clone(),
                     options: records::option_values(resolved, a),
+                    native: a.native.clone(),
                 })
                 .collect(),
             records: by_registry,
