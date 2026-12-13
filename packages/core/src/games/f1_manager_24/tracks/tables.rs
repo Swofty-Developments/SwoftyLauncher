@@ -1,7 +1,8 @@
 //! The game database's tables of data about each track: every table whose `TrackID` refers to `Races_Tracks`, but
-//! for the ones that hold events at a track and the two the applier writes itself. A slot built from a base track
-//! takes the base's rows of each, so a slot the stock game leaves out of its calendar has no holes the season
-//! generator could walk into. Columns that only name a track in a record (`FirstWinTrackID`) are not keys and stay.
+//! for the ones that hold events at a track or a career's history there, and the two the applier writes itself. A
+//! slot built from a base track takes the base's rows of each, so a slot the stock game leaves out of its calendar has
+//! no holes the season generator could walk into. Columns that only name a track in a record (`FirstWinTrackID`) are
+//! not keys and stay.
 
 use std::path::Path;
 
@@ -12,10 +13,13 @@ use super::super::volta;
 use crate::{Error, Result};
 
 /// Tables with a `TrackID` that are not data about the track: the races of past seasons and pre-season testing
-/// (events held there), and the calendar and track rows the applier writes itself.
-pub const NOT_TRACK_DATA: [&str; 4] = [
+/// (events held there), what a career writes as it races there (the board's confidence after each race, the power
+/// unit parts each car used), and the calendar and track rows the applier writes itself.
+pub const NOT_TRACK_DATA: [&str; 6] = [
     "Races",
     "Seasons_PreSeasonTesting",
+    "Board_Confidence_RaceHistory",
+    "Parts_PowertrainRaceHistoryData",
     "Races_Templates",
     "Races_Tracks",
 ];

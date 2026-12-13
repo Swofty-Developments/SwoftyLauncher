@@ -158,11 +158,14 @@ pub const ART: [(&str, &str); 3] = [
 /// Where the game's own UI files are, for pictures a track takes from its base track.
 pub const GAME_UI: &str = "coui://UIGameFace/";
 
-/// Races_Tracks columns a slot takes from its base track, the first Grand Prix and lap record included. The slot keeps
-/// its id, name, history and feeder series.
-const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrack, FastestLap, FastestLapDriverID, \
-     FastestLapYear, SafetyCarChance, PitLaneTimeLoss, GreenFlagTimeLoss, SafetyCarTimeLoss, \
-     StartFinishLineOffset, SprintLaps";
+/// Races_Tracks columns a slot takes from its base track, the first Grand Prix included. The slot keeps its id, name,
+/// history and feeder series.
+const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrack, PitLaneTimeLoss, \
+     GreenFlagTimeLoss, SafetyCarTimeLoss, StartFinishLineOffset, SprintLaps";
+
+/// Races_Tracks columns a slot also takes from its base track that a career changes as it races there: the lap
+/// record and the safety car chance.
+const CAREER_COLUMNS: &str = "FastestLap, FastestLapDriverID, FastestLapYear, SafetyCarChance";
 
 /// A `track` record's data, as `games/f1_manager_24/std/schemas/track.json` describes it.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -277,6 +280,16 @@ impl Track {
         KEYS.iter()
             .map(|(prefix, field)| (*prefix, chain.iter().find_map(|names| field(names)).cloned()))
             .collect()
+    }
+
+    /// Its slot and its base track, which has to be a stock track with a level.
+    pub fn slots(&self) -> Result<(&'static Slot, &'static Slot)> {
+        let slot =
+            Slot::by_key(&self.slot).ok_or_else(|| Error::Other(format!("no slot \"{}\"", self.slot)))?;
+        let base = Slot::by_key(&self.base)
+            .filter(|b| b.raced)
+            .ok_or_else(|| Error::Other(format!("no stock track \"{}\" to build from", self.base)))?;
+        Ok((slot, base))
     }
 
     pub fn layout(&self) -> Layout {
@@ -415,11 +428,7 @@ fn left_out(r: &Record, e: &Error) -> String {
 fn plan<'a>(r: &'a Record, cx: &'a Ctx) -> Result<Planned<'a>> {
     let track: Track = serde_json::from_value(r.data.clone())
         .map_err(|e| Error::Other(format!("its data doesn't read as a track: {e}")))?;
-    let slot =
-        Slot::by_key(&track.slot).ok_or_else(|| Error::Other(format!("no slot \"{}\"", track.slot)))?;
-    let base = Slot::by_key(&track.base)
-        .filter(|b| b.raced)
-        .ok_or_else(|| Error::Other(format!("no stock track \"{}\" to build from", track.base)))?;
+    let (slot, base) = track.slots()?;
     if let Some(c) = &track.calendar
         && !Slot::by_key(&c.replaces).is_some_and(|s| s.raced)
     {
@@ -545,79 +554,133 @@ fn set(table: &str, matching: &[(&str, Value)], values: BTreeMap<String, Value>)
     })
 }
 
-/// The slot's database rows: Races_Tracks from the base with the record's values on top, the base's recommended
-/// car stats, and a Races_Templates row (out of the default calendar unless `calendar` says which race it takes).
+/// Where a slot's rows go: the game's database, which new careers start from, or a career save, which keeps its own
+/// copy of the tables and its own history in them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Game,
+    Save,
+}
+
+/// The slot's database rows for new careers: Races_Tracks from the base with the record's values on top, the base's
+/// data about the track, and a Races_Templates row (out of the default calendar unless `calendar` says which race it
+/// takes).
 fn database(p: &Planned, tables: &[tables::Table]) -> Vec<Named> {
-    let (slot, base) = (p.slot.id, p.base.id);
+    slot_changes(&p.track, p.slot, p.base, tables, Target::Game)
+        .into_iter()
+        .map(|(part, change)| named(p, &part, change))
+        .collect()
+}
+
+/// Readies the career save open on `conn` for a race in `track`'s slot, inside the caller's transaction: the rows
+/// [`database`] gives the slot for new careers, less what the save keeps for itself. The base's lap record and safety
+/// car chance go on the slot only while the save has no `Races_Templates` row for it, only past seasons' races without
+/// results go, a template the save already has stays as it is, and `calendar` changes nothing. Running it again
+/// changes nothing more.
+pub fn prepare_save(conn: &rusqlite::Connection, track: &Track) -> Result<()> {
+    let (slot, base) = track.slots()?;
+    let tables =
+        tables::track_tables(conn).map_err(|e| Error::Other(format!("the save's track tables: {e}")))?;
+    for (part, change) in slot_changes(track, slot, base, &tables, Target::Save) {
+        super::volta::run(conn, &change)
+            .map_err(|e| Error::Other(format!("track {}: {part}: {e}", track.name)))?;
+    }
+    Ok(())
+}
+
+/// The changes that give `slot` the rows a race there needs, built from `base`, each with the part it is.
+fn slot_changes(
+    track: &Track,
+    slot: &Slot,
+    base: &Slot,
+    tables: &[tables::Table],
+    target: Target,
+) -> Vec<(String, Change)> {
+    let (id, from) = (slot.id, base.id);
     let mut out = Vec::new();
-    if p.slot != p.base {
-        out.push(named(
-            p,
-            "races_tracks",
-            Change::Sql(vec![format!(
-                "UPDATE Races_Tracks SET ({TRACK_COLUMNS}) = (SELECT {TRACK_COLUMNS} FROM Races_Tracks \
-                 WHERE TrackID = {base}) WHERE TrackID = {slot}"
-            )]),
-        ));
+    if slot != base {
+        let copy = |columns: &str, unless: &str| {
+            format!(
+                "UPDATE Races_Tracks SET ({columns}) = (SELECT {columns} FROM Races_Tracks WHERE TrackID = {from}) \
+                 WHERE TrackID = {id}{unless}"
+            )
+        };
+        let rows = match target {
+            Target::Game => vec![copy(&format!("{TRACK_COLUMNS}, {CAREER_COLUMNS}"), "")],
+            Target::Save => vec![
+                copy(TRACK_COLUMNS, ""),
+                copy(
+                    CAREER_COLUMNS,
+                    &format!(" AND NOT EXISTS (SELECT 1 FROM Races_Templates WHERE TrackID = {id})"),
+                ),
+            ],
+        };
+        out.push(("races_tracks".to_owned(), Change::Sql(rows)));
         for t in tables {
-            out.push(named(p, &t.name, Change::Sql(vec![t.mirror(slot, base)])));
+            out.push((t.name.clone(), Change::Sql(vec![t.mirror(id, from)])));
         }
         // A new career reads the winner of each calendar track's last race, and a past race with no results (the
         // stock Sochi 2021 race) crashes it, so the slot's past races without results go.
-        out.push(named(
-            p,
-            "past_races",
+        let past = match target {
+            Target::Game => String::new(),
+            Target::Save => " AND SeasonID < (SELECT CurrentSeason FROM Player_State)".to_owned(),
+        };
+        out.push((
+            "past_races".to_owned(),
             Change::Sql(vec![format!(
-                "DELETE FROM Races WHERE TrackID = {slot} AND RaceID NOT IN (SELECT RaceID FROM Races_Results)"
+                "DELETE FROM Races WHERE TrackID = {id}{past} AND RaceID NOT IN (SELECT RaceID FROM Races_Results)"
             )]),
         ));
     }
-    let mut values = p.track.db.clone();
-    if let Some(laps) = p.track.laps {
+    let mut values = track.db.clone();
+    if let Some(laps) = track.laps {
         values.insert("Laps".into(), json!(laps));
     }
-    if let Some(km) = p.track.length_km {
+    if let Some(km) = track.length_km {
         values.insert("TrackLength".into(), json!(km));
     }
     if !values.is_empty() {
-        out.push(named(
-            p,
-            "races_tracks_values",
-            set("Races_Tracks", &[("TrackID", json!(slot))], values),
+        out.push((
+            "races_tracks_values".to_owned(),
+            set("Races_Tracks", &[("TrackID", json!(id))], values),
         ));
     }
     let weather = "RainMin, RainMax, TemperatureMin, TemperatureMax, TemperatureSkew";
     let mut templates = Vec::new();
-    if !p.slot.raced {
+    if !slot.raced {
+        let or = match target {
+            Target::Game => "REPLACE",
+            Target::Save => "IGNORE",
+        };
         templates.push(format!(
-            "INSERT OR REPLACE INTO Races_Templates (TrackID, {weather}, WeekOfYear, WeekendType, StartingWeekDay, \
-             Disabled) SELECT {slot}, {weather}, WeekOfYear, WeekendType, StartingWeekDay, 1 FROM Races_Templates \
-             WHERE TrackID = {base}"
+            "INSERT OR {or} INTO Races_Templates (TrackID, {weather}, WeekOfYear, WeekendType, StartingWeekDay, \
+             Disabled) SELECT {id}, {weather}, WeekOfYear, WeekendType, StartingWeekDay, 1 FROM Races_Templates \
+             WHERE TrackID = {from}"
         ));
-    } else if p.slot != p.base {
+    } else if slot != base {
         templates.push(format!(
-            "UPDATE Races_Templates SET ({weather}) = (SELECT {weather} FROM Races_Templates WHERE TrackID = {base}) \
-             WHERE TrackID = {slot}"
+            "UPDATE Races_Templates SET ({weather}) = (SELECT {weather} FROM Races_Templates WHERE TrackID = {from}) \
+             WHERE TrackID = {id}"
         ));
     }
-    if let Some(c) = &p.track.calendar {
+    if let (Some(c), Target::Game) = (&track.calendar, target) {
         let taken = Slot::by_key(&c.replaces).map_or(0, |s| s.id);
-        if taken != slot {
+        if taken != id {
             templates.push(format!(
                 "UPDATE Races_Templates SET (WeekOfYear, WeekendType, StartingWeekDay, Disabled) = \
                  (SELECT WeekOfYear, WeekendType, StartingWeekDay, 0 FROM Races_Templates WHERE TrackID = {taken}) \
-                 WHERE TrackID = {slot}; UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = {taken}"
+                 WHERE TrackID = {id}; UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = {taken}"
             ));
         }
         if let Some(sprint) = c.sprint {
             templates.push(format!(
-                "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {slot}",
+                "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {id}",
                 i32::from(sprint)
             ));
         }
     }
     if !templates.is_empty() {
-        out.push(named(p, "races_templates", Change::Sql(templates)));
+        out.push(("races_templates".to_owned(), Change::Sql(templates)));
     }
     out
 }

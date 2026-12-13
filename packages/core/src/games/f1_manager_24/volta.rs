@@ -388,7 +388,8 @@ fn sql_err(path: &Path) -> impl FnOnce(rusqlite::Error) -> Error + '_ {
     move |e| Error::Other(format!("{}: {e}", path.display()))
 }
 
-fn run(conn: &Connection, change: &Change) -> std::result::Result<(), String> {
+/// Makes `change` on `conn`; the error says which statement failed.
+pub(crate) fn run(conn: &Connection, change: &Change) -> std::result::Result<(), String> {
     match change {
         Change::Sql(texts) => texts.iter().enumerate().try_for_each(|(i, t)| {
             run_sql(conn, t).map_err(|e| match texts.len() {
