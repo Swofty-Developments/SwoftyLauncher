@@ -1,12 +1,12 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./lib/native", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, race, strings, images, fonts, elements, tracks) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
-    const VERSION = "0.2.0";
-    const STD_VERSION = "1.0.0";
+    const VERSION = "0.3.0";
+    const STD_VERSION = "1.1.0";
     const POLL_MS = 250;
     const OPTIONS_SYNC_MS = 1000;
     const ADDON_TIMEOUT_MS = 15000;
@@ -163,6 +163,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         if (!r || typeof r !== "object")
             r = {};
         r.addons = Array.isArray(r.addons) ? r.addons.filter((a) => a && typeof a.id === "string") : [];
+        for (const a of r.addons)
+            a.native = Array.isArray(a.native) ? a.native.filter((n) => typeof n === "string") : [];
         r.tracks = Array.isArray(r.tracks) ? r.tracks : [];
         const records = r.records && typeof r.records === "object" ? r.records : {};
         const out = {};
@@ -575,7 +577,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function addonInfo(id) {
-        return registry.addons.find((a) => a.id === id) || { id, name: id, version: "", author: "", options: {} };
+        return registry.addons.find((a) => a.id === id) || { id, name: id, version: "", author: "", options: {}, native: [] };
     }
 
     function stdFor(owner) {
@@ -603,6 +605,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 guardedPreact = guard.guardedPreact(modules.preact, owner);
             return guardedPreact;
         };
+        const nativeApi = native.forAddon(owner, addon.native, (handle) => own(owner, handle));
         let std = null;
         std = Object.freeze({
             version: STD_VERSION,
@@ -621,7 +624,11 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             css(path) {
                 return own(owner, style.link(resolve(path), owner));
             },
-            race: race.view,
+            race: wrappers.race(nativeApi, race.view),
+            native: nativeApi,
+            career: wrappers.career(nativeApi),
+            flow: wrappers.flow(nativeApi),
+            tracks: wrappers.tracks(),
             events: Object.freeze({
                 on(name, callback) {
                     return own(owner, bus.on(name, callback, owner));
@@ -714,17 +721,38 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         return slotId(d.slot);
     }
 
-    function readTrackSlots() {
+    function slotsFrom(hello) {
+        const caps = hello && hello.capabilities && typeof hello.capabilities === "object" ? hello.capabilities : {};
+        const state = !hello ? "unavailable: Swofty Std native is not running" : (typeof caps["track.slots"] === "string" ? caps["track.slots"] : "unavailable: not armed");
+        tracks.setSlots(state, hello && hello.track_slots);
+        return state;
+    }
+
+    function startNative() {
+        const asking = registry.addons.filter((a) => a.native.length);
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
+        if (asking.length) {
+            const orders = status.view === "RaceWeekend" && asking.some((a) => a.native.indexOf("race.control") >= 0);
+            native.start({ keep: true, orders });
+            log.core.info("Swofty Std native asked for by " + asking.map((a) => a.id + " (" + a.native.join(", ") + ")").join(", ") + (orders ? "; race orders are reported" : ""));
+        }
         if (!gated.length)
             return Promise.resolve();
         return native.hello().then((hello) => {
-            const caps = hello && hello.capabilities && typeof hello.capabilities === "object" ? hello.capabilities : {};
-            const state = !hello ? "unavailable: Swofty Std native is not running" : (typeof caps["track.slots"] === "string" ? caps["track.slots"] : "unavailable: not armed");
-            tracks.setSlots(state, hello && hello.track_slots);
+            const state = slotsFrom(hello);
             const on = gated.filter((id) => tracks.allowed(id));
             const off = gated.filter((id) => !tracks.allowed(id));
             log.core.info("track.slots: " + state + (on.length ? "; tracks " + on.join(", ") + " on" : "") + (off.length ? "; tracks " + off.join(", ") + " stay out" : ""));
+            native.onConnection((c) => {
+                if (c.state !== "open" && c.state !== "hello")
+                    return;
+                const before = tracks.slotStatus();
+                native.hello().then((h) => {
+                    const now = slotsFrom(h);
+                    if (now !== before)
+                        log.core.info("track.slots is now " + now + " (Create a Season keeps the tracks it was given at boot)");
+                });
+            });
         }).catch((e) => log.core.error("reading Swofty Std native's track.slots failed", e));
     }
 
@@ -1405,7 +1433,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
             startBridge();
-            slotsKnown = readTrackSlots();
+            slotsKnown = startNative();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             let stage = null;
@@ -1486,7 +1514,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     exports.early = early;
     exports.ready = new Promise((resolve) => setTimeout(() => boot().then(resolve, resolve), 0));
     try {
-        window.swofty = { version: VERSION, std: STD_VERSION, status, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
+        window.swofty = { version: VERSION, std: STD_VERSION, status, native: native.state, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
     }
     catch (e) { }
 });
