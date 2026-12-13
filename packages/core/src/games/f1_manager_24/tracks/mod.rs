@@ -684,7 +684,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
                 }
                 Layout::File(file) => {
                     let line = addon_file(&p.addon.dir, file)?;
-                    component::Component::parse(&line).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+                    let parsed = component::Component::parse(&line)
+                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
+                    generate::fits(&parsed).map_err(|e| Error::Other(format!("{file}: {e}")))?;
                     line
                 }
                 Layout::Line(file) => {
