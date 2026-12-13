@@ -35,8 +35,9 @@ if ($LASTEXITCODE -ne 0) { throw "cook failed ($LASTEXITCODE), see $Logs\cook-$N
 
 Step 'stage and pak (IoStore, chunks)'
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
-& $Uat BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping -skipcook -stage -pak -iostore `
-    -manifests -nocompile -nocompileeditor -nocompileuat -nop4 -unattended -utf8output "-stagingdirectory=$Stage" `
+$UatArgs = @('-nocompile', '-nocompileeditor', '-nop4', '-unattended', '-utf8output', "-stagingdirectory=$Stage")
+if (Test-Path (Join-Path $Engine 'Engine\Binaries\DotNET\AutomationTool\AutomationTool.dll')) { $UatArgs += '-nocompileuat' }
+& $Uat BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping -skipcook -stage -pak -iostore -manifests @UatArgs `
     *> "$Logs\stage-$Name.log"
 if ($LASTEXITCODE -ne 0) { throw "staging failed ($LASTEXITCODE), see $Logs\stage-$Name.log" }
 
