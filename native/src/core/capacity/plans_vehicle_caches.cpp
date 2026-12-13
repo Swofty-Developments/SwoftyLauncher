@@ -140,6 +140,7 @@ bool finish_formation(uint64_t, uint64_t)
 const Plan tether_plan{
     .name = "safety car tether cache",
     .owner = Owner::heap("site_Game_SafetyCarTether_AllocSize", TETHER_SIZE),
+    .moves = {},
     .accessors = TETHER_ACCESSORS,
     .finish = finish_tether,
     .extensions = TETHER_EXTENSIONS,
@@ -150,6 +151,7 @@ const Plan tether_plan{
 const Plan formation_plan{
     .name = "formation lap cache",
     .owner = Owner::heap("site_Sess_FormationLapLogic_AllocSize", FORMATION_SIZE),
+    .moves = {},
     .accessors = FORMATION_ACCESSORS,
     .finish = finish_formation,
     .extensions = FORMATION_EXTENSIONS,
