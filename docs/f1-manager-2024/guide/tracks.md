@@ -26,15 +26,27 @@ stock      albert_park  bahrain  shanghai  baku  barcelona  monaco  montreal  re
 
 <!-- TODO(docs): slot ids from the track lane's schema (std/schemas/track.json, 7b01fddf7). The Tracks page shows the slot as the registry gives it; check its wording once the build writes records.track. -->
 
-Two track addons on one slot are a [conflict](/f1-manager-2024/std/conflicts): one track takes the slot: the one you pick in the launcher, else the one its author gave the higher priority, else the one lower in the Library. The build summary names both.
+Two track addons on one slot are a [conflict](/f1-manager-2024/std/conflicts), and only one of the tracks is in the game: the one you pick in the launcher, else the one its author gave the higher priority, else the one lower in the Library. After **Play**, the **Library** shows a warning on both addons. The one left out says:
 
-<!-- TODO(docs): the slot conflict is the build lane's (build/records.rs: track -> slot); describe where the Library shows it and how the player picks once the launch lane's conflict UI is proven, and add a screenshot. -->
+```text
+Not in the game: Bahrain Reverse takes the Sochi track slot too. Turn one of them off      Use this one
+```
+
+The one in the game says:
+
+```text
+Jerez Line Test takes the Sochi track slot too and is not in the game. Turn one of them off
+```
+
+**Use this one** gives the slot to that addon at the next **Play**. Turn one of the two off to race both in turn.
+
+<!-- TODO(docs): the slot conflict is the build lane's (build/records.rs: track -> slot); the Library lines are the track lane's game_addons.rs side_conflict_lines (both addons warn for a track slot). Add a screenshot once a box run shows it. -->
 
 A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces Bahrain, also takes its slot. The launcher leaves it alone and names it in the log at **Play**. A track addon on the same slot clashes with it.
 
 ## Bahrain Reverse
 
-**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. A new career races it in Bahrain's week; stock Bahrain stays in the game, out of the default calendar. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around.
+**Bahrain Reverse** is Bahrain driven the other way, in the Sochi slot. It is a track of its own: stock Bahrain keeps its place in the calendar, and a new career doesn't race Bahrain Reverse until you put it in with the DB Editor's **Calendar**. It uses the stock Bahrain scenery, with the racing line, pit entry and exit, grid, sectors and DRS zones turned around. **Saudi Arabia Reverse** is Jeddah driven the other way, the same way, in the Paul Ricard slot.
 
 ![The Circuits page in a new career: Bahrain Reverse Grand Prix, 57 laps, 5.412 km](/screenshots/f1-manager-2024/track-bahrain-reverse-circuit.png)
 
@@ -44,9 +56,11 @@ A track mod you put in `Content/Paks/` yourself, such as a Sepang that replaces 
 
 ## Racing a custom track
 
-A track addon can put its track in the calendar new careers start with, in the week of a stock race, which then drops out of that calendar. The calendar never gets an extra race. A track in a free slot without a week is in the database and not in a new career's calendar. A track in a stock track's slot races in that track's week. A track in a free slot is also in the track picker of **Create a Season**. A career you already have keeps its own calendar: put the track on it with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, in a race that hasn't run, before the season's first race.
+A custom track in a free slot is in the game but not in a career's calendar. To race it, open the career in the [DB Editor](/f1-manager-2024/guide/db-editor), go to **Calendar** and swap the track into a race that hasn't run. The race keeps its date and weekend type, and takes the track's weather. The calendar never gets an extra race. A track in a free slot is also in the track picker of **Create a Season**. A track in a stock track's slot races in that track's week.
 
-<!-- TODO(docs): the calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f) and the lead's rule (the applier never adds a race; replaces turns the stock race's template off). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). proof/track/06-09: a new career races Bahrain Reverse as round 1, in Bahrain's week (29 Feb 2024). Confirm that the DB Editor's track list has it. -->
+A track addon from another author can put its track in the calendar new careers start with, in a stock race's week (`calendar` in its [`track` record](/f1-manager-2024/registries/track)). That stock race then drops out of new careers' calendars.
+
+<!-- TODO(docs): swofty's decision (2026-12-13): our track addons take their own slot with no `calendar` (Bahrain Reverse 0.1.4, Saudi Reverse 0.1.1), and players swap tracks in with the DB Editor. The swap is the career lane's DB Editor > Calendar "Swap tracks" (in progress, behind its proof flag); the save rows it writes are the track lane's tracks::prepare_save. Describe its controls and add a screenshot once it is proven. The calendar field is from the track lane's schema and build (7b01fddf7, 165ce988f). Create a Season picker from uicore core.js applyTrackRecords (6dd5c3ece). -->
 
 With the addon off, the slot is empty again. A career with the track on its calendar then has a race with no level: turn the addon back on before you play that career.
 

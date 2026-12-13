@@ -106,7 +106,7 @@
       "maximum": 50
     },
     "calendar": {
-      "description": "Puts the track in the calendar new careers start with, in the week of the stock race it `replaces`; that track stays in the game, out of the default calendar. Left out, a free slot is not in new careers' calendars and a replaced stock track keeps its own week.",
+      "description": "Puts the track in the calendar new careers start with, in the week of the stock race it `replaces`; that track stays in the game, out of the default calendar. Left out, a free slot is not in new careers' calendars and a replaced stock track keeps its own week. Swofty's own track addons leave it out: players put a track into a career with the DB Editor's Calendar.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -252,9 +252,6 @@
       "race_name": "Bahrain Reverse Grand Prix",
       "country": "Bahrain",
       "city": "Sakhir",
-      "calendar": {
-        "replaces": "bahrain"
-      },
       "minimap": {
         "medium": "art/minimap-medium.svg"
       },
