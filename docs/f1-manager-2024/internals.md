@@ -92,8 +92,8 @@ cores/f1_manager_24/
 ├── core.js                    swofty/core: boot, the registry, the records, the addons, the std object
 ├── core.json                  the versions, { "core": "0.2.0", "std": "1.0.0" }
 ├── std.js                     swofty/std: VERSION, ready, and forAddon(id), one addon's std object
-├── std/                       elements, fonts, images, race, strings: the runtime registries and std.race
-├── lib/                       log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home
+├── std/                       elements, fonts, images, race, strings, tracks: the runtime registries, std.race and the custom tracks' base
+├── lib/                       log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native
 ├── css/core.css               the areas, the SWOFTY menu and the home panel
 └── img/swofty.svg             the SWOFTY button's icon
 ```
