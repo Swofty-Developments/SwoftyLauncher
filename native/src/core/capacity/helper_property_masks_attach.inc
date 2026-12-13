@@ -498,12 +498,79 @@ void install()
 {
     if (!exact_attach::switched_on(ENV))
         return;
-    const exact_attach::ExactBytes checks[] = {
+    struct Spec {
+        uintptr_t rva;
+        std::span<const uint8_t> full;
+        size_t stolen;
+        safetyhook::MidHookFn cb;
+    };
+    const Spec specs[] = {
+        {0x2f28c90u, DTOR_BYTES, 5, on_mgr_dtor},
+        {0x2f55380u, ROT_A_BYTES, 6, on_rot_a<0x2f55380u>},
+        {0x2f555b6u, ROT_A_BYTES, 6, on_rot_a<0x2f555b6u>},
+        {0x2f559c8u, ROT_A_BYTES, 6, on_rot_a<0x2f559c8u>},
+        {0x2f561b0u, ROT_A_BYTES, 6, on_rot_a<0x2f561b0u>},
+        {0x2f569b4u, ROT_A_BYTES, 6, on_rot_a<0x2f569b4u>},
+        {0x2f5737du, ROT_A_BYTES, 6, on_rot_a<0x2f5737du>},
+        {0x2f580b0u, ROT_A_BYTES, 6, on_rot_a<0x2f580b0u>},
+        {0x2f593e3u, ROT_A_BYTES, 6, on_rot_a<0x2f593e3u>},
+        {0x2f5a086u, ROT_A_BYTES, 6, on_rot_a<0x2f5a086u>},
+        {0x2f5aee0u, ROT_A_BYTES, 6, on_rot_a<0x2f5aee0u>},
+        {0x2f5c520u, ROT_A_BYTES, 6, on_rot_a<0x2f5c520u>},
+        {0x2f5e938u, ROT_A_BYTES, 6, on_rot_a<0x2f5e938u>},
+        {0x2f5ede5u, ROT_A_BYTES, 6, on_rot_a<0x2f5ede5u>},
+        {0x2f5f6b6u, ROT_A_BYTES, 6, on_rot_a<0x2f5f6b6u>},
+        {0x2f60af3u, ROT_A_BYTES, 6, on_rot_a<0x2f60af3u>},
+        {0x2f61193u, ROT_A_BYTES, 6, on_rot_a<0x2f61193u>},
+        {0x2f6234du, ROT_A_BYTES, 6, on_rot_a<0x2f6234du>},
+        {0x2f58c73u, ROT_B_BYTES, 6, on_rot_b<0x2f58c73u>},
+        {0x2f5a77bu, ROT_B_BYTES, 6, on_rot_b<0x2f5a77bu>},
+        {0x2f5fd9du, ROT_B_BYTES, 6, on_rot_b<0x2f5fd9du>},
+        {0x2f60e18u, ROT_B_BYTES, 6, on_rot_b<0x2f60e18u>},
+        {0x2f61433u, ROT_B_BYTES, 6, on_rot_b<0x2f61433u>},
+        {0x2f61745u, ROT_B_BYTES, 6, on_rot_b<0x2f61745u>},
+        {0x2f61d39u, ROT_B_BYTES, 6, on_rot_b<0x2f61d39u>},
+        {0x2f6270bu, ROT_B_BYTES, 6, on_rot_b<0x2f6270bu>},
+        {0x2f561f5u, BFC_SET, 5, on_bfc_set},
+        {0x2f60e6cu, IN_TRACK_SPACE_SET, 5, on_in_track_space_set},
+        {0x2f60bd9u, TRACK_SPACE_TRACKER_SET, 5, on_track_space_tracker_set},
+        {0x2f6125fu, LAP_PROGRESS_SET, 5, on_lap_progress_set},
+        {0x2f623a1u, TIME_BELOW_SET, 5, on_time_below_set},
+        {0x2f62730u, SHL_R11_9, 6, on_shl_r11_rax<0x2f62730u>},
+        {0x2f61871u, SHL_R11_9, 6, on_shl_r11_rax<0x2f61871u>},
+        {0x2f61df1u, SHL_R11_9, 6, on_shl_r11_rax<0x2f61df1u>},
+        {0x2f56f00u, BLOCKING_SET, 5, on_blocking_set},
+        {0x2f61474u, NO_PROGRESSION_SET, 6, on_no_progression_set},
+        {0x2f5b535u, DRIHELP_SET, 6, on_drihelp_set},
+        {0x2f5825cu, CONTACT_TIMER_PREV, 6, on_contact_timer_prev},
+        {0x2f61974u, SLIDING2_PREV, 6, on_sliding2_prev},
+        {0x2f61e36u, SPINNING2_PREV, 6, on_spinning2_prev},
+        {0x2f58cf0u, CAR_TO_SCENERY_PREV, 6, on_car_to_scenery_prev},
+        {0x2f5fdd4u, IN_PIT_EXIT_OR, 7, on_in_pit_exit_or},
+        {0x2f5fe0fu, IN_PIT_EXIT_PREV, 6, on_in_pit_exit_prev},
+        {0x2f5c59du, WRONG_WAY_CLR, 7, on_wrong_way_clr},
+        {0x2f5c61cu, WRONG_WAY_TEST, 6, on_wrong_way_test},
+        {0x2f5c6dcu, WRONG_WAY_OR, 7, on_wrong_way_or},
+        {0x2f5a7d4u, DIST_CLR, 6, on_dist_clr},
+        {0x2f5a858u, DIST_SHL, 5, on_dist_shl},
+        {0x2f5a911u, DIST_OR, 6, on_dist_or},
+        {0x2f56ac3u, BLOCKING_READ1, 5, on_blocking_read1},
+        {0x2f56d1cu, BLOCKING_READ2, 5, on_blocking_read2},
+        {0x2f5b4e4u, DRIHELP_READ, 5, on_drihelp_read},
+    };
+    std::vector<exact_attach::ExactBytes> checks = {
         {WRONG_WAY_THUNK_RVA, WRONG_WAY_THUNK},
         {0xf520060u, WRONG_WAY_SETTER_BODY},
         {DIST_THUNK_RVA, DIST_THUNK},
         {0xf513a00u, DIST_SETTER_BODY},
     };
+    std::vector<exact_attach::ExactHook> hooks;
+    hooks.reserve(std::size(specs));
+    for (const Spec &s : specs) {
+        hooks.push_back({{s.rva, s.full.first(s.stolen)}, s.cb});
+        if (s.full.size() > s.stolen)
+            checks.push_back({s.rva + s.stolen, s.full.subspan(s.stolen)});
+    }
     const cap::hooked::Extent ww_ext{image_base() + WRONG_WAY_THUNK_RVA, sizeof WRONG_WAY_THUNK, 0};
     const cap::hooked::Extent dt_ext{image_base() + DIST_THUNK_RVA, sizeof DIST_THUNK, 0};
     size_t a = 0, b = 0;
@@ -512,60 +579,6 @@ void install()
         swofty::log("[cap] %s refused: setter thunk already claimed", NAME);
         return;
     }
-    const exact_attach::ExactHook hooks[] = {
-        {{0x2f28c90u, DTOR_BYTES}, on_mgr_dtor},
-        {{0x2f55380u, ROT_A_BYTES}, on_rot_a<0x2f55380u>},
-        {{0x2f555b6u, ROT_A_BYTES}, on_rot_a<0x2f555b6u>},
-        {{0x2f559c8u, ROT_A_BYTES}, on_rot_a<0x2f559c8u>},
-        {{0x2f561b0u, ROT_A_BYTES}, on_rot_a<0x2f561b0u>},
-        {{0x2f569b4u, ROT_A_BYTES}, on_rot_a<0x2f569b4u>},
-        {{0x2f5737du, ROT_A_BYTES}, on_rot_a<0x2f5737du>},
-        {{0x2f580b0u, ROT_A_BYTES}, on_rot_a<0x2f580b0u>},
-        {{0x2f593e3u, ROT_A_BYTES}, on_rot_a<0x2f593e3u>},
-        {{0x2f5a086u, ROT_A_BYTES}, on_rot_a<0x2f5a086u>},
-        {{0x2f5aee0u, ROT_A_BYTES}, on_rot_a<0x2f5aee0u>},
-        {{0x2f5c520u, ROT_A_BYTES}, on_rot_a<0x2f5c520u>},
-        {{0x2f5e938u, ROT_A_BYTES}, on_rot_a<0x2f5e938u>},
-        {{0x2f5ede5u, ROT_A_BYTES}, on_rot_a<0x2f5ede5u>},
-        {{0x2f5f6b6u, ROT_A_BYTES}, on_rot_a<0x2f5f6b6u>},
-        {{0x2f60af3u, ROT_A_BYTES}, on_rot_a<0x2f60af3u>},
-        {{0x2f61193u, ROT_A_BYTES}, on_rot_a<0x2f61193u>},
-        {{0x2f6234du, ROT_A_BYTES}, on_rot_a<0x2f6234du>},
-        {{0x2f58c73u, ROT_B_BYTES}, on_rot_b<0x2f58c73u>},
-        {{0x2f5a77bu, ROT_B_BYTES}, on_rot_b<0x2f5a77bu>},
-        {{0x2f5fd9du, ROT_B_BYTES}, on_rot_b<0x2f5fd9du>},
-        {{0x2f60e18u, ROT_B_BYTES}, on_rot_b<0x2f60e18u>},
-        {{0x2f61433u, ROT_B_BYTES}, on_rot_b<0x2f61433u>},
-        {{0x2f61745u, ROT_B_BYTES}, on_rot_b<0x2f61745u>},
-        {{0x2f61d39u, ROT_B_BYTES}, on_rot_b<0x2f61d39u>},
-        {{0x2f6270bu, ROT_B_BYTES}, on_rot_b<0x2f6270bu>},
-        {{0x2f561f5u, BFC_SET}, on_bfc_set},
-        {{0x2f60e6cu, IN_TRACK_SPACE_SET}, on_in_track_space_set},
-        {{0x2f60bd9u, TRACK_SPACE_TRACKER_SET}, on_track_space_tracker_set},
-        {{0x2f6125fu, LAP_PROGRESS_SET}, on_lap_progress_set},
-        {{0x2f623a1u, TIME_BELOW_SET}, on_time_below_set},
-        {{0x2f62730u, SHL_R11_9}, on_shl_r11_rax<0x2f62730u>},
-        {{0x2f61871u, SHL_R11_9}, on_shl_r11_rax<0x2f61871u>},
-        {{0x2f61df1u, SHL_R11_9}, on_shl_r11_rax<0x2f61df1u>},
-        {{0x2f56f00u, BLOCKING_SET}, on_blocking_set},
-        {{0x2f61474u, NO_PROGRESSION_SET}, on_no_progression_set},
-        {{0x2f5b535u, DRIHELP_SET}, on_drihelp_set},
-        {{0x2f5825cu, CONTACT_TIMER_PREV}, on_contact_timer_prev},
-        {{0x2f61974u, SLIDING2_PREV}, on_sliding2_prev},
-        {{0x2f61e36u, SPINNING2_PREV}, on_spinning2_prev},
-        {{0x2f58cf0u, CAR_TO_SCENERY_PREV}, on_car_to_scenery_prev},
-        {{0x2f5fdd4u, IN_PIT_EXIT_OR}, on_in_pit_exit_or},
-        {{0x2f5fe0fu, IN_PIT_EXIT_PREV}, on_in_pit_exit_prev},
-        {{0x2f5c59du, WRONG_WAY_CLR}, on_wrong_way_clr},
-        {{0x2f5c61cu, WRONG_WAY_TEST}, on_wrong_way_test},
-        {{0x2f5c6dcu, WRONG_WAY_OR}, on_wrong_way_or},
-        {{0x2f5a7d4u, DIST_CLR}, on_dist_clr},
-        {{0x2f5a858u, DIST_SHL}, on_dist_shl},
-        {{0x2f5a911u, DIST_OR}, on_dist_or},
-        {{0x2f56ac3u, BLOCKING_READ1}, on_blocking_read1},
-        {{0x2f56d1cu, BLOCKING_READ2}, on_blocking_read2},
-        {{0x2f5b4e4u, DRIHELP_READ}, on_drihelp_read},
-    };
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam VehicleHelper property masks"))
         return;
     auto h_ww =

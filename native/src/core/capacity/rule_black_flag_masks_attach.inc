@@ -268,31 +268,49 @@ void install()
 {
     if (!exact_attach::switched_on(ENV))
         return;
+    const auto head = [](uintptr_t rva, std::span<const uint8_t> full, size_t stolen,
+                         safetyhook::MidHookFn cb) -> exact_attach::ExactHook { return {{rva, full.first(stolen)}, cb}; };
+    const auto tail = [](uintptr_t rva, std::span<const uint8_t> full, size_t stolen) -> exact_attach::ExactBytes {
+        return {rva + stolen, full.subspan(stolen)};
+    };
     const exact_attach::ExactBytes checks[] = {
         {0x357557eu, SET1_OR_TAIL_CHECK},
         {0x3575eacu, SET2_OR_TAIL_CHECK},
+        tail(RESET1_TEST_RVA, RESET_TEST_BYTES, 6),
+        tail(RESET2_TEST_RVA, RESET_TEST_BYTES, 6),
+        tail(RESET3_TEST_RVA, RESET_TEST_BYTES, 6),
+        tail(RESET4_TEST_RVA, RESET_TEST_BYTES, 6),
+        tail(CLEAR_ANY_RVA, CLEAR_ANY_BYTES, 7),
+        tail(CLEAR_CAR_RVA, CLEAR_CAR_BYTES, 7),
+        tail(APPLY_BT_RVA, APPLY_BT_BYTES, 6),
+        tail(POINTS_BF_TEST_RVA, POINTS_BF_TEST_BYTES, 6),
+        tail(POINTS_WARN_TST_RVA, POINTS_WARN_TST_BYTES, 7),
+        tail(POINTS_LOOP_BT_RVA, POINTS_LOOP_BT_BYTES, 6),
+        tail(POINTS_ANY_RVA, POINTS_ANY_BYTES, 7),
+        tail(SET1_TEST_RVA, SET1_TEST_BYTES, 6),
+        tail(SET2_TEST_RVA, SET2_TEST_BYTES, 6),
     };
     const exact_attach::ExactHook hooks[] = {
-        {{RESET1_TEST_RVA, RESET_TEST_BYTES}, on_reset_test<0x3569776u, 0x3569750u>},
+        head(RESET1_TEST_RVA, RESET_TEST_BYTES, 6, on_reset_test<0x3569776u, 0x3569750u>),
         {{RESET1_ZERO_RVA, RESET_ZERO_BYTES}, on_reset_zero<RESET1_ZERO_RVA + sizeof RESET_ZERO_BYTES>},
-        {{RESET2_TEST_RVA, RESET_TEST_BYTES}, on_reset_test<0x3569836u, 0x3569810u>},
+        head(RESET2_TEST_RVA, RESET_TEST_BYTES, 6, on_reset_test<0x3569836u, 0x3569810u>),
         {{RESET2_ZERO_RVA, RESET_ZERO_BYTES}, on_reset_zero<RESET2_ZERO_RVA + sizeof RESET_ZERO_BYTES>},
-        {{RESET3_TEST_RVA, RESET_TEST_BYTES}, on_reset_test<0x356b916u, 0x356b8f0u>},
+        head(RESET3_TEST_RVA, RESET_TEST_BYTES, 6, on_reset_test<0x356b916u, 0x356b8f0u>),
         {{RESET3_ZERO_RVA, RESET_ZERO_BYTES}, on_reset_zero<RESET3_ZERO_RVA + sizeof RESET_ZERO_BYTES>},
-        {{RESET4_TEST_RVA, RESET_TEST_BYTES}, on_reset_test<0x356cc06u, 0x356cbe0u>},
+        head(RESET4_TEST_RVA, RESET_TEST_BYTES, 6, on_reset_test<0x356cc06u, 0x356cbe0u>),
         {{RESET4_ZERO_RVA, RESET_ZERO_BYTES}, on_reset_zero<RESET4_ZERO_RVA + sizeof RESET_ZERO_BYTES>},
-        {{CLEAR_ANY_RVA, CLEAR_ANY_BYTES}, on_clear_any},
-        {{CLEAR_CAR_RVA, CLEAR_CAR_BYTES}, on_clear_car},
-        {{APPLY_BT_RVA, APPLY_BT_BYTES}, on_apply_bt},
+        head(CLEAR_ANY_RVA, CLEAR_ANY_BYTES, 7, on_clear_any),
+        head(CLEAR_CAR_RVA, CLEAR_CAR_BYTES, 7, on_clear_car),
+        head(APPLY_BT_RVA, APPLY_BT_BYTES, 6, on_apply_bt),
         {{POINTS_WARN_CLR_RVA, POINTS_WARN_CLR_BYTES}, on_points_warn_clr},
-        {{POINTS_BF_TEST_RVA, POINTS_BF_TEST_BYTES}, on_points_bf_test},
-        {{POINTS_WARN_TST_RVA, POINTS_WARN_TST_BYTES}, on_points_warn_tst},
+        head(POINTS_BF_TEST_RVA, POINTS_BF_TEST_BYTES, 6, on_points_bf_test),
+        head(POINTS_WARN_TST_RVA, POINTS_WARN_TST_BYTES, 7, on_points_warn_tst),
         {{POINTS_WARN_SET_RVA, POINTS_WARN_SET_BYTES}, on_points_warn_set},
-        {{POINTS_LOOP_BT_RVA, POINTS_LOOP_BT_BYTES}, on_points_loop_bt},
-        {{POINTS_ANY_RVA, POINTS_ANY_BYTES}, on_points_any},
-        {{SET1_TEST_RVA, SET1_TEST_BYTES}, on_set1_test},
+        head(POINTS_LOOP_BT_RVA, POINTS_LOOP_BT_BYTES, 6, on_points_loop_bt),
+        head(POINTS_ANY_RVA, POINTS_ANY_BYTES, 7, on_points_any),
+        head(SET1_TEST_RVA, SET1_TEST_BYTES, 6, on_set1_test),
         {{SET1_OR_RVA, SET1_OR_BYTES}, on_set1_or},
-        {{SET2_TEST_RVA, SET2_TEST_BYTES}, on_set2_test},
+        head(SET2_TEST_RVA, SET2_TEST_BYTES, 6, on_set2_test),
         {{SET2_OR_RVA, SET2_OR_BYTES}, on_set2_or},
     };
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam RuleManager black-flag bitsets"))
