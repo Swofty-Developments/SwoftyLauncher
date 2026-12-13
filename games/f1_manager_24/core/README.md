@@ -246,7 +246,7 @@ context at the Settings priority.
 - `std.menu.open(page)` and `window.swofty.open(page)` open it anywhere; when no options screen is up it opens on its
   own layer.
 
-Option records become the game's controls: `toggle` a check box, `choice` a stepper, `slider` a slider and `fixed` a
+Option records become the game's controls: `toggle` a check box, `choice` a stepper, `slider` a slider and `fixed` (and `text`) a
 disabled stepper. `menu.page` records and `std.menu.page` pages render in the panel as before; text labels go through
 the `string` registry (`SWOFTY_TEXT_n`) because the stock components translate their labels.
 

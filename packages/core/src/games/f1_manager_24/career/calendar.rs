@@ -47,7 +47,7 @@ fn weather_columns() -> Vec<String> {
 }
 
 /// The weather a race on the game's template `t` starts with, by column.
-fn weather(t: &Template) -> Vec<(String, Cell)> {
+pub(super) fn weather(t: &Template) -> Vec<(String, Cell)> {
     let state = sky(t.rain);
     let temperature = Cell::Real((t.temperature * 10.0).round() / 10.0);
     weather_columns()
@@ -169,24 +169,33 @@ fn track_name(db: &Db, track: i64) -> Result<String> {
 }
 
 pub(super) fn template(db: &Db, track: i64, name: &str) -> Result<Template> {
-    db.conn
-        .query_row(
-            "SELECT (RainMin + RainMax) / 2.0, (TemperatureMin + TemperatureMax) / 2.0, WeekOfYear, WeekendType, \
-             StartingWeekDay FROM Races_Templates WHERE TrackID = ?1",
-            [track],
-            |r| {
-                Ok(Template {
-                    rain: r.get(0)?,
-                    temperature: r.get(1)?,
-                    week: r.get(2)?,
-                    weekend: r.get(3)?,
-                    start: r.get(4)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(sql)?
+    template_of(&db.conn, track)?
         .ok_or_else(|| Error::Other(format!("the game has no race weekend for {name}")))
+}
+
+pub(super) fn template_of(conn: &rusqlite::Connection, track: i64) -> Result<Option<Template>> {
+    conn.query_row(
+        "SELECT (RainMin + RainMax) / 2.0, (TemperatureMin + TemperatureMax) / 2.0, WeekOfYear, WeekendType, \
+         StartingWeekDay FROM Races_Templates WHERE TrackID = ?1",
+        [track],
+        |r| {
+            Ok(Template {
+                rain: r.get(0)?,
+                temperature: r.get(1)?,
+                week: r.get(2)?,
+                weekend: r.get(3)?,
+                start: r.get(4)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(sql)
+}
+
+impl Template {
+    pub(super) fn weekend(&self) -> i64 {
+        self.weekend
+    }
 }
 
 /// The first Sunday of `year`, the day the game counts a template's weeks from.

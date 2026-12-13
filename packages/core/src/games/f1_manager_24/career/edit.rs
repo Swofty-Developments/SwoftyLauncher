@@ -171,7 +171,8 @@ const TABLE_RULES: &[(&str, &str)] = &[
     ),
     (
         "Races",
-        "SELECT 'a track is on the calendar of ' || SeasonID || ' twice' FROM Races GROUP BY SeasonID, TrackID \
+        "SELECT 'a track is on the calendar of ' || SeasonID || ' twice' FROM Races \
+         WHERE RaceID NOT IN (SELECT RaceID FROM temp.added_rounds) GROUP BY SeasonID, TrackID \
          HAVING count(*) > 1 ORDER BY SeasonID DESC LIMIT 1",
     ),
     (
@@ -538,6 +539,12 @@ impl Writer<'_> {
         self.label = label.into();
     }
 
+    /// Keeps a change made to the database outside the writer, such as a bulk update, so the career counts as edited.
+    pub fn noted(&mut self, edit: Edit, before: Cell) {
+        let label = self.label.clone();
+        self.changes.push(Change::set(edit, before, label));
+    }
+
     /// Sets a cell, checked against its column and the game's rules, and the cells that move with it.
     pub fn set(&mut self, edit: &Edit) -> Result<()> {
         let edit = check(self.db, edit)?;
@@ -648,7 +655,7 @@ impl Writer<'_> {
         self.added(&table, rowid)
     }
 
-    fn added(&mut self, table: &str, rowid: i64) -> Result<i64> {
+    pub(super) fn added(&mut self, table: &str, rowid: i64) -> Result<i64> {
         let row = self.db.row(table, rowid)?;
         self.changes
             .push(Change::of_row(Did::Insert, table, rowid, row, self.label.clone()));

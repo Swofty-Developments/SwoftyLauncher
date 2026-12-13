@@ -7,7 +7,10 @@ and racing.json); the line file is line.py's output for the same port, in the co
 centimetres). The output is in the level's frame too, every list in driving order:
 
 - main: the lap cut into stretches, each watched by the race camera nearest it (short stretches go to a neighbour),
-  so the base level's broadcast cameras cover the whole lap between them;
+  so the base level's broadcast cameras cover the whole lap between them. A progress-based spline camera rides a rail
+  while the cars go from its follower's Start point to its End point, and the base's cameras are static, so such a
+  camera becomes one view per SPLIT_LENGTH of rail, each at the rail point of its share of the stretch and watching that
+  share of the lap (a stretch is judged by where its view looks, not by where the camera stands);
 - optional: each main stretch again from the next nearest camera;
 - statics: fixed views from cameras close to the lap, each looking at the lap point nearest it;
 - pit: the pit lane's stretches, watched by the cameras nearest them;
@@ -36,6 +39,7 @@ STATICS = 8
 HELICAMS = 9
 HELICAM_HEIGHT = 4500.0
 HELICAM_REACH = 40000.0
+SPLIT_LENGTH = 4000.0
 RACE_TEMPLATES = {'ReplayCam', 'ProgressBasedSplineCamera'}
 SPECIAL = re.compile(r'hero|donut|safety|(^|_)sc(_|$)|\dsc_|form|flag|init|first|heli|wire|spectator|spec_|intro|'
                      r'outro|scenery|crowd|filler|extra|special|art_?cam|ui_|grid|eye|wet|tree|vista|pit_stop|'
@@ -65,7 +69,50 @@ def resample(points, closed, step=STEP):
     return out
 
 
-def candidates(cameras):
+def rail_points(camera, splines):
+    spline = (splines or {}).get(camera.get('follows_spline') or '')
+    if not spline or len(spline.get('knots', [])) < 2:
+        return []
+    return [ue(k['position']) for k in spline['knots']]
+
+
+def along(points, share):
+    lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
+    target = share * sum(lengths)
+    for a, b, d in zip(points, points[1:], lengths):
+        if target <= d or d == 0.0:
+            t = target / d if d else 0.0
+            return [a[k] + (b[k] - a[k]) * min(t, 1.0) for k in range(3)]
+        target -= d
+    return list(points[-1])
+
+
+def stretch(lap, start, end):
+    n = len(lap)
+    i0, i1 = nearest(lap, start), nearest(lap, end)
+    span = (i1 - i0) % n
+    return i0, span if 0 < span <= n // 2 else 0
+
+
+def views(camera, splines, lap):
+    name = camera.get('name', '')
+    at = ue(camera['position'])
+    rail = rail_points(camera, splines)
+    follower = (camera.get('components') or {}).get('CameraBehaviour_ProgressBasedSplineFollower') or {}
+    if not rail or not follower.get('Start point') or not follower.get('End point'):
+        return [(name, at, at)]
+    i0, span = stretch(lap, ue(follower['Start point']), ue(follower['End point']))
+    length = sum(math.dist(a, b) for a, b in zip(rail, rail[1:]))
+    count = max(1, round(length / SPLIT_LENGTH)) if span else 1
+    out = []
+    for k in range(count):
+        share = (k + 0.5) / count
+        focus = lap[(i0 + round(share * span)) % len(lap)] if span else along(rail, 0.5)
+        out.append((name if count == 1 else f'{name}.{k + 1}', along(rail, share), list(focus)))
+    return out
+
+
+def candidates(cameras, splines=None, lap=None):
     race, pit = [], []
     for c in cameras:
         if c.get('template') not in RACE_TEMPLATES:
@@ -73,24 +120,25 @@ def candidates(cameras):
         name, layer = c.get('name', ''), c.get('layer') or ''
         if SPECIAL.search(name) or SPECIAL.search(layer) or 'introplacement' in layer:
             continue
-        at = ue(c['position'])
         if 'pitbox' in layer or PIT.search(name):
-            pit.append((name, at))
+            pit.append((name, ue(c['position']), ue(c['position'])))
+        elif lap:
+            race.extend(views(c, splines, lap))
         else:
-            race.append((name, at))
+            race.append((name, ue(c['position']), ue(c['position'])))
     return dedupe(race), dedupe(pit)
 
 
 def dedupe(cams):
     out = []
-    for name, at in cams:
+    for name, at, focus in cams:
         if all(math.dist(at, o[1]) > 200.0 for o in out):
-            out.append((name, at))
+            out.append((name, at, focus))
     return out
 
 
 def runs(samples, cams, closed, min_len):
-    owner = [min(range(len(cams)), key=lambda c: math.dist(cams[c][1], s)) for s in samples]
+    owner = [min(range(len(cams)), key=lambda c: math.dist(cams[c][2], s)) for s in samples]
     while True:
         spans = []
         for i, c in enumerate(owner):
@@ -109,7 +157,7 @@ def runs(samples, cams, closed, min_len):
         k = spans.index(short)
         before, after = spans[k - 1] if closed or k else None, spans[(k + 1) % len(spans)] if closed or k + 1 < len(spans) else None
         mid = samples[(short[0] + short[1]) // 2 % len(samples)]
-        pick = min((s for s in (before, after) if s), key=lambda s: math.dist(cams[s[2]][1], mid))
+        pick = min((s for s in (before, after) if s), key=lambda s: math.dist(cams[s[2]][2], mid))
         for i in range(short[0], short[1]):
             owner[i % len(owner)] = pick[2]
 
@@ -126,10 +174,10 @@ def nearest(samples, p):
     return min(range(len(samples)), key=lambda i: math.dist(samples[i], p))
 
 
-def make(cameras, line):
+def make(cameras, line, splines=None):
     lap = resample(line['lap'], True)
     pit = resample(line['pit'], False) if len(line.get('pit', [])) > 1 else []
-    race, pit_cams = candidates(cameras)
+    race, pit_cams = candidates(cameras, splines, lap)
     if not race:
         raise ValueError('cameras.json has no race cameras (replay or progress-based spline cameras)')
     n = len(lap)
@@ -138,10 +186,10 @@ def make(cameras, line):
     optional = []
     for (a, b, c), m in zip(spans, main):
         mid = lap[(a + b) // 2 % n]
-        others = sorted((k for k in range(len(race)) if k != c), key=lambda k: math.dist(race[k][1], mid))
+        others = sorted((k for k in range(len(race)) if k != c), key=lambda k: math.dist(race[k][2], mid))
         if others:
             optional.append(shot(race, others[0], lap, a, b, True))
-    close = sorted(((nearest(lap, at), k) for k, (_, at) in enumerate(race)
+    close = sorted(((nearest(lap, at), k) for k, (_, at, _) in enumerate(race)
                     if min(math.dist(at, s) for s in lap) < STATIC_REACH))
     statics = []
     for j in range(min(STATICS, len(close))):
@@ -149,7 +197,7 @@ def make(cameras, line):
         statics.append(shot(race, k, lap, i - 6, i + 6, True) | {'look': lap[i]})
     pits = []
     if pit:
-        cams = pit_cams + race
+        cams = pit_cams + candidates(cameras)[0]
         pits = [shot(cams, c, pit, a, b, False) for a, b, c in runs(pit, cams, False, MIN_PIT_STRETCH)]
     s = nearest(lap, line['start'])
     covering = next((m for (a, b, _), m in zip(spans, main) if a <= s < b or a <= s + n < b), main[0])
@@ -188,7 +236,8 @@ def main():
     a = ap.parse_args()
     cameras = json.load(open(a.cameras, encoding='utf-8'))
     line = json.load(open(a.line, encoding='utf-8'))
-    out = make(cameras['cameras'] if isinstance(cameras, dict) else cameras, line)
+    out = make(cameras['cameras'] if isinstance(cameras, dict) else cameras, line,
+               cameras.get('splines') if isinstance(cameras, dict) else None)
     with open(a.out, 'w', encoding='utf-8') as f:
         json.dump(out, f, separators=(',', ':'))
         f.write('\n')

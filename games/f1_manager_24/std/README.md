@@ -57,8 +57,8 @@ and loading art are documented with the build).
 | `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element when the game draws it, `overlay` hides the stock element and keeps the component drawn in that element's area (below) for the whole view, also when the game wouldn't show the element, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |
 | `menu.entry` | an entry key | `{ "label", "opens", "icon" }` | A button on the game's main menu, after the SWOFTY button; `opens` is a page key of the addon, a full `<addon id>/<page key>`, or `"swofty"` |
-| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice` or `slider`. `options` in `swofty.json` stay valid and mean the same |
-| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track in a free slot (`sochi` = 16, `paul_ricard` = 8) is added to Create a Season's track picker. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
+| `option` | an option key | `{ "type", "label", "description", "default", "values", "min", "max", "step", "hidden" }` | An addon option the player sets in the launcher or in the SWOFTY menu (below); `std.option(key)` reads it. `type` is `toggle`, `choice`, `slider` or `text` (a free string, read-only in the menu). `options` in `swofty.json` stay valid and mean the same |
+| `track` | a track key | `{ "slot", "name", "country", ... }` | Built by the launcher (the track lane's docs). In the game the std lib lists it in the SWOFTY menu, and a track is added to Create a Season's track picker under its own id. Without `art.flag` the slot shows the stock flag of its `country`, else of its `base` track; without `art.thumbnail` or `art.header` it shows the `base` track's photos, unless it has `levels` |
 
 A label that is a whole localisation token (`"[MY_KEY]"`) is translated; any other label is shown as written.
 
@@ -359,7 +359,7 @@ in `swofty.json`, and the launcher shows the list on the addon page as a permiss
 ```
 
 The capabilities are `game` (state and events, for any addon that lists one besides `track.slots`),
-`career.live`, `career.humans`, `career.flow`, `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
+`career.live`, `career.humans`, `career.flow`, `career.looks` (a season career's car look: class defaults of the car data and material assets, put back at unload), `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
 reaches only the ones it lists; `career.live`, `career.humans`, `race.control` and `race.puppet` also need the session
 the launcher grants when it starts the game for a multiplayer room. Each one can be unavailable on a player's game
 (another game build, a site the core didn't find, no Swofty Std native at all), so read the status before relying on
@@ -379,6 +379,7 @@ hello. An addon whose list is only `track.slots` never opens the std lib's socke
 | `std.native.on(event, fn)`, `std.native.off(event, fn)` | Native events (below). `connection` (`{ available, state, reason }`) is the std lib's own |
 | `std.native.plugin(name)` | `{ call(method, args), on(event, fn) }` for a native plugin or service; its events are `<name>.<event>` |
 | `std.career.export()`, `.import(bytes, mode)`, `.save(name)`, `.load(name)` | `career.live`: the live career as `{ size, bytes }` (base64); `import` takes the same, `mode` `"live"` or `"reload"`; save and load go to std-owned slots, never the player's saves (`name`: a-z, 0-9, `_`, `-`, up to 32) |
+| `std.career.id`, `.addon`, `.key`, `.name`, `.year`, `.stock`, `.pending`, `.types`; `.newCareer({ type, team, settings, show })`, `.loadGame(slot, { show })` | the career type the player is in (a season addon's `careers` record, or stock) and the driver that starts and loads careers without the picker. `newCareer` resolves to `{ slot }`: `type` is a career type id (omit for the stock career), `team` the stock TeamID (1 to 10), `settings` any of `firstName`, `lastName`, `guidance` (boolean), `carDevelopment` and `raceAI` (`"veryEasy"`, `"easy"`, `"medium"`, `"hard"`, `"veryHard"`), `show: false` draws no picker or overlay. `loadGame(slot)` loads a save by slot name (no slot continues the latest), switching the season's car look first (`career.looks`) and putting it back for a stock career. Distinct from the native `.load(name)` above, which loads a std-owned slot into the live career. |
 | `std.career.setHumanTeams(ids)`, `.humanTeams()`, `.onDeadline(fn)` | `career.humans`: teams the game's AI doesn't manage, and `deadline_handled` |
 | `std.flow.hold(reason)`, `.release()`, `.advanceTo(day)`, `.closeBlockers()`, `.onContinue(fn)`, `.onAdvanced(fn)` | `career.flow`: while held, Continue is reported (`continue_pressed`) instead of advancing; `advanceTo` resolves to `{ day, target, stopped_by }` |
 | `std.race.frame()`, `.onTick(fn)`, `.onPose(fn)` | `race.read`: a full frame, once per sim second, and car poses |

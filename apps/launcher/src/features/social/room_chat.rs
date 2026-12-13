@@ -21,10 +21,8 @@ use crate::shell::Shell;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
-/// The chat column's width.
-pub(crate) const WIDTH: f32 = 340.;
-/// The narrowest room content that keeps the chat as a column; narrower, it is a drawer.
-pub(crate) const COLUMN_MIN: f32 = 1180.;
+/// The chat column's width: the side rail's, as every room and lobby page has it.
+pub(crate) const WIDTH: f32 = crate::ui::RAIL_WIDTH;
 const BODY_MAX: usize = 300;
 /// From this many characters the composer shows how many are used.
 const COUNT_FROM: usize = 250;
@@ -106,7 +104,7 @@ pub(crate) struct RoomChatView {
 
 /// Whether the room's content is wide enough to show the chat as a column.
 pub(crate) fn fits_column(content_width: f32) -> bool {
-    content_width >= COLUMN_MIN
+    crate::ui::fits_rail(content_width)
 }
 
 /// Adds `new` lines to `lines`: no repeats, in time order, the newest [`KEPT`].

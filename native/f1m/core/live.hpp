@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "capabilities.hpp"
+#include "looks.hpp"
 #include "platform.hpp"
 #include "race.hpp"
 #include "sites.hpp"
@@ -49,6 +51,9 @@ public:
     void on_can_advance_day(bool can);
     // Whether the game's AI team list filter sees this team (a human team never reaches it, so it stays off the list).
     bool on_ai_team_filter(int64_t team);
+    // The track id the AI strategist's setup sees for the sim's `id`: the slot's base track for an own-id slot, else 0.
+    uint8_t on_ai_setup_track(uint8_t id);
+    void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
     // race.read
     Status frame(std::string *json);
@@ -62,6 +67,11 @@ public:
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done);
+    // career.looks: on the game thread through the queue; the status is read there too.
+    Status looks_apply(std::string json, Done done);
+    Status looks_restore(Done done);
+    Status looks_status(Done done);
+    Status looks_probe(std::string json, Done done);
     // career.humans
     Status set_human_teams(std::string_view json, std::string *result);
     Status human_teams(std::string *json);
@@ -74,6 +84,7 @@ public:
     uintptr_t sim();
 
 private:
+    Looks *looks();
     uintptr_t row(const char *id) const;
     bool resolved(const char *id) const;
     uintptr_t save_handler();
@@ -93,6 +104,8 @@ private:
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     std::mutex m_;
+    std::vector<std::pair<int64_t, int64_t>> track_bases_;
+    std::set<uint8_t> track_base_logged_;
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;
 
@@ -106,6 +119,7 @@ private:
         std::string stopped_by;
         Done done;
     } advance_;
+    std::unique_ptr<Looks> looks_;
     std::set<int64_t> humans_, humans_applied_;
     bool list_built_ = false;
 };

@@ -14,19 +14,16 @@ stand-in at the same path in the project, never shipped).
 """
 
 import argparse
-import re
+import os
+import sys
 
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import glb  # noqa: E402
+
 PM_DIR = '/Game/Data/PhysicalMaterials'
-SURFACES = [
-    (r'kerb|curb|rumble', 'PM_Kerbs'),
-    (r'gravel', 'PM_Gravel'),
-    (r'sand', 'PM_Sand'),
-    (r'grass|turf', 'PM_Grass'),
-    (r'concrete', 'PM_Concrete'),
-    (r'asphalt|tarmac|road|marking|pit_?lane|track_?surface|(^|_)(track|grid|line)_lt(_|$)|decal_line', 'PM_Asphalt'),
-]
+SURFACES = [(pattern, pm) for pattern, pm, _ in glb.SURFACES]
 TAG = 'swofty.placeholder'
 
 
@@ -35,18 +32,10 @@ def log(msg):
     print('f1m-ue: ' + msg, flush=True)
 
 
-def leaf(name):
-    low = name.lower()
-    if 'materials_' in low:
-        low = low.rsplit('materials_', 1)[1]
-    return re.sub(r'^stage\d+_', '', low)
-
-
 def surface_of(material):
     if material is None:
         return None
-    name = leaf(str(material.get_name()))
-    return next((pm for pattern, pm in SURFACES if re.search(pattern, name)), None)
+    return glb.surface_pm(str(material.get_name()))
 
 
 def physical_material(name, made):

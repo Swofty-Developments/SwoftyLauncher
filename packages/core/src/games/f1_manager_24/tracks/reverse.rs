@@ -640,6 +640,13 @@ impl Reverser<'_> {
     }
 }
 
+/// The length of a lap of `line`, in metres.
+pub fn lap_metres(line: &Component) -> f64 {
+    let (t, p) = (line.track_nodes as usize, line.pit_nodes as usize);
+    let pos: Vec<[f64; 3]> = line.nodes.iter().map(|n| n.pos).collect();
+    Line::new(&pos, t, p).lap
+}
+
 /// The other side of the line: `-x`, with no negative zero, so a line on the racing line stays at `0.0`.
 fn flip(x: f32) -> f32 {
     0.0 - x

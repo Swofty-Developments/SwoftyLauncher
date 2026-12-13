@@ -34,6 +34,9 @@ const BUILT_IN: &[(&str, &str)] = &[
     ),
 ];
 
+/// The Swofty Std native capability the `car.look` records need.
+pub const CAREER_LOOKS: &str = "career.looks";
+
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
 pub const BUILD_ONLY: &[&str] = &["db", "movie", "career"];
 
@@ -550,6 +553,18 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
     }
 
     scope_to_careers(&mut kept, on, &mut notes);
+    scope_to_tracks(&mut kept);
+    for addon in on {
+        let ships = kept
+            .iter()
+            .any(|r| r.registry == "car.look" && r.addon == addon.id);
+        if ships && !addon.native.iter().any(|n| n == CAREER_LOOKS) {
+            notes.warnings.push(format!(
+                "{}: it has car.look records and doesn't list native: [\"{CAREER_LOOKS}\"], so the looks won't apply",
+                addon.id
+            ));
+        }
+    }
 
     let mut groups: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     for (i, r) in kept.iter().enumerate() {
@@ -650,6 +665,32 @@ fn scope_to_careers(kept: &mut Vec<Record>, on: &[OnAddon], notes: &mut Notes) {
             ));
         }
     }
+}
+
+/// The track keys the `when.track` of `data` names (a string or a list).
+pub fn tracks_of(data: &Value) -> Vec<String> {
+    match data.get("when").and_then(|w| w.get("track")) {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Leaves out, without a word, the records whose `when.track` names no track that an addon on registers, by its key
+/// or its `<addon>/<key>`.
+fn scope_to_tracks(kept: &mut Vec<Record>) {
+    let known: Vec<(String, String)> = kept
+        .iter()
+        .filter(|r| r.registry == "track")
+        .map(|r| (r.key.clone(), r.id.clone()))
+        .collect();
+    kept.retain(|r| {
+        let wanted = tracks_of(&r.data);
+        wanted.is_empty()
+            || wanted
+                .iter()
+                .any(|w| known.iter().any(|(key, id)| w == key || w == id))
+    });
 }
 
 /// The option values of `addon`: each of its `option` records' `default`, with the player's values over them.

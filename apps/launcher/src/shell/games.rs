@@ -12,7 +12,7 @@ use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
 use swofty_core::games::{
-    self, Addons, CareerAtRisk, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+    self, Addons, CareerAtRisk, CareerMigration, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
 };
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
@@ -99,6 +99,8 @@ pub(crate) struct Side {
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
     pub(crate) core_problems: Vec<String>,
+    /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
+    pub(crate) careers: swofty_core::games::Careers,
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
@@ -130,6 +132,7 @@ impl Side {
             armed: Vec::new(),
             core_options: Vec::new(),
             core_problems: Vec::new(),
+            careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
             gave_up: None,
             following: false,
@@ -147,6 +150,7 @@ impl Side {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
         self.core_problems = self.shelf.core_problems(root);
+        self.careers = self.shelf.careers(root);
         self.addon_options = self
             .listing
             .addons
@@ -1092,6 +1096,7 @@ impl Shell {
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
                     Ok(Begun::Careers(risks)) => this.ask_careers(asked, risks, window, cx),
+                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
                         side.gave_up = side.gave_up.or(Some(pressed));
@@ -1481,6 +1486,7 @@ enum Begun {
     Started(Started),
     Ask(Setup),
     Careers(Vec<CareerAtRisk>),
+    Migrate(Vec<CareerMigration>),
 }
 
 /// Starts the copy in `copy` with `launch` for `opening`, making the change it needs first when `set_up`, else
@@ -1497,6 +1503,25 @@ fn start_game(
     how: How,
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
+    if !set_up {
+        let found = launch.careers_to_migrate(root);
+        if !found.is_empty() {
+            match launch.migrate_careers(root, &[]) {
+                Ok(lines) => lines
+                    .iter()
+                    .for_each(|l| crate::app::app_log::note(&format!("play: {l}"))),
+                Err(e) => crate::app::app_log::action("move careers to their tracks' own ids").failed(&e),
+            }
+            let ask: Vec<CareerMigration> = launch
+                .careers_to_migrate(root)
+                .into_iter()
+                .filter(CareerMigration::ask)
+                .collect();
+            if !ask.is_empty() && !careers_ok {
+                return Ok(Begun::Migrate(ask));
+            }
+        }
+    }
     if !set_up && !careers_ok {
         let risks = launch.careers_at_risk(root);
         if !risks.is_empty() {

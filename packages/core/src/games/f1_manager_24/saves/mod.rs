@@ -4,6 +4,7 @@
 //! come a zero, the stream's size, the three databases' sizes, and one zlib stream holding the three SQLite
 //! databases one after another. Each description's `Checksum` is the MD5 of its database.
 
+pub mod career_type;
 pub mod gvas;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -21,7 +22,7 @@ pub const CAREER_CLASS: &str = "/Script/RaceGame.CareerSaveGame";
 /// Where [`write`] keeps the file it replaces, in the data folder.
 pub const BACKUPS: &str = "games/f1_manager_24/career-backups";
 const SAVE_GAMES: [&str; 3] = ["F1Manager24", "Saved", "SaveGames"];
-const META: &str = "MetaData";
+pub(crate) const META: &str = "MetaData";
 const OLDER_META: &str = "m_metadataBackup";
 /// Enough of a save to hold its header and properties.
 const PEEK: u64 = 1 << 20;
@@ -65,10 +66,13 @@ pub struct Listed {
     pub modified: i64,
     pub size: u64,
     pub meta: Option<Meta>,
+    /// The save's career type; none until [`career_type::typed`] reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub career: Option<career_type::CareerType>,
 }
 
 impl Meta {
-    fn of(p: &gvas::Property) -> Option<Self> {
+    pub(crate) fn of(p: &gvas::Property) -> Option<Self> {
         let text = |name: &str| p.field(name).and_then(Value::str).map(str::to_owned);
         let int = |name: &str| p.field(name).and_then(Value::int);
         Some(Self {
@@ -255,6 +259,7 @@ pub fn list(dir: &Path) -> Vec<Listed> {
                     .map_or(0, |d| d.as_secs() as i64),
                 size: stat.len(),
                 meta: gvas.get(META, 0).and_then(Meta::of),
+                career: None,
                 path,
             })
         })
