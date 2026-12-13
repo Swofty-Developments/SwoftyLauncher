@@ -180,6 +180,35 @@ pub(crate) enum CareerCommand {
         dir: Option<PathBuf>,
     },
     #[command(
+        about = "Add a round at a track (a stock track may be there twice) on --date of the current season, in any season state, and write the save back after a backup. A custom track's slot is made ready first"
+    )]
+    AddRound {
+        save: String,
+        #[arg(help = "The track: its id or its name, a custom track's included")]
+        track: String,
+        #[arg(long, help = "The race day as YYYY-MM-DD; a Saturday or Sunday")]
+        date: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(about = "Take a round that hasn't started off the current season and write the save back after a backup")]
+    RemoveRound {
+        save: String,
+        race: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Move the rounds a track addon of the old kind left at Sochi (16) or Paul Ricard (8) to the addon's own id, after a backup; --pick SLOT=ID answers a slot more than one addon had"
+    )]
+    MigrateSlots {
+        save: String,
+        #[arg(long, help = "SLOT=ID, e.g. 8=44 for Saudi Arabia Reverse")]
+        pick: Vec<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
         about = "Ready a save for races in an installed track addon's slot: give it the slot's rows a career started with that addon on has, keeping the career's own, then write it back after a backup"
     )]
     PrepareTrack {
@@ -554,6 +583,52 @@ impl Execute for CareerCommand {
                     .transpose()?;
                 let made = career.add_race(track, day)?;
                 write(root, &mut career, &made)?;
+            }
+            Self::AddRound {
+                save,
+                track,
+                date,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let customs = swap::customs(root);
+                career.name_tracks(&customs)?;
+                let track = choice_id(&career.swap_offer(&customs)?, &track)?;
+                let day = names::day(&date).with_context(|| format!("{date} is not a YYYY-MM-DD date"))?;
+                let (race, made) = career.add_round(track, day, &customs)?;
+                println!("round added: race {race}");
+                write(root, &mut career, &made)?;
+            }
+            Self::RemoveRound { save, race, dir } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let made = career.remove_round(race)?;
+                write(root, &mut career, &made)?;
+            }
+            Self::MigrateSlots { save, pick, dir } => {
+                let path = locate(&save, dir)?;
+                let answers = pick
+                    .iter()
+                    .map(|p| {
+                        let (a, b) = p.split_once('=').with_context(|| format!("{p} is not SLOT=ID"))?;
+                        Ok((a.parse::<i64>()?, b.parse::<i64>()?))
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?;
+                let done = careers::migrate_stock_slot_rounds(root, &path, &answers)?;
+                for (race, from, to) in &done.moved {
+                    println!("race {race}: track {from} -> {to}");
+                }
+                for q in &done.questions {
+                    let options: Vec<String> = q.options.iter().map(|o| format!("{}={} ({})", q.slot, o.to, o.name)).collect();
+                    println!("slot {} (races {:?}) is ambiguous: --pick one of {}", q.slot, q.races, options.join(", "));
+                }
+                if !done.waiting.is_empty() {
+                    println!("weekend started, left for later: {:?}", done.waiting);
+                }
+                if let Some(b) = done.backup {
+                    println!("backup: {}", b.display());
+                }
             }
             Self::PrepareTrack { save, addon, dir } => {
                 let path = locate(&save, dir)?;
