@@ -584,6 +584,14 @@ jobs:
           touch "$RUNNER_TEMP/ccache.mark"
           native/build.sh
 
+      # The release packs these two into native/f1_manager_24/ (release.yml); one part builds and checks them here
+      # so a change that breaks them shows before a tag.
+      - name: Build and check F1 Manager 2024 native
+        if: matrix.part == 'host'
+        run: |
+          native/f1m/build.sh
+          python3 native/f1m/tools/check_dist.py native/dist-f1m
+
       # Ubuntu installs wineserver beside Wine's libraries rather than on PATH, where the Wine test looks for it.
       - name: Disk space, Wine and Xvfb
         if: matrix.part != 'host'
