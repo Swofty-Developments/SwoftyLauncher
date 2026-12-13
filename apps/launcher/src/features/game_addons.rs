@@ -713,7 +713,10 @@ mod tests {
         let slot = Conflict {
             registry: "track".into(),
             target: "sochi".into(),
-            addons: vec!["swofty.f1m-bahrain-reverse".into(), "twilight.f1m-bahrain-reverse".into()],
+            addons: vec![
+                "swofty.f1m-bahrain-reverse".into(),
+                "twilight.f1m-bahrain-reverse".into(),
+            ],
             winner: "twilight.f1m-bahrain-reverse".into(),
             by: Won::LoadOrder,
         };
