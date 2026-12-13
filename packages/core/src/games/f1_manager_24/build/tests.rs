@@ -1318,7 +1318,7 @@ fn element_schema() -> Value {
     json!({
         "type": "object",
         "required": ["mode"],
-        "properties": { "mode": { "enum": ["replace", "hide"] }, "component": { "type": "string" } },
+        "properties": { "mode": { "enum": ["replace", "hide"] }, "component": { "type": "string" }, "when": { "type": "object" } },
         "additionalProperties": false
     })
 }
@@ -2460,4 +2460,68 @@ fn a_legacy_database_file_a_db_record_names_is_not_also_applied_to_the_stock_dat
     );
     assert_eq!(career[0].1, "9");
     assert_eq!(career[1].1, "57");
+}
+
+#[test]
+fn records_for_disjoint_career_types_do_not_conflict_but_overlapping_or_unscoped_ones_do() {
+    let tower = |id: &str, careers: Option<Value>| {
+        let mut r = json!({ "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": id } });
+        if let Some(c) = careers {
+            r["when"] = json!({ "career": c });
+        }
+        r
+    };
+    let go = |name: &str, claims: &[(&str, Option<Value>)]| {
+        let t = Tree::new(name);
+        let mut ids = Vec::new();
+        for (id, careers) in claims {
+            t.addon(id, "ui".into(), Value::Null);
+            let year = id.trim_start_matches("s.").to_owned();
+            record_file(
+                &t,
+                id,
+                "r.json",
+                json!([
+                    { "registry": "career", "key": year, "data": { "name": year, "year": year.parse::<i64>().unwrap(), "art": { "card": "c.png" } } },
+                    tower(id, careers.clone())
+                ]),
+            );
+            ids.push(*id);
+        }
+        t.enable(&ids);
+        let mut std_lib = std_of(None);
+        std_lib.schemas.insert("ui.element", element_schema());
+        let built = run_std(&t, &FakeStock::pages(), &std_lib);
+        let pak = read_pak(&built.files[0].src);
+        let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+        let n = registry.records.get("ui.element").map_or(0, Vec::len);
+        assert!(
+            n > 0,
+            "{:?} {:?}",
+            built.warnings,
+            registry.records.keys().collect::<Vec<_>>()
+        );
+        (built, n)
+    };
+    let (built, kept) = go(
+        "career-disjoint",
+        &[("s.2021", Some(json!("2021"))), ("s.2022", Some(json!("2022")))],
+    );
+    assert!(built.conflicts.is_empty(), "{:?}", built.conflicts);
+    assert_eq!(kept, 2);
+
+    let (built, _) = go(
+        "career-overlap",
+        &[
+            ("s.2021", Some(json!("2021"))),
+            ("s.2022", Some(json!(["2022", "s.2022/2022"]))),
+        ],
+    );
+    assert!(built.conflicts.is_empty());
+    let (built, _) = go(
+        "career-unscoped",
+        &[("s.2021", Some(json!("2021"))), ("s.2022", None)],
+    );
+    assert_eq!(built.conflicts.len(), 1);
+    assert_eq!(built.conflicts[0].winner, "s.2022");
 }

@@ -589,7 +589,23 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
     }
     let mut out = vec![true; kept.len()];
     let mut conflicts = Vec::new();
-    for ((registry, target), group) in groups.into_iter().filter(|(_, g)| g.len() > 1) {
+    let alone = |a: &Record, b: &Record| {
+        let (x, y) = (a.careers(), b.careers());
+        !x.is_empty() && !y.is_empty() && !x.iter().any(|c| y.contains(c))
+    };
+    let mut claimed: Vec<((String, String), Vec<usize>)> = Vec::new();
+    for (key, group) in groups {
+        let mut parts: Vec<Vec<usize>> = Vec::new();
+        for i in group {
+            let (hit, rest): (Vec<_>, Vec<_>) = parts
+                .into_iter()
+                .partition(|p| p.iter().any(|&j| !alone(&kept[i], &kept[j])));
+            parts = rest;
+            parts.push(hit.into_iter().flatten().chain([i]).collect());
+        }
+        claimed.extend(parts.into_iter().map(|p| (key.clone(), p)));
+    }
+    for ((registry, target), group) in claimed.into_iter().filter(|(_, g)| g.len() > 1) {
         let claims: Vec<(&str, i64, (usize, usize))> = group
             .iter()
             .map(|&i| (kept[i].addon.as_str(), kept[i].priority, kept[i].order))
