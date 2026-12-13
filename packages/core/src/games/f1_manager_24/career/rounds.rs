@@ -8,6 +8,9 @@ use super::edit::Writer;
 use super::swap::Custom;
 use crate::Result;
 
+/// The most rounds a season may have for now; the lane that proves it in game sets the real number.
+pub const MAX_ROUNDS: i64 = 40;
+
 /// A track's free days: every day of the current season a round can still go on, and the one nearest the week the
 /// game usually races the track.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,5 +30,5 @@ pub fn free_days(db: &Db, track: i64, custom: Option<&Custom>) -> Result<Free> {
 /// track follows the template of the stock track it is built on. Gives the new race's id.
 pub fn add_round(w: &mut Writer, track: i64, day: i64, custom: Option<&Custom>) -> Result<i64> {
     let like = custom.map(|c| (c.base, c.track.name.as_str()));
-    calendar::add_with(w, track, Some(day), like)
+    calendar::add_with(w, track, Some(day), like, MAX_ROUNDS)
 }

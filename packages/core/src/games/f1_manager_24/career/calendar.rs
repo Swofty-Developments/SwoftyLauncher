@@ -296,12 +296,18 @@ pub(super) fn keep_order(db: &Db) -> Result<()> {
 /// `day` is `None`, with the weather of the game's template for it.
 /// Gives the race's id.
 pub(super) fn add(w: &mut Writer, track: i64, day: Option<i64>) -> Result<i64> {
-    add_with(w, track, day, None)
+    add_with(w, track, day, None, MAX_RACES)
 }
 
 /// [`add`] for a track whose weekend and weather come from another track's template: `like` is that track and the
 /// name the round shows, for a custom track built on a stock one.
-pub(super) fn add_with(w: &mut Writer, track: i64, day: Option<i64>, like: Option<(i64, &str)>) -> Result<i64> {
+pub(super) fn add_with(
+    w: &mut Writer,
+    track: i64,
+    day: Option<i64>,
+    like: Option<(i64, &str)>,
+    most: i64,
+) -> Result<i64> {
     let db = w.db();
     let season = current_season(db)?;
     if let Some(why) = fixed(db, season)? {
@@ -330,7 +336,7 @@ pub(super) fn add_with(w: &mut Writer, track: i64, day: Option<i64>, like: Optio
             r.get(0)
         })
         .map_err(sql)?;
-    if races >= MAX_RACES {
+    if races >= most {
         return Err(Error::Other(format!(
             "the {season} calendar has {races} races, the most the game runs: take one off first"
         )));

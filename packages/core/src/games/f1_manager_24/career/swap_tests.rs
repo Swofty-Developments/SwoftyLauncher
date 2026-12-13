@@ -423,7 +423,7 @@ fn a_round_and_a_choice_name_their_country_for_a_search() {
 fn a_custom_track_is_added_as_a_new_round_on_a_free_day_and_takes_no_round_place() {
     let path = save_with(
         "swap-add",
-        &format!("{TRACK_ROWS}UPDATE Races SET State = 0; DELETE FROM Races WHERE RaceID = 5;"),
+        &format!("{TRACK_ROWS}UPDATE Races SET State = 0; DELETE FROM Races_Results; DELETE FROM Races WHERE RaceID = 5;"),
     );
     let mut career = Career::open(&path).unwrap();
     let customs = [monaco_reverse()];
