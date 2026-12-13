@@ -515,6 +515,13 @@ pub fn read_grant(game_dir: &Path) -> Option<Grant> {
     crate::read_json(&grant_path(game_dir)).ok()
 }
 
+/// The copy's session grant while a live session holds it: it reads, it was not issued after `now` (beyond the
+/// same 5 minutes of clock skew a start allows), it has not expired, and it grants at least one capability. The build
+/// arms the multiplayer addon's `native` list only then.
+pub fn live_grant(game_dir: &Path, now: i64) -> Option<Grant> {
+    read_grant(game_dir).filter(|g| g.issued <= now + 300 && g.expires > now && !g.capabilities.is_empty())
+}
+
 /// Writes `session.json` for a start the launcher makes at `now` with the session folder `session`: the grant the
 /// multiplayer module wrote for this start, when one was written within [`GRANT_PICKUP`] and hasn't expired, else
 /// a grant of nothing; either way naming `session` for the core's log. Gives its path, for the start to take out

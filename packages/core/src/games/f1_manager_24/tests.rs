@@ -1666,6 +1666,27 @@ fn a_session_grant_takes_only_session_scoped_capabilities_and_goes_stale() {
 }
 
 #[test]
+fn a_live_grant_is_a_fresh_grant_of_something() {
+    let t = Tree::new("native-live-grant");
+    let game = game(&t);
+    let now = 1_800_000_000;
+    assert!(native::live_grant(&game, now).is_none(), "missing");
+    let written = native::write_grant(&game, &["race.control"], Some("r1"), now, 3600).unwrap();
+    let live = native::live_grant(&game, now + 10).expect("fresh");
+    assert_eq!(live.nonce, written.nonce);
+    assert_eq!(live.capabilities, ["race.control"]);
+    assert!(native::live_grant(&game, now + 3600).is_none(), "expired");
+    assert!(
+        native::live_grant(&game, now - 3600).is_none(),
+        "issued an hour after the clock"
+    );
+    native::write_grant(&game, &[], None, now, 3600).unwrap();
+    assert!(native::live_grant(&game, now + 10).is_none(), "empty");
+    std::fs::write(native::grant_path(&game), "{not json").unwrap();
+    assert!(native::live_grant(&game, now + 10).is_none(), "unreadable");
+}
+
+#[test]
 fn the_launch_option_gets_the_version_override_once() {
     let cases = [
         ("", "WINEDLLOVERRIDES=\"version=n,b\" %command%"),
