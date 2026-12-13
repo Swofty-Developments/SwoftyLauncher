@@ -365,10 +365,19 @@ impl Shell {
         };
         let kept = self.stock_removals(m);
         let native = self.side_native(&id);
+        let not_ready = self.side_not_ready(&id);
         h_flex()
             .flex_shrink_0()
             .gap(px(4.))
             .justify_end()
+            .when(!not_ready.is_empty(), |d| {
+                let why = not_ready.join("\n");
+                d.child(
+                    pill(IconName::TriangleAlert, tr("Not ready"), p.warning)
+                        .id(SharedString::from(format!("not-ready-{id}")))
+                        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
+                )
+            })
             .when(!native.is_empty(), |d| {
                 let why = trf!(
                     "Native game access ({list}): places files in the game folder",

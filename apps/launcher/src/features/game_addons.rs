@@ -17,7 +17,7 @@ use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::addons::builtin::CORE_ID;
-use swofty_core::games::{Conflict, CoreOption, Won};
+use swofty_core::games::{Conflict, CoreOption, NotReady, Setup, Won};
 use swofty_core::manifest::OptionType;
 use swofty_i18n::{tr, trf};
 
@@ -399,6 +399,15 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    /// Why the side game's addon `id` isn't ready to play, though it is whole, a line each, for its row.
+    pub(crate) fn side_not_ready(&self, id: &str) -> Vec<String> {
+        self.games
+            .side()
+            .and_then(|side| side.listing.addons.iter().find(|a| a.manifest.id == id))
+            .map(|a| a.not_ready.iter().map(not_ready_text).collect())
+            .unwrap_or_default()
+    }
+
     /// The warnings of the addon `id`'s conflicts in the last build, for its row: the ones it loses and the track
     /// slots it shares.
     pub(crate) fn side_warnings(&self, id: &str) -> Vec<String> {
@@ -551,6 +560,21 @@ fn words(id: &str) -> String {
         .replace(['_', '-'], " ")
 }
 
+/// What the Library says on an addon that isn't ready to play: a track in a stock track's own slot replaces that
+/// track in every career, and a track with an id of its own needs what this launcher doesn't have yet.
+fn not_ready_text(why: &NotReady) -> String {
+    match why {
+        NotReady::StockTrack(slot) => trf!(
+            "Not ready: it replaces {track} in every career, the ones you have too",
+            track = title(&words(slot))
+        ),
+        NotReady::NewTrackId(id) => trf!(
+            "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet",
+            id = id
+        ),
+    }
+}
+
 /// `words` with each word's first letter upper case: a track slot's id reads "Paul Ricard".
 fn title(words: &str) -> String {
     words
@@ -579,7 +603,8 @@ fn lower_first(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConflictLine, conflict_lines, conflict_thing};
+    use super::{ConflictLine, conflict_lines, conflict_thing, not_ready_text};
+    use swofty_core::games::NotReady;
     use swofty_core::games::{Conflict, Won};
 
     fn conflict(registry: &str, target: &str) -> Conflict {
@@ -590,6 +615,18 @@ mod tests {
             winner: "b".into(),
             by: Won::LoadOrder,
         }
+    }
+
+    #[test]
+    fn a_track_in_a_stock_slot_is_not_ready() {
+        assert_eq!(
+            not_ready_text(&NotReady::StockTrack("spa_francorchamps".into())),
+            "Not ready: it replaces Spa Francorchamps in every career, the ones you have too"
+        );
+        assert_eq!(
+            not_ready_text(&NotReady::NewTrackId(29)),
+            "Not ready: its track has the id 29 of its own, which this launcher can't add to the game yet"
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! and pictures become `string` and `image` records for the runtime. Records come in settled: one per slot.
 
 pub mod assets;
+pub mod careers;
 pub mod component;
 pub mod generate;
 pub mod reverse;
@@ -15,6 +16,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::path::{Component as PathPart, Path};
+use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +27,7 @@ use super::build::apply::{Applier, Ctx, Out};
 use super::build::container::Package;
 use super::build::records::Record;
 use super::volta::{Change, Named, Set};
+use crate::games::NotReady;
 use crate::{Error, Result};
 
 /// One of the game's track slots: `Races_Tracks.TrackID`, which is also the `ERaceTrack` value and the UI's id.
@@ -118,9 +121,61 @@ pub const SLOTS: [Slot; 26] = [
     slot("qatar", 26, "Qatar", "Qatar", "Qatar", true),
 ];
 
+/// `ERaceTrack::COUNT`, the first id past the game's stock tracks: a name the game's enum has, so a track there needs
+/// nothing native.
+pub const COUNT_ID: u32 = 27;
+/// `ERaceTrack_MAX`, the fallback the game's track maps keep an entry for: never a track's id.
+pub const MAX_ID: u32 = 28;
+/// The highest id a track can have: a save's description keeps the next race's track in a signed byte.
+pub const LAST_ID: u32 = 127;
+/// Whether this launcher builds tracks with an id of their own (`"slot": "new"`). The game knows ids past [`MAX_ID`]
+/// only through Swofty Std native's `track.slots`, which the build arms with each such track's name and id, and
+/// neither that nor a track at [`COUNT_ID`] is proven in game yet. Until then such a track is left out whole, and the
+/// Library shows its addon as not ready.
+pub const NEW_SLOTS: bool = false;
+
+/// The slots past the stock tracks made so far, by id; each is made once and kept.
+static NEW: Mutex<BTreeMap<u32, &'static Slot>> = Mutex::new(BTreeMap::new());
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
 impl Slot {
     pub fn by_key(key: &str) -> Option<&'static Slot> {
         SLOTS.iter().find(|s| s.key == key)
+    }
+
+    /// The slot past the stock tracks with the id `id`: [`COUNT_ID`] is the enum's own `COUNT`, the ids after
+    /// [`MAX_ID`] up to [`LAST_ID`] are `Swofty<id>`. Each has a level of its own under its name.
+    pub fn new_id(id: u32) -> Option<&'static Slot> {
+        let name = match id {
+            COUNT_ID => "COUNT".to_owned(),
+            id if (MAX_ID + 1..=LAST_ID).contains(&id) => format!("Swofty{id}"),
+            _ => return None,
+        };
+        let mut made = NEW.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(*made.entry(id).or_insert_with(|| {
+            let name = leak(name);
+            Box::leak(Box::new(Slot {
+                key: leak(format!("new_{id}")),
+                id,
+                name,
+                folder: name,
+                ui: name,
+                raced: false,
+            }))
+        }))
+    }
+
+    /// It is past the game's stock tracks, so the game's own data has no entry for it.
+    pub fn is_new(&self) -> bool {
+        self.id >= COUNT_ID
+    }
+
+    /// The game knows it only through Swofty Std native's `track.slots`.
+    pub fn native(&self) -> bool {
+        self.id > MAX_ID
     }
 
     /// Its level's package name.
@@ -132,6 +187,44 @@ impl Slot {
     pub fn level(&self) -> String {
         format!("F1Manager24/Content/Circuits/{0}/Lvl_{0}.umap", self.folder)
     }
+}
+
+/// Why the `track` records of the addon folder `dir` aren't ready to play: a track in a stock track's own slot takes
+/// its place in every career, the ones the player already has too, and a track with an id of its own needs what this
+/// launcher doesn't have yet ([`NEW_SLOTS`]). In slot order, each once.
+pub fn not_ready(dir: &Path) -> Vec<NotReady> {
+    let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(u32, NotReady)> = Vec::new();
+    for file in files.flatten().map(|f| f.path()) {
+        if !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")) {
+            continue;
+        }
+        let Ok(doc) = crate::read_json::<Value>(&file) else {
+            continue;
+        };
+        let records = doc.get("records").and_then(Value::as_array).into_iter().flatten();
+        for r in records.filter(|r| r.get("registry").and_then(Value::as_str) == Some("track")) {
+            let data = r.get("data");
+            let why = match data.and_then(|d| d.get("slot")).and_then(Value::as_str) {
+                Some("new") if !NEW_SLOTS => {
+                    let id = data
+                        .and_then(|d| d.get("id"))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0) as u32;
+                    Some((id, NotReady::NewTrackId(id)))
+                }
+                Some(key) => Slot::by_key(key)
+                    .filter(|s| s.raced)
+                    .map(|s| (s.id, NotReady::StockTrack(s.key.to_owned()))),
+                None => None,
+            };
+            out.extend(why.filter(|w| !out.contains(w)));
+        }
+    }
+    out.sort_by_key(|w| w.0);
+    out.into_iter().map(|w| w.1).collect()
 }
 
 /// The picture variants of `TrackUtil.getTrackImage`, in its `TrackImage` order: the record's field, the runtime's
@@ -167,10 +260,19 @@ const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrac
 /// record and the safety car chance.
 const CAREER_COLUMNS: &str = "FastestLap, FastestLapDriverID, FastestLapYear, SafetyCarChance";
 
+/// The Races_Tracks columns a slot past the stock tracks takes from its base when its row is made: all but its id and
+/// name. The rest is set as for any slot.
+const NEW_ROW: &str = "CountryID, Laps, FirstRace, ProfileText, TrackLength, TypeOfTrack, FastestLap, \
+     FastestLapDriverID, LastWinner, LastPolePosition, MostWins, FastestLapYear, SafetyCarChance, PitLaneTimeLoss, \
+     GreenFlagTimeLoss, SafetyCarTimeLoss, StartFinishLineOffset, SprintLaps, IsF2Race, IsF3Race";
+
 /// A `track` record's data, as `games/f1_manager_24/std/schemas/track.json` describes it.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Track {
     pub slot: String,
+    /// The track's own id, for `"slot": "new"`.
+    #[serde(default)]
+    pub id: Option<u32>,
     pub base: String,
     #[serde(default)]
     pub layout: Option<String>,
@@ -284,8 +386,15 @@ impl Track {
 
     /// Its slot and its base track, which has to be a stock track with a level.
     pub fn slots(&self) -> Result<(&'static Slot, &'static Slot)> {
-        let slot =
-            Slot::by_key(&self.slot).ok_or_else(|| Error::Other(format!("no slot \"{}\"", self.slot)))?;
+        let slot = match self.slot.as_str() {
+            "new" => self.id.and_then(Slot::new_id).ok_or_else(|| {
+                Error::Other(format!(
+                    "\"slot\": \"new\" needs an \"id\" of {COUNT_ID}, or {} to {LAST_ID}",
+                    MAX_ID + 1
+                ))
+            })?,
+            key => Slot::by_key(key).ok_or_else(|| Error::Other(format!("no slot \"{key}\"")))?,
+        };
         let base = Slot::by_key(&self.base)
             .filter(|b| b.raced)
             .ok_or_else(|| Error::Other(format!("no stock track \"{}\" to build from", self.base)))?;
@@ -324,6 +433,11 @@ impl Applier for Tracks {
         let mut planned = Vec::new();
         for r in records {
             match plan(r, cx) {
+                Ok(p) if p.slot.is_new() && !NEW_SLOTS => out.warnings.push(format!(
+                    "{}: {}: track {} is left out: its id {} is past the game's own, and this launcher doesn't add \
+                     tracks there yet",
+                    r.addon, r.file, r.key, p.slot.id
+                )),
                 Ok(p) => planned.push(p),
                 Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
@@ -399,6 +513,9 @@ impl Applier for Tracks {
         for p in &built {
             pictures(p, out);
             names(p, out);
+            if p.slot.native() {
+                out.track_slots.push((p.slot.name.to_owned(), p.slot.id));
+            }
             out.lines.push(format!(
                 "track: {} \"{}\" in the {} slot, built from {} ({})",
                 p.record.id,
@@ -598,6 +715,16 @@ fn slot_changes(
 ) -> Vec<(String, Change)> {
     let (id, from) = (slot.id, base.id);
     let mut out = Vec::new();
+    if slot.is_new() {
+        out.push((
+            "races_tracks_row".to_owned(),
+            Change::Sql(vec![format!(
+                "INSERT OR IGNORE INTO Races_Tracks (TrackID, Name, {NEW_ROW}) SELECT {id}, '{}', {NEW_ROW} \
+                 FROM Races_Tracks WHERE TrackID = {from}",
+                slot.name
+            )]),
+        ));
+    }
     if slot != base {
         let copy = |columns: &str, unless: &str| {
             format!(

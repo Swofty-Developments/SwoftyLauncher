@@ -12,7 +12,7 @@
   "additionalProperties": false,
   "properties": {
     "slot": {
-      "description": "The slot the track takes: `sochi` and `paul_ricard` are free (not in the stock calendar); any other stock track id replaces that track.",
+      "description": "The slot the track takes: `sochi` and `paul_ricard` are free (not in the stock calendar); any other stock track id replaces that track; `new` gives the track an id of its own (`id`).",
       "enum": [
         "albert_park",
         "bahrain",
@@ -39,8 +39,16 @@
         "zandvoort",
         "imola",
         "vegas",
-        "qatar"
+        "qatar",
+        "new"
       ]
+    },
+    "id": {
+      "description": "The track's own id, with `\"slot\": \"new\"`: 27, or 29 to 127. Keep it the same in every version of the addon, since careers keep their races by it. Ids past 28 are known to the game only through Swofty Std native's `track.slots` (the addon lists it in `native`). Two tracks with one id are a conflict, as two in one slot are.",
+      "type": "integer",
+      "minimum": 27,
+      "maximum": 127,
+      "not": { "const": 28 }
     },
     "base": {
       "description": "The stock track whose level (scenery, cameras, crowds, lighting) the track is built from. Its race data, database row and art are the defaults for every field left out.",

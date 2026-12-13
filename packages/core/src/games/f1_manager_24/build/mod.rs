@@ -459,6 +459,14 @@ pub fn build(
     );
     built.lines.extend(out.lines.drain(..).chain(merged.lines));
     built
+        .track_slots
+        .extend(out.track_slots.drain(..).filter_map(|(name, id)| {
+            Some(super::native::TrackSlot {
+                name,
+                id: u8::try_from(id).ok()?,
+            })
+        }));
+    built
         .warnings
         .extend(out.warnings.drain(..).chain(merged.warnings));
     let mut packages: Vec<Package> = merged.package.into_iter().collect();

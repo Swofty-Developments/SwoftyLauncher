@@ -252,6 +252,20 @@ impl Folder {
             native: m.native,
         })
     }
+
+    /// Every addon in the folder that reads, on or off, by id.
+    pub fn installed(&self) -> Vec<OnAddon> {
+        let Ok(entries) = std::fs::read_dir(self.dir.join(ADDONS_DIR)) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = entries
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids.iter().filter_map(|id| self.read(id).ok()).collect()
+    }
 }
 
 impl Source for Folder {

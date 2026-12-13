@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
 use super::native;
-use super::{bridge, build};
+use super::{bridge, build, tracks};
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::games::{Followed, How, Note, Process, Serving, Setup, Started};
 use crate::platform::ClientNote;
@@ -160,6 +160,17 @@ pub trait Host {
             poll: client::POLL_INTERVAL,
         }
     }
+    /// The game's saves folder, whose careers at risk a start names in its log ([`careers_at_risk`]); none skips
+    /// them.
+    fn saves(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// The careers in the game's saves folder that race in a free track slot no track addon on in `root` takes
+/// ([`tracks::careers::at_risk`]).
+pub fn careers_at_risk(root: &Path) -> Vec<crate::games::CareerAtRisk> {
+    super::saves::folder().map_or_else(Vec::new, |saves| tracks::careers::at_risk(root, &saves))
 }
 
 /// This computer.
@@ -200,6 +211,10 @@ impl Host for Here {
 
     fn launching(&mut self) -> bool {
         client::running_app() == Some(APP_ID)
+    }
+
+    fn saves(&self) -> Option<PathBuf> {
+        super::saves::folder()
     }
 }
 
@@ -381,6 +396,11 @@ pub fn start_with(
 ) -> Result<Started> {
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
+    }
+    if let Some(saves) = host.saves() {
+        for a in tracks::careers::at_risk(root, &saves) {
+            note(ClientNote::Log(format!("warning: {}", tracks::careers::line(&a))));
+        }
     }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
@@ -738,6 +758,11 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
         lines.push(format!("refuse: {}", build::refusal(&built.problems, &summary)));
         return Ok(lines);
     }
+    lines.extend(
+        careers_at_risk(root)
+            .iter()
+            .map(|a| format!("warning: {}", tracks::careers::line(a))),
+    );
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
     for p in &built.files {

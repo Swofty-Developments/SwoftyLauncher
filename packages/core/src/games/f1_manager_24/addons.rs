@@ -51,6 +51,10 @@ impl Shelved for Manifest {
         Manifest::listing(self)
     }
 
+    fn not_ready(&self, dir: &Path) -> Vec<crate::games::NotReady> {
+        super::tracks::not_ready(dir)
+    }
+
     fn conflicts(dir: &Path) -> Vec<Conflict> {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }

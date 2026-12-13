@@ -60,6 +60,10 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     fn level_content(&self) -> bool {
         false
     }
+    /// Why the addon in `dir` isn't ready to play, though it is whole: the Library shows it as not ready.
+    fn not_ready(&self, _dir: &Path) -> Vec<crate::games::NotReady> {
+        Vec::new()
+    }
 
     /// The conflicts between the addons that the last build of the game's folder in the data folder, `dir`, found.
     fn conflicts(_dir: &Path) -> Vec<Conflict> {
@@ -530,6 +534,7 @@ pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
         dir: a.dir.clone(),
         enabled: a.enabled,
         level_content: a.manifest.level_content(),
+        not_ready: a.manifest.not_ready(&a.dir),
         native: a.manifest.native(),
     }
 }

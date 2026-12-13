@@ -162,6 +162,10 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {
+        play::careers_at_risk(root)
+    }
+
     fn waits_for_exit(&self, root: &Path) -> bool {
         play::waits(root)
     }

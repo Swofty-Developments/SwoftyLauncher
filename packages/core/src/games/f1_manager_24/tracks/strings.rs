@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use swofty_formats::unreal::locres::{Entry, LocMeta, LocRes};
+use swofty_formats::unreal::locres::{Entry, LocMeta, LocRes, key_hash};
 
 use super::super::build::stock::Stock;
 use super::Track;
@@ -39,7 +39,8 @@ pub fn path(culture: &str) -> String {
 
 /// The `Volta.locres` of `cultures` with the built slots' names, by culture. A culture the record has no text for
 /// takes its English; a country or city the record leaves out is the base track's in that culture. A culture without
-/// one of the keys gets it with the native culture's hashes. Each derived file is kept in `cache` by what it was
+/// one of the keys gets it with the native culture's hashes; a key no culture has (a slot past the stock tracks) is a
+/// copy of the base's with its own key and key hash. Each derived file is kept in `cache` by what it was
 /// made from, so a build that changes nothing it reads takes it from there.
 pub fn localized(
     tracks: &[Named],
@@ -95,10 +96,18 @@ pub fn localized(
                     None => continue,
                 };
                 let key = format!("{prefix}_{slot}");
-                if !res.set("", &key, &text)
-                    && let Some(e) = native.get("", &key)
-                {
-                    res.insert(Entry { text, ..e.clone() });
+                if res.set("", &key, &text) {
+                    continue;
+                }
+                let like = native.get("", &key).cloned().or_else(|| {
+                    native.get("", &format!("{prefix}_{base}")).map(|e| Entry {
+                        key_hash: key_hash(native.version, &key),
+                        key: key.clone(),
+                        ..e.clone()
+                    })
+                });
+                if let Some(e) = like {
+                    res.insert(Entry { text, ..e });
                 }
             }
         }

@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use swofty_formats::unreal::iostore::StoreEntry;
-use swofty_formats::unreal::locres::{Entry, LocRes};
+use swofty_formats::unreal::locres::{Entry, LocMeta, LocRes, key_hash};
 use swofty_formats::unreal::zen::Package as Zen;
 
 use super::*;
+use crate::games::NotReady;
 use crate::games::f1_manager_24::build::addons::Kind;
 use crate::games::f1_manager_24::build::records::Resolved;
 use crate::games::f1_manager_24::build::stock::{self, Paks, Stock};
@@ -93,7 +94,12 @@ fn keys(v: &Value) -> Vec<String> {
 fn the_slots_are_the_schemas_in_id_order() {
     let schema = schema();
     let p = &schema["properties"];
-    let all: Vec<String> = SLOTS.iter().map(|s| s.key.to_owned()).collect();
+    let all: Vec<String> = SLOTS
+        .iter()
+        .map(|s| s.key)
+        .chain(["new"])
+        .map(str::to_owned)
+        .collect();
     let raced: Vec<String> = SLOTS
         .iter()
         .filter(|s| s.raced)
@@ -120,6 +126,35 @@ fn a_slot_names_its_level() {
         "F1Manager24/Content/Circuits/GillesVilleneuve/Lvl_GillesVilleneuve.umap"
     );
     assert_eq!(Slot::by_key("nowhere"), None);
+}
+
+#[test]
+fn a_new_id_is_count_or_a_swofty_name_with_its_own_level() {
+    let count = Slot::new_id(COUNT_ID).unwrap();
+    assert_eq!((count.name, count.key, count.raced), ("COUNT", "new_27", false));
+    assert!(count.is_new() && !count.native());
+    let s = Slot::new_id(29).unwrap();
+    assert_eq!(s.name, "Swofty29");
+    assert_eq!(s.package(), "/Game/Circuits/Swofty29/Lvl_Swofty29");
+    assert!(s.native());
+    assert!(std::ptr::eq(s, Slot::new_id(29).unwrap()));
+    assert_eq!(Slot::new_id(LAST_ID).unwrap().name, "Swofty127");
+    for no in [0, 26, MAX_ID, LAST_ID + 1] {
+        assert_eq!(Slot::new_id(no), None, "{no}");
+    }
+    let track = |v: Value| {
+        serde_json::from_value::<Track>(v)
+            .unwrap()
+            .slots()
+            .map(|(s, _)| s.id)
+    };
+    assert_eq!(
+        track(json!({ "slot": "new", "id": 29, "base": "bahrain", "name": "T" })).unwrap(),
+        29
+    );
+    assert!(track(json!({ "slot": "new", "base": "bahrain", "name": "T" })).is_err());
+    assert!(track(json!({ "slot": "new", "id": 28, "base": "bahrain", "name": "T" })).is_err());
+    assert!(!SLOTS.iter().any(Slot::is_new));
 }
 
 #[test]
@@ -978,4 +1013,216 @@ fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
     let line = component::Component::parse(zen.export_data(at).unwrap()).unwrap();
     assert!(line.track_nodes < 100, "{}", line.track_nodes);
     assert_eq!(line.pit_nodes, 17);
+}
+
+fn career_db(dir: &Dir, sql: &str) -> Vec<u8> {
+    let path = dir.0.join("career.db");
+    std::fs::remove_file(&path).ok();
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Player_State (CurrentSeason INTEGER);
+         INSERT INTO Player_State VALUES (2025);
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, Day INTEGER, TrackID INTEGER, State INTEGER);
+         CREATE TABLE Races_Templates (TrackID INTEGER, Disabled INTEGER);
+         INSERT INTO Races VALUES (11, 2021, 44300, 8, 2), (18, 2021, 44400, 16, 0), (94, 2022, 44700, 8, 2),
+             (150, 2025, 45700, 1, 2), (151, 2025, 45714, 3, 0), (152, 2025, 45728, 5, 0);",
+    )
+    .unwrap();
+    c.execute_batch(sql).unwrap();
+    drop(c);
+    std::fs::read(&path).unwrap()
+}
+
+#[test]
+fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_is_on() {
+    let dir = Dir::new("unrun");
+    let open = |bytes: Vec<u8>| {
+        let path = dir.0.join("open.db");
+        std::fs::write(&path, bytes).unwrap();
+        Connection::open(path).unwrap()
+    };
+    let stock = open(career_db(
+        &dir,
+        "INSERT INTO Races_Templates VALUES (2, 0), (16, 1);",
+    ));
+    assert_eq!(careers::unrun(&stock).unwrap(), vec![]);
+    let swapped = open(career_db(
+        &dir,
+        "UPDATE Races SET TrackID = 16 WHERE RaceID = 152; UPDATE Races SET TrackID = 8, State = 1 WHERE RaceID = 151;
+         INSERT INTO Races VALUES (160, 2025, 45800, 16, 0), (161, 2025, 45690, 16, 2);
+         INSERT INTO Races_Templates VALUES (2, 1), (16, 0);",
+    ));
+    assert_eq!(
+        careers::unrun(&swapped).unwrap(),
+        vec![
+            careers::Unrun {
+                slot: 8,
+                races: vec![151],
+                round: Some(3),
+                template: false
+            },
+            careers::Unrun {
+                slot: 16,
+                races: vec![152, 160],
+                round: Some(4),
+                template: true
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_career_left_racing_in_a_free_slot_is_at_risk_until_a_track_addon_takes_it() {
+    let dir = Dir::new("at-risk");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(&dir, "UPDATE Races SET TrackID = 16 WHERE RaceID = 151;");
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let addon = |id: &str, slot: &str| {
+        let at = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{at}/swofty.json"),
+            json!({ "id": id, "name": "Bahrain Reverse addon", "version": "0.1.4", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{at}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": "bahrain-reverse",
+                "data": { "slot": slot, "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse" } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    addon("swofty.f1m-bahrain-reverse", "sochi");
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    let found = careers::at_risk_with(&root, &saves, &schemas);
+    assert_eq!(
+        found,
+        vec![crate::games::CareerAtRisk {
+            career: "Test Driver (save2)".into(),
+            save: saves.join("save2.sav"),
+            slot: "sochi".into(),
+            track: Some("Bahrain Reverse".into()),
+            addon: Some((
+                "swofty.f1m-bahrain-reverse".into(),
+                "Bahrain Reverse addon".into()
+            )),
+            round: Some(2),
+            races: vec![151],
+        }]
+    );
+    assert_eq!(
+        careers::line(&found[0]),
+        "career Test Driver (save2) races Bahrain Reverse in round 2, in the Sochi slot no track addon on takes, so \
+         that weekend can't load; turn Bahrain Reverse addon on to play it"
+    );
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["swofty.f1m-bahrain-reverse"]}"#,
+    );
+    assert_eq!(careers::at_risk_with(&root, &saves, &schemas), vec![]);
+    let addons = root.join("games/f1_manager_24/addons");
+    assert_eq!(not_ready(&addons.join("swofty.f1m-bahrain-reverse")), vec![]);
+    addon("swofty.f1m-bahrain-short", "bahrain");
+    assert_eq!(
+        not_ready(&addons.join("swofty.f1m-bahrain-short")),
+        vec![NotReady::StockTrack("bahrain".into())]
+    );
+    dir.file(
+        "data/games/f1_manager_24/addons/swofty.f1m-slot29-test/registry/track.json",
+        json!({ "records": [{ "registry": "track", "key": "slot29",
+            "data": { "slot": "new", "id": 29, "base": "bahrain", "name": "Slot 29 Test" } }] })
+        .to_string()
+        .as_bytes(),
+    );
+    assert_eq!(
+        not_ready(&addons.join("swofty.f1m-slot29-test")),
+        match NEW_SLOTS {
+            true => vec![],
+            false => vec![NotReady::NewTrackId(29)],
+        }
+    );
+}
+
+/// The game's own Bahrain built into the new id 29: both race-sim maps get an entry keyed `ERaceTrack::Swofty29`
+/// (found again by a second build over the first), the track map's pointing at `Lvl_Swofty29`, and the names get keys
+/// of their own with the hash the game's text uses.
+#[test]
+fn the_real_bahrain_gets_entries_and_names_at_a_new_id() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let pairs = [(Slot::new_id(29).unwrap(), Slot::by_key("bahrain").unwrap())];
+    for (rel, merge) in [
+        (
+            assets::TRACK_DATA,
+            assets::track_data as fn(&[u8], &[(&Slot, &Slot)]) -> Result<Vec<u8>>,
+        ),
+        (assets::AUTOGENERATED, assets::autogenerated),
+    ] {
+        let stock = paks.package(rel).unwrap();
+        let built = merge(&stock, &pairs).unwrap();
+        let zen = Zen::parse(&built).unwrap();
+        assert!(zen.names.iter().any(|n| n == "ERaceTrack::Swofty29"), "{rel}");
+        assert_eq!(
+            zen.export_data(0).unwrap().len(),
+            Zen::parse(&stock).unwrap().export_data(0).unwrap().len() + 8 + stock_value(&paks, rel),
+            "{rel}"
+        );
+        assert_eq!(merge(&built, &pairs).unwrap(), built, "{rel}");
+        if rel == assets::TRACK_DATA {
+            assert!(
+                zen.names
+                    .iter()
+                    .any(|n| n == "/Game/Circuits/Swofty29/Lvl_Swofty29")
+            );
+            assert!(zen.names.iter().any(|n| n == "Lvl_Swofty29"));
+        }
+    }
+    let meta = LocMeta::parse(&paks.file(&format!("{}/Volta.locmeta", strings::TARGET)).unwrap()).unwrap();
+    let native = LocRes::parse(
+        &paks
+            .file(&format!("{}/{}", strings::TARGET, meta.native_locres))
+            .unwrap(),
+    )
+    .unwrap();
+    for e in &native.entries {
+        assert_eq!(key_hash(native.version, &e.key), e.key_hash, "{}", e.key);
+    }
+    let dir = Dir::new("new-id-names");
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "new", "id": 29, "base": "bahrain", "layout": "reverse", "name": "Slot 29 Test" }),
+    )
+    .unwrap();
+    let texts =
+        strings::localized(&[(&track, 29, 2)], &paks, strings::Cultures::Player(None), &dir.0).unwrap();
+    let en = LocRes::parse(&texts[0].1).unwrap();
+    let name = en.get("", "TRACK_NAME_29").unwrap();
+    assert_eq!(name.text, "Slot 29 Test");
+    assert_eq!(name.key_hash, key_hash(en.version, "TRACK_NAME_29"));
+    assert!(
+        en.get("", "TRACK_NAME_2")
+            .is_some_and(|e| e.text != "Slot 29 Test")
+    );
+}
+
+/// The size of Bahrain's value in the map of the stock package `rel`: from its key to Shanghai's.
+fn stock_value(paks: &Paks, rel: &str) -> usize {
+    let stock = paks.package(rel).unwrap();
+    let zen = Zen::parse(&stock).unwrap();
+    let data = zen.export_data(0).unwrap();
+    let key = |name: &str| {
+        let idx = zen.names.iter().position(|n| n == name).unwrap() as u32;
+        let mut k = idx.to_le_bytes().to_vec();
+        k.extend_from_slice(&[0; 4]);
+        data.windows(8).position(|w| w == k.as_slice()).unwrap()
+    };
+    key("ERaceTrack::Shanghai") - key("ERaceTrack::Bahrain") - 8
 }

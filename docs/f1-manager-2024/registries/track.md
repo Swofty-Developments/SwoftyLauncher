@@ -52,7 +52,10 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 
 `slot`, `base` and `name` are required. Every other field left out takes the base track's value, or the slot's own.
 
-- **`slot`**: the slot the track takes. `sochi` and `paul_ricard` are free. Any other track id replaces that track. See [Slots](#slots).
+- **`slot`**: the slot the track takes. `sochi` and `paul_ricard` are free. Any other track id replaces that track. `new` gives the track an id of its own. See [Slots](#slots).
+- **`id`**: with `"slot": "new"`, the track's own id: 27, or 29 to 127. Keep it the same in every version of the addon, since careers keep their races by it. Two tracks with one id are a conflict, like two tracks in one slot. An id from 29 up exists in the game only through Swofty Std native's `track.slots`, so the addon lists `track.slots` in its manifest's `native`.
+
+<!-- TODO(docs): "slot": "new" is the track lane's general path (tracks::Slot::new_id; 27 = ERaceTrack::COUNT, 29+ = ERaceTrack::Swofty<id>). Until tracks::NEW_SLOTS is on (it needs re/mp's track.slots in feat and a box proof of 27 and 29), the build leaves such a track out whole and the Library shows "Not ready". Say it works once both proofs pass. -->
 - **`base`**: the stock track whose level the track is built from: scenery, cameras, crowds and lighting. Its race data, database row, weather and art are the defaults. No game file ships in the addon.
 - **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon with a `RaceSimTrackComponent` export's bytes.
 - **`name`**: the track's name, wherever the game shows one (`TRACK_NAME_<id>`).
