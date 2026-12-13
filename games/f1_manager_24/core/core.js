@@ -840,6 +840,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         strings.set("SWOFTY_MENU", { en: "SWOFTY" }, "core");
         for (const rec of r.string)
             own(rec.addon + "#records", bind(rec, () => strings.set(rec.key, rec.data, rec.addon)));
+        images.setNone(baseUrl() + "img/none.svg");
         images.installTracks(modules.TrackUtil);
         images.setGate((id) => tracks.allowed(id));
         tracks.installTrackUtil(modules.TrackUtil);
@@ -850,6 +851,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         for (const rec of r.track) {
             const d = rec.data || {};
             const id = trackIdOf(d);
+            if (id !== null)
+                own(rec.addon + "#records", bind(rec, () => images.customTrack(id, rec.addon)));
             const source = id === null ? null : flagSourceOf(d, id);
             if (source !== null)
                 own(rec.addon + "#records", bind(rec, () => images.flagFrom(id, source, rec.addon)));

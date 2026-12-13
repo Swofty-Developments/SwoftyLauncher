@@ -5,6 +5,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     const VARIANTS = ["small-light", "small-dark", "medium", "large", "large-dark", "minimap", "sectors", "speed", "background"];
     const images = new Map();
     const sources = { flag: new Map(), photos: new Map() };
+    const custom = new Map();
     const COUNTRY_ALIASES = {
         unitedstates: "usa", unitedstatesofamerica: "usa", us: "usa", america: "usa",
         unitedkingdom: "britain", greatbritain: "britain", uk: "britain", england: "britain",
@@ -12,6 +13,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     };
     let stockFlag = null;
     let gate = () => true;
+    let none = null;
 
     function texture(url) {
         return "'" + url + "'";
@@ -43,6 +45,8 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
                     return original.apply(this, args);
                 }
             }
+            if (none && custom.has(Number(arguments[0])))
+                return asTexture ? texture(none) : none;
             return original.apply(this, arguments);
         };
         wrapped.__swofty = true;
@@ -99,6 +103,17 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     function photosFrom(id, source, owner) {
         return takeFrom("photos", id, source, owner);
+    }
+
+    function customTrack(id, owner) {
+        const key = Number(id);
+        const entry = { owner };
+        custom.set(key, entry);
+        return { remove() { if (custom.get(key) === entry) custom.delete(key); } };
+    }
+
+    function setNone(url) {
+        none = url || null;
     }
 
     function setGate(fn) {
@@ -168,6 +183,8 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.flagFrom = flagFrom;
     exports.photosFrom = photosFrom;
     exports.setGate = setGate;
+    exports.customTrack = customTrack;
+    exports.setNone = setNone;
     exports.trackForCountry = trackForCountry;
     exports.find = find;
     exports.removeOwner = removeOwner;
