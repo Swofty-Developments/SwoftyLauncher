@@ -10,7 +10,7 @@ Every Gameface view (`Frontend.html`, `RaceWeekend.html`, `TeamManagement.html`,
 `swofty/registry.json`, applies the runtime registries, installs the SWOFTY menu and starts each addon's entry module
 with its `std` object.
 
-Version **0.3.0**, running std **1.1.0**.
+Version **0.3.0**, running std **1.2.0**.
 
 ## Files
 
@@ -21,7 +21,7 @@ needs to read or patch a stock file.
 
 | Path | What it is |
 |---|---|
-| `core.json` | `{ "core": "0.3.0", "std": "1.1.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
+| `core.json` | `{ "core": "0.3.0", "std": "1.2.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
 | `hook/RequireConfig.js` | The RequireJS config every view loads first: `baseUrl`, `paths.swofty`, `deps: ['swofty/core']` |
 | `core.js` | `swofty/core`: boot, the registry, the records, addon loading, the `std` object |
 | `std.js` | `swofty/std`: `VERSION`, `ready` and `forAddon(id)` for addon modules other than the entry module |
