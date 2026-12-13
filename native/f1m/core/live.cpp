@@ -569,6 +569,66 @@ Status Live::flow_advance_to(int64_t day, Done done)
     return s;
 }
 
+Looks *Live::looks()
+{
+    if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event"))
+        looks_ = std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
+    return looks_.get();
+}
+
+Status Live::looks_apply(std::string json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, json = std::move(json), done = std::move(done)] {
+        Looks *l = looks();
+        std::string result;
+        Status st = !l ? Status::unavailable("ue.process_event") : advancing(event_manager()) ? Status::busy("days are advancing")
+                                                                                              : l->apply(json, &result);
+        if (log_)
+            log_("career.looks apply: " + text(st) + (result.empty() ? "" : " " + result));
+        done(st, std::move(result));
+    });
+}
+
+Status Live::looks_restore(Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, done = std::move(done)] {
+        Looks *l = looks();
+        std::string result;
+        Status st = l ? l->restore(&result) : Status::good();
+        if (log_)
+            log_("career.looks restore: " + text(st) + (result.empty() ? "" : " " + result));
+        done(st, std::move(result));
+    });
+}
+
+Status Live::looks_probe(std::string json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, json = std::move(json), done = std::move(done)] {
+        Looks *l = looks();
+        std::string result;
+        Status st = l ? l->probe(json, &result) : Status::unavailable("ue.process_event");
+        if (log_)
+            log_("career.looks probe: " + text(st) + (result.empty() ? "" : " " + result));
+        done(st, std::move(result));
+    });
+}
+
+Status Live::looks_status(Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, done = std::move(done)] {
+        Looks *l = looks();
+        done(l ? Status::good() : Status::unavailable("ue.process_event"), l ? l->status_json() : std::string("{\"applied\":false}"));
+    });
+}
+
 Status Live::career_export(Done done)
 {
     if (!p_)

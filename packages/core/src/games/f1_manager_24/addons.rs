@@ -67,6 +67,10 @@ impl Shelved for Manifest {
         build::problems(root)
     }
 
+    fn careers(root: &Path) -> crate::games::Careers {
+        super::saves::career_type::careers(root)
+    }
+
     fn addon_options(root: &Path, id: &str) -> Vec<CoreOption> {
         let store = Store::new(root);
         let (all, _) = store.read();

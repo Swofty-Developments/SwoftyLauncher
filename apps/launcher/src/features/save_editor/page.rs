@@ -362,6 +362,7 @@ impl Shell {
                     ),
             )
             .child(div().text_size(px(13.)).child(when))
+            .children(self.career_type_chip(l, p))
             .children(progress.map(|f| ProgressBar::new(f).color(p.tab_editor).height(4.)))
             .child(
                 h_flex()
@@ -375,6 +376,37 @@ impl Shell {
                     .child(crate::ui::format::size(l.size)),
             )
             .into_any_element()
+    }
+
+    /// A save's career type under its date, as plain text; the shared career card goes here once it is in feat.
+    fn career_type_chip(&self, l: &Listed, p: Palette) -> Option<AnyElement> {
+        let c = l.career.as_ref()?;
+        Some(
+            div()
+                .text_size(px(12.))
+                .text_color(p.text_muted)
+                .truncate()
+                .child(self.career_type_label(c))
+                .into_any_element(),
+        )
+    }
+
+    /// `2021 Season · SWOFTY 2021` for a type an addon adds, `F1 Manager 2024` for the stock career.
+    pub(crate) fn career_type_label(
+        &self,
+        c: &swofty_core::games::f1_manager_24::saves::career_type::CareerType,
+    ) -> String {
+        match (&c.addon, c.is_stock()) {
+            (Some(addon), false) => {
+                let name = self
+                    .games
+                    .side()
+                    .and_then(|s| s.listing.addons.iter().find(|a| &a.manifest.id == addon))
+                    .map_or(addon.as_str(), |a| a.manifest.name.as_str());
+                format!("{} · {name}", c.name)
+            }
+            _ => c.name.clone(),
+        }
     }
 
     fn career_editor(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {

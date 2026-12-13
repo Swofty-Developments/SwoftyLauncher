@@ -190,7 +190,7 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 9, "nine capabilities, with career.humans, track.slots and track.ai_base");
+    expect(capability_defs().size() == 10, "ten capabilities, with career.humans, career.looks, track.slots and track.ai_base");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() &&
                t.status("race.control").ok() && t.status("race.puppet").ok() && t.status("career.flow").ok(),

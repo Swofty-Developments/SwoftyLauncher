@@ -1813,5 +1813,10 @@
   "No week is free to come back in every season.": "Nenhuma semana livre para voltar toda temporada.",
   "Leave": "Sair",
   "Race {round} of {races}": "Corrida {round} de {races}",
-  "Season {season} · Race {round} of {races}": "Temporada {season} · Corrida {round} de {races}"
+  "Season {season} · Race {round} of {races}": "Temporada {season} · Corrida {round} de {races}",
+  "Your {career} career in {save} needs {addon}.": "Sua carreira {career} em {save} precisa de {addon}.",
+  "Your {career} career in {save} needs {addon}, which isn't installed.": "Sua carreira {career} em {save} precisa de {addon}, que não está instalado.",
+  "Turn it on": "Ativar",
+  "{count} save": ["{count} save", "{count} de saves", "{count} saves"],
+  "No saves of this type yet": "Ainda não há saves deste tipo"
 }

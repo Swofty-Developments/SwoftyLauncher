@@ -521,6 +521,37 @@ pub struct Unreadable {
     pub reason: String,
 }
 
+/// A save whose career type comes from an addon that is off or not installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareerWarning {
+    /// The save's name.
+    pub save: String,
+    /// The career type's name, such as `2021 Season`.
+    pub career: String,
+    pub addon: String,
+    /// What the Library calls the addon; its id when it isn't installed.
+    pub addon_name: String,
+    pub installed: bool,
+}
+
+/// A career type an installed addon adds, with the saves of that type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddonCareer {
+    /// `<addon id>/<key>`.
+    pub id: String,
+    pub name: String,
+    pub year: Option<i64>,
+    pub saves: Vec<String>,
+}
+
+/// The career types of a game's saves and addons.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Careers {
+    pub warnings: Vec<CareerWarning>,
+    /// The career types each installed addon adds, by addon id.
+    pub of_addon: std::collections::BTreeMap<String, Vec<AddonCareer>>,
+}
+
 /// What a game's own addon store holds, addons in name order, and the conflicts between them its last build found.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Listing {
@@ -633,6 +664,11 @@ pub trait Addons: Sync {
     /// shows on the game's Swofty card.
     fn core_problems(&self, _root: &Path) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
+    fn careers(&self, _root: &Path) -> Careers {
+        Careers::default()
     }
 
     /// Sets one of the core's options from the next build on.
