@@ -72,24 +72,6 @@ Texture2D<float4> swofty_input6 : register(t8);
 Texture2D<float4> swofty_input7 : register(t9);
 #else
 Texture2D<float4> swofty_inputs[SWOFTY_INPUTS] : register(t2);
-// Projection coefficients of the bound scene depth, in zz, zw, wz, ww order.
-// The pass must opt in. Unresolved depth and the launcher preview return false.
-bool scene_depth_projection(out float4 coefficients)
-{
-    coefficients = 0;
-#ifdef __spirv__
-    return false;
-#else
-    uint bytes;
-    swofty_data.GetDimensions(bytes);
-    uint offset = max(4u, (swofty_data_size + 3u) & ~3u);
-    if (!has_depth() || bytes < offset + 20 || swofty_data.Load(offset) == 0)
-        return false;
-    coefficients = asfloat(swofty_data.Load4(offset + 4));
-    return true;
-#endif
-}
-
 // The bytes the addon's code gave this pass (swofty/postfx.hpp set_data); read with data_uint and the others.
 ByteAddressBuffer swofty_data : register(t10);
 #endif
@@ -264,6 +246,24 @@ float scene_depth(float2 uv)
 bool has_depth()
 {
     return swofty_has_depth != 0;
+}
+
+// Projection coefficients of the bound scene depth, in zz, zw, wz, ww order.
+// The pass must opt in. Unresolved depth and the launcher preview return false.
+bool scene_depth_projection(out float4 coefficients)
+{
+    coefficients = 0;
+#ifdef __spirv__
+    return false;
+#else
+    uint bytes;
+    swofty_data.GetDimensions(bytes);
+    uint offset = max(4u, (swofty_data_size + 3u) & ~3u);
+    if (!has_depth() || bytes < offset + 20 || swofty_data.Load(offset) == 0)
+        return false;
+    coefficients = asfloat(swofty_data.Load4(offset + 4));
+    return true;
+#endif
 }
 
 // The bytes the addon's code gave this pass with swofty::postfx::set_data (swofty/postfx.hpp), as they were
