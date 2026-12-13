@@ -98,7 +98,7 @@ fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
         .of("track")
         .iter()
         .filter_map(|r| serde_json::from_value::<Track>(r.data.clone()).ok())
-        .filter_map(|t| Slot::by_key(&t.slot).map(|s| (s.id, t.name)))
+        .filter_map(|t| t.slots().ok().map(|(s, _)| (s.id, t.name.clone())))
         .collect()
 }
 

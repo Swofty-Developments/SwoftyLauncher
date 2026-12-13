@@ -53,8 +53,8 @@ impl Shelved for Manifest {
         Manifest::listing(self)
     }
 
-    fn stock_tracks(&self, dir: &Path) -> Vec<String> {
-        super::tracks::stock_slots(dir)
+    fn not_ready(&self, dir: &Path) -> Vec<crate::games::NotReady> {
+        super::tracks::not_ready(dir)
     }
 
     fn conflicts(dir: &Path) -> Vec<Conflict> {

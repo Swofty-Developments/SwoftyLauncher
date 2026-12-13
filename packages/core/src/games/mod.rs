@@ -446,8 +446,17 @@ pub struct Installed {
     pub icon: Option<PathBuf>,
     /// It adds content custom levels use, so a level can list it.
     pub level_content: bool,
-    /// The game's own tracks it takes the place of in every career, by slot key ([`store::Shelved::stock_tracks`]).
-    pub stock_tracks: Vec<String>,
+    /// Why it isn't ready to play, though it is whole ([`store::Shelved::not_ready`]).
+    pub not_ready: Vec<NotReady>,
+}
+
+/// Why the Library shows an installed addon as not ready to play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotReady {
+    /// Its track takes the place of the game's own track in this slot (by key) in every career.
+    StockTrack(String),
+    /// Its track has this id of its own, past the game's tracks, which this launcher doesn't add to the game yet.
+    NewTrackId(u32),
 }
 
 /// An installed addon folder the store can't read, with why.

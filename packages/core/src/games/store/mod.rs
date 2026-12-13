@@ -47,9 +47,8 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     fn level_content(&self) -> bool {
         false
     }
-    /// The game's own tracks it takes the place of in every career, by slot key, for the addon in `dir`: the Library
-    /// shows it as not ready.
-    fn stock_tracks(&self, _dir: &Path) -> Vec<String> {
+    /// Why the addon in `dir` isn't ready to play, though it is whole: the Library shows it as not ready.
+    fn not_ready(&self, _dir: &Path) -> Vec<crate::games::NotReady> {
         Vec::new()
     }
 
@@ -506,7 +505,7 @@ pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
         dir: a.dir.clone(),
         enabled: a.enabled,
         level_content: a.manifest.level_content(),
-        stock_tracks: a.manifest.stock_tracks(&a.dir),
+        not_ready: a.manifest.not_ready(&a.dir),
     }
 }
 
