@@ -20,6 +20,9 @@ pub mod presets;
 mod race_tests;
 pub mod sections;
 pub mod strings;
+pub mod swap;
+#[cfg(test)]
+mod swap_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transfer;
@@ -267,6 +270,25 @@ impl Career {
     /// Takes the race `race` off the current season's calendar before its first race.
     pub fn remove_race(&mut self, race: i64) -> Result<Vec<Change>> {
         self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
+    }
+
+    /// What the Calendar's Swap tracks area shows, with `customs` the custom tracks of the addons on.
+    pub fn swap_offer(&self, customs: &[swap::Custom]) -> Result<swap::Offer> {
+        swap::offer(&self.db, customs)
+    }
+
+    /// Puts `track` on the race `race` of the current season, which hasn't started: the race keeps its day and format
+    /// and takes the track's weather, or trades tracks with the race at `track` when there is one. A custom track of
+    /// `customs` in that slot gets the slot's rows ready first, as its addon does for a new career.
+    pub fn swap_track(&mut self, race: i64, track: i64, customs: &[swap::Custom]) -> Result<Vec<Change>> {
+        let custom = customs.iter().find(|c| c.slot == track);
+        self.write(|w| {
+            if let Some(c) = custom {
+                super::tracks::prepare_save(&w.db().conn, &c.track)?;
+            }
+            calendar::swap(w, race, track, custom.map(|c| c.track.name.as_str()))
+        })
+        .map(|(_, made)| made)
     }
 
     /// Swaps the seats of `a` and `b`, two people of one kind and one series: each takes the other's team, seat, car

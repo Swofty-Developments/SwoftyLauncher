@@ -256,9 +256,11 @@ impl Shell {
             cx,
         );
         let chart = self.career_car_chart(p, cx);
+        let swap = self.career_swap_tracks(p, cx);
         v_flex()
             .size_full()
             .child(bar)
+            .children(swap)
             .children(chart)
             .child(grid)
             .into_any_element()

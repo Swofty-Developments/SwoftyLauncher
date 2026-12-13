@@ -15,11 +15,13 @@ pub(super) const DOMAIN: Domain = Domain {
     }],
 };
 
-/// The tracks a race can be on: the ones the game has a race weekend for, and any a race is on already.
+/// The tracks a race can be on: the ones the game has a race weekend for, and any a race of the season is at
+/// already. A slot only a past season raced, such as Sochi, has no track to race.
 const TRACKS: Choices = Choices::of(
     "SELECT t.TrackID, t.Name FROM Races_Tracks t \
      WHERE EXISTS (SELECT 1 FROM Races_Templates rt WHERE rt.TrackID = t.TrackID) \
-     OR EXISTS (SELECT 1 FROM Races r WHERE r.TrackID = t.TrackID) ORDER BY t.Name",
+     OR EXISTS (SELECT 1 FROM Races r WHERE r.TrackID = t.TrackID \
+       AND r.SeasonID = (SELECT CurrentSeason FROM Player_State)) ORDER BY t.Name",
     Label::Spaced,
 );
 pub(super) const WEEKENDS: Choices = Choices::of(

@@ -1,6 +1,6 @@
 //! `swofty --game f1_manager_24 career ...`: F1 Manager 2024's career saves in the DB Editor: list them, show a
-//! section or a table, change a cell, add and remove a section's rows, put races on and off the calendar, and export
-//! or import the whole database. Every write backs the save up first. The CLI makes edits the launcher doesn't offer
+//! section or a table, change a cell, add and remove a section's rows, put races on and off the calendar, swap the
+//! tracks of its rounds, and export or import the whole database. Every write backs the save up first. The CLI makes edits the launcher doesn't offer
 //! yet (no box run has shown the game takes them), for those box runs.
 
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::compare::Differs;
 use swofty_core::games::f1_manager_24::career::grid::Grid;
 use swofty_core::games::f1_manager_24::career::history::{Finish, Session};
+use swofty_core::games::f1_manager_24::career::swap::{self, Custom, Offer};
 use swofty_core::games::f1_manager_24::career::weather::{self, Preset, Slot};
 use swofty_core::games::f1_manager_24::career::{Career, Change, Did, View, names, sections};
 use swofty_core::games::f1_manager_24::saves;
@@ -170,6 +171,25 @@ pub(crate) enum CareerCommand {
     RemoveRace {
         save: String,
         race: i64,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Show the season's rounds and the tracks each can take: stock tracks and the custom tracks of the addons on, the custom tracks not in the career yet with the round each fits, and the rounds no track addon fills"
+    )]
+    Tracks {
+        save: String,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    #[command(
+        about = "Put a track on a round that hasn't started (by the race id `tracks` prints): the round keeps its date and format and takes the track's weather, and a track already on the calendar trades rounds with it. A custom track's slot is made ready first. Writes the save back after a backup"
+    )]
+    SwapTrack {
+        save: String,
+        race: i64,
+        #[arg(help = "The track: its id or its name, a custom track's included")]
+        track: String,
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -507,6 +527,24 @@ impl Execute for CareerCommand {
                 let made = career.remove_race(race)?;
                 write(root, &mut career, &made)?;
             }
+            Self::Tracks { save, dir } => {
+                let career = Career::open(&locate(&save, dir)?)?;
+                let customs = swap::customs(root);
+                print!("{}", offer_text(&career.swap_offer(&customs)?, &customs));
+            }
+            Self::SwapTrack {
+                save,
+                race,
+                track,
+                dir,
+            } => {
+                let path = locate(&save, dir)?;
+                let mut career = Career::open(&path)?;
+                let customs = swap::customs(root);
+                let track = choice_id(&career.swap_offer(&customs)?, &track)?;
+                let made = career.swap_track(race, track, &customs)?;
+                write(root, &mut career, &made)?;
+            }
             Self::Weather {
                 save,
                 race,
@@ -738,6 +776,82 @@ fn track_id(career: &Career, track: &str) -> Result<i64> {
                 names.join(", ")
             )
         })
+}
+
+/// A track a round can take, named by its id or its name.
+fn choice_id(offer: &Offer, track: &str) -> Result<i64> {
+    let squash = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    offer
+        .choices
+        .iter()
+        .find(|c| c.track.to_string() == track.trim() || squash(&c.name) == squash(track))
+        .map(|c| c.track)
+        .with_context(|| {
+            let names: Vec<&str> = offer.choices.iter().map(|c| c.name.as_str()).collect();
+            format!(
+                "no round can take {track}; these tracks can go on one: {}",
+                names.join(", ")
+            )
+        })
+}
+
+fn offer_text(offer: &Offer, customs: &[Custom]) -> String {
+    let mut out = format!("{} calendar\n", offer.season);
+    out.push_str(&format!(
+        "{:>6} | {:>5} | {:10} | track\n",
+        "race", "round", "date"
+    ));
+    for r in &offer.rounds {
+        let fixed = r
+            .fixed
+            .as_deref()
+            .map_or_else(String::new, |f| format!("  ({f})"));
+        out.push_str(&format!(
+            "{:>6} | {:>5} | {} | {}{fixed}\n",
+            r.race,
+            r.round,
+            names::date(r.day),
+            r.name
+        ));
+    }
+    out.push_str("tracks a round can take:\n");
+    for c in &offer.choices {
+        let custom = c
+            .custom
+            .and_then(|i| customs.get(i))
+            .map_or_else(String::new, |a| {
+                format!(" (custom track of {} {})", a.addon_name, a.version)
+            });
+        let at = c
+            .race
+            .and_then(|race| offer.round(race))
+            .map_or_else(String::new, |r| format!(", at round {}", r.round));
+        out.push_str(&format!("{:>6} | {}{custom}{at}\n", c.track, c.name));
+    }
+    for p in &offer.prompts {
+        let Some(c) = customs.get(p.custom) else {
+            continue;
+        };
+        let fits = p.race.and_then(|race| offer.round(race)).map_or_else(
+            || "no round can take it".to_owned(),
+            |r| format!("it fits round {} (race {}, {})", r.round, r.race, r.name),
+        );
+        out.push_str(&format!("not in the career yet: {}; {fits}\n", c.track.name));
+    }
+    for race in &offer.unbacked {
+        if let Some(r) = offer.round(*race) {
+            out.push_str(&format!(
+                "no track: round {} (race {}) is at the {} slot, which no track addon on fills; turn its addon on or swap the round\n",
+                r.round, r.race, r.name
+            ));
+        }
+    }
+    out
 }
 
 fn write(root: &Path, career: &mut Career, made: &[Change]) -> Result<()> {
