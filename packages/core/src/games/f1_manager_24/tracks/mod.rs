@@ -699,41 +699,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
         Layout::Base => stock.clone(),
         layout => {
             let zen = Zen::parse(&stock)?;
-            let at = zen
-                .exports()
-                .iter()
-                .position(|e| e.name == "RaceTrackSpline")
-                .ok_or_else(|| Error::Other(format!("{rel} has no RaceTrackSpline export")))?;
-            let line = match layout {
-                Layout::Reverse => {
-                    reverse::reverse(&component::Component::parse(zen.export_data(at)?)?).to_bytes()
-                }
-                Layout::File(file) => {
-                    let line = addon_file(&p.addon.dir, file)?;
-                    let parsed = component::Component::parse(&line)
-                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    generate::fits(&parsed).map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    line
-                }
-                Layout::Line(file) => {
-                    let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
-                        .map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    let base = component::Component::parse(zen.export_data(at)?)?;
-                    let built =
-                        generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;
-                    lap = Some(match &source {
-                        generate::Source::Ai(ai) => ai.lap.clone(),
-                        generate::Source::Splice(_) => built
-                            .nodes
-                            .iter()
-                            .take(built.track_nodes as usize)
-                            .map(|n| n.pos)
-                            .collect(),
-                    });
-                    built.to_bytes()
-                }
-                Layout::Base => unreachable!("the base layout keeps the level"),
-            };
+            let at = spline_at(&zen, &rel)?;
+            let (line, shape) = layout_line(p, &zen, at, layout)?;
+            lap = shape;
             zen.replace_export(at, &line)?
         }
     };
@@ -764,6 +732,63 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     }))
 }
 
+fn spline_at(zen: &Zen, rel: &str) -> Result<usize> {
+    zen.exports()
+        .iter()
+        .position(|e| e.name == "RaceTrackSpline")
+        .ok_or_else(|| Error::Other(format!("{rel} has no RaceTrackSpline export")))
+}
+
+type Lap = Vec<[f64; 3]>;
+
+fn layout_line(p: &Planned, zen: &Zen, at: usize, layout: &Layout) -> Result<(Vec<u8>, Option<Lap>)> {
+    let mut lap = None;
+    let line = match layout {
+        Layout::Reverse => reverse::reverse(&component::Component::parse(zen.export_data(at)?)?).to_bytes(),
+        Layout::File(file) => {
+            let line = addon_file(&p.addon.dir, file)?;
+            let parsed =
+                component::Component::parse(&line).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            generate::fits(&parsed).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            line
+        }
+        Layout::Line(file) => {
+            let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
+                .map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            let base = component::Component::parse(zen.export_data(at)?)?;
+            let built = generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+            lap = Some(match &source {
+                generate::Source::Ai(ai) => ai.lap.clone(),
+                generate::Source::Splice(_) => built
+                    .nodes
+                    .iter()
+                    .take(built.track_nodes as usize)
+                    .map(|n| n.pos)
+                    .collect(),
+            });
+            built.to_bytes()
+        }
+        Layout::Base => unreachable!("the base layout keeps the level"),
+    };
+    Ok((line, lap))
+}
+
+/// The slot's lap length over its base's, from the two race lines; 1 when the slot keeps the base's line.
+fn lap_ratio(p: &Planned, cx: &Ctx) -> Result<f64> {
+    let layout = p.track.layout();
+    if layout == Layout::Base {
+        return Ok(1.0);
+    }
+    let rel = p.base.level();
+    let stock = cx.stock.package(&rel)?;
+    let zen = Zen::parse(&stock)?;
+    let at = spline_at(&zen, &rel)?;
+    let base = reverse::lap_metres(&component::Component::parse(zen.export_data(at)?)?);
+    let (line, _) = layout_line(p, &zen, at, &layout)?;
+    let own = reverse::lap_metres(&component::Component::parse(&line)?);
+    Ok(own / base)
+}
+
 /// The race-sim data assets with every slot's entries taken from its base and its sessions at the record's time of
 /// day.
 fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
@@ -772,13 +797,20 @@ fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
         .iter()
         .filter_map(|p| Some((p.slot, p.track.time_of_day?)))
         .collect();
+    let mut scales: Vec<(&Slot, f64)> = Vec::new();
+    for p in built {
+        let ratio = lap_ratio(p, cx).map_err(|e| Error::Other(format!("{}: {e}", p.record.key)))?;
+        if (ratio - 1.0).abs() > 1e-4 {
+            scales.push((p.slot, ratio));
+        }
+    }
     let mut out = Vec::new();
     for rel in [assets::TRACK_DATA, assets::AUTOGENERATED] {
         let stock = cx.stock.package(rel)?;
         let data = if rel == assets::TRACK_DATA {
-            assets::track_data(&stock, &pairs, &times)
+            assets::track_data(&stock, &pairs, &times, &scales)
         } else {
-            assets::autogenerated(&stock, &pairs)
+            assets::autogenerated(&stock, &pairs, &scales)
         }
         .map_err(|e| Error::Other(format!("{rel}: {e}")))?;
         if data != stock {
