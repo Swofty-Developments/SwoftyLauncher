@@ -438,7 +438,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 career.set("stock", false);
             }
             if (change.screenID === ID.MainMenu || change.screenID === ID.Load)
-                prefetchSlots();
+                prefetchSlots(change.screenID === ID.MainMenu);
         });
         try {
             window.addEventListener("unload", () => { career.restoreLooks(); });
@@ -492,10 +492,11 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         Engine.sendEvent.__swofty = true;
     }
 
-    function prefetchSlots() {
+    function prefetchSlots(fresh) {
         if (!career.hasBridge())
             return;
-        career.forget();
+        if (fresh)
+            career.forget();
         for (const slot of career.slotNames())
             career.lookup(slot);
         watchSlots();
@@ -540,7 +541,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     const type = career.find(info.career);
                     if (type && !item.__swoftyNamed && !String(item.teamName || "").endsWith(" \u00b7 " + type.name)) {
                         const row = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(item.teamID)) : null;
-                        const team = m.Localisation.translate(item.teamName || "") || (row ? row.name : "");
+                        const team = row ? row.name : m.Localisation.translate(item.teamName || "");
                         item.teamName = team ? team + " \u00b7 " + type.name : type.name;
                         item.__swoftyNamed = true;
                     }
@@ -610,7 +611,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             hookEngine();
             game.load("project/modules/loadSave/LoadSaveUtil").then(hookSaveList);
             resume();
-            prefetchSlots();
+            prefetchSlots(true);
             log.core.info("season picker installed: " + career.list().length + " career type(s) including stock");
             return true;
         });
