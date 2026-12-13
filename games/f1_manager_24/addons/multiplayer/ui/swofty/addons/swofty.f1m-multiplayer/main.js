@@ -82,7 +82,7 @@ define([], function () {
 
     function seasonsApi(std) {
         var career = std.career;
-        if (!career || typeof career.newCareer !== "function" || typeof career.load !== "function")
+        if (!career || typeof career.newCareer !== "function" || typeof career.loadGame !== "function")
             return null;
         return {
             newCareer: function (intent) {
@@ -101,7 +101,7 @@ define([], function () {
                 });
             },
             load: function (slot) {
-                return career.load(slot, { show: false });
+                return career.loadGame(slot, { show: false });
             },
         };
     }
@@ -151,7 +151,7 @@ define([], function () {
                 return Promise.resolve("none");
             var api = deps.api();
             if (!api)
-                return fail("api", "this game build has no std.career.newCareer and load");
+                return fail("api", "std.career.newCareer or std.career.loadGame missing");
             if (intent.action === "load")
                 return load(intent, api);
             if (intent.action === "create")

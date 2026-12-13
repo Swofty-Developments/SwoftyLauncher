@@ -147,6 +147,7 @@ test("a game build without the seasons API fails at api and stays at the menu", 
     assert.equal(await launch.run(), "failed");
     assert.equal(calls.posts[0][1].step, "api");
     assert.equal(seasonsApi({ career: {} }), null);
+    assert.equal(seasonsApi({ career: { newCareer() {}, load() {} } }), null);
     assert.equal(seasonsApi({}), null);
 });
 
@@ -161,7 +162,7 @@ test("a failing report is itself reported as failed", async () => {
 
 test("the seasons adapter maps the launcher's settings onto std.career.newCareer", async () => {
     let seen = null;
-    const api = seasonsApi({ career: { newCareer: (o) => { seen = o; return Promise.resolve({ slot: "save1" }); }, load: () => Promise.resolve() } });
+    const api = seasonsApi({ career: { newCareer: (o) => { seen = o; return Promise.resolve({ slot: "save1" }); }, loadGame: () => Promise.resolve() } });
     await api.newCareer(create);
     assert.deepEqual(plain(seen), {
         team: 3, show: false,
@@ -171,10 +172,26 @@ test("the seasons adapter maps the launcher's settings onto std.career.newCareer
 
 test("the adapter maps every difficulty number to the game's names and leaves others unset", async () => {
     const seen = [];
-    const api = seasonsApi({ career: { newCareer: (o) => { seen.push(o.settings); return Promise.resolve({ slot: "s" }); }, load: () => Promise.resolve() } });
+    const api = seasonsApi({ career: { newCareer: (o) => { seen.push(o.settings); return Promise.resolve({ slot: "s" }); }, loadGame: () => Promise.resolve() } });
     for (const n of [0, 1, 2, 3, 4, 9]) {
         await api.newCareer({ ...create, settings: { ...create.settings, race_sim_ai_difficulty: n, car_dev_difficulty: 4 - (n % 5) } });
     }
     assert.deepEqual(seen.map((x) => x.raceAI ?? null), ["veryEasy", "easy", "medium", "hard", "veryHard", null]);
     assert.deepEqual(seen.map((x) => x.carDevelopment ?? null), ["veryHard", "hard", "medium", "easy", "veryEasy", "veryEasy"]);
+});
+
+test("only the native std.career.load present reports failed at api and never calls it", async () => {
+    let nativeCalls = 0;
+    const std = { career: { newCareer: () => Promise.resolve({ slot: "s" }), load: () => { nativeCalls += 1; return Promise.resolve(); } } };
+    const { launch, calls } = rig({ action: "load", slot: "save7" }, { api: () => seasonsApi(std) });
+    assert.equal(await launch.run(), "failed");
+    assert.equal(calls.posts[0][1].step, "api");
+    assert.equal(nativeCalls, 0);
+});
+
+test("the adapter loads through std.career.loadGame with no overlay", async () => {
+    let seen = null;
+    const api = seasonsApi({ career: { newCareer: () => Promise.resolve({}), load: () => { throw new Error("native"); }, loadGame: (slot, o) => { seen = [slot, o]; return Promise.resolve(); } } });
+    await api.load("save7");
+    assert.deepEqual(plain(seen), ["save7", { show: false }]);
 });
