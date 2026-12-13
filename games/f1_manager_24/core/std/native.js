@@ -353,6 +353,17 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
         return typeof v === "number" && v >= 0 ? v : null;
     }
 
+    function pitRequest(rest) {
+        const out = {};
+        if (rest[0])
+            out.tyre = rest[1];
+        if (rest[2])
+            out.parts = true;
+        if (rest[3])
+            out.penalty = true;
+        return out;
+    }
+
     function orderArgs(name, args) {
         const rest = args.slice(NO_CAR.indexOf(name) >= 0 ? 0 : 1);
         switch (name) {
@@ -360,7 +371,11 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
             case "PitStopCancelCallInCar": return { value: false };
             case "DriverCommandRetireCar":
             case "PitStopReleaseRequested": return { value: true };
-            case "CommsResponse": return { value: rest[0], dilemma: rest.length > 1 ? rest[1] : null };
+            case "CommsResponse": return { accept: !!rest[0], dilemma: rest.length > 1 ? rest[1] : null };
+            case "PitStopRequested": return pitRequest(rest);
+            case "FuelLoadChange": return typeof rest[1] === "number" && isFinite(rest[1]) ? { fuel: rest[0], laps: rest[1] } : { fuel: rest[0] };
+            case "QualifyingSetReplacePart": return { part: rest[0], replace: rest.length > 1 ? !!rest[1] : true };
+            case "SubmitActiveSessionSetup": return {};
             case "SimPauseChange": return { value: rest[0], layer: rest.length > 1 ? rest[1] : null };
             default:
                 return rest.length === 1 && (typeof rest[0] === "number" || typeof rest[0] === "boolean") ? { value: rest[0] } : { values: rest };
