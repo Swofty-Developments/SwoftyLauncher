@@ -1,7 +1,9 @@
 // Swofty Std native's hello (STD-native.md), read by the core itself until lane mp's std.native lands in the runtime
-// std: one WebSocket at a time to 127.0.0.1:47830-47839 at /swofty/std/hello, asking for the hello once and closing,
-// each as one job of the core's loopback queue (lib/http.js) so it never overlaps another loopback request.
-// A page without WebSocket reads the same hello with a plain GET. Nothing found after three passes resolves to null.
+// std: one WebSocket at a time to 127.0.0.1:47830-47839 at /swofty/std/hello, asking for the hello once. Only the
+// opening and the hello run as a job of the core's loopback queue (lib/http.js); after that the socket is outside it.
+// hello() closes the socket again. connect() keeps it open and hands it over ({ port, socket, hello }, with no handlers
+// left on it) for std.native's one persistent socket. A page without WebSocket reads the hello with a plain GET
+// (hello() only). Nothing found after three passes resolves to null.
 define(["require", "exports", "./http"], function (require, exports, http) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -19,7 +21,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
         return hello && typeof hello === "object" && hello.name === NAME ? hello : null;
     }
 
-    function overSocket(port) {
+    function overSocket(port, keep) {
         return new Promise((resolve) => {
             let socket = null;
             let done = false;
@@ -29,12 +31,16 @@ define(["require", "exports", "./http"], function (require, exports, http) {
                     return;
                 done = true;
                 clearTimeout(timer);
-                try {
-                    if (socket)
+                if (socket) {
+                    socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+                    if (keep && hello)
+                        return resolve({ port, socket, hello });
+                    try {
                         socket.close();
+                    }
+                    catch (e) { }
                 }
-                catch (e) { }
-                resolve(hello);
+                resolve(keep ? null : hello);
             };
             timer = setTimeout(() => finish(null), PORT_TIMEOUT_MS);
             try {
@@ -63,26 +69,37 @@ define(["require", "exports", "./http"], function (require, exports, http) {
             .then((reply) => (reply.status === 200 ? ours(reply.json) : null), () => null);
     }
 
-    function scan(port) {
+    function scan(port, keep) {
         if (port > LAST_PORT)
             return Promise.resolve(null);
-        const ask = typeof WebSocket !== "undefined" ? () => http.exclusive(() => overSocket(port), null, PORT_TIMEOUT_MS) : () => overGet(port);
-        return ask().then((hello) => hello || scan(port + 1), () => scan(port + 1));
+        const socket = typeof WebSocket !== "undefined";
+        if (keep && !socket)
+            return Promise.resolve(null);
+        const ask = socket ? () => http.exclusive(() => overSocket(port, keep), null, PORT_TIMEOUT_MS) : () => overGet(port);
+        return ask().then((found) => found || scan(port + 1, keep), () => scan(port + 1, keep));
     }
 
-    function attempt(n) {
-        return scan(FIRST_PORT).then((hello) => {
-            if (hello || n + 1 >= PASSES)
-                return hello;
-            return new Promise((resolve) => setTimeout(resolve, PASS_GAP_MS)).then(() => attempt(n + 1));
+    function attempt(n, keep) {
+        return scan(FIRST_PORT, keep).then((found) => {
+            if (found || n + 1 >= PASSES)
+                return found;
+            return new Promise((resolve) => setTimeout(resolve, PASS_GAP_MS)).then(() => attempt(n + 1, keep));
         });
     }
 
     function hello() {
         if (!pending)
-            pending = attempt(0);
+            pending = attempt(0, false);
         return pending;
     }
 
+    function connect() {
+        const opened = attempt(0, true);
+        if (!pending)
+            pending = opened.then((c) => (c ? c.hello : null));
+        return opened;
+    }
+
     exports.hello = hello;
+    exports.connect = connect;
 });

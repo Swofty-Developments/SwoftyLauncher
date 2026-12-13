@@ -43,7 +43,7 @@ needs to read or patch a stock file.
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
 | `lib/home.js` | The main menu's home panel: who is signed in to Discord, the launcher's version and player count, the latest video |
 | `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) and the loopback queue: every request to 127.0.0.1 runs one at a time |
-| `lib/native.js` | Swofty Std native's hello (`track.slots` and the ids it added), until `std.native` is in the core |
+| `lib/native.js` | Swofty Std native's hello (`track.slots` and the ids it added), and `connect()`, which hands its socket to `std.native` |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |
 
@@ -167,6 +167,9 @@ skip the queue.
   refused. A dropped poll runs again at its next tick; a refused save is logged on the addon like a 4xx.
 - The queue is per view: each Gameface view runs its own core, so views open at the same time each keep to one
   request of their own.
+- WebSockets stay out of it, except the native hello's opening: `guardPage` wraps only `XMLHttpRequest`, and a socket
+  from `native.connect()` leaves the queue once its hello is answered. That is the socket `std.native` keeps (one per
+  view, call id 1 already used by the hello), so its traffic never waits behind an XHR.
 - A minute after the view starts, and every 10 minutes after, the log says how it went: `loopback: <n> requests, one
   at a time; <n> timed out, <n> dropped, <n> refused, at most <n> waiting`.
 
