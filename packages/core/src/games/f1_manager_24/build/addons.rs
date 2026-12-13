@@ -14,7 +14,7 @@ pub const GAME_DIR: &str = "games/f1_manager_24";
 pub const ADDONS_DIR: &str = "addons";
 pub const ENABLED_FILE: &str = "enabled.json";
 pub const ADDON_DATA_DIR: &str = "addon-data";
-pub const OPTIONS_FILE: &str = "options.json";
+pub const OPTIONS_FILE: &str = crate::games::store::OPTIONS_FILE;
 
 /// The kinds of addon this game has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

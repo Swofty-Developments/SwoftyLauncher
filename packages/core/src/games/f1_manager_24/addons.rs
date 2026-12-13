@@ -161,13 +161,10 @@ fn option_records(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// One option write at a time in this process: the Library and the in-game options bridge both write the same files.
-static SETTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Writes `key`'s value into the option values the player set for `addon`, keeping the others; the value is not
 /// checked. The file is replaced whole, so a reader never sees half of it.
 pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result<()> {
-    let _held = SETTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _held = store::options_lock();
     let path = store.addon_data_dir(addon).join(OPTIONS_FILE);
     let mut set = match crate::read_json::<Value>(&path) {
         Ok(Value::Object(values)) => values,
@@ -198,6 +195,9 @@ pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> Str
         format!("picks {}", changed(&store.picks_path())),
         format!("into {}", dir.display()),
     ];
+    if store.vanilla_active() {
+        parts.push(format!("profile {}", crate::profile::VANILLA));
+    }
     for a in store.on() {
         let id = &a.manifest.id;
         parts.push(format!(

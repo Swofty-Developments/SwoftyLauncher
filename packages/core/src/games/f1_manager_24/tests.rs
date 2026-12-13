@@ -1296,3 +1296,179 @@ fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_
     ));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks).is_empty());
 }
+
+fn options_of(data: &Path, id: &str) -> Option<serde_json::Value> {
+    let path = data.join(format!("games/f1_manager_24/addon-data/{id}/options.json"));
+    std::fs::read(path)
+        .ok()
+        .map(|b| serde_json::from_slice(&b).unwrap())
+}
+
+#[test]
+fn a_store_without_profiles_gets_the_default_one_from_its_live_files() {
+    let t = Tree::new("profiles-default");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    for id in ["a.one", "a.two", "a.three"] {
+        store
+            .install_folder(&ui_addon(&t, &format!("src/{id}"), id, "f1_manager_24"), None)
+            .unwrap();
+    }
+    store.set_enabled("a.two", false).unwrap();
+    store.set_enabled("a.one", false).unwrap();
+    store.set_enabled("a.one", true).unwrap();
+    addons::set_option(&store, "a.one", "size", 4.into()).unwrap();
+
+    assert_eq!(store.profile_names().unwrap(), ["vanilla", "default"]);
+    assert_eq!(store.active_profile(), "default");
+    let p = store.profile("default").unwrap();
+    let order: Vec<(&str, bool)> = p.addons.iter().map(|a| (a.id.as_str(), a.enabled)).collect();
+    assert_eq!(order, [("a.three", true), ("a.one", true)]);
+    assert_eq!(p.options["a.one"]["size"], 4);
+    assert_eq!(store.enabled(), ["a.three", "a.one"]);
+    assert!(store.profile("vanilla").unwrap().addons.is_empty());
+}
+
+#[test]
+fn a_switch_keeps_the_live_files_in_the_profile_left_and_writes_the_next_ones() {
+    let t = Tree::new("profiles-switch");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    for id in ["a.one", "a.two"] {
+        store
+            .install_folder(&ui_addon(&t, &format!("src/{id}"), id, "f1_manager_24"), None)
+            .unwrap();
+    }
+    store.set_enabled("a.two", false).unwrap();
+    addons::set_option(&store, "a.one", "size", 4.into()).unwrap();
+
+    store.create_profile("race", None).unwrap();
+    store.switch_profile("race").unwrap();
+    assert_eq!(store.active_profile(), "race");
+    assert!(store.enabled().is_empty());
+    assert_eq!(options_of(&data, "a.one"), None);
+    store.set_enabled("a.two", true).unwrap();
+    addons::set_option(&store, "a.two", "size", 3.into()).unwrap();
+
+    store.switch_profile("default").unwrap();
+    assert_eq!(store.enabled(), ["a.one"]);
+    assert_eq!(options_of(&data, "a.one").unwrap()["size"], 4);
+    assert_eq!(options_of(&data, "a.two"), None);
+    let race = store.profile("race").unwrap();
+    assert_eq!(race.enabled().collect::<Vec<_>>(), ["a.two"]);
+    assert_eq!(race.options["a.two"]["size"], 3);
+
+    store.create_profile("copy", Some("default")).unwrap();
+    let copy = store.profile("copy").unwrap();
+    assert_eq!(copy.enabled().collect::<Vec<_>>(), ["a.one"]);
+    assert_eq!(copy.options["a.one"]["size"], 4);
+
+    let mut order = store.profile("default").unwrap();
+    order.set_enabled("a.two", true).unwrap();
+    order.move_addon("a.two", -1).unwrap();
+    store.save_profile(&order).unwrap();
+    assert_eq!(store.enabled(), ["a.two", "a.one"]);
+    let e = store.save_profile(&race).unwrap_err().to_string();
+    assert!(e.contains("race is not the active profile"), "{e}");
+}
+
+#[test]
+fn profiles_are_renamed_and_deleted_as_f1_25_s_are() {
+    let t = Tree::new("profiles-names");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/a.one", "a.one", "f1_manager_24"), None)
+        .unwrap();
+    let e = store.delete_profile("default").unwrap_err().to_string();
+    assert!(e.contains("default is the only profile"), "{e}");
+    for (name, why) in [
+        ("Default", "a profile named default already exists"),
+        ("vanilla", "is not a valid profile name"),
+        ("no spaces", "is not a valid profile name"),
+        ("-x", "starts with -"),
+    ] {
+        let e = store.create_profile(name, None).unwrap_err().to_string();
+        assert!(e.contains(why), "{name}: {e}");
+    }
+    assert!(store.rename_profile("vanilla", "plain").is_err());
+    assert!(store.delete_profile("vanilla").is_err());
+
+    store.rename_profile("default", "main").unwrap();
+    assert_eq!(store.profile_names().unwrap(), ["vanilla", "main"]);
+    assert_eq!(store.active_profile(), "main");
+    assert_eq!(store.enabled(), ["a.one"]);
+    store.rename_profile("main", "Main").unwrap();
+    assert_eq!(store.active_profile(), "Main");
+
+    store.create_profile("race", None).unwrap();
+    let plan = store.plan_profile_deletion("Main").unwrap();
+    assert_eq!(plan.switch_to.as_deref(), Some("race"));
+    assert_eq!(store.plan_profile_deletion("race").unwrap().switch_to, None);
+    store.delete_profile("Main").unwrap();
+    assert_eq!(store.active_profile(), "race");
+    assert!(store.enabled().is_empty());
+    assert_eq!(store.profile_names().unwrap(), ["vanilla", "race"]);
+}
+
+#[test]
+fn an_uninstalled_addon_leaves_every_profile() {
+    let t = Tree::new("profiles-uninstall");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/a.one", "a.one", "f1_manager_24"), None)
+        .unwrap();
+    addons::set_option(&store, "a.one", "size", 4.into()).unwrap();
+    store.create_profile("copy", Some("default")).unwrap();
+    store.uninstall("a.one").unwrap();
+    for name in ["default", "copy"] {
+        let p = store.profile(name).unwrap();
+        assert!(p.addons.is_empty() && p.options.is_empty(), "{name}: {p:?}");
+    }
+}
+
+#[test]
+fn the_vanilla_profile_places_nothing_not_even_the_intro() {
+    let t = Tree::new("profiles-vanilla");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/a.ui", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let placed = applied::Applied::read(&store).unwrap();
+    assert!(!placed.files.is_empty());
+
+    store.switch_profile("vanilla").unwrap();
+    assert!(store.vanilla_active());
+    let e = store.set_enabled("a.ui", true).unwrap_err().to_string();
+    assert!(e.contains("plays without addons"), "{e}");
+    let later = ui_addon(&t, "src/a.later", "a.later", "f1_manager_24");
+    assert!(!store.install_folder(&later, None).unwrap().enabled);
+    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
+    assert!(!dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
+
+    let busy = [play::Running {
+        pid: 9,
+        inner: true,
+        started: None,
+    }];
+    play::tidy_with(&data, &|| busy.to_vec(), Some(&game), Place::Mods);
+    assert_eq!(applied::Applied::read(&store).unwrap(), placed);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+    assert_eq!(snapshot(&game), stock);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
+    store.switch_profile("default").unwrap();
+    assert_eq!(store.enabled(), ["a.ui"]);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let back = applied::Applied::read(&store).unwrap();
+    assert_eq!(
+        back.files.iter().map(|f| &f.name).collect::<Vec<_>>(),
+        placed.files.iter().map(|f| &f.name).collect::<Vec<_>>()
+    );
+}

@@ -266,7 +266,8 @@ fn launcher() -> String {
 }
 
 /// Builds the addons on in `root` with the core and applies the build to the copy in `game_dir`, in the folder Play
-/// keeps the files in. Gives a line for what it built and each change.
+/// keeps the files in; with the vanilla profile active, takes every file the launcher placed back out. Gives a line
+/// for what it built and each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
     apply_into(root, game_dir, &super::files_dir(game_dir)?)
 }
@@ -285,6 +286,25 @@ fn apply_unless(
 ) -> Result<Option<Vec<String>>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
+    if store.vanilla_active() {
+        let before = Applied::read(&store);
+        let placed = before.as_ref().is_some_and(|b| !b.files.is_empty());
+        if placed && busy() {
+            return Ok(None);
+        }
+        let lines = match before {
+            Some(_) => applied::restore(&store, &inputs)?,
+            None => Vec::new(),
+        };
+        Applied {
+            game_dir: game_dir.to_path_buf(),
+            dir: dir.to_path_buf(),
+            files: Vec::new(),
+            inputs,
+        }
+        .write(&store)?;
+        return Ok(Some(lines));
+    }
     let built = build::run(root, game_dir)?;
     if !built.problems.is_empty() {
         let summary = build::build_dir(root).join(build::SAVED_FILE);
@@ -572,7 +592,16 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
 pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     let store = Store::new(root);
     let mut lines = vec![format!("copy {}", game_dir.display())];
-    let built = build::run(root, game_dir)?;
+    let on = !store.vanilla_active();
+    let built = if on {
+        build::run(root, game_dir)?
+    } else {
+        lines.push(format!(
+            "profile {}: the game starts without addons",
+            crate::profile::VANILLA
+        ));
+        build::Built::default()
+    };
     lines.extend(built.lines);
     lines.extend(built.warnings.into_iter().map(|w| format!("warning: {w}")));
     if !built.problems.is_empty() {
