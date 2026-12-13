@@ -33,8 +33,8 @@ const NIGHT: [u8; 9] = [0x80, 0x17, 0x85, 0x07, 1, 1, 1, 1, 1];
 /// How far from the end of an entry's value its sessions' struct may start; the stock entries have it 90 to 156
 /// bytes from the end.
 const SESSIONS_TAIL: usize = 256;
-/// Local start times, hour and minute, for the same sessions in daylight: Suzuka's, the earliest the stock tracks
-/// use, so the sun is up over any base.
+/// Local start times, hour and minute, for the same sessions in daylight: Suzuka's, the stock schedule that ends
+/// earliest, so the sun is up over any base.
 const DAY_STARTS: [(u8, u8); SESSIONS] = [
     (11, 30),
     (15, 0),
@@ -181,11 +181,12 @@ fn start_times(times: &[(u8, u8); SESSIONS]) -> Vec<u8> {
     out
 }
 
-/// `value` with its sessions at `time`: all in daylight at [`DAY_STARTS`], or at night the way the base track has
-/// them, and Bahrain's way and times when the base has none.
+/// `value` with its sessions at `time`. A base already raced that way keeps its own sessions and times; otherwise
+/// day puts them all in daylight at [`DAY_STARTS`], and night Bahrain's way at its times.
 fn retimed(value: &[u8], time: TimeOfDay) -> Result<Vec<u8>> {
     let s = sessions(value)?;
     let (with, times) = match time {
+        TimeOfDay::Day if !s.night.contains(&true) => return Ok(value.to_vec()),
         TimeOfDay::Day => (&DAY[..], &DAY_STARTS),
         TimeOfDay::Night if s.night.contains(&true) => return Ok(value.to_vec()),
         TimeOfDay::Night => (&NIGHT[..], &NIGHT_STARTS),
@@ -459,15 +460,17 @@ mod tests {
     }
 
     #[test]
-    fn retiming_writes_daylight_or_keeps_a_night_base() {
+    fn retiming_rewrites_only_a_base_raced_the_other_way() {
         let day = value_at(&DAY_STARTS, &DAY);
         assert_eq!(retimed(&value(&NIGHT), TimeOfDay::Day).unwrap(), day);
         assert_eq!(retimed(&day, TimeOfDay::Night).unwrap(), value(&NIGHT));
+        assert_eq!(retimed(&day, TimeOfDay::Day).unwrap(), day);
         let vegas = value(&[0x80, 0x17, 0x80, 0x07, 1, 1, 1, 1, 1, 1, 1]);
         assert_eq!(retimed(&vegas, TimeOfDay::Night).unwrap(), vegas);
         let mut written = vec![0x00, 0x17];
         written.extend_from_slice(&[0; SESSIONS]);
-        assert_eq!(retimed(&value(&written), TimeOfDay::Day).unwrap(), day);
+        let own_times = value(&written);
+        assert_eq!(retimed(&own_times, TimeOfDay::Day).unwrap(), own_times);
         assert!(retimed(&value(&[]), TimeOfDay::Day).is_err());
     }
 
@@ -581,5 +584,15 @@ mod tests {
         assert_eq!(night_of(&own, "Bahrain"), "00000000000");
         assert_eq!(starts_of(&own, "Bahrain"), DAY_STARTS);
         assert_eq!(entry_sessions(&own).len(), 28);
+        let sunny = track_data(
+            &stock,
+            &[(paul_ricard, silverstone)],
+            &[(paul_ricard, TimeOfDay::Day)],
+        )
+        .unwrap();
+        assert_eq!(
+            sunny,
+            track_data(&stock, &[(paul_ricard, silverstone)], &[]).unwrap()
+        );
     }
 }
