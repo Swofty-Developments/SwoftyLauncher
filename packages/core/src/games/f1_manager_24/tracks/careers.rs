@@ -200,8 +200,8 @@ fn known_track(id: u32) -> Option<(&'static str, &'static str)> {
 const TRACK_IDS: [(u32, &str, &str); 16] = [
     (29, "swofty.f1m-bahrain-short", "Bahrain Short"),
     (30, "swofty.f1m-bahrain-shorter", "Bahrain Shorter"),
-    (31, "swofty.f1m-autopolis", "Autopolis"),
-    (32, "swofty.f1m-sokol", "Sokol"),
+    (31, "mod.f1m-autopolis", "Autopolis"),
+    (32, "mod.f1m-sokol", "Sokol"),
     (33, "swofty.f1m-delhi", "Buddh"),
     (34, "swofty.f1m-hanoi", "Hanoi"),
     (35, "swofty.f1m-hockenheim", "Hockenheim"),
@@ -210,10 +210,10 @@ const TRACK_IDS: [(u32, &str, &str); 16] = [
     (38, "swofty.f1m-nurburgring", "Nürburgring"),
     (39, "swofty.f1m-sepang", "Sepang"),
     (40, "swofty.f1m-fuji-speedway", "Fuji Speedway"),
-    (41, "swofty.f1m-adelaide", "Adelaide"),
+    (41, "matasr34.f1m-adelaide", "Adelaide"),
     (42, "swofty.f1m-anderstorp", "Anderstorp"),
-    (43, "swofty.f1m-bahrain-reverse", "Bahrain Reverse"),
-    (44, "swofty.f1m-saudi-reverse", "Saudi Arabia Reverse"),
+    (43, "twilight.f1m-bahrain-reverse", "Bahrain Reverse"),
+    (44, "twilight.f1m-saudi-reverse", "Saudi Arabia Reverse"),
 ];
 
 /// The stock track [`put_back`] would put on the first of `races` in the save `save`, by name.
