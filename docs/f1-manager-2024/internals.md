@@ -58,6 +58,13 @@ The pak replaces it with the core's own:
 [swofty] the view started before the registry was applied (4000 ms)
 ```
 
+With a track that needs `track.slots`, or a track with a `base`, the app also waits up to 2 s for Swofty Std native's answer and the base track's night sessions. An answer that comes later redraws the view's components:
+
+```text
+INFO core: track answers not ready after 2 s: the view starts now and redraws when they arrive
+INFO core: track answers arrived after the first render: redrew 41 components
+```
+
 The app's first render has the records in place. Stock components keep some values from that render, such as the hub's status bar with the next race's flag and city, and those show the records' values too.
 
 Nothing of the game's is read, patched or shipped. The build checks the size of the game's file in its pak and warns when it isn't the 98 bytes it replaces:
