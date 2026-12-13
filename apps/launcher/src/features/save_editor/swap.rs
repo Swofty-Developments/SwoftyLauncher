@@ -57,6 +57,7 @@ fn short_day(day: i64) -> String {
 }
 
 /// The Swap tracks area of the open career.
+#[derive(Default)]
 pub(crate) struct Swap {
     /// The custom tracks of the addons on, with their flags and photos by their place in the list.
     customs: Vec<Custom>,
@@ -68,20 +69,6 @@ pub(crate) struct Swap {
     track: Option<i64>,
     /// Whether the raw table shows in place of the season.
     pub(crate) table: bool,
-}
-
-impl Default for Swap {
-    fn default() -> Self {
-        Self {
-            customs: Vec::new(),
-            flags: HashMap::new(),
-            photos: HashMap::new(),
-            offer: None,
-            round: None,
-            track: None,
-            table: false,
-        }
-    }
 }
 
 impl Swap {
@@ -147,6 +134,60 @@ struct Look {
     flag: Option<Arc<Image>>,
     photo: Option<Arc<Image>>,
     custom: bool,
+}
+
+/// What a round's row of the Calendar says: its format, state and weather.
+struct Facts {
+    sprint: bool,
+    state: i64,
+    weather: String,
+    rain: bool,
+    format_open: bool,
+}
+
+/// A sky as the game names it, in the player's language.
+fn sky(name: &str) -> String {
+    match name {
+        "Sunny" => tr("Sunny"),
+        "Partly cloudy" => tr("Partly cloudy"),
+        "Cloudy" => tr("Cloudy"),
+        "Light rain" => tr("Light rain"),
+        "Rain" => tr("Rain"),
+        "Heavy rain" => tr("Heavy rain"),
+        other => other,
+    }
+    .to_owned()
+}
+
+fn facts(view: &View, race: i64) -> Option<Facts> {
+    let row = view.row(race)?;
+    let cell = |key: &str| view.field(key).and_then(|i| row.cells.get(i));
+    let state = match cell("state").map(|c| &c.value) {
+        Some(Cell::Int(n)) => *n,
+        _ => 0,
+    };
+    let sprint = cell("weekend").is_some_and(|c| c.text.to_lowercase().contains("sprint"));
+    let sky_now = cell("weather_r").map(|c| sky(&c.text)).unwrap_or_default();
+    let temperature = cell("temp_r").map(|c| c.text.clone()).unwrap_or_default();
+    let rain = ["weather_p", "weather_q", "weather_r"].iter().any(|k| {
+        matches!(cell(k).map(|c| &c.value), Some(Cell::Int(n)) if *n >= 8)
+    });
+    Some(Facts {
+        sprint,
+        state,
+        weather: format!("{sky_now} · {temperature}°C"),
+        rain,
+        format_open: cell("weekend").is_some_and(|c| c.target.is_some()),
+    })
+}
+
+fn state_name(state: i64) -> String {
+    match state {
+        0 => tr("Pending"),
+        2 => tr("Finished"),
+        _ => tr("In progress"),
+    }
+    .to_owned()
 }
 
 impl Shell {
@@ -865,9 +906,12 @@ impl Shell {
     }
 }
 
+/// A custom track's flag and photo.
+pub(crate) type AddonArt = (Option<Arc<Image>>, Option<Arc<Image>>);
+
 /// The flag and photo of every custom track the addons in the data folder `root` have, by addon id, for a dialog
 /// outside the editor that shows a track.
-pub(crate) fn addon_art(root: &std::path::Path) -> HashMap<String, (Option<Arc<Image>>, Option<Arc<Image>>)> {
+pub(crate) fn addon_art(root: &std::path::Path) -> HashMap<String, AddonArt> {
     swap::customs(root)
         .into_iter()
         .map(|c| {
