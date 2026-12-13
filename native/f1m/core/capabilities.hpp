@@ -1,0 +1,63 @@
+#pragma once
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "arm.hpp"
+#include "status.hpp"
+
+// The capability table: each capability of std-native 1.0 and its status on this run, from the build gate, the
+// conflict check, arm.json and the rows of the core's database (sites.hpp).
+namespace f1m {
+
+struct CapabilityDef {
+    std::string name;
+    // The methods that need the session grant: "-" none, "*" every one, else a comma list.
+    std::string session;
+    std::vector<std::string> rows;
+    // Rows a single method needs on top of the capability's (methods.tsv): {method, rows}.
+    std::vector<std::pair<std::string, std::vector<std::string>>> methods;
+
+    bool needs_grant(std::string_view method) const;
+    const std::vector<std::string> *method_rows(std::string_view method) const;
+};
+
+// Every capability, in the order of native/f1m/re/db/capabilities.tsv.
+const std::vector<CapabilityDef> &capability_defs();
+const CapabilityDef *capability_def(std::string_view name);
+
+struct TableInputs {
+    // Empty for an unknown build.
+    std::string build;
+    // The conflicting mod found, empty for none.
+    std::string conflict;
+    Arm arm;
+    // Why a row did not resolve on this build; empty when it did.
+    std::function<std::string(const std::string &row)> row_missing;
+};
+
+class CapabilityTable {
+public:
+    void compute(const TableInputs &in, const std::vector<CapabilityDef> &defs = capability_defs());
+    Status status(std::string_view name) const;
+    const std::vector<std::pair<std::string, Status>> &all() const { return statuses_; }
+    // {"<name>": "ok" | "unavailable: <reason>", ...}
+    std::string json() const;
+    // Turns a capability off on this run, when a hook it needs did not go in.
+    void set_unavailable(std::string_view name, const std::string &reason);
+
+    // Whether a call may run: the capability's status, then the rows the method needs on top of its capability's,
+    // then (for a call from JS, `addon` set) whether that addon listed it, then for a session-scoped method whether
+    // the session grant covers it.
+    Status check_call(std::string_view capability, std::string_view method, const Arm &arm, const std::string *addon,
+                      const Grant *grant) const;
+
+private:
+    std::vector<std::pair<std::string, Status>> statuses_;
+    std::vector<CapabilityDef> defs_;
+    std::function<std::string(const std::string &row)> row_missing_;
+};
+
+} // namespace f1m

@@ -842,6 +842,514 @@ fn the_kept_files_say_whether_they_are_outside_the_game_folder() {
             outside: true
         })
     );
+    let with_native = [p[0].clone(), wanted(&t, "@win64/version.dll", b"MZ loader")];
+    applied::apply(&store, &game, &t.0.join("saved/Paks"), &with_native, "c").unwrap();
+    assert_eq!(
+        Play.made_setup(&root, &game),
+        Some(Setup::KeptFiles {
+            files: 2,
+            outside: false
+        }),
+        "native files are in the game folder, so the kept files aren't all outside it"
+    );
+}
+
+fn dist(t: &Tree) -> PathBuf {
+    t.file("dist/version.dll", b"MZ loader");
+    t.file("dist/swofty/native/swofty_std.dll", b"MZ core");
+    t.0.join("dist")
+}
+
+fn native_addon(t: &Tree, rel: &str, id: &str, native: serde_json::Value) -> PathBuf {
+    t.file(
+        &format!("{rel}/swofty.json"),
+        serde_json::json!({
+            "id": id,
+            "name": format!("Addon {id}"),
+            "version": "1.0.0",
+            "compat": { "game": "f1_manager_24" },
+            "kind": ["ui"],
+            "native": native,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    t.file(
+        &format!("{rel}/ui/swofty/addons/{id}/main.js"),
+        b"define([], function () {});",
+    );
+    t.0.join(rel)
+}
+
+fn sha(bytes: &[u8]) -> String {
+    crate::game_folder::baseline::sha256_bytes(bytes)
+}
+
+#[test]
+fn an_unknown_native_name_is_a_warning_and_the_listing_carries_the_list() {
+    let t = Tree::new("native-manifest");
+    let dir = native_addon(
+        &t,
+        "src/mp",
+        "swofty.mp",
+        serde_json::json!(["race.read", "teleport"]),
+    );
+    let m = manifest::Manifest::load(&dir).unwrap();
+    assert_eq!(m.native, ["race.read", "teleport"]);
+    let warnings = m.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("\"teleport\""), "{warnings:?}");
+    assert_eq!(native::unknown(&["game".into(), "x".into()]), ["x"]);
+    let bad = native_addon(&t, "src/bad", "swofty.bad", serde_json::json!("race.read"));
+    assert!(
+        manifest::Manifest::load(&bad).is_err(),
+        "native that is not a list is refused"
+    );
+
+    let store = addons::Store::new(&t.0.join("data"));
+    store.install_folder(&dir, None).unwrap();
+    let on = store.on();
+    let listed = crate::games::store::installed(&on[0]);
+    assert_eq!(listed.native, ["race.read", "teleport"]);
+    let plain = ui_addon(&t, "src/ui", "a.ui", "f1_manager_24");
+    let m = manifest::Manifest::load(&plain).unwrap();
+    assert!(m.native.is_empty() && m.warnings().is_empty());
+    let json = serde_json::to_value(&m).unwrap();
+    assert!(json.get("native").is_none(), "an empty list is not written");
+}
+
+#[test]
+fn arm_json_lists_the_known_capabilities_each_addon_asked_for() {
+    let asks = vec![
+        (
+            "b".to_owned(),
+            vec!["race.read".to_owned(), "game".into(), "x".into(), "game".into()],
+        ),
+        ("a".to_owned(), vec!["race.read".to_owned()]),
+        ("c".to_owned(), vec!["x".to_owned()]),
+    ];
+    let arm = native::arm_of(&asks, "ABCDEF").unwrap();
+    assert_eq!(arm.schema, 1);
+    assert_eq!(arm.exe_sha256, "abcdef");
+    assert_eq!(arm.capabilities, ["game", "race.read"]);
+    assert_eq!(
+        arm.addons.len(),
+        2,
+        "an addon with only unknown names is left out"
+    );
+    assert_eq!(arm.addons["b"], ["game", "race.read"]);
+    assert_eq!(arm.addons["a"], ["race.read"]);
+    assert!(native::arm_of(&asks[2..], "abc").is_none());
+    assert!(native::arm_of(&[], "abc").is_none());
+}
+
+#[test]
+fn the_build_arms_the_native_files_only_while_an_addon_asks() {
+    let t = Tree::new("native-arm");
+    let game = game(&t);
+    let build_dir = t.0.join("build");
+    let dist = dist(&t);
+    let staged = build_dir.join("native").join(native::ARM_FILE);
+    let asks = vec![(
+        "swofty.mp".to_owned(),
+        vec!["career.live".to_owned(), "race.read".into(), "teleport".into()],
+    )];
+
+    let mut built = build::Built {
+        native: asks.clone(),
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    let names: Vec<&str> = built.files.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "@win64/version.dll",
+            "@win64/swofty/native/swofty_std.dll",
+            "@win64/swofty/native/arm.json"
+        ]
+    );
+    assert_eq!(built.files[0].src, dist.join("version.dll"));
+    assert_eq!(built.files[2].src, staged);
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.exe_sha256, sha(b"MZ game"));
+    assert_eq!(arm.capabilities, ["career.live", "race.read"]);
+    assert!(
+        built.warnings.iter().any(|w| w.contains("\"teleport\"")),
+        "{:?}",
+        built.warnings
+    );
+    assert!(
+        built.warnings.iter().any(|w| w.contains("not Steam 1.11.0")),
+        "{:?}",
+        built.warnings
+    );
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l.starts_with("native: career.live, race.read armed")),
+        "{:?}",
+        built.lines
+    );
+
+    let mut none = build::Built::default();
+    native::arm(&build_dir, &game, Some(&dist), &mut none).unwrap();
+    assert!(none.files.is_empty() && none.warnings.is_empty());
+    assert!(
+        !staged.exists(),
+        "with no addon asking, arm.json comes out of the build folder"
+    );
+
+    let mut missing = build::Built {
+        native: asks.clone(),
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&t.0.join("nowhere")), &mut missing).unwrap();
+    assert!(missing.files.is_empty());
+    assert!(
+        missing.warnings.iter().any(|w| w.contains("not installed")),
+        "{:?}",
+        missing.warnings
+    );
+    assert!(!staged.exists());
+
+    std::fs::create_dir_all(native::win64_dir(&game).join("ue4ss/Mods/F1M24OnlineNative")).unwrap();
+    let mut clash = build::Built {
+        native: asks,
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut clash).unwrap();
+    assert_eq!(clash.files.len(), 3);
+    assert!(
+        clash
+            .warnings
+            .iter()
+            .any(|w| w.contains("community multiplayer mod")),
+        "{:?}",
+        clash.warnings
+    );
+}
+
+#[test]
+fn the_exe_hash_is_kept_until_the_exe_changes() {
+    let t = Tree::new("native-exe");
+    let exe = t.file("game/F1Manager24.exe", b"MZ one");
+    let cache = t.0.join("cache");
+    assert_eq!(native::exe_sha256(&cache, &exe).unwrap(), sha(b"MZ one"));
+    let record = cache.join(native::EXE_HASH_FILE);
+    let mut saved: serde_json::Value = crate::read_json(&record).unwrap();
+    saved["sha256"] = "kept".into();
+    crate::write_json(&record, &saved).unwrap();
+    assert_eq!(
+        native::exe_sha256(&cache, &exe).unwrap(),
+        "kept",
+        "an unchanged exe isn't hashed again"
+    );
+    std::fs::write(&exe, b"MZ two, longer").unwrap();
+    assert_eq!(native::exe_sha256(&cache, &exe).unwrap(), sha(b"MZ two, longer"));
+}
+
+#[test]
+fn native_files_go_beside_the_exe_and_restore_leaves_only_the_games_own_files() {
+    let t = Tree::new("native-apply");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let win64 = native::win64_dir(&game);
+    let saved = t.0.join("saved/Paks");
+    let want = vec![
+        wanted(&t, "zzzz_swofty_P.pak", b"pak"),
+        wanted(&t, "@win64/version.dll", b"MZ loader"),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{}"),
+    ];
+    let lines = applied::apply(&store, &game, &saved, &want, "i").unwrap();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(std::fs::read(saved.join("zzzz_swofty_P.pak")).unwrap(), b"pak");
+    assert_eq!(std::fs::read(win64.join("version.dll")).unwrap(), b"MZ loader");
+    assert_eq!(
+        std::fs::read(win64.join("swofty/native/arm.json")).unwrap(),
+        b"{}"
+    );
+    assert_eq!(
+        applied::target(&game, &saved, "@win64/version.dll"),
+        win64.join("version.dll")
+    );
+    assert!(
+        applied::foreign(&store, &game, &saved, &want).unwrap().is_empty(),
+        "the launcher's own files are not foreign"
+    );
+    native::write_grant(
+        &game,
+        &["race.puppet"],
+        Some("room-1"),
+        crate::catalog::now_secs(),
+        3600,
+    )
+    .unwrap();
+
+    let lines = applied::apply(&store, &game, &saved, &want[..1], "j").unwrap();
+    assert_eq!(
+        lines.iter().filter(|l| l.starts_with("took")).count(),
+        3,
+        "{lines:?}"
+    );
+    assert!(
+        !win64.join("swofty").exists(),
+        "the emptied native folders and the grant come out too"
+    );
+    assert!(win64.join("F1Manager24.exe").is_file());
+
+    applied::apply(&store, &game, &saved, &want, "k").unwrap();
+    native::write_grant(&game, &["race.control"], None, crate::catalog::now_secs(), 60).unwrap();
+    let lines = applied::restore(&store, "k").unwrap();
+    for rel in [
+        "version.dll",
+        "swofty/native/swofty_std.dll",
+        "swofty/native/arm.json",
+    ] {
+        let path = win64.join(rel);
+        assert!(
+            lines.contains(&format!("took {} out", path.display())),
+            "restore names {rel} by its path: {lines:?}"
+        );
+    }
+    assert_eq!(
+        snapshot(&game),
+        stock,
+        "after restore the game folder holds only the game's own files"
+    );
+    assert!(!saved.exists());
+
+    let src = t.file("build/x", b"x");
+    for bad in [
+        "@win64/../evil.dll",
+        "@win64/a/b/c/d.dll",
+        "@win64/",
+        "@win64/a//b.dll",
+    ] {
+        let w = applied::Wanted {
+            name: bad.into(),
+            src: src.clone(),
+        };
+        assert!(
+            applied::apply(&store, &game, &saved, &[w], "l").is_err(),
+            "{bad} is refused"
+        );
+    }
+}
+
+#[test]
+fn another_mods_version_dll_is_never_replaced() {
+    let t = Tree::new("native-foreign");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let theirs = t.file("game/F1Manager24/Binaries/Win64/version.dll", b"another mod");
+    let mods = applied::mods_dir(&game);
+    let want = [wanted(&t, "@win64/version.dll", b"MZ loader")];
+    assert_eq!(
+        applied::foreign(&store, &game, &mods, &want).unwrap(),
+        std::slice::from_ref(&theirs)
+    );
+    let e = applied::apply(&store, &game, &mods, &want, "i")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("isn't a file the launcher placed"), "{e}");
+    assert!(e.contains(&native::win64_dir(&game).display().to_string()), "{e}");
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"another mod");
+}
+
+#[test]
+fn play_places_native_writes_the_session_file_and_keeps_a_fresh_grant() {
+    let t = Tree::new("native-play");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let dist = dist(&t);
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(
+            &native_addon(&t, "src/mp", "swofty.mp", serde_json::json!(["race.control"])),
+            None,
+        )
+        .unwrap();
+    // SAFETY: this test is the only one that sets the native folder variable.
+    unsafe { std::env::set_var(native::ENV, &dist) };
+    let host = |pid| FakeHost {
+        asked: Vec::new(),
+        running: Vec::new(),
+        starts: vec![play::Running {
+            pid,
+            inner: true,
+            started: None,
+        }],
+    };
+    let mut notes = Vec::new();
+    let first = play::start_with(&data, &game, &play::Route::Direct, true, &mut host(7), &mut |n| {
+        notes.push(format!("{n:?}"))
+    });
+    let first = first.unwrap();
+    let win64 = native::win64_dir(&game);
+    assert_eq!(std::fs::read(win64.join("version.dll")).unwrap(), b"MZ loader");
+    assert!(play::armed(&data, &game));
+    assert_eq!(first.placed, [native::grant_path(&game)]);
+    let g = native::read_grant(&game).unwrap();
+    assert!(g.capabilities.is_empty(), "a plain start grants nothing");
+    assert_eq!(g.log.as_deref(), Some(native::game_path(&first.session).as_str()));
+    assert!(
+        notes.iter().any(|n| n.contains("names the session folder")),
+        "{notes:?}"
+    );
+    first.finish();
+    assert!(
+        !native::grant_path(&game).exists(),
+        "the game's exit takes session.json out"
+    );
+
+    let written = native::write_grant(
+        &game,
+        &["race.control"],
+        Some("room-7"),
+        crate::catalog::now_secs(),
+        3600,
+    )
+    .unwrap();
+    let second = play::start_with(
+        &data,
+        &game,
+        &play::Route::Direct,
+        true,
+        &mut host(8),
+        &mut |_| {},
+    )
+    .unwrap();
+    let g = native::read_grant(&game).unwrap();
+    assert_eq!(g.capabilities, ["race.control"]);
+    assert_eq!(g.nonce, written.nonce);
+    assert_eq!(g.room.as_deref(), Some("room-7"));
+    assert_eq!(
+        g.log.as_deref(),
+        Some(native::game_path(&second.session).as_str())
+    );
+    second.finish();
+
+    let lines = play::dry_run(&data, &game, crate::games::How::default()).unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("keep") && l.contains("version.dll")),
+        "{lines:?}"
+    );
+    assert!(lines.iter().any(|l| l.contains("session.json")), "{lines:?}");
+
+    applied::restore(&store, "").unwrap();
+    std::fs::write(win64.join("version.dll"), b"another mod").unwrap();
+    let lines = play::apply_now(&data, &game).unwrap();
+    unsafe { std::env::remove_var(native::ENV) };
+    assert!(
+        lines.iter().any(|l| l.contains("native capabilities are off")),
+        "{lines:?}"
+    );
+    assert!(!play::armed(&data, &game));
+    assert_eq!(std::fs::read(win64.join("version.dll")).unwrap(), b"another mod");
+    assert!(
+        files_dir(&game).unwrap().join("zzzz_swofty_P.pak").is_file(),
+        "the addons still go in"
+    );
+}
+
+#[test]
+fn a_session_grant_takes_only_session_scoped_capabilities_and_goes_stale() {
+    let t = Tree::new("native-grant");
+    let game = game(&t);
+    let e = native::grant(&["race.read"], None, 0, 60)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("not a session-scoped"), "{e}");
+    let g = native::grant(&["career.live", "career.live"], None, 100, i64::MAX).unwrap();
+    assert_eq!(g.capabilities, ["career.live"]);
+    assert_eq!(
+        g.expires,
+        100 + native::GRANT_LIFE,
+        "a grant lasts at most 12 hours"
+    );
+    assert!(g.nonce.len() == 32 && g.nonce.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(g.nonce, native::grant(&[], None, 100, 60).unwrap().nonce);
+
+    let now = 1_800_000_000;
+    native::write_grant(&game, &["race.puppet"], None, now, 3600).unwrap();
+    assert!(!native::stale_grant(&game, now + 5));
+    assert!(native::stale_grant(&game, now + native::GRANT_PICKUP + 1));
+    let session = t.0.join("session");
+    native::start_session(&game, &session, now + native::GRANT_PICKUP + 1).unwrap();
+    let g = native::read_grant(&game).unwrap();
+    assert!(
+        g.capabilities.is_empty(),
+        "a start long after the grant was written doesn't keep it"
+    );
+    assert!(native::revoke_grant(&game).unwrap());
+    assert!(!native::revoke_grant(&game).unwrap());
+    assert!(!native::stale_grant(&game, now));
+
+    play::tidy_with(&t.0.join("data"), &[], Some(&game), Place::Mods);
+    let long_ago = crate::catalog::now_secs() - 2 * native::GRANT_PICKUP;
+    native::write_grant(&game, &["race.puppet"], None, long_ago, 3600).unwrap();
+    let lines = play::tidy_with(&t.0.join("data"), &[], Some(&game), Place::Mods);
+    assert!(lines.iter().any(|l| l.contains("session grant")), "{lines:?}");
+    assert!(
+        !native::grant_path(&game).exists(),
+        "tidy takes out a grant no start picked up"
+    );
+
+    if !cfg!(windows) {
+        assert_eq!(
+            native::game_path(Path::new("/home/p/data/s1")),
+            "Z:\\home\\p\\data\\s1"
+        );
+    }
+}
+
+#[test]
+fn the_launch_option_gets_the_version_override_once() {
+    let cases = [
+        ("", "WINEDLLOVERRIDES=\"version=n,b\" %command%"),
+        (
+            "PROTON_LOG=1 %command%",
+            "WINEDLLOVERRIDES=\"version=n,b\" PROTON_LOG=1 %command%",
+        ),
+        (
+            "WINEDLLOVERRIDES=\"dxgi=n\" %command% -x",
+            "WINEDLLOVERRIDES=\"dxgi=n;version=n,b\" %command% -x",
+        ),
+        (
+            "-skipintro",
+            "WINEDLLOVERRIDES=\"version=n,b\" %command% -skipintro",
+        ),
+    ];
+    for (before, after) in cases {
+        assert_eq!(native::with_override(before), after, "{before}");
+        assert!(native::has_override(after), "{after}");
+        assert!(!native::has_override(before), "{before}");
+    }
+    assert!(native::has_override("WINEDLLOVERRIDES=version=n %command%"));
+
+    let t = Tree::new("native-options");
+    let root = t.steam_root();
+    t.file(
+        "steam/userdata/1/config/localconfig.vdf",
+        b"\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"2591280\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"PROTON_LOG=1 %command%\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n",
+    );
+    assert!(play::override_missing(&root));
+    crate::platform::steam::set_launch_options(&root, play::APP_ID, |o| Ok(native::with_override(o)))
+        .unwrap();
+    assert!(!play::override_missing(&root));
+    assert_eq!(
+        crate::platform::steam::app_launch_options(&root, play::APP_ID),
+        [(
+            "1".to_owned(),
+            "WINEDLLOVERRIDES=\"version=n,b\" PROTON_LOG=1 %command%".to_owned()
+        )]
+    );
 }
 
 #[cfg(not(windows))]

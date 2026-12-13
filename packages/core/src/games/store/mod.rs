@@ -52,6 +52,11 @@ pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     fn conflicts(_dir: &Path) -> Vec<Conflict> {
         Vec::new()
     }
+
+    /// The native capabilities it asks for, which its addon page shows like a permission.
+    fn native(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A path inside the addon folder: relative, and never above it.
@@ -476,6 +481,7 @@ pub fn installed<M: Shelved>(a: &Stored<M>) -> Installed {
         dir: a.dir.clone(),
         enabled: a.enabled,
         level_content: a.manifest.level_content(),
+        native: a.manifest.native(),
     }
 }
 
