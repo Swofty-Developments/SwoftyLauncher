@@ -131,7 +131,7 @@ impl Shell {
         let text = text.join("\n\n");
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let mut footer = DialogFooter::new().justify_end().gap(px(8.));
+            let mut footer = DialogFooter::new().justify_end().flex_wrap().gap(px(8.));
             for (n, back) in backs.iter().enumerate() {
                 let Some(launch) = launch else {
                     break;
