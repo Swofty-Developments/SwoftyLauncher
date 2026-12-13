@@ -1734,5 +1734,6 @@
   "Add round": "Добавить этап",
   "Already on this calendar": "Уже в этом календаре",
   "No round can be added: {reason}.": "Нельзя добавить этап: {reason}.",
-  "Not on the calendar": "Нет в календаре"
+  "Not on the calendar": "Нет в календаре",
+  "No custom tracks yet": "Своих трасс пока нет"
 }

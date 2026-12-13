@@ -1809,5 +1809,6 @@
   "Add round": "라운드 추가",
   "Already on this calendar": "이미 이 캘린더에 있음",
   "No round can be added: {reason}.": "라운드를 추가할 수 없습니다: {reason}.",
-  "Not on the calendar": "캘린더에 없음"
+  "Not on the calendar": "캘린더에 없음",
+  "No custom tracks yet": "아직 커스텀 트랙이 없습니다"
 }

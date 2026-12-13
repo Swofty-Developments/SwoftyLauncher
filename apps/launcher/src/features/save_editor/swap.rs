@@ -22,7 +22,7 @@ use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::Callout;
 use crate::ui::scale::{Hit, px};
-use crate::ui::{Chip, Segmented, flag_box, photo_box, pill};
+use crate::ui::{Chip, EmptyPanel, RoundSpec, Segmented, TrackSpec, flag_box, photo_box, round_card, track_card};
 use crate::ui::theme::Palette;
 
 /// Whether a box run has shown the game races a track swapped into a career (run 20261213-033211-career: Bahrain
@@ -480,97 +480,35 @@ impl Shell {
         let selected = self.save_editor.open.as_ref().and_then(|o| o.swap.round) == Some(r.race);
         let done = f.state == 2;
         let race = r.race;
-        let chips = h_flex()
-            .gap(px(5.))
-            .items_center()
-            .flex_wrap()
-            .child(match f.sprint {
-                true => pill(tr("Sprint").to_owned(), p.accent, p),
-                false => pill(tr("Normal").to_owned(), p.text_muted.opacity(0.7), p),
-            })
-            .child(pill(
+        let mut chips = vec![
+            match f.sprint {
+                true => (tr("Sprint").to_owned(), p.accent),
+                false => (tr("Normal").to_owned(), p.text_muted.opacity(0.7)),
+            },
+            (
                 state_name(f.state),
                 match f.state {
                     0 => p.success.opacity(0.8),
                     2 => p.text_muted.opacity(0.7),
                     _ => p.warning,
                 },
-                p,
-            ))
-            .children(look.custom.then(|| pill(tr("Custom").to_owned(), p.accent, p)));
-        let weather = h_flex()
-            .gap(px(5.))
-            .items_center()
-            .child(
-                Icon::new(if f.rain { IconName::CloudRain } else { IconName::Sun })
-                    .size(px(13.))
-                    .text_color(p.text_muted),
-            )
-            .child(div().text_size(px(11.)).text_color(p.text_muted).truncate().child(f.weather.clone()));
-        let date = trf!("R{round} · {date}", round = r.round, date = short_day(r.day));
-        let name_line = h_flex()
-            .gap(px(7.))
-            .items_center()
-            .child(flag_box(look.flag.clone(), 18., p))
-            .child(
-                div()
-                    .min_w_0()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate()
-                    .when(look.custom, |d| d.text_color(p.accent))
-                    .child(look.name.clone()),
-            );
-        let lock = r.fixed.clone().filter(|_| done).map(|why| {
-            h_flex()
-                .gap(px(5.))
-                .items_center()
-                .child(Icon::new(IconName::Lock).size(px(12.)).text_color(p.text_placeholder))
-                .child(div().text_size(px(11.)).text_color(p.text_placeholder).truncate().child(why))
-        });
-        let body = match compact {
-            true => h_flex()
-                .gap(px(10.))
-                .items_center()
-                .p(px(8.))
-                .child(div().w(px(76.)).rounded(px(6.)).overflow_hidden().flex_shrink_0().child(photo_box(look.photo.clone(), 46., p)))
-                .child(
-                    v_flex()
-                        .min_w_0()
-                        .gap(px(3.))
-                        .child(div().text_size(px(11.)).text_color(p.text_placeholder).child(date))
-                        .child(name_line)
-                        .child(chips),
-                )
-                .into_any_element(),
-            false => v_flex()
-                .child(
-                    div()
-                        .relative()
-                        .child(photo_box(look.photo.clone(), 96., p))
-                        .child(div().absolute().top(px(6.)).left(px(6.)).child(pill(date, p.background.opacity(0.85), p))),
-                )
-                .child(
-                    v_flex()
-                        .gap(px(6.))
-                        .p(px(10.))
-                        .child(name_line)
-                        .child(chips)
-                        .child(weather)
-                        .children(lock),
-                )
-                .into_any_element(),
+            ),
+        ];
+        if look.custom {
+            chips.push((tr("Custom").to_owned(), p.accent));
+        }
+        let spec = RoundSpec {
+            id: SharedString::from(format!("career-season-round-{race}")),
+            when: trf!("R{round} · {date}", round = r.round, date = short_day(r.day)),
+            name: look.name,
+            flag: look.flag,
+            photo: look.photo,
+            custom: look.custom,
+            chips,
+            weather: Some((f.rain, f.weather.clone())),
+            lock: r.fixed.clone().filter(|_| done),
         };
-        let card = div()
-            .id(SharedString::from(format!("career-season-round-{race}")))
-            .when(!compact, |d| d.w(px(CARD_W)))
-            .when(compact, |d| d.w_full())
-            .rounded(px(10.))
-            .overflow_hidden()
-            .border_1()
-            .border_color(if selected { p.accent } else { p.border_variant })
-            .bg(if selected { p.accent.opacity(0.12) } else { p.surface })
-            .child(body);
+        let card = round_card(spec, compact, selected, CARD_W, p);
         match done {
             true => card
                 .opacity(0.5)
@@ -836,18 +774,11 @@ impl Shell {
         };
         let no_addons = open.swap.customs.is_empty();
         let custom_hint = no_addons.then(|| {
-            h_flex()
-                .gap(px(10.))
-                .items_center()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(p.text_muted)
-                        .child(tr("Turn track addons on in Library to see them here.")),
-                )
-                .child(
+            EmptyPanel::new(IconName::Puzzle, tr("No custom tracks yet"))
+                .body(tr("Turn track addons on in Library to see them here."))
+                .action(
                     Button::new("career-season-library")
-                        .ghost()
+                        .primary()
                         .tap_sm()
                         .icon(IconName::Puzzle)
                         .label(tr("Open Library"))
@@ -889,48 +820,26 @@ impl Shell {
             None => locked.map(|why| trf!("No round can be added: {reason}.", reason = why)),
         };
         let badge = match (look.custom, at) {
-            (_, Some(r)) => Some(pill(trf!("R{round}", round = r.round), p.text_muted, p)),
-            (true, None) => Some(pill(tr("Not on the calendar").to_owned(), p.warning, p)),
+            (_, Some(r)) => Some((trf!("R{round}", round = r.round), p.text_muted)),
+            (true, None) => Some((tr("Not on the calendar").to_owned(), p.warning)),
             (false, None) => None,
         };
         let track = c.track;
-        let card = v_flex()
-            .id(SharedString::from(format!("career-season-track-{track}")))
-            .w(px(TILE_W))
-            .rounded(px(10.))
-            .overflow_hidden()
-            .border_1()
-            .border_color(if chosen { p.accent } else { p.border_variant })
-            .bg(if chosen { p.accent.opacity(0.14) } else { p.background })
-            .child(
-                div()
-                    .relative()
-                    .child(photo_box(look.photo, 104., p))
-                    .children(look.custom.then(|| div().absolute().top(px(6.)).left(px(6.)).child(pill(tr("Custom").to_owned(), p.accent, p))))
-                    .children(badge.map(|b| div().absolute().bottom(px(6.)).right(px(6.)).child(b))),
-            )
-            .child(
-                v_flex()
-                    .px(px(10.))
-                    .py(px(8.))
-                    .gap(px(2.))
-                    .child(
-                        h_flex()
-                            .gap(px(7.))
-                            .items_center()
-                            .child(flag_box(look.flag, 18., p))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .truncate()
-                                    .when(look.custom, |d| d.text_color(p.accent))
-                                    .child(look.name),
-                            ),
-                    )
-                    .child(div().text_size(px(11.)).text_color(p.text_placeholder).truncate().child(c.place.clone())),
-            );
+        let card = track_card(
+            TrackSpec {
+                id: SharedString::from(format!("career-season-track-{track}")),
+                name: look.name,
+                place: c.place.clone(),
+                flag: look.flag,
+                photo: look.photo,
+                custom: look.custom,
+                corner: badge,
+                custom_label: look.custom.then(|| tr("Custom").to_owned()),
+            },
+            chosen,
+            TILE_W,
+            p,
+        );
         match blocked {
             Some(why) => card
                 .opacity(0.45)

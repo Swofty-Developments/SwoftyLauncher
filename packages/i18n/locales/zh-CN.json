@@ -1734,5 +1734,6 @@
   "Add round": "添加回合",
   "Already on this calendar": "已在本赛历中",
   "No round can be added: {reason}.": "无法添加回合：{reason}。",
-  "Not on the calendar": "不在赛历中"
+  "Not on the calendar": "不在赛历中",
+  "No custom tracks yet": "还没有自定义赛道"
 }

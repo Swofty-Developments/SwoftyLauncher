@@ -16,7 +16,7 @@ use super::Shell;
 use super::games::Opening;
 use super::notices::{Notification, Notify};
 use crate::ui::scale::px;
-use crate::ui::{before_after, pill, thumb, track_tile};
+use crate::ui::{before_after, career_card, pill, thumb, track_tile};
 use crate::ui::theme::{Palette, palette};
 
 /// A slot key in words: `paul_ricard` is "Paul Ricard".
@@ -169,30 +169,14 @@ fn option_row(before: Div, after: Div, note: &'static str, button: AnyElement, p
 /// A career at risk: the save it is in, and the round it races on the track that is off.
 fn risk_card(r: &CareerAtRisk, photo: Option<Arc<Image>>, p: Palette) -> AnyElement {
     let track = r.track.clone().unwrap_or_else(|| slot_words(&r.slot));
+    let (name, save) = match r.career.rsplit_once(" (") {
+        Some((name, save)) => (name.to_owned(), Some(save.trim_end_matches(')').to_owned())),
+        None => (r.career.clone(), None),
+    };
     h_flex()
         .gap(px(10.))
         .items_center()
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .w(px(220.))
-                .flex_shrink_0()
-                .p(px(10.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(p.border_variant)
-                .bg(p.surface)
-                .child(Icon::new(IconName::Save).size(px(16.)).text_color(p.text_muted))
-                .child(
-                    div()
-                        .min_w_0()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .truncate()
-                        .child(r.career.clone()),
-                ),
-        )
+        .child(career_card(name, save, 220., p))
         .child(track_tile(&track, photo, r.round, tr("Next season"), Some((tr("Off"), p.warning)), p))
         .into_any_element()
 }

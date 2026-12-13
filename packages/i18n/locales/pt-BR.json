@@ -1809,5 +1809,6 @@
   "Add round": "Adicionar rodada",
   "Already on this calendar": "Já está neste calendário",
   "No round can be added: {reason}.": "Não é possível adicionar uma rodada: {reason}.",
-  "Not on the calendar": "Fora do calendário"
+  "Not on the calendar": "Fora do calendário",
+  "No custom tracks yet": "Ainda não há pistas próprias"
 }
