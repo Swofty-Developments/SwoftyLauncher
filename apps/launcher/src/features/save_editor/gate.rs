@@ -5,7 +5,7 @@
 //! the room's save sends the edit to the players.
 
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -77,6 +77,45 @@ pub(crate) fn regate(
     }
     let host = |r: RoomCareer| r == RoomCareer::Host;
     Some((now, (host(was) != host(now)).then_some(host(now))))
+}
+
+/// How often the host's launcher renews the DB Editor's hold on the room's career while the editor has it open. The
+/// module lets a hold lapse three minutes after the last renewal, so a launcher that stopped holds nothing for long.
+pub(crate) const RENEW: Duration = Duration::from_secs(60);
+
+/// The DB Editor's lease on the room's career, as this launcher keeps it.
+#[derive(Debug, Default)]
+pub(crate) struct Lease {
+    /// When the module was last told the editor holds the room's career; None once it was told it let go.
+    pub(crate) renewed: Option<Instant>,
+    /// Whether this launcher has looked at its room since it started.
+    pub(crate) seen: bool,
+}
+
+/// Whether the room `room` records a hold of the host's DB Editor on its career, for the lease; None outside a room
+/// or with a module that doesn't take the host's edits ([`mp::Room::host_edits`]), which gets no lease calls.
+pub(crate) fn lease_room(room: Option<&mp::Room>) -> Option<bool> {
+    room.filter(|r| r.host_edits)
+        .map(|r| r.host && r.editing.is_some())
+}
+
+/// What the host's launcher tells the module of the DB Editor's hold at `now`: renew it (`Some(true)`) while the
+/// editor holds the room's career (`holds`) and [`RENEW`] has passed since `renewed`; let go (`Some(false)`) on this
+/// launcher's `first` look at the room when the room records a hold (`recorded`) the editor doesn't have, one a
+/// launcher that stopped left behind. None when there is nothing to say.
+pub(crate) fn lease(
+    holds: bool,
+    renewed: Option<Instant>,
+    first: bool,
+    recorded: bool,
+    now: Instant,
+) -> Option<bool> {
+    if holds {
+        return renewed
+            .is_none_or(|at| now.saturating_duration_since(at) >= RENEW)
+            .then_some(true);
+    }
+    (first && recorded).then_some(false)
 }
 
 /// Whether edits can be made: a career is open, it isn't being written and nothing in `gate` holds it.
@@ -270,14 +309,35 @@ impl Shell {
             return;
         };
         self.save_editor.gate.room = now;
-        if let Some(on) = editing
-            && let Some(client) = mp::loaded()
-        {
+        if let Some(on) = editing {
+            self.career_hold(on, cx);
+        }
+        cx.notify();
+    }
+
+    /// Keeps the DB Editor's hold on the room's career as a lease: renewed every [`RENEW`] while the editor has the
+    /// room's save open on the host's launcher, and a hold this launcher left from before it started let go on its
+    /// first look at the room. Runs each second with the Multiplayer page's tick.
+    pub(crate) fn career_lease(&mut self, cx: &mut Context<Self>) {
+        let Some(recorded) = lease_room(self.manager.view.room.as_ref()) else {
+            return;
+        };
+        let e = &mut self.save_editor;
+        let first = !std::mem::replace(&mut e.lease.seen, true);
+        let holds = e.gate.room == RoomCareer::Host;
+        if let Some(on) = lease(holds, e.lease.renewed, first, recorded, Instant::now()) {
+            self.career_hold(on, cx);
+        }
+    }
+
+    /// Tells the module the DB Editor holds the room's career (`on`, which also renews the lease) or let it go.
+    fn career_hold(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.save_editor.lease.renewed = on.then(Instant::now);
+        if let Some(client) = mp::loaded() {
             cx.background_executor()
                 .spawn(async move { client.career_editing(on).ok() })
                 .detach();
         }
-        cx.notify();
     }
 
     /// The banner at the top of the DB Editor while the game holds it, or nothing.
@@ -444,6 +504,52 @@ mod tests {
                 "a module without the host's edits leaves the editor as it was and tells it nothing"
             );
         }
+    }
+
+    #[test]
+    fn a_room_from_the_first_published_module_gets_no_lease_calls() {
+        let first: mp::Room = serde_json::from_value(serde_json::json!({
+            "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",
+            "career_key": "K1", "slot": "/saves/save1.sav", "team": 2, "version": 3, "members": [],
+        }))
+        .unwrap();
+        assert_eq!(lease_room(Some(&first)), None);
+        assert_eq!(lease_room(None), None);
+        let now = mp::Room {
+            host_edits: true,
+            editing: Some(1),
+            ..first
+        };
+        assert_eq!(lease_room(Some(&now)), Some(true));
+    }
+
+    #[test]
+    fn the_hosts_editor_renews_its_hold_each_minute_and_a_restart_lets_go_of_an_old_one() {
+        let t = Instant::now();
+        let later = |secs| t + Duration::from_secs(secs);
+        assert_eq!(lease(true, None, false, false, t), Some(true));
+        assert_eq!(lease(true, Some(t), false, true, later(59)), None);
+        assert_eq!(lease(true, Some(t), false, true, later(60)), Some(true));
+        assert_eq!(
+            lease(true, Some(t), true, true, later(1)),
+            None,
+            "a hold the editor has now is kept on the first look"
+        );
+        assert_eq!(
+            lease(false, None, true, true, t),
+            Some(false),
+            "a launcher that starts lets go of the hold it left"
+        );
+        assert_eq!(lease(false, None, false, true, t), None, "only on the first look");
+        assert_eq!(
+            lease(false, None, true, false, t),
+            None,
+            "no hold, nothing to say"
+        );
+        assert!(
+            RENEW.as_secs() * 3 <= 180,
+            "renewed well inside the module's lease"
+        );
     }
 
     #[test]

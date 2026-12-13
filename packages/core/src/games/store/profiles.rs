@@ -21,6 +21,8 @@ pub const PROFILES_DIR: &str = "profiles";
 pub const ACTIVE_FILE: &str = "profile.json";
 /// The profile a store without profiles gets, named as F1 25's first profile is.
 pub const DEFAULT_PROFILE: &str = crate::store::DEFAULT_PROFILE;
+/// The field of a room profile that names the player's own profile, to go back to after the room's session.
+const BACK_TO: &str = "back_to";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Active {
@@ -248,6 +250,50 @@ impl<M> Store<M> {
             }
         }
         self.write_active(to)
+    }
+
+    /// Makes the room profile `name` ([`crate::online::multiplayer::matching::is_room_profile`], kept out of the
+    /// Library's list) the active one with exactly the installed addons `ids` on, in that order, and the option
+    /// values of the profile active before: the room's addons for a multiplayer session, every other addon off.
+    /// Gives the player's own profile, to switch back to after the session, and keeps its name in the room profile
+    /// (`back_to`): when a room profile is active already, as after a session the launcher didn't see end, the name
+    /// it kept ([`Store::back_from_room`]).
+    pub fn play_room_profile(&self, name: &str, ids: &[String]) -> Result<String> {
+        if !crate::online::multiplayer::matching::is_room_profile(name) {
+            return Err(Error::Other(format!("{name} isn't a room profile")));
+        }
+        let from = self.active_profile();
+        let back = match crate::online::multiplayer::matching::is_room_profile(&from) {
+            true => self.back_from_room(&from),
+            false => from.clone(),
+        };
+        let mut p = empty(name);
+        p.options = self.profile(&from)?.options;
+        p.addons = ids.iter().map(|id| on(id)).collect();
+        p.unknown.insert(BACK_TO.to_owned(), Value::String(back.clone()));
+        let dir = self.profiles_dir();
+        std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+        crate::write_json(&self.profile_path(name), &p)?;
+        if from == name {
+            self.save_enabled(self.installed_of(&p))?;
+        } else {
+            self.switch_profile(name)?;
+        }
+        Ok(back)
+    }
+
+    /// The player's own profile to go back to from the room profile `room`: the one it keeps as `back_to` while that
+    /// profile is still there, else the default profile, else the first of the player's profiles, else vanilla.
+    pub fn back_from_room(&self, room: &str) -> String {
+        let names = self.profile_names().unwrap_or_default();
+        let own = |n: &&String| !crate::online::multiplayer::matching::is_room_profile(n);
+        self.saved_profile(room)
+            .ok()
+            .and_then(|p| p.unknown.get(BACK_TO).and_then(Value::as_str).map(str::to_owned))
+            .filter(|n| names.contains(n) && own(&n))
+            .or_else(|| names.iter().find(|n| *n == DEFAULT_PROFILE).cloned())
+            .or_else(|| names.iter().filter(own).find(|n| *n != VANILLA).cloned())
+            .unwrap_or_else(|| VANILLA.to_owned())
     }
 
     /// Refuses a name that isn't a valid new profile name or that another profile holds, in any case, since

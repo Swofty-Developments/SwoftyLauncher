@@ -312,6 +312,7 @@ pub(crate) struct SaveEditor {
     pub(crate) rows_motion: crate::ui::scroll::SmoothScroll,
     pub(crate) desk: desk::Desk,
     pub(crate) gate: gate::Gate,
+    pub(crate) lease: gate::Lease,
     _search: Subscription,
 }
 
@@ -341,6 +342,7 @@ impl SaveEditor {
             rows_motion: Default::default(),
             desk: desk::Desk::new(window, cx),
             gate: gate::Gate::default(),
+            lease: gate::Lease::default(),
             _search: changed,
         }
     }

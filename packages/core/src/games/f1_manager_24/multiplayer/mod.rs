@@ -5,6 +5,7 @@
 //! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
 
 mod host;
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
+pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::{self, Kind, Unavailable};
@@ -124,16 +126,19 @@ pub fn load_in_background(data: &Path, token: &str) {
         .ok();
 }
 
-/// Settles a room session that ended while the launcher wasn't watching, once the game is closed: the room's
-/// career goes into its slot and the player's own autosave comes back. Nothing while the module isn't loaded.
+/// Settles a room session that ended while the launcher wasn't watching, once the game is closed: the player's own
+/// addons come back on ([`play_own`]), and, while the module is loaded, the room's career goes into its slot and the
+/// player's own autosave comes back.
 pub fn settle(root: &Path) -> Vec<String> {
+    let mut lines = play_own(root, false, crate::catalog::now_secs());
     let Some(client) = loaded() else {
-        return Vec::new();
+        return lines;
     };
     let Some(saves) = super::saves::folder() else {
-        return Vec::new();
+        return lines;
     };
-    client.settle(&Here::read(root, &saves, None))
+    lines.extend(client.settle(&Here::read(root, &saves, None)));
+    lines
 }
 
 /// What this computer brings to a room, as the module reads it: the game's saves folder and game folder, Steam's
@@ -144,6 +149,9 @@ pub struct Here {
     pub game_dir: Option<PathBuf>,
     pub steam_build: Option<u64>,
     pub addons: Vec<(String, String)>,
+    /// Every addon installed, on or off, by id and version: what a room session can play with, since it plays with
+    /// exactly the room's addons on.
+    pub installed: Vec<(String, String)>,
     pub running: bool,
 }
 
@@ -155,17 +163,19 @@ impl Here {
             .steam_app_id()
             .and_then(crate::platform::steam::find_app)
             .and_then(|i| i.build_id);
-        let addons = super::addons::Store::new(root)
-            .on()
-            .into_iter()
-            .map(|a| (a.manifest.id.clone(), a.manifest.version.to_string()))
-            .filter(|(id, _)| id != ADDON_ID)
-            .collect();
+        let store = super::addons::Store::new(root);
+        let ids = |list: Vec<super::addons::Stored>| -> Vec<(String, String)> {
+            list.into_iter()
+                .map(|a| (a.manifest.id.clone(), a.manifest.version.to_string()))
+                .filter(|(id, _)| id != ADDON_ID)
+                .collect()
+        };
         Self {
             saves: saves.to_path_buf(),
             game_dir: game_dir.map(Path::to_path_buf),
             steam_build,
-            addons,
+            addons: ids(store.on()),
+            installed: ids(store.read().0),
             running: !super::play::running().is_empty(),
         }
     }
@@ -235,6 +245,22 @@ pub struct Room {
     /// The module takes the host's DB Editor edits of the room's career (`career.editing`, `career.edited`). A room
     /// read from an older module doesn't say so, and the DB Editor treats its saves as any other.
     pub host_edits: bool,
+    /// The room's addons, which its sessions play with; empty from a module that doesn't keep them.
+    pub addons: Vec<AddonAt>,
+    /// The module keeps the room's addon set and takes `room.addons`, `room.addons.update` and the installed addons.
+    /// A room read from an older module doesn't say so, and the launcher leaves room addons and sessions as they were.
+    pub room_addons: bool,
+}
+
+impl Room {
+    /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
+    /// ([`Room::room_addons`]), or in a room from before it did.
+    pub fn played_set(&self) -> &[AddonAt] {
+        match self.room_addons {
+            true => &self.addons,
+            false => &[],
+        }
+    }
 }
 
 /// A version of the room's career the host made in the DB Editor.
@@ -318,9 +344,10 @@ pub struct CellSet {
     pub value: Value,
 }
 
-/// Gets the room addons `missing` into the data folder `root`, each at the room's version: one installed here at that
-/// version is turned on, any other is downloaded from the registry (asked as `token`, for an addon it shows only to
-/// some accounts), installed and turned on. Gives a line for each.
+/// Gets the room addons `missing` into the data folder `root`, each at the room's version from the registry (asked as
+/// `token`, for an addon it shows only to some accounts), for room sessions, which turn them on ([`play_room_set`]).
+/// One installed here at that version is left as it is, and a new one stays off in the player's own profile. Gives a
+/// line for each.
 pub fn get_room_addons(
     root: &Path,
     token: Option<&str>,
@@ -334,28 +361,50 @@ pub fn get_room_addons(
             .0
             .iter()
             .any(|a| a.manifest.id == m.id && a.manifest.version.to_string() == m.version);
-        if !here {
-            let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
-                crate::catalog::Trouble::Offline(e) | crate::catalog::Trouble::Failed(e) => e,
-            })?;
-            let v = addon
-                .listed()
-                .into_iter()
-                .find(|v| v.version.to_string() == m.version)
-                .ok_or_else(|| format!("the registry has no {} {}", m.id, m.version))?;
-            store
-                .install_listed(root, &addon, v, &|_| {})
-                .map_err(|e| format!("{} {}: {e}", m.id, m.version))?;
+        if here {
+            lines.push(format!("{} {} is here already", m.id, m.version));
+            continue;
         }
+        let was_on = store.on().iter().any(|a| a.manifest.id == m.id);
+        let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
+            crate::catalog::Trouble::Offline(e) | crate::catalog::Trouble::Failed(e) => e,
+        })?;
+        let v = addon
+            .listed()
+            .into_iter()
+            .find(|v| v.version.to_string() == m.version)
+            .ok_or_else(|| format!("the registry has no {} {}", m.id, m.version))?;
         store
-            .set_enabled(&m.id, true)
-            .map_err(|e| format!("{}: {e}", m.id))?;
-        lines.push(match here {
-            true => format!("turned {} {} on", m.id, m.version),
-            false => format!("installed {} {}", m.id, m.version),
-        });
+            .install_listed(root, &addon, v, &|_| {})
+            .map_err(|e| format!("{} {}: {e}", m.id, m.version))?;
+        if !was_on {
+            store
+                .set_enabled(&m.id, false)
+                .map_err(|e| format!("{}: {e}", m.id))?;
+        }
+        lines.push(format!("installed {} {}", m.id, m.version));
     }
     Ok(lines)
+}
+
+/// The room's addons `set` the data folder `root` hasn't installed at the room's version, with the version it has.
+pub fn missing_room_addons(root: &Path, set: &[AddonAt]) -> Vec<MissingAddon> {
+    let installed = super::addons::Store::new(root).read().0;
+    set.iter()
+        .filter(|a| {
+            !installed
+                .iter()
+                .any(|i| i.manifest.id == a.id && i.manifest.version.to_string() == a.version)
+        })
+        .map(|a| MissingAddon {
+            id: a.id.clone(),
+            version: a.version.clone(),
+            have: installed
+                .iter()
+                .find(|i| i.manifest.id == a.id)
+                .map(|i| i.manifest.version.to_string()),
+        })
+        .collect()
 }
 
 /// The longest summary of a host's edit the module sends.
@@ -409,6 +458,8 @@ pub struct Look {
     pub choices: Vec<Choice>,
     /// Why this computer can't play the career.
     pub problems: Vec<String>,
+    /// The module can tell this room's addons before joining (`room.addons` with the code).
+    pub room_addons: bool,
 }
 
 /// A public room in the room list.
@@ -683,6 +734,12 @@ impl Client {
             args["code"] = json!(code);
         }
         self.read("room.addons", args)
+    }
+
+    /// The host's "Update room addons" between sessions: the addons on in `here` become the room's set, which goes to
+    /// the players with a new version right away. Refused, naming them, for addons the registry doesn't offer.
+    pub fn room_addons_update(&self, token: &str, here: &Here) -> Result<Room, String> {
+        self.read("room.addons.update", json!({ "token": token, "here": here }))
     }
 
     /// The DB Editor's save of the room's career for a script: sets the cells `set` in the room's save at `save` on

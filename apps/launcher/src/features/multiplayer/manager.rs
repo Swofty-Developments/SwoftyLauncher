@@ -4,7 +4,7 @@
 //! for the room runs, the module's bridge serves the in-game page.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,8 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{
-    self as mp, Career, Client, GAME, Here, Link, Listed, Look, Plays, Refusal, Room, Source, Standing,
+    self as mp, AddonAt, Career, Client, GAME, Here, Link, Listed, Look, MissingAddon, Plays, Refusal, Room,
+    Source, Standing,
 };
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
@@ -77,6 +78,8 @@ pub(crate) enum Work {
     Leave,
     Reopen,
     Rejoin,
+    GetAddons,
+    UpdateAddons,
 }
 
 /// The popup over the page.
@@ -132,6 +135,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) working: Option<Work>,
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
+    /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
+    pub(crate) missing: Vec<MissingAddon>,
     pub(crate) code: Entity<InputState>,
     pub(crate) scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
@@ -154,6 +159,7 @@ impl ManagerRooms {
             working: None,
             error: None,
             dialog: None,
+            missing: Vec::new(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
             scroll: ScrollHandle::new(),
             smooth: Default::default(),
@@ -207,6 +213,42 @@ pub(crate) fn host_edit_news(was: Option<&Room>, now: Option<&Room>) -> Option<S
             summary = sentence(summary)
         ),
     })
+}
+
+/// What a player is told when the room they are in plays with other addons than it did: the host updated them.
+pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>) -> Option<String> {
+    let (was, now) = (was?, now?);
+    let (had, has) = (was.played_set(), now.played_set());
+    (!now.host && was.code == now.code && !had.is_empty() && had != has)
+        .then(|| tr("The host updated the room's addons. Get them before the next session.").to_owned())
+}
+
+/// Whether the host can update the room's addons: the module keeps them ([`Room::room_addons`]).
+pub(crate) fn can_update_addons(room: &Room) -> bool {
+    room.host && room.room_addons
+}
+
+/// Whether the join dialog offers "Get room addons" for the room looked at: the module can tell its addons before
+/// joining, and the player's game can't play the career yet.
+pub(crate) fn can_get_addons(look: &Look) -> bool {
+    look.room_addons && !look.problems.is_empty()
+}
+
+/// The room's addons as a line for the page: each id and version, with the version this computer has.
+pub(crate) fn missing_line(missing: &[MissingAddon]) -> String {
+    missing
+        .iter()
+        .map(|m| match &m.have {
+            Some(have) => trf!(
+                "{id} {version} (you have {have})",
+                id = m.id,
+                version = m.version,
+                have = have
+            ),
+            None => format!("{} {}", m.id, m.version),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `text` as a sentence: a capital first letter and a full stop.
@@ -387,13 +429,28 @@ impl Shell {
             busy: live.busy,
         };
         if view != self.manager.view {
-            if let Some(text) = host_edit_news(self.manager.view.room.as_ref(), view.room.as_ref()) {
+            let was = self.manager.view.room.as_ref();
+            for text in [
+                host_edit_news(was, view.room.as_ref()),
+                room_addons_news(was, view.room.as_ref()),
+            ]
+            .into_iter()
+            .flatten()
+            {
                 post(Notification::info(text), cx);
+            }
+            if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
+                self.manager.missing = view
+                    .room
+                    .as_ref()
+                    .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
+                    .unwrap_or_default();
             }
             self.manager.view = view;
             self.career_room_check(cx);
             cx.notify();
         }
+        self.career_lease(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         let due = self.manager.rooms_read.is_none_or(|t| t.elapsed() >= ROOMS_EVERY);
         if shown && due && self.manager.view.room.is_none() {
@@ -806,6 +863,75 @@ impl Shell {
         );
     }
 
+    /// Gets the room's addons this computer doesn't have at the room's versions from the registry: the room this
+    /// launcher is in, or the room looked at in the join dialog. Room sessions turn them on.
+    pub(crate) fn manager_get_room_addons(&mut self, cx: &mut Context<Self>) {
+        let code = match (&self.manager.dialog, &self.manager.view.room) {
+            (Some(Dialog::Join(Join { look: Some(l), .. })), _) if l.room_addons => Some(l.code.clone()),
+            (Some(Dialog::Join(_)), _) => return,
+            (_, Some(r)) if r.room_addons => None,
+            _ => return,
+        };
+        let again = code.clone();
+        self.manager_run(
+            Work::GetAddons,
+            move |ask, client| {
+                let missing = ask
+                    .with(|here| client.room_addons(&ask.token, here, code.as_deref()))?
+                    .missing;
+                mp::get_room_addons(&ask.root, Some(&ask.token), &missing)
+            },
+            move |this, got: Result<Vec<String>, String>, cx| {
+                match got {
+                    Ok(lines) if lines.is_empty() => post(
+                        Notification::info(tr("You have every addon this room plays with.")),
+                        cx,
+                    ),
+                    Ok(lines) => {
+                        for line in &lines {
+                            note(&format!("multiplayer: F1 Manager 2024: room addons: {line}"));
+                        }
+                        post(
+                            Notification::success(trf!(
+                                "Got the room's addons: {list}",
+                                list = sentence(&lines.join(", "))
+                            )),
+                            cx,
+                        );
+                    }
+                    Err(e) => this.manager.error = Some(e),
+                }
+                this.manager.missing = this
+                    .manager
+                    .view
+                    .room
+                    .as_ref()
+                    .map(|r| mp::missing_room_addons(&this.store.root, r.played_set()))
+                    .unwrap_or_default();
+                if let Some(code) = again {
+                    this.manager_look(code, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// The host's "Update room addons" between sessions: the addons on now become the room's set.
+    pub(crate) fn manager_update_room_addons(&mut self, cx: &mut Context<Self>) {
+        if !self.manager.view.room.as_ref().is_some_and(can_update_addons) {
+            return;
+        }
+        self.manager_run(
+            Work::UpdateAddons,
+            |ask, client| ask.with(|here| client.room_addons_update(&ask.token, here)),
+            |this, got: Result<Room, String>, cx| match got {
+                Ok(room) => post(Notification::success(sentence(&room.status)), cx),
+                Err(e) => this.manager.error = Some(e),
+            },
+            cx,
+        );
+    }
+
     pub(crate) fn manager_open_rejoin(&mut self, cx: &mut Context<Self>) {
         self.manager.error = None;
         self.manager.dialog = Some(Dialog::Rejoin);
@@ -845,23 +971,41 @@ impl Shell {
         if !std::mem::take(&mut self.manager.playing) {
             return;
         }
+        let root = self.store.root.clone();
         cx.background_executor()
-            .spawn(async move { session_over() })
+            .spawn(async move { session_over(&root) })
             .detach();
     }
 }
 
-/// Gets the room ready before the launcher starts F1 Manager 2024 for it, off the UI thread: the room's save synced
-/// and in the list the game reads at start, the player's own autosave kept aside, and the in-game page's bridge.
-pub(crate) fn before_start() {
-    for line in mp::loaded().map(|c| c.session_start()).unwrap_or_default() {
+/// Gets the room ready before the launcher starts F1 Manager 2024 for it from the data folder `root`, off the UI
+/// thread: exactly the room's addons on for the session, the room's save synced and in the list the game reads at
+/// start, the player's own autosave kept aside, and the in-game page's bridge. Refused, before anything changes, when
+/// a room addon isn't installed at the room's version.
+pub(crate) fn before_start(root: &Path) -> Result<(), String> {
+    let client = mp::loaded();
+    let set: Vec<AddonAt> = client
+        .as_ref()
+        .and_then(|c| c.room())
+        .map(|r| r.played_set().to_vec())
+        .unwrap_or_default();
+    if !set.is_empty() {
+        for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
+            note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+        }
+    }
+    for line in client.map(|c| c.session_start()).unwrap_or_default() {
         note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
     }
+    Ok(())
 }
 
-/// After the game closed, or a start that didn't start it: the bridge stops and the room's session ends.
-pub(crate) fn session_over() {
-    for line in mp::loaded().map(|c| c.session_exited()).unwrap_or_default() {
+/// After the game closed, or a start that didn't start it: the bridge stops, the room's session ends and the player's
+/// own addons come back on.
+pub(crate) fn session_over(root: &Path) {
+    let mut lines = mp::loaded().map(|c| c.session_exited()).unwrap_or_default();
+    lines.extend(mp::play_own(root, true, swofty_core::catalog::now_secs()));
+    for line in lines {
         note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
     }
 }

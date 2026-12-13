@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, answer, install, set_bridge};
 use super::{
-    Link, Live, Look, MissingAddon, Refusal, Room, RoomAddons, RoomCareer, SUMMARY_MAX, Standing,
-    edit_summary, get_room_addons,
+    AddonAt, Here, Link, Live, Look, MissingAddon, Refusal, Room, RoomAddons, RoomCareer, START_GRACE,
+    SUMMARY_MAX, Standing, edit_summary, get_room_addons, missing_room_addons, play_own, play_room_set,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -289,6 +289,35 @@ fn a_room_from_the_first_published_module_leaves_the_db_editor_as_it_was() {
 }
 
 #[test]
+fn a_room_and_a_look_from_the_first_published_module_have_no_room_addons() {
+    let room: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",
+        "career_key": "K1", "slot": "/saves/save1.sav", "team": 2, "team_name": "Ferrari", "version": 3,
+        "members": [], "warnings": [], "status": "", "at": 0,
+    }))
+    .unwrap();
+    assert!(!room.room_addons && room.addons.is_empty() && room.played_set().is_empty());
+    let mut kept = room.clone();
+    kept.addons = vec![AddonAt {
+        id: "a.track".into(),
+        version: "0.1.4".into(),
+    }];
+    assert!(
+        kept.played_set().is_empty(),
+        "a set without the flag is never played"
+    );
+    kept.room_addons = true;
+    assert_eq!(kept.played_set(), kept.addons.as_slice());
+    let look: Look = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "host": "Host", "shared": true, "teams": {}, "taken": {},
+        "problems": ["turn on the host's addons first, at the host's versions: a.track 0.1.4"],
+        "choices": [{ "team": 1, "name": "Ferrari", "taken": null }],
+    }))
+    .unwrap();
+    assert!(!look.room_addons);
+}
+
+#[test]
 fn an_edits_summary_names_each_change_once_and_counts_the_rest() {
     assert_eq!(edit_summary([]), "");
     assert_eq!(
@@ -311,30 +340,51 @@ fn an_edits_summary_names_each_change_once_and_counts_the_rest() {
     assert!(cut.ends_with('…'));
 }
 
-#[test]
-fn a_room_addon_installed_here_at_the_rooms_version_is_turned_on() {
-    let root = temp("mp-room-addons");
-    let src = root.join("src/a.track");
-    std::fs::create_dir_all(src.join("ui/swofty/addons/a.track")).unwrap();
+/// Installs a small F1 Manager 2024 addon `id` at `version` into the store of `data`, off.
+fn installed(data: &Path, id: &str, version: &str) {
+    let src = data.with_file_name(format!("src-{id}"));
+    std::fs::create_dir_all(src.join(format!("ui/swofty/addons/{id}"))).unwrap();
     std::fs::write(
         src.join("swofty.json"),
         json!({
-            "id": "a.track", "name": "A track", "version": "0.1.4", "author": "swofty",
+            "id": id, "name": id, "version": version, "author": "swofty",
             "compat": { "game": "f1_manager_24" }, "kind": ["ui"],
         })
         .to_string(),
     )
     .unwrap();
     std::fs::write(
-        src.join("ui/swofty/addons/a.track/main.js"),
+        src.join(format!("ui/swofty/addons/{id}/main.js")),
         b"define([], function () {});",
     )
     .unwrap();
-    let data = root.join("data");
-    let store = Store::new(&data);
+    let store = Store::new(data);
     store.install_folder(&src, None).unwrap();
-    store.set_enabled("a.track", false).unwrap();
+    store.set_enabled(id, false).unwrap();
+}
+
+fn at(id: &str, version: &str) -> AddonAt {
+    AddonAt {
+        id: id.into(),
+        version: version.into(),
+    }
+}
+
+#[test]
+fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
+    let data = temp("mp-room-addons").join("data");
+    installed(&data, "a.track", "0.1.4");
+    let store = Store::new(&data);
     assert!(store.on().is_empty());
+    let set = [at("a.track", "0.1.4"), at("b.cars", "1.0.0")];
+    assert_eq!(
+        missing_room_addons(&data, &set),
+        [MissingAddon {
+            id: "b.cars".into(),
+            version: "1.0.0".into(),
+            have: None,
+        }]
+    );
     let missing = [MissingAddon {
         id: "a.track".into(),
         version: "0.1.4".into(),
@@ -342,9 +392,9 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_turned_on() {
     }];
     assert_eq!(
         get_room_addons(&data, None, &missing).unwrap(),
-        ["turned a.track 0.1.4 on"]
+        ["a.track 0.1.4 is here already"]
     );
-    assert_eq!(store.on()[0].manifest.id, "a.track");
+    assert!(store.on().is_empty(), "the player's own profile stays as it was");
     assert_eq!(get_room_addons(&data, None, &[]).unwrap(), Vec::<String>::new());
     let read: RoomAddons = serde_json::from_value(json!({
         "addons": [{ "id": "a.track", "version": "0.1.4" }],
@@ -353,4 +403,105 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_turned_on() {
     }))
     .unwrap();
     assert_eq!(read.missing[0].have.as_deref(), Some("0.1.3"));
+}
+
+#[test]
+fn a_room_session_plays_exactly_the_rooms_addons_and_gives_the_players_back_after() {
+    let data = temp("mp-room-session").join("data");
+    for (id, v) in [("a.track", "0.1.4"), ("b.cars", "1.0.0"), ("c.mine", "2.0.0")] {
+        installed(&data, id, v);
+    }
+    installed(&data, ADDON_ID, "1.0.0");
+    let store = Store::new(&data);
+    for id in ["b.cars", "c.mine", ADDON_ID] {
+        store.set_enabled(id, true).unwrap();
+    }
+    let own = store.active_profile();
+    let on = |s: &Store| -> Vec<String> {
+        let mut ids: Vec<String> = s.on().into_iter().map(|a| a.manifest.id).collect();
+        ids.sort();
+        ids
+    };
+    let mine = on(&store);
+
+    let e = play_room_set(&data, &[at("a.track", "0.1.5")], 1000).unwrap_err();
+    assert!(
+        e.contains("Get room addons") && e.contains("a.track 0.1.5"),
+        "{e}"
+    );
+    assert_eq!(on(&store), mine, "nothing changes when an addon is missing");
+
+    let lines = play_room_set(&data, &[at("a.track", "0.1.4"), at("b.cars", "1.0.0")], 1000).unwrap();
+    assert_eq!(on(&store), ["a.track", "b.cars", ADDON_ID]);
+    assert!(
+        lines.iter().any(|l| l == "off for the session: c.mine"),
+        "{lines:?}"
+    );
+    let here = Here::read(&data, &data, None);
+    assert_eq!(
+        here.installed.len(),
+        3,
+        "the multiplayer addon left out: {:?}",
+        here.installed
+    );
+
+    assert!(
+        play_own(&data, false, 1000 + START_GRACE - 1).is_empty(),
+        "a start is under way"
+    );
+    play_room_set(&data, &[at("a.track", "0.1.4")], 1010).unwrap();
+    assert_eq!(
+        on(&store),
+        ["a.track", ADDON_ID],
+        "a second start keeps the profile to go back to"
+    );
+    assert!(
+        play_own(&data, false, 1000 + START_GRACE).is_empty(),
+        "the second start's grace counts"
+    );
+    let back = play_own(&data, false, 1010 + START_GRACE);
+    assert_eq!(back.len(), 1, "{back:?}");
+    assert_eq!(store.active_profile(), own);
+    assert_eq!(on(&store), mine, "the player's addons are back");
+    assert!(play_own(&data, true, 5000).is_empty(), "once");
+
+    play_room_set(&data, &[at("b.cars", "1.0.0")], 6000).unwrap();
+    play_own(&data, true, 6001);
+    assert_eq!(on(&store), mine, "the session's end gives them back at once");
+}
+
+#[test]
+fn a_second_play_without_the_session_end_still_goes_back_to_the_players_own_profile() {
+    use crate::online::multiplayer::matching::ROOM_PROFILE;
+    let data = temp("mp-room-second-play").join("data");
+    for (id, v) in [("a.track", "0.1.4"), ("c.mine", "2.0.0")] {
+        installed(&data, id, v);
+    }
+    let store = Store::new(&data);
+    store.create_profile("Mine", None).unwrap();
+    store.switch_profile("Mine").unwrap();
+    store.set_enabled("c.mine", true).unwrap();
+    let ids = ["a.track".to_owned()];
+    assert_eq!(store.play_room_profile(ROOM_PROFILE, &ids).unwrap(), "Mine");
+    assert_eq!(store.active_profile(), ROOM_PROFILE);
+    assert_eq!(
+        store.play_room_profile(ROOM_PROFILE, &ids).unwrap(),
+        "Mine",
+        "a second Play keeps the player's own profile, not the room's"
+    );
+
+    play_room_set(&data, &[at("a.track", "0.1.4")], 1000).unwrap();
+    play_room_set(&data, &[at("a.track", "0.1.4")], 1001).unwrap();
+    assert_eq!(play_own(&data, true, 1002).len(), 1);
+    assert_eq!(store.active_profile(), "Mine");
+    let on: Vec<String> = store.on().into_iter().map(|a| a.manifest.id).collect();
+    assert_eq!(on, ["c.mine"], "the player's own addons are back");
+
+    store.play_room_profile(ROOM_PROFILE, &ids).unwrap();
+    store.delete_profile("Mine").unwrap();
+    assert_eq!(
+        store.play_room_profile(ROOM_PROFILE, &ids).unwrap(),
+        crate::games::store::profiles::DEFAULT_PROFILE,
+        "a deleted own profile falls back to the default one"
+    );
 }
