@@ -30,6 +30,20 @@ const BRAKING: f64 = 45.0;
 const BEND: f64 = 15.0;
 /// Nodes this far after a link joins the line, in metres, are worked out again from the new shape.
 const SETTLE: f64 = 30.0;
+/// The most nodes, lap and pit lane together, a race line may have. The game hangs loading a level whose line has
+/// 357 (an AI line kept point for point) and loads one with 143; stock lines have at most 153.
+pub const MAX_NODES: usize = 200;
+/// An AI line with more nodes than this is thinned to about it, the stock lines' density.
+const THIN_TO: usize = 150;
+/// Thinning keeps any point further than this from the line through the kept ones, in metres on the ground, at
+/// first; it widens until the line is down to [`THIN_TO`].
+const THIN_TOLERANCE: f64 = 1.5;
+/// Thinning keeps lap points at most this far apart along the line, in metres.
+const THIN_GAP: f64 = 150.0;
+/// Thinning keeps pit lane points at most this far apart along the lane, in metres.
+const THIN_PIT_GAP: f64 = 60.0;
+/// A dynamic line offset from the host stays this far inside the track's narrower side, in metres.
+const OFFSET_MARGIN: f32 = 1.0;
 
 /// A point of a draft line.
 #[derive(Debug, Clone, Default)]
@@ -164,22 +178,44 @@ pub struct AiLine {
     /// Each DRS zone's detection point, start and end.
     #[serde(default)]
     pub drs: Vec<[[f64; 3]; 3]>,
+    /// Each lap point's dynamic line offset in metres; left out, the host's by share of the lap, kept inside the
+    /// track's narrower side.
+    #[serde(default)]
+    pub offsets: Vec<f32>,
+    /// Each lap point's high risk kerb flag; left out, the host's by share of the lap.
+    #[serde(default)]
+    pub kerbs: Vec<u8>,
 }
 
 /// A line file of an addon: an AI line, or cuts in the base track's own line.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Source {
-    Ai(AiLine),
+    Ai(Box<AiLine>),
     Splice(Splice),
 }
 
 /// The race line `source` describes, on the base track whose line is `base`.
 pub fn build(source: &Source, base: &Component) -> Result<Component> {
-    match source {
-        Source::Ai(ai) => from_ai(ai, base),
-        Source::Splice(spec) => generate(&splice(base, spec)?, base),
+    let line = match source {
+        Source::Ai(ai) => from_ai(ai, base)?,
+        Source::Splice(spec) => generate(&splice(base, spec)?, base)?,
+    };
+    fits(&line)?;
+    Ok(line)
+}
+
+/// Refuses a line with more than [`MAX_NODES`] nodes, which the game hangs loading.
+pub fn fits(line: &Component) -> Result<()> {
+    let n = line.nodes.len();
+    if n > MAX_NODES {
+        return Err(Error::Other(format!(
+            "the race line has {n} nodes ({} lap, {} pit lane), and the game hangs loading a line with more \
+             than {MAX_NODES} (stock lines have at most 153)",
+            line.track_nodes, line.pit_nodes
+        )));
     }
+    Ok(())
 }
 
 fn lerp(a: [f64; 3], b: [f64; 3], f: f64) -> [f64; 3] {
@@ -482,8 +518,8 @@ pub fn generate(draft: &Draft, host: &Component) -> Result<Component> {
 }
 
 /// Speeds, braking and corner types for the nodes worked out from the shape: each bend tighter than [`CORNER`] has
-/// an apex speed from its radius, and the nodes before it, kept ones too, brake for it. Gives where each new
-/// corner's stretch starts.
+/// an apex speed from its radius, and the nodes before it back to the apex before, kept ones too, brake for it.
+/// Gives where each new corner's stretch starts.
 fn corners(nodes: &mut [Node], fresh: &[bool], line: &Line, pos: &[[f64; 3]], t: usize) -> Vec<bool> {
     let mut starts = vec![false; t];
     if !fresh.iter().any(|f| *f) {
@@ -513,6 +549,10 @@ fn corners(nodes: &mut [Node], fresh: &[bool], line: &Line, pos: &[[f64; 3]], t:
     for k in (0..t).filter(|&k| fresh[k]) {
         nodes[k].corner_type = if r[k] < CORNER * 1.6 { 2 } else { 3 };
     }
+    let mut apex = vec![false; t];
+    for &a in &kept {
+        apex[a] = ((14.0 * r[a].powf(0.6)) as f32) < FLAT_CORNER;
+    }
     for a in kept {
         let speed = (14.0 * r[a].powf(0.6)) as f32;
         if speed >= FLAT_CORNER {
@@ -530,7 +570,7 @@ fn corners(nodes: &mut [Node], fresh: &[bool], line: &Line, pos: &[[f64; 3]], t:
         nodes[a].max_speed = nodes[a].max_speed.min(speed);
         nodes[a].corner_type = class;
         let mut k = back(a);
-        while k != a && line.fwd(k, a) <= BRAKING {
+        while k != a && !apex[k] && line.fwd(k, a) <= BRAKING {
             let v = speed * (1.0 + line.fwd(k, a) as f32 / 35.0);
             if v >= FLAT_OUT {
                 break;
@@ -674,7 +714,8 @@ pub(super) fn mapping_end(line: &Line, p: usize) -> f64 {
 
 /// The pit lane mapping entry `s` metres along the pit lane: the lap point beside it, looked for around `near` (the
 /// lap arc of the entry before), and how far to the side the pit lane is. Past the last pit node the point is that
-/// node's.
+/// node's. A lap point at the end of a segment is the next node's, at 0 m, as the stock lines have it (so the entry
+/// copy maps to the pit entrance itself).
 pub(super) fn pit_point(
     pos: &[[f64; 3]],
     line: &Line,
@@ -704,6 +745,10 @@ pub(super) fn pit_point(
     let (tn, td, side, away) = match window.is_empty() {
         true => project(pos, &lap_nodes, true, q),
         false => project_on(pos, &window, t, q),
+    };
+    let (tn, td) = match td + 1e-6 >= line.seg_len(tn) {
+        true => (line.next(tn), 0.0),
+        false => (tn, td),
     };
     *near = Some(line.arc(tn, td, false));
     PitMapping {
@@ -1200,13 +1245,119 @@ fn median(mut xs: Vec<f32>) -> Option<f32> {
     xs.get(xs.len() / 2).copied()
 }
 
-/// The race line of another game's AI line, on the host track whose line is `host`: widths, marks left out and the
-/// pit limiter take after the host's.
+/// A lap point of an AI line before it is thinned.
+#[derive(Debug, Clone, Copy)]
+struct Dense {
+    pos: [f64; 3],
+    width: [f32; 2],
+    offset: Option<f32>,
+    kerb: Option<u8>,
+}
+
+/// Speeds, braking, corner types and corner numbers for a lap through `pos` worked out on every point, so that a
+/// bend is measured on its own shape and not on the corner a thinned node makes; and where each corner's stretch
+/// starts.
+fn shape(pos: &[[f64; 3]], finish: usize) -> (Vec<Node>, Vec<bool>) {
+    let t = pos.len();
+    let all: Vec<[f64; 3]> = pos.iter().copied().chain(std::iter::once(pos[0])).collect();
+    let line = Line::new(&all, t, 1);
+    let mut nodes: Vec<Node> = pos
+        .iter()
+        .map(|&q| Node {
+            pos: q,
+            max_speed: FLAT_OUT,
+            corner_type: 3,
+            ..Node::default()
+        })
+        .collect();
+    let fresh = vec![true; t];
+    let starts = corners(&mut nodes, &fresh, &line, pos, t);
+    number(&mut nodes, &fresh, &starts, finish, t);
+    (nodes, starts)
+}
+
+/// How far `q` is from the segment `a`-`b` on the ground, in metres.
+fn off_chord(q: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let u = if len2 < 1e-9 {
+        0.0
+    } else {
+        (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
+    };
+    ((q[0] - a[0] - u * dx).powi(2) + (q[1] - a[1] - u * dy).powi(2)).sqrt() / 100.0
+}
+
+/// Which points of the polyline `pos` (closed when `closed`, else its ends kept) to keep: `anchors`, and enough more
+/// that no point left out is further than `tol` metres on the ground from the line through the kept ones, nor any
+/// two kept in a row further apart than `gap` metres along it.
+fn simplify(pos: &[[f64; 3]], anchors: &[usize], closed: bool, tol: f64, gap: f64) -> Vec<usize> {
+    let n = pos.len();
+    let mut keep = vec![false; n];
+    for &a in anchors {
+        keep[a % n] = true;
+    }
+    if !closed || !keep.contains(&true) {
+        keep[0] = true;
+        keep[n - 1] = !closed;
+    }
+    let at = |i: usize| pos[i % n];
+    let fixed: Vec<usize> = (0..n).filter(|&i| keep[i]).collect();
+    let mut todo: Vec<(usize, usize)> = fixed.windows(2).map(|w| (w[0], w[1])).collect();
+    if closed {
+        todo.push((fixed[fixed.len() - 1], fixed[0] + n));
+    }
+    while let Some((lo, hi)) = todo.pop() {
+        if hi <= lo + 1 {
+            continue;
+        }
+        let arcs: Vec<f64> = (lo..hi)
+            .scan(0.0, |s, i| {
+                *s += metres(at(i), at(i + 1));
+                Some(*s)
+            })
+            .collect();
+        let (far, worst) = (lo + 1..hi)
+            .map(|i| (off_chord(at(i), at(lo), at(hi)), i))
+            .fold((-1.0, lo + 1), |b, x| if x.0 > b.0 { x } else { b });
+        let total = arcs[arcs.len() - 1];
+        let mid = match (far > tol, total > gap) {
+            (true, _) => worst,
+            (false, true) => (lo + 1..hi)
+                .min_by(|&a, &b| {
+                    (arcs[a - lo - 1] - total / 2.0)
+                        .abs()
+                        .total_cmp(&(arcs[b - lo - 1] - total / 2.0).abs())
+                })
+                .unwrap_or(lo + 1),
+            (false, false) => continue,
+        };
+        keep[mid % n] = true;
+        todo.push((lo, mid));
+        todo.push((mid, hi));
+    }
+    (0..n).filter(|&i| keep[i]).collect()
+}
+
+/// The race line of another game's AI line, on the host track whose line is `host`: widths, marks left out, the pit
+/// limiter, and the dynamic line offsets and high risk kerbs the AI line doesn't carry take after the host's (the
+/// offsets kept inside the track's narrower side). Corner speeds and braking are worked out on every point of the
+/// AI line; a line with more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit
+/// ends, apexes and braking starts, and each kept lap node takes the slowest speed and the widths of the points from
+/// it to the next kept one.
 pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     if ai.lap.len() < 3 || ai.pit.len() < 2 {
         return Err(Error::Other(
             "an AI line needs at least 3 lap points and 2 pit lane points".into(),
         ));
+    }
+    for (what, n) in [("offsets", ai.offsets.len()), ("kerbs", ai.kerbs.len())] {
+        if n != 0 && n != ai.lap.len() {
+            return Err(Error::Other(format!(
+                "the AI line has {n} {what} for {} lap points",
+                ai.lap.len()
+            )));
+        }
     }
     let (ht, hp) = (host.track_nodes as usize, host.pit_nodes as usize);
     let host_pos: Vec<[f64; 3]> = host.nodes.iter().map(|n| n.pos).collect();
@@ -1223,14 +1374,19 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     let lap_width = usual(lap_edges, [6.0, 6.0]);
     let pit_width = usual(pit_edges, [2.0, 2.0]);
 
-    let mut pts: Vec<([f64; 3], [f32; 2])> = ai
+    let mut pts: Vec<Dense> = ai
         .lap
         .iter()
         .enumerate()
-        .map(|(i, &q)| (q, ai.widths.get(i).copied().unwrap_or(lap_width)))
+        .map(|(i, &q)| Dense {
+            pos: q,
+            width: ai.widths.get(i).copied().unwrap_or(lap_width),
+            offset: ai.offsets.get(i).copied(),
+            kerb: ai.kerbs.get(i).copied(),
+        })
         .collect();
-    let insert = |pts: &mut Vec<([f64; 3], [f32; 2])>, q: [f64; 3]| -> usize {
-        let pos: Vec<[f64; 3]> = pts.iter().map(|x| x.0).collect();
+    let insert = |pts: &mut Vec<Dense>, q: [f64; 3]| -> usize {
+        let pos: Vec<[f64; 3]> = pts.iter().map(|x| x.pos).collect();
         let all: Vec<usize> = (0..pos.len()).collect();
         let (k, d, _, _) = project(&pos, &all, true, q);
         let next = (k + 1) % pos.len();
@@ -1240,41 +1396,150 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         } else if len - d < SNAP {
             next
         } else {
-            let w = pts[k].1;
-            pts.insert(k + 1, (along(pos[k], pos[next], d), w));
+            let at = Dense {
+                pos: along(pos[k], pos[next], d),
+                ..pts[k]
+            };
+            pts.insert(k + 1, at);
             k + 1
         }
     };
     let at = insert(&mut pts, ai.start);
-    let start_q = pts[at].0;
+    let start_q = pts[at].pos;
     let at = insert(&mut pts, ai.finish.unwrap_or(ai.start));
-    let finish_q = pts[at].0;
-    let pos: Vec<[f64; 3]> = pts.iter().map(|x| x.0).collect();
-    let all: Vec<usize> = (0..pos.len()).collect();
-    let near = |q: [f64; 3]| {
-        all.iter()
-            .copied()
+    let finish_q = pts[at].pos;
+    let dense: Vec<[f64; 3]> = pts.iter().map(|x| x.pos).collect();
+    let dt = dense.len();
+    let near = |pos: &[[f64; 3]], q: [f64; 3]| {
+        (0..pos.len())
             .min_by(|&a, &b| metres(pos[a], q).total_cmp(&metres(pos[b], q)))
             .unwrap_or(0)
     };
-    let start = near(start_q);
-    let finish = near(finish_q);
-    let t = pos.len();
-    let entrance = near(ai.pit[0]);
-    let exit = near(ai.pit[ai.pit.len() - 1]);
-    if entrance == exit {
+    let ends = [
+        near(&dense, start_q),
+        near(&dense, finish_q),
+        near(&dense, ai.pit[0]),
+        near(&dense, ai.pit[ai.pit.len() - 1]),
+    ];
+    if ends[2] == ends[3] {
         return Err(Error::Other(
             "the pit lane leaves and joins the lap at the same node".into(),
         ));
     }
-    let lap: Vec<Point> = pts
+    let (shaped, starts) = shape(&dense, ends[1]);
+    let mut anchors = ends.to_vec();
+    anchors.extend(
+        (0..dt).filter(|&k| starts[k] || (shaped[k].max_speed < FLAT_OUT && shaped[k].node_type == 0)),
+    );
+    let mut stops: Vec<usize> = ai.pit_stops.iter().map(|&q| near(&ai.pit, q)).collect();
+    let mut lane_at = vec![0.0];
+    for w in ai.pit.windows(2) {
+        lane_at.push(lane_at[lane_at.len() - 1] + metres(w[0], w[1]));
+    }
+    let lane_points: Vec<usize> = (0..ai.pit.len()).collect();
+    let (zone_lo, zone_hi) = match ai
+        .pit_stops
         .iter()
-        .map(|&(q, w)| Point {
-            pos: q,
-            width: Some(w),
-            ..Point::default()
+        .map(|&q| {
+            let (k, d, _, _) = project(&ai.pit, &lane_points, false, q);
+            lane_at[k] + d
+        })
+        .fold(None, |r: Option<(f64, f64)>, s| {
+            Some(r.map_or((s, s), |(a, b)| (a.min(s), b.max(s))))
+        }) {
+        Some((a, b)) => (a - 37.0, b + 37.0),
+        None => (lane_at[ai.pit.len() - 1] * 0.3, lane_at[ai.pit.len() - 1] * 0.7),
+    };
+    stops.extend(lane_points.iter().copied().find(|&j| lane_at[j] >= zone_lo));
+    stops.extend(lane_points.iter().copied().rev().find(|&j| lane_at[j] <= zone_hi));
+    let (kept, lane) = match dt + ai.pit.len() + 2 > THIN_TO {
+        false => (
+            (0..dt).collect::<Vec<usize>>(),
+            (0..ai.pit.len()).collect::<Vec<usize>>(),
+        ),
+        true => {
+            let mut tol = THIN_TOLERANCE;
+            loop {
+                let kept = simplify(&dense, &anchors, true, tol, THIN_GAP);
+                let lane = simplify(&ai.pit, &stops, false, tol, THIN_PIT_GAP);
+                if kept.len() + lane.len() + 2 <= THIN_TO || tol > 40.0 {
+                    break (kept, lane);
+                }
+                tol *= 1.5;
+            }
+        }
+    };
+    let mut dense_at = vec![0.0];
+    for j in 0..dt {
+        dense_at.push(dense_at[j] + metres(dense[j], dense[(j + 1) % dt]));
+    }
+    let unwrapped = |j: usize| match j < dt {
+        true => dense_at[j],
+        false => dense_at[dt] + dense_at[j - dt],
+    };
+    let share = |j: usize| (dense_at[j % dt] - dense_at[ends[1]]).rem_euclid(dense_at[dt]) / dense_at[dt];
+    let host_finish = host_line.lap_at[idx(host.finish)];
+    let host_share = |k: usize| (host_line.lap_at[k] - host_finish).rem_euclid(host_line.lap) / host_line.lap;
+    let host_offset = |f: f64| {
+        let (k, d) = host_line.at_arc(host_finish + f * host_line.lap);
+        let u = (d / host_line.lap_len[k].max(1e-6)).clamp(0.0, 1.0) as f32;
+        let (a, b) = (
+            host.nodes[k].dynamic_line_offset,
+            host.nodes[(k + 1) % ht].dynamic_line_offset,
+        );
+        a + (b - a) * u
+    };
+    let host_kerbs: Vec<(f64, u8)> = (0..ht)
+        .filter(|&k| host.nodes[k].high_risk_kerb != 0)
+        .map(|k| (host_share(k), host.nodes[k].high_risk_kerb))
+        .collect();
+    let lap: Vec<Point> = kept
+        .iter()
+        .enumerate()
+        .map(|(i, &k)| {
+            let end = kept.get(i + 1).copied().unwrap_or(kept[0] + dt);
+            let mut node = shaped[k];
+            for j in k..end {
+                node.max_speed = node.max_speed.min(shaped[j % dt].max_speed);
+            }
+            let scale = metres(dense[k], dense[end % dt]) / (unwrapped(end) - unwrapped(k)).max(1e-6);
+            let (lo, hi) = (share(k), share(end));
+            let narrower = (pts[k].width[0].min(pts[k].width[1]) - OFFSET_MARGIN).max(0.0);
+            node.dynamic_line_offset = pts[k]
+                .offset
+                .unwrap_or_else(|| host_offset(lo))
+                .clamp(-narrower, narrower);
+            node.high_risk_kerb = match ai.kerbs.is_empty() {
+                false => (k..end).filter_map(|j| pts[j % dt].kerb).max().unwrap_or(0),
+                true => host_kerbs
+                    .iter()
+                    .filter(|&&(f, _)| match lo <= hi {
+                        true => f >= lo && f < hi,
+                        false => f >= lo || f < hi,
+                    })
+                    .map(|&(_, v)| v)
+                    .max()
+                    .unwrap_or(0),
+            };
+            Point {
+                pos: dense[k],
+                node: Some(node),
+                edges: (k..end)
+                    .map(|j| Edge {
+                        inside: pts[j % dt].width[0],
+                        outside: pts[j % dt].width[1],
+                        distance: ((unwrapped(j) - unwrapped(k)) * scale) as f32,
+                        ..Edge::default()
+                    })
+                    .collect(),
+                ..Point::default()
+            }
         })
         .collect();
+    let pos: Vec<[f64; 3]> = lap.iter().map(|q| q.pos).collect();
+    let t = pos.len();
+    let kept_at = |d: usize| kept.iter().position(|&k| k == d).unwrap_or(0);
+    let [start, finish, entrance, exit] = ends.map(kept_at);
     let mut pit: Vec<Point> = vec![
         Point {
             pos: pos[(entrance + t - 1) % t],
@@ -1282,12 +1547,12 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         },
         Point {
             pos: pos[entrance],
-            width: Some(pts[entrance].1),
+            width: Some(pts[ends[2]].width),
             ..Point::default()
         },
     ];
-    pit.extend(ai.pit[1..ai.pit.len() - 1].iter().map(|&q| Point {
-        pos: q,
+    pit.extend(lane[1..lane.len() - 1].iter().map(|&j| Point {
+        pos: ai.pit[j],
         width: Some(pit_width),
         ..Point::default()
     }));
@@ -1337,7 +1602,6 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
         }
     }
 
-    let host_finish = host_line.lap_at[idx(host.finish)];
     let host_start = host_line.lap_at[idx(host.start)];
     let lap_share = |q: &Position| {
         (host_line.arc(idx(q.node), q.distance as f64, false) - host_finish).rem_euclid(host_line.lap)
@@ -1396,7 +1660,7 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
             let (n, _) = line.at_arc(line.lap_at[finish] + share * line.lap);
             let cur = lap[n].incident.get_or_insert([0; 11]);
             for (c, f) in cur.iter_mut().zip(flags) {
-                *c |= f;
+                *c = (*c).max(*f);
             }
         }
     }

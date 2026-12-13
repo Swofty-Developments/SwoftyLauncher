@@ -80,7 +80,7 @@
       ]
     },
     "layout": {
-      "description": "The race line: `\"base\"` keeps the base track's, `\"reverse\"` drives it the other way round (start and finish, corners, braking, pit lane, DRS zones, sectors and grid all turned round), a path in the addon to a `.json` line file worked out at build time from the base track's own line, or a path to a file holding a `RaceSimTrackComponent` export's bytes. A line file is either cuts in the base's line, `{ \"cuts\": [{ \"from\": [x, y], \"via\": [[x, y]], \"to\": [x, y] }], \"pit_exit\": { ... } }` (a layout on the track's own roads: each cut leaves the line at its point nearest `from` and joins it again nearest `to`; `pit_exit` takes the pit lane off its own exit when that is cut out), or an AI line in the level's frame, `{ \"lap\": [[x, y, z]], \"pit\": [[x, y, z]], \"start\": [x, y, z] }` with optional `widths`, `finish`, `grid`, `garages`, `pit_stops`, `sectors` and `drs`. Points are centimetres in the level.",
+      "description": "The race line: `\"base\"` keeps the base track's, `\"reverse\"` drives it the other way round (start and finish, corners, braking, pit lane, DRS zones, sectors and grid all turned round), a path in the addon to a `.json` line file worked out at build time from the base track's own line, or a path to a file holding a `RaceSimTrackComponent` export's bytes. A line file is either cuts in the base's line, `{ \"cuts\": [{ \"from\": [x, y], \"via\": [[x, y]], \"to\": [x, y] }], \"pit_exit\": { ... } }` (a layout on the track's own roads: each cut leaves the line at its point nearest `from` and joins it again nearest `to`; `pit_exit` takes the pit lane off its own exit when that is cut out), or an AI line in the level's frame, `{ \"lap\": [[x, y, z]], \"pit\": [[x, y, z]], \"start\": [x, y, z] }` with optional `widths`, `offsets` (dynamic line offsets in metres) and `kerbs` (high risk kerb flags) per lap point, `finish`, `grid`, `garages`, `pit_stops`, `sectors` and `drs`; what it leaves out comes from the base track by share of the lap, and a dense one is thinned to the stock lines' density. Points are centimetres in the level. The game hangs loading a race line of more than 200 nodes, so the build refuses one.",
       "type": "string",
       "default": "base"
     },
@@ -214,6 +214,40 @@
         }
       }
     },
+    "levels": {
+      "description": "Scenery the addon brings as cooked levels in its `paks/` containers (an F1 Manager 2024 / UE 5.1 IoStore cook), streamed by the slot's level in place of the base track's. The base track's lighting levels stay unless `keep` says otherwise; every other base level goes, its full-screen map too. Left out, or when an added level is in no container of the addon's `paks/`, the base track's scenery stays as it is. Only the bases built as a World Composition take it: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "add"
+      ],
+      "properties": {
+        "add": {
+          "description": "The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez`: `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes (Unreal package names cannot hold a dot).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^/Game(/[A-Za-z0-9_-]+)+$"
+          }
+        },
+        "keep": {
+          "description": "The base track's levels to keep, each by a part of its package name (`Lighting_High`, `/FullScreenMap/`). Defaults to `[\"Lighting_High\", \"Lighting_Mobile\"]`; `[]` drops them all.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "time_of_day": {
+      "description": "When the slot's sessions run: the sky follows their start times and the floodlights their night flags. `day` runs them all in daylight: a base raced at night gets Suzuka's start times (practice from 11:30, the race at 14:00), a base raced by day keeps its own. `night` keeps the base track's night sessions and times, and on a base raced by day it runs practice 2, qualifying and the race at night at Bahrain's times. Left out, the sessions run when the base track's do: bahrain, jeddah, marina_bay, yas_marina, vegas and qatar are raced at night.",
+      "enum": [
+        "day",
+        "night"
+      ]
+    },
     "db": {
       "description": "Races_Tracks fields to set on the slot's row, by column name, on top of the base track's values (for example `{ \"SafetyCarChance\": 0.5 }` or `{ \"FirstRace\": 2026 }`).",
       "type": "object",
@@ -275,6 +309,18 @@
       "db": {
         "SafetyCarChance": 0.4
       }
+    },
+    {
+      "slot": "paul_ricard",
+      "base": "bahrain",
+      "layout": "lines/jerez.bin",
+      "name": "Jerez",
+      "levels": {
+        "add": [
+          "/Game/SwoftyTracks/Jerez/Lvl_Jerez"
+        ]
+      },
+      "time_of_day": "day"
     }
   ]
 }

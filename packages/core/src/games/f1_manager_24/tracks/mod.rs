@@ -10,6 +10,7 @@ pub mod generate;
 pub mod reverse;
 pub mod strings;
 pub mod tables;
+pub mod tiles;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use swofty_formats::unreal::zen::Package as Zen;
 
-use super::build::addons::OnAddon;
+use super::build::addons::{Kind, OnAddon};
 use super::build::apply::{Applier, Ctx, Out};
 use super::build::container::Package;
 use super::build::records::Record;
@@ -298,6 +299,41 @@ pub struct Track {
     /// The names in other languages, by the game's culture code.
     #[serde(default)]
     pub translations: BTreeMap<String, Names>,
+    #[serde(default)]
+    pub levels: Option<Levels>,
+    /// When the slot's sessions run, which the game's lighting follows; the base track's sessions when left out.
+    #[serde(default)]
+    pub time_of_day: Option<TimeOfDay>,
+}
+
+/// When a track's sessions run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeOfDay {
+    /// Every session in daylight.
+    Day,
+    /// The base track's night sessions, or Bahrain's (practice 2, qualifying and the race) on a base raced by day.
+    Night,
+}
+
+/// Scenery the addon brings as cooked levels in its `paks/` containers, streamed by the slot's level in place of the
+/// base track's.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Levels {
+    /// The cooked levels' package names, such as `/Game/SwoftyTracks/Jerez/Lvl_Jerez`.
+    pub add: Vec<String>,
+    /// The base track's levels to keep, by a part of their package names; [`tiles::DEFAULT_KEEP`] when left out.
+    #[serde(default)]
+    pub keep: Option<Vec<String>>,
+}
+
+impl Levels {
+    pub fn keep(&self) -> Vec<String> {
+        match &self.keep {
+            Some(k) => k.clone(),
+            None => tiles::DEFAULT_KEEP.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
 }
 
 /// A track's names in one language; a name left out is the English one.
@@ -443,7 +479,14 @@ impl Applier for Tracks {
             }
         }
         let mut built = Vec::new();
-        for p in planned {
+        for mut p in planned {
+            if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
+                out.warnings.push(format!(
+                    "{}: {}: track {}: {why}; its levels are left out and the {} scenery stays",
+                    p.record.addon, p.record.file, p.record.key, p.base.key
+                ));
+                p.track.levels = None;
+            }
             match level(&p, cx) {
                 Ok(package) => {
                     out.packages.extend(package);
@@ -455,13 +498,12 @@ impl Applier for Tracks {
         if built.is_empty() {
             return;
         }
-        let pairs: Vec<(&Slot, &Slot)> = built.iter().map(|p| (p.slot, p.base)).collect();
         let tables = if built.iter().any(|p| p.slot != p.base) {
             tables::stock_tables(cx.stock, cx.work)
         } else {
             Ok(Vec::new())
         };
-        match tables.and_then(|t| Ok((t, race_data(&pairs, cx)?))) {
+        match tables.and_then(|t| Ok((t, race_data(&built, cx)?))) {
             Ok((tables, packages)) => {
                 out.packages.extend(packages);
                 for p in &built {
@@ -528,6 +570,25 @@ impl Applier for Tracks {
                     Layout::File(f) | Layout::Line(f) => format!("the line in {f}"),
                 }
             ));
+            if let Some(levels) = &p.track.levels {
+                out.lines.push(format!(
+                    "track: {} streams {} in place of the {} scenery, keeping its levels named {}",
+                    p.record.id,
+                    levels.add.join(", "),
+                    p.base.key,
+                    levels.keep().join(", ")
+                ));
+            }
+            if let Some(time) = p.track.time_of_day {
+                out.lines.push(format!(
+                    "track: {} runs its sessions {}",
+                    p.record.id,
+                    match time {
+                        TimeOfDay::Day => "in daylight",
+                        TimeOfDay::Night => "at night",
+                    }
+                ));
+            }
             if p.track.art.contains_key("loading") {
                 out.warnings.push(format!(
                     "{}: {}: track {}: the loading art isn't applied yet; the {} slot shows the game's own",
@@ -536,6 +597,26 @@ impl Applier for Tracks {
             }
         }
     }
+}
+
+/// Why a track's `levels` can't stream: a name that isn't a package name, an addon that places no `paks/`, or an
+/// added level no container of its `paks/` holds. Then the base's scenery stays as it is.
+fn levels_problem(addon: &OnAddon, levels: &Levels) -> Option<String> {
+    if let Some(bad) = levels.add.iter().find(|a| !tiles::level_name_ok(a)) {
+        return Some(format!("levels.add {bad:?} is not {}", tiles::LEVEL_NAME));
+    }
+    if !addon.carries(Kind::Pak) {
+        return Some("the addon places no paks/ (its kind needs \"track\" or \"pak\")".to_owned());
+    }
+    let (missing, unreadable) = tiles::missing_in(&addon.dir, &levels.add);
+    if missing.is_empty() {
+        return None;
+    }
+    let mut why = format!("no container in the addon's paks/ holds {}", missing.join(", "));
+    if !unreadable.is_empty() {
+        why += &format!(" (could not read {})", unreadable.join("; "));
+    }
+    Some(why)
 }
 
 fn left_out(r: &Record, e: &Error) -> String {
@@ -583,7 +664,7 @@ pub(crate) fn addon_file(dir: &Path, rel: &str) -> Result<Vec<u8>> {
 /// keeps its own level as it is.
 fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     let layout = p.track.layout();
-    if p.slot == p.base && layout == Layout::Base {
+    if p.slot == p.base && layout == Layout::Base && p.track.levels.is_none() {
         return Ok(None);
     }
     let rel = p.base.level();
@@ -619,6 +700,9 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
             zen.replace_export(at, &line)?
         }
     };
+    if let Some(levels) = &p.track.levels {
+        bytes = tiles::restream_level(&bytes, &levels.keep(), &levels.add)?;
+    }
     if p.slot != p.base {
         bytes = Zen::parse(&bytes)?.rename(&p.slot.package())?;
     }
@@ -629,18 +713,23 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     }))
 }
 
-/// The race-sim data assets with every slot's entries taken from its base.
-fn race_data(pairs: &[(&Slot, &Slot)], cx: &Ctx) -> Result<Vec<Package>> {
+/// The race-sim data assets with every slot's entries taken from its base and its sessions at the record's time of
+/// day.
+fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
+    let pairs: Vec<(&Slot, &Slot)> = built.iter().map(|p| (p.slot, p.base)).collect();
+    let times: Vec<(&Slot, TimeOfDay)> = built
+        .iter()
+        .filter_map(|p| Some((p.slot, p.track.time_of_day?)))
+        .collect();
     let mut out = Vec::new();
-    for (rel, merge) in [
-        (
-            assets::TRACK_DATA,
-            assets::track_data as fn(&[u8], &[(&Slot, &Slot)]) -> Result<Vec<u8>>,
-        ),
-        (assets::AUTOGENERATED, assets::autogenerated),
-    ] {
+    for rel in [assets::TRACK_DATA, assets::AUTOGENERATED] {
         let stock = cx.stock.package(rel)?;
-        let data = merge(&stock, pairs).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
+        let data = if rel == assets::TRACK_DATA {
+            assets::track_data(&stock, &pairs, &times)
+        } else {
+            assets::autogenerated(&stock, &pairs)
+        }
+        .map_err(|e| Error::Other(format!("{rel}: {e}")))?;
         if data != stock {
             out.push(Package {
                 path: rel.to_owned(),
@@ -858,7 +947,9 @@ fn names(p: &Planned, out: &mut Out) {
 /// keeps the base's shape, the base track's own pictures for the variants it leaves out.
 fn pictures(p: &Planned, out: &mut Out) {
     let id = p.slot.id;
-    let keeps_shape = p.slot != p.base && matches!(p.track.layout(), Layout::Base | Layout::Reverse);
+    let keeps_shape = p.slot != p.base
+        && matches!(p.track.layout(), Layout::Base | Layout::Reverse)
+        && p.track.levels.is_none();
     let mut images = Vec::new();
     for (field, key, suffix) in MINIMAPS {
         let file = match p.track.minimap.get(field) {

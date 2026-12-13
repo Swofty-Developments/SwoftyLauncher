@@ -115,6 +115,62 @@ fn the_slots_are_the_schemas_in_id_order() {
 }
 
 #[test]
+fn the_schema_takes_cooked_levels_by_package_name() {
+    use crate::games::f1_manager_24::build::schema::check;
+    let schema = schema();
+    let with =
+        |levels: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "levels": levels });
+    let jerez = "/Game/SwoftyTracks/Jerez/Lvl_Jerez";
+    assert_eq!(check(&schema, &with(json!({ "add": [jerez] }))), Ok(()));
+    assert_eq!(
+        check(&schema, &with(json!({ "add": [jerez], "keep": [] }))),
+        Ok(())
+    );
+    assert!(check(&schema, &with(json!({ "add": [] }))).is_err());
+    assert!(check(&schema, &with(json!({ "keep": ["Lighting"] }))).is_err());
+    assert!(
+        check(
+            &schema,
+            &with(json!({ "add": ["/Game/Swofty.Tracks/Lvl_Jerez"] }))
+        )
+        .is_err()
+    );
+    for bad in [
+        "/Engine/Lvl_Jerez",
+        "/Game//Jerez/Lvl_Jerez",
+        "/Game/SwoftyTracks/Jerez/",
+        "/Game/",
+        "/Game",
+    ] {
+        assert!(check(&schema, &with(json!({ "add": [bad] }))).is_err(), "{bad}");
+        assert!(!tiles::level_name_ok(bad), "{bad}");
+    }
+    assert!(tiles::level_name_ok(jerez));
+    let track: Track = serde_json::from_value(with(json!({ "add": [jerez] }))).unwrap();
+    assert_eq!(track.levels.unwrap().keep(), ["Lighting_High", "Lighting_Mobile"]);
+}
+
+#[test]
+fn a_track_runs_its_sessions_by_day_or_night() {
+    use crate::games::f1_manager_24::build::schema::check;
+    let schema = schema();
+    let with =
+        |time: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "time_of_day": time });
+    let read = |v: Value| serde_json::from_value::<Track>(v).unwrap().time_of_day;
+    for (time, want) in [("day", TimeOfDay::Day), ("night", TimeOfDay::Night)] {
+        assert_eq!(check(&schema, &with(json!(time))), Ok(()), "{time}");
+        assert_eq!(read(with(json!(time))), Some(want));
+    }
+    for bad in [json!("dusk"), json!("Day"), json!(true)] {
+        assert!(check(&schema, &with(bad.clone())).is_err(), "{bad}");
+    }
+    assert_eq!(
+        read(json!({ "slot": "sochi", "base": "bahrain", "name": "X" })),
+        None
+    );
+}
+
+#[test]
 fn a_slot_names_its_level() {
     let s = Slot::by_key("montreal").unwrap();
     assert_eq!(
@@ -960,6 +1016,246 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
             assert!(p.data == want, "{name} differs from the prototype's");
         }
     }
+}
+
+/// A container set in the addon's `paks/` that lists `levels` by their package paths, as a cook would.
+fn paks_holding(dir: &Dir, stem: &str, levels: &[&str]) {
+    use swofty_formats::unreal::iostore::{ChunkId, ChunkKind, ContainerWriter, package_id};
+    use swofty_formats::unreal::pak::PakWriter;
+    let mut writer = ContainerWriter::new(stem);
+    for level in levels {
+        let rel = level.strip_prefix("/Game/").unwrap();
+        writer.add_chunk(
+            ChunkId::new(package_id(level), 0, ChunkKind::ExportBundleData),
+            Some(&format!("F1Manager24/Content/{rel}.umap")),
+            b"cooked level".to_vec(),
+        );
+    }
+    let paks = dir.0.join("paks");
+    std::fs::create_dir_all(&paks).unwrap();
+    writer.write_set(&paks, &PakWriter::new("../../../")).unwrap();
+}
+
+fn composition_of(level: &Zen) -> Vec<u8> {
+    let at = level
+        .exports()
+        .iter()
+        .position(|e| e.name == "WorldComposition")
+        .unwrap();
+    level.export_data(at).unwrap().to_vec()
+}
+
+#[test]
+fn a_track_addon_places_its_paks() {
+    use crate::games::f1_manager_24::build::paks;
+    let dir = Dir::new("track-paks");
+    paks_holding(&dir, "Scenery", &["/Game/SwoftyTracks/TestLoop/Lvl_TestLoop"]);
+    let on = vec![addon(&dir.0)];
+    assert_eq!(on[0].kinds, [Kind::Track]);
+    let (placed, _) = paks::placed(&on);
+    let mut names: Vec<&str> = placed.iter().map(|p| p.name.as_str()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "zzzz_swofty_1_swofty.f1m-bahrain-reverse_P.pak",
+            "zzzz_swofty_1_swofty.f1m-bahrain-reverse_P.ucas",
+            "zzzz_swofty_1_swofty.f1m-bahrain-reverse_P.utoc",
+        ]
+    );
+}
+
+#[test]
+fn levels_that_cannot_stream_are_left_out() {
+    let ours = "/Game/SwoftyTracks/TestLoop/Lvl_TestLoop";
+    let levels = |add: &[&str]| Levels {
+        add: add.iter().map(|a| (*a).to_owned()).collect(),
+        keep: None,
+    };
+    let dir = Dir::new("levels-problem");
+    let on = addon(&dir.0);
+    let why = levels_problem(&on, &levels(&[ours])).unwrap();
+    assert!(why.contains("no container in the addon's paks/ holds"), "{why}");
+    paks_holding(&dir, "Scenery", &[ours]);
+    assert_eq!(levels_problem(&on, &levels(&[ours])), None);
+    let why = levels_problem(&on, &levels(&[ours, "/Game/SwoftyTracks/TestLoop/Lvl_Other"])).unwrap();
+    assert!(
+        why.ends_with("holds /Game/SwoftyTracks/TestLoop/Lvl_Other"),
+        "{why}"
+    );
+    let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks/testloop/Lvl_TestLoop"])).unwrap();
+    assert!(
+        why.ends_with("holds /Game/SwoftyTracks/testloop/Lvl_TestLoop"),
+        "{why}"
+    );
+    dir.file("paks/Broken.utoc", b"not a container");
+    let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks/TestLoop/Lvl_Other"])).unwrap();
+    assert!(why.contains("(could not read paks/Broken.utoc: "), "{why}");
+    assert_eq!(levels_problem(&on, &levels(&[ours])), None);
+    let why = levels_problem(&on, &levels(&["/Game/SwoftyTracks//Lvl"])).unwrap();
+    assert!(why.contains("is not /Game followed by segments"), "{why}");
+    let mut ui = addon(&dir.0);
+    ui.kinds = vec![Kind::Ui];
+    let why = levels_problem(&ui, &levels(&[ours])).unwrap();
+    assert!(why.contains("places no paks/"), "{why}");
+}
+
+#[test]
+fn levels_keep_only_the_lighting_by_default() {
+    let levels = Levels {
+        add: vec!["/Game/SwoftyTracks/TestLoop/Lvl_TestLoop".into()],
+        keep: None,
+    };
+    assert_eq!(levels.keep(), ["Lighting_High", "Lighting_Mobile"]);
+}
+
+/// The game's own Bahrain built into the Paul Ricard slot with an addon's cooked level in place of its scenery: the
+/// level streams Bahrain's lighting and the addon's level, and keeps Bahrain's race line.
+#[test]
+fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("levels");
+    let ours = "/Game/SwoftyTracks/TestLoop/Lvl_TestLoop";
+    paks_holding(&dir, "Scenery", &[ours]);
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
+        "levels": { "add": [ours] }, "time_of_day": "day" }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+        core: &serde_json::Map::new(),
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.contains("streams /Game/SwoftyTracks/TestLoop/Lvl_TestLoop")),
+        "{:?}",
+        out.lines
+    );
+    assert!(
+        out.lines
+            .iter()
+            .any(|l| l.ends_with("runs its sessions in daylight")),
+        "{:?}",
+        out.lines
+    );
+    let (slot, base) = (
+        Slot::by_key("paul_ricard").unwrap(),
+        Slot::by_key("bahrain").unwrap(),
+    );
+    let day = assets::track_data(
+        &paks.package(assets::TRACK_DATA).unwrap(),
+        &[(slot, base)],
+        &[(slot, TimeOfDay::Day)],
+    )
+    .unwrap();
+    let built = out
+        .packages
+        .iter()
+        .find(|p| p.path == assets::TRACK_DATA)
+        .unwrap();
+    assert!(built.data == day);
+    assert_eq!(
+        out.packages[0].path,
+        "F1Manager24/Content/Circuits/PaulRicard/Lvl_PaulRicard.umap"
+    );
+    let level = Zen::parse(&out.packages[0].data).unwrap();
+    assert_eq!(level.name, "/Game/Circuits/PaulRicard/Lvl_PaulRicard");
+    let c = tiles::Composition::parse(&composition_of(&level)).unwrap();
+    let streamed: Vec<&str> = c
+        .tiles
+        .iter()
+        .map(|t| level.names[t.package.index as usize].as_str())
+        .collect();
+    assert_eq!(
+        streamed,
+        [
+            "/Game/Circuits/Bahrain/Levels/Lvl_Lighting_High",
+            "/Game/Circuits/Bahrain/Levels/Lvl_Lighting_Mobile",
+            ours,
+        ]
+    );
+    assert_eq!(c.streaming, vec![0; 3]);
+    let bahrain = paks
+        .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    let bahrain = Zen::parse(&bahrain).unwrap();
+    let line = |z: &Zen| {
+        let at = z
+            .exports()
+            .iter()
+            .position(|e| e.name == "RaceTrackSpline")
+            .unwrap();
+        z.export_data(at).unwrap().to_vec()
+    };
+    assert!(line(&level) == line(&bahrain));
+    let pictures: Vec<&str> = out
+        .records
+        .iter()
+        .filter(|r| r.registry == "image")
+        .map(|r| r.key.as_str())
+        .collect();
+    assert!(
+        !pictures.iter().any(|k| k.contains(".minimap.")),
+        "a track with its own scenery takes none of the base's minimaps: {pictures:?}"
+    );
+}
+
+/// An added level no container of the addon holds leaves the base's scenery as it is, and the rest still builds.
+#[test]
+fn the_real_bahrain_keeps_its_scenery_when_an_added_level_is_missing() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("levels-missing");
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
+        "levels": { "add": ["/Game/SwoftyTracks/TestLoop/Lvl_TestLoop"] } }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+        core: &serde_json::Map::new(),
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(
+        out.warnings[0].contains("its levels are left out and the bahrain scenery stays"),
+        "{:?}",
+        out.warnings
+    );
+    assert!(
+        !out.lines.iter().any(|l| l.contains(" streams ")),
+        "{:?}",
+        out.lines
+    );
+    let level = Zen::parse(&out.packages[0].data).unwrap();
+    assert_eq!(level.name, "/Game/Circuits/PaulRicard/Lvl_PaulRicard");
+    let bahrain = paks
+        .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .unwrap();
+    assert!(composition_of(&level) == composition_of(&Zen::parse(&bahrain).unwrap()));
 }
 
 #[test]
