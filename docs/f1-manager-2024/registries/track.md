@@ -58,6 +58,7 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 <!-- TODO(docs): "slot": "new" is the track lane's general path (tracks::Slot::new_id; 27 = ERaceTrack::COUNT, 29+ = ERaceTrack::Swofty<id>). tracks::NEW_SLOTS is on: track.slots is proven in game at id 29 (re's run 20261213-040524-re, proof/re/armed-20261213-040524/: Swofty29 raced 33 laps live at 16x with pit stops, a safety car, the podium and results). 27 has no box proof of its own. Swofty's own ids (notes/track.md): 29 Bahrain Short, 30 Bahrain Shorter, 31-42 the 12 ports in PORT.md's order. Say it works. -->
 - **`base`**: the stock track whose level the track is built from: scenery, cameras, crowds and lighting. Its race data, database row, weather and art are the defaults. No game file ships in the addon.
 - **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon: a `.json` [line file](#line-files), or a `RaceSimTrackComponent` export's bytes.
+- **`cameras`**: a `.json` [cameras file](#cameras-files) in the addon placing the race view's cameras on the track. Left out, the base track's cameras stay where they are, each on its stretch of the slot's line.
 - **`name`**: the track's name, wherever the game shows one (`TRACK_NAME_<id>`).
 - **`race_name`**: the Grand Prix name (`RACE_NAME_<id>`), `<name> Grand Prix` unless given.
 - **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the base track's show.
@@ -167,9 +168,56 @@ The build line names the file:
 track: yourname.tracks/jerez "Jerez" in the new_31 slot, built from bahrain (the line in layout/jerez.json)
 ```
 
-<!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form (`{ "cuts": [{ "from", "via", "to" }], "pit_exit" }`, a layout on the base's own roads; error `cut 2 overlaps another`) is held out of the page: Bahrain Short and Shorter (ids 29, 30) hung at weekend load (GameThread spin) in track's runs 061211 and 065227. The lead's hypothesis is fewer corners than the base (Short 10, Bahrain 15); track is testing padded corners and a generator that keeps at least the base's count. The minimap bullet's framing covers a cuts file's line too (port-prod-1 a4a28c912: "the lap (an AI line's `lap`, or the line a file of `cuts` builds)"). Put the cuts back in both places once that is proven, and check whether a `corners` list with fewer turns than the base needs the same note. Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
+<!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form (`{ "cuts": [{ "from", "via", "to" }], "pit_exit" }`, a layout on the base's own roads; error `cut 2 overlaps another`) is held out of the page: Bahrain Short and Shorter (ids 29, 30) hung at weekend load (GameThread spin) in track's runs 061211 and 065227. The lead first suspected fewer corners than the base (Short 10, Bahrain 15). The minimap bullet's framing covers a cuts file's line too (port-prod-1 a4a28c912: "the lap (an AI line's `lap`, or the line a file of `cuts` builds)"). Port-ue found the cause in ecb354b3e: the base's cameras pointed past the cut line's nodes (the Short/Shorter and Adelaide hang), and the build now maps them onto the slot's line and refuses a level that still points past it. Put the cuts back in both places once a cut layout is proven in game with ecb354b3e. Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
 
 <!-- TODO(docs): the race intro on a new id is track d0068b11c (assets::cinematics, tracks::cinematics: the base's PerTrackWeekendFlowCinematics and PerTrackReactionCinematics entries for every new-id track without levels), re-applied in feat as 76f92b687. Proven in track's run 20261213-065227: Bahrain Reverse at id 29 played the intro (the garage scene, the title card "RACE | BAHRAIN REVERSE 29 | BAHRAIN", SKIP), raced 33 laps and the career advanced. A new id with levels (no intro) has no run of its own. -->
+
+## Cameras files
+
+A cameras file places the base level's race view cameras on the track. The base's cameras take its shots in turn, group by group: main, optional, static, pit, start, wire, helicopter.
+
+```json [cameras/jerez.cameras.json]
+{
+  "main": [
+    { "name": "jer_rc_020", "at": [-7459.4, -8941.0, -2307.5], "look": [-9114.8, -8777.6, -2404.5], "from": [890.6, -13348.1, -2530.0], "to": [-19077.3, -4128.3, -2160.1] }
+  ],
+  "statics": [{ "at": [-6200.0, -10400.0, -1900.0], "look": [-9114.8, -8777.6, -2404.5], "from": [890.6, -13348.1, -2530.0], "to": [-19077.3, -4128.3, -2160.1] }],
+  "start": { "at": [1500.0, -14200.0, -2300.0], "look": [890.6, -13348.1, -2530.0], "from": [-300.0, -13000.0, -2530.0], "to": [890.6, -13348.1, -2530.0] },
+  "wire": { "from": [890.6, -13348.1, -2530.0], "to": [-7459.4, -8941.0, -2400.0] },
+  "helicams": [{ "at": [-9000.0, -20000.0, 6000.0], "start": [890.6, -13348.1, -2530.0], "tangent": [-1.0, 0.4, 0.0] }]
+}
+```
+
+Jerez's file has 17 `main`, 17 `optional`, 8 `statics`, 6 `pit` and 9 `helicams`.
+
+- Points are centimetres in the level, the same frame as a [line file](#line-files).
+- A shot stands at `at` and looks at `look` first. It covers the line from its point nearest `from` to its point nearest `to`. `name` is optional.
+- `main`, required: shots in driving order that cover the lap between them.
+- `optional`: second shots over stretches of the lap. `statics`: fixed shots, looking at `look` the whole time. `pit`: shots over stretches of the pit lane. `start`: the race start's shot.
+- `wire`: the stretch of straight the base's wire camera runs along.
+- `helicams`: where the helicopter flies to (`at`), from which point on the lap (`start`), and its direction there (`tangent`).
+- A key the file doesn't know is refused, and so is an empty `main`.
+
+`tools/f1m-ue/cameras.py <cameras export> <line.json> <out.json>` makes one from a port's F1 25 camera export.
+
+Without a cameras file, each of the base's cameras keeps its place, and its stretch of the line moves onto the slot's line: by place on the base's own scenery, by share of the lap under scenery of the addon's own (`levels.add`).
+
+The game hangs loading a weekend whose cameras point past the race line's nodes, so the build checks every level it changes and leaves such a track out:
+
+```text
+yourname.tracks: registry/track.json: track jerez is left out: cameras/jerez.cameras.json: cameras.main is empty
+yourname.tracks: registry/track.json: track bahrain-shorter is left out: the level's cameras point past its line's 72 lap and 17 pit nodes, which hangs the weekend load: C1 covers 106..1, …
+```
+
+The build line:
+
+```text
+track: yourname.tracks/jerez places its cameras from cameras/jerez.cameras.json
+```
+
+A track with `levels` has no map view yet: at 16x, and with the camera toggle, the race view's map view shows the cars over the sky. It uses a miniature level of the track, which ports don't have.
+
+<!-- TODO(docs): from port-ue's ecb354b3e (tracks/cameras.rs: Cameras, Shot, Stretch, Helicam, problem, place, check, Rule::Position/Share; tracks/mod.rs cameras_file and level(); schema `cameras`), in feat at 3227bf06d. Proven in game on Jerez (port-ue). The map view note is port-ue's. The main shot jer_rc_020 and the counts are Jerez's real file (port-ue, cameras/jerez.cameras.json from cameras.py); the other shots in the example are made up. The refusal is what Bahrain Shorter (72 lap + 17 pit nodes) would print unmapped: stock Bahrain has 108 lap + 17 pit, C1 covers 106..1 through the finish line and the pit cameras sit on 109..123; the mapping makes it build. -->
 
 ## Slots
 
