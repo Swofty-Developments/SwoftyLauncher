@@ -377,22 +377,18 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         m.Nav.set(m.Screens.ScreenID.MainMenu);
     }
 
-    function runFlow(type, from) {
-        return career.newCareer({ type, team: flowTeam === null ? undefined : flowTeam, setup: false, from }).catch(() => null);
-    }
-
     function resume() {
         if (!career.hasBridge())
             return;
         career.pendingGet().then((p) => {
             const type = p && p.career ? career.find(p.career) : null;
-            if (!type || type.stock || !p.stage)
+            if (!type || type.stock || !p.stage || p.stage === "created")
                 return null;
             log.core.info("career start: resuming " + type.id + " after " + p.stage);
             career.set(type.id, true);
             flowTeam = typeof p.team === "number" ? p.team : null;
             if (p.stage === "quit" || p.stage === "start")
-                return runFlow(type, 2);
+                return career.runStart(type, { team: flowTeam === null ? undefined : flowTeam, slot: typeof p.slot === "string" ? p.slot : null, from: 1 }).catch(() => null);
             if (p.stage === "load") {
                 career.set(type.id, false);
                 return career.pendingPut(null);
@@ -464,6 +460,12 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     career.load(name === "LoadGame" ? arg : null).catch(() => null);
                     return undefined;
                 }
+                if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
+                    const self = this;
+                    const args = Array.prototype.slice.call(arguments);
+                    career.beginCreate(career.current(), flowTeam).then(() => send.apply(self, args), () => send.apply(self, args));
+                    return undefined;
+                }
                 if (name === "NewCareer" && !career.isPending() && career.blocksStock()) {
                     blocked(career.STUCK_TITLE, career.STUCK_MESSAGE);
                     return undefined;
@@ -473,10 +475,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 log.core.error("the career hook for " + name + " failed", e);
             }
             const out = send.apply(this, arguments);
-            if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
-                const type = career.current();
-                setTimeout(() => runFlow(type), 0);
-            }
             return out;
         };
         Engine.sendEvent.__swofty = true;
