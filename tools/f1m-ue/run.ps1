@@ -30,6 +30,7 @@ $Out = "C:\f1m\out\$Name"
 New-Item -ItemType Directory -Force -Path $Out, 'C:\f1m\logs' | Out-Null
 function Step($m) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $m) }
 function Editor-Script($Log, $Script) {
+    $Script = $Script.Replace('\', '/')
     & $Editor $Project -run=pythonscript -unattended -nullrhi -nosplash -NoLogTimes -utf8output "-abslog=$Log" "-script=$Script"
     if ($LASTEXITCODE -ne 0) { throw "editor script failed ($LASTEXITCODE), see $Log" }
 }
