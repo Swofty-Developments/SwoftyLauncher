@@ -17,7 +17,7 @@ use super::super::career::edit::Edit;
 use super::super::career::{Career, rounds, swap};
 use super::super::saves::{self, Listed};
 use super::{SLOTS, Slot, Track};
-use crate::games::CareerAtRisk;
+use crate::games::{CareerAtRisk, CareerMigration, SlotChoice};
 use crate::{Error, Result};
 
 /// A free slot a career database still races in.
@@ -33,10 +33,13 @@ pub struct Unrun {
 }
 
 /// What each save read had, by path, with the time and size it had then.
-type Known = BTreeMap<PathBuf, (i64, u64, Vec<Unrun>)>;
+type Cache<T> = Mutex<BTreeMap<PathBuf, (i64, u64, T)>>;
 
 /// The saves read so far: Play reads only the saves that changed.
-static READ: Mutex<Known> = Mutex::new(BTreeMap::new());
+static READ: Cache<Vec<Unrun>> = Mutex::new(BTreeMap::new());
+
+/// The free-slot rounds each save had at the last read, by slot and `RaceID`.
+static SLOT_ROUNDS: Cache<Vec<(i64, Vec<i64>)>> = Mutex::new(BTreeMap::new());
 
 /// The slots the stock calendar leaves out, which have no level of their own.
 fn free() -> impl Iterator<Item = &'static Slot> {
@@ -72,9 +75,15 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
     Ok(out)
 }
 
-/// [`unrun`] for the save `save`, read through a copy of its database in `work`, or taken from [`READ`].
-fn read(save: &Listed, work: &Path) -> Result<Vec<Unrun>> {
-    let mut known = READ.lock().unwrap_or_else(PoisonError::into_inner);
+/// `find` run on the database of the save `save`, read through a copy of it in `work`, or what `cache` has from the last
+/// time the save was this old.
+fn cached<T: Clone>(
+    cache: &Cache<T>,
+    save: &Listed,
+    work: &Path,
+    find: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
+    let mut known = cache.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((modified, size, found)) = known.get(&save.path)
         && *modified == save.modified
         && *size == save.size
@@ -85,11 +94,20 @@ fn read(save: &Listed, work: &Path) -> Result<Vec<Unrun>> {
     std::fs::create_dir_all(work).map_err(|e| Error::Other(format!("{}: {e}", work.display())))?;
     let path = work.join("career-check.db");
     std::fs::write(&path, &db).map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
-    let found = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|c| unrun(&c));
+    let found = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| Error::Other(format!("{}: {e}", save.path.display())))
+        .and_then(|c| find(&c));
     std::fs::remove_file(&path).ok();
-    let found = found.map_err(|e| Error::Other(format!("{}: {e}", save.path.display())))?;
+    let found = found?;
     known.insert(save.path.clone(), (save.modified, save.size, found.clone()));
     Ok(found)
+}
+
+/// [`unrun`] for the save `save`.
+fn read(save: &Listed, work: &Path) -> Result<Vec<Unrun>> {
+    cached(&READ, save, work, |c| {
+        unrun(c).map_err(|e| Error::Other(format!("{}: {e}", save.path.display())))
+    })
 }
 
 /// Tracks by the id of the slot each takes, and their names.
@@ -292,13 +310,24 @@ pub struct Migrated {
 /// folder `root`'s backups. A slot that more than one addon had comes back in `questions` until `answers` (slot, id)
 /// settles it. Each track it moves to has to be installed in `root` with its new id. Refuses while the game runs.
 pub fn migrate_stock_slot_rounds(root: &Path, save: &Path, answers: &[(i64, i64)]) -> Result<Migrated> {
+    migrate_slots(root, save, answers, None)
+}
+
+/// [`migrate_stock_slot_rounds`], leaving every slot not in `only` alone when it is given.
+fn migrate_slots(root: &Path, save: &Path, answers: &[(i64, i64)], only: Option<&[i64]>) -> Result<Migrated> {
     if saves::game_running() {
         return Err(Error::Other(
             "F1 Manager 2024 is running: close it to change a career".into(),
         ));
     }
     let mut career = Career::open(save)?;
-    let plan = rounds::plan_migration(&career.db().conn, answers)?;
+    let mut plan = rounds::plan_migration(&career.db().conn, answers)?;
+    if let Some(only) = only {
+        plan.slots.retain(|s| only.contains(&s.0));
+        let races = rounds::stock_slot_rounds(&career.db().conn)?;
+        plan.races
+            .retain(|r| races.iter().any(|x| x.race == *r && only.contains(&x.slot)));
+    }
     let mut out = Migrated {
         moved: Vec::new(),
         races: Vec::new(),
@@ -368,5 +397,121 @@ pub fn migrate_stock_slot_rounds(root: &Path, save: &Path, answers: &[(i64, i64)
     out.moved = plan.slots;
     out.races = plan.races;
     READ.lock().unwrap_or_else(PoisonError::into_inner).remove(save);
+    SLOT_ROUNDS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(save);
     Ok(out)
+}
+
+/// The stock track a free slot is, in words.
+fn slot_name(slot: i64) -> &'static str {
+    match slot {
+        16 => "Sochi",
+        8 => "Paul Ricard",
+        _ => "",
+    }
+}
+
+/// The rounds of the save `save` at each free slot an addon of the old kind used, by slot (the slots a started weekend
+/// holds back are left out).
+fn slot_rounds(save: &Listed, work: &Path) -> Result<Vec<(i64, Vec<i64>)>> {
+    cached(&SLOT_ROUNDS, save, work, |c| {
+        let plan = rounds::plan_migration(c, &[])?;
+        let mut out: Vec<(i64, Vec<i64>)> = Vec::new();
+        for (slot, _) in &plan.slots {
+            let races = rounds::stock_slot_rounds(c)?
+                .into_iter()
+                .filter(|r| r.slot == *slot)
+                .map(|r| r.race)
+                .collect();
+            out.push((*slot, races));
+        }
+        out.extend(plan.questions.iter().map(|q| (q.slot, q.races.clone())));
+        Ok(out)
+    })
+}
+
+/// The careers in the saves folder `saves_dir` with rounds at a free slot where an addon on in the data folder `root` has
+/// its own id now, one per career and slot with its saves together. One choice moves on its own; several are a question.
+pub fn to_migrate(root: &Path, saves_dir: &Path) -> Vec<CareerMigration> {
+    to_migrate_with(root, saves_dir, &Std::find().schemas)
+}
+
+/// [`to_migrate`] with the registries' `schemas`.
+pub fn to_migrate_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<CareerMigration> {
+    let on = swap::customs_of(&Folder::new(root), schemas);
+    let work = build::build_dir(root);
+    let mut out: Vec<CareerMigration> = Vec::new();
+    for save in saves::list(saves_dir) {
+        let Ok(found) = slot_rounds(&save, &work) else {
+            continue;
+        };
+        for (slot, races) in found {
+            let choices: Vec<SlotChoice> = rounds::KNOWN_MOVES
+                .iter()
+                .filter(|m| m.from == slot)
+                .map(|m| SlotChoice {
+                    to: m.to,
+                    name: m.name.to_owned(),
+                    on: on.iter().any(|c| c.addon == m.addon && c.slot == m.to),
+                })
+                .collect();
+            if !choices.iter().any(|c| c.on) {
+                continue;
+            }
+            let key = save
+                .meta
+                .as_ref()
+                .map_or_else(|| save.path.display().to_string(), |m| m.career_id.clone());
+            match out.iter_mut().find(|c| c.key == key && c.slot == slot) {
+                Some(c) => {
+                    c.saves.push(save.path.clone());
+                    c.races.extend(races);
+                }
+                None => out.push(CareerMigration {
+                    key,
+                    career: career_name(&save),
+                    saves: vec![save.path.clone()],
+                    slot,
+                    slot_name: slot_name(slot).to_owned(),
+                    races,
+                    choices,
+                }),
+            }
+        }
+    }
+    out
+}
+
+/// Moves what [`to_migrate`] finds ([`migrate_stock_slot_rounds`] on each save, which backs it up): a career with one
+/// choice on its own, the others with the id `answers` (career key, slot, id) gives. A career whose question has no
+/// answer, or whose answer is an addon that is off, is left. Gives a line for each save moved.
+pub fn migrate_all(root: &Path, saves_dir: &Path, answers: &[(String, i64, i64)]) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for c in to_migrate(root, saves_dir) {
+        let to = match c.choices.as_slice() {
+            [only] => Some(only.clone()),
+            _ => answers
+                .iter()
+                .find(|(k, s, _)| *k == c.key && *s == c.slot)
+                .and_then(|(_, _, to)| c.choices.iter().find(|x| x.to == *to).cloned()),
+        };
+        let Some(to) = to.filter(|t| t.on) else {
+            continue;
+        };
+        for save in &c.saves {
+            let done = migrate_slots(root, save, &[(c.slot, to.to)], Some(&[c.slot]))?;
+            if !done.moved.is_empty() {
+                lines.push(format!(
+                    "{}: the {} rounds are {} now ({} round(s)); the save before is in the backups",
+                    c.career,
+                    c.slot_name,
+                    to.name,
+                    done.races.len()
+                ));
+            }
+        }
+    }
+    Ok(lines)
 }
