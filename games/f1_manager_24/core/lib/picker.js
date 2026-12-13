@@ -547,10 +547,11 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                     const year = day && day[6] >= 1950 ? day[6] : info.year;
                     item.season = Math.max(1, year - info.year + 1);
                     const type = career.find(info.career);
-                    if (type && !item.__swoftyNamed && !String(item.teamName || "").endsWith(" \u00b7 " + type.name)) {
+                    if (type && !item.__swoftyNamed) {
                         const row = Array.isArray(type.teams) ? type.teams.find((t) => Number(t.team) === Number(item.teamID)) : null;
                         const team = career.teamShort(type, item.teamID) || (row ? row.name : m.Localisation.translate(item.teamName || ""));
-                        item.teamName = team ? team + " \u00b7 " + type.name : type.name;
+                        if (team)
+                            item.teamName = team;
                         item.__swoftyNamed = true;
                     }
                 }
@@ -562,6 +563,19 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             return out;
         };
         util.decorateSaveSlotInfo.__swofty = true;
+        const dateAndTime = util.getSaveDateAndTime;
+        util.getSaveDateAndTime = function (context) {
+            const out = dateAndTime.apply(this, arguments);
+            try {
+                const slot = m.DS.getValue(context, "slotName");
+                const info = slot ? career.cached(slot) : null;
+                const type = info && !info.stock ? career.find(info.career) : null;
+                if (type && out)
+                    return type.name + " \u00b7 " + out;
+            }
+            catch (e) { }
+            return out;
+        };
         util.getYearValue = function (data) {
             const year = data && data[6];
             return typeof year === "number" && year >= 1950 ? year : yearValue.apply(this, arguments);
