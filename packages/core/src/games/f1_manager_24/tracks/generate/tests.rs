@@ -359,6 +359,33 @@ fn an_ai_line_becomes_a_race_line_like_its_hosts() {
     assert_eq!(made.grid.len(), host.grid.len());
     assert!(made.nodes[t..].iter().any(|n| n.node_type == 2));
     assert!(made.corners >= 2, "{}", made.corners);
+    let lap_edges = &made.edges[..=made.last_race_edge as usize];
+    assert!(
+        lap_edges
+            .iter()
+            .all(|e| [e.inside_offset, e.outside_offset] == RUNOFF)
+    );
+    assert!(
+        made.edges[lap_edges.len()..]
+            .iter()
+            .all(|e| e.inside_offset == 0.0 && e.outside_offset == 0.0)
+    );
+
+    let ai = AiLine {
+        runoff: vec![[0.0, 25.0]; lap.len()],
+        ..ai
+    };
+    let made = from_ai(&ai, &host).unwrap();
+    assert!(
+        made.edges[..=made.last_race_edge as usize]
+            .iter()
+            .all(|e| e.inside_offset == 0.0 && e.outside_offset == MAX_RUNOFF)
+    );
+    let ai = AiLine {
+        runoff: vec![[1.0, 1.0]],
+        ..ai
+    };
+    assert!(from_ai(&ai, &host).is_err());
 }
 
 /// Every corner's speeds fall steadily to its apex: along each corner stretch, from where it starts to its slowest
@@ -510,6 +537,91 @@ fn an_ai_line_takes_its_hosts_line_offsets_and_kerbs_by_share_unless_it_has_its_
     assert!(from_ai(&ai, &host).is_err());
 }
 
+#[test]
+fn an_ai_line_from_its_own_shape_moves_towards_the_middle_in_bends_with_a_kerb_each_corner() {
+    let mut host = oval();
+    let t = host.track_nodes as usize;
+    for k in 0..t {
+        host.nodes[k].dynamic_line_offset = 2.5;
+    }
+    host.nodes[3].high_risk_kerb = 1;
+    let mut ai = dense_oval();
+    ai.widths = vec![[2.0, 10.0]; ai.lap.len()];
+    ai.from_shape = true;
+    let made = from_ai(&ai, &host).unwrap();
+    let lap = &made.nodes[..made.track_nodes as usize];
+    assert!(
+        lap.iter()
+            .all(|n| (-1.0 - 1e-4..=0.0).contains(&n.dynamic_line_offset)),
+        "{:?}",
+        lap.iter().map(|n| n.dynamic_line_offset).collect::<Vec<_>>()
+    );
+    assert!(lap.iter().any(|n| n.dynamic_line_offset < -0.99));
+    let straight = |n: &&Node| (10000.0..=20000.0).contains(&n.pos[0]) && n.pos[1] % 10000.0 == 0.0;
+    assert!(lap.iter().filter(straight).count() >= 2);
+    assert!(
+        lap.iter()
+            .filter(straight)
+            .all(|n| n.dynamic_line_offset == 0.0 && n.corner_type == 3)
+    );
+    assert_eq!(
+        lap.iter().filter(|n| n.high_risk_kerb != 0).count(),
+        made.corners as usize
+    );
+}
+
+#[test]
+fn an_ai_line_with_the_real_turns_numbers_one_corner_per_turn_from_the_finish_line() {
+    let host = oval();
+    let mut ai = dense_oval();
+    let shaped = from_ai(&ai, &host).unwrap();
+    let turns = [(1, 360.0), (2, 590.0), (3, 820.0)];
+    ai.corners = turns.iter().map(|&(turn, at)| Turn { turn, at }).collect();
+    let made = build(&Source::Ai(Box::new(ai.clone())), &host).unwrap();
+    valid(&made);
+    assert_eq!(made.corners, 3, "worked out from the shape: {}", shaped.corners);
+    let t = made.track_nodes as usize;
+    let line = line_of(&made);
+    let finish = line.lap_at[made.finish as usize];
+    let from_finish = |k: usize| (line.lap_at[k] - finish).rem_euclid(line.lap);
+    let mut order: Vec<usize> = (0..t).collect();
+    order.sort_by(|&a, &b| from_finish(a).total_cmp(&from_finish(b)));
+    let numbers: Vec<u8> = order.iter().map(|&k| made.nodes[k].corner_number).collect();
+    let first = numbers.iter().position(|&n| n == 1).unwrap();
+    assert!(numbers[..first].iter().all(|&n| n == 3), "{numbers:?}");
+    assert!(
+        numbers[first..]
+            .windows(2)
+            .all(|w| w[1] == w[0] || w[1] == w[0] + 1),
+        "{numbers:?}"
+    );
+    for (turn, at) in turns {
+        let k = (0..t)
+            .min_by(|&a, &b| {
+                (from_finish(a) - at)
+                    .abs()
+                    .total_cmp(&(from_finish(b) - at).abs())
+            })
+            .unwrap();
+        assert_eq!(
+            made.nodes[k].corner_number,
+            turn,
+            "the node {} m from the finish",
+            from_finish(k)
+        );
+    }
+
+    for bad in [
+        vec![(1, 360.0), (3, 590.0)],
+        vec![(1, 590.0), (2, 360.0)],
+        vec![(1, 360.0), (2, 5000.0)],
+        vec![(1, 0.0)],
+    ] {
+        ai.corners = bad.iter().map(|&(turn, at)| Turn { turn, at }).collect();
+        assert!(from_ai(&ai, &host).is_err(), "{bad:?}");
+    }
+}
+
 /// The port of a circuit's AI line from `F1M_AI_LINES_DIR/<name>.line.json`, a line file as an addon has it; `None`
 /// without it.
 fn port_line(name: &str) -> Option<AiLine> {
@@ -547,6 +659,25 @@ fn the_dense_jerez_line_on_bahrain_is_thinned_under_the_budget_with_speeds_falli
     assert_eq!(made.pit_lane_mapping[0].track_node, made.pit_entrance);
     assert_eq!(made.pit_lane_mapping[0].track_distance, 0.0);
     assert_eq!(Component::parse(&made.to_bytes()).unwrap(), made);
+    let straight = made.nodes[..t].iter().filter(|n| n.corner_type == 3).count() as f64 / t as f64;
+    assert!(straight >= 0.3, "{straight:.2} of the lap nodes are straight");
+    assert!(
+        made.edges[..=made.last_race_edge as usize]
+            .iter()
+            .all(|e| [e.inside_offset, e.outside_offset] == RUNOFF)
+    );
+    assert_eq!(made.tail_properties, [27, 33]);
+    assert_eq!(made.tail, [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    let mut ai = port_line("jerez").unwrap();
+    ai.from_shape = true;
+    let made = build(&Source::Ai(Box::new(ai)), &base).unwrap();
+    valid(&made);
+    let lap = &made.nodes[..made.track_nodes as usize];
+    let kerbs = lap.iter().filter(|n| n.high_risk_kerb != 0).count();
+    assert!((3..=made.corners as usize).contains(&kerbs), "{kerbs} kerbs");
+    assert!(lap.iter().all(|n| n.dynamic_line_offset.abs() <= 3.0));
+    assert!(lap.iter().filter(|n| n.dynamic_line_offset.abs() > 0.5).count() >= 10);
 }
 
 /// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
@@ -584,6 +715,27 @@ fn first_difference(a: &str, b: &str) -> String {
         &a[from..(at + 150).min(a.len())],
         &b[from..(at + 150).min(b.len())]
     )
+}
+
+#[test]
+fn every_real_line_without_its_barriers_reads_back_with_an_empty_barrier_list() {
+    for slot in super::super::SLOTS.iter().filter(|s| s.raced) {
+        let Some(line) = real_line(&slot.level()) else {
+            return;
+        };
+        let mut bare = line.clone();
+        bare.without_barriers().unwrap();
+        assert_eq!(bare.tail_properties.last(), Some(&33), "{}", slot.key);
+        assert!(bare.tail_properties.iter().all(|&k| k <= 33), "{}", slot.key);
+        assert_eq!(bare.tail[bare.tail.len() - 12..], [0; 12], "{}", slot.key);
+        assert_eq!(
+            line.tail[..bare.tail.len() - 12],
+            bare.tail[..bare.tail.len() - 12],
+            "{}",
+            slot.key
+        );
+        assert_eq!(Component::parse(&bare.to_bytes()).unwrap(), bare, "{}", slot.key);
+    }
 }
 
 #[test]
