@@ -458,3 +458,18 @@ fn every_mock_comment_notification_names_its_game() {
     assert!(games.iter().all(|(_, g)| g.is_some()), "{games:?}");
     assert!(games.contains(&("n_mock_10".into(), Some(GameId::F1Manager24))));
 }
+
+#[test]
+fn the_mock_f1_manager_comment_notification_quotes_the_comment_it_opens() {
+    let notifications = swofty_core::social::mock::notifications(0);
+    let n = notifications.items.iter().find(|n| n.id == "n_mock_10").unwrap();
+    let field = |key: &str| n.data[key].as_str().unwrap();
+    let thread = swofty_core::social::mock::comments(field("addon"), 0);
+    let opened = thread
+        .comments
+        .iter()
+        .find(|c| c.id == field("comment_id"))
+        .unwrap();
+    assert_eq!(opened.body, field("excerpt"));
+    assert_eq!(opened.author.id, n.actor.as_ref().unwrap().id);
+}

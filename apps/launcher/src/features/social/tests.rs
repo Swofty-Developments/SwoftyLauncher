@@ -776,3 +776,43 @@ fn bans_and_mutes_say_when_they_end_on_this_clock() {
         "Friends, messages and invites are off while it lasts."
     );
 }
+
+#[test]
+fn an_invite_that_waited_for_the_addon_browser_never_starts_the_game() {
+    use super::invite::{InvitePlay, Start, invite_play, invite_prompt, invite_start};
+    use crate::shell::games::SideState;
+    assert_eq!(invite_play(false), InvitePlay::Play);
+    assert_eq!(invite_play(true), InvitePlay::Prompt);
+    let states = [
+        None,
+        Some(SideState::Ready),
+        Some(SideState::Running),
+        Some(SideState::Starting),
+        Some(SideState::Stopping),
+        Some(SideState::Detecting),
+        Some(SideState::NotFound),
+        Some(SideState::NoCore),
+    ];
+    for side in states {
+        for f1_25_ready in [false, true] {
+            assert_eq!(
+                invite_start(invite_play(true), side, f1_25_ready),
+                None,
+                "{side:?} {f1_25_ready}: neither play nor play_side after a wait"
+            );
+        }
+    }
+    assert_eq!(
+        invite_start(InvitePlay::Play, Some(SideState::Ready), false),
+        Some(Start::Side)
+    );
+    assert_eq!(invite_start(InvitePlay::Play, None, true), Some(Start::F1_25));
+    assert_eq!(
+        invite_start(InvitePlay::Play, Some(SideState::NotFound), true),
+        None
+    );
+    assert_eq!(
+        invite_prompt("Priya"),
+        "Priya invited you: press Play when you're ready"
+    );
+}

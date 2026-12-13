@@ -857,11 +857,10 @@ impl Shell {
             self.manager_join_from(code, window, cx);
             return;
         }
-        if self.games.active != GameId::F1_25 {
-            self.pick_game(GameId::F1_25, window, cx);
-        }
-        self.open_page(Page::Multiplayer, cx);
-        self.room_join_by_code(code, window, cx);
+        self.show_game_then(GameId::F1_25, window, cx, move |shell, window, cx| {
+            shell.open_page(Page::Multiplayer, cx);
+            shell.room_join_by_code(code, window, cx);
+        });
     }
 
     /// Opens someone's profile over the page that is open.

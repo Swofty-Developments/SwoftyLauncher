@@ -310,12 +310,14 @@ impl Shell {
         };
         let ready = state == SideState::Ready;
         let running = state == SideState::Running;
+        let invited = ready && self.games.invited == Some(side.game());
         div()
             .id("play")
             .h(px(52.))
             .w(px(170.))
             .flex_shrink_0()
             .rounded(px(9.))
+            .when(invited, |d| d.shadow(super::invited_ring(p)))
             .bg(bg)
             .text_color(fg)
             .flex()

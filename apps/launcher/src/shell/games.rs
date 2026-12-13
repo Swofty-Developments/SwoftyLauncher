@@ -253,7 +253,47 @@ pub(crate) struct Games {
     /// The addon updates of each game without an Addon Browser now, from its last catalog check or from its browser
     /// when that was let go.
     pub(crate) checked: HashMap<GameId, Vec<swofty_core::catalog::Update>>,
+    /// A change of game asked for while the Addon Browser was working, made once it has finished
+    /// ([`Shell::show_game_then`]).
+    pending: Option<Pending>,
+    /// The game whose Play stands out for an invite that waited for the Addon Browser: the player presses it, it is
+    /// never pressed for them.
+    pub(crate) invited: Option<GameId>,
 }
+
+/// What follows a change of game: the page it opens, the comment it shows or the room it joins.
+pub(crate) type Then = Box<dyn FnOnce(&mut Shell, &mut Window, &mut Context<Shell>)>;
+
+/// A change of game waiting for the Addon Browser to finish, and what follows it.
+struct Pending {
+    game: GameId,
+    then: Then,
+}
+
+/// What [`Shell::show_game_then`] does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Switch {
+    /// The game is on screen, or one the picker doesn't offer: what follows happens in the game on screen.
+    Stay,
+    /// Shows the game, then what follows.
+    Now,
+    /// Waits for the Addon Browser to finish first.
+    Wait,
+}
+
+/// How a change to `game` from `active` goes while the Addon Browser is `busy`.
+pub(crate) fn switch(game: GameId, active: GameId, offered: &[GameId], busy: bool) -> Switch {
+    if game == active || !offered.contains(&game) {
+        Switch::Stay
+    } else if busy {
+        Switch::Wait
+    } else {
+        Switch::Now
+    }
+}
+
+/// How often a change of game waiting for the Addon Browser looks again.
+const PENDING_TICK: Duration = Duration::from_millis(250);
 
 /// A side game in one pass of [`Shell::tidy_games`]: `apply` when it is neither running nor starting and the pass
 /// applies.
@@ -383,6 +423,8 @@ impl Games {
             parked: None,
             art,
             checked: HashMap::new(),
+            pending: None,
+            invited: None,
         }
     }
 
@@ -540,11 +582,97 @@ impl Shell {
         }
     }
 
-    /// Shows `game`: its tabs, its Addon Browser and its play bar. Picking F1 25 gives back the F1 25 launcher.
+    /// Shows `game`, as the player picks it ([`Shell::switch_game`]): a change of game still waiting from a
+    /// notification or an invite is dropped.
     pub(crate) fn pick_game(&mut self, game: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        self.games.pending = None;
+        self.switch_game(game, window, cx);
+    }
+
+    /// Whether [`Shell::show_game_then`] for `game` waits for the Addon Browser now.
+    pub(crate) fn switch_waits(&self, game: GameId) -> bool {
+        switch(
+            game,
+            self.games.active,
+            &self.games.offered(),
+            self.browser.busy(),
+        ) == Switch::Wait
+    }
+
+    /// Shows `game` and then does `then` there: at once when the Addon Browser is free, else once it has finished,
+    /// with a notice saying so. A later change of game, the player's own pick or another one asked for this way,
+    /// takes its place. A game the picker doesn't offer is left alone and `then` happens in the game on screen.
+    pub(crate) fn show_game_then(
+        &mut self,
+        game: GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        match switch(
+            game,
+            self.games.active,
+            &self.games.offered(),
+            self.browser.busy(),
+        ) {
+            Switch::Stay => {
+                self.games.pending = None;
+                then(self, window, cx);
+            }
+            Switch::Now => {
+                self.games.pending = None;
+                self.switch_game(game, window, cx);
+                then(self, window, cx);
+            }
+            Switch::Wait => {
+                window.notify(
+                    Notification::info(trf!(
+                        "{game} opens once the Addon Browser has finished.",
+                        game = game.info().name
+                    )),
+                    cx,
+                );
+                let waiting = self.games.pending.is_some();
+                self.games.pending = Some(Pending {
+                    game,
+                    then: Box::new(then),
+                });
+                if !waiting {
+                    self.follow_pending(window, cx);
+                }
+            }
+        }
+    }
+
+    /// Makes the waiting change of game once the Addon Browser is free.
+    fn follow_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PENDING_TICK).await;
+                let done = this.update_in(cx, |shell, window, cx| {
+                    if shell.browser.busy() {
+                        return shell.games.pending.is_none();
+                    }
+                    if let Some(Pending { game, then }) = shell.games.pending.take() {
+                        shell.show_game_then(game, window, cx, then);
+                    }
+                    true
+                });
+                if done.unwrap_or(true) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Shows `game`: its tabs, its Addon Browser and its play bar. Picking F1 25 gives back the F1 25 launcher. While
+    /// the Addon Browser is working the game on screen stays, with a notice to pick the game again.
+    fn switch_game(&mut self, game: GameId, window: &mut Window, cx: &mut Context<Self>) {
         if game == self.games.active {
             return;
         }
+        self.games.invited = None;
         if self.browser.busy() {
             window.notify(
                 Notification::info(tr(
@@ -831,6 +959,7 @@ impl Shell {
 
     /// Play for the side game: writes the session and starts the game with its core, off the UI thread.
     pub(crate) fn play_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.games.invited = None;
         self.start_side(Opening::Game, window, cx);
     }
 
@@ -1382,7 +1511,7 @@ fn start_game(
 
 #[cfg(test)]
 mod tests {
-    use super::{Games, SideState, has_page, page_for, store_label, tabs_of};
+    use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
     use swofty_core::game::{GameId, StoreId};
@@ -1580,5 +1709,27 @@ mod tests {
         config.game = Some("minecraft".into());
         assert_eq!(Games::new(&root, &config).active, GameId::F1_25);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_change_of_game_from_a_notification_waits_for_a_working_addon_browser() {
+        use GameId::{F1_25, F1Manager24, Overcooked2};
+        let offered = [F1_25, Overcooked2, F1Manager24];
+        assert_eq!(switch(F1Manager24, F1_25, &offered, false), Switch::Now);
+        assert_eq!(
+            switch(F1Manager24, F1_25, &offered, true),
+            Switch::Wait,
+            "a catalog still loading or a download holds the switch, not the jump"
+        );
+        assert_eq!(
+            switch(F1_25, F1_25, &offered, true),
+            Switch::Stay,
+            "already on screen"
+        );
+        assert_eq!(
+            switch(F1Manager24, F1_25, &[F1_25], true),
+            Switch::Stay,
+            "a game this computer doesn't offer opens in the game on screen"
+        );
     }
 }
