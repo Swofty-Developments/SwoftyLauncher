@@ -8,7 +8,7 @@ pub mod edit;
 pub mod names;
 pub mod sections;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod transfer;
 
 use std::path::{Path, PathBuf};
@@ -247,8 +247,9 @@ impl Career {
     }
 }
 
-/// Brings the save's `MetaData` up to date with its database.
-fn describe(db: &Db, save: &mut Save) -> Result<()> {
+/// Brings the save's `MetaData` up to date with its database: the manager, the team, the day and the next race, for
+/// the load screen.
+pub fn describe(db: &Db, save: &mut Save) -> Result<()> {
     let one = |q: &str| -> Result<Option<Cell>> {
         match db.conn.query_row(q, [], |r| r.get_ref(0).map(Cell::of)) {
             Ok(c) => Ok(Some(c)),

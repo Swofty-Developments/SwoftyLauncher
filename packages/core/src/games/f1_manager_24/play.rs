@@ -458,12 +458,13 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: s
     if !running.is_empty() {
         return Vec::new();
     }
+    let mut lines = settle_room(root);
     let _held = match APPLYING.try_lock() {
         Ok(held) => held,
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
-        Err(TryLockError::WouldBlock) => return Vec::new(),
+        Err(TryLockError::WouldBlock) => return lines,
     };
-    let mut lines = applied::settle(&store);
+    lines.extend(applied::settle(&store));
     let Some(copy) = copy else {
         return lines;
     };
@@ -496,6 +497,12 @@ pub fn tidy_with(root: &Path, running: &[Running], copy: Option<&Path>, place: s
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
     }
     lines
+}
+
+/// Settles a multiplayer session that ended while the launcher wasn't watching: the room's career goes into its
+/// slot and the player's own autosave comes back.
+fn settle_room(root: &Path) -> Vec<String> {
+    super::multiplayer::settle(root)
 }
 
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;

@@ -7,6 +7,7 @@ pub mod applied;
 pub mod build;
 pub mod career;
 pub mod manifest;
+pub mod multiplayer;
 pub mod native;
 pub mod play;
 pub mod saves;
