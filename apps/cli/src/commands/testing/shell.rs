@@ -123,6 +123,16 @@ fn shell_session(store: &Store, game: &Path, a: &ShellArgs, run_id: &str) -> Res
         Err(e) => return Ok(infra(format!("could not back up {}: {e}", launch_json.display()))),
     };
     let original = store.active_profile();
+    // A fresh store lists its default profile without a file. Preserve it before the
+    // temporary profile becomes the only saved profile and cannot be deleted.
+    let default = swofty_core::store::DEFAULT_PROFILE;
+    let profiles = store.profile_names()?;
+    if profiles.len() == 2
+        && !store.profiles_dir().join(format!("{default}.json")).is_file()
+        && profiles.iter().any(|name| name == default)
+    {
+        store.save_profile(&store.profile(default)?)?;
+    }
     let profile = format!("test-{run_id}");
     let out = PathBuf::from("swofty-test").join(run_id);
     std::fs::create_dir_all(&out)?;
