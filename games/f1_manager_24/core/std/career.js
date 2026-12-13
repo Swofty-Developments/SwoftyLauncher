@@ -170,7 +170,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     function applyLooks(type) {
         if (!looks.length || !nativeApi || !type || type.stock)
             return Promise.resolve(false);
-        return Promise.resolve(nativeApi.ready).then(() => {
+        return nativeReady().then(() => {
             const mine = looks.filter((r) => r.data && Array.isArray(r.data.writes) && holds(r.data.when || r.when, r.addon, type));
             if (!mine.length)
                 return false;
@@ -178,7 +178,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             for (const r of mine)
                 for (const w of r.data.writes)
                     writes.push(w);
-            return nativeApi.call("career.looks", "set", { set: String(mine[0].data.set || type.key), writes }).then((reply) => {
+            return nativeBounded("set", { set: String(mine[0].data.set || type.key), writes }).then((reply) => {
                 if (reply.status !== "ok")
                     log.core.info("career.looks.set: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : "") + ", stock cars");
                 return reply.status === "ok";
@@ -189,11 +189,28 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         });
     }
 
+    const NATIVE_WAIT_MS = 4000;
+
+    function nativeReady() {
+        return Promise.race([Promise.resolve(nativeApi.ready).catch(() => false), new Promise((resolve) => setTimeout(resolve, NATIVE_WAIT_MS))]);
+    }
+
+    function nativeBounded(method, args) {
+        return Promise.race([
+            nativeApi.call("career.looks", method, args),
+            new Promise((resolve) => setTimeout(() => resolve({ status: "unavailable", reason: "no answer from the native side", result: null }), NATIVE_WAIT_MS * 2)),
+        ]);
+    }
+
+    function nativeCall(method, args) {
+        return nativeReady().then(() => nativeBounded(method, args));
+    }
+
     let stuck = false;
     const RESTORE_RETRY_MS = 500;
 
     function restoreOnce() {
-        return Promise.resolve(nativeApi.ready).then(() => nativeApi.call("career.looks", "restore", null)).then(
+        return nativeCall("restore", null).then(
             (reply) => ({ status: String((reply && reply.status) || "failed"), reason: reply && reply.reason }),
             (e) => ({ status: "failed", reason: e && e.message }));
     }
