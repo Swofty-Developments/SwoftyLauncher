@@ -56,13 +56,13 @@ The launcher's build writes `swofty/registry.json` into the pak; the core reads 
   "core": "0.2.0",
   "game_build": "17356935",
   "addons": [
-    { "id": "swofty.hello-weekend", "name": "Hello Weekend", "version": "0.2.0", "author": "Swofty", "kind": ["ui"],
+    { "id": "swofty.hello-weekend", "name": "Hello Weekend", "version": "0.2.1", "author": "Swofty", "kind": ["ui"],
       "order": 0, "entry": "swofty/addons/swofty.hello-weekend/main.js", "options": { "corner": "top-right" }, "errors": [] }
   ],
   "records": {
     "ui.element": [
       { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap",
-        "priority": 0, "data": { "mode": "replace", "component": "FastestLapBanner" } }
+        "priority": 0, "data": { "mode": "overlay", "component": "FastestLapBanner" } }
     ],
     "image": [
       { "id": "swofty.sepang/track.16.minimap.medium", "addon": "swofty.sepang", "key": "track.16.minimap.medium",
