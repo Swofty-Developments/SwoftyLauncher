@@ -251,10 +251,12 @@ pub fn plan(info: &Info, id: u32, base: u32, tables: &[Table], game: bool) -> Pl
     }
     if game {
         for s in &info.staff {
-            plan.before.push((format!("staff_{}", s.id), Change::Sql(staff_sql(s.id, s))));
+            plan.before
+                .push((format!("staff_{}", s.id), Change::Sql(staff_sql(s.id, s))));
         }
         for r in &info.history {
-            plan.after.push((format!("history_{}", r.season), Change::Sql(race_sql(id, r))));
+            plan.after
+                .push((format!("history_{}", r.season), Change::Sql(race_sql(id, r))));
         }
     }
     plan.after.extend(scaled(id, base, tables));
@@ -274,13 +276,25 @@ fn strategies_scaled(id: u32, base: u32, have: &[String]) -> Option<String> {
         "(SELECT Laps FROM Races_Tracks WHERE TrackID = {id}) * 1.0 / (SELECT Laps FROM Races_Tracks WHERE TrackID = \
          {base})"
     );
-    let columns = ["StartingLap", "EndingLap", "PitLap", "PitWindowStart", "PitWindowOptimal", "PitWindowEnd"];
+    let columns = [
+        "StartingLap",
+        "EndingLap",
+        "PitLap",
+        "PitWindowStart",
+        "PitWindowOptimal",
+        "PitWindowEnd",
+    ];
     let sets: Vec<String> = columns
         .iter()
         .filter(|c| have.iter().any(|h| h == *c))
         .map(|c| format!("{c} = MAX(1, CAST(ROUND({c} * {ratio}) AS INTEGER))"))
         .collect();
-    (!sets.is_empty()).then(|| format!("UPDATE Races_Strategies SET {} WHERE TrackID = {id}", sets.join(", ")))
+    (!sets.is_empty()).then(|| {
+        format!(
+            "UPDATE Races_Strategies SET {} WHERE TrackID = {id}",
+            sets.join(", ")
+        )
+    })
 }
 
 #[cfg(test)]
@@ -289,7 +303,15 @@ mod tests {
 
     #[test]
     fn the_laps_rule_matches_the_games_tracks() {
-        for (km, laps) in [(5.412, 57), (7.004, 44), (6.174, 50), (4.428, 69), (5.543, 56), (4.563, 67), (3.78, 81)] {
+        for (km, laps) in [
+            (5.412, 57),
+            (7.004, 44),
+            (6.174, 50),
+            (4.428, 69),
+            (5.543, 56),
+            (4.563, 67),
+            (3.78, 81),
+        ] {
             assert_eq!(race_laps(km), laps, "{km}");
         }
     }
@@ -305,7 +327,11 @@ mod tests {
     #[test]
     fn a_new_holder_is_added_before_the_row_that_names_him() {
         let info = Info {
-            lap_record: Some(LapRecord { time: 83.135, driver: 536, year: 1997 }),
+            lap_record: Some(LapRecord {
+                time: 83.135,
+                driver: 536,
+                year: 1997,
+            }),
             staff: vec![Staff {
                 id: 536,
                 first_name: "Heinz-Harald".into(),

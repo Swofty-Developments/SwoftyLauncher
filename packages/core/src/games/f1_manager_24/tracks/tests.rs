@@ -2071,7 +2071,11 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
             .unwrap();
         assert_eq!((time, driver, year, first, kind), (83.135, 536, 1997, 1986, 0));
         let name: String = c
-            .query_row("SELECT LastName FROM Staff_BasicData WHERE StaffID = 536", [], |r| r.get(0))
+            .query_row(
+                "SELECT LastName FROM Staff_BasicData WHERE StaffID = 536",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(name, "Frentzen");
         let past: i64 = c

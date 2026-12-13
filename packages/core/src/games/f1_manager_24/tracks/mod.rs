@@ -1068,7 +1068,12 @@ fn slot_changes(
         .as_ref()
         .map(|i| info::plan(i, id, from, tables, target == Target::Game))
         .unwrap_or_else(|| info::Plan {
-            after: slot.is_new().then(|| info::scaled(id, from, tables)).flatten().into_iter().collect(),
+            after: slot
+                .is_new()
+                .then(|| info::scaled(id, from, tables))
+                .flatten()
+                .into_iter()
+                .collect(),
             ..info::Plan::default()
         });
     out.extend(extra.before);
