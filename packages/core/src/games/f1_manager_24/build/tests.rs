@@ -2237,3 +2237,70 @@ fn the_career_schema_and_when_career_check_their_fields() {
     );
     assert!(schema::check(db, &json!({ "set": set, "when": { "option": "x", "is": 1 } })).is_err());
 }
+
+#[test]
+fn car_look_records_are_checked_gated_by_career_and_warn_without_the_native_capability() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&dir);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let look = schemas.get("car.look").unwrap();
+    let write = json!({ "class": "CarActor", "property": "CarDataAssetObject",
+        "asset": "/Game/Swofty/Seasons/2021/Cars/DA.DA" });
+    assert_eq!(
+        schema::check(look, &json!({ "writes": [write], "when": { "career": "2021" } })),
+        Ok(())
+    );
+    let mut exact = write.clone();
+    exact["exact"] = json!(true);
+    exact["class_asset"] = json!("/Game/Cars/CarActor.CarActor");
+    assert_eq!(schema::check(look, &json!({ "writes": [exact] })), Ok(()));
+    for bad in [
+        json!({ "writes": [] }),
+        json!({ "writes": [{ "class": "Car Actor", "property": "P", "asset": "/Game/Swofty/Seasons/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P-1", "asset": "/Game/Swofty/Seasons/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Other/x" }] }),
+        json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Swofty/Seasons/x", "exact": "yes" }] }),
+    ] {
+        assert!(schema::check(look, &bad).is_err(), "{bad}");
+    }
+
+    let t = Tree::new("carlook");
+    for (id, native) in [("a.looks", json!(["career.looks"])), ("b.nolooks", json!([]))] {
+        t.addon(id, "ui".into(), json!({ "native": native }));
+        record_file(
+            &t,
+            id,
+            "r.json",
+            json!([
+                { "registry": "career", "key": "2021", "data": { "name": "2021", "year": 2021, "art": { "card": "c.png" } } },
+                { "registry": "car.look", "key": "2021", "when": { "career": "2021" }, "data": { "writes": [write] } }
+            ]),
+        );
+    }
+    t.enable(&["a.looks", "b.nolooks"]);
+    let (mut on, _) = Folder::new(&t.data()).on();
+    on[0].native = vec![records::CAREER_LOOKS.to_owned()];
+    on[1].native.clear();
+    let resolved = records::resolve(&on, &schemas, &Default::default());
+    assert_eq!(resolved.of("car.look").len(), 2);
+    assert_eq!(
+        resolved.of("car.look")[0].data["when"],
+        json!({ "career": "2021" })
+    );
+    assert!(
+        resolved
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("b.nolooks: it has car.look records")),
+        "{:?}",
+        resolved.warnings
+    );
+    assert!(
+        !resolved
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("a.looks: it has car.look"))
+    );
+    let registry = registry::Registry::new(Default::default(), &on, &resolved, &[]);
+    assert_eq!(registry.records["car.look"].len(), 2);
+}

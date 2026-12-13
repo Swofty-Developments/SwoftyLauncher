@@ -34,6 +34,9 @@ const BUILT_IN: &[(&str, &str)] = &[
     ),
 ];
 
+/// The Swofty Std native capability the `car.look` records need.
+pub const CAREER_LOOKS: &str = "career.looks";
+
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
 pub const BUILD_ONLY: &[&str] = &["db", "movie", "career"];
 
@@ -550,6 +553,17 @@ pub fn resolve(on: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Resolved {
     }
 
     scope_to_careers(&mut kept, on, &mut notes);
+    for addon in on {
+        let ships = kept
+            .iter()
+            .any(|r| r.registry == "car.look" && r.addon == addon.id);
+        if ships && !addon.native.iter().any(|n| n == CAREER_LOOKS) {
+            notes.warnings.push(format!(
+                "{}: it has car.look records and doesn't list native: [\"{CAREER_LOOKS}\"], so the looks won't apply",
+                addon.id
+            ));
+        }
+    }
 
     let mut groups: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     for (i, r) in kept.iter().enumerate() {
