@@ -74,6 +74,10 @@ class StartLine(unittest.TestCase):
         self.assertEqual(finish, [10000.0, 0.0, 0.0])
         self.assertEqual(start, [30500.0, 0.0, 0.0])
 
+    def test_a_pole_just_past_the_timing_line_still_moves_the_start(self):
+        start, finish = line.start_and_finish(self.lap(), [10000.0, 0.0, 0.0], [11500.0, 300.0, 0.0])
+        self.assertEqual((start, finish), ([12000.0, 0.0, 0.0], [10000.0, 0.0, 0.0]))
+
     def test_a_grid_behind_the_timing_line_keeps_one_line(self):
         start, finish = line.start_and_finish(self.lap(), [10000.0, 0.0, 0.0], [9200.0, 300.0, 0.0])
         self.assertEqual((start, finish), ([10000.0, 0.0, 0.0], None))

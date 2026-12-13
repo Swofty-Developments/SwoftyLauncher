@@ -11,9 +11,8 @@ editor import puts the scenery. It carries:
   inside is the right of the driving direction (checked against the points, not assumed);
 - pit: the pit lane's racing line from where it leaves the lap to where it joins it (ai_line.pit_route);
 - start: the start/finish timing line; sectors: the other timing lines in lap order (an export that lists a timing
-  line twice gives it once). When the grid stands well past
-  that line (pole more than 30 m beyond it, as at Buddh and Yeongam, where F1 25 has one timing line for both), the
-  line is the finish and the start goes 5 m ahead of pole, as stock Bahrain has it;
+  line twice gives it once). When pole stands past that line (as at Buddh and Yeongam, where F1 25 has one timing
+  line for both), the line is the finish and the start goes 5 m ahead of pole, as stock Bahrain has it;
 - drs: each zone's detection, activation start and activation end; a zone without its own detection shares the
   zone before it's (Sepang's 1b);
 - grid, garages, pit_stops: the vehicle placements (GridSlotN, PitGarageN, PitBoxN) in slot order, as many as a stock
@@ -80,7 +79,6 @@ def length(points, closed):
     return sum(math.dist(points[k], points[(k + 1) % len(points)]) for k in range(n)) / 100.0
 
 
-FAR = 3000.0
 AHEAD = 500.0
 
 
@@ -115,7 +113,7 @@ def point_at(points, at, s):
 def start_and_finish(lap, line_at, pole):
     at = arcs(lap)
     ahead = (project(lap, at, pole) - project(lap, at, line_at)) % at[-1]
-    if FAR < ahead < at[-1] / 2:
+    if 0 < ahead < at[-1] / 2:
         return point_at(lap, at, project(lap, at, pole) + AHEAD), line_at
     return line_at, None
 
