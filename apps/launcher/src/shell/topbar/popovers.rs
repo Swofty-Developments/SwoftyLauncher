@@ -352,7 +352,7 @@ impl Shell {
     }
 
     fn status_row(&self, i: usize, n: super::Notice, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let page = n.page;
+        let to = n.to;
         h_flex()
             .id(SharedString::from(format!("notice-{i}")))
             .flex_shrink_0()
@@ -362,9 +362,7 @@ impl Shell {
             .items_start()
             .border_b_1()
             .border_color(p.border_variant)
-            .when(page.is_some(), |d| {
-                d.cursor_pointer().hover(move |s| s.bg(p.hover))
-            })
+            .when(to.is_some(), |d| d.cursor_pointer().hover(move |s| s.bg(p.hover)))
             .child(
                 div().pt(px(1.)).child(
                     Icon::new(n.icon)
@@ -381,10 +379,10 @@ impl Shell {
                     .line_height(px(18.))
                     .child(n.text),
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(page) = page {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(super::NoticeTo::Updates(game)) = to {
                     this.navigation.popover = None;
-                    this.open_page(page, cx);
+                    this.open_game_updates(game, window, cx);
                     cx.notify();
                 }
             }))

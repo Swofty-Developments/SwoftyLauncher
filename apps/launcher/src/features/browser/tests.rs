@@ -10,7 +10,9 @@ use super::host;
 use super::jobs::{RetryAction, installed_version, requested_version_available, retry_action, riders};
 use super::model::{Activity, Batch, Job, Op, Progress, Verb};
 use super::state::Feed;
-use super::updates::{due_updates, held_failure, takes_updates, updated_addons};
+use super::updates::{
+    due_updates, held_failure, registry_installed, takes_updates, updated_addons, updates_game, updates_line,
+};
 use crate::services::library::{AddonItem, Source};
 use crate::services::test_library::TestLibrary;
 use crate::ui::format;
@@ -637,4 +639,61 @@ fn the_landing_rows_put_the_latest_first() {
         names(&addons, &strip(&addons, &shown, Strip::New)),
         ["newest", "fresh", "old"]
     );
+}
+
+#[test]
+fn the_bell_counts_each_games_addon_updates() {
+    use swofty_core::game::GameId::{F1_25, F1Manager24};
+    assert_eq!(updates_line(&[], F1_25), None);
+    assert_eq!(
+        updates_line(&[(F1_25, 1)], F1_25).as_deref(),
+        Some("1 addon update available")
+    );
+    assert_eq!(
+        updates_line(&[(F1Manager24, 2)], F1Manager24).as_deref(),
+        Some("2 addon updates available"),
+        "only the game on screen: the usual sentence"
+    );
+    assert_eq!(
+        updates_line(&[(F1Manager24, 1)], F1_25).as_deref(),
+        Some("1 addon update: F1 Manager 2024 1")
+    );
+    assert_eq!(
+        updates_line(&[(F1_25, 2), (F1Manager24, 1)], F1_25).as_deref(),
+        Some("3 addon updates: F1 25 2, F1 Manager 2024 1")
+    );
+}
+
+#[test]
+fn the_bell_opens_the_game_on_screen_first_else_the_first_with_updates() {
+    use swofty_core::game::GameId::{F1_25, F1Manager24, Overcooked2};
+    let both = [(F1_25, 2), (F1Manager24, 1)];
+    assert_eq!(updates_game(&both, F1Manager24), Some(F1Manager24));
+    assert_eq!(updates_game(&both, F1_25), Some(F1_25));
+    assert_eq!(updates_game(&both, Overcooked2), Some(F1_25));
+    assert_eq!(updates_game(&[(F1Manager24, 1)], F1_25), Some(F1Manager24));
+    assert_eq!(updates_game(&[], F1_25), None);
+}
+
+#[test]
+fn only_registry_addons_are_checked_for_updates_elsewhere() {
+    let plain = r#"{"schema_version":1,"id":"t.plain","name":"Plain","version":"1.0.0","author":"t",
+        "compat":{"game":"f1_25"}}"#;
+    let shipped = AddonItem {
+        source: Source::Builtin,
+        ..installed(plain, true)
+    };
+    let imported = AddonItem {
+        source: Source::Importer,
+        ..installed(plain, true)
+    };
+    assert!(
+        registry_installed(&[shipped, imported]).is_empty(),
+        "nothing to check"
+    );
+    let ids: Vec<String> = registry_installed(&[installed(plain, false)])
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["t.plain"], "turned off still counts as installed");
 }

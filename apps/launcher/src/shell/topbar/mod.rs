@@ -11,8 +11,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use swofty_core::game::GameId;
 use swofty_core::social::Status;
-use swofty_i18n::{tr, trn};
+use swofty_i18n::tr;
 
+use crate::features::browser::{updates_game, updates_line};
 use crate::shell::tabs::{ACTIONS, Action, Cursor, Key, Row, Step, Tab, online_pages};
 use crate::shell::{Page, Shell};
 use overflow::{Link, split_overflow};
@@ -31,7 +32,14 @@ pub(crate) enum Popover {
 pub(crate) struct Notice {
     pub icon: IconName,
     pub text: String,
-    pub page: Option<Page>,
+    pub to: Option<NoticeTo>,
+}
+
+/// Where a launcher notice in the bell leads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NoticeTo {
+    /// The addons with updates in this game's Library.
+    Updates(GameId),
 }
 
 pub(crate) struct SubNav {
@@ -253,19 +261,16 @@ impl Shell {
             .map(|text| Notice {
                 icon: IconName::CircleArrowUp,
                 text,
-                page: None,
+                to: None,
             })
             .collect();
-        let n = self.addon_updates().len();
-        if n > 0 {
+        let by_game = self.updates_by_game();
+        let shown = self.games.active;
+        if let (Some(text), Some(game)) = (updates_line(&by_game, shown), updates_game(&by_game, shown)) {
             out.push(Notice {
                 icon: IconName::Download,
-                text: trn(
-                    n,
-                    "{count} addon update available",
-                    "{count} addon updates available",
-                ),
-                page: Some(Page::Browser),
+                text,
+                to: Some(NoticeTo::Updates(game)),
             });
         }
         out
