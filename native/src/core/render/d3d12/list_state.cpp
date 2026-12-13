@@ -83,6 +83,7 @@ void forget(ListState *s, ID3D12PipelineState *pso)
     s->graphics_root = nullptr;
     s->tables = 0;
     s->live_graphics_tables = 0;
+    s->watched_depth_target = false;
 }
 
 RootArg *arg_at(ListState *s, UINT index)
@@ -227,23 +228,15 @@ void STDMETHODCALLTYPE compute_view_hook(ID3D12GraphicsCommandList *l, UINT i, D
 
 ID3D12PipelineState *bound_pipeline(ID3D12GraphicsCommandList *list) { return hooks.pso ? tracked(list)->pso : nullptr; }
 
-bool graphics_bindings(ID3D12GraphicsCommandList *list, GraphicsBindings &out)
+const ListState *recorded_depth_bindings(ID3D12GraphicsCommandList *list)
 {
-    if (!hooks.reset)
-        return false;
-    const ListState *s = tracked(list);
-    if (!s->known)
-        return false;
-    out.pso = s->pso;
-    out.root = s->graphics_root;
-    out.heaps = s->heaps;
-    std::copy_n(s->heap, s->heaps, out.heap);
-    out.tables = s->tables;
-    for (UINT index = 0; index < s->tables; ++index) {
-        if (s->live_graphics_tables & (uint64_t{1} << index))
-            out.table[index] = s->table[index];
-    }
-    return true;
+    const auto *state = tracked(list);
+    return state->watched_depth_target ? state : nullptr;
+}
+
+void note_depth_target(ID3D12GraphicsCommandList *list, bool watched)
+{
+    tracked(list)->watched_depth_target = watched;
 }
 
 bool list_state(ID3D12GraphicsCommandList *list, ListState &out)

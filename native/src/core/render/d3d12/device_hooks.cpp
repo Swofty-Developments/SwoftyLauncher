@@ -9,6 +9,7 @@
 #include <swofty/mixin.hpp>
 
 #include <algorithm>
+#include <array>
 
 namespace render::d3d12 {
 
@@ -16,16 +17,19 @@ constinit QueueWatch queue_watch;
 
 namespace {
 
-std::recursive_mutex depth_submit_lock;
+std::array<std::recursive_mutex, 32> depth_submit_locks;
 
 template <class Submit>
 void submit_with_depth(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists, Submit submit)
 {
-    if (!depth_writer_active()) {
+    if (!depth_writer_active() || !depth_writer_has_events(count, lists)) {
         submit();
         return;
     }
-    std::lock_guard lock(depth_submit_lock);
+    // Queues that do not submit observed commands are independent. The same
+    // queue always uses the same lock so its observation and submission agree.
+    const auto key = std::hash<ID3D12CommandQueue *>{}(queue) >> 5;
+    std::lock_guard lock(depth_submit_locks[key % depth_submit_locks.size()]);
     depth_writer_submit(queue, count, lists);
     submit();
 }

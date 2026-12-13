@@ -300,9 +300,10 @@ void STDMETHODCALLTYPE unmap(ID3D12Resource *resource, UINT sub, const D3D12_RAN
     hooks.unmap.call<void>(resource, sub, range);
 }
 
-std::optional<Descriptor> scene_descriptor(const GraphicsBindings &state, TableSlot slot)
+std::optional<Descriptor> scene_descriptor(const ListState &state, TableSlot slot)
 {
-    if (slot.table >= state.tables || !state.table[slot.table])
+    if (slot.table >= state.tables || !(state.live_graphics_tables & (uint64_t{1} << slot.table)) ||
+        !state.table[slot.table])
         return {};
     for (UINT i = 0; i < state.heaps; ++i) {
         auto *heap = state.heap[i];
@@ -356,6 +357,9 @@ void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indire
 {
     if (!enabled)
         return;
+    const auto *state = recorded_depth_bindings(list);
+    if (!state)
+        return;
     std::lock_guard lock(mutex);
     auto found = command_lists.find(list);
     if (found == command_lists.end() || !found->second.target)
@@ -368,24 +372,23 @@ void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indire
             return;
         }
     }
-    GraphicsBindings state;
-    if (!graphics_bindings(list, state)) {
+    if (!state->known) {
         ++writes.unknown_pipeline;
         return;
     }
-    auto pso = pipelines.find(state.pso);
+    auto pso = pipelines.find(state->pso);
     if (pso == pipelines.end()) {
         ++writes.unknown_pipeline;
         return;
     }
     if (!pso->second)
         return;
-    auto root = roots.find(state.root);
+    auto root = roots.find(state->graphics_root);
     if (root == roots.end()) {
         ++writes.unknown_root;
         return;
     }
-    const auto cbv = scene_descriptor(state, root->second);
+    const auto cbv = scene_descriptor(*state, root->second);
     if (!cbv || !cbv->address || cbv->size != scene_size) {
         ++writes.unknown_cbv;
         return;
@@ -460,7 +463,9 @@ void depth_writer_target(ID3D12GraphicsCommandList *list, const D3D12_CPU_DESCRI
         return;
     std::lock_guard lock(mutex);
     auto it = dsv ? descriptors.find(dsv->ptr) : descriptors.end();
-    if (it != descriptors.end() && it->second.depth && !it->second.readonly && watched(it->second.depth)) {
+    const bool writes_depth = it != descriptors.end() && it->second.depth && !it->second.readonly && watched(it->second.depth);
+    note_depth_target(list, writes_depth);
+    if (writes_depth) {
         command_lists[list].target = it->second.depth;
     } else if (auto previous = command_lists.find(list); previous != command_lists.end()) {
         previous->second.target = nullptr;
@@ -522,6 +527,17 @@ void depth_writer_trace_next(unsigned limit)
         return;
     std::lock_guard lock(mutex);
     trace_left = limit;
+}
+
+bool depth_writer_has_events(UINT count, ID3D12CommandList *const *lists)
+{
+    std::lock_guard lock(mutex);
+    for (UINT i = 0; i < count; ++i) {
+        const auto state = command_lists.find(lists[i]);
+        if (state != command_lists.end() && !state->second.events.empty())
+            return true;
+    }
+    return false;
 }
 
 void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
