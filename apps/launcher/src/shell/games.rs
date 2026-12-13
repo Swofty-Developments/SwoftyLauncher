@@ -18,7 +18,7 @@ use swofty_core::session::Config;
 use swofty_i18n::{tr, trf};
 
 use crate::features::browser::Browser;
-use crate::services::library::{AddonItem, Library, Source};
+use crate::services::library::Library;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
 use crate::shell::{Page, Shell};
@@ -97,8 +97,6 @@ pub(crate) struct Side {
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
-    /// The addon whose panel the Library shows, once the player picked one.
-    pub(crate) open: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -127,7 +125,6 @@ impl Side {
             core_options: Vec::new(),
             core_problems: Vec::new(),
             addon_options: HashMap::new(),
-            open: None,
             gave_up: None,
             following: false,
         };
@@ -156,22 +153,7 @@ impl Side {
             })
             .filter(|(_, options)| !options.is_empty())
             .collect();
-        let items = self
-            .listing
-            .addons
-            .iter()
-            .map(|a| AddonItem {
-                manifest: a.manifest.clone(),
-                enabled: a.enabled,
-                locked: false,
-                icon: None,
-                track: false,
-                package: false,
-                source: Source::Installed,
-                left_out: Vec::new(),
-            })
-            .collect();
-        self.library = Library::of_game(self.def.info.id, items);
+        self.library = Library::of_side(self.shelf, root, &self.listing);
     }
 
     /// The copy Play uses: the one the player picked while it is there, else the first one found.
@@ -421,9 +403,44 @@ impl Shell {
 
     /// The library the Addon Browser compares the catalog with: the active game's.
     pub(crate) fn browser_library(&self) -> &Library {
+        self.lib()
+    }
+
+    /// The active game's library, which the Library page shows.
+    pub(crate) fn lib(&self) -> &Library {
         match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
+        }
+    }
+
+    pub(crate) fn lib_mut(&mut self) -> &mut Library {
+        match self.games.side_mut() {
+            Some(side) => &mut side.library,
+            None => &mut self.library,
+        }
+    }
+
+    /// Where the Library page changes the active game's addons.
+    pub(crate) fn game_store(&self) -> crate::services::game_store::GameStore {
+        use crate::services::game_store::GameStore;
+        match self.games.side() {
+            Some(side) => GameStore::Side {
+                addons: side.shelf,
+                root: self.store.root.clone(),
+            },
+            None => GameStore::F1(self.store.clone()),
+        }
+    }
+
+    /// Reads the active game's library again after a change; a side game's files follow once it is closed.
+    pub(crate) fn reload_lib(&mut self, cx: &mut Context<Self>) {
+        match self.games.side() {
+            Some(_) => {
+                self.reload_side(cx);
+                self.tidy_or_check_games(false, cx);
+            }
+            None => self.reload(cx),
         }
     }
 
@@ -470,6 +487,7 @@ impl Shell {
         self.navigation.page = Page::News;
         self.navigation.cursor = None;
         self.navigation.open_addon = None;
+        self.addons.clear_selection();
         self.open_page(page, cx);
         if self.navigation.page == Page::Profile {
             self.navigation.profile_from = profile_from;
@@ -1061,17 +1079,6 @@ impl Shell {
         }
         self.reload_side(cx);
         self.tidy_or_check_games(false, cx);
-    }
-
-    /// Opens the panel of the side game's addon `id` in the Library, or closes it when it is open.
-    pub(crate) fn open_side_addon(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(side) = self.games.side_mut() {
-            side.open = match side.open.as_deref() == Some(id) {
-                true => None,
-                false => Some(id.to_owned()),
-            };
-        }
-        cx.notify();
     }
 
     /// Gives the conflict kept under `key` to `addon`, or back to the build's own rule with `None`, then brings the

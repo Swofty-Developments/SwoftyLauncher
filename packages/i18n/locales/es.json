@@ -1375,5 +1375,8 @@
   "Put back by the launcher · {container}": "Devuelta por el launcher · {container}",
   "The game applied the last restore: {detail}": "El juego aplicó la última restauración: {detail}",
   "The game could not apply the last restore: {detail}": "El juego no pudo aplicar la última restauración: {detail}",
-  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "No se pudo cargar el módulo de integridad, así que la Contrarreloj está bloqueada en el juego durante esta sesión. Vuelve a iniciar el juego con una conexión que funcione, o desactiva Clasificaciones de Contrarreloj en Ajustes para jugarla sin las clasificaciones."
+  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "No se pudo cargar el módulo de integridad, así que la Contrarreloj está bloqueada en el juego durante esta sesión. Vuelve a iniciar el juego con una conexión que funcione, o desactiva Clasificaciones de Contrarreloj en Ajustes para jugarla sin las clasificaciones.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "Letras, dígitos, - y _. Cada perfil tiene sus propios complementos y sus ajustes.",
+  "Its choice of addons and their settings are deleted.": "Se eliminan su selección de complementos y sus ajustes.",
+  "{vanilla} plays {game} without addons": "{vanilla} juega a {game} sin complementos"
 }

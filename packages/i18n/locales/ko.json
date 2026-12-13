@@ -1451,5 +1451,8 @@
   "Put back by the launcher · {container}": "런처가 되돌려 놓음 · {container}",
   "The game applied the last restore: {detail}": "게임이 마지막 복원을 적용했습니다: {detail}",
   "The game could not apply the last restore: {detail}": "게임이 마지막 복원을 적용하지 못했습니다: {detail}",
-  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "무결성 모듈을 불러오지 못해 이 세션에서는 게임 내 타임 트라이얼이 차단됩니다. 연결이 정상일 때 게임을 다시 시작하거나, 설정에서 타임 트라이얼 리더보드를 꺼서 리더보드 없이 플레이하세요."
+  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "무결성 모듈을 불러오지 못해 이 세션에서는 게임 내 타임 트라이얼이 차단됩니다. 연결이 정상일 때 게임을 다시 시작하거나, 설정에서 타임 트라이얼 리더보드를 꺼서 리더보드 없이 플레이하세요.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "문자, 숫자, - 및 _를 사용할 수 있습니다. 프로필마다 애드온과 애드온 설정이 따로 보관됩니다.",
+  "Its choice of addons and their settings are deleted.": "선택한 애드온과 애드온 설정이 삭제됩니다.",
+  "{vanilla} plays {game} without addons": "{vanilla}은(는) 애드온 없이 {game}을(를) 플레이합니다"
 }

@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use super::{OPTIONS_FILE, Store, options_lock};
 use crate::profile::{self, Profile, ProfileAddon, VANILLA};
+use crate::store::ProfileDeletion as Deletion;
 use crate::{Error, Result, io_err};
 
 pub const PROFILES_DIR: &str = "profiles";
@@ -25,13 +26,6 @@ pub const DEFAULT_PROFILE: &str = crate::store::DEFAULT_PROFILE;
 struct Active {
     #[serde(default)]
     active: String,
-}
-
-/// What deleting a profile does: the profile that becomes active first when it is the active one.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Deletion {
-    pub name: String,
-    pub switch_to: Option<String>,
 }
 
 /// A profile with nothing in it, named `name`.
@@ -351,6 +345,8 @@ impl<M> Store<M> {
         Ok(Deletion {
             name: name.to_owned(),
             switch_to,
+            saves: false,
+            paths: vec![self.profile_path(name)],
         })
     }
 

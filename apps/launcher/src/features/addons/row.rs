@@ -358,7 +358,7 @@ impl Shell {
     fn row_pills(&self, m: &AddonItem, p: Palette) -> Div {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
-        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count();
+        let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count() + self.side_lost(&m.manifest.id);
         let kept = self.stock_removals(m);
         h_flex()
             .flex_shrink_0()
@@ -435,6 +435,12 @@ impl Shell {
                     .tooltip(move |window, cx| Tooltip::new(stock_removals_text(kept)).build(window, cx)),
                 )
             })
+            .when_some(
+                self.games
+                    .side()
+                    .and_then(|_| crate::features::levels::used_text(self.levels_using(&id))),
+                |d, used| d.child(pill(IconName::Package, used, p.text_muted)),
+            )
             .when(overlaps > 0, |d| {
                 d.child(
                     pill(

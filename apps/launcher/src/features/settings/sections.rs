@@ -136,18 +136,8 @@ impl Shell {
             })
             .disabled(rechecking_addons || self.updating_addons() || self.data_move_locked())
             .on_click(cx.listener(|this, _, window, cx| this.recheck_addon_updates(window, cx)));
-        let profiles = match self.games.side() {
-            Some(side) => {
-                let text = trf!(
-                    "Profiles are for F1 25. {game} has one set of addons, which you turn on and off in its Library.",
-                    game = side.def.info.name
-                );
-                Group::new(tr("Profiles")).item(text.clone(), Notice::note(text))
-            }
-            None => Group::new(tr("Profiles")),
-        };
         vec![
-            profiles.row(
+            Group::new(tr("Profiles")).row(
                 SettingRow::new(tr("Use profiles"))
                     .description(tr("Turned off, the launcher hides every profile and works on the one that is active now, or on your first modded profile if that is vanilla. Your other profiles are kept untouched and come back when you turn this on."))
                     .control(use_profiles),

@@ -14,7 +14,7 @@ use swofty_i18n::{tr, trf, trn};
 impl Shell {
     fn picks(&self, ids: &[String]) -> Vec<Pick> {
         ids.iter()
-            .filter_map(|id| self.library.listed().find(|m| &m.manifest.id == id))
+            .filter_map(|id| self.lib().listed().find(|m| &m.manifest.id == id))
             .map(|m| Pick {
                 id: m.manifest.id.clone(),
                 locked: m.locked,
@@ -136,13 +136,13 @@ impl Shell {
         if plan.apply.is_empty() {
             return;
         }
-        let registry = self.library.registry.clone();
+        let registry = self.lib().registry.clone();
         let ids = plan.apply;
         let count = ids.len();
-        let result = self.store.update_profile(&self.library.profile.name, |p| {
+        let result = self.game_store().update_profile(&self.lib().profile.name, |p| {
             ids.iter().try_for_each(|id| registry.set_enabled(p, id, on))
         });
-        self.reload(cx);
+        self.reload_lib(cx);
         if let Err(e) = result {
             crate::app::app_log::action("change the profile").failed(&e);
             window.notify(Notification::error(e.to_string()), cx);
@@ -165,14 +165,15 @@ impl Shell {
         let ids = plan.apply;
         let skipped = plan.skipped;
         let db_editor = ids.iter().any(|id| {
-            self.library
+            self.lib()
                 .addons
                 .iter()
                 .any(|a| &a.manifest.id == id && a.source == Source::DbEditor)
         });
+        let side = self.games.side().is_some();
         let careers: Vec<String> = ids
             .iter()
-            .filter(|id| self.saves_warning(id, None).is_some())
+            .filter(|id| !side && self.saves_warning(id, None).is_some())
             .map(|id| self.addon_name(id))
             .collect();
         let mut description = tr(
@@ -196,7 +197,7 @@ impl Shell {
         }
         let title = trn(ids.len(), "Uninstall {count} addon?", "Uninstall {count} addons?");
         let shell = cx.entity().downgrade();
-        let store = self.store.clone();
+        let store = self.game_store();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, store, ids) = (shell.clone(), store.clone(), ids.clone());
             alert
@@ -242,7 +243,10 @@ impl Shell {
                                 shell
                                     .update(cx, |s, cx| {
                                         s.navigation.open_addon = None;
-                                        s.reload_in_background(cx);
+                                        match s.games.side().is_some() {
+                                            true => s.reload_lib(cx),
+                                            false => s.reload_in_background(cx),
+                                        }
                                     })
                                     .ok();
                             })

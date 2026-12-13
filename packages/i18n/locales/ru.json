@@ -1375,5 +1375,8 @@
   "Put back by the launcher · {container}": "Возвращено лаунчером · {container}",
   "The game applied the last restore: {detail}": "Игра применила последнее восстановление: {detail}",
   "The game could not apply the last restore: {detail}": "Игра не смогла применить последнее восстановление: {detail}",
-  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "Не удалось загрузить модуль целостности, поэтому заезд на время заблокирован в игре на эту сессию. Запустите игру снова при работающем соединении или отключите «Таблицы заезда на время» в настройках, чтобы играть без таблиц."
+  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "Не удалось загрузить модуль целостности, поэтому заезд на время заблокирован в игре на эту сессию. Запустите игру снова при работающем соединении или отключите «Таблицы заезда на время» в настройках, чтобы играть без таблиц.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "Буквы, цифры, - и _. У каждого профиля свои аддоны и их настройки.",
+  "Its choice of addons and their settings are deleted.": "Выбор аддонов и их настройки будут удалены.",
+  "{vanilla} plays {game} without addons": "{vanilla} запускает {game} без аддонов"
 }

@@ -1375,5 +1375,8 @@
   "Put back by the launcher · {container}": "由启动器放回 · {container}",
   "The game applied the last restore: {detail}": "游戏已应用上次的恢复：{detail}",
   "The game could not apply the last restore: {detail}": "游戏无法应用上次的恢复：{detail}",
-  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "无法加载完整性模块，因此本次会话中游戏内的计时赛已被锁定。请在网络连接正常时重新启动游戏，或在设置中关闭计时赛排行榜以在没有排行榜的情况下游玩。"
+  "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "无法加载完整性模块，因此本次会话中游戏内的计时赛已被锁定。请在网络连接正常时重新启动游戏，或在设置中关闭计时赛排行榜以在没有排行榜的情况下游玩。",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "可使用字母、数字、- 和 _。每个配置都有自己的插件和插件设置。",
+  "Its choice of addons and their settings are deleted.": "其插件选择和插件设置都会被删除。",
+  "{vanilla} plays {game} without addons": "{vanilla} 不加载插件运行 {game}"
 }

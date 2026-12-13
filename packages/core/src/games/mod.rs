@@ -502,8 +502,8 @@ pub trait Addons: Sync {
     /// Makes the profile `name`, a copy of `from` or with no addon on.
     fn create_profile(&self, root: &Path, name: &str, from: Option<&str>) -> crate::Result<()>;
     fn rename_profile(&self, root: &Path, from: &str, to: &str) -> crate::Result<()>;
-    fn plan_profile_deletion(&self, root: &Path, name: &str) -> crate::Result<store::profiles::Deletion>;
-    fn delete_profile(&self, root: &Path, name: &str) -> crate::Result<store::profiles::Deletion>;
+    fn plan_profile_deletion(&self, root: &Path, name: &str) -> crate::Result<crate::store::ProfileDeletion>;
+    fn delete_profile(&self, root: &Path, name: &str) -> crate::Result<crate::store::ProfileDeletion>;
     /// The Library's folders for the game's addons.
     fn folders(&self, root: &Path) -> crate::profile::folders::Folders;
     fn save_folders(&self, root: &Path, folders: &crate::profile::folders::Folders) -> crate::Result<()>;

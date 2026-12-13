@@ -623,11 +623,11 @@ impl<M: Shelved> Addons for Shelf<M> {
         Store::<M>::new(root).rename_profile(from, to)
     }
 
-    fn plan_profile_deletion(&self, root: &Path, name: &str) -> Result<profiles::Deletion> {
+    fn plan_profile_deletion(&self, root: &Path, name: &str) -> Result<crate::store::ProfileDeletion> {
         Store::<M>::new(root).plan_profile_deletion(name)
     }
 
-    fn delete_profile(&self, root: &Path, name: &str) -> Result<profiles::Deletion> {
+    fn delete_profile(&self, root: &Path, name: &str) -> Result<crate::store::ProfileDeletion> {
         Store::<M>::new(root).delete_profile(name)
     }
 
