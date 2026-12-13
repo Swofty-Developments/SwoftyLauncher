@@ -53,7 +53,7 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
     }
 }
 
-safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_push, g_pop, g_registrar, g_advance, g_day_end, g_can_advance;
+safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_push, g_pop, g_registrar, g_advance, g_day_end, g_can_advance, g_ai_setup;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_team_filter = 0;
 
@@ -134,6 +134,27 @@ uint8_t controller_for(uint8_t car, bool is_player_team)
     return f1m::live().on_controller_for(car, is_player_team, leaf(car, is_player_team));
 }
 
+constexpr uintptr_t SIM_STATE_TRACK_ID = 0x5d5df;
+
+// RaceAIStrategist_Setup takes the sim state in its fourth argument and the rest of its ten stack arguments through
+// (the function reads up to the fourteenth). It reads the track id byte of the sim state twice, to point the
+// strategist at that track's AI data; the byte holds the base track's id for the length of the call and is put back
+// after it, since everything else reads the real id.
+uintptr_t ai_setup(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t state, uintptr_t a4, uintptr_t a5, uintptr_t a6,
+                   uintptr_t a7, uintptr_t a8, uintptr_t a9, uintptr_t a10, uintptr_t a11, uintptr_t a12, uintptr_t a13)
+{
+    uint8_t real = 0, base = 0;
+    uintptr_t at = state + SIM_STATE_TRACK_ID;
+    if (guarded_copy(&real, reinterpret_cast<const void *>(at), 1))
+        base = f1m::live().on_ai_setup_track(real);
+    if (base && !guarded_copy(reinterpret_cast<void *>(at), &base, 1))
+        base = 0;
+    auto r = g_ai_setup.call<uintptr_t>(a0, a1, a2, state, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13);
+    if (base)
+        guarded_copy(reinterpret_cast<void *>(at), &real, 1);
+    return r;
+}
+
 std::string hook_error(const safetyhook::InlineHook::Error &e)
 {
     static const char *const NAMES[] = {"no memory near the target for the trampoline", "an instruction did not decode",
@@ -210,6 +231,8 @@ public:
         case f1m::Hook::ai_team_filter:
             g_team_filter = target;
             return redirect(at, 3, 7, reinterpret_cast<void *>(&ai_team_filter));
+        case f1m::Hook::ai_setup:
+            return inline_hook(g_ai_setup, at, reinterpret_cast<void *>(&ai_setup));
         }
         return "unknown hook";
     }

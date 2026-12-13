@@ -1811,5 +1811,8 @@
   "This season only": "Só esta temporada",
   "Every season": "Toda temporada",
   "It comes back every season in week {week}.": "Volta toda temporada na semana {week}.",
-  "No week is free to come back in every season.": "Nenhuma semana livre para voltar toda temporada."
+  "No week is free to come back in every season.": "Nenhuma semana livre para voltar toda temporada.",
+  "Leave": "Sair",
+  "Race {round} of {races}": "Corrida {round} de {races}",
+  "Season {season} · Race {round} of {races}": "Temporada {season} · Corrida {round} de {races}"
 }

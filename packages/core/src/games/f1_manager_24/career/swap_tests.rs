@@ -27,12 +27,19 @@ ALTER TABLE Races_Tracks ADD COLUMN FastestLap REAL;
 ALTER TABLE Races_Tracks ADD COLUMN FastestLapDriverID INTEGER;
 ALTER TABLE Races_Tracks ADD COLUMN FastestLapYear INTEGER;
 ALTER TABLE Races_Tracks ADD COLUMN SafetyCarChance REAL;
+ALTER TABLE Races_Tracks ADD COLUMN ProfileText TEXT;
+ALTER TABLE Races_Tracks ADD COLUMN LastWinner INTEGER;
+ALTER TABLE Races_Tracks ADD COLUMN LastPolePosition INTEGER;
+ALTER TABLE Races_Tracks ADD COLUMN MostWins INTEGER;
+ALTER TABLE Races_Tracks ADD COLUMN IsF2Race INTEGER;
+ALTER TABLE Races_Tracks ADD COLUMN IsF3Race INTEGER;
 ALTER TABLE Races_Templates ADD COLUMN TemperatureSkew REAL NOT NULL DEFAULT 0;
 ALTER TABLE Races_Templates ADD COLUMN Disabled INTEGER NOT NULL DEFAULT 0;
 UPDATE Races_Tracks SET CountryID = 1 WHERE TrackID = 10;
 UPDATE Races_Tracks SET CountryID = 2, Laps = 78, TrackLength = 3.337 WHERE TrackID = 6;
+INSERT INTO Races_Tracks (TrackID, Name) VALUES (29, 'Swofty29');
 INSERT INTO Seasons VALUES (2021);
-INSERT INTO Races VALUES (5, 2021, 44460, 8, 2, 0, 20, 1, 0, 20, 1, 0, 20, 1, 0);
+INSERT INTO Races VALUES (5, 2021, 44460, 29, 2, 0, 20, 1, 0, 20, 1, 0, 20, 1, 0);
 ";
 
 /// The test career with `sql` run on its database first.
@@ -73,11 +80,11 @@ fn monaco_reverse() -> Custom {
         addon_name: "Monaco Reverse".into(),
         version: "1.0.0".into(),
         track: serde_json::from_value(
-            json!({ "slot": "paul_ricard", "base": "monaco", "layout": "reverse",
+            json!({ "slot": "new", "id": 29, "base": "monaco", "layout": "reverse",
             "name": "Monaco Reverse", "country": "Monaco" }),
         )
         .unwrap(),
-        slot: 8,
+        slot: 29,
         base: 6,
         flag: None,
         photo: None,
@@ -182,28 +189,28 @@ fn a_custom_track_goes_into_the_career_in_its_own_slot() {
     assert!(offer.unbacked.is_empty());
 
     let offer = career.swap_offer(&customs).unwrap();
-    let custom = offer.choice(8).unwrap();
+    let custom = offer.choice(29).unwrap();
     assert_eq!(
         (custom.name.as_str(), custom.custom, custom.country, custom.photo),
         ("Monaco Reverse", Some(0), Some(2), 6)
     );
-    assert_eq!(offer.choices[0].track, 8);
+    assert_eq!(offer.choices[0].track, 29);
     assert_eq!(offer.prompts.len(), 1);
     assert_eq!(offer.prompts[0].race, Some(3), "nearest Monaco's week");
 
-    let made = career.swap_track(3, 8, &customs).unwrap();
+    let made = career.swap_track(3, 29, &customs).unwrap();
     assert!(
         made[0].label.contains("Silverstone to Monaco Reverse"),
         "{}",
         made[0].label
     );
-    assert_eq!(races(&career)[2], (3, 8, 45753, 1, 2, 23.0, 0.0));
+    assert_eq!(races(&career)[2], (3, 29, 45753, 1, 2, 23.0, 0.0));
     let slot: (i64, i64, f64, i64) = career
         .db
         .conn
         .query_row(
             "SELECT t.CountryID, t.Laps, t.TrackLength, rt.Disabled FROM Races_Tracks t \
-             JOIN Races_Templates rt ON rt.TrackID = t.TrackID WHERE t.TrackID = 8",
+             JOIN Races_Templates rt ON rt.TrackID = t.TrackID WHERE t.TrackID = 29",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
@@ -213,7 +220,7 @@ fn a_custom_track_goes_into_the_career_in_its_own_slot() {
         .db
         .conn
         .query_row(
-            "SELECT count(*) FROM Races WHERE TrackID = 8 AND SeasonID = 2021",
+            "SELECT count(*) FROM Races WHERE TrackID = 29 AND SeasonID = 2021",
             [],
             |r| r.get(0),
         )
@@ -230,9 +237,9 @@ fn a_custom_track_goes_into_the_career_in_its_own_slot() {
     assert!(offer.unbacked.is_empty());
 
     let off = career.swap_offer(&[]).unwrap();
-    assert_eq!(off.round(3).unwrap().name, "Paul Ricard");
+    assert_eq!(off.round(3).unwrap().name, "Swofty29");
     assert_eq!(off.unbacked, [3]);
-    assert!(off.choice(8).is_none());
+    assert!(off.choice(29).is_none());
 
     career.swap_track(3, 10, &[]).unwrap();
     assert_eq!(races(&career)[2].1, 10);
@@ -244,8 +251,8 @@ fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_
     let path = save_with("swap-names", TRACK_ROWS);
     let mut career = Career::open(&path).unwrap();
     let customs = [monaco_reverse()];
-    career.swap_track(3, 8, &customs).unwrap();
-    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Paul Ricard");
+    career.swap_track(3, 29, &customs).unwrap();
+    assert_eq!(career.view("calendar").unwrap().rows[2].label, "Swofty29");
 
     career.name_tracks(&customs).unwrap();
     assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
@@ -255,7 +262,7 @@ fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_
     );
     career.undo().unwrap();
     assert_eq!(career.view("calendar").unwrap().rows[2].label, "Silverstone");
-    let made = career.swap_track(3, 8, &customs).unwrap();
+    let made = career.swap_track(3, 29, &customs).unwrap();
     assert!(made[0].label.contains("to Monaco Reverse"), "{}", made[0].label);
     let back = career.swap_track(3, 10, &customs).unwrap();
     assert!(
@@ -264,14 +271,14 @@ fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_
         back[0].label
     );
     career.discard().unwrap();
-    career.swap_track(3, 8, &customs).unwrap();
+    career.swap_track(3, 29, &customs).unwrap();
     assert_eq!(career.view("calendar").unwrap().rows[2].label, "Monaco Reverse");
 
     let out = temp("swap-names-export").join("career.db");
     career.export(&out).unwrap();
     let raw = rusqlite::Connection::open(&out).unwrap();
     let name: String = raw
-        .query_row("SELECT Name FROM Races_Tracks WHERE TrackID = 8", [], |r| {
+        .query_row("SELECT Name FROM Races_Tracks WHERE TrackID = 29", [], |r| {
             r.get(0)
         })
         .unwrap();
@@ -292,7 +299,7 @@ fn a_round_on_a_track_that_is_off_goes_back_to_the_stock_track_raced_nearest_its
     let saves = path.parent().unwrap().to_path_buf();
     let root = saves.join("data");
     let mut career = Career::open(&path).unwrap();
-    career.swap_track(3, 8, &[monaco_reverse()]).unwrap();
+    career.swap_track(3, 29, &[monaco_reverse()]).unwrap();
     assert_eq!(
         swap::back(&career.db, 3).unwrap(),
         Some((10, "Silverstone".to_owned()))
@@ -305,13 +312,14 @@ fn a_round_on_a_track_that_is_off_goes_back_to_the_stock_track_raced_nearest_its
     assert_eq!(found.len(), 1);
     assert_eq!(
         (found[0].slot.as_str(), found[0].round, found[0].races.as_slice()),
-        ("paul_ricard", Some(3), [3].as_slice())
+        ("new_29", Some(3), [3].as_slice())
     );
     assert_eq!(found[0].back.as_deref(), Some("Silverstone"));
     careers::put_back(&root, &path, &found[0].races).unwrap();
-    let mut after = Career::open(&path).unwrap();
+    let after = Career::open(&path).unwrap();
     assert_eq!(races(&after)[2].1, 10);
     assert!(careers::at_risk_with(&root, &saves, &Schemas::built_in()).is_empty());
+    let mut after = after;
     assert!(after.put_back(&[3]).is_err(), "Silverstone stays");
 }
 
@@ -346,7 +354,7 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     write(
         &addon.join("registry/track.json"),
         r#"{ "records": [{ "registry": "track", "key": "bahrain-reverse", "data": {
-             "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
+             "slot": "new", "id": 43, "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
              "country": "Bahrain", "art": { "flag": "art/flag.svg", "thumbnail": "../outside.png" } } }] }"#,
     );
     write(&addon.join("art/flag.svg"), "<svg id='flag'/>");
@@ -359,7 +367,7 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     );
     write(
         &off.join("registry/track.json"),
-        r#"{ "records": [{ "registry": "track", "key": "off", "data": { "slot": "paul_ricard", "base": "monaco",
+        r#"{ "records": [{ "registry": "track", "key": "off", "data": { "slot": "new", "id": 36, "base": "monaco",
              "name": "Off" } }] }"#,
     );
     let new = game.join("addons/x.new");
@@ -398,7 +406,7 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     );
     assert_eq!(
         (c.slot, c.base, c.track.name.as_str()),
-        (16, 2, "Bahrain Reverse")
+        (43, 2, "Bahrain Reverse")
     );
     let flag = c.flag.as_ref().unwrap();
     assert_eq!(

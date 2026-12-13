@@ -1736,5 +1736,8 @@
   "This season only": "Только этот сезон",
   "Every season": "Каждый сезон",
   "It comes back every season in week {week}.": "Возвращается каждый сезон на неделе {week}.",
-  "No week is free to come back in every season.": "Нет свободной недели для возвращения каждый сезон."
+  "No week is free to come back in every season.": "Нет свободной недели для возвращения каждый сезон.",
+  "Leave": "Выйти",
+  "Race {round} of {races}": "Гонка {round} из {races}",
+  "Season {season} · Race {round} of {races}": "Сезон {season} · Гонка {round} из {races}"
 }

@@ -1811,5 +1811,8 @@
   "This season only": "Nur diese Saison",
   "Every season": "Jede Saison",
   "It comes back every season in week {week}.": "Sie kehrt jede Saison in Woche {week} zurück.",
-  "No week is free to come back in every season.": "Keine Woche ist frei, um jede Saison zurückzukehren."
+  "No week is free to come back in every season.": "Keine Woche ist frei, um jede Saison zurückzukehren.",
+  "Leave": "Verlassen",
+  "Race {round} of {races}": "Rennen {round} von {races}",
+  "Season {season} · Race {round} of {races}": "Saison {season} · Rennen {round} von {races}"
 }

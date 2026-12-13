@@ -1,7 +1,7 @@
-//! The careers a track addon leaves behind. A career made or edited while a track addon in a free slot was on keeps
-//! races in that slot, and a free slot (one the stock calendar leaves out) has no level of its own in the game, so with
-//! no track addon in it that weekend can't load. Before Play starts the game, the launcher reads the career saves and
-//! asks the player about each career that still races in a free slot no track addon on takes.
+//! The careers a track addon leaves behind. A career made or edited while a track addon was on keeps races at its
+//! track id, and a track id with no level of its own in the game (a free stock slot, or an own id past the stock
+//! tracks) can't load that weekend without its addon. Before Play starts the game, the launcher reads the career saves
+//! and asks the player about each career that still races at such an id no track addon on takes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,11 @@ static READ: Cache<Vec<Unrun>> = Mutex::new(BTreeMap::new());
 /// The free-slot rounds each save had at the last read, by slot and `RaceID`.
 static SLOT_ROUNDS: Cache<Vec<(i64, Vec<i64>)>> = Mutex::new(BTreeMap::new());
 
+/// A track id the games reads a career's race by.
+struct Id {
+    id: u32,
+}
+
 /// The slots the stock calendar leaves out, which have no level of their own.
 fn free() -> impl Iterator<Item = &'static Slot> {
     SLOTS.iter().filter(|s| !s.raced)
@@ -50,7 +55,16 @@ fn free() -> impl Iterator<Item = &'static Slot> {
 /// and templates that are on.
 pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
     let mut out = Vec::new();
-    for slot in free() {
+    let own: Vec<u32> = conn
+        .prepare(
+            "SELECT TrackID FROM Races WHERE TrackID >= 27 UNION SELECT TrackID FROM Races_Templates \
+             WHERE TrackID >= 27 AND Disabled = 0 ORDER BY TrackID",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let ids = free().map(|s| s.id).chain(own);
+    for id in ids {
+        let slot = Id { id };
         let races: Vec<(i64, i64)> = conn
             .prepare(
                 "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day) \
@@ -149,9 +163,6 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
         .into_iter()
         .map(|t| t.0)
         .collect();
-    if free().all(|s| now.contains(&s.id)) {
-        return Vec::new();
-    }
     let work = build::build_dir(root);
     let mut installed: Option<Vec<(OnAddon, Taken)>> = None;
     let mut out = Vec::new();
@@ -160,7 +171,11 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
             continue;
         };
         for unrun in found.into_iter().filter(|u| !now.contains(&u.slot)) {
-            let Some(slot) = SLOTS.iter().find(|s| s.id == unrun.slot) else {
+            let Some(slot) = SLOTS
+                .iter()
+                .find(|s| s.id == unrun.slot)
+                .or_else(|| Slot::new_id(unrun.slot))
+            else {
                 continue;
             };
             let installed = installed.get_or_insert_with(|| {
@@ -176,11 +191,15 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
             let has = installed
                 .iter()
                 .find_map(|(a, tracks)| tracks.iter().find(|t| t.0 == slot.id).map(|t| (a, t.1.clone())));
+            let known = known_track(slot.id);
             out.push(CareerAtRisk {
                 career: career_name(&save),
                 save: save.path.clone(),
                 slot: slot.key.to_owned(),
-                track: has.as_ref().map(|h| h.1.clone()),
+                track: has
+                    .as_ref()
+                    .map(|h| h.1.clone())
+                    .or_else(|| known.map(|(addon, name)| format!("{name} ({addon})"))),
                 addon: has.map(|(a, _)| (a.id.clone(), a.name.clone())),
                 back: unrun.round.and(back(&save.path, &unrun.races)),
                 round: unrun.round,
@@ -190,6 +209,31 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
     }
     out
 }
+
+/// The addon and track name that own a track id past the stock tracks, from the table of ids the lanes keep.
+fn known_track(id: u32) -> Option<(&'static str, &'static str)> {
+    TRACK_IDS.iter().find(|t| t.0 == id).map(|t| (t.1, t.2))
+}
+
+/// The ids of the tracks Swofty's addons take: id, addon, track.
+const TRACK_IDS: [(u32, &str, &str); 16] = [
+    (29, "swofty.f1m-bahrain-short", "Bahrain Short"),
+    (30, "swofty.f1m-bahrain-shorter", "Bahrain Shorter"),
+    (31, "mod.f1m-autopolis", "Autopolis"),
+    (32, "mod.f1m-sokol", "Sokol"),
+    (33, "swofty.f1m-delhi", "Buddh"),
+    (34, "swofty.f1m-hanoi", "Hanoi"),
+    (35, "swofty.f1m-hockenheim", "Hockenheim"),
+    (36, "pajko.f1m-jerez", "Jerez"),
+    (37, "swofty.f1m-korea", "Yeongam"),
+    (38, "swofty.f1m-nurburgring", "Nürburgring"),
+    (39, "swofty.f1m-sepang", "Sepang"),
+    (40, "swofty.f1m-fuji-speedway", "Fuji Speedway"),
+    (41, "matasr34.f1m-adelaide", "Adelaide"),
+    (42, "swofty.f1m-anderstorp", "Anderstorp"),
+    (43, "twilight.f1m-bahrain-reverse", "Bahrain Reverse"),
+    (44, "twilight.f1m-saudi-reverse", "Saudi Arabia Reverse"),
+];
 
 /// The stock track [`put_back`] would put on the first of `races` in the save `save`, by name.
 fn back(save: &Path, races: &[i64]) -> Option<String> {
@@ -228,22 +272,26 @@ pub fn slot_words(key: &str) -> String {
 
 /// A line for the log about the career `a`.
 pub fn line(a: &CareerAtRisk) -> String {
-    let track = a
-        .track
-        .clone()
-        .unwrap_or_else(|| format!("the {} slot's track", slot_words(&a.slot)));
+    let own = a.slot.strip_prefix("new_");
+    let place = match own {
+        Some(id) => format!("track id {id}"),
+        None => format!("the {} slot", slot_words(&a.slot)),
+    };
+    let track = a.track.clone().unwrap_or_else(|| format!("{place}'s track"));
     let when = match a.round {
         Some(n) => format!("in round {n}"),
         None => "next season".to_owned(),
     };
     let fix = match &a.addon {
         Some((_, name)) => format!("turn {name} on to play it"),
-        None => "no installed addon has that track".to_owned(),
+        None => match own {
+            Some(_) => "install the addon with that track and turn it on to play it".to_owned(),
+            None => "no installed addon has that track".to_owned(),
+        },
     };
     format!(
-        "career {} races {track} {when}, in the {} slot no track addon on takes, so that weekend can't load; {fix}",
-        a.career,
-        slot_words(&a.slot)
+        "career {} races {track} {when}, at {place} no track addon on takes, so that weekend can't load; {fix}",
+        a.career
     )
 }
 

@@ -1811,5 +1811,8 @@
   "This season only": "이번 시즌만",
   "Every season": "매 시즌",
   "It comes back every season in week {week}.": "매 시즌 {week}주차에 다시 열립니다.",
-  "No week is free to come back in every season.": "매 시즌 돌아올 수 있는 빈 주가 없습니다."
+  "No week is free to come back in every season.": "매 시즌 돌아올 수 있는 빈 주가 없습니다.",
+  "Leave": "나가기",
+  "Race {round} of {races}": "레이스 {round}/{races}",
+  "Season {season} · Race {round} of {races}": "시즌 {season} · 레이스 {round}/{races}"
 }

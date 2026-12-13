@@ -1736,5 +1736,8 @@
   "This season only": "仅本赛季",
   "Every season": "每个赛季",
   "It comes back every season in week {week}.": "每个赛季的第 {week} 周都会回来。",
-  "No week is free to come back in every season.": "没有空闲的周可用于每个赛季回来。"
+  "No week is free to come back in every season.": "没有空闲的周可用于每个赛季回来。",
+  "Leave": "离开",
+  "Race {round} of {races}": "第 {round}/{races} 场比赛",
+  "Season {season} · Race {round} of {races}": "第 {season} 赛季 · 第 {round}/{races} 场比赛"
 }

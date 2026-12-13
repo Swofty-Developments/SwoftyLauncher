@@ -78,6 +78,14 @@ static void arm_files()
     expect(!parse_arm(arm_json("[]", "[]"), &why) && has(why, "addons"), "addons as a list does not parse");
     expect(!parse_arm(arm_json("[]", "{\"a\": 3}"), &why) && has(why, "addons.a"), "an addon's list as a number does not parse");
     expect(!parse_arm("not json", &why) && has(why, "JSON"), "text that is not JSON does not parse");
+    auto slots = parse_arm("{\"schema\": 1, \"exe_sha256\": \"" + STEAM +
+                               "\", \"capabilities\": [\"track.slots\", \"track.ai_base\"], \"track_slots\": ["
+                               "{\"name\": \"A\", \"id\": 30, \"base\": 16}, {\"name\": \"B\", \"id\": 31}, "
+                               "{\"name\": \"C\", \"id\": 32, \"base\": 27}, {\"name\": \"D\", \"id\": 33, \"base\": 5}]}",
+                           &why);
+    expect(slots && slots->track_bases.size() == 2 && slots->track_bases[0] == std::make_pair<int64_t, int64_t>(30, 16) &&
+               slots->track_bases[1] == std::make_pair<int64_t, int64_t>(33, 5),
+           "track_slots entries with a base 1..26 give the AI table stand-ins, the rest none");
     auto none = parse_arm(arm_json("[]"), &why);
     expect(none && !none->armed("game"), "no capability arms nothing, game included");
 }
@@ -176,7 +184,7 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 8, "eight capabilities in std-native 1.0");
+    expect(defs.size() == 9, "nine capabilities in std-native 1.0");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");

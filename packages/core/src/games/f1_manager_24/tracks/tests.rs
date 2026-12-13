@@ -66,8 +66,8 @@ fn planned<'a>(r: &'a Record, on: &'a OnAddon) -> Planned<'a> {
     let track: Track = serde_json::from_value(r.data.clone()).unwrap();
     Planned {
         record: r,
-        slot: Slot::by_key(&track.slot).unwrap(),
-        base: Slot::by_key(&track.base).unwrap(),
+        slot: track.slots().unwrap().0,
+        base: track.slots().unwrap().1,
         track,
         addon: on,
         index: 0,
@@ -119,7 +119,7 @@ fn the_schema_takes_cooked_levels_by_package_name() {
     use crate::games::f1_manager_24::build::schema::check;
     let schema = schema();
     let with =
-        |levels: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "levels": levels });
+        |levels: Value| json!({ "slot": "new", "id": 36, "base": "bahrain", "name": "X", "levels": levels });
     let jerez = "/Game/SwoftyTracks/Jerez/Lvl_Jerez";
     assert_eq!(check(&schema, &with(json!({ "add": [jerez] }))), Ok(()));
     assert_eq!(
@@ -154,15 +154,14 @@ fn the_schema_takes_cooked_levels_by_package_name() {
 fn the_schema_takes_a_cameras_file() {
     use crate::games::f1_manager_24::build::schema::check;
     let schema = schema();
-    let with =
-        |cameras: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "cameras": cameras });
+    let with = |cameras: Value| json!({ "slot": "new", "id": 36, "base": "bahrain", "name": "X", "cameras": cameras });
     assert_eq!(check(&schema, &with(json!("cameras/jerez.cameras.json"))), Ok(()));
     assert!(check(&schema, &with(json!("cameras/jerez.txt"))).is_err());
     assert!(check(&schema, &with(json!(3))).is_err());
     let track: Track = serde_json::from_value(with(json!("cameras/x.json"))).unwrap();
     assert_eq!(track.cameras.as_deref(), Some("cameras/x.json"));
     let track: Track =
-        serde_json::from_value(json!({ "slot": "bahrain", "base": "bahrain", "name": "X" })).unwrap();
+        serde_json::from_value(json!({ "slot": "new", "id": 29, "base": "bahrain", "name": "X" })).unwrap();
     assert_eq!(track.cameras, None);
 }
 
@@ -171,7 +170,7 @@ fn a_track_runs_its_sessions_by_day_or_night() {
     use crate::games::f1_manager_24::build::schema::check;
     let schema = schema();
     let with =
-        |time: Value| json!({ "slot": "paul_ricard", "base": "bahrain", "name": "X", "time_of_day": time });
+        |time: Value| json!({ "slot": "new", "id": 36, "base": "bahrain", "name": "X", "time_of_day": time });
     let read = |v: Value| serde_json::from_value::<Track>(v).unwrap().time_of_day;
     for (time, want) in [("day", TimeOfDay::Day), ("night", TimeOfDay::Night)] {
         assert_eq!(check(&schema, &with(json!(time))), Ok(()), "{time}");
@@ -181,7 +180,7 @@ fn a_track_runs_its_sessions_by_day_or_night() {
         assert!(check(&schema, &with(bad.clone())).is_err(), "{bad}");
     }
     assert_eq!(
-        read(json!({ "slot": "sochi", "base": "bahrain", "name": "X" })),
+        read(json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "X" })),
         None
     );
 }
@@ -232,7 +231,7 @@ fn a_new_id_is_count_or_a_swofty_name_with_its_own_level() {
 #[test]
 fn a_track_reads_its_layout() {
     let read = |v: Value| serde_json::from_value::<Track>(v).unwrap().layout();
-    let base = json!({ "slot": "sochi", "base": "bahrain", "name": "X" });
+    let base = json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "X" });
     assert_eq!(read(base.clone()), Layout::Base);
     let mut v = base.clone();
     v["layout"] = json!("reverse");
@@ -249,9 +248,10 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
         "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, Name TEXT, CountryID INTEGER, Laps INTEGER,
             FirstRace INTEGER, TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
             SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
-            StartFinishLineOffset REAL, SprintLaps INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
-         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 1, 1);
-         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 0, 0);
+            StartFinishLineOffset REAL, SprintLaps INTEGER, ProfileText TEXT, LastWinner INTEGER, LastPolePosition INTEGER,
+            MostWins INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
+         INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 'p', 1, 2, 3, 1, 1);
+         INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 's', 1, 2, 3, 0, 0);
          CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
             TemperatureMax REAL, WeekOfYear INTEGER, TemperatureSkew REAL, WeekendType INTEGER,
             StartingWeekDay INTEGER, Disabled INTEGER NOT NULL DEFAULT 0);
@@ -299,19 +299,19 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
     let on = addon(&dir.0);
     let r = record(
         &on,
-        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse", "laps": 50,
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse", "laps": 50,
         "db": { "SafetyCarChance": 0.5 } }),
     );
     let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
     let row: (String, i64, i64, i64, f64, f64, i64) = c
         .query_row(
             "SELECT Name, CountryID, Laps, FirstRace, TrackLength, SafetyCarChance, IsF2Race FROM Races_Tracks \
-             WHERE TrackID = 16",
+             WHERE TrackID = 43",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .unwrap();
-    assert_eq!(row, ("Sochi".into(), 12, 50, 2004, 5.412, 0.5, 0));
+    assert_eq!(row, ("Swofty43".into(), 12, 50, 2004, 5.412, 0.5, 1));
     let templates: Vec<(i64, i64, i64)> = c
         .prepare("SELECT TrackID, WeekOfYear, Disabled FROM Races_Templates ORDER BY TrackID")
         .unwrap()
@@ -319,10 +319,10 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
-    assert_eq!(templates, vec![(2, 8, 0), (16, 8, 1)]);
+    assert_eq!(templates, vec![(2, 8, 0), (43, 8, 1)]);
     let stats: Vec<(i64, i64)> = c
         .prepare(
-            "SELECT CarStat, IsCrucial FROM Parts_RecommendedTrackStats WHERE TrackID = 16 ORDER BY CarStat",
+            "SELECT CarStat, IsCrucial FROM Parts_RecommendedTrackStats WHERE TrackID = 43 ORDER BY CarStat",
         )
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -339,7 +339,13 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         .collect();
     assert_eq!(
         strategies,
-        vec![(1, 1, 2, 20), (2, 2, 2, 57), (4, 1, 16, 20), (5, 2, 16, 57)]
+        vec![
+            (1, 1, 2, 20),
+            (2, 2, 2, 57),
+            (3, 1, 16, 53),
+            (4, 1, 43, 20),
+            (5, 2, 43, 57)
+        ]
     );
     let races: Vec<i64> = c
         .prepare("SELECT RaceID FROM Races ORDER BY RaceID")
@@ -348,7 +354,7 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
-    assert_eq!(races, vec![27, 40]);
+    assert_eq!(races, vec![18, 27, 40], "the stock Sochi races stay");
 }
 
 #[test]
@@ -370,13 +376,36 @@ fn the_track_tables_are_the_ones_keyed_by_track_id() {
 }
 
 #[test]
-fn a_track_that_replaces_a_race_takes_its_week_and_benches_it() {
+fn a_track_never_takes_a_stock_race_off_the_calendar() {
     let dir = Dir::new("replaces");
     let on = addon(&dir.0);
     let r = record(
         &on,
-        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
-        "calendar": { "replaces": "bahrain", "sprint": true } }),
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse",
+        "calendar": { "replaces": "bahrain" } }),
+    );
+    let cx_stock = Paks::new(Path::new("/nonexistent"));
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &cx_stock,
+        on: std::slice::from_ref(&on),
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert_eq!(out.dropped.len(), 1);
+    assert!(
+        out.dropped[0].text.contains("calendar.replaces"),
+        "{:?}",
+        out.dropped[0].text
+    );
+
+    let r = record(
+        &on,
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse",
+        "calendar": { "sprint": true } }),
     );
     let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
     let templates: Vec<(i64, i64, i64, i64, f64)> = c
@@ -386,7 +415,7 @@ fn a_track_that_replaces_a_race_takes_its_week_and_benches_it() {
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
-    assert_eq!(templates, vec![(2, 8, 0, 1, 26.2), (16, 8, 1, 0, 26.2)]);
+    assert_eq!(templates, vec![(2, 8, 0, 0, 26.2), (43, 8, 1, 1, 26.2)]);
 }
 
 /// The stock fixture as a career save in 2025: Bahrain's lap record is the career's, and the player has a race in the
@@ -399,7 +428,8 @@ fn save(dir: &Dir) -> Connection {
         "CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
          INSERT INTO Player_State VALUES (2025, 45737);
          UPDATE Races_Tracks SET FastestLap = 90.5, FastestLapDriverID = 10, FastestLapYear = 2025 WHERE TrackID = 2;
-         INSERT INTO Races VALUES (160, 2025, 16);",
+         INSERT INTO Races_Tracks (TrackID, Name) VALUES (43, 'Swofty43');
+         INSERT INTO Races VALUES (160, 2025, 43);",
     )
     .unwrap();
     c
@@ -419,14 +449,14 @@ fn a_career_save_takes_the_slots_rows_and_keeps_its_own() {
     let dir = Dir::new("save");
     let c = save(&dir);
     let track: Track = serde_json::from_value(
-        json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
-        "laps": 50, "calendar": { "replaces": "bahrain" } }),
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse",
+        "laps": 50 }),
     )
     .unwrap();
     prepare_save(&c, &track).unwrap();
     let row = |c: &Connection| -> (i64, i64, f64, i64, f64) {
         c.query_row(
-            "SELECT CountryID, Laps, FastestLap, FastestLapYear, SafetyCarChance FROM Races_Tracks WHERE TrackID = 16",
+            "SELECT CountryID, Laps, FastestLap, FastestLapYear, SafetyCarChance FROM Races_Tracks WHERE TrackID = 43",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
@@ -435,15 +465,15 @@ fn a_career_save_takes_the_slots_rows_and_keeps_its_own() {
     assert_eq!(row(&c), (12, 50, 90.5, 2025, 0.71));
     let templates =
         "SELECT TrackID || ':' || WeekOfYear || ':' || Disabled FROM Races_Templates ORDER BY TrackID";
-    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "16:8:1"]);
+    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "43:8:1"]);
     assert_eq!(
         rows::<i64>(&c, "SELECT RaceID FROM Races ORDER BY RaceID"),
-        vec![27, 40, 160]
+        vec![18, 27, 40, 160]
     );
     assert_eq!(
         rows::<i64>(
             &c,
-            "SELECT CarStat FROM Parts_RecommendedTrackStats WHERE TrackID = 16 ORDER BY CarStat"
+            "SELECT CarStat FROM Parts_RecommendedTrackStats WHERE TrackID = 43 ORDER BY CarStat"
         ),
         vec![1, 4]
     );
@@ -453,17 +483,17 @@ fn a_career_save_takes_the_slots_rows_and_keeps_its_own() {
     );
 
     c.execute_batch(
-        "UPDATE Races_Tracks SET FastestLap = 99.9, SafetyCarChance = 0.2 WHERE TrackID = 16;
-         UPDATE Races_Templates SET Disabled = 0 WHERE TrackID = 16;",
+        "UPDATE Races_Tracks SET FastestLap = 99.9, SafetyCarChance = 0.2 WHERE TrackID = 43;
+         UPDATE Races_Templates SET Disabled = 0 WHERE TrackID = 43;",
     )
     .unwrap();
     prepare_save(&c, &track).unwrap();
     assert_eq!(row(&c), (12, 50, 99.9, 2025, 0.2));
-    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "16:8:0"]);
+    assert_eq!(rows::<String>(&c, templates), vec!["2:8:0", "43:8:0"]);
     assert_eq!(
         rows::<i64>(
             &c,
-            "SELECT count(*) FROM Parts_RecommendedTrackStats WHERE TrackID = 16"
+            "SELECT count(*) FROM Parts_RecommendedTrackStats WHERE TrackID = 43"
         ),
         vec![2]
     );
@@ -477,7 +507,7 @@ fn names_and_pictures_become_runtime_records() {
     let on = addon(&dir.0);
     let r = record(
         &on,
-        json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse",
         "country": "Bahrain", "minimap": { "medium": "art/medium.svg" },
         "art": { "flag": "art/flag.svg", "header": "../outside.png" },
         "translations": { "fr": { "name": "Bahreïn Inversé", "country": "Bahrain" } } }),
@@ -493,45 +523,73 @@ fn names_and_pictures_become_runtime_records() {
         .collect();
     assert!(got.contains(&(
         "string".into(),
-        "TRACK_NAME_16".into(),
+        "TRACK_NAME_43".into(),
         json!({ "en": "Bahrain Reverse", "fr": "Bahreïn Inversé" })
     )));
     assert!(got.contains(&(
         "string".into(),
-        "RACE_NAME_16".into(),
+        "RACE_NAME_43".into(),
         json!({ "en": "Bahrain Reverse Grand Prix" })
     )));
     assert!(got.contains(&(
         "string".into(),
-        "TRACK_COUNTRY_16".into(),
+        "TRACK_COUNTRY_43".into(),
         json!({ "en": "Bahrain" })
     )));
-    assert!(!got.iter().any(|g| g.1 == "TRACK_CITY_16"));
+    assert!(!got.iter().any(|g| g.1 == "TRACK_CITY_43"));
     assert!(got.contains(&(
         "image".into(),
-        "track.16.minimap.medium".into(),
-        json!({ "file": "swofty/tracks/sochi/minimap-medium.svg" })
+        "track.43.minimap.medium".into(),
+        json!({ "file": "swofty/tracks/new_43/minimap-medium.svg" })
     )));
     assert!(got.contains(&(
         "image".into(),
-        "track.16.minimap.minimap".into(),
+        "track.43.minimap.minimap".into(),
         json!({ "file": "coui://UIGameFace/img/minimap/minimapBahrainMinimap.svg" })
     )));
     assert!(got.contains(&(
         "image".into(),
-        "track.16.flag".into(),
-        json!({ "file": "swofty/tracks/sochi/flag.svg" })
+        "track.43.flag".into(),
+        json!({ "file": "swofty/tracks/new_43/flag.svg" })
     )));
-    assert!(!got.iter().any(|g| g.1 == "track.16.background"));
+    assert!(!got.iter().any(|g| g.1 == "track.43.background"));
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
     assert!(out.ui.contains(&(
-        "swofty/tracks/sochi/minimap-medium.svg".into(),
+        "swofty/tracks/new_43/minimap-medium.svg".into(),
         b"<svg/>".to_vec()
     )));
     assert!(
         out.records
             .iter()
             .all(|r| r.addon == on.id && r.order.1 >= 1_000_000)
+    );
+}
+
+#[test]
+fn the_loading_art_takes_the_slots_own_loading_image() {
+    let dir = Dir::new("loading");
+    dir.file("art/loading.png", b"not read until the stock image is");
+    let on = vec![addon(&dir.0)];
+    let stock = Files::default();
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &stock,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let art = json!({ "loading": "art/loading.png" });
+    let own = record(
+        &on[0],
+        json!({ "slot": "new", "id": 38, "base": "bahrain", "name": "Night", "art": art }),
+    );
+    let err = loading_art(&planned(&own, &on[0]), "art/loading.png", &cx)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("F1Manager24/Content/Loading/Tracks/Paul_Ricard/PaulRicard.uasset"),
+        "a new id copies the template's picture: {err}"
     );
 }
 
@@ -655,7 +713,7 @@ fn game_text() -> Files {
 }
 
 fn reverse_with_french() -> Track {
-    serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+    serde_json::from_value(json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse",
         "translations": { "fr": { "name": "Bahreïn Inversé", "race_name": "Grand Prix de Bahreïn Inversé" } } }))
     .unwrap()
 }
@@ -725,7 +783,7 @@ fn the_names_go_into_every_culture_of_the_game_text() {
 
 #[test]
 fn a_culture_without_text_takes_its_parents_then_the_english() {
-    let track: Track = serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse",
+    let track: Track = serde_json::from_value(json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse",
         "translations": { "es": { "name": "Baréin Inverso" }, "es-MX": { "race_name": "Gran Premio de Baréin Inverso" } } }))
     .unwrap();
     let text = |culture: &str, key: &str| {
@@ -807,9 +865,10 @@ fn derived_text_is_kept_until_what_it_comes_from_changes() {
     assert_eq!(now.len(), 2);
     assert_eq!(now[0], files[0]);
     assert_ne!(now[1], files[1]);
-    let other =
-        serde_json::from_value::<Track>(json!({ "slot": "sochi", "base": "bahrain", "name": "Sakhir Back" }))
-            .unwrap();
+    let other = serde_json::from_value::<Track>(
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Sakhir Back" }),
+    )
+    .unwrap();
     let renamed = strings::localized(&[(&other, 16, 2)], &stock, fr, &dir.0).unwrap();
     assert_eq!(
         texts(&renamed, "en").get("", "TRACK_NAME_16").unwrap().text,
@@ -820,9 +879,10 @@ fn derived_text_is_kept_until_what_it_comes_from_changes() {
 #[test]
 fn a_copy_without_the_game_text_is_an_error() {
     let dir = Dir::new("text-none");
-    let track: Track =
-        serde_json::from_value(json!({ "slot": "sochi", "base": "bahrain", "name": "Bahrain Reverse" }))
-            .unwrap();
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse" }),
+    )
+    .unwrap();
     let cultures = strings::Cultures::Player(None);
     assert!(strings::localized(&[(&track, 16, 2)], &Files::default(), cultures, &dir.0).is_err());
 }
@@ -866,12 +926,9 @@ fn the_games_own_settings_can_name_its_culture() {
     assert_eq!(stock::config_culture(&dir.0).as_deref(), Some("fr-FR"));
 }
 
-/// The game's own Bahrain built into the Sochi slot, driven the other way. With `F1M_TRACK_REFERENCE`, a folder
-/// holding the track lane's Python prototype output (`Lvl_Sochi.umap`, `RaceTrackDataAsset.uasset`,
-/// `AutogeneratedRaceTrackDataAsset.uasset`), the race-sim assets must match it byte for byte, and the level its names
-/// and race line (the prototype left the public export hashes the rename now rewrites).
+/// The game's own Bahrain built into the own id 43, driven the other way.
 #[test]
-fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
+fn the_real_bahrain_builds_into_an_id_of_its_own_reversed() {
     let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
         return;
     };
@@ -880,8 +937,8 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     let on = vec![addon(&dir.0)];
     let r = record(
         &on[0],
-        json!({ "slot": "sochi", "base": "bahrain", "layout": "reverse",
-        "name": "Bahrain Reverse", "calendar": { "replaces": "bahrain" },
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "layout": "reverse",
+        "name": "Bahrain Reverse",
         "translations": { "zh-Hans": { "name": "巴林反向" }, "zh": { "name": "巴林反向" } } }),
     );
     let resolved = Resolved::default();
@@ -900,12 +957,12 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
         "{:?}",
         out.warnings
     );
-    let name = out.records.iter().find(|r| r.key == "TRACK_NAME_16").unwrap();
+    let name = out.records.iter().find(|r| r.key == "TRACK_NAME_43").unwrap();
     assert_eq!(
         name.data,
         json!({ "en": "Bahrain Reverse", "zh-Hans": "巴林反向" })
     );
-    assert!(!out.records.iter().any(|r| r.key == "TRACK_COUNTRY_16"));
+    assert!(!out.records.iter().any(|r| r.key == "TRACK_COUNTRY_43"));
     assert_eq!(out.files.len(), 2);
     assert!(
         out.lines
@@ -921,39 +978,53 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     )
     .unwrap();
     let en = texts(&out.files, "en");
-    assert_eq!(en.get("", "TRACK_NAME_16").unwrap().text, "Bahrain Reverse");
+    assert_eq!(en.get("", "TRACK_NAME_43").unwrap().text, "Bahrain Reverse");
     assert_eq!(
-        en.get("", "RACE_NAME_16").unwrap().text,
+        en.get("", "RACE_NAME_43").unwrap().text,
         "Bahrain Reverse Grand Prix"
     );
     assert_eq!(
-        en.get("", "TRACK_COUNTRY_16").unwrap().text,
+        en.get("", "TRACK_COUNTRY_43").unwrap().text,
         stock_en.get("", "TRACK_COUNTRY_2").unwrap().text
     );
-    assert_eq!(en.entries.len(), stock_en.entries.len());
+    assert_eq!(
+        en.entries.len(),
+        stock_en.entries.len() + 6,
+        "six keys added for the track"
+    );
+    for e in &stock_en.entries {
+        let kept = en.get(&e.namespace, &e.key).unwrap();
+        assert_eq!(
+            (kept.text.as_str(), kept.key_hash, kept.source_hash),
+            (e.text.as_str(), e.key_hash, e.source_hash),
+            "{}",
+            e.key
+        );
+    }
     let zh = texts(&out.files, "zh-Hans");
     assert_eq!(
-        zh.get("", "RACE_NAME_16").unwrap().key_hash,
-        stock_en.get("", "RACE_NAME_16").unwrap().key_hash
+        zh.get("", "RACE_NAME_43").unwrap().key_hash,
+        key_hash(stock_en.version, "RACE_NAME_43")
     );
-    assert_eq!(zh.get("", "TRACK_NAME_16").unwrap().text, "巴林反向");
+    assert_eq!(zh.get("", "TRACK_NAME_43").unwrap().text, "巴林反向");
     let stock_zh = LocRes::parse(&paks.file(&strings::path("zh-Hans")).unwrap()).unwrap();
     let base_country = stock_zh
         .get("", "TRACK_COUNTRY_2")
         .or_else(|| stock_en.get("", "TRACK_COUNTRY_2"))
         .unwrap();
-    assert_eq!(zh.get("", "TRACK_COUNTRY_16").unwrap().text, base_country.text);
+    assert_eq!(zh.get("", "TRACK_COUNTRY_43").unwrap().text, base_country.text);
     let paths: Vec<&str> = out.packages.iter().map(|p| p.path.as_str()).collect();
     assert_eq!(
         paths,
         [
-            "F1Manager24/Content/Circuits/Sochi/Lvl_Sochi.umap",
+            "F1Manager24/Content/Circuits/Swofty43/Lvl_Swofty43.umap",
             assets::TRACK_DATA,
-            assets::AUTOGENERATED
+            assets::AUTOGENERATED,
+            assets::CINEMATICS
         ]
     );
     let level = Zen::parse(&out.packages[0].data).unwrap();
-    assert_eq!(level.name, "/Game/Circuits/Sochi/Lvl_Sochi");
+    assert_eq!(level.name, "/Game/Circuits/Swofty43/Lvl_Swofty43");
     let bahrain = paks
         .store_entry("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
         .unwrap();
@@ -972,7 +1043,11 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
     assert_eq!(line.edges.len(), 338);
     for p in &out.packages[1..] {
         let zen = Zen::parse(&p.data).unwrap();
-        assert!(zen.names.iter().any(|n| n == "ERaceTrack::Sochi"), "{}", p.path);
+        assert!(
+            zen.names.iter().any(|n| n == "ERaceTrack::Swofty43"),
+            "{}",
+            p.path
+        );
     }
     let db = volta::apply(
         &volta::stock_db(&game_dir).unwrap(),
@@ -1010,28 +1085,16 @@ fn the_real_bahrain_builds_into_the_sochi_slot_reversed() {
             )
             .unwrap()
         };
-        assert_eq!(rows(16), rows(2), "{table}");
+        assert_eq!(rows(43), rows(2), "{table}");
     }
     let empty: i64 = c
         .query_row(
-            "SELECT count(*) FROM Races WHERE TrackID = 16 AND RaceID NOT IN (SELECT RaceID FROM Races_Results)",
+            "SELECT count(*) FROM Races WHERE TrackID = 43 AND RaceID NOT IN (SELECT RaceID FROM Races_Results)",
             [],
             |r| r.get(0),
         )
         .unwrap();
     assert_eq!(empty, 0);
-    if let Some(reference) = std::env::var_os("F1M_TRACK_REFERENCE").map(PathBuf::from) {
-        let want = std::fs::read(reference.join("Lvl_Sochi.umap")).unwrap();
-        let want = Zen::parse(&want).unwrap();
-        assert_eq!(level.names, want.names);
-        assert_eq!(level.exports().len(), want.exports().len());
-        assert!(level.export_data(at).unwrap() == want.export_data(at).unwrap());
-        for p in &out.packages[1..] {
-            let name = p.path.rsplit('/').next().unwrap();
-            let want = std::fs::read(reference.join(name)).unwrap();
-            assert!(p.data == want, "{name} differs from the prototype's");
-        }
-    }
 }
 
 /// A container set in the addon's `paks/` that lists `levels` by their package paths, as a cook would.
@@ -1139,7 +1202,7 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
     let on = vec![addon(&dir.0)];
     let r = record(
         &on[0],
-        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
+        json!({ "slot": "new", "id": 36, "base": "bahrain", "name": "Test Loop",
         "levels": { "add": [ours] }, "time_of_day": "day" }),
     );
     let resolved = Resolved::default();
@@ -1167,14 +1230,12 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
         "{:?}",
         out.lines
     );
-    let (slot, base) = (
-        Slot::by_key("paul_ricard").unwrap(),
-        Slot::by_key("bahrain").unwrap(),
-    );
+    let (slot, base) = (Slot::new_id(36).unwrap(), Slot::by_key("bahrain").unwrap());
     let day = assets::track_data(
         &paks.package(assets::TRACK_DATA).unwrap(),
         &[(slot, base)],
         &[(slot, TimeOfDay::Day)],
+        &[],
     )
     .unwrap();
     let built = out
@@ -1185,10 +1246,10 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
     assert!(built.data == day);
     assert_eq!(
         out.packages[0].path,
-        "F1Manager24/Content/Circuits/PaulRicard/Lvl_PaulRicard.umap"
+        "F1Manager24/Content/Circuits/Swofty36/Lvl_Swofty36.umap"
     );
     let level = Zen::parse(&out.packages[0].data).unwrap();
-    assert_eq!(level.name, "/Game/Circuits/PaulRicard/Lvl_PaulRicard");
+    assert_eq!(level.name, "/Game/Circuits/Swofty36/Lvl_Swofty36");
     let c = tiles::Composition::parse(&composition_of(&level)).unwrap();
     let streamed: Vec<&str> = c
         .tiles
@@ -1279,11 +1340,11 @@ fn the_real_bahrain_places_a_cameras_file_and_is_left_alone_without_one() {
     let level_of = |out: &Out| {
         out.packages
             .iter()
-            .find(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+            .find(|p| p.path == "F1Manager24/Content/Circuits/Swofty29/Lvl_Swofty29.umap")
             .map(|p| p.data.clone())
     };
     let placed = build(
-        json!({ "slot": "bahrain", "base": "bahrain", "name": "Bahrain", "cameras": "cameras/c.json" }),
+        json!({ "slot": "new", "id": 29, "base": "bahrain", "name": "Bahrain", "cameras": "cameras/c.json" }),
     );
     assert!(placed.warnings.is_empty(), "{:?}", placed.warnings);
     assert!(
@@ -1297,10 +1358,21 @@ fn the_real_bahrain_places_a_cameras_file_and_is_left_alone_without_one() {
     let level = level_of(&placed).unwrap();
     assert!(level != stock);
     assert!(line(&level) == line(&stock));
+    assert_eq!(
+        Zen::parse(&level).unwrap().name,
+        "/Game/Circuits/Swofty29/Lvl_Swofty29"
+    );
+    assert!(
+        !placed
+            .packages
+            .iter()
+            .any(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap"),
+        "the base's level stays the game's"
+    );
     cameras::check(&level).unwrap();
-    let plain = build(json!({ "slot": "bahrain", "base": "bahrain", "name": "Bahrain" }));
+    let plain = build(json!({ "slot": "new", "id": 29, "base": "bahrain", "name": "Bahrain" }));
     assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
-    assert!(level_of(&plain).is_none());
+    assert!(level_of(&plain).is_some());
 }
 
 /// An added level no container of the addon holds leaves the base's scenery as it is, and the rest still builds.
@@ -1314,7 +1386,7 @@ fn the_real_bahrain_keeps_its_scenery_when_an_added_level_is_missing() {
     let on = vec![addon(&dir.0)];
     let r = record(
         &on[0],
-        json!({ "slot": "paul_ricard", "base": "bahrain", "name": "Test Loop",
+        json!({ "slot": "new", "id": 36, "base": "bahrain", "name": "Test Loop",
         "levels": { "add": ["/Game/SwoftyTracks/TestLoop/Lvl_TestLoop"] } }),
     );
     let resolved = Resolved::default();
@@ -1339,11 +1411,41 @@ fn the_real_bahrain_keeps_its_scenery_when_an_added_level_is_missing() {
         out.lines
     );
     let level = Zen::parse(&out.packages[0].data).unwrap();
-    assert_eq!(level.name, "/Game/Circuits/PaulRicard/Lvl_PaulRicard");
+    assert_eq!(level.name, "/Game/Circuits/Swofty36/Lvl_Swofty36");
     let bahrain = paks
         .package("F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
         .unwrap();
     assert!(composition_of(&level) == composition_of(&Zen::parse(&bahrain).unwrap()));
+}
+
+#[test]
+fn a_new_slot_names_its_stock_base_for_the_native_loader() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("slot-base");
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "new", "id": 29, "base": "jeddah", "name": "Slot 29 Test" }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert_eq!(
+        out.track_slots,
+        [("Swofty29".to_owned(), 29, 11)],
+        "{:?}",
+        out.warnings
+    );
 }
 
 #[test]
@@ -1361,7 +1463,7 @@ fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
     let on = vec![addon(&dir.0)];
     let r = record(
         &on[0],
-        json!({ "slot": "bahrain", "base": "bahrain", "layout": "short.line.json", "name": "Bahrain Short",
+        json!({ "slot": "new", "id": 29, "base": "bahrain", "layout": "short.line.json", "name": "Bahrain Short",
         "laps": 81, "length_km": 3.79 }),
     );
     let resolved = Resolved::default();
@@ -1385,10 +1487,10 @@ fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
     let level = out
         .packages
         .iter()
-        .find(|p| p.path == "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap")
+        .find(|p| p.path == "F1Manager24/Content/Circuits/Swofty29/Lvl_Swofty29.umap")
         .unwrap();
     let zen = Zen::parse(&level.data).unwrap();
-    assert_eq!(zen.name, "/Game/Circuits/Bahrain/Lvl_Bahrain");
+    assert_eq!(zen.name, "/Game/Circuits/Swofty29/Lvl_Swofty29");
     let at = zen
         .exports()
         .iter()
@@ -1486,34 +1588,27 @@ fn a_career_left_racing_in_a_free_slot_is_at_risk_until_a_track_addon_takes_it()
     let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
     schemas.insert("track", schema());
     let found = careers::at_risk_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 1);
     assert_eq!(
-        found,
-        vec![crate::games::CareerAtRisk {
-            career: "Test Driver (save2)".into(),
-            save: saves.join("save2.sav"),
-            slot: "sochi".into(),
-            track: Some("Bahrain Reverse".into()),
-            addon: Some((
-                "swofty.f1m-bahrain-reverse".into(),
-                "Bahrain Reverse addon".into()
-            )),
-            round: Some(2),
-            races: vec![151],
-            back: None,
-        }]
-    );
-    assert_eq!(
-        careers::line(&found[0]),
-        "career Test Driver (save2) races Bahrain Reverse in round 2, in the Sochi slot no track addon on takes, so \
-         that weekend can't load; turn Bahrain Reverse addon on to play it"
+        (
+            found[0].slot.as_str(),
+            found[0].track.as_deref(),
+            found[0].round,
+            found[0].races.as_slice()
+        ),
+        ("sochi", None, Some(2), [151].as_slice()),
+        "a track addon in the stock Sochi slot no longer takes it: the round is for the rounds migration"
     );
     dir.file(
         "data/games/f1_manager_24/enabled.json",
         br#"{"enabled": ["swofty.f1m-bahrain-reverse"]}"#,
     );
-    assert_eq!(careers::at_risk_with(&root, &saves, &schemas), vec![]);
+    assert_eq!(careers::at_risk_with(&root, &saves, &schemas).len(), 1);
     let addons = root.join("games/f1_manager_24/addons");
-    assert_eq!(not_ready(&addons.join("swofty.f1m-bahrain-reverse")), vec![]);
+    assert_eq!(
+        not_ready(&addons.join("swofty.f1m-bahrain-reverse")),
+        vec![NotReady::StockTrack("sochi".into())]
+    );
     addon("swofty.f1m-bahrain-short", "bahrain");
     assert_eq!(
         not_ready(&addons.join("swofty.f1m-bahrain-short")),
@@ -1546,14 +1641,20 @@ fn the_real_bahrain_gets_entries_and_names_at_a_new_id() {
     let paks = Paks::new(&game_dir);
     let pairs = [(Slot::new_id(29).unwrap(), Slot::by_key("bahrain").unwrap())];
     fn track_data(stock: &[u8], pairs: &[(&Slot, &Slot)]) -> Result<Vec<u8>> {
-        assets::track_data(stock, pairs, &[])
+        assets::track_data(stock, pairs, &[], &[])
+    }
+    fn autogenerated(stock: &[u8], pairs: &[(&Slot, &Slot)]) -> Result<Vec<u8>> {
+        assets::autogenerated(stock, pairs, &[])
     }
     for (rel, merge) in [
         (
             assets::TRACK_DATA,
             track_data as fn(&[u8], &[(&Slot, &Slot)]) -> Result<Vec<u8>>,
         ),
-        (assets::AUTOGENERATED, assets::autogenerated),
+        (
+            assets::AUTOGENERATED,
+            autogenerated as fn(&[u8], &[(&Slot, &Slot)]) -> Result<Vec<u8>>,
+        ),
     ] {
         let stock = paks.package(rel).unwrap();
         let built = merge(&stock, &pairs).unwrap();
@@ -1696,4 +1797,293 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
             .collect::<Vec<_>>(),
         vec![(44, "Saudi Arabia Reverse", true), (36, "Jerez", true)]
     );
+}
+
+#[test]
+fn a_track_in_a_stock_slot_or_with_a_taken_id_is_left_out() {
+    let dir = Dir::new("additive");
+    let paks = Paks::new(Path::new("/nonexistent"));
+    let one = addon(&dir.0);
+    let mut two = addon(&dir.0);
+    two.id = "swofty.f1m-other".to_owned();
+    let on = vec![one, two];
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    for slot in ["sochi", "paul_ricard", "bahrain", "monaco"] {
+        let r = record(&on[0], json!({ "slot": slot, "base": "bahrain", "name": "X" }));
+        let mut out = Out::default();
+        Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+        assert_eq!(out.dropped.len(), 1, "{slot}");
+        assert!(
+            out.dropped[0].text.contains("needs an update"),
+            "{}",
+            out.dropped[0].text
+        );
+    }
+
+    let mut a = record(
+        &on[0],
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "A" }),
+    );
+    a.id = "swofty.f1m-bahrain-reverse:track:a".to_owned();
+    let mut b = record(
+        &on[1],
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "B" }),
+    );
+    b.id = "swofty.f1m-other:track:b".to_owned();
+    b.addon = "swofty.f1m-other".to_owned();
+    let mut out = Out::default();
+    Tracks.apply(&[a, b], &cx, &mut out);
+    assert_eq!(out.dropped.len(), 2, "{:?}", out.dropped);
+    for d in &out.dropped {
+        assert!(
+            d.text.contains("swofty.f1m-bahrain-reverse:track:a")
+                && d.text.contains("swofty.f1m-other:track:b")
+                && d.text.contains("track id 43"),
+            "{}",
+            d.text
+        );
+    }
+}
+
+fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Vec<String>> {
+    let tables: Vec<String> = c
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence' ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    let mut out = std::collections::BTreeMap::new();
+    for t in tables {
+        let columns: Vec<String> = c
+            .prepare(&format!(
+                "SELECT name FROM pragma_table_info('{}')",
+                t.replace('\'', "''")
+            ))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        let quoted: Vec<String> = columns.iter().map(|n| format!("quote(\"{n}\")")).collect();
+        let keyed = columns.iter().any(|n| n == "TrackID");
+        let ids: Vec<String> = new.iter().map(u32::to_string).collect();
+        let filter = match keyed && !ids.is_empty() {
+            true => format!(" WHERE \"TrackID\" NOT IN ({})", ids.join(", ")),
+            false => String::new(),
+        };
+        let sql = format!(
+            "SELECT {} FROM \"{}\"{filter}",
+            quoted.join(" || ',' || "),
+            t.replace('"', "\"\"")
+        );
+        let mut rows: Vec<String> = c
+            .prepare(&sql)
+            .unwrap()
+            .query_map([], |r| r.get::<_, Option<String>>(0))
+            .unwrap()
+            .map(|r| r.unwrap().unwrap_or_default())
+            .collect();
+        rows.sort();
+        out.insert(t, rows);
+    }
+    out
+}
+
+/// Every track addon of the folders in `F1M_TRACK_ADDONS` (each holding addon folders) built at once into the player's
+/// own game: what the build overrides keeps every stock entry, row and key byte for byte, and the rest is new.
+#[test]
+fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
+    let (Some(game_dir), Some(roots)) = (
+        std::env::var_os("F1M_GAME_DIR").map(PathBuf::from),
+        std::env::var_os("F1M_TRACK_ADDONS"),
+    ) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("additive-all");
+    let mut on: Vec<OnAddon> = Vec::new();
+    let mut records: Vec<Record> = Vec::new();
+    for root in std::env::split_paths(&roots) {
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.join("registry/track.json").is_file())
+            .collect();
+        folders.sort();
+        for folder in folders {
+            let manifest: Value = crate::read_json(&folder.join("swofty.json")).unwrap();
+            let mut a = addon(&folder);
+            a.id = manifest["id"].as_str().unwrap().to_owned();
+            let doc: Value = crate::read_json(&folder.join("registry/track.json")).unwrap();
+            for (n, r) in doc["records"].as_array().unwrap().iter().enumerate() {
+                records.push(Record::new(
+                    &a,
+                    (on.len(), n),
+                    "track",
+                    r["key"].as_str().unwrap(),
+                    r["data"].clone(),
+                    "registry/track.json",
+                ));
+            }
+            on.push(a);
+        }
+    }
+    assert!(on.len() >= 4, "{} track addons found", on.len());
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(&records, &cx, &mut out);
+    let dropped: Vec<&str> = out.dropped.iter().map(|d| d.text.as_str()).collect();
+    assert!(dropped.is_empty(), "{dropped:?}");
+    assert_eq!(out.track_slots.len(), records.len());
+    let ids: Vec<u32> = out.track_slots.iter().map(|t| t.1).collect();
+    let new: Vec<&Slot> = ids.iter().map(|&i| Slot::new_id(i).unwrap()).collect();
+
+    let levels: Vec<String> = new.iter().map(|s| s.level()).collect();
+    for p in &out.packages {
+        let ok = [assets::TRACK_DATA, assets::AUTOGENERATED, assets::CINEMATICS].contains(&p.path.as_str())
+            || levels.contains(&p.path)
+            || p.path.starts_with("F1Manager24/Content/Loading/Tracks/");
+        assert!(ok, "{} overrides a stock file", p.path);
+    }
+    for rel in [assets::TRACK_DATA, assets::AUTOGENERATED] {
+        let built = out.packages.iter().find(|p| p.path == rel).unwrap();
+        let stock = assets::stock_values(&paks.package(rel).unwrap(), &new).unwrap();
+        let after = assets::stock_values(&built.data, &new).unwrap();
+        assert!(stock.len() >= 24, "{rel}: {} stock entries", stock.len());
+        assert_eq!(stock.len(), after.len());
+        for (a, b) in stock.iter().zip(&after) {
+            assert!(a == b, "{rel}: the stock entry {} changed", a.0);
+        }
+    }
+    let cin = out
+        .packages
+        .iter()
+        .find(|p| p.path == assets::CINEMATICS)
+        .unwrap();
+    let stock = assets::cinematic_values(&paks.package(assets::CINEMATICS).unwrap()).unwrap();
+    let after = assets::cinematic_values(&cin.data).unwrap();
+    for (s, a) in stock.iter().zip(&after) {
+        assert!(a.starts_with(s), "a stock cinematic changed");
+        for added in &a[s.len()..] {
+            assert!(added.0.starts_with("ERaceTrack::Swofty"), "{}", added.0);
+        }
+    }
+
+    let suffixes: Vec<String> = ids.iter().map(|i| format!("_{i}")).collect();
+    for (path, bytes) in out.files.iter().filter(|f| f.0 == loading::CONFIG) {
+        let stock = paks.file(path).unwrap();
+        let at = stock.iter().zip(bytes).take_while(|(a, b)| a == b).count();
+        assert!(
+            bytes.len() >= stock.len() && bytes.ends_with(&stock[at..]),
+            "{path}: a stock byte changed"
+        );
+    }
+    for (path, bytes) in out.files.iter().filter(|f| f.0 != loading::CONFIG) {
+        let culture = path.split('/').nth_back(1).unwrap();
+        assert_eq!(path, &strings::path(culture), "{path} is not a track's text");
+        let built = LocRes::parse(bytes).unwrap();
+        let stock = LocRes::parse(&paks.file(path).unwrap()).unwrap();
+        for e in &stock.entries {
+            let kept = built.get(&e.namespace, &e.key).unwrap();
+            assert!(
+                (kept.text.as_str(), kept.key_hash, kept.source_hash)
+                    == (e.text.as_str(), e.key_hash, e.source_hash),
+                "{culture}: the stock key {} changed",
+                e.key
+            );
+        }
+        for e in &built.entries {
+            let added = stock.get(&e.namespace, &e.key).is_none();
+            assert!(
+                !added || suffixes.iter().any(|s| e.key.ends_with(s)),
+                "{culture}: {} added",
+                e.key
+            );
+        }
+    }
+    for r in &out.records {
+        let own = match r.registry.as_str() {
+            "string" => suffixes.iter().any(|s| r.key.ends_with(s)),
+            "image" => ids.iter().any(|i| r.key.starts_with(&format!("track.{i}."))),
+            _ => false,
+        };
+        assert!(
+            own,
+            "the runtime record {} {} is not one of a track's own",
+            r.registry, r.key
+        );
+    }
+
+    let stock_db = volta::stock_db(&game_dir).unwrap();
+    let built = volta::apply(&stock_db, &out.db, &dir.0.join("volta")).unwrap();
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let (a, b) = (dir.0.join("stock.db"), dir.0.join("built.db"));
+    std::fs::write(&a, &stock_db).unwrap();
+    std::fs::write(&b, &built.db).unwrap();
+    let stock_rows = rows_of(&Connection::open(a).unwrap(), &[]);
+    let built_rows = rows_of(&Connection::open(b).unwrap(), &ids);
+    assert_eq!(
+        stock_rows.keys().collect::<Vec<_>>(),
+        built_rows.keys().collect::<Vec<_>>()
+    );
+    for (table, rows) in &stock_rows {
+        assert!(rows == &built_rows[table], "{table}: a stock row changed");
+    }
+}
+
+#[test]
+fn a_career_racing_at_an_own_id_is_at_risk_until_its_addon_is_on() {
+    let dir = Dir::new("own-at-risk");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "INSERT INTO Races_Templates VALUES (31, 1);
+         UPDATE Races SET TrackID = 31 WHERE RaceID = 151; UPDATE Races SET TrackID = 77 WHERE RaceID = 152;",
+    );
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    let found = careers::at_risk_with(&root, &saves, &schemas);
+    let got: Vec<_> = found
+        .iter()
+        .map(|c| (c.slot.as_str(), c.track.as_deref(), c.round, c.races.as_slice()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "new_31",
+                Some("Autopolis (mod.f1m-autopolis)"),
+                Some(2),
+                [151].as_slice()
+            ),
+            ("new_77", None, Some(3), [152].as_slice()),
+        ]
+    );
+    assert!(
+        careers::line(&found[0]).contains("track id 31"),
+        "{}",
+        careers::line(&found[0])
+    );
+    assert!(careers::line(&found[1]).contains("install the addon with that track"));
 }
