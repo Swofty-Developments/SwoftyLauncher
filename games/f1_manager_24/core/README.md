@@ -139,6 +139,16 @@ slot, it gives the stock flag of the record's `country` when a stock track has t
 record whose `base` is another track and that has no `levels`, they give the base track's stock photos, so a track
 in the Paul Ricard slot doesn't show Paul Ricard.
 
+`TrackUtil.getTrackImage(id, type)` (the track outlines on the cards, the live race map) gives the
+`track.<id>.minimap.<variant>` image. The track build writes those for a track's own SVGs, and for the variants it
+leaves out the base track's own files when the layout keeps the base's shape (`base`, `reverse`, no `levels`).
+
+For a `track` record's slot, a picture none of this gives is empty (`img/none.svg`): never the stock answer for that
+id, which is another track's (Albert Park for an id the game doesn't know, the old track in a free slot) or a
+missing file (drawn as a cross). So a port with its own art and outlines shows them, a layout of the base's shape
+shows the base's, a `short` layout shows the base's photos with no outline, and a port with `levels` and no art of
+its own shows none.
+
 The game's own UI code has per-track rules only for the stock ids. For a track with no stock track of its own (the
 free slots 8 and 16, id 28, and `"slot": "new"` with its `id`), the core answers for the record's `base` in
 `StageManager.isNightTimeSession` (the sun or moon weather icons) and `TrackUtil.getTrackName` (the country token
