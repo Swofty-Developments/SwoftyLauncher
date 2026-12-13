@@ -263,22 +263,24 @@ pub fn plan(info: &Info, id: u32, base: u32, tables: &[Table], game: bool) -> Pl
 
 /// The slot's mirrored `Races_Strategies` scaled to its laps, for a track with or without an `info` block.
 pub fn scaled(id: u32, base: u32, tables: &[Table]) -> Option<(String, Change)> {
-    tables
-        .iter()
-        .any(|t| t.name == "Races_Strategies")
-        .then(|| ("strategies_scaled".to_owned(), Change::Sql(vec![strategies_scaled(id, base)])))
+    let table = tables.iter().find(|t| t.name == "Races_Strategies")?;
+    let sql = strategies_scaled(id, base, &table.columns)?;
+    Some(("strategies_scaled".to_owned(), Change::Sql(vec![sql])))
 }
 
 /// `Races_Strategies` rows mirrored from the base, with their laps scaled from the base's race laps to the slot's.
-fn strategies_scaled(id: u32, base: u32) -> String {
+fn strategies_scaled(id: u32, base: u32, have: &[String]) -> Option<String> {
     let ratio = format!(
         "(SELECT Laps FROM Races_Tracks WHERE TrackID = {id}) * 1.0 / (SELECT Laps FROM Races_Tracks WHERE TrackID = \
          {base})"
     );
     let columns = ["StartingLap", "EndingLap", "PitLap", "PitWindowStart", "PitWindowOptimal", "PitWindowEnd"];
-    let sets: Vec<String> =
-        columns.iter().map(|c| format!("{c} = MAX(1, CAST(ROUND({c} * {ratio}) AS INTEGER))")).collect();
-    format!("UPDATE Races_Strategies SET {} WHERE TrackID = {id}", sets.join(", "))
+    let sets: Vec<String> = columns
+        .iter()
+        .filter(|c| have.iter().any(|h| h == *c))
+        .map(|c| format!("{c} = MAX(1, CAST(ROUND({c} * {ratio}) AS INTEGER))"))
+        .collect();
+    (!sets.is_empty()).then(|| format!("UPDATE Races_Strategies SET {} WHERE TrackID = {id}", sets.join(", ")))
 }
 
 #[cfg(test)]
