@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, answer, install, set_bridge};
 use super::{
-    AddonAt, Here, Link, Live, Look, MissingAddon, Refusal, Room, RoomAddons, RoomCareer, START_GRACE,
-    SUMMARY_MAX, Standing, edit_summary, get_room_addons, missing_room_addons, play_own, play_room_set,
+    AddonAt, Here, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat, Refusal, Room, RoomAddons,
+    RoomCareer, START_GRACE, SUMMARY_MAX, Standing, edit_summary, get_room_addons, missing_room_addons,
+    play_own, play_room_set,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -203,6 +204,49 @@ fn the_page_reads_the_modules_room_look_and_live_state() {
     );
     let none: Live = serde_json::from_value(json!({ "link": null, "online": {}, "busy": false })).unwrap();
     assert_eq!(none.link, None);
+}
+
+#[test]
+fn the_room_list_and_view_read_each_players_team_the_careers_place_and_the_open_seats() {
+    let listed: Listed = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "game": "f1_manager_24", "host": { "id": "100", "name": "Host" },
+        "members": 2, "max_members": 10,
+        "players": [{ "id": "100", "name": "Host", "host": true, "team": 2 },
+                    { "id": "200", "name": "Kai", "avatar": null, "host": false, "friend": true }],
+        "career": { "season": 2025, "round": 9, "rounds": 24, "day": 45802, "addon_count": 3 },
+    }))
+    .unwrap();
+    assert_eq!(listed.players[0].team, Some(2));
+    assert!(listed.players[1].friend && listed.players[1].team.is_none());
+    assert_eq!(
+        listed.career,
+        Some(ListedCareer {
+            season: Some(2025),
+            round: Some(9),
+            rounds: Some(24),
+            day: Some(45802),
+            addon_count: Some(3),
+        })
+    );
+    let older: Listed = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "", "host": { "id": "100", "name": "Host" }, "members": 1, "max_members": 10,
+    }))
+    .unwrap();
+    assert!(older.players.is_empty() && older.career.is_none());
+    let room: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "host": true, "user": "100", "members": [],
+        "open_seats": [{ "team": 3, "name": "Red Bull Racing" }],
+    }))
+    .unwrap();
+    assert_eq!(
+        room.open_seats,
+        Some(vec![OpenSeat {
+            team: 3,
+            name: "Red Bull Racing".into(),
+        }])
+    );
+    let unknown: Room = serde_json::from_value(json!({ "code": "F1-ABC123", "members": [] })).unwrap();
+    assert_eq!(unknown.open_seats, None);
 }
 
 #[test]

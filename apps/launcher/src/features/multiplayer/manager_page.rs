@@ -18,11 +18,11 @@ use super::manager::{
     missing_line, sentence, standing_word, synced_line,
 };
 use super::manager_preview;
-use super::manager_shown::team_colour;
+use super::manager_shown::{addon_count, career_place, team_colour};
 use super::room_dialog::dialog_card;
 use super::rooms::list_loading;
 use crate::features::save_editor::describe;
-use crate::features::social::people::Person;
+use crate::features::social::people::{Person, host_then_friends};
 use crate::shell::{Page, Shell};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
@@ -281,40 +281,53 @@ impl Shell {
 
     fn manager_room_tile(&self, r: &Listed, blocked: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let code = r.code.clone();
-        let total = r.max_members.max(r.members).max(1);
-        let seats = (0..total).map(|i| (i < r.members).then_some(p.accent)).collect();
+        let key = format!("f1m-mp-room-{}", r.code);
+        let total = r.max_members.max(r.members).max(1) as usize;
+        let taken = (r.members as usize).max(r.players.len()).min(total);
+        let mut seats: Vec<Option<Hsla>> = r
+            .players
+            .iter()
+            .take(taken)
+            .map(|x| Some(x.team.and_then(team_colour).unwrap_or(p.accent)))
+            .collect();
+        seats.resize(taken, Some(p.accent));
+        seats.resize(total, None);
         let count = trf!("{taken} of {seats} seats taken", taken = r.members, seats = total);
-        let tile = RoomTile::new(
-            SharedString::from(format!("f1m-mp-room-{}", r.code)),
-            room_name(&r.name),
-        )
-        .seats(seats, count)
-        .chip(r.code.clone())
-        .action(
-            Button::new(SharedString::from(format!("f1m-mp-join-{}", r.code)))
-                .outline()
-                .tap_sm()
-                .icon(IconName::LogIn)
-                .label(tr("Join"))
-                .disabled(blocked)
-                .on_click(cx.listener(move |this, _, _, cx| this.manager_look(code.clone(), cx))),
-        );
-        match &r.host {
-            Some(h) => {
-                let who = Person {
+        let mut people: Vec<Person> = r
+            .players
+            .iter()
+            .map(|x| Person {
+                id: x.id.clone(),
+                name: x.name.clone(),
+                avatar: x.avatar.clone(),
+                host: x.host,
+                friend: x.friend,
+                me: false,
+            })
+            .collect();
+        host_then_friends(&mut people, |x| self.person_friend(x));
+        let who = match (people.is_empty(), &r.host) {
+            (false, _) => Some(
+                h_flex()
+                    .min_w_0()
+                    .gap(px(10.))
+                    .items_center()
+                    .child(self.people_stack(&key, &people, p.surface, p, cx))
+                    .child(self.people_names(&key, &people, p, cx)),
+            ),
+            (true, Some(h)) => {
+                let host = Person {
                     id: h.id.clone(),
                     name: h.name.clone(),
-                    avatar: None,
                     host: true,
-                    friend: false,
-                    me: false,
+                    ..Person::default()
                 };
-                tile.host(
+                Some(
                     h_flex()
                         .gap(px(8.))
                         .items_center()
                         .min_w_0()
-                        .child(self.person_avatar("f1m-mp-tile", &who, 20., p, cx))
+                        .child(self.person_avatar("f1m-mp-tile", &host, 20., p, cx))
                         .child(
                             div()
                                 .truncate()
@@ -323,10 +336,39 @@ impl Shell {
                                 .child(trf!("Hosted by {host}", host = h.name)),
                         ),
                 )
-                .into_any_element()
             }
-            None => tile.into_any_element(),
-        }
+            (true, None) => None,
+        };
+        let tile = RoomTile::new(SharedString::from(key.clone()), room_name(&r.name))
+            .note(r.career.as_ref().and_then(career_place))
+            .seats(seats, count)
+            .chip(r.code.clone());
+        let tile = match r.career.as_ref().and_then(addon_count) {
+            Some(addons) => tile.lead(
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .text_size(px(12.))
+                    .text_color(p.text_muted)
+                    .child(Icon::new(IconName::Package).size(px(13.)))
+                    .child(addons),
+            ),
+            None => tile,
+        };
+        let tile = match who {
+            Some(who) => tile.host(who),
+            None => tile,
+        };
+        tile.action(
+            Button::new(SharedString::from(format!("f1m-mp-join-{}", r.code)))
+                .outline()
+                .tap_sm()
+                .icon(IconName::LogIn)
+                .label(tr("Join"))
+                .disabled(blocked)
+                .on_click(cx.listener(move |this, _, _, cx| this.manager_look(code.clone(), cx))),
+        )
+        .into_any_element()
     }
 
     fn manager_lobby_rail(&self, p: Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -815,18 +857,43 @@ impl Shell {
             let card = if who.me { card.tag(tr("You")) } else { card };
             card.into_any_element()
         });
-        let open = (room.members.len()..SEATS as usize).map(|i| {
-            SeatCard::new(SharedString::from(format!("f1m-mp-open-{i}")), tr("Open seat"))
-                .open(true)
-                .status(tr("A player with the invite code can take it."), p.text_muted)
-                .into_any_element()
-        });
+        let open: Vec<AnyElement> = match &room.open_seats {
+            Some(seats) => seats
+                .iter()
+                .map(|seat| {
+                    SeatCard::new(
+                        SharedString::from(format!("f1m-mp-open-team-{}", seat.team)),
+                        seat.name.clone(),
+                    )
+                    .open(true)
+                    .colour(team_colour(seat.team))
+                    .logo(m.shown.logos.get(&seat.team).cloned())
+                    .who(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(p.text_placeholder)
+                            .child(tr("Open seat")),
+                    )
+                    .status(tr("A player with the invite code can take it."), p.text_muted)
+                    .into_any_element()
+                })
+                .collect(),
+            None => (room.members.len()..SEATS as usize)
+                .map(|i| {
+                    SeatCard::new(SharedString::from(format!("f1m-mp-open-{i}")), tr("Open seat"))
+                        .open(true)
+                        .status(tr("A player with the invite code can take it."), p.text_muted)
+                        .into_any_element()
+                })
+                .collect(),
+        };
         div()
             .w_full()
             .grid()
             .grid_cols(fit_columns(width, 190., 5))
             .gap(px(10.))
-            .children(taken.chain(open).collect::<Vec<_>>())
+            .children(taken.collect::<Vec<_>>())
+            .children(open)
             .into_any_element()
     }
 

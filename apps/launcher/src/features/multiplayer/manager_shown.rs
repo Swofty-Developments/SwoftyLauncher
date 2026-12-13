@@ -7,7 +7,10 @@ use std::sync::Arc;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::art::{Art, Wanted};
+use swofty_core::games::f1_manager_24::career::names;
+use swofty_core::games::f1_manager_24::multiplayer::ListedCareer;
 use swofty_core::games::f1_manager_24::saves;
+use swofty_i18n::{tr, trf, trn};
 
 use crate::app::app_log::note;
 use crate::shell::Shell;
@@ -32,6 +35,40 @@ pub(crate) fn team_colour(team: i64) -> Option<Hsla> {
         .iter()
         .find(|(id, _)| *id == team)
         .map(|(_, c)| rgb(*c).into())
+}
+
+/// Where a listed room's career is: its season and race, else its date and race, else whichever of them the host's
+/// launcher reported. None when it reported nothing.
+pub(crate) fn career_place(c: &ListedCareer) -> Option<String> {
+    let race = c.round.zip(c.rounds);
+    match (c.season, race, c.day) {
+        (Some(season), Some((round, races)), _) => Some(trf!(
+            "Season {season} \u{00b7} Race {round} of {races}",
+            season = season,
+            round = round,
+            races = races
+        )),
+        (Some(season), None, _) => Some(trf!("Season {season}", season = season)),
+        (None, Some((round, races)), Some(day)) => Some(trf!(
+            "{date} · Race {round} of {races}",
+            date = names::shown(day),
+            round = round,
+            races = races
+        )),
+        (None, Some((round, races)), None) => {
+            Some(trf!("Race {round} of {races}", round = round, races = races))
+        }
+        (None, None, Some(day)) => Some(names::shown(day)),
+        (None, None, None) => None,
+    }
+}
+
+/// How many addons a listed room plays with, in words; none when the host's launcher didn't say.
+pub(crate) fn addon_count(c: &ListedCareer) -> Option<String> {
+    c.addon_count.map(|n| match n {
+        0 => tr("No addons").to_owned(),
+        n => trn(n, "{count} addon", "{count} addons"),
+    })
 }
 
 #[derive(Default)]
@@ -129,6 +166,39 @@ impl Shell {
 mod tests {
     use super::*;
     use core::prelude::v1::test;
+
+    #[test]
+    fn a_listed_career_reads_its_season_and_race_else_what_its_host_reported() {
+        let career = |season, round, rounds, day| ListedCareer {
+            season,
+            round,
+            rounds,
+            day,
+            addon_count: None,
+        };
+        assert_eq!(
+            career_place(&career(Some(2025), Some(9), Some(24), Some(45_802))).as_deref(),
+            Some("Season 2025 \u{00b7} Race 9 of 24")
+        );
+        assert_eq!(
+            career_place(&career(Some(2025), None, None, None)).as_deref(),
+            Some("Season 2025")
+        );
+        assert_eq!(
+            career_place(&career(None, Some(3), Some(24), None)).as_deref(),
+            Some("Race 3 of 24")
+        );
+        let dated = career_place(&career(None, Some(3), Some(24), Some(45_802))).unwrap();
+        assert!(dated.ends_with(" · Race 3 of 24") && dated.starts_with(&names::shown(45_802)));
+        assert_eq!(career_place(&career(None, None, None, None)), None);
+        let addons = |n| ListedCareer {
+            addon_count: n,
+            ..ListedCareer::default()
+        };
+        assert_eq!(addon_count(&addons(Some(0))).as_deref(), Some("No addons"));
+        assert_eq!(addon_count(&addons(Some(3))).as_deref(), Some("3 addons"));
+        assert_eq!(addon_count(&addons(None)), None);
+    }
 
     #[test]
     fn every_formula_1_team_has_a_colour_and_a_made_team_has_none() {

@@ -1704,5 +1704,8 @@
   "Important: the game waits until it's read": "Importante: el juego espera hasta que se lea",
   "Text with |, [ or ] can't go into the save yet. Leave those characters out.": "El texto con |, [ o ] aún no puede ir en la partida guardada. Quita esos caracteres.",
   "{date} · from {who}: {headline}": "{date} · de {who}: {headline}",
-  "Add to the inbox": "Añadir a la bandeja de entrada"
+  "Add to the inbox": "Añadir a la bandeja de entrada",
+  "Leave": "Salir",
+  "Race {round} of {races}": "Carrera {round} de {races}",
+  "Season {season} · Race {round} of {races}": "Temporada {season} · Carrera {round} de {races}"
 }
