@@ -725,6 +725,38 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_text_option_keeps_its_address_and_falls_back_to_its_default() {
+        let root = data("text");
+        let store = Store::new(&root);
+        let bridge = CoreOption::from_manifest(
+            &json!({ "id": "bridge", "type": "text", "default": "", "hidden": true }),
+            None,
+        )
+        .unwrap();
+        let options = Options {
+            root: root.clone(),
+            addons: vec![("swofty.multiplayer".into(), vec![bridge])],
+        };
+        assert_eq!(
+            options.values()["options"]["swofty.multiplayer"],
+            json!({ "bridge": "" })
+        );
+        let address = "http://127.0.0.1:47990/swofty/f1m/s3cret/options";
+        addons::set_option(&store, "swofty.multiplayer", "bridge", json!(address)).unwrap();
+        assert_eq!(
+            options.values()["options"]["swofty.multiplayer"],
+            json!({ "bridge": address })
+        );
+        assert!(options.set("swofty.multiplayer", "bridge", json!(7)).is_err());
+        addons::set_option(&store, "swofty.multiplayer", "bridge", json!(7)).unwrap();
+        assert_eq!(
+            options.values()["options"]["swofty.multiplayer"],
+            json!({ "bridge": "" })
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn get_gives_every_option_of_the_addons_on_and_post_sets_one_that_fits() {
         let root = data("answer");
         let options = routes(&root);

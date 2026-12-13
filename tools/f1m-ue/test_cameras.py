@@ -57,9 +57,31 @@ class Shots(unittest.TestCase):
         for h in out['helicams']:
             self.assertGreaterEqual(h['at'][2], cameras.HELICAM_HEIGHT)
 
+    def test_a_spline_camera_becomes_one_view_per_stretch_of_its_rail_standing_where_the_cars_are_watched_from(self):
+        rail = [[55000.0, -10000.0 + 100.0 * i, 800.0] for i in range(201)]
+        cam = camera('x_rc_1', rail[0], template='ProgressBasedSplineCamera')
+        cam['follows_spline'] = 'rail'
+        cam['components'] = {'CameraBehaviour_ProgressBasedSplineFollower': {
+            'Start point': gltf(LAP[0]), 'End point': gltf(LAP[50])}}
+        splines = {'rail': {'knots': [{'position': gltf(p)} for p in rail]}}
+        out = cameras.make([cam], LINE, splines)
+        names = [m['name'] for m in out['main']]
+        self.assertEqual(sorted(n for n in names if n.startswith('x_rc_1.')), [f'x_rc_1.{k}' for k in range(1, 6)])
+        shots = {m['name']: m for m in out['main']}
+        for k in range(1, 5):
+            self.assertLess(shots[f'x_rc_1.{k}']['at'][1], shots[f'x_rc_1.{k + 1}']['at'][1])
+            self.assertLess(math.atan2(shots[f'x_rc_1.{k}']['look'][1], shots[f'x_rc_1.{k}']['look'][0]),
+                            math.atan2(shots[f'x_rc_1.{k + 1}']['look'][1], shots[f'x_rc_1.{k + 1}']['look'][0]))
+        self.assertAlmostEqual(shots['x_rc_1.3']['at'][1], 0.0, delta=100.0)
+
+    def test_a_spline_camera_without_a_rail_stays_one_view_at_its_position(self):
+        cam = camera('x_rc_2', [55000.0, 0.0, 800.0], template='ProgressBasedSplineCamera')
+        out = cameras.make([cam], LINE, {})
+        self.assertEqual([m['name'] for m in out['main']], ['x_rc_2'])
+
     def test_a_short_stretch_goes_to_a_neighbour(self):
         samples = cameras.resample(LAP, True)
-        cams = [('a', [55000.0, 0.0, 0.0]), ('b', [-55000.0, 0.0, 0.0]), ('c', [0.0, 50500.0, 0.0])]
+        cams = [(n, p, p) for n, p in (('a', [55000.0, 0.0, 0.0]), ('b', [-55000.0, 0.0, 0.0]), ('c', [0.0, 50500.0, 0.0]))]
         spans = cameras.runs(samples, cams, True, 1e9)
         self.assertEqual(len(spans), 1)
         spans = cameras.runs(samples, cams, True, 1.0)

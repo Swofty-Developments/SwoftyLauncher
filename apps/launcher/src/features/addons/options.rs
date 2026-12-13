@@ -148,6 +148,12 @@ impl Shell {
             }
             OptionType::Choice => self.choice(&key, man, o, &value, locked, cx),
             OptionType::Slider => self.slider(&key, o, &value, locked, p, cx),
+            OptionType::Text => div()
+                .max_w(px(260.))
+                .text_size(px(12.))
+                .text_color(p.text_muted)
+                .child(o.text(&value))
+                .into_any_element(),
         };
         let (beside, under) = match wide {
             true => (None, Some(control)),
