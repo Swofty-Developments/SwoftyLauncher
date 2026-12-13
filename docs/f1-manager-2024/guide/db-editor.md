@@ -246,7 +246,21 @@ A person with seats in two series, such as an F1 reserve who races in F2, keeps 
 
 - **All saves** goes back to the list.
 
-Close the game before you save. While it runs, **Save** stops with `Close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace these changes.`
+While F1 Manager 2024 runs, the DB Editor only reads. A career opens, but nothing in it can be changed or saved:
+
+```text
+F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.
+```
+
+The buttons say `Close F1 Manager 2024 to edit`. When the game closes, editing carries on. If the game saved the open career meanwhile, the editor reads it again: `F1 Manager 2024 saved save1 while it was open, so the editor read it again.` With changes not yet saved, it asks instead, with **Reload** and **Keep editing my copy**:
+
+```text
+F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.
+```
+
+The command line stops with `close F1 Manager 2024 first: it keeps the career it has loaded and its next save would replace this one` while the game runs.
+
+<!-- TODO(docs): the career lane's 9cf882adc (save_editor/gate.rs: running_text, Gate::why, on_close, career_reread, career_gate_banner; the CLI's career.rs write). The read-only editor while the game runs is proven in the preview's run 20261213-040207-preview; the reload and the question after the game closes are not in a run yet, and there is no shot. -->
 
 The game's saves are in Steam Cloud. Steam uploads a saved change at its next sync, and the backups stay on this computer.
 
