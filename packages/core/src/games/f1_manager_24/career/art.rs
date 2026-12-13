@@ -165,27 +165,28 @@ pub fn wanted(db: &Db) -> Result<Wanted> {
     })
 }
 
-/// The key a team logo or a flag is found by: lowercase letters and digits only.
-pub fn plain_key(name: &str) -> String {
-    name.chars()
-        .map(fold)
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase()
+/// Countries whose flag the game keeps under another name, by their keys.
+const FLAG_NAMES: &[(&str, &str)] = &[
+    ("unitedkingdom", "britain"),
+    ("unitedstates", "usa"),
+    ("unitedarabemirates", "abudhabi"),
+];
+
+/// The key of a country's flag, from the country's `EnumName`.
+pub fn flag_key(country: &str) -> String {
+    let key = plain_key(country);
+    FLAG_NAMES
+        .iter()
+        .find(|(c, _)| *c == key)
+        .map_or(key, |(_, flag)| (*flag).to_owned())
 }
 
-fn fold(c: char) -> char {
-    match c {
-        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'Á' | 'À' | 'Â' | 'Ä' | 'Ã' | 'Å' => 'a',
-        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ø' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
-        'ñ' | 'Ñ' => 'n',
-        'ç' | 'Ç' => 'c',
-        'ß' => 's',
-        other => other,
-    }
+/// The key a team logo or a flag is found by: lowercase letters and digits only.
+pub fn plain_key(name: &str) -> String {
+    names::folded(name)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
 }
 
 /// A named face's file name as a key: `4K_FF_HD_TK_Adrian_Newey` and `Adrian_Newey_TN` are both `adrian_newey`.
@@ -432,7 +433,7 @@ impl Art {
             }
         }
         for (country, name) in &wanted.countries {
-            let key = plain_key(name);
+            let key = flag_key(name);
             if self.has(Kind::Flag, &key)
                 && let Some(bytes) = get(Kind::Flag, key, BADGE_SIDE)
             {
@@ -703,6 +704,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_countrys_flag_may_go_by_another_name() {
+        assert_eq!(flag_key("UnitedKingdom"), "britain");
+        assert_eq!(flag_key("UnitedStates"), "usa");
+        assert_eq!(flag_key("NewZealand"), "newzealand");
+    }
+
+    #[test]
     fn faces_logos_and_flags_sort_by_their_folders() {
         let ui = "F1Manager24/Content/UITextures/";
         let cases = [
@@ -915,6 +923,13 @@ mod tests {
             pictures.flags.len(),
             started.elapsed()
         );
+        let no_flag: Vec<&str> = w
+            .countries
+            .iter()
+            .filter(|(c, _)| !pictures.flags.contains_key(c))
+            .map(|(_, n)| n.as_str())
+            .collect();
+        eprintln!("countries without a flag: {no_flag:?}");
         if let Some(out) = std::env::var_os("F1M_ART_DUMP").map(PathBuf::from) {
             std::fs::create_dir_all(&out).unwrap();
             for id in [12, 102, 2, 197, 85] {

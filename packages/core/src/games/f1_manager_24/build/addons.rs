@@ -1,5 +1,6 @@
 //! The addons a build takes, in load order: what it needs of each one's `swofty.json`, its folder and its option
-//! values. [`Source`] is where they come from; [`Folder`] reads the game's addon folder itself.
+//! values, and the core's option values. [`Source`] is where they come from; [`Folder`] reads the game's addon folder
+//! itself.
 
 use std::path::{Path, PathBuf};
 
@@ -84,6 +85,16 @@ pub trait Source {
     /// The player's picks where addons conflict, by [`crate::games::Conflict::key`].
     fn picks(&self) -> super::records::Picks {
         super::records::Picks::default()
+    }
+
+    /// Runtime records the launcher adds itself: the DB Editor's texts for careers' mail.
+    fn strings(&self) -> Vec<super::records::Record> {
+        Vec::new()
+    }
+
+    /// The core's option values the player set, such as `startup_intro`.
+    fn core_options(&self) -> Map<String, Value> {
+        Map::new()
     }
 }
 
@@ -221,5 +232,21 @@ impl Source for Folder {
 
     fn picks(&self) -> super::records::Picks {
         crate::games::f1_manager_24::addons::Store::at(self.dir.clone()).picks()
+    }
+
+    fn strings(&self) -> Vec<super::records::Record> {
+        crate::games::f1_manager_24::career::strings::records(&self.dir)
+    }
+
+    fn core_options(&self) -> Map<String, Value> {
+        let set = self
+            .dir
+            .join(ADDON_DATA_DIR)
+            .join(crate::games::f1_manager_24::movies::CORE_ID)
+            .join(OPTIONS_FILE);
+        match crate::read_json::<Value>(&set) {
+            Ok(Value::Object(values)) => values,
+            _ => Map::new(),
+        }
     }
 }

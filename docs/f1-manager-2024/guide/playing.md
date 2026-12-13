@@ -15,10 +15,25 @@ Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STE
 
 ## Library
 
-**Library** lists the addons installed for F1 Manager 2024, in the order they load.
+**Library** lists the addons installed for F1 Manager 2024, in the order they load. The **Swofty** card above them holds the settings of Swofty Std itself:
+
+```text
+Swofty
+Settings of the Swofty Core that loads your F1 Manager 2024 addons
+
+Swofty startup intro                                                        On
+Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game starts.
+Another addon that replaces the startup movie takes its place. Applies the next time you press Play.
+```
+
+**Reset to defaults** shows once a setting is changed.
+
+With no addon installed, the Library says `No F1 Manager 2024 addons yet` and `Find addons for F1 Manager 2024 in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.`, with **Open Discover** and **Install addon…**.
 
 - **Install addon…**: **Choose a file…** for a zip, **Choose a folder…** for an addon folder. Dropping either on the launcher does the same. It needs a `swofty.json` whose `compat.game` is `"f1_manager_24"`. An F1 25 or Overcooked 2 addon is refused.
 - **On and off**: the switch on each addon.
+- **Settings**: select an addon. Its panel, beside the list or under its row in a narrow window, has its name, version, author and description, and its **SETTINGS**: its options, with `Changes apply the next time the game starts`, or `Changes apply once Hello Weekend is on` while it is off. **Reset to defaults** shows once one is changed. An addon with none says `Bahrain Reverse has no settings.` The values are kept in `addon-data/<id>/options.json`.
+- **Conflicts**: an addon that loses a [conflict](/f1-manager-2024/std/conflicts) says so on its row, such as `Its fastest lap banner is replaced by Hello Weekend's`, with **Use this one**.
 - **Open folder**: in the header, `$DATA/games/f1_manager_24/addons/`; in an addon's menu, that addon's folder.
 - **Uninstall**, in an addon's menu: removes the addon's folder. Its data folder, `addon-data/<id>/`, stays.
 
@@ -45,13 +60,23 @@ swofty games                                                     # every game, w
 
 **Play** builds the addons that are on, puts the build where the game loads mods from and starts the game:
 
-1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files.
+1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro) while that is on.
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
-3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
+3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
-Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. Steam runs the game's install script the first time, and Play gives up after 180 seconds with `F1 Manager 2024 didn't start within 180 s; check Steam for an update or a message waiting, then press Play again`.
+Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. A first start can take minutes: Steam's install script, Proton setting up its prefix, the game's activation and its shader compiles. Play waits 300 seconds, and up to 900 while Steam is still starting the game:
 
-While the game runs, the play bar shows **Running · 2 addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
+```text
+Steam is still starting F1 Manager 2024 after 300 s; waiting for it up to 900 s
+```
+
+Then it gives up with `F1 Manager 2024 didn't start within 900 s; if it starts later the launcher follows it, otherwise check Steam for an update or a message waiting, then press Play again`. A game that starts within 30 minutes after that shows as running, and the error goes away:
+
+```text
+play: F1 Manager 2024 started after Play gave up, pid 41234, session …/games/f1_manager_24/sessions/20261213-011500; following it
+```
+
+While the game runs, the play bar shows **Running · 2 addons on · pid 41234**, or **Running · No addons on · pid 41234**. The process it follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the `F1Manager24.exe` in the game folder starts.
 
 ```text [launcher log]
 std 1.0.0 (core 0.2.0)
@@ -66,7 +91,26 @@ Waiting for Steam to start F1 Manager 2024…
 F1 Manager 2024 started (pid 998724) after 7.1 s
 ```
 
-The addons' database changes and interface files go in `zzzz_swofty_P`; with a database change, it has a `.utoc` and a `.ucas` too. At the next Play, files already in place are kept and not written again. A mod of your own in the game's pak folders gets a line: `the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak`.
+The addons' database changes and interface files go in `zzzz_swofty_P`; with a database change, it has a `.utoc` and a `.ucas` too:
+
+```text [launcher log, a track addon]
+track names in en; a language switch takes effect at the next Play
+track: swofty.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
+database: 9 change(s) from swofty.f1m-bahrain-reverse
+files: F1Manager24/Content/Localization/Volta/en/Volta.locres
+packages: F1Manager24/Content/Database/Volta.uasset, F1Manager24/Content/Circuits/Sochi/Lvl_Sochi.umap, F1Manager24/Content/RaceSim/RaceTrackDataAsset.uasset, F1Manager24/Content/RaceSim/AutogeneratedRaceTrackDataAsset.uasset
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (1903578cab5e)
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.utoc (f4efe9c391fb)
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.ucas (6691dc2682f3)
+```
+
+At the next Play, files already in place are kept and not written again. A mod of your own in the game's pak folders gets a line: `the game's pak folders also have files the launcher leaves alone: SepangReplaceBahrain_P.pak`.
+
+On Linux the log also has:
+
+```text
+game arguments: -dx12 (on Linux F1 Manager 2024 runs on D3D12 through vkd3d-proton: its default D3D11 through DXVK crashes loading a race weekend)
+```
 
 `play --dry-run` shows the plan without changing anything:
 
@@ -78,7 +122,7 @@ ui: 23 files, 1 over the game's own
 swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
 keep …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (placed before)
 keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed before)
-start steam -applaunch 2591280 (…/.steam/steam)
+start steam -applaunch 2591280 -dx12 (…/.steam/steam)
 ```
 
 On Linux, F1 Manager 2024 only starts through Steam: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`.
@@ -102,7 +146,18 @@ Saved/Paks/                                   the launcher's files
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
 
-The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away.
+The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away. A change made while the game runs waits for it to close, and the **Library** says so:
+
+```text
+Applies when the game closes
+F1 Manager 2024 is running. The addon changes you made apply when it closes.
+```
+
+When the game starts during a build, its files stay as they were:
+
+```text
+F1 Manager 2024 started while the addons were being built; they apply when it closes
+```
 
 - It never writes, moves or deletes a file of the game's own, or a file it didn't place.
 - It writes each file under a temporary name ending in `.swofty-part`, then renames it.
@@ -114,7 +169,19 @@ The launcher applies the addons again after you turn one on or off, install or u
 
 **Remove addon files** takes every file the launcher placed back out of `Saved/Paks`, and the folder when it is empty. The game then loads only its own files and yours.
 
-Open **Settings → Game**. Under **F1 Manager 2024**, **Addon files** says how many files the launcher keeps. Press **Remove addon files**:
+Open **Settings → Game**. With F1 Manager 2024 picked, its group comes after **Starting the game** and before the **F1 25** settings, which show only when the launcher finds F1 25:
+
+```text
+F1 Manager 2024
+Addon files                                                           Remove addon files
+Swofty Launcher keeps 3 addon files in F1 Manager 2024's Saved folder in your app data, where the game
+loads mods from, so it has your addons however it starts. The game folder itself is never changed.
+Removing takes them out; Play or an addon change puts them back.
+```
+
+With no files placed, **Addon files** says `None kept yet. Turning an addon on or pressing Play puts them in F1 Manager 2024's Saved folder in your app data, where the game loads mods from. The game folder itself is never changed.` **Settings → Addons** says `Profiles are for F1 25. F1 Manager 2024 has one set of addons, which you turn on and off in its Library.`
+
+Press **Remove addon files**:
 
 ```text
 Remove addon files?
@@ -134,11 +201,11 @@ restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pa
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
-With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
+With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply, once the Swofty startup intro is off too. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 
-<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). Add prove4's SWOFTY Addons shot and a fresh dry-run's place lines when they land. -->
+<!-- TODO(docs): Saved/Paks from the lead's CONTRACT 2b decision and the launch lane's ac808d618 (PLACE = SavedPaks, saved_dir) and d4780e7a4 (Settings row, button and dialog); the Settings → Game order, the None row and the Profiles note from the polish lane's 97776e93c, the empty Library from ef5f1b416, No addons on from 371dbba52, the F1 25 group hidden without F1 25 from 80e538c8b, the addon panel and conflict lines from 061519a73 (sections.rs, game_addons.rs, play_bar/side.rs; not in a screenshot yet). The Play, dry-run and restore lines are from the launch lane's box run proof/launch/20261212-123554-launch (play-b.log without its three ~mods move lines, which only an earlier unreleased build's files cause; prove.log). The first-start wait (300 s, up to 900 s while Steam is still starting it, followed for 30 minutes after) is launch 688e65b5d. The `game arguments:` line and the track addon's lines are from the preview lane's run 143637 on feat 3df8d2cc3 (proof/preview/3df8d2cc3/play-143637.log, lines of its broadcast overlay addon left out). The dry-run's `-dx12` start line is from launch 8b691cf57's play.rs, not a run: replace it with the preview's final run's ~/preview-run/dry-run.log (copied into proof/preview/<commit>/). -->
 
 ## The SWOFTY menu
 
@@ -148,7 +215,7 @@ With Swofty Std in the build, the game's main menu has a **SWOFTY** button in it
 
 It opens the **SWOFTY** menu:
 
-- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once, until the game closes. To keep it, change it in the launcher. An addon that failed shows its error.
+- **Addons**: every addon that is on, with its version and author, and its options. A change to an option applies at once in that screen, until the game closes. To keep it, change it in the launcher. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
 - **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
@@ -158,7 +225,7 @@ It opens the **SWOFTY** menu:
 
 **LB** and **RB**, or **Q** and **E**, switch pages. **B** or **Esc** closes it. On the **Addons** page, up and down select an option, and left, right or **A** change it.
 
-<!-- TODO(docs): screenshots from proof/uicore/std-02 and std-05 (2026-12-12). The close button shows as a box there; retake once uicore's close-button fix (uncommitted lib/menu.js) is proven. -->
+<!-- TODO(docs): the main menu shot is proof/uicore/std-02 (2026-12-12); About is the uicore lane's run5 after 5588574d9 (proof/uicore/run5-05, cropped to the menu, which leaves out its debug line). Its Addons shot (02) shows the broadcast overlay, which stays out of the docs until swofty clears the DaniGu port: an Addons shot needs a run without it. -->
 
 ## Send Logs
 

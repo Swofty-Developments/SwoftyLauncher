@@ -9,6 +9,7 @@ use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::career::Career;
 use swofty_core::games::f1_manager_24::career::art::Art;
+use swofty_core::games::f1_manager_24::career::loc;
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
@@ -101,8 +102,9 @@ impl Shell {
         cx.notify();
     }
 
-    /// Reads the open career's faces, logos and flags from the player's copy of the game, off the UI thread. Without
-    /// a copy, or pictures in it, the page keeps its initials and team colours.
+    /// Reads the open career's faces, logos and flags, and the game's English text for its mail, from the player's copy
+    /// of the game, off the UI thread. Without a copy, or pictures in it, the page keeps its initials and team colours,
+    /// and mail its keys' words.
     fn career_read_pictures(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = self
             .games
@@ -112,6 +114,27 @@ impl Shell {
         else {
             return;
         };
+        let text_dir = dir.clone();
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { loc::load_game_text(&text_dir) })
+                .await;
+            this.update(cx, |this, cx| {
+                match read {
+                    Ok(n) => {
+                        crate::app::app_log::note(&format!("db editor: read {n} texts from the game"));
+                        if let Some(open) = this.save_editor.open.as_mut() {
+                            open.inbox.stale = true;
+                        }
+                    }
+                    Err(e) => crate::app::app_log::note(&format!("db editor: no texts from the game: {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         let Some(open) = self.save_editor.open.as_ref() else {
             return;
         };
@@ -264,11 +287,70 @@ impl Shell {
         let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut()) else {
             return;
         };
-        match career.swap_drivers(a, b) {
+        match career.swap_seats(a, b) {
             Ok(made) => {
                 if let Some(first) = made.first() {
                     let what = first.label.split(" (").next().unwrap_or_default().to_owned();
                     post(Notification::success(what), cx);
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
+    /// Adds a row to `section`: a copy of its row `from`, or a fresh one. A new person opens in the panel.
+    pub(crate) fn career_add_row(
+        &mut self,
+        section: &'static str,
+        from: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let people = open.people();
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        match career.add_row(section, from) {
+            Ok((row, made)) => {
+                if people {
+                    open.person = Some(row);
+                }
+                if let Some(first) = made.first() {
+                    post(Notification::success(first.label.clone()), cx);
+                }
+            }
+            Err(e) => post(Notification::warning(e.to_string()), cx),
+        }
+        self.career_reload(cx);
+    }
+
+    /// Takes the row `row` away from `section`, when the section allows it.
+    pub(crate) fn career_remove_row(&mut self, section: &'static str, row: i64, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let Some(career) = open.career.as_mut() else {
+            return;
+        };
+        match career.remove_row(section, row) {
+            Ok(made) => {
+                if open.person == Some(row) {
+                    open.person = None;
+                }
+                for list in open.compare.values_mut() {
+                    list.retain(|id| *id != row);
+                }
+                if let Some(first) = made.first() {
+                    post(Notification::success(first.label.clone()), cx);
                 }
             }
             Err(e) => post(Notification::warning(e.to_string()), cx),

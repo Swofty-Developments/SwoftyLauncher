@@ -3,19 +3,32 @@
 //! writes the save back, after a backup.
 
 pub mod art;
+pub mod calendar;
 pub mod db;
 pub mod edit;
+mod game_names;
+pub mod history;
+pub mod inbox;
+pub mod loc;
 pub mod names;
+pub mod news;
+mod person;
+#[cfg(test)]
+mod race_tests;
 pub mod sections;
+pub mod strings;
 #[cfg(test)]
 mod tests;
 mod transfer;
+pub mod weather;
 
 use std::path::{Path, PathBuf};
 
 pub use db::{Affinity, Cell, Column, Db, Page, Row, Table};
-pub use edit::{Change, Check, Edit, Hint};
-pub use sections::{CarStat, CellRef, CellView, FieldView, Kind, RowView, SECTIONS, TeamInfo, View};
+pub use edit::{Change, Check, Did, Edit, Hint, Writer};
+pub use sections::{
+    CarStat, CellRef, CellView, ChildView, FieldView, Kind, RowOps, RowView, Section, TeamInfo, View,
+};
 
 use super::saves::gvas::{Text, Value};
 use super::saves::{self, Meta, Save};
@@ -28,6 +41,7 @@ pub struct Career {
     db: Db,
     links: Vec<(String, i64, String)>,
     changes: Vec<Change>,
+    edits: usize,
     replaced: bool,
 }
 
@@ -45,6 +59,7 @@ impl Career {
             db,
             links,
             changes: Vec::new(),
+            edits: 0,
             replaced: false,
         })
     }
@@ -63,11 +78,18 @@ impl Career {
         &self.changes
     }
 
+    /// How many edits the player made since the save was opened or last written: one for each write that changed
+    /// anything, however many cells it moved.
+    pub fn edits(&self) -> usize {
+        self.edits
+    }
+
     /// Whether there is anything [`Career::save`] would write.
     pub fn dirty(&self) -> bool {
         self.replaced || !self.changes.is_empty()
     }
 
+    /// The rows of a section, or of a list under a row of one (`section/list/row`).
     pub fn view(&self, section: &str) -> Result<View> {
         sections::view(&self.db, section)
     }
@@ -85,28 +107,77 @@ impl Career {
         art::wanted(&self.db)
     }
 
-    /// Applies `edits` together, or none of them; gives the changes made, the cells that moved with them included.
-    pub fn apply(&mut self, edits: &[Edit]) -> Result<Vec<Change>> {
-        let label = |e: &Edit| format!("{} row {}: {}", e.table, e.rowid, e.column);
-        let made = edit::apply(&mut self.db, edits, &self.links, &label)?;
-        self.changes.extend(made.iter().cloned());
-        Ok(made)
-    }
-
-    /// Swaps the race seats of drivers `a` and `b`, of one series: each takes the other's team, seat, car number and
-    /// race engineer.
-    pub fn swap_drivers(&mut self, a: i64, b: i64) -> Result<Vec<Change>> {
-        let edits = transfer::swap(&self.db, a, b)?;
-        let label = format!(
-            "{} and {} swap seats",
-            transfer::name(&self.db, a),
-            transfer::name(&self.db, b)
-        );
-        let made = edit::apply(&mut self.db, &edits, &self.links, &|e: &Edit| {
-            format!("{label} ({}.{})", e.table, e.column)
+    /// Runs `change` as one write, with the work the game does after it (see [`sections`]), and keeps the changes
+    /// it made; gives what `change` returned and those changes. Nothing changes when it fails.
+    pub fn write<T>(&mut self, change: impl FnOnce(&mut Writer) -> Result<T>) -> Result<(T, Vec<Change>)> {
+        let (out, made) = edit::write(&mut self.db, &self.links, |w| {
+            let out = change(w)?;
+            sections::after(w)?;
+            Ok(out)
         })?;
         self.changes.extend(made.iter().cloned());
-        Ok(made)
+        self.edits += usize::from(!made.is_empty());
+        Ok((out, made))
+    }
+
+    /// Applies `edits` together, or none of them; gives the changes made, the cells that moved with them included.
+    pub fn apply(&mut self, edits: &[Edit]) -> Result<Vec<Change>> {
+        self.write(|w| {
+            for e in edits {
+                w.label(format!("{} row {}: {}", e.table, e.rowid, e.column));
+                w.set(e)?;
+            }
+            Ok(())
+        })
+        .map(|(_, made)| made)
+    }
+
+    /// Adds a row to a section, or to a list under a row of one (`section/list/row`): a copy of its row `from`, or
+    /// a fresh one. Gives the new row's id and the changes.
+    pub fn add_row(&mut self, section: &str, from: Option<i64>) -> Result<(i64, Vec<Change>)> {
+        self.write(|w| sections::add_row(w, section, from))
+    }
+
+    /// Takes the row `row` away from a section, or from a list under a row of one (`section/list/row`).
+    pub fn remove_row(&mut self, section: &str, row: i64) -> Result<Vec<Change>> {
+        self.write(|w| sections::remove_row(w, section, row))
+            .map(|(_, made)| made)
+    }
+
+    /// Why races can't be put on or taken off the current season's calendar now, or nothing when they can.
+    pub fn calendar_locked(&self) -> Result<Option<String>> {
+        calendar::locked(&self.db)
+    }
+
+    /// The tracks that can go on the current season's calendar, by name.
+    pub fn addable_tracks(&self) -> Result<Vec<(i64, String)>> {
+        calendar::addable(&self.db)
+    }
+
+    /// Puts `track` on the current season's calendar before its first race: on `day`, or on the free weekend
+    /// nearest its usual one.
+    pub fn add_race(&mut self, track: i64, day: Option<i64>) -> Result<Vec<Change>> {
+        self.write(|w| calendar::add(w, track, day)).map(|(_, made)| made)
+    }
+
+    /// Takes the race `race` off the current season's calendar before its first race.
+    pub fn remove_race(&mut self, race: i64) -> Result<Vec<Change>> {
+        self.write(|w| calendar::remove(w, race)).map(|(_, made)| made)
+    }
+
+    /// Swaps the seats of `a` and `b`, two people of one kind and one series: each takes the other's team, seat, car
+    /// number and race engineer pairing. When one of them has no seat, they take the other's, who becomes a free
+    /// agent.
+    pub fn swap_seats(&mut self, a: i64, b: i64) -> Result<Vec<Change>> {
+        let (label, edits) = transfer::swap(&self.db, a, b)?;
+        self.write(|w| {
+            for e in &edits {
+                w.label(format!("{label} ({}.{})", e.table, e.column));
+                w.set(e)?;
+            }
+            Ok(())
+        })
+        .map(|(_, made)| made)
     }
 
     /// Sets the cell `at` from text a player typed, read the way a field of `kind` reads; `label` names the change.
@@ -123,18 +194,11 @@ impl Career {
             column: at.column.clone(),
             value,
         };
-        let label = label.to_owned();
-        let made = edit::apply(
-            &mut self.db,
-            &[e],
-            &self.links,
-            &|e: &Edit| match e.column == at.column {
-                true => label.clone(),
-                false => format!("{label} ({})", e.column),
-            },
-        )?;
-        self.changes.extend(made.iter().cloned());
-        Ok(made)
+        self.write(|w| {
+            w.label(label);
+            w.set(&e)
+        })
+        .map(|(_, made)| made)
     }
 
     /// Sets a field of a section's row from typed text: `field` is the field's key, `row` the row's id.
@@ -155,6 +219,15 @@ impl Career {
             .target
             .clone()
             .ok_or_else(|| Error::Other(format!("{}: {} can't be changed here", r.label, f.label)))?;
+        if let Some(set) = sections::setter(&self.db, section, field)? {
+            let label = format!("{}: {}", r.label, f.label);
+            return self
+                .write(|w| {
+                    w.label(label);
+                    set(w, row, text)
+                })
+                .map(|(_, made)| made);
+        }
         let text = match (view.choices(at_row, i), f.kind) {
             (Some(choices), Kind::Choice) => choices
                 .iter()
@@ -194,6 +267,7 @@ impl Career {
     pub fn discard(&mut self) -> Result<()> {
         self.db = Db::open(&self.save.db)?;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = false;
         Ok(())
     }
@@ -225,6 +299,7 @@ impl Career {
         self.links = db.broken_links()?;
         self.db = db;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = true;
         Ok(())
     }
@@ -242,6 +317,7 @@ impl Career {
         let backup = saves::write(root, &self.path, &save)?;
         self.save = save;
         self.changes.clear();
+        self.edits = 0;
         self.replaced = false;
         Ok(backup)
     }

@@ -640,10 +640,10 @@ pub fn previous_edges(nodes: &mut [Node], edges: &[Edge], t: usize, last_race: u
     }
 }
 
-/// The pit lane mapping: the draft's, and then a point every metre to the exit, each with the lap point beside it.
+/// The pit lane mapping: the draft's, and then a point every metre on to [`mapping_end`], each with the lap point
+/// beside it. A draft mapping that already reaches the exit copy is the base's own and stays as it is.
 fn mapping(draft: &Draft, line: &Line, pos: &[[f64; 3]], t: usize, p: usize) -> Vec<PitMapping> {
     let mut out = draft.pit_lane_mapping.clone();
-    let end = line.pit_at[p - 2];
     let (mut s, mut near) = match out.last() {
         Some(m) => (
             line.arc(idx(m.pit_node), m.pit_distance as f64, false) + 1.0,
@@ -651,46 +651,66 @@ fn mapping(draft: &Draft, line: &Line, pos: &[[f64; 3]], t: usize, p: usize) -> 
         ),
         None => (line.pit_at[1], None),
     };
-    let lap_nodes: Vec<usize> = (0..t).collect();
-    let sample = |s: f64, near: &mut Option<f64>| {
-        let (pn, pd) = line.at_pit_arc(s);
-        let q = world(pos, line, &position((pn, pd, 0.0)));
-        let window: Vec<usize> = match *near {
-            Some(at) => lap_nodes
-                .iter()
-                .copied()
-                .filter(|&k| {
-                    let ahead = (line.lap_at[k] - at).rem_euclid(line.lap);
-                    ahead < 400.0 || ahead > line.lap - 100.0
-                })
-                .collect(),
-            None => lap_nodes.clone(),
-        };
-        let (tn, td, _, away) = match window.is_empty() {
-            true => project(pos, &lap_nodes, true, q),
-            false => project_on(pos, &window, t, q),
-        };
-        *near = Some(line.arc(tn, td, false));
-        PitMapping {
-            pit_node: pn as i32,
-            track_node: tn as i32,
-            pit_distance: pd as f32,
-            track_distance: td as f32,
-            off_track: away as f32,
-            intersect: (away < BESIDE) as u8,
-        }
-    };
+    if s - 1.0 + 1e-3 >= line.pit_at[p - 2] {
+        return out;
+    }
+    let end = mapping_end(line, p);
     while s <= end + 1e-6 {
-        out.push(sample(s, &mut near));
+        out.push(pit_point(pos, line, t, p, s, &mut near));
         s += 1.0;
     }
-    if out
-        .last()
-        .is_none_or(|m| end - line.arc(idx(m.pit_node), m.pit_distance as f64, false) > 1e-3)
-    {
-        out.push(sample(end, &mut near));
-    }
     out
+}
+
+/// Where a pit lane mapping must run to: a metre past the last pit node, counted in whole metres from the entry
+/// copy. The game reads the entry `floor(x)` and the one after it for a car `x` metres past the entry copy, with no
+/// bounds check, so a mapping that stops at the exit copy is read past its end by a car finishing the pit lane.
+pub(super) fn mapping_end(line: &Line, p: usize) -> f64 {
+    line.pit_at[1] + (line.pit_at[p - 1] - line.pit_at[1]).floor() + 1.0
+}
+
+/// The pit lane mapping entry `s` metres along the pit lane: the lap point beside it, looked for around `near` (the
+/// lap arc of the entry before), and how far to the side the pit lane is. Past the last pit node the point is that
+/// node's.
+pub(super) fn pit_point(
+    pos: &[[f64; 3]],
+    line: &Line,
+    t: usize,
+    p: usize,
+    s: f64,
+    near: &mut Option<f64>,
+) -> PitMapping {
+    let last = line.pit_at[p - 1];
+    let (pn, pd) = match s > last {
+        true => (t + p - 1, s - last),
+        false => line.at_pit_arc(s),
+    };
+    let q = world(pos, line, &position((pn, pd.min(line.seg_len(pn)), 0.0)));
+    let lap_nodes: Vec<usize> = (0..t).collect();
+    let window: Vec<usize> = match *near {
+        Some(at) => lap_nodes
+            .iter()
+            .copied()
+            .filter(|&k| {
+                let ahead = (line.lap_at[k] - at).rem_euclid(line.lap);
+                ahead < 400.0 || line.lap - ahead < 100.0 + line.lap_len[k]
+            })
+            .collect(),
+        None => lap_nodes.clone(),
+    };
+    let (tn, td, side, away) = match window.is_empty() {
+        true => project(pos, &lap_nodes, true, q),
+        false => project_on(pos, &window, t, q),
+    };
+    *near = Some(line.arc(tn, td, false));
+    PitMapping {
+        pit_node: pn as i32,
+        track_node: tn as i32,
+        pit_distance: pd as f32,
+        track_distance: td as f32,
+        off_track: side as f32,
+        intersect: (away < BESIDE) as u8,
+    }
 }
 
 /// [`project`] onto the lap segments starting at `nodes`.

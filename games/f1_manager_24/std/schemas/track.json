@@ -184,7 +184,7 @@
       }
     },
     "art": {
-      "description": "Pictures in the addon (paths from the addon's folder). Each left out keeps the slot's own.",
+      "description": "Pictures in the addon (paths from the addon's folder). A flag left out is the stock flag of `country`, else of the base track; a thumbnail or header left out is the base track's photo (the slot's own when the track has `levels`); a loading picture left out keeps the slot's own.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
