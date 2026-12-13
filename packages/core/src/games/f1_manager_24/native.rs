@@ -420,6 +420,62 @@ pub struct Grant {
     pub log: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
+    /// The game folder the launcher wrote it for, canonical where it could be; a grant that names another folder (one
+    /// copied along with its folder) arms nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// The launcher process that wrote it; a grant whose owner no longer runs, or that names none, is left over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
+}
+
+impl Grant {
+    /// Whether the launcher wrote it for the copy in `game_dir`: both folders the same once canonical when both are
+    /// there, else the same text. A grant that names no folder is for none.
+    pub fn is_for(&self, game_dir: &Path) -> bool {
+        let Some(game) = self.game.as_deref() else {
+            return false;
+        };
+        match (std::fs::canonicalize(game), std::fs::canonicalize(game_dir)) {
+            (Ok(named), Ok(here)) => named == here,
+            _ => game == game_dir.display().to_string(),
+        }
+    }
+}
+
+/// A launcher process, by its pid and when it started, so a pid the system gave again to another process doesn't
+/// pass for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    pub pid: u32,
+    /// When it started, in Unix milliseconds.
+    pub started: i64,
+}
+
+/// How far apart two reads of one process's start time may be.
+const OWNER_SLACK_MS: i64 = 5_000;
+
+impl Owner {
+    /// This process, where the system shows when it started, read once.
+    pub fn current() -> Option<Owner> {
+        static CURRENT: std::sync::OnceLock<Option<Owner>> = std::sync::OnceLock::new();
+        CURRENT.get_or_init(|| Owner::of(std::process::id())).clone()
+    }
+
+    fn of(pid: u32) -> Option<Owner> {
+        let at = crate::platform::process::started_at(pid)?;
+        let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+        Some(Owner {
+            pid,
+            started: i64::try_from(ms).ok()?,
+        })
+    }
+
+    /// Whether it still runs: its pid runs, and that process started when this one did.
+    pub fn alive(&self) -> bool {
+        crate::platform::process::alive(self.pid)
+            && Owner::of(self.pid).is_some_and(|o| (o.started - self.started).abs() <= OWNER_SLACK_MS)
+    }
 }
 
 /// The copy's `session.json`.
@@ -468,6 +524,8 @@ pub fn grant(capabilities: &[&str], room: Option<&str>, now: i64, life: i64) -> 
         capabilities: caps,
         log: None,
         room: room.map(str::to_owned),
+        game: None,
+        owner: None,
     })
 }
 
@@ -495,7 +553,10 @@ pub fn write_grant(
     now: i64,
     life: i64,
 ) -> Result<Grant> {
-    let g = grant(capabilities, room, now, life)?;
+    let mut g = grant(capabilities, room, now, life)?;
+    let canonical = std::fs::canonicalize(game_dir).unwrap_or_else(|_| game_dir.to_owned());
+    g.game = Some(canonical.display().to_string());
+    g.owner = Owner::current();
     write_grant_file(game_dir, &g)?;
     Ok(g)
 }
@@ -515,6 +576,13 @@ pub fn read_grant(game_dir: &Path) -> Option<Grant> {
     crate::read_json(&grant_path(game_dir)).ok()
 }
 
+/// The copy's session grant while a live session holds it: it reads, it was not issued after `now` (beyond the
+/// same 5 minutes of clock skew a start allows), it has not expired, and it grants at least one capability. The build
+/// arms the multiplayer addon's `native` list only then.
+pub fn live_grant(game_dir: &Path, now: i64) -> Option<Grant> {
+    read_grant(game_dir).filter(|g| g.issued <= now + 300 && g.expires > now && !g.capabilities.is_empty())
+}
+
 /// Writes `session.json` for a start the launcher makes at `now` with the session folder `session`: the grant the
 /// multiplayer module wrote for this start, when one was written within [`GRANT_PICKUP`] and hasn't expired, else
 /// a grant of nothing; either way naming `session` for the core's log. Gives its path, for the start to take out
@@ -524,7 +592,10 @@ pub fn start_session(game_dir: &Path, session: &Path, now: i64) -> Result<PathBu
         .filter(|g| g.issued <= now + 300 && now - g.issued <= GRANT_PICKUP && g.expires > now);
     let mut g = match kept {
         Some(g) => g,
-        None => grant(&[], None, now, GRANT_LIFE)?,
+        None => Grant {
+            owner: Owner::current(),
+            ..grant(&[], None, now, GRANT_LIFE)?
+        },
     };
     g.log = Some(game_path(session));
     write_grant_file(game_dir, &g)
@@ -537,6 +608,14 @@ pub fn stale_grant(game_dir: &Path, now: i64) -> bool {
     grant_path(game_dir).is_file()
         && read_grant(game_dir)
             .is_none_or(|g| now - g.issued > GRANT_PICKUP || g.issued > now + 300 || g.expires <= now)
+}
+
+/// Whether the copy's session grant names no launcher that still runs: its owner is missing or unreadable, or has
+/// exited. Only the launcher that wrote a grant takes it out, so such a grant is one a launcher that closed left; any
+/// process may take it out, and none takes out the grant of a launcher that runs.
+pub fn ownerless_grant(game_dir: &Path) -> bool {
+    grant_path(game_dir).is_file()
+        && read_grant(game_dir).is_none_or(|g| g.owner.as_ref().is_none_or(|o| !o.alive()))
 }
 
 /// Steam launch options with Wine loading the game folder's `version.dll` before its own: `WINEDLLOVERRIDES` as

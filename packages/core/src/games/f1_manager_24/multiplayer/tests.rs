@@ -289,6 +289,109 @@ fn a_room_from_the_first_published_module_leaves_the_db_editor_as_it_was() {
 }
 
 #[test]
+fn a_room_arms_native_only_through_a_grant_while_its_live_session_starts_or_runs() {
+    use super::grant::{self, Opened, Window};
+    use crate::games::f1_manager_24::native;
+    let game = temp("mp-native-grant").join("game");
+    let needed = [
+        "career.live",
+        "career.flow",
+        "career.humans",
+        "race.read",
+        "race.control",
+        "race.puppet",
+    ];
+    let listed: Vec<String> = needed.iter().map(|c| (*c).to_owned()).collect();
+    let ask =
+        |room: &str| json!({ "op": "native.grant", "capabilities": needed, "room": room, "life_s": 43200 });
+    let now = 1_800_000_000;
+    let window = Window::default();
+    assert!(grant::answer(&json!({ "op": "saves.list" }), &window, &listed, now).is_none());
+    let refused = grant::answer(&ask("F1-ABC123"), &window, &listed, now)
+        .unwrap()
+        .unwrap_err();
+    assert!(refused.contains("no room session"), "{refused}");
+
+    let published: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",
+        "career_key": "K1", "slot": "/saves/save1.sav", "team": 2, "team_name": "Ferrari", "version": 3,
+        "members": [], "warnings": [], "status": "", "at": 0, "host_edits": true, "room_addons": true,
+    }))
+    .unwrap();
+    assert!(!published.live);
+    assert_eq!(
+        Opened::of(Some(&published), &game),
+        None,
+        "a module that doesn't run live sessions opens nothing"
+    );
+    window.open(Opened::of(Some(&published), &game));
+    assert!(
+        grant::answer(&ask("F1-ABC123"), &window, &listed, now)
+            .unwrap()
+            .is_err()
+    );
+    assert!(native::read_grant(&game).is_none());
+
+    let mut live = published.clone();
+    live.live = true;
+    window.open(Opened::of(Some(&live), &game));
+    let got = grant::answer(&ask("F1-ABC123"), &window, &listed, now)
+        .unwrap()
+        .unwrap();
+    let g = native::read_grant(&game).unwrap();
+    assert_eq!(got["nonce"], g.nonce.as_str());
+    assert_eq!(got["expires"], now + native::GRANT_LIFE);
+    assert_eq!(
+        g.capabilities,
+        ["career.live", "career.humans", "race.control", "race.puppet"],
+        "the grant carries the session-scoped ones; arm.json arms the rest of the list"
+    );
+    assert_eq!(g.room.as_deref(), Some("F1-ABC123"));
+    assert!(g.is_for(&game));
+
+    let other = grant::answer(&ask("F1-XYZ999"), &window, &listed, now)
+        .unwrap()
+        .unwrap_err();
+    assert!(other.contains("F1-ABC123"), "{other}");
+    let fewer = &listed[..5];
+    let unlisted = grant::answer(&ask("F1-ABC123"), &window, fewer, now)
+        .unwrap()
+        .unwrap_err();
+    assert!(unlisted.contains("race.puppet"), "{unlisted}");
+    let phase_1 = grant::answer(&ask("F1-ABC123"), &window, &[], now)
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        phase_1.contains("doesn't list"),
+        "an addon with no native list arms nothing: {phase_1}"
+    );
+    let read_only = json!({ "op": "native.grant", "capabilities": ["race.read"], "room": "F1-ABC123" });
+    assert!(grant::answer(&read_only, &window, &listed, now).unwrap().is_err());
+
+    let revoked = grant::answer(&json!({ "op": "native.revoke" }), &window, &listed, now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(revoked["revoked"], true);
+    assert!(native::read_grant(&game).is_none());
+
+    grant::answer(&ask("F1-ABC123"), &window, &listed, now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(window.end(), ["took the room session's native grant out"]);
+    assert!(
+        native::read_grant(&game).is_none(),
+        "the session's end takes it out"
+    );
+    assert!(
+        grant::answer(&ask("F1-ABC123"), &window, &listed, now)
+            .unwrap()
+            .is_err(),
+        "and no grant is written after it"
+    );
+    assert!(window.end().is_empty());
+}
+
+#[test]
 fn a_room_and_a_look_from_the_first_published_module_have_no_room_addons() {
     let room: Room = serde_json::from_value(json!({
         "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",

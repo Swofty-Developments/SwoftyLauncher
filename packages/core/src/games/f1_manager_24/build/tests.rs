@@ -178,11 +178,7 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
     let bridged = |url: Option<&str>| {
         build(
             &build_dir(&t.data()),
-            &super::addons::Bridged {
-                source: &Folder::new(&t.data()),
-                url: url.map(str::to_owned),
-                home: None,
-            },
+            &super::addons::Bridged::new(&Folder::new(&t.data()), url.map(str::to_owned), None, false),
             &FakeStock::pages(),
             &game("stock 1"),
             &std_of(Some(&core)),
@@ -220,6 +216,139 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
 }
 
 #[test]
+fn the_room_addons_native_list_counts_only_with_a_live_grant_and_other_addons_keep_theirs() {
+    let t = Tree::new("live-native");
+    let core = t.core();
+    let mp = crate::games::f1_manager_24::multiplayer::ADDON_ID;
+    t.addon(mp, "ui".into(), json!({ "native": ["career.live", "race.read"] }));
+    t.addon("swofty.reader", "ui".into(), json!({ "native": ["race.read"] }));
+    t.enable(&[mp, "swofty.reader"]);
+    let folder = Folder::new(&t.data());
+    let built = |live: bool| {
+        let source = super::addons::Bridged::new(&folder, None, None, live);
+        let b = build(
+            &build_dir(&t.data()),
+            &source,
+            &FakeStock::pages(),
+            &game("stock 1"),
+            &std_of(Some(&core)),
+        )
+        .unwrap();
+        (b, source.held())
+    };
+    let reader = ("swofty.reader".to_owned(), vec!["race.read".to_owned()]);
+    let (plain, held) = built(false);
+    assert_eq!(
+        plain.native,
+        std::slice::from_ref(&reader),
+        "no grant: the room addon arms nothing"
+    );
+    assert_eq!(held, ["career.live", "race.read"]);
+    let (live, held) = built(true);
+    assert!(!live.reused, "a live start never reuses a plain build");
+    assert!(held.is_empty());
+    assert_eq!(
+        live.native,
+        [
+            (mp.to_owned(), vec!["career.live".to_owned(), "race.read".into()]),
+            reader.clone()
+        ]
+    );
+    let (again, _) = built(false);
+    assert!(!again.reused, "nor a plain start a live build");
+    assert_eq!(again.native, [reader]);
+
+    t.addon(mp, "ui".into(), json!({}));
+    let (none, held) = built(false);
+    assert!(held.is_empty(), "a room addon with no native list holds nothing");
+    assert_eq!(none.native.len(), 1);
+}
+
+#[test]
+fn a_build_arms_the_room_addon_only_with_a_fresh_grant_for_its_game_folder() {
+    use crate::games::f1_manager_24::native;
+    let t = Tree::new("room-armed");
+    let game = t.0.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    let now = 1_800_000_000;
+    assert!(room_armed(&game, now).is_none(), "no grant");
+
+    let g = native::write_grant(&game, &["career.live"], Some("F1-ABC123"), now, 3600).unwrap();
+    assert!(g.is_for(&game));
+    assert_eq!(
+        g.game.as_deref(),
+        Some(
+            std::fs::canonicalize(&game)
+                .unwrap()
+                .display()
+                .to_string()
+                .as_str()
+        ),
+        "the folder is kept canonical"
+    );
+    assert_eq!(g.owner, native::Owner::current());
+    assert_eq!(
+        room_armed(&game, now + 5).unwrap().nonce,
+        g.nonce,
+        "a fresh grant"
+    );
+    assert!(
+        room_armed(&game, now + native::GRANT_PICKUP + 1).is_none(),
+        "a grant no start picked up in time is stale"
+    );
+    assert!(room_armed(&game, now + 3600).is_none(), "an expired one");
+
+    let other = t.0.join("other");
+    std::fs::create_dir_all(native::native_dir(&other)).unwrap();
+    std::fs::copy(native::grant_path(&game), native::grant_path(&other)).unwrap();
+    assert!(
+        room_armed(&other, now + 5).is_none(),
+        "a grant written for another game folder"
+    );
+    let plain = native::grant(&["career.live"], None, now, 3600).unwrap();
+    crate::write_json(&native::grant_path(&other), &plain).unwrap();
+    assert!(
+        room_armed(&other, now + 5).is_none(),
+        "nor one that names no folder"
+    );
+
+    native::write_grant(&game, &[], None, now, 3600).unwrap();
+    assert!(room_armed(&game, now + 5).is_none(), "an empty grant");
+    std::fs::write(native::grant_path(&game), b"{ not json").unwrap();
+    assert!(room_armed(&game, now + 5).is_none(), "an unreadable one");
+
+    native::write_grant(&game, &["race.puppet"], None, now, 3600).unwrap();
+    assert!(room_armed(&game, now + 5).is_some());
+    assert!(native::revoke_grant(&game).unwrap());
+    assert!(room_armed(&game, now + 5).is_none(), "revoked");
+
+    native::write_grant(&game, &["race.puppet"], None, now, 3600).unwrap();
+    let slashed = PathBuf::from(format!("{}/", game.display()));
+    assert!(
+        room_armed(&slashed, now + 5).is_some(),
+        "a trailing slash names the same folder"
+    );
+    #[cfg(unix)]
+    {
+        let link = t.0.join("library-link");
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        assert!(
+            room_armed(&link, now + 5).is_some(),
+            "nor does a library reached through a symlink deny a real session"
+        );
+    }
+    let gone = native::Grant {
+        game: Some(t.0.join("gone").display().to_string()),
+        ..native::read_grant(&game).unwrap()
+    };
+    crate::write_json(&native::grant_path(&game), &gone).unwrap();
+    assert!(
+        room_armed(&game, now + 5).is_none(),
+        "a grant naming a folder that isn't there falls back to the text, and denies"
+    );
+}
+
+#[test]
 fn the_registry_carries_the_home_data_and_the_pak_its_pictures() {
     let t = Tree::new("home");
     let core = t.core();
@@ -244,11 +373,7 @@ fn the_registry_carries_the_home_data_and_the_pak_its_pictures() {
     });
     let built = build(
         &build_dir(&t.data()),
-        &super::addons::Bridged {
-            source: &Folder::new(&t.data()),
-            url: None,
-            home: Some(home),
-        },
+        &super::addons::Bridged::new(&Folder::new(&t.data()), None, Some(home), false),
         &FakeStock::pages(),
         &game("stock 1"),
         &std_of(Some(&core)),

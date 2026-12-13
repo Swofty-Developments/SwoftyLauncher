@@ -142,6 +142,11 @@ pub(super) fn written(request: &Value) -> std::result::Result<Save, String> {
     Ok(save)
 }
 
+/// The multiplayer addon's `swofty.json` as the launcher builds it in.
+pub(super) fn manifest() -> &'static str {
+    FILES[0].1
+}
+
 /// Answers the module's request `{"op": ...}`.
 pub(super) fn answer(request: &Value) -> std::result::Result<Value, String> {
     match request.get("op").and_then(Value::as_str).unwrap_or_default() {

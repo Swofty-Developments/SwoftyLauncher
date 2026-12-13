@@ -653,7 +653,7 @@ pub fn tidy_with(
     let Some(copy) = copy else {
         return lines;
     };
-    if native::stale_grant(copy, crate::catalog::now_secs()) {
+    if native::stale_grant(copy, crate::catalog::now_secs()) || native::ownerless_grant(copy) {
         match native::revoke_grant(copy) {
             Ok(_) => lines.push(format!(
                 "took the session grant a start left out of {}",

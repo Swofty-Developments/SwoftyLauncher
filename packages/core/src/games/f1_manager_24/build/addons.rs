@@ -3,6 +3,7 @@
 //! itself.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -106,16 +107,54 @@ pub trait Source {
     }
 }
 
-/// Another source with the options bridge URL `url` and the launcher's home data `home`.
+/// Another source with the options bridge URL `url` and the launcher's home data `home`, which leaves out the
+/// multiplayer room addon's `native` list unless a room session holds a live grant (`live`,
+/// [`super::super::native::live_grant`]).
 pub struct Bridged<'a> {
     pub source: &'a dyn Source,
     pub url: Option<String>,
     pub home: Option<super::super::home::Home>,
+    pub live: bool,
+    held: Mutex<Vec<String>>,
+}
+
+impl<'a> Bridged<'a> {
+    pub fn new(
+        source: &'a dyn Source,
+        url: Option<String>,
+        home: Option<super::super::home::Home>,
+        live: bool,
+    ) -> Bridged<'a> {
+        Bridged {
+            source,
+            url,
+            home,
+            live,
+            held: Mutex::default(),
+        }
+    }
+
+    /// The native capabilities the multiplayer room addon asked for that the last [`Source::on`] left out: all of
+    /// them without a live grant.
+    pub fn held(&self) -> Vec<String> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 impl Source for Bridged<'_> {
     fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
-        self.source.on()
+        let (mut on, dropped) = self.source.on();
+        let mut held = Vec::new();
+        if !self.live {
+            for a in on
+                .iter_mut()
+                .filter(|a| a.id == super::super::multiplayer::ADDON_ID)
+            {
+                held = std::mem::take(&mut a.native);
+            }
+        }
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = held;
+        (on, dropped)
     }
 
     fn picks(&self) -> super::records::Picks {

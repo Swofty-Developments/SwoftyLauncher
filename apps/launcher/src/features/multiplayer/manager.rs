@@ -976,11 +976,12 @@ impl Shell {
     }
 }
 
-/// Gets the room ready before the launcher starts F1 Manager 2024 for it from the data folder `root`, off the UI
-/// thread: exactly the room's addons on for the session, the room's save synced and in the list the game reads at
-/// start, the player's own autosave kept aside, and the in-game page's bridge. Refused, before anything changes, when
-/// a room addon isn't installed at the room's version.
-pub(crate) fn before_start(root: &Path) -> Result<(), String> {
+/// Gets the room ready before the launcher starts F1 Manager 2024 for it from the data folder `root` in the copy
+/// `copy`, off the UI thread: exactly the room's addons on for the session, the room's save synced and in the list the
+/// game reads at start, the player's own autosave kept aside, and the in-game page's bridge; a module that runs live
+/// sessions may ask for the copy's native grant until [`session_over`]. Refused, before anything changes, when a room
+/// addon isn't installed at the room's version.
+pub(crate) fn before_start(root: &Path, copy: &Path) -> Result<(), String> {
     let client = mp::loaded();
     let set: Vec<AddonAt> = client
         .as_ref()
@@ -992,7 +993,7 @@ pub(crate) fn before_start(root: &Path) -> Result<(), String> {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
     }
-    for line in client.map(|c| c.session_start()).unwrap_or_default() {
+    for line in client.map(|c| c.session_start(copy)).unwrap_or_default() {
         note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
     }
     Ok(())
