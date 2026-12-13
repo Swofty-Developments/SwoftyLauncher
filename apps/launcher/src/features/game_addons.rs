@@ -445,7 +445,8 @@ pub(crate) struct ConflictLine {
 
 /// A line for each conflict the addon `id` loses, with Use this one, and for each one it has because the player
 /// picked it, with Undo pick. A track slot two addons take shows on both, since only one of the tracks is in the
-/// game. The line names the target in words.
+/// game. The line names the target in words, and another addon by its name, with its id when the name is `id`'s
+/// own.
 pub(crate) fn conflict_lines(
     conflicts: &[Conflict],
     id: &str,
@@ -453,6 +454,15 @@ pub(crate) fn conflict_lines(
 ) -> Vec<ConflictLine> {
     let mine =
         |c: &&Conflict| c.lost_by(id) || (c.winner == id && (c.by == Won::Pick || c.registry == "track"));
+    let own_name = name_of(id);
+    let name_of = |addon: &str| {
+        let name = name_of(addon);
+        if addon != id && name == own_name {
+            format!("{name} ({addon})")
+        } else {
+            name
+        }
+    };
     conflicts
         .iter()
         .filter(mine)
@@ -696,6 +706,29 @@ mod tests {
             }]
         );
         assert!(conflict_lines(&conflicts, "someone.else", &name).is_empty());
+    }
+
+    #[test]
+    fn a_claimant_with_the_rows_own_name_is_named_with_its_id() {
+        let slot = Conflict {
+            registry: "track".into(),
+            target: "sochi".into(),
+            addons: vec!["swofty.f1m-bahrain-reverse".into(), "twilight.f1m-bahrain-reverse".into()],
+            winner: "twilight.f1m-bahrain-reverse".into(),
+            by: Won::LoadOrder,
+        };
+        let name = |_: &str| "Bahrain Reverse".to_owned();
+        let conflicts = [slot];
+        assert_eq!(
+            conflict_lines(&conflicts, "swofty.f1m-bahrain-reverse", &name)[0].text,
+            "Not in the game: Bahrain Reverse (twilight.f1m-bahrain-reverse) takes the Sochi track slot too. Turn one \
+             of them off"
+        );
+        assert_eq!(
+            conflict_lines(&conflicts, "twilight.f1m-bahrain-reverse", &name)[0].text,
+            "Bahrain Reverse (swofty.f1m-bahrain-reverse) takes the Sochi track slot too and is not in the game. Turn \
+             one of them off"
+        );
     }
 
     #[test]
