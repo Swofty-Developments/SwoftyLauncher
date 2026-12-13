@@ -13,12 +13,13 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace render::d3d12 {
 namespace {
 
 struct Hooks {
-    safetyhook::InlineHook cbv, dsv, copy, copy_simple, root, pso, map, unmap, draw, indexed, indirect;
+    safetyhook::InlineHook cbv, dsv, copy, copy_simple, root, pso, map, unmap, draw, indexed, indirect, signature, clear;
 };
 
 struct Descriptor {
@@ -55,10 +56,45 @@ struct Writes {
     }
 };
 
+enum class EventKind { writes, clear, copy, unknown };
+
+struct Event {
+    EventKind kind;
+    ID3D12Resource *depth;
+    ID3D12Resource *copy = nullptr;
+    Writes writes{};
+};
+
 struct List {
     ID3D12Resource *target = nullptr;
-    ID3D12Resource *copy_source = nullptr, *copy = nullptr;
-    std::unordered_map<ID3D12Resource *, Writes> writes;
+    std::vector<Event> events;
+
+    Writes &pending_writes()
+    {
+        if (events.empty() || events.back().kind != EventKind::writes || events.back().depth != target)
+            events.push_back({EventKind::writes, target});
+        return events.back().writes;
+    }
+};
+
+struct DepthGeneration {
+    ID3D12CommandQueue *queue = nullptr;
+    uint64_t clear_submit = 0;
+    bool unknown = true;
+    std::optional<Coefficients> projection;
+
+    void add(ID3D12CommandQueue *writer_queue, const Writes &writes)
+    {
+        if (writes.recognized == 0 && !writes.unknown_pipeline && !writes.unknown_root &&
+            !writes.unknown_cbv && !writes.unknown_mapping)
+            return;
+        if (queue != writer_queue || writes.mixed || writes.unknown_pipeline || writes.unknown_root ||
+            writes.unknown_cbv || writes.unknown_mapping || !writes.projection ||
+            (projection && *projection != *writes.projection))
+            unknown = true;
+        if (writes.projection)
+            projection = writes.projection;
+    }
 };
 
 Hooks hooks;
@@ -71,7 +107,9 @@ std::unordered_map<ID3D12RootSignature *, TableSlot> roots;
 std::unordered_map<ID3D12PipelineState *, bool> pipelines;
 std::unordered_map<ID3D12CommandList *, List> command_lists;
 uint64_t submitted = 0;
-unsigned trace_left = 200;
+unsigned trace_left = 0;
+std::unordered_map<ID3D12CommandSignature *, bool> indirect_draws;
+std::unordered_map<ID3D12Resource *, DepthGeneration> generations;
 
 void put(SIZE_T at, Descriptor value)
 {
@@ -290,7 +328,7 @@ std::optional<Coefficients> read_projection(Descriptor cbv)
     return {};
 }
 
-void record_draw(ID3D12GraphicsCommandList *list)
+void record_draw(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *indirect = nullptr)
 {
     if (!enabled)
         return;
@@ -298,7 +336,14 @@ void record_draw(ID3D12GraphicsCommandList *list)
     auto found = command_lists.find(list);
     if (found == command_lists.end() || !found->second.target)
         return;
-    auto &writes = found->second.writes[found->second.target];
+    auto &writes = found->second.pending_writes();
+    if (indirect) {
+        auto signature = indirect_draws.find(indirect);
+        if (signature == indirect_draws.end() || !signature->second) {
+            ++writes.unknown_pipeline;
+            return;
+        }
+    }
     GraphicsBindings state;
     if (!graphics_bindings(list, state)) {
         ++writes.unknown_pipeline;
@@ -343,17 +388,49 @@ void STDMETHODCALLTYPE indexed(ID3D12GraphicsCommandList *list, UINT indices, UI
     hooks.indexed.call<void>(list, indices, n, first, base, start);
 }
 
+HRESULT STDMETHODCALLTYPE create_signature(ID3D12Device *device, const D3D12_COMMAND_SIGNATURE_DESC *desc,
+                                           ID3D12RootSignature *root, REFIID iid, void **out)
+{
+    const auto hr = hooks.signature.call<HRESULT>(device, desc, root, iid, out);
+    if (!enabled || FAILED(hr) || !out || !*out || !desc)
+        return hr;
+    // Indirect arguments can modify root constants and root descriptors, but
+    // cannot set descriptor tables. The only accepted terminal commands are draws.
+    bool draw_signature = false;
+    if (desc->NumArgumentDescs) {
+        auto type = desc->pArgumentDescs[desc->NumArgumentDescs - 1].Type;
+        draw_signature = type == D3D12_INDIRECT_ARGUMENT_TYPE_DRAW || type == D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+    }
+    std::lock_guard lock(mutex);
+    indirect_draws[static_cast<ID3D12CommandSignature *>(*out)] = draw_signature;
+    return hr;
+}
+
 void STDMETHODCALLTYPE indirect(ID3D12GraphicsCommandList *list, ID3D12CommandSignature *signature, UINT max,
                                 ID3D12Resource *args, UINT64 at, ID3D12Resource *count, UINT64 count_at)
 {
-    // An indirect signature may change the bound state. Leave the batch unresolved.
-    if (enabled && max) {
-        std::lock_guard lock(mutex);
-        auto found = command_lists.find(list);
-        if (found != command_lists.end() && found->second.target)
-            ++found->second.writes[found->second.target].unknown_pipeline;
-    }
+    if (max)
+        record_draw(list, signature);
     hooks.indirect.call<void>(list, signature, max, args, at, count, count_at);
+}
+
+void STDMETHODCALLTYPE clear(ID3D12GraphicsCommandList *list, D3D12_CPU_DESCRIPTOR_HANDLE view, D3D12_CLEAR_FLAGS flags,
+                             FLOAT depth, UINT8 stencil, UINT count, const D3D12_RECT *rects)
+{
+    if (enabled && (flags & D3D12_CLEAR_FLAG_DEPTH)) {
+        std::lock_guard lock(mutex);
+        auto dsv = descriptors.find(view.ptr);
+        if (dsv != descriptors.end() && dsv->second.depth && watched(dsv->second.depth)) {
+            auto *resource = dsv->second.depth;
+            auto &entry = command_lists[list];
+            const auto desc = resource->GetDesc();
+            const bool entire = count == 0 || (count == 1 && rects && rects->left <= 0 && rects->top <= 0 &&
+                rects->right >= 0 && rects->bottom >= 0 && UINT64(rects->right) >= desc.Width && UINT(rects->bottom) >= desc.Height);
+            const bool full = entire && desc.MipLevels == 1 && desc.DepthOrArraySize == 1;
+            entry.events.push_back({full ? EventKind::clear : EventKind::unknown, resource});
+        }
+    }
+    hooks.clear.call<void>(list, view, flags, depth, stencil, count, rects);
 }
 
 }
@@ -376,9 +453,23 @@ void depth_writer_copy(ID3D12GraphicsCommandList *list, ID3D12Resource *source, 
     if (!enabled)
         return;
     std::lock_guard lock(mutex);
-    auto &entry = command_lists[list];
-    entry.copy_source = source;
-    entry.copy = copy;
+    command_lists[list].events.push_back({EventKind::copy, source, copy});
+}
+
+void depth_writer_texture_write(ID3D12GraphicsCommandList *list, ID3D12Resource *target)
+{
+    if (!enabled || !target || !watched(target))
+        return;
+    std::lock_guard lock(mutex);
+    command_lists[list].events.push_back({EventKind::unknown, target});
+}
+
+void depth_writer_trace_next(unsigned limit)
+{
+    if (!enabled)
+        return;
+    std::lock_guard lock(mutex);
+    trace_left = limit;
 }
 
 void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
@@ -387,25 +478,36 @@ void depth_writer_submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandLis
         return;
     std::lock_guard lock(mutex);
     const auto batch = static_cast<unsigned long long>(++submitted);
-    for (UINT index = 0; index < count && trace_left; ++index) {
+    for (UINT index = 0; index < count; ++index) {
         auto it = command_lists.find(lists[index]);
         if (it == command_lists.end())
             continue;
-        const auto &entry = it->second;
-        for (const auto &[depth, w] : entry.writes) {
-            if (!trace_left)
-                break;
-            const auto p = w.projection.value_or(Coefficients{});
-            swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d coeff=%.9g,%.9g,%.9g,%.9g",
-                        batch, index, static_cast<void *>(queue), static_cast<void *>(depth), w.recognized,
-                        w.unknown_pipeline, w.unknown_root, w.unknown_cbv, w.unknown_mapping, int(w.mixed),
-                        p[0], p[1], p[2], p[3]);
-            --trace_left;
-        }
-        if (entry.copy && trace_left) {
-            swofty::log("[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p", batch, index, static_cast<void *>(queue),
-                        static_cast<void *>(entry.copy), static_cast<void *>(entry.copy_source));
-            --trace_left;
+        for (const auto &event : it->second.events) {
+            auto &state = generations[event.depth];
+            if (event.kind == EventKind::clear) {
+                state = {queue, batch, false, {}};
+            } else if (event.kind == EventKind::writes) {
+                state.add(queue, event.writes);
+                if (!trace_left)
+                    continue;
+                const auto &w = event.writes;
+                const auto p = w.projection.value_or(Coefficients{});
+                swofty::log("[depth-writer] submit=%llu list=%u queue=%p depth=%p draws=%u unknown=%u/%u/%u/%u mixed=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                            batch, index, static_cast<void *>(queue), static_cast<void *>(event.depth), w.recognized,
+                            w.unknown_pipeline, w.unknown_root, w.unknown_cbv, w.unknown_mapping, int(w.mixed),
+                            p[0], p[1], p[2], p[3]);
+                --trace_left;
+            } else if (event.kind == EventKind::unknown) {
+                state.unknown = true;
+            } else if (trace_left) {
+                const bool valid = queue == state.queue && !state.unknown && state.projection.has_value();
+                const auto p = valid ? *state.projection : Coefficients{};
+                swofty::log("[depth-writer] submit=%llu list=%u queue=%p copy=%p source=%p clear=%llu known=%d coeff=%.9g,%.9g,%.9g,%.9g",
+                            batch, index, static_cast<void *>(queue), static_cast<void *>(event.copy),
+                            static_cast<void *>(event.depth), static_cast<unsigned long long>(state.clear_submit),
+                            int(valid), p[0], p[1], p[2], p[3]);
+                --trace_left;
+            }
         }
     }
 }
@@ -454,7 +556,9 @@ bool arm_depth_writer_probe(DepthResourceFilter filter)
              install(hooks.unmap, r[9], reinterpret_cast<void *>(&unmap), "depth writer Unmap") &&
              install(hooks.draw, l[12], reinterpret_cast<void *>(&draw), "depth writer DrawInstanced") &&
              install(hooks.indexed, l[13], reinterpret_cast<void *>(&indexed), "depth writer DrawIndexedInstanced") &&
-             install(hooks.indirect, l[59], reinterpret_cast<void *>(&indirect), "depth writer ExecuteIndirect");
+             install(hooks.indirect, l[59], reinterpret_cast<void *>(&indirect), "depth writer ExecuteIndirect") &&
+             install(hooks.signature, d[41], reinterpret_cast<void *>(&create_signature), "depth writer CreateCommandSignature") &&
+             install(hooks.clear, l[47], reinterpret_cast<void *>(&clear), "depth writer ClearDepthStencilView");
     }
     if (list)
         list->Close();

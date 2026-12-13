@@ -33,8 +33,8 @@ void STDMETHODCALLTYPE exec_hook(ID3D12CommandQueue *q, UINT n, ID3D12CommandLis
     ExecPlan plan;
     for (int i = 0, k = subscribers.execs.n.load(); i < k; i++)
         subscribers.execs.fns[i](q, n, lists, plan);
-    depth_writer_submit(q, n, lists);
     run_plan(plan, q, n, lists, [](ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *first) {
+        depth_writer_submit(queue, count, first);
         perf::Pause game;
         hooks.exec.call<void>(queue, count, first);
     });
@@ -78,6 +78,8 @@ void STDMETHODCALLTYPE texture_copy_hook(ID3D12GraphicsCommandList *list, const 
                                          UINT z, const D3D12_TEXTURE_COPY_LOCATION *src, const D3D12_BOX *box)
 {
     hooks.texture_copy.call<void>(list, dst, x, y, z, src, box);
+    if (dst)
+        depth_writer_texture_write(list, dst->pResource);
     for (int i = 0, n = subscribers.texture_copies.n.load(); i < n; ++i)
         subscribers.texture_copies.fns[i](list, dst, x, y, z, src, box);
 }
@@ -86,6 +88,7 @@ void STDMETHODCALLTYPE resource_copy_hook(ID3D12GraphicsCommandList *list, ID3D1
                                           ID3D12Resource *src_resource)
 {
     hooks.resource_copy.call<void>(list, dst_resource, src_resource);
+    depth_writer_texture_write(list, dst_resource);
     D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
     dst.pResource = dst_resource;
     dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;

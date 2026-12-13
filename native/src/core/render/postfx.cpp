@@ -141,6 +141,7 @@ void Pipeline::check_trace_file(ULONGLONG now)
     DeleteFileW(trace_file.c_str());
     unsigned frames = unsigned(std::strtoul(text.c_str(), nullptr, 10));
     report.trace_next(frames ? frames : 600);
+    d3d12::depth_writer_trace_next(frames ? std::min(frames, 20u) * 32 : 600);
     swofty::log("[postfx] tracing the next %u presented frame(s)", frames ? frames : 600);
 }
 
