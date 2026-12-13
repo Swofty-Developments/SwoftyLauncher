@@ -6,6 +6,11 @@ use crate::ui::seat_strip;
 use crate::ui::theme::palette;
 use crate::ui::{Pill, label};
 
+/// How many tiles at least `min` wide fit side by side in `width`, between one and `most`.
+pub(crate) fn fit_columns(width: f32, min: f32, most: u16) -> u16 {
+    ((width / min).floor() as u16).clamp(1, most)
+}
+
 /// An open room in a lobby's grid: its name and host, a strip of its seats with how many are taken, a few chips, and
 /// the way in.
 #[derive(IntoElement)]
@@ -15,8 +20,9 @@ pub(crate) struct RoomTile {
     host: Option<AnyElement>,
     seats: Vec<Option<Hsla>>,
     count: SharedString,
-    chips: Vec<SharedString>,
+    lead: Vec<AnyElement>,
     action: Option<AnyElement>,
+    below: Option<AnyElement>,
 }
 
 impl RoomTile {
@@ -27,8 +33,9 @@ impl RoomTile {
             host: None,
             seats: Vec::new(),
             count: SharedString::default(),
-            chips: Vec::new(),
+            lead: Vec::new(),
             action: None,
+            below: None,
         }
     }
 
@@ -44,8 +51,20 @@ impl RoomTile {
         self
     }
 
-    pub(crate) fn chip(mut self, chip: impl Into<SharedString>) -> Self {
-        self.chips.push(chip.into());
+    /// A small label at the start of the tile's foot.
+    pub(crate) fn chip(self, chip: impl Into<SharedString>) -> Self {
+        self.lead(Pill::new(chip))
+    }
+
+    /// Something at the start of the tile's foot, before the action.
+    pub(crate) fn lead(mut self, lead: impl IntoElement) -> Self {
+        self.lead.push(lead.into_any_element());
+        self
+    }
+
+    /// Something under the tile's foot, such as the room's addons opened out.
+    pub(crate) fn below(mut self, below: Option<impl IntoElement>) -> Self {
+        self.below = below.map(IntoElement::into_any_element);
         self
     }
 
@@ -90,9 +109,11 @@ impl RenderOnce for RoomTile {
                 h_flex()
                     .gap(px(6.))
                     .items_center()
-                    .children(self.chips.into_iter().map(Pill::new))
+                    .min_w_0()
+                    .children(self.lead)
                     .child(div().flex_1())
                     .children(self.action),
             )
+            .children(self.below)
     }
 }

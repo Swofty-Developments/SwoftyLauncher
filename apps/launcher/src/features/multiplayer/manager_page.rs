@@ -28,8 +28,9 @@ use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{
-    Callout, EmptyState, Field, Overlay, PageHeader, RAIL_WIDTH, RoomTile, SeatCard, Segmented, StepState,
-    TrackStep, badge, code_chip, fits_rail, numbered_step, rail_card, rail_note, step_track, team_mark,
+    Callout, EmptyPanel, EmptyState, Field, Overlay, PageHeader, RAIL_WIDTH, RoomTile, SeatCard, Segmented,
+    StepState, TrackStep, badge, code_chip, fit_columns, fits_rail, numbered_step, rail_card, rail_note,
+    step_track, team_mark,
 };
 
 /// The space between the page and its rail.
@@ -72,11 +73,6 @@ fn hint(text: &'static str, p: Palette) -> Div {
                 .text_color(p.text_muted)
                 .child(text),
         )
-}
-
-/// How many cards of `min` width fit side by side in `width`, between one and `most`.
-fn columns(width: f32, min: f32, most: u16) -> u16 {
-    ((width / min).floor() as u16).clamp(1, most)
 }
 
 impl Shell {
@@ -253,12 +249,12 @@ impl Shell {
         let list = if !m.rooms_loaded {
             list_loading(tr("Loading rooms\u{2026}"), p)
         } else if m.rooms.is_empty() {
-            self.manager_no_rooms(p, cx)
+            self.manager_no_rooms(cx)
         } else {
             div()
                 .w_full()
                 .grid()
-                .grid_cols(columns(width, 300., 3))
+                .grid_cols(fit_columns(width, 300., 3))
                 .gap(px(12.))
                 .children(m.rooms.iter().map(|r| self.manager_room_tile(r, blocked, p, cx)))
                 .into_any_element()
@@ -270,44 +266,16 @@ impl Shell {
             .into_any_element()
     }
 
-    fn manager_no_rooms(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn manager_no_rooms(&self, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let body = match m.rooms_failed && m.refused.is_none() {
             true => tr("The room list didn't load. It tries again in a few seconds."),
             false => tr("Create one, or join a private room with its invite code."),
         };
-        v_flex()
-            .items_center()
-            .px(px(24.))
-            .py(px(48.))
-            .gap(px(8.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
-            .child(badge(IconName::Users, 44., p))
-            .child(
-                div()
-                    .pt(px(6.))
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("No open rooms right now")),
-            )
-            .child(
-                div()
-                    .max_w(px(420.))
-                    .text_center()
-                    .text_size(px(13.))
-                    .line_height(px(19.))
-                    .text_color(p.text_muted)
-                    .child(body),
-            )
-            .child(
-                h_flex()
-                    .pt(px(8.))
-                    .gap(px(8.))
-                    .child(self.manager_join_button("f1m-mp-empty-code-open", cx))
-                    .child(self.manager_create_button("f1m-mp-empty-create-open", cx)),
-            )
+        EmptyPanel::new(IconName::Users, tr("No open rooms right now"))
+            .body(body)
+            .action(self.manager_join_button("f1m-mp-empty-code-open", cx))
+            .action(self.manager_create_button("f1m-mp-empty-create-open", cx))
             .into_any_element()
     }
 
@@ -856,7 +824,7 @@ impl Shell {
         div()
             .w_full()
             .grid()
-            .grid_cols(columns(width, 190., 5))
+            .grid_cols(fit_columns(width, 190., 5))
             .gap(px(10.))
             .children(taken.chain(open).collect::<Vec<_>>())
             .into_any_element()
