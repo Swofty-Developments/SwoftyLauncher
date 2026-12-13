@@ -75,7 +75,7 @@ impl Applied {
         crate::read_json(&Self::path(store)).ok()
     }
 
-    fn write(&self, store: &Store) -> Result<()> {
+    pub(super) fn write(&self, store: &Store) -> Result<()> {
         std::fs::create_dir_all(&store.dir).map_err(io_err(&store.dir))?;
         crate::write_json(&Self::path(store), self)
     }

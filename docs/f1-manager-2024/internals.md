@@ -155,7 +155,17 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
       { "id": "swofty.hello-weekend/race.fastest_lap", "addon": "swofty.hello-weekend", "key": "race.fastest_lap", "data": { "mode": "replace", "component": "FastestLapBanner" } }
     ]
   },
-  "bridge": { "options": "http://127.0.0.1:47990/swofty/f1m/<secret>/options" }
+  "home": {
+    "schema": 1, "launcher_version": "1.11.7",
+    "discord": { "signed_in": true, "name": "swofty", "avatar": "swofty/home/avatar.png" },
+    "video": { "title": "…", "url": "https://www.youtube.com/watch?v=…", "thumbnail": "swofty/home/thumbnail.jpg" },
+    "online": 12
+  },
+  "bridge": {
+    "options": "http://127.0.0.1:47990/swofty/f1m/<secret>/options",
+    "home": "http://127.0.0.1:47990/swofty/f1m/<secret>/home",
+    "open": "http://127.0.0.1:47990/swofty/f1m/<secret>/open"
+  }
 }
 ```
 
@@ -169,6 +179,8 @@ The build writes `UIGameface/swofty/registry.json`: the addons that are on, in l
 +40.5s first GET answered
 +102.0s POST set {"addon":"swofty.hello-weekend","key":"corner","value":"bottom-left"}
 ```
+- **`home`** is what F1 25's home screen shows, for the core's main menu panel: the launcher's version, whether you are signed in with Discord, your name and avatar, the latest Swofty video, and how many players are online. The build takes what the launcher has cached and puts the avatar and the video's thumbnail in the pak under `swofty/home/`, as PNG or JPEG. An avatar that is neither is left out, and so is a video without a thumbnail.
+- **`bridge.home`**, while Play serves the bridge, gives the same JSON fresh, read again every five minutes, with each picture at `bridge.home/<name>?v=<version>`; `404` until the launcher has the data. **`bridge.open`** takes `POST { "url" }` and opens a YouTube video in the browser: `400` for any other URL, `429` within 3 s of the last one.
 - **`records`** holds the runtime registries' records by registry, each list in load order, with layers merged. Only the winner of a conflict is there. `db` records stay in the build. A `when` is inside `data`.
 - An addon's `options` in `swofty.json` are `option` records here.
 - Records the build makes come after the addons' own. Bahrain Reverse adds its `track` record, six `string` records for its names, such as `{ "id": "swofty.f1m-bahrain-reverse/TRACK_NAME_16", "key": "TRACK_NAME_16", "data": { "en": "Bahrain Reverse" } }`, and ten `image` records for its minimaps and flag, such as `{ "key": "track.16.flag", "data": { "file": "swofty/tracks/sochi/flag.svg" } }`.

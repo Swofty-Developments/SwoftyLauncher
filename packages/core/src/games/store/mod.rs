@@ -3,6 +3,7 @@
 //! way, through [`Shelved`].
 
 pub mod folders;
+pub mod profiles;
 
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
@@ -26,6 +27,18 @@ pub const CATALOG_FILE: &str = "catalog.json";
 pub const DOWNLOADS_DIR: &str = "downloads";
 /// The player's picks for conflicts between addons, by [`Conflict::key`].
 pub const PICKS_FILE: &str = "picks.json";
+/// An addon's option values the player set, in its data folder.
+pub const OPTIONS_FILE: &str = "options.json";
+
+/// One write of addons' option values at a time in this process: the Library, a profile switch and a game's in-game
+/// options bridge all write the same files.
+static OPTIONS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn options_lock() -> std::sync::MutexGuard<'static, ()> {
+    OPTIONS_WRITE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// An addon's `swofty.json` as its game reads it.
 pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
@@ -277,6 +290,12 @@ impl<M> Store<M> {
 
     pub fn set_enabled(&self, id: &str, on: bool) -> Result<()> {
         let mut ids = self.enabled();
+        if on && self.vanilla_active() {
+            return Err(Error::Other(format!(
+                "the {} profile plays without addons; switch to another profile to turn {id} on",
+                crate::profile::VANILLA
+            )));
+        }
         if on {
             if !self
                 .addons_dir()
@@ -295,7 +314,7 @@ impl<M> Store<M> {
         self.save_enabled(ids)
     }
 
-    /// Deletes the addon and takes it off; its data folder is kept.
+    /// Deletes the addon and takes it off in every profile; its data folder is kept.
     pub fn uninstall(&self, id: &str) -> Result<()> {
         if !valid_id(id) {
             return Err(Error::Other(format!("{id:?} is not an addon id")));
@@ -307,7 +326,8 @@ impl<M> Store<M> {
         folders::remove(&dir)?;
         let mut ids = self.enabled();
         ids.retain(|i| i != id);
-        self.save_enabled(ids)
+        self.save_enabled(ids)?;
+        self.forget_in_profiles(id)
     }
 
     /// An installed addon whose id is `id` in another case.
@@ -390,7 +410,8 @@ impl<M: Shelved> Store<M> {
         }
     }
 
-    /// Every addon the folder, zip or rar at `src` holds, installed and on.
+    /// Every addon the folder, zip or rar at `src` holds, installed and on, or off while the vanilla profile is
+    /// active.
     pub fn install(&self, src: &Path) -> Vec<Result<Stored<M>>> {
         if !src.exists() {
             return vec![Err(Error::Other(format!("{} is not there", src.display())))];
@@ -452,11 +473,14 @@ impl<M: Shelved> Store<M> {
         folders::swap_in(&staging, &dest).inspect_err(|_| {
             std::fs::remove_dir_all(&staging).ok();
         })?;
-        self.set_enabled(m.id(), true)?;
+        let enabled = !self.vanilla_active();
+        if enabled {
+            self.set_enabled(m.id(), true)?;
+        }
         Ok(Stored {
             manifest: m,
             dir: dest,
-            enabled: true,
+            enabled,
         })
     }
 
@@ -575,6 +599,50 @@ impl<M: Shelved> Addons for Shelf<M> {
 
     fn uninstall(&self, root: &Path, id: &str) -> Result<()> {
         Store::<M>::new(root).uninstall(id)
+    }
+
+    fn profile_names(&self, root: &Path) -> Result<Vec<String>> {
+        Store::<M>::new(root).profile_names()
+    }
+
+    fn active_profile(&self, root: &Path) -> String {
+        Store::<M>::new(root).active_profile()
+    }
+
+    fn profile(&self, root: &Path, name: &str) -> Result<crate::profile::Profile> {
+        Store::<M>::new(root).profile(name)
+    }
+
+    fn save_profile(&self, root: &Path, p: &crate::profile::Profile) -> Result<()> {
+        Store::<M>::new(root).save_profile(p)
+    }
+
+    fn switch_profile(&self, root: &Path, to: &str) -> Result<()> {
+        Store::<M>::new(root).switch_profile(to)
+    }
+
+    fn create_profile(&self, root: &Path, name: &str, from: Option<&str>) -> Result<()> {
+        Store::<M>::new(root).create_profile(name, from).map(drop)
+    }
+
+    fn rename_profile(&self, root: &Path, from: &str, to: &str) -> Result<()> {
+        Store::<M>::new(root).rename_profile(from, to)
+    }
+
+    fn plan_profile_deletion(&self, root: &Path, name: &str) -> Result<crate::store::ProfileDeletion> {
+        Store::<M>::new(root).plan_profile_deletion(name)
+    }
+
+    fn delete_profile(&self, root: &Path, name: &str) -> Result<crate::store::ProfileDeletion> {
+        Store::<M>::new(root).delete_profile(name)
+    }
+
+    fn folders(&self, root: &Path) -> crate::profile::folders::Folders {
+        Store::<M>::new(root).folders()
+    }
+
+    fn save_folders(&self, root: &Path, folders: &crate::profile::folders::Folders) -> Result<()> {
+        Store::<M>::new(root).save_folders(folders)
     }
 
     fn pick(&self, root: &Path, key: &str, addon: Option<&str>) -> Result<()> {

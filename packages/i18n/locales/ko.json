@@ -1452,11 +1452,16 @@
   "The game applied the last restore: {detail}": "게임이 마지막 복원을 적용했습니다: {detail}",
   "The game could not apply the last restore: {detail}": "게임이 마지막 복원을 적용하지 못했습니다: {detail}",
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "무결성 모듈을 불러오지 못해 이 세션에서는 게임 내 타임 트라이얼이 차단됩니다. 연결이 정상일 때 게임을 다시 시작하거나, 설정에서 타임 트라이얼 리더보드를 꺼서 리더보드 없이 플레이하세요.",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "문자, 숫자, - 및 _를 사용할 수 있습니다. 프로필마다 애드온과 애드온 설정이 따로 보관됩니다.",
+  "Its choice of addons and their settings are deleted.": "선택한 애드온과 애드온 설정이 삭제됩니다.",
+  "{vanilla} plays {game} without addons": "{vanilla}은(는) 애드온 없이 {game}을(를) 플레이합니다",
   "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024가 실행 중입니다. 커리어를 편집하려면 게임을 종료하세요. 게임은 불러온 커리어를 유지하며 다음 저장 시 변경 사항을 덮어씁니다.",
   "Close F1 Manager 2024 to edit": "편집하려면 F1 Manager 2024를 종료하세요",
   "Reload the career or keep your copy first": "먼저 커리어를 다시 불러오거나 내 사본을 유지하세요",
   "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "이 커리어가 열려 있는 동안 F1 Manager 2024가 저장했습니다. 다시 불러와 편집 내용을 버리고 게임의 저장을 보거나, 내 사본을 계속 편집하세요. 그러면 저장할 때 게임의 저장을 덮어씁니다.",
   "Reload": "다시 불러오기",
   "Keep editing my copy": "내 사본 계속 편집",
-  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024가 열려 있는 동안 {name}을(를) 저장해서 편집기가 다시 읽었습니다."
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024가 열려 있는 동안 {name}을(를) 저장해서 편집기가 다시 읽었습니다.",
+  "The Swofty Core that loads your {game} addons": "{game} 애드온을 불러오는 Swofty Core",
+  "Swofty Core {version}": "Swofty Core {version}"
 }

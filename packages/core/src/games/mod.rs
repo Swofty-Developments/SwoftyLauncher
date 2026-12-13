@@ -491,6 +491,24 @@ pub trait Addons: Sync {
     fn install(&self, root: &Path, src: &Path) -> Vec<crate::Result<Installed>>;
     fn set_enabled(&self, root: &Path, id: &str, on: bool) -> crate::Result<()>;
     fn uninstall(&self, root: &Path, id: &str) -> crate::Result<()>;
+
+    /// The vanilla profile, then the game's own addon profiles by name.
+    fn profile_names(&self, root: &Path) -> crate::Result<Vec<String>>;
+    fn active_profile(&self, root: &Path) -> String;
+    /// The profile `name`: its addons in load order, on or off, and their option values.
+    fn profile(&self, root: &Path, name: &str) -> crate::Result<crate::profile::Profile>;
+    /// Writes the active profile's load order and the addons it has on.
+    fn save_profile(&self, root: &Path, p: &crate::profile::Profile) -> crate::Result<()>;
+    /// Makes `to` the active profile; the game's files follow at the next apply.
+    fn switch_profile(&self, root: &Path, to: &str) -> crate::Result<()>;
+    /// Makes the profile `name`, a copy of `from` or with no addon on.
+    fn create_profile(&self, root: &Path, name: &str, from: Option<&str>) -> crate::Result<()>;
+    fn rename_profile(&self, root: &Path, from: &str, to: &str) -> crate::Result<()>;
+    fn plan_profile_deletion(&self, root: &Path, name: &str) -> crate::Result<crate::store::ProfileDeletion>;
+    fn delete_profile(&self, root: &Path, name: &str) -> crate::Result<crate::store::ProfileDeletion>;
+    /// The Library's folders for the game's addons.
+    fn folders(&self, root: &Path) -> crate::profile::folders::Folders;
+    fn save_folders(&self, root: &Path, folders: &crate::profile::folders::Folders) -> crate::Result<()>;
     /// The Addon Browser's catalog for the game.
     fn feed(&self, root: &Path) -> crate::catalog::Feed;
     /// Downloads `v` of `addon` from the catalog, checks it and installs it.

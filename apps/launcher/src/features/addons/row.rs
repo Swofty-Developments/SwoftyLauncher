@@ -359,11 +359,27 @@ impl Shell {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
         let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count();
+        let warnings = match self.addon_on(m) {
+            true => self.side_warnings(&id),
+            false => Vec::new(),
+        };
         let kept = self.stock_removals(m);
+        let native = self.side_native(&id);
         h_flex()
             .flex_shrink_0()
             .gap(px(4.))
             .justify_end()
+            .when(!native.is_empty(), |d| {
+                let why = trf!(
+                    "Native game access ({list}): places files in the game folder",
+                    list = native.join(", ")
+                );
+                d.child(
+                    pill(IconName::TriangleAlert, tr("Native game access"), p.warning)
+                        .id(SharedString::from(format!("native-{id}")))
+                        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
+                )
+            })
             .when_some(self.withdrawn_note(m), |d, why| {
                 d.child(
                     pill(IconName::TriangleAlert, tr("Withdrawn"), p.warning)
@@ -435,6 +451,22 @@ impl Shell {
                     .tooltip(move |window, cx| Tooltip::new(stock_removals_text(kept)).build(window, cx)),
                 )
             })
+            .when_some(warnings.first().cloned(), |d, first| {
+                let tip = warnings.join("\n");
+                d.child(
+                    pill(IconName::TriangleAlert, first, p.warning)
+                        .id(SharedString::from(format!("side-warning-{id}")))
+                        .max_w(px(240.))
+                        .truncate()
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                )
+            })
+            .when_some(
+                self.games
+                    .side()
+                    .and_then(|_| crate::features::levels::used_text(self.levels_using(&id))),
+                |d, used| d.child(pill(IconName::Package, used, p.text_muted)),
+            )
             .when(overlaps > 0, |d| {
                 d.child(
                     pill(

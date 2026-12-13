@@ -64,12 +64,7 @@ impl Render for Shell {
             crate::ui::scale::current(),
         );
         self.layout.window_width = layout_width;
-        let side = self
-            .games
-            .side()
-            .is_none()
-            .then(|| self.profiles_sidebar(p, cx))
-            .flatten();
+        let side = self.profiles_sidebar(p, cx);
         let gutter = side.as_ref().map(|_| self.profiles_gutter(cx));
         if side.is_some() {
             self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
@@ -94,7 +89,6 @@ impl Render for Shell {
         }
         let own_store = self.games.side().is_some();
         let content = match self.navigation.page {
-            Page::Addons if own_store => self.game_addons_page(p, cx),
             Page::News => self.news_page(p, short, cx),
             Page::Importer => self.importer_page(p, cx),
             Page::Tools => v_flex()

@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod build;
 pub mod career;
 pub mod elements;
+pub mod home;
 pub mod manifest;
 pub mod movies;
 pub mod multiplayer;

@@ -30,13 +30,20 @@ track sochi is claimed by yourname.bahrain-reverse and someone.portimao; someone
 string TRACK_NAME_16 is claimed by yourname.bahrain-reverse and someone.portimao; yourname.bahrain-reverse has it as the player picked it
 ```
 
-In the Library, the addon that loses says so on its row, with the target in words. Hovering it shows the registry and the key:
+In the Library, the addon that loses says so on its row, with the target in words, and its panel's **Conflicts** has the line with **Use this one**. Hovering a line shows the registry and the key:
 
 ```text
 Its fastest lap banner is replaced by Hello Weekend's                       Use this one
 ```
 
-**Use this one** picks it, and the next build gives it the target. The picked addon's row then says:
+Two tracks in one slot warn on both addons, since only one of the tracks is in the game:
+
+```text
+Not in the game: Portimão takes the Sochi track slot too. Turn one of them off           Use this one
+Bahrain Reverse takes the Sochi track slot too and is not in the game. Turn one of them off
+```
+
+**Use this one** picks it, and the next build gives it the target. The picked addon's panel then says:
 
 ```text
 Its fastest lap banner is used because you picked it                         Undo pick
@@ -46,6 +53,6 @@ Its fastest lap banner is used because you picked it                         Und
 
 Two records with one key in one addon and one registry are no conflict: the second is left out.
 
-<!-- TODO(docs): the warning text is from the build lane's build/records.rs (cdd295669); the conflict UI and picks from the launch lane's efefc4c08 ("show f1 manager 2024 addon conflicts and keep the player's pick"). The Library lines and buttons are the polish lane's 061519a73 (game_addons.rs side_conflict_lines, conflict_thing; element titles from ad8aafb13). Not in a screenshot or a box run yet. -->
+<!-- TODO(docs): the warning text is from the build lane's build/records.rs (cdd295669); the conflict UI and picks from the launch lane's efefc4c08 ("show f1 manager 2024 addon conflicts and keep the player's pick"). The Library lines and buttons are the polish lane's 061519a73 (element titles from ad8aafb13), the track slot lines track's 57388ef2b, now game_addons.rs conflict_lines, shown on the row and in the panel's Conflicts by the library lane. Not in a screenshot or a box run yet. -->
 
 Registries with no single target never conflict: any number of addons hide the same element or add `db` records. Two `db` records that change the same value both run, in load order, and the later value stays.

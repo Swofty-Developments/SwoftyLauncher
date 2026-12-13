@@ -306,6 +306,7 @@ pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
     let source = Bridged {
         source: &Folder::new(root),
         url: super::bridge::build_url(root),
+        home: Some(super::home::Home::cached(root)),
     };
     let mut built = run_with(root, game_dir, &source, &Std::find())?;
     super::native::arm(
@@ -339,7 +340,6 @@ pub fn build(
     let (on, left) = source.on();
     let picks = source.picks();
     let strings = source.strings();
-    let core_options = source.core_options();
     let core = std_lib.core.as_ref();
     let stamp = format!(
         "{} build {} culture {}",
@@ -348,10 +348,9 @@ pub fn build(
         game.culture.as_deref().unwrap_or("-")
     );
     let extra = format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
         serde_json::to_string(&picks).unwrap_or_default(),
-        serde_json::Value::Object(core_options.clone()),
         serde_json::to_string(&strings).unwrap_or_default()
     );
     let bridge = source.bridge();
@@ -442,7 +441,6 @@ pub fn build(
         resolved: &resolved,
         work: &work,
         culture: game.culture.as_deref(),
-        core: &core_options,
     };
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);
@@ -484,8 +482,13 @@ pub fn build(
         &resolved,
         &out.records,
     );
+    let home = source.home();
+    for p in home.iter().flat_map(|h| h.pictures()) {
+        tree.put(&format!("{}/{}", super::home::DIR, p.name), p.bytes.clone());
+    }
     let registry = registry::Registry {
-        bridge: bridge.map(|options| registry::Bridge { options }),
+        bridge: bridge.map(registry::Bridge::at),
+        home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());

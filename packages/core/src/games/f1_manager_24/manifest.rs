@@ -11,8 +11,26 @@ use swofty_addon::game::{F1_MANAGER_24, GameId};
 
 pub use super::build::addons::Kind;
 use crate::games::store::{inside, valid_id};
-use crate::manifest::{AddonManifest, MANIFEST_FILE, Requirement};
+use crate::manifest::{AddonManifest, Category, MANIFEST_FILE, Requirement};
 use crate::{Error, Result};
+
+/// The Library's category for an addon of `kind` without its own: a track is under Tracks, database changes under
+/// Career and screens under Utility; prebuilt paks can be anything.
+pub fn category_of(kind: Kind) -> Option<Category> {
+    match kind {
+        Kind::Track => Some(Category::Tracks),
+        Kind::Database => Some(Category::Career),
+        Kind::Ui => Some(Category::Utility),
+        Kind::Pak => None,
+    }
+}
+
+/// A `category` read as F1 25's manifest reads it.
+#[derive(Deserialize)]
+struct Categorised {
+    #[serde(default, deserialize_with = "Category::read")]
+    category: Option<Category>,
+}
 
 /// Every kind, in the order a refusal names them.
 const KINDS: [Kind; 4] = [Kind::Ui, Kind::Pak, Kind::Database, Kind::Track];
@@ -68,6 +86,9 @@ pub struct Manifest {
     /// in the game while the addon is on; shown on its addon page like a permission.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native: Vec<String>,
+    /// What the addon is for, as F1 25's `category`; one this launcher doesn't know reads as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<Value>,
 }
 
 impl Manifest {
@@ -156,6 +177,64 @@ impl Manifest {
             "compat": { "game": self.compat.game },
             "requires": self.requires,
         });
-        serde_json::from_value(value).expect("an F1 Manager 2024 manifest reads as an addon listing")
+        let mut listing: AddonManifest =
+            serde_json::from_value(value).expect("an F1 Manager 2024 manifest reads as an addon listing");
+        listing.category = self
+            .category
+            .clone()
+            .and_then(|c| serde_json::from_value::<Categorised>(serde_json::json!({ "category": c })).ok())
+            .and_then(|c| c.category)
+            .or_else(|| self.kinds().0.into_iter().find_map(category_of));
+        listing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(extra: Value) -> Manifest {
+        let mut m = serde_json::json!({
+            "id": "you.addon", "name": "Addon", "version": "1.0.0", "compat": { "game": "f1_manager_24" }
+        });
+        m.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(m).unwrap()
+    }
+
+    #[test]
+    fn the_library_category_is_the_manifests_own_else_its_kinds() {
+        let category = |extra: Value| manifest(extra).listing().category;
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["track"] })),
+            Some(Category::Tracks)
+        );
+        assert_eq!(
+            category(serde_json::json!({ "kind": "ui" })),
+            Some(Category::Utility)
+        );
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["database"] })),
+            Some(Category::Career)
+        );
+        assert_eq!(category(serde_json::json!({ "kind": ["pak"] })), None);
+        assert_eq!(category(serde_json::json!({})), None);
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["ui"], "category": "cars" })),
+            Some(Category::Cars)
+        );
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["ui"], "category": "liveries" })),
+            Some(Category::Cars)
+        );
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["track"], "category": "something-new" })),
+            Some(Category::Tracks)
+        );
+        assert_eq!(
+            category(serde_json::json!({ "kind": ["ui"], "category": 3 })),
+            Some(Category::Utility)
+        );
     }
 }

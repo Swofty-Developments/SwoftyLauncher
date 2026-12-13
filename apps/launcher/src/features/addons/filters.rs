@@ -90,7 +90,7 @@ impl Shell {
 
     /// How many listed addons pass the search and the other groups' filters and match `f`.
     fn addon_facet_count(&self, query: &str, f: Facet) -> usize {
-        self.library
+        self.lib()
             .listed()
             .filter(|m| self.passes(m, query, Some(f.group())) && self.matches_facet(m, f))
             .count()
@@ -143,7 +143,7 @@ impl Shell {
 
 impl Shell {
     fn chip_row(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
-        let items: Vec<&AddonItem> = self.library.listed().collect();
+        let items: Vec<&AddonItem> = self.lib().listed().collect();
         let categories: Vec<Facet> = Category::ALL
             .into_iter()
             .map(|c| Facet::Category(Some(c)))

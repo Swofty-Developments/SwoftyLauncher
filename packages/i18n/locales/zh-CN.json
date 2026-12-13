@@ -1376,11 +1376,16 @@
   "The game applied the last restore: {detail}": "游戏已应用上次的恢复：{detail}",
   "The game could not apply the last restore: {detail}": "游戏无法应用上次的恢复：{detail}",
   "The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.": "无法加载完整性模块，因此本次会话中游戏内的计时赛已被锁定。请在网络连接正常时重新启动游戏，或在设置中关闭计时赛排行榜以在没有排行榜的情况下游玩。",
+  "Letters, digits, - and _. Each profile keeps its own addons and their settings.": "可使用字母、数字、- 和 _。每个配置都有自己的插件和插件设置。",
+  "Its choice of addons and their settings are deleted.": "其插件选择和插件设置都会被删除。",
+  "{vanilla} plays {game} without addons": "{vanilla} 不加载插件运行 {game}",
   "F1 Manager 2024 is running. Close the game to edit careers: it keeps the loaded career and its next save would replace your changes.": "F1 Manager 2024 正在运行。请关闭游戏后再编辑生涯：游戏会保留已载入的生涯，下次存档会覆盖你的更改。",
   "Close F1 Manager 2024 to edit": "关闭 F1 Manager 2024 后才能编辑",
   "Reload the career or keep your copy first": "请先重新载入生涯或保留你的副本",
   "F1 Manager 2024 saved this career while it was open. Reload it to drop your edits and see the game's save, or keep editing your copy: saving it then replaces the game's save.": "F1 Manager 2024 在此生涯打开期间保存了它。重新载入可放弃你的更改并查看游戏的存档，或继续编辑你的副本：之后保存会覆盖游戏的存档。",
   "Reload": "重新载入",
   "Keep editing my copy": "继续编辑我的副本",
-  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 在打开期间保存了 {name}，编辑器已重新读取。"
+  "F1 Manager 2024 saved {name} while it was open, so the editor read it again.": "F1 Manager 2024 在打开期间保存了 {name}，编辑器已重新读取。",
+  "The Swofty Core that loads your {game} addons": "加载你的 {game} 插件的 Swofty Core",
+  "Swofty Core {version}": "Swofty Core {version}"
 }

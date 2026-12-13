@@ -14,7 +14,7 @@ pub const GAME_DIR: &str = "games/f1_manager_24";
 pub const ADDONS_DIR: &str = "addons";
 pub const ENABLED_FILE: &str = "enabled.json";
 pub const ADDON_DATA_DIR: &str = "addon-data";
-pub const OPTIONS_FILE: &str = "options.json";
+pub const OPTIONS_FILE: &str = crate::games::store::OPTIONS_FILE;
 
 /// The kinds of addon this game has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,21 +95,22 @@ pub trait Source {
         Vec::new()
     }
 
-    /// The core's option values the player set, such as `startup_intro`.
-    fn core_options(&self) -> Map<String, Value> {
-        Map::new()
-    }
-
     /// The URL of the options bridge the in-game core reads and sets option values through while the game runs.
     fn bridge(&self) -> Option<String> {
         None
     }
+
+    /// The launcher's home data for the main menu.
+    fn home(&self) -> Option<super::super::home::Home> {
+        None
+    }
 }
 
-/// Another source with the options bridge URL `url`.
+/// Another source with the options bridge URL `url` and the launcher's home data `home`.
 pub struct Bridged<'a> {
     pub source: &'a dyn Source,
     pub url: Option<String>,
+    pub home: Option<super::super::home::Home>,
 }
 
 impl Source for Bridged<'_> {
@@ -125,12 +126,12 @@ impl Source for Bridged<'_> {
         self.source.strings()
     }
 
-    fn core_options(&self) -> Map<String, Value> {
-        self.source.core_options()
-    }
-
     fn bridge(&self) -> Option<String> {
         self.url.clone()
+    }
+
+    fn home(&self) -> Option<super::super::home::Home> {
+        self.home.clone()
     }
 }
 
@@ -275,17 +276,5 @@ impl Source for Folder {
 
     fn strings(&self) -> Vec<super::records::Record> {
         crate::games::f1_manager_24::career::strings::records(&self.dir)
-    }
-
-    fn core_options(&self) -> Map<String, Value> {
-        let set = self
-            .dir
-            .join(ADDON_DATA_DIR)
-            .join(crate::games::f1_manager_24::movies::CORE_ID)
-            .join(OPTIONS_FILE);
-        match crate::read_json::<Value>(&set) {
-            Ok(Value::Object(values)) => values,
-            _ => Map::new(),
-        }
     }
 }
