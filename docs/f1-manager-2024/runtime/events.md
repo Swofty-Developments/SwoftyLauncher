@@ -46,7 +46,7 @@ flag            { type, name, sector, previous }                       a flag no
 pit:in          { carId, driverId, lap }                               a car comes into the pits
 pit:out         { carId, driverId, lap, tyre, stops }                  it goes back out
 pit-time        { carId, driverId, seconds, fastest }                  the game shows a pit stop time
-fastest-lap     { driverId, carId, time, lap }                         a new fastest lap of the session
+fastest-lap     { driverId, carId, time, lap }                         a new fastest lap of the session, by any driver
 overtake        { carId, driverId, position, passedCarId, passedDriverId }   a car passes another
 retirement      { carId, driverId, lap }                               a car retires
 team-radio      { carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }   a team radio message
@@ -57,6 +57,7 @@ poll            { time }                                               every 250
 - `lap` comes for every car. The leader's lap is `std.race.session.lap`.
 - `screen`: `id` is `weekend`, `mainmenu`, `hub` or `other`. In a race weekend, `weekend` is the game's own screen name, such as `Race`, `Practice` or `PitOptions`, and `covered` is `true` while a full-screen page covers the race or practice view. Both are also `std.screen.weekend` and `std.screen.covered`.
 - `option` comes for every addon's options: compare `addon` with `std.addon.id`. See [Changing an option](/f1-manager-2024/registries/option#changing-an-option).
+- `fastest-lap` comes for every driver, the session's first lap time included, but not for one already set when the screen loaded. The game's own banner, `race.fastest_lap`, shows only the player's drivers: an addon that shows every fastest lap overlays it, as [Hello Weekend](/f1-manager-2024/addons/) does.
 - `pit-time` comes when the game shows its pit stop time card, only for the fastest stop so far: `fastest` is always `true`.
 - `team-radio` comes once for each car the message is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }`, in order, with `text` and `name` as the game shows them and the `Key` fields the game's own values; `driver` is `true` for a line the driver says. `needsAnswer` is `true` when the game pauses for the player's answer. `staffId` and `voiced` are the first line's, `duration` all the lines' seconds.
 - A handler that throws is logged, and the next handler still runs.
