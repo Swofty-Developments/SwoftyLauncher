@@ -996,6 +996,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let manager = self.games.side().is_some_and(|s| s.game() == GameId::F1Manager24);
+        if manager && self.career_pending() {
+            let asked = opening.clone();
+            self.career_flushed(window, cx, move |this, window, cx| {
+                this.start_side_with(asked, set_up, careers_ok, window, cx)
+            });
+            return;
+        }
         let root = self.store.root.clone();
         let how = How {
             direct: false,

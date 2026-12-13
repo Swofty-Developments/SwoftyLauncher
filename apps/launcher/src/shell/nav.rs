@@ -80,6 +80,9 @@ impl Shell {
         }
         self.db_page_change(page, cx);
         let was = self.navigation.page;
+        if was == Page::SaveEditor && page != Page::SaveEditor {
+            self.career_save(cx);
+        }
         self.navigation.page = page;
         if page == Page::Settings && was != Page::Settings {
             self.settings_follow_game();

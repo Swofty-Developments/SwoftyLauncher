@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::{grid, names, presets, sections};
 use swofty_core::games::f1_manager_24::saves::{self, Listed};
-use swofty_i18n::{tr, trf, trn};
+use swofty_i18n::{tr, trf};
 
 use super::Place;
 use crate::shell::{Page, Shell};
@@ -248,7 +248,7 @@ impl Shell {
         } else {
             self.career_save_cards(p, cx)
         };
-        let banner = self.career_gate_banner(cx);
+        let banner = self.career_gate_banner();
         v_flex()
             .size_full()
             .child(header)
@@ -379,7 +379,7 @@ impl Shell {
 
     fn career_editor(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let header = self.career_header(p, cx);
-        let banner = self.career_gate_banner(cx);
+        let banner = self.career_gate_banner();
         let nav = self.career_nav(p, cx);
         let body = self.career_body(p, cx);
         v_flex()
@@ -400,7 +400,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn career_header(&self, _p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn career_header(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let e = &self.save_editor;
         let Some(open) = e.open.as_ref() else {
             return div().into_any_element();
@@ -424,10 +424,8 @@ impl Shell {
         let readable = e.readable();
         let why = e.why_not();
         let undoable = open.career.as_ref().and_then(|c| c.undoable()).map(str::to_owned);
-        let save_label = match open.changes {
-            0 => tr("Save").to_owned(),
-            n => trn(n, "Save {count} change", "Save {count} changes"),
-        };
+        let status = open.auto.status(dirty, e.saving, why);
+        let revertable = open.auto.session.is_some();
         let presets: Vec<&'static presets::Preset> = presets::PRESETS.iter().filter(|p| p.proven).collect();
         let tools = !presets.is_empty() || grid::PROVEN;
         let shell = cx.entity().downgrade();
@@ -440,7 +438,7 @@ impl Shell {
                     .icon(IconName::ArrowLeft)
                     .label(tr("All saves"))
                     .disabled(e.saving)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_career(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.close_career(window, cx))),
             )
             .when(tools, |a| {
                 a.child(
@@ -527,26 +525,24 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.career_undo(cx))),
             )
             .child(
-                Button::new("career-discard")
+                Button::new("career-revert")
                     .outline()
                     .tap_sm()
                     .icon(IconName::RotateCcw)
-                    .label(tr("Discard"))
-                    .when_some(why.filter(|_| dirty), |b, why| b.tooltip(why))
-                    .disabled(!editable || !dirty)
-                    .on_click(cx.listener(|this, _, _, cx| this.career_discard(cx))),
-            )
-            .child(
-                Button::new("career-save")
-                    .primary()
-                    .tap_sm()
-                    .icon(IconName::Save)
-                    .label(save_label)
-                    .loading(e.saving)
-                    .when_some(why.filter(|_| dirty), |b, why| b.tooltip(why))
-                    .disabled(!editable || !dirty)
-                    .on_click(cx.listener(|this, _, _, cx| this.career_save(cx))),
+                    .label(tr("Undo changes since you opened it"))
+                    .disabled(!editable || !revertable)
+                    .when_some(why.filter(|_| revertable), |b, why| b.tooltip(why))
+                    .on_click(cx.listener(|this, _, window, cx| this.career_revert_ask(window, cx))),
             );
+        let colour = match status.trouble() {
+            true => p.warning,
+            false => p.text_muted,
+        };
+        let actions = h_flex()
+            .gap(px(12.))
+            .items_center()
+            .child(div().text_sm().text_color(colour).child(status.text()))
+            .child(actions);
         PageHeader::new(Page::SaveEditor.label())
             .subtitle(subtitle)
             .actions(actions)

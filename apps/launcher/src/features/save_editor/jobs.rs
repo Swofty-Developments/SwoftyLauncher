@@ -15,6 +15,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{self as mp, RoomCareer};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
+use super::autosave::{DEBOUNCE, PATIENCE, POLL, Tick};
 use super::gate::{Stamp, running_text};
 use super::{BulkEdit, CellEdit, EditAt, Layout, Opened, Pictures, Place};
 use crate::shell::Shell;
@@ -81,7 +82,6 @@ impl Shell {
                             started.elapsed().as_millis()
                         ));
                         this.save_editor.cell = None;
-                        this.save_editor.gate.saved_over = false;
                         this.save_editor.open = Some(Opened::new(path, career));
                         this.career_room_check(cx);
                         this.career_clear_search(window, cx);
@@ -180,14 +180,21 @@ impl Shell {
         .detach();
     }
 
-    /// Back to the list of saves; changes not saved are dropped with the working copy.
-    pub(crate) fn close_career(&mut self, cx: &mut Context<Self>) {
+    /// Back to the list of saves, once the edits not written yet are.
+    pub(crate) fn close_career(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_editor.saving {
             return;
         }
+        if self.career_pending() {
+            self.career_flushed(window, cx, |this, _, cx| this.close_career_now(cx));
+            return;
+        }
+        self.close_career_now(cx);
+    }
+
+    fn close_career_now(&mut self, cx: &mut Context<Self>) {
         self.save_editor.open = None;
         self.save_editor.cell = None;
-        self.save_editor.gate.saved_over = false;
         self.career_room_check(cx);
         self.list_career_saves(cx);
         cx.notify();
@@ -252,6 +259,7 @@ impl Shell {
         if let Some(open) = self.save_editor.open.as_mut() {
             open.reload(&search);
         }
+        self.career_touched(cx);
         cx.notify();
     }
 
@@ -424,19 +432,6 @@ impl Shell {
         cx.notify();
     }
 
-    pub(crate) fn career_discard(&mut self, cx: &mut Context<Self>) {
-        if !self.save_editor.editable() {
-            return;
-        }
-        if let Some(career) = self.save_editor.open.as_mut().and_then(|o| o.career.as_mut())
-            && let Err(e) = career.discard()
-        {
-            post(Notification::error(e.to_string()), cx);
-        }
-        self.save_editor.cell = None;
-        self.career_reload(cx);
-    }
-
     /// Takes back the last edit.
     pub(crate) fn career_undo(&mut self, cx: &mut Context<Self>) {
         if !self.save_editor.editable() {
@@ -454,7 +449,89 @@ impl Shell {
         self.career_reload(cx);
     }
 
-    /// Writes the save back in the background, after copying the file it replaces into the backups.
+    /// Whether edits wait to be written or a write is under way.
+    pub(crate) fn career_pending(&self) -> bool {
+        self.save_editor.saving || self.save_editor.open.as_ref().is_some_and(Opened::dirty)
+    }
+
+    /// Whether a write can be made now: the open career isn't held back.
+    pub(crate) fn career_can_write(&self) -> bool {
+        self.save_editor.saving || self.save_editor.editable()
+    }
+
+    /// Notes an edit, if the career changed since it was last looked at, and has it written after a quiet moment.
+    fn career_touched(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let Some(career) = open.career.as_ref() else {
+            return;
+        };
+        if !open
+            .auto
+            .edited(career.revision(), career.dirty(), Instant::now())
+        {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            this.update(cx, |this, cx| this.career_autosave_due(cx)).ok();
+        })
+        .detach();
+    }
+
+    fn career_autosave_due(&mut self, cx: &mut Context<Self>) {
+        let editable = self.save_editor.editable();
+        let Some(open) = self.save_editor.open.as_ref() else {
+            return;
+        };
+        if open.auto.tick(Instant::now(), open.dirty(), editable) == Tick::Write {
+            self.career_save(cx);
+        }
+        cx.notify();
+    }
+
+    /// Writes what waits now, without the quiet moment, and runs `then` once it is written. A write that can't happen
+    /// or fails drops `then`: the reason shows in the editor's status.
+    pub(crate) fn career_flushed(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        if !self.career_pending() {
+            then(self, window, cx);
+            return;
+        }
+        self.career_save(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let started = Instant::now();
+            loop {
+                let settled = this
+                    .update(cx, |this, _| match this.career_pending() {
+                        false => Some(true),
+                        true if this.save_editor.saving || this.save_editor.opening.is_some() => None,
+                        true => Some(false),
+                    })
+                    .ok()
+                    .flatten();
+                match settled {
+                    Some(true) => {
+                        this.update_in(cx, |this, window, cx| then(this, window, cx)).ok();
+                        return;
+                    }
+                    Some(false) => return,
+                    None if started.elapsed() > PATIENCE => return,
+                    None => cx.background_executor().timer(POLL).await,
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Writes the open career back in the background. The first write of a session copies the file it replaces into
+    /// the backups; the ones after it don't. A save the game or Steam wrote since it was opened is read again instead
+    /// of written over.
     pub(crate) fn career_save(&mut self, cx: &mut Context<Self>) {
         if !self.save_editor.editable() {
             return;
@@ -466,14 +543,14 @@ impl Shell {
             return;
         }
         if open.written_elsewhere() {
-            self.save_editor.gate.saved_over = true;
-            cx.notify();
+            self.career_reread(true, cx);
             return;
         }
         let Some(mut career) = open.career.take() else {
             return;
         };
         let name = open.name.clone();
+        let mut session = open.auto.session.clone();
         let room = (self.save_editor.gate.room == RoomCareer::Host).then(|| {
             (
                 career.path.clone(),
@@ -485,14 +562,14 @@ impl Shell {
         let root = self.store.root.clone();
         let started = Instant::now();
         cx.spawn(async move |this, cx| {
-            let (career, written) = cx
+            let (career, written, session) = cx
                 .background_executor()
                 .spawn(async move {
                     let written = match saves::game_running() {
                         true => Err(running_text().to_owned()),
-                        false => career.save(&root).map_err(|e| e.to_string()),
+                        false => career.save_in(&root, &mut session).map_err(|e| e.to_string()),
                     };
-                    (career, written)
+                    (career, written, session)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -500,6 +577,8 @@ impl Shell {
                 if let Some(open) = this.save_editor.open.as_mut() {
                     if written.is_ok() {
                         open.stamp = Stamp::of(&career.path);
+                        open.auto.written();
+                        open.auto.session = session;
                     }
                     open.career = Some(career);
                 }
@@ -509,23 +588,15 @@ impl Shell {
                             "db editor: saved {name} in {} ms",
                             started.elapsed().as_millis()
                         ));
-                        post(
-                            Notification::success(trf!(
-                                "{name} saved. The save it replaced is kept in the backups.",
-                                name = name
-                            )),
-                            cx,
-                        );
                         if let Some((path, summary)) = room {
                             this.manager_career_edited(path, summary, cx);
                         }
                     }
                     Err(e) => {
                         crate::app::app_log::action("save a career").failed(&e);
-                        post(
-                            Notification::error(trf!("{name} wasn't saved: {e}", name = name, e = e)),
-                            cx,
-                        );
+                        if let Some(open) = this.save_editor.open.as_mut() {
+                            open.auto.failed(e);
+                        }
                     }
                 }
                 this.career_room_check(cx);
@@ -535,6 +606,88 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Asks before putting the save back as it was when this session opened it.
+    pub(crate) fn career_revert_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self
+            .save_editor
+            .open
+            .as_ref()
+            .filter(|o| o.auto.session.is_some())
+        else {
+            return;
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            tr("Undo the changes made since you opened it?"),
+            Some(&trf!(
+                "{name} goes back to the way it was when you opened it. Every edit made since is lost.",
+                name = open.name
+            )),
+            &[tr("Keep my changes"), tr("Undo changes")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await.ok() == Some(1) {
+                this.update(cx, |this, cx| this.career_revert(cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn career_revert(&mut self, cx: &mut Context<Self>) {
+        if !self.save_editor.editable() {
+            return;
+        }
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        let (Some(from), Some(path)) = (
+            open.auto.session.clone(),
+            open.career.as_ref().map(|c| c.path.clone()),
+        ) else {
+            return;
+        };
+        let room = self.save_editor.gate.room == RoomCareer::Host;
+        self.save_editor.saving = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn({
+                    let path = path.clone();
+                    async move {
+                        match saves::game_running() {
+                            true => Err(running_text().to_owned()),
+                            false => saves::restore(&from, &path).map_err(|e| e.to_string()),
+                        }
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.save_editor.saving = false;
+                match done {
+                    Ok(()) => {
+                        if let Some(open) = this.save_editor.open.as_mut() {
+                            open.stamp = Stamp::of(&path);
+                        }
+                        this.career_reread(false, cx);
+                        if room {
+                            let summary = mp::edit_summary(["Edits undone"]);
+                            this.manager_career_edited(path, summary, cx);
+                        }
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("undo changes since a career was opened").failed(&e);
+                        post(Notification::error(e), cx);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Starts setting the field `field` on every row the section shows.
@@ -741,7 +894,7 @@ impl Shell {
                 match career.import(&path) {
                     Ok(()) => post(
                         Notification::info(trf!(
-                            "{path} is loaded in place of the career's database. Save to write it into the save.",
+                            "{path} is loaded in place of the career's database. It is written into the save in a moment.",
                             path = path.display()
                         )),
                         cx,

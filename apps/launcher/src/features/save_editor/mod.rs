@@ -2,6 +2,7 @@
 //! its drivers, staff, teams, cars, calendar and every table of its database, edited in a working copy and written
 //! back over the save after a backup.
 
+mod autosave;
 mod car;
 mod desk;
 mod gate;
@@ -11,6 +12,7 @@ mod page;
 mod people;
 mod swap;
 
+pub(crate) use autosave::{PATIENCE, POLL};
 pub(crate) use page::describe;
 
 use std::collections::HashMap;
@@ -112,6 +114,7 @@ pub(crate) struct Opened {
     /// The save file as it was when the career was read or last saved.
     pub(crate) stamp: Option<gate::Stamp>,
     pub(crate) swap: swap::Swap,
+    pub(crate) auto: autosave::Autosave,
 }
 
 impl Opened {
@@ -141,6 +144,7 @@ impl Opened {
             inbox: desk::Inbox::default(),
             stamp,
             swap: swap::Swap::default(),
+            auto: autosave::Autosave::default(),
         };
         open.reload("");
         open
