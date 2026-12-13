@@ -116,6 +116,15 @@ fn doing(kind: ActivityKind, text: &str, room: Option<RoomRef>) -> Option<Activi
         kind,
         text: text.into(),
         room,
+        game: None,
+    })
+}
+
+/// Playing `game` (a game id), as a launcher that names the game reports it.
+fn playing_in(game: &str, text: &str) -> Option<Activity> {
+    Some(Activity {
+        game: Some(game.into()),
+        ..doing(ActivityKind::Playing, text, None)?
     })
 }
 
@@ -130,7 +139,8 @@ fn race_room(code: &str, members: u32, seats: u32) -> RoomRef {
     }
 }
 
-/// Everyone's presence and the friend list: online, away, do not disturb, in a room, in a career, offline.
+/// Everyone's presence and the friend list: online, away, do not disturb, in a room, in a career, in F1 25 and in
+/// Overcooked 2 (from launchers that name the game and from older ones that don't), offline.
 pub fn friends(now: i64) -> Friends {
     let at = |ago: i64| now - ago;
     let friend = |card: UserCard, since_days: i64, unread: u32, last: Option<i64>| Friend {
@@ -141,8 +151,6 @@ pub fn friends(now: i64) -> Friends {
     };
     let offline = [
         ("100000000000000007", 2 * HOUR),
-        ("100000000000000008", 5 * HOUR),
-        ("100000000000000009", 26 * HOUR),
         ("100000000000000010", 3 * DAY),
         ("100000000000000011", 40 * MIN),
         ("100000000000000012", 9 * DAY),
@@ -211,10 +219,32 @@ pub fn friends(now: i64) -> Friends {
             with(
                 "100000000000000005",
                 Status::Dnd,
-                doing(ActivityKind::Playing, "In F1 25", None),
+                playing_in("f1_25", "In F1 25"),
                 at(HOUR),
             ),
             20,
+            0,
+            None,
+        ),
+        friend(
+            with(
+                "100000000000000008",
+                Status::Online,
+                playing_in("overcooked_2", "In Overcooked 2"),
+                at(35 * MIN),
+            ),
+            50,
+            0,
+            Some(at(4 * HOUR) * 1000),
+        ),
+        friend(
+            with(
+                "100000000000000009",
+                Status::Online,
+                playing_in("overcooked_2", "In Overcooked 2"),
+                at(12 * MIN),
+            ),
+            25,
             0,
             None,
         ),
@@ -583,8 +613,8 @@ pub fn ban(now: i64) -> Ban {
     }
 }
 
-/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton, and
-/// staff removing Jordi's last message.
+/// What arrives a few seconds into a mock session, as the events poll would bring it: a message from Ashton, staff
+/// removing Jordi's last message, and Priya asking to play Overcooked 2.
 pub fn arriving(now: i64) -> Vec<Event> {
     let ashton = "100000000000000003";
     let friend = |id: &str| {
@@ -616,7 +646,23 @@ pub fn arriving(now: i64) -> Vec<Event> {
             user: friend(JORDI),
         });
     }
+    events.push(Event::Notification {
+        notification: Notification {
+            id: "n_mock_9".into(),
+            kind: NotificationKind::GameInvite,
+            at: now,
+            read: false,
+            actor: card("priya"),
+            data: game_invite(now),
+        },
+        unread: notifications(now).unread,
+    });
     events
+}
+
+/// What Priya's invite to play Overcooked 2 carries.
+fn game_invite(now: i64) -> serde_json::Value {
+    json!({"invite_id": "i_mock_3", "game": "overcooked_2", "expires_at": now + 6 * MIN})
 }
 
 /// One notification of every kind, newest first.
@@ -642,6 +688,14 @@ pub fn notifications(now: i64) -> Notifications {
                 "room": {"code": "F1-ABC123", "mode": "race", "host": "Jordi", "members": 6, "seats": 10},
                 "expires_at": now + 8 * MIN,
             }),
+        ),
+        n(
+            "n_mock_9",
+            NotificationKind::GameInvite,
+            4 * MIN,
+            false,
+            Some("priya"),
+            game_invite(now),
         ),
         n(
             "n_mock_2",
@@ -985,7 +1039,24 @@ mod tests {
                 .all(|w| w[0].id < w[1].id && w[0].at < w[1].at)
         );
         let kinds: std::collections::HashSet<_> = notifications(NOW).items.iter().map(|n| n.kind).collect();
-        assert_eq!(kinds.len(), 7);
+        assert_eq!(kinds.len(), 8);
+        let in_game = |game: &str| {
+            f.friends
+                .iter()
+                .filter(|x| {
+                    x.user
+                        .presence
+                        .as_ref()
+                        .and_then(|p| p.activity.as_ref())
+                        .is_some_and(|a| a.game.as_deref() == Some(game))
+                })
+                .count()
+        };
+        assert_eq!((in_game("overcooked_2"), in_game("f1_25")), (2, 1));
+        assert!(arriving(NOW).iter().any(|e| matches!(
+            e,
+            Event::Notification { notification, .. } if notification.kind == NotificationKind::GameInvite
+        )));
         assert_eq!(me(NOW).profile.friendship, Friendship::Me);
         let own = me(NOW).profile.coop;
         assert_eq!(own.len(), 3);

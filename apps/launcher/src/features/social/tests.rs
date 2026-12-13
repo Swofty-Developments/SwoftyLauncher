@@ -15,6 +15,7 @@ use super::presence::{self, AutoStatus, RoomNow};
 use super::recent;
 use super::state::{Arrived, Conversation, Data, Pending};
 use crate::shell::notices::ToastKind;
+use swofty_core::game::GameId;
 
 const NOW: i64 = 1_765_500_000;
 
@@ -93,6 +94,7 @@ fn status_lines_show_activity_status_or_last_seen() {
             kind: ActivityKind::Playing,
             text: "In F1 25".into(),
             room: None,
+            game: None,
         }),
         since: NOW,
     });
@@ -265,25 +267,148 @@ fn accepting_moves_the_request_into_friends_and_declining_drops_it() {
 
 #[test]
 fn presence_reports_rooms_careers_the_game_and_the_launcher() {
+    let f1 = Some(GameId::F1_25);
     let room = RoomNow {
         code: "F1-ABC123".into(),
         coop: false,
         members: 6,
         seats: 10,
     };
-    let r = presence::activity(true, false, Some(&room));
+    let r = presence::activity(f1, false, Some(&room), GameId::F1_25);
     assert_eq!(
-        (r.kind, r.text.as_str(), r.room_code.as_deref()),
-        (ActivityKind::Room, "In a race room · 6/10", Some("F1-ABC123"))
+        (r.kind, r.text.as_str(), r.room_code.as_deref(), r.game.as_deref()),
+        (
+            ActivityKind::Room,
+            "In a race room · 6/10",
+            Some("F1-ABC123"),
+            Some("f1_25")
+        )
     );
     let career = RoomNow { coop: true, ..room };
     assert_eq!(
-        presence::activity(true, false, Some(&career)).text,
+        presence::activity(f1, false, Some(&career), GameId::F1_25).text,
         "In a Co-op career"
     );
-    assert_eq!(presence::activity(true, true, None).kind, ActivityKind::TimeTrial);
-    assert_eq!(presence::activity(true, false, None).text, "In F1 25");
-    assert_eq!(presence::activity(false, false, None).text, "In the launcher");
+    assert_eq!(
+        presence::activity(f1, true, None, GameId::F1_25).kind,
+        ActivityKind::TimeTrial
+    );
+    let playing = presence::activity(f1, false, None, GameId::Overcooked2);
+    assert_eq!(
+        (playing.text.as_str(), playing.game.as_deref()),
+        ("In F1 25", Some("f1_25"))
+    );
+    let open = presence::activity(None, false, None, GameId::F1_25);
+    assert_eq!(
+        (open.kind, open.text.as_str(), open.game.as_deref()),
+        (ActivityKind::Launcher, "In the launcher", Some("f1_25"))
+    );
+}
+
+#[test]
+fn presence_names_another_game_while_it_runs_and_the_shown_game_while_nothing_does() {
+    let oc2 = presence::activity(Some(GameId::Overcooked2), false, None, GameId::Overcooked2);
+    assert_eq!(
+        (oc2.kind, oc2.text.as_str(), oc2.game.as_deref(), oc2.room_code),
+        (
+            ActivityKind::Playing,
+            "In Overcooked 2",
+            Some("overcooked_2"),
+            None
+        )
+    );
+    let behind = presence::activity(Some(GameId::Overcooked2), false, None, GameId::F1_25);
+    assert_eq!(
+        behind.game.as_deref(),
+        Some("overcooked_2"),
+        "whatever game is shown"
+    );
+    let open = presence::activity(None, false, None, GameId::Overcooked2);
+    assert_eq!(
+        (open.kind, open.text.as_str(), open.game.as_deref()),
+        (ActivityKind::Launcher, "In the launcher", Some("overcooked_2"))
+    );
+    let room = RoomNow {
+        code: "F1-ABC123".into(),
+        coop: false,
+        members: 2,
+        seats: 8,
+    };
+    let r = presence::activity(Some(GameId::Overcooked2), false, Some(&room), GameId::Overcooked2);
+    assert_eq!(
+        (r.kind, r.game.as_deref()),
+        (ActivityKind::Room, Some("f1_25")),
+        "a room is F1 25's"
+    );
+}
+
+fn doing(kind: ActivityKind, game: Option<&str>) -> Activity {
+    Activity {
+        kind,
+        text: String::new(),
+        room: None,
+        game: game.map(str::to_owned),
+    }
+}
+
+#[test]
+fn an_activity_without_a_game_is_f1_25_in_game_and_nothing_in_the_launcher() {
+    for kind in [
+        ActivityKind::Playing,
+        ActivityKind::Room,
+        ActivityKind::Coop,
+        ActivityKind::TimeTrial,
+    ] {
+        assert_eq!(presence::activity_game(&doing(kind, None)), Some(GameId::F1_25));
+        assert!(presence::in_game(kind));
+    }
+    for kind in [ActivityKind::Launcher, ActivityKind::Other] {
+        assert_eq!(presence::activity_game(&doing(kind, None)), None);
+        assert!(!presence::in_game(kind));
+    }
+    assert_eq!(
+        presence::activity_game(&doing(ActivityKind::Playing, Some("overcooked_2"))),
+        Some(GameId::Overcooked2)
+    );
+    assert_eq!(
+        presence::activity_game(&doing(ActivityKind::Launcher, Some("overcooked_2"))),
+        Some(GameId::Overcooked2)
+    );
+    assert_eq!(
+        presence::activity_game(&doing(ActivityKind::Playing, Some("minecraft"))),
+        None
+    );
+}
+
+#[test]
+fn the_rail_puts_friends_playing_the_shown_game_first() {
+    let d = mock_data();
+    let names =
+        |v: Vec<&swofty_core::social::Friend>| v.iter().map(|f| f.user.name.clone()).collect::<Vec<_>>();
+    let (playing, rest) = d.by_game(GameId::Overcooked2);
+    assert_eq!(names(playing), ["Priya", "Oscar"]);
+    assert_eq!(names(rest), ["Jordi", "Lena", "Ashton", "Kenji", "Mia"]);
+    let (playing, rest) = d.by_game(GameId::F1_25);
+    assert_eq!(
+        names(playing),
+        ["Jordi", "Lena", "Ashton", "Kenji"],
+        "rooms, Co-op, Time Trial and F1 25, from old launchers and new ones"
+    );
+    assert_eq!(
+        names(rest),
+        ["Priya", "Mia", "Oscar"],
+        "Mia is only in the launcher"
+    );
+    let mut d = d;
+    for f in &mut d.friends {
+        if f.user.name == "Oscar"
+            && let Some(p) = f.user.presence.as_mut()
+        {
+            p.status = Status::Invisible;
+        }
+    }
+    let (playing, _) = d.by_game(GameId::Overcooked2);
+    assert_eq!(names(playing), ["Priya"], "invisible is offline");
 }
 
 #[test]
@@ -391,6 +516,33 @@ fn popups_follow_the_switches_and_stay_quiet_when_busy() {
     );
     assert!(matches!(shown.act, Act::Invite(_)));
     assert!(popup_for(&Arrived::Notification(invite), &no_invites, false, None).is_none());
+}
+
+#[test]
+fn a_game_invite_pops_up_with_play_behind_the_invites_switch() {
+    let prefs = SocialPopups::default();
+    let game = mock::notifications(NOW)
+        .items
+        .into_iter()
+        .find(|n| n.kind == NotificationKind::GameInvite)
+        .unwrap();
+    let shown = popup_for(&Arrived::Notification(game.clone()), &prefs, false, None).unwrap();
+    assert_eq!(
+        (shown.kind, shown.title.as_str(), shown.body.as_str()),
+        (ToastKind::GameInvite, "Priya", "Asked you to play Overcooked 2")
+    );
+    assert!(matches!(&shown.act, Act::Play(n) if n.id == game.id));
+    let no_invites = SocialPopups {
+        invites: false,
+        ..SocialPopups::default()
+    };
+    assert!(popup_for(&Arrived::Notification(game.clone()), &no_invites, false, None).is_none());
+    assert!(popup_for(&Arrived::Notification(game.clone()), &prefs, true, None).is_none());
+    let unknown = Notification {
+        data: serde_json::json!({"invite_id": "i", "game": "minecraft"}),
+        ..game
+    };
+    assert!(popup_for(&Arrived::Notification(unknown), &prefs, false, None).is_none());
 }
 
 fn played(id: &str, last_at: i64, room: &str) -> RecentPlayer {

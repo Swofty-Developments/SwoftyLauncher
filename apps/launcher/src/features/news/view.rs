@@ -507,7 +507,12 @@ impl Shell {
                         .truncate()
                         .text_size(px(14.))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(tr("Log in to add friends, chat and race together")),
+                        .child(match self.games.active {
+                            swofty_core::game::GameId::F1_25 => {
+                                tr("Log in to add friends, chat and race together")
+                            }
+                            _ => tr("Log in to add friends, chat and play together"),
+                        }),
                 )
                 .child(
                     Button::new("news-login")

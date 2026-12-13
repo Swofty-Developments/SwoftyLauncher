@@ -206,6 +206,7 @@ fn search_presence_notifications_invites_and_reports_send_what_the_contract_says
         kind: super::super::ActivityKind::Playing,
         text: "In F1 25".into(),
         room_code: None,
+        game: None,
     };
     client.presence(Some(&activity)).unwrap();
     client.presence(None).unwrap();
