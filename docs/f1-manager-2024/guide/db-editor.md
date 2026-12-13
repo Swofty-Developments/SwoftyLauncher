@@ -276,6 +276,7 @@ swofty --game f1_manager_24 career remove-row save1 drivers 412          # someo
 swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
+swofty --game f1_manager_24 career prepare-track save1 --addon swofty.f1m-bahrain-reverse   # a track addon's slot readied, as a new career has it
 swofty --game f1_manager_24 career weather save1                          # the Weather director: each weekend's sky and temperature
 swofty --game f1_manager_24 career weather save1 --race 3 --day race --sky "heavy rain" --temp 16
 swofty --game f1_manager_24 career weather save1 --preset wet             # dry, wet, wet-qualifying, reroll or chaos, for every race to come
@@ -290,7 +291,7 @@ swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `prepare-track`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `prepare-track` gives the save the rows a track addon's slot needs, the ones a career started with that addon on has, and keeps the career's own; the addon may be off. It doesn't put the track on the calendar. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
 
 `swap` takes two people of one kind. A free agent takes the other's seat.
 
