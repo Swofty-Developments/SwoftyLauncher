@@ -296,27 +296,12 @@ pub(super) fn keep_order(db: &Db) -> Result<()> {
 /// `day` is `None`, with the weather of the game's template for it.
 /// Gives the race's id.
 pub(super) fn add(w: &mut Writer, track: i64, day: Option<i64>) -> Result<i64> {
-    add_with(w, track, day, None, MAX_RACES)
-}
-
-/// [`add`] for a track whose weekend and weather come from another track's template: `like` is that track and the
-/// name the round shows, for a custom track built on a stock one.
-pub(super) fn add_with(
-    w: &mut Writer,
-    track: i64,
-    day: Option<i64>,
-    like: Option<(i64, &str)>,
-    most: i64,
-) -> Result<i64> {
     let db = w.db();
     let season = current_season(db)?;
     if let Some(why) = fixed(db, season)? {
         return Err(Error::Other(why));
     }
-    let name = match like {
-        Some((_, name)) => name.to_owned(),
-        None => track_name(db, track)?,
-    };
+    let name = track_name(db, track)?;
     let on: bool = db
         .conn
         .query_row(
@@ -336,12 +321,12 @@ pub(super) fn add_with(
             r.get(0)
         })
         .map_err(sql)?;
-    if races >= most {
+    if races >= MAX_RACES {
         return Err(Error::Other(format!(
             "the {season} calendar has {races} races, the most the game runs: take one off first"
         )));
     }
-    let t = template(db, like.map_or(track, |l| l.0), &name)?;
+    let t = template(db, track, &name)?;
     let taken: Vec<i64> = db
         .conn
         .prepare("SELECT Day FROM Races WHERE SeasonID = ?1")
@@ -540,37 +525,6 @@ fn set(w: &mut Writer, race: i64, column: &str, value: Cell) -> Result<()> {
         column: column.into(),
         value,
     })
-}
-
-/// The days of the current season a race can still be added on, in order, and the one nearest where the game usually
-/// races the track (`like` is the stock track a custom track follows).
-pub(super) fn free_days(db: &Db, track: i64, like: Option<(i64, &str)>) -> Result<(Vec<i64>, Option<i64>)> {
-    let season = current_season(db)?;
-    let taken: Vec<i64> = db
-        .conn
-        .prepare("SELECT Day FROM Races WHERE SeasonID = ?1")
-        .and_then(|mut s| s.query_map([season], |r| r.get(0))?.collect())
-        .map_err(sql)?;
-    let today = today(db)?;
-    let Some(mut day) = first_sunday(season) else {
-        return Ok((Vec::new(), None));
-    };
-    let mut days = Vec::new();
-    while year_of(day) == season {
-        if clash(day, season, today, &taken).is_none() {
-            days.push(day);
-        }
-        day += 7;
-    }
-    let name = match like {
-        Some((_, name)) => name.to_owned(),
-        None => track_name(db, track)?,
-    };
-    let usual = template(db, like.map_or(track, |l| l.0), &name)
-        .ok()
-        .and_then(|t| usual_day(season, &t));
-    let suggested = usual.and_then(|u| days.iter().copied().min_by_key(|d| (d - u).abs()));
-    Ok((days, suggested))
 }
 
 #[cfg(test)]

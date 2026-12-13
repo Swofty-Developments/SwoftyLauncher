@@ -418,29 +418,3 @@ fn a_round_and_a_choice_name_their_country_for_a_search() {
     assert_eq!(silverstone.place, "United Kingdom");
     assert_eq!(offer.rounds.iter().find(|r| r.track == 10).unwrap().place, "United Kingdom");
 }
-
-#[test]
-fn a_custom_track_is_added_as_a_new_round_on_a_free_day_and_takes_no_round_place() {
-    let path = save_with(
-        "swap-add",
-        &format!("{TRACK_ROWS}UPDATE Races SET State = 0; DELETE FROM Races_Results; DELETE FROM Races WHERE RaceID = 5;"),
-    );
-    let mut career = Career::open(&path).unwrap();
-    let customs = [monaco_reverse()];
-    let before = races(&career);
-    let free = career.free_days(8, &customs).unwrap();
-    let day = free.suggested.expect("a suggested day");
-    assert!(free.days.contains(&day));
-    assert!(before.iter().all(|r| (r.2 - day).abs() >= calendar::MIN_GAP));
-
-    career.add_round(8, day, &customs).unwrap();
-    let after = races(&career);
-    assert_eq!(after.len(), before.len() + 1);
-    assert_eq!(after.iter().filter(|r| r.1 == 8 && r.2 == day).count(), 1);
-    for stock in &before {
-        assert!(after.iter().any(|r| r.1 == stock.1 && r.2 == stock.2), "{stock:?} stays");
-    }
-    assert!(career.add_round(8, day + 14, &customs).is_err(), "a track is on the calendar once");
-    career.undo().unwrap();
-    assert_eq!(races(&career), before);
-}
