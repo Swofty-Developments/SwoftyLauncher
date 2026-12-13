@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/apply/tracks/box.hpp"
+#include "core/capacity/relocate.hpp"
 #include "core/capacity/vehicle_table.hpp"
 #include "core/career/my_team/economy.hpp"
 #include "core/career/rnd/rnd.hpp"
@@ -498,7 +499,7 @@ struct ActiveVehicleTable {
 bool active_vehicle_table(ActiveVehicleTable &out)
 {
     const auto live = swofty_core::capacity::live_vehicle_table();
-    if (live.table && live.count && live.table != ga.vehicle_table) {
+    if (live.table && live.count && swofty_core::capacity::block_of(swofty_core::capacity::vehicle_table_plan)) {
         auto *count = reinterpret_cast<const uint8_t *>(live.count);
         auto **table = reinterpret_cast<uint8_t **>(live.table);
         if (!runtime::readable(count, 1) || !runtime::readable(table, sizeof(uint8_t *) * swofty_core::capacity::VEHICLES))
