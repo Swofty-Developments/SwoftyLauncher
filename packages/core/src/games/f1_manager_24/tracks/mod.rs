@@ -701,12 +701,18 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
                     let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
                         .map_err(|e| Error::Other(format!("{file}: {e}")))?;
                     let base = component::Component::parse(zen.export_data(at)?)?;
-                    if let generate::Source::Ai(ai) = &source {
-                        lap = Some(ai.lap.clone());
-                    }
-                    generate::build(&source, &base)
-                        .map_err(|e| Error::Other(format!("{file}: {e}")))?
-                        .to_bytes()
+                    let built =
+                        generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;
+                    lap = Some(match &source {
+                        generate::Source::Ai(ai) => ai.lap.clone(),
+                        generate::Source::Splice(_) => built
+                            .nodes
+                            .iter()
+                            .take(built.track_nodes as usize)
+                            .map(|n| n.pos)
+                            .collect(),
+                    });
+                    built.to_bytes()
                 }
                 Layout::Base => unreachable!("the base layout keeps the level"),
             };
