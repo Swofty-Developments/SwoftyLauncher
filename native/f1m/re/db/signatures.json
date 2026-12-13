@@ -334,6 +334,32 @@
    "match_count": 1
   },
   {
+   "id": "race.ai_setup",
+   "section": ".udata",
+   "pattern": "4C 8B DC 49 89 5B 08 49 89 6B 10 49 89 73 18 49 89 7B 20 41 56 48 81 EC 80 00 00 00 48 8B 84 24 F8 00 00 00",
+   "match": "0x1423210f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1423210f0",
+   "kind": "func_start",
+   "names": [
+    "RaceAIStrategist_Setup"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-14",
+     "by": "re",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.ai_base",
+   "match_count": 1
+  },
+  {
    "id": "race.manager_tick",
    "section": ".udata",
    "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 48 83 EC 40 0F 29 7C 24 20",
