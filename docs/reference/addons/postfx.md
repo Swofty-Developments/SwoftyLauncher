@@ -310,6 +310,12 @@ float3 srgb_to_linear(float3 c), linear_to_srgb(float3 c), pq_to_linear(float3 c
 - Where the function returns NaN or infinity, the header writes the pixel it was given instead: the picture's pixel in a pass that writes the picture, black in an addon texture.
 - The depth buffer is the game's own where the passes run inside its list. In the HUD's list, which never touches depth (on track and while paused), the passes read a copy the core makes each time the game stops writing depth, so `has_depth()` holds there too: `[postfx] the core copies the game's depth buffer (1920x1080, format 19) where the game stops writing it, for passes that run where it isn't readable`. Without a 3D picture this frame, as in a 2D menu, `has_depth()` is false.
 
+### Scene depth projection
+
+Set `"depth_projection": true` on a manifest pass that needs to compare its own geometry with `scene_depth(uv)`. Use `scene_depth_projection(out float4 coefficients)` to read the depth texture's projection for the current pass. The four coefficients are `zz`, `zw`, `wz` and `ww`. For a signed view-space depth `z`, the projected depth is `(z * zz + wz) / (z * zw + ww)`.
+
+Check the helper's return value before using the coefficients. It returns false when the scene depth or its projection cannot be resolved, including in the launcher preview and on unsupported game builds. The initial implementation supports F1 25 Steam depot 26566308. A valid depth texture can still have unavailable coefficients. The projection request defaults to false, and the bytes returned by `data_size()` and `data_uint()` still describe the addon's own payload.
+
 ## Data from the addon's code
 
 An addon with native code can give its passes bytes every frame: values a manifest option can't carry, such as a camera, positions or lines to draw. `swofty/postfx.hpp` has the call, and the pass reads the bytes with `data_size()` and `data_uint()`:
