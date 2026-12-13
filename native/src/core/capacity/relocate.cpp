@@ -1147,6 +1147,7 @@ bool apply(const cap::Plan &p)
 #include "core/capacity/particle_cars_clamp_attach.inc"
 #include "core/capacity/smallblock_fallback_attach.inc"
 #include "core/capacity/car_distance_buffer_attach.inc"
+#include "core/capacity/audio_car_distances_attach.inc"
 #include "core/capacity/difficulty_car_table_attach.inc"
 #include "core/capacity/strategy_replay_bound_attach.inc"
 #include "core/capacity/replay_chunks_attach.inc"
@@ -1219,6 +1220,7 @@ void apply_all()
     particle_cars_clamp_attach::install();
     smallblock_fallback_attach::install();
     car_distance_buffer_attach::install();
+    audio_car_distances_attach::install();
     difficulty_car_table_attach::install();
     strategy_replay_bound_attach::install();
     replay_chunks_attach::install();
