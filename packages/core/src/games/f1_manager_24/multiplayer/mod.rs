@@ -247,6 +247,20 @@ pub struct Room {
     pub host_edits: bool,
     /// The room's addons, which its sessions play with; empty from a module that doesn't keep them.
     pub addons: Vec<AddonAt>,
+    /// The module keeps the room's addon set and takes `room.addons`, `room.addons.update` and the installed addons.
+    /// A room read from an older module doesn't say so, and the launcher leaves room addons and sessions as they were.
+    pub room_addons: bool,
+}
+
+impl Room {
+    /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
+    /// ([`Room::room_addons`]), or in a room from before it did.
+    pub fn played_set(&self) -> &[AddonAt] {
+        match self.room_addons {
+            true => &self.addons,
+            false => &[],
+        }
+    }
 }
 
 /// A version of the room's career the host made in the DB Editor.
@@ -444,6 +458,8 @@ pub struct Look {
     pub choices: Vec<Choice>,
     /// Why this computer can't play the career.
     pub problems: Vec<String>,
+    /// The module can tell this room's addons before joining (`room.addons` with the code).
+    pub room_addons: bool,
 }
 
 /// A public room in the room list.

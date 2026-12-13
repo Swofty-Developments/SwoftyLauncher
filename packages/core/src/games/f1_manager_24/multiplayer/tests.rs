@@ -289,6 +289,35 @@ fn a_room_from_the_first_published_module_leaves_the_db_editor_as_it_was() {
 }
 
 #[test]
+fn a_room_and_a_look_from_the_first_published_module_have_no_room_addons() {
+    let room: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",
+        "career_key": "K1", "slot": "/saves/save1.sav", "team": 2, "team_name": "Ferrari", "version": 3,
+        "members": [], "warnings": [], "status": "", "at": 0,
+    }))
+    .unwrap();
+    assert!(!room.room_addons && room.addons.is_empty() && room.played_set().is_empty());
+    let mut kept = room.clone();
+    kept.addons = vec![AddonAt {
+        id: "a.track".into(),
+        version: "0.1.4".into(),
+    }];
+    assert!(
+        kept.played_set().is_empty(),
+        "a set without the flag is never played"
+    );
+    kept.room_addons = true;
+    assert_eq!(kept.played_set(), kept.addons.as_slice());
+    let look: Look = serde_json::from_value(json!({
+        "code": "F1-ABC123", "name": "Room", "host": "Host", "shared": true, "teams": {}, "taken": {},
+        "problems": ["turn on the host's addons first, at the host's versions: a.track 0.1.4"],
+        "choices": [{ "team": 1, "name": "Ferrari", "taken": null }],
+    }))
+    .unwrap();
+    assert!(!look.room_addons);
+}
+
+#[test]
 fn an_edits_summary_names_each_change_once_and_counts_the_rest() {
     assert_eq!(edit_summary([]), "");
     assert_eq!(

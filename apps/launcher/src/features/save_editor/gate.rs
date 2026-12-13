@@ -92,6 +92,13 @@ pub(crate) struct Lease {
     pub(crate) seen: bool,
 }
 
+/// Whether the room `room` records a hold of the host's DB Editor on its career, for the lease; None outside a room
+/// or with a module that doesn't take the host's edits ([`mp::Room::host_edits`]), which gets no lease calls.
+pub(crate) fn lease_room(room: Option<&mp::Room>) -> Option<bool> {
+    room.filter(|r| r.host_edits)
+        .map(|r| r.host && r.editing.is_some())
+}
+
 /// What the host's launcher tells the module of the DB Editor's hold at `now`: renew it (`Some(true)`) while the
 /// editor holds the room's career (`holds`) and [`RENEW`] has passed since `renewed`; let go (`Some(false)`) on this
 /// launcher's `first` look at the room when the room records a hold (`recorded`) the editor doesn't have, one a
@@ -312,10 +319,9 @@ impl Shell {
     /// room's save open on the host's launcher, and a hold this launcher left from before it started let go on its
     /// first look at the room. Runs each second with the Multiplayer page's tick.
     pub(crate) fn career_lease(&mut self, cx: &mut Context<Self>) {
-        let Some(room) = self.manager.view.room.as_ref().filter(|r| r.host_edits) else {
+        let Some(recorded) = lease_room(self.manager.view.room.as_ref()) else {
             return;
         };
-        let recorded = room.host && room.editing.is_some();
         let e = &mut self.save_editor;
         let first = !std::mem::replace(&mut e.lease.seen, true);
         let holds = e.gate.room == RoomCareer::Host;
@@ -498,6 +504,23 @@ mod tests {
                 "a module without the host's edits leaves the editor as it was and tells it nothing"
             );
         }
+    }
+
+    #[test]
+    fn a_room_from_the_first_published_module_gets_no_lease_calls() {
+        let first: mp::Room = serde_json::from_value(serde_json::json!({
+            "code": "F1-ABC123", "name": "Room", "host": true, "user": "100", "career": "c1",
+            "career_key": "K1", "slot": "/saves/save1.sav", "team": 2, "version": 3, "members": [],
+        }))
+        .unwrap();
+        assert_eq!(lease_room(Some(&first)), None);
+        assert_eq!(lease_room(None), None);
+        let now = mp::Room {
+            host_edits: true,
+            editing: Some(1),
+            ..first
+        };
+        assert_eq!(lease_room(Some(&now)), Some(true));
     }
 
     #[test]

@@ -12,8 +12,8 @@ use swofty_core::games::f1_manager_24::multiplayer::{Link, Listed, Room};
 use swofty_i18n::{tr, trf};
 
 use super::manager::{
-    Access, Create, Dialog, Join, Mood, Pick, Work, link_line, missing_line, sentence, standing_word,
-    synced_line,
+    Access, Create, Dialog, Join, Mood, Pick, Work, can_get_addons, can_update_addons, link_line,
+    missing_line, sentence, standing_word, synced_line,
 };
 use super::room_dialog::dialog_card;
 use super::rooms::{action_card, list_loading, list_note};
@@ -387,7 +387,7 @@ impl Shell {
                     .disabled(closed || v.busy || m.working.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.manager_sync_now(cx))),
             )
-            .children(room.host.then(|| {
+            .children(can_update_addons(room).then(|| {
                 Button::new("f1m-mp-update-addons")
                     .ghost()
                     .h(px(36.))
@@ -826,7 +826,9 @@ impl Shell {
                     .join(" "),
             )
             .title(tr("Your game can't play this career"))
-            .actions(
+        });
+        let problems = problems.map(|c| match can_get_addons(look) {
+            true => c.actions(
                 Button::new("f1m-mp-join-get-addons")
                     .primary()
                     .tap_sm()
@@ -834,7 +836,8 @@ impl Shell {
                     .loading(working == Some(Work::GetAddons))
                     .disabled(working.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
-            )
+            ),
+            false => c,
         });
         dialog_card(560., p)
             .child(self.dialog_head(

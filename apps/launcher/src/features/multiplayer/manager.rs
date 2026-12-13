@@ -218,8 +218,20 @@ pub(crate) fn host_edit_news(was: Option<&Room>, now: Option<&Room>) -> Option<S
 /// What a player is told when the room they are in plays with other addons than it did: the host updated them.
 pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>) -> Option<String> {
     let (was, now) = (was?, now?);
-    (!now.host && was.code == now.code && !was.addons.is_empty() && was.addons != now.addons)
+    let (had, has) = (was.played_set(), now.played_set());
+    (!now.host && was.code == now.code && !had.is_empty() && had != has)
         .then(|| tr("The host updated the room's addons. Get them before the next session.").to_owned())
+}
+
+/// Whether the host can update the room's addons: the module keeps them ([`Room::room_addons`]).
+pub(crate) fn can_update_addons(room: &Room) -> bool {
+    room.host && room.room_addons
+}
+
+/// Whether the join dialog offers "Get room addons" for the room looked at: the module can tell its addons before
+/// joining, and the player's game can't play the career yet.
+pub(crate) fn can_get_addons(look: &Look) -> bool {
+    look.room_addons && !look.problems.is_empty()
 }
 
 /// The room's addons as a line for the page: each id and version, with the version this computer has.
@@ -427,11 +439,11 @@ impl Shell {
             {
                 post(Notification::info(text), cx);
             }
-            if was.map(|r| &r.addons) != view.room.as_ref().map(|r| &r.addons) {
+            if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
                 self.manager.missing = view
                     .room
                     .as_ref()
-                    .map(|r| mp::missing_room_addons(&self.store.root, &r.addons))
+                    .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
                     .unwrap_or_default();
             }
             self.manager.view = view;
@@ -854,9 +866,11 @@ impl Shell {
     /// Gets the room's addons this computer doesn't have at the room's versions from the registry: the room this
     /// launcher is in, or the room looked at in the join dialog. Room sessions turn them on.
     pub(crate) fn manager_get_room_addons(&mut self, cx: &mut Context<Self>) {
-        let code = match &self.manager.dialog {
-            Some(Dialog::Join(Join { look: Some(l), .. })) => Some(l.code.clone()),
-            _ => None,
+        let code = match (&self.manager.dialog, &self.manager.view.room) {
+            (Some(Dialog::Join(Join { look: Some(l), .. })), _) if l.room_addons => Some(l.code.clone()),
+            (Some(Dialog::Join(_)), _) => return,
+            (_, Some(r)) if r.room_addons => None,
+            _ => return,
         };
         let again = code.clone();
         self.manager_run(
@@ -892,7 +906,7 @@ impl Shell {
                     .view
                     .room
                     .as_ref()
-                    .map(|r| mp::missing_room_addons(&this.store.root, &r.addons))
+                    .map(|r| mp::missing_room_addons(&this.store.root, r.played_set()))
                     .unwrap_or_default();
                 if let Some(code) = again {
                     this.manager_look(code, cx);
@@ -904,6 +918,9 @@ impl Shell {
 
     /// The host's "Update room addons" between sessions: the addons on now become the room's set.
     pub(crate) fn manager_update_room_addons(&mut self, cx: &mut Context<Self>) {
+        if !self.manager.view.room.as_ref().is_some_and(can_update_addons) {
+            return;
+        }
         self.manager_run(
             Work::UpdateAddons,
             |ask, client| ask.with(|here| client.room_addons_update(&ask.token, here)),
@@ -970,7 +987,7 @@ pub(crate) fn before_start(root: &Path) -> Result<(), String> {
     let set: Vec<AddonAt> = client
         .as_ref()
         .and_then(|c| c.room())
-        .map(|r| r.addons)
+        .map(|r| r.played_set().to_vec())
         .unwrap_or_default();
     if !set.is_empty() {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
