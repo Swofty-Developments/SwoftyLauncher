@@ -437,6 +437,15 @@ impl Shell {
             .tab_with_tools(self.has_installed_tools())
     }
 
+    /// The catalogs the launcher holds, each with its game: the Addon Browser's on screen, then the one kept for the
+    /// game shown before.
+    pub(crate) fn held_catalogs(&self) -> Vec<(GameId, &[swofty_core::catalog::Addon])> {
+        std::iter::once(&self.browser)
+            .chain(self.games.parked.as_ref())
+            .map(|b| (b.game, b.addons.as_slice()))
+            .collect()
+    }
+
     /// The library the Addon Browser compares the catalog with: the active game's.
     pub(crate) fn browser_library(&self) -> &Library {
         self.lib()

@@ -721,6 +721,20 @@ pub fn notifications(now: i64) -> Notifications {
             json!({"request_id": "r_mock_1"}),
         ),
         n(
+            "n_mock_10",
+            NotificationKind::CommentOnAddon,
+            20 * MIN,
+            false,
+            Some(JORDI),
+            json!({
+                "addon": "twilight.f1m-bahrain-reverse",
+                "addon_name": "Bahrain Reverse",
+                "game": "f1_manager_24",
+                "comment_id": "k_mock_1",
+                "excerpt": "Turn 1 the other way round is brilliant. Raced a whole season on it.",
+            }),
+        ),
+        n(
             "n_mock_3",
             NotificationKind::CommentOnAddon,
             40 * MIN,
@@ -729,6 +743,7 @@ pub fn notifications(now: i64) -> Notifications {
             json!({
                 "addon": "swofty.f1-1990",
                 "addon_name": "F1 1990",
+                "game": "f1_25",
                 "comment_id": "k_mock_1",
                 "excerpt": "The Phoenix finally handles like it should. Great update!",
             }),
@@ -742,6 +757,7 @@ pub fn notifications(now: i64) -> Notifications {
             json!({
                 "addon": "swofty.swofty-seasons-progressive",
                 "addon_name": "Progressive Career",
+                "game": "f1_25",
                 "comment_id": "k_mock_9",
                 "parent_id": "k_mock_8",
                 "excerpt": "Same here, 0.12.4 fixed it for me.",
@@ -761,7 +777,7 @@ pub fn notifications(now: i64) -> Notifications {
             DAY,
             true,
             Some("ashton_r"),
-            json!({"addon": "swofty.f1-1990", "addon_name": "F1 1990", "comment_id": "k_mock_2"}),
+            json!({"addon": "swofty.f1-1990", "addon_name": "F1 1990", "game": "f1_25", "comment_id": "k_mock_2"}),
         ),
         n(
             "n_mock_7",
