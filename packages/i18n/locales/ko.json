@@ -1779,5 +1779,8 @@
   "Important: the game waits until it's read": "중요: 읽을 때까지 게임이 기다립니다",
   "Text with |, [ or ] can't go into the save yet. Leave those characters out.": "|, [ 또는 ]가 들어간 텍스트는 아직 저장 파일에 넣을 수 없습니다. 이 문자를 빼세요.",
   "{date} · from {who}: {headline}": "{date} · 보낸 사람 {who}: {headline}",
-  "Add to the inbox": "받은 편지함에 추가"
+  "Add to the inbox": "받은 편지함에 추가",
+  "Leave": "나가기",
+  "Race {round} of {races}": "레이스 {round}/{races}",
+  "Season {season} · Race {round} of {races}": "시즌 {season} · 레이스 {round}/{races}"
 }

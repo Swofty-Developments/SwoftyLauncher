@@ -1704,5 +1704,8 @@
   "Important: the game waits until it's read": "重要：游戏会等到它被阅读后才继续",
   "Text with |, [ or ] can't go into the save yet. Leave those characters out.": "含有 |、[ 或 ] 的文本暂时无法写入存档。请去掉这些字符。",
   "{date} · from {who}: {headline}": "{date} · 来自 {who}：{headline}",
-  "Add to the inbox": "添加到收件箱"
+  "Add to the inbox": "添加到收件箱",
+  "Leave": "离开",
+  "Race {round} of {races}": "第 {round}/{races} 场比赛",
+  "Season {season} · Race {round} of {races}": "第 {season} 赛季 · 第 {round}/{races} 场比赛"
 }

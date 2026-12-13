@@ -17,6 +17,7 @@ pub(crate) fn fit_columns(width: f32, min: f32, most: u16) -> u16 {
 pub(crate) struct RoomTile {
     id: SharedString,
     title: SharedString,
+    note: Option<SharedString>,
     host: Option<AnyElement>,
     seats: Vec<Option<Hsla>>,
     count: SharedString,
@@ -30,6 +31,7 @@ impl RoomTile {
         Self {
             id: id.into(),
             title: title.into(),
+            note: None,
             host: None,
             seats: Vec::new(),
             count: SharedString::default(),
@@ -37,6 +39,12 @@ impl RoomTile {
             action: None,
             below: None,
         }
+    }
+
+    /// A short line at the end of the title row, such as where the room's career is.
+    pub(crate) fn note(mut self, note: Option<impl Into<SharedString>>) -> Self {
+        self.note = note.map(Into::into);
+        self
     }
 
     pub(crate) fn host(mut self, host: impl IntoElement) -> Self {
@@ -91,11 +99,26 @@ impl RenderOnce for RoomTile {
                 v_flex()
                     .gap(px(6.))
                     .child(
-                        div()
-                            .truncate()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title),
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.title),
+                            )
+                            .children(self.note.map(|note| {
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(12.))
+                                    .text_color(p.text_muted)
+                                    .child(note)
+                            })),
                     )
                     .children(self.host),
             )

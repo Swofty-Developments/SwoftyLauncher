@@ -63,7 +63,7 @@ pub(crate) fn seat_strip(seats: &[Option<Hsla>], p: Palette) -> Div {
 }
 
 /// A team's seat in a room: the team's colour along the top, its mark and name, who manages it and how far they
-/// are. An open seat is drawn quieter, with no team.
+/// are. An open seat is drawn quieter, faded in its team's colour when it is a known team's.
 #[derive(IntoElement)]
 pub(crate) struct SeatCard {
     id: SharedString,
@@ -147,7 +147,15 @@ impl RenderOnce for SeatCard {
         let p = palette(cx);
         let colour = self.colour.unwrap_or(p.accent);
         let clickable = self.on_click.is_some();
+        let known = self.colour.is_some() || self.logo.is_some();
         let mark = match self.open {
+            true if known => div().flex_shrink_0().opacity(0.6).child(team_mark(
+                self.logo.as_ref(),
+                &self.title,
+                self.colour,
+                30.,
+                p,
+            )),
             true => div()
                 .size(px(30.))
                 .flex_shrink_0()
@@ -180,9 +188,10 @@ impl RenderOnce for SeatCard {
             .when(clickable && !self.muted, |d| {
                 d.cursor_pointer().hover(move |s| s.border_color(p.accent))
             })
-            .child(div().h(px(3.)).w_full().map(|d| match self.open {
-                true => d.bg(p.border_variant),
-                false => d.bg(colour),
+            .child(div().h(px(3.)).w_full().map(|d| match (self.open, self.colour) {
+                (true, Some(team)) => d.bg(team.opacity(0.45)),
+                (true, None) => d.bg(p.border_variant),
+                (false, _) => d.bg(colour),
             }))
             .child(
                 v_flex()

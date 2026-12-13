@@ -1779,5 +1779,8 @@
   "Important: the game waits until it's read": "Wichtig: Das Spiel wartet, bis sie gelesen wurde",
   "Text with |, [ or ] can't go into the save yet. Leave those characters out.": "Text mit |, [ oder ] kann noch nicht in den Spielstand. Lass diese Zeichen weg.",
   "{date} · from {who}: {headline}": "{date} · von {who}: {headline}",
-  "Add to the inbox": "Zum Posteingang hinzufügen"
+  "Add to the inbox": "Zum Posteingang hinzufügen",
+  "Leave": "Verlassen",
+  "Race {round} of {races}": "Rennen {round} von {races}",
+  "Season {season} · Race {round} of {races}": "Saison {season} · Rennen {round} von {races}"
 }

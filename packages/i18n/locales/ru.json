@@ -1704,5 +1704,8 @@
   "Important: the game waits until it's read": "Важно: игра ждёт, пока его не прочтут",
   "Text with |, [ or ] can't go into the save yet. Leave those characters out.": "Текст с |, [ или ] пока нельзя записать в сохранение. Уберите эти символы.",
   "{date} · from {who}: {headline}": "{date} · от {who}: {headline}",
-  "Add to the inbox": "Добавить во входящие"
+  "Add to the inbox": "Добавить во входящие",
+  "Leave": "Выйти",
+  "Race {round} of {races}": "Гонка {round} из {races}",
+  "Season {season} · Race {round} of {races}": "Сезон {season} · Гонка {round} из {races}"
 }
