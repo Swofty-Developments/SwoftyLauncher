@@ -651,37 +651,7 @@ impl Applier for Tracks {
                 }
             }
         }
-        if listed.is_empty() {
-            return;
-        }
-        let own = listed
-            .iter()
-            .map(|(p, ..)| (p.slot.id, loading::own(p.slot.folder).2))
-            .collect();
-        match cx
-            .stock
-            .file(loading::CONFIG)
-            .and_then(|ini| loading::images(&ini, &own))
-        {
-            Ok(ini) => {
-                out.files.push((loading::CONFIG.to_owned(), ini));
-                for (p, rel, package) in listed {
-                    out.packages.push(package);
-                    out.lines.push(format!(
-                        "track: {} shows {rel} while it loads (the loading screen's picture {})",
-                        p.record.id, p.slot.id
-                    ));
-                }
-            }
-            Err(e) => {
-                for (p, ..) in listed {
-                    out.warnings.push(format!(
-                        "{}: {}: track {}: the loading art is left out: {e}",
-                        p.record.addon, p.record.file, p.record.key
-                    ));
-                }
-            }
-        }
+        list_loading(listed, cx, out);
     }
 }
 
@@ -856,6 +826,42 @@ fn lap_ratio(p: &Planned, cx: &Ctx) -> Result<f64> {
     let (line, _) = layout_line(p, &zen, at, &layout)?;
     let own = reverse::lap_metres(&component::Component::parse(&line)?);
     Ok(own / base)
+}
+
+/// Lists each new-id track's loading picture in the loading screen's settings and ships the pictures with them, or
+/// warns for each when the settings can't take them.
+fn list_loading(listed: Vec<(&Planned, &String, Package)>, cx: &Ctx, out: &mut Out) {
+    if listed.is_empty() {
+        return;
+    }
+    let own = listed
+        .iter()
+        .map(|(p, ..)| (p.slot.id, loading::own(p.slot.folder).2))
+        .collect();
+    match cx
+        .stock
+        .file(loading::CONFIG)
+        .and_then(|ini| loading::images(&ini, &own))
+    {
+        Ok(ini) => {
+            out.files.push((loading::CONFIG.to_owned(), ini));
+            for (p, rel, package) in listed {
+                out.packages.push(package);
+                out.lines.push(format!(
+                    "track: {} shows {rel} while it loads (the loading screen's picture {})",
+                    p.record.id, p.slot.id
+                ));
+            }
+        }
+        Err(e) => {
+            for (p, ..) in listed {
+                out.warnings.push(format!(
+                    "{}: {}: track {}: the loading art is left out: {e}",
+                    p.record.addon, p.record.file, p.record.key
+                ));
+            }
+        }
+    }
 }
 
 /// The slot's loading picture showing the addon's PNG `rel`: the slot's own, or for a slot past the stock tracks a copy
