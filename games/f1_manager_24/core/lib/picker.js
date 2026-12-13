@@ -527,7 +527,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         if (slotWatch)
             clearInterval(slotWatch);
         const until = Date.now() + SLOT_WATCH_MS;
-        let logged = "";
         slotWatch = setInterval(() => {
             if (Date.now() > until) {
                 clearInterval(slotWatch);
@@ -545,34 +544,11 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             catch (e) {
                 log.core.error("naming the save rows failed", e);
             }
-            const seen = names.join(",");
-            if (seen !== logged) {
-                logged = seen;
-                log.core.info("career save slots seen: " + seen);
-            }
         }, SLOT_WATCH_TICK_MS);
     }
 
     const SLOT_WATCH_MS = 60000;
     const SLOT_WATCH_TICK_MS = 500;
-    const ROW_DUMPS = 60;
-    let rowDumps = 0;
-
-    function dumpRow(item, slot, info) {
-        if (rowDumps >= ROW_DUMPS)
-            return;
-        rowDumps++;
-        let day = null;
-        try {
-            day = m.DS.getValue(item.context, "day");
-        }
-        catch (e) { }
-        log.core.info("career load row: " + JSON.stringify({
-            slot, context: item.context, info, team: item.teamName, teamID: item.teamID, day: Array.isArray(day) ? day.join("/") : day,
-            autoSave: item.autoSave, named: !!item.__swoftyNamed, cache: career.slotNames().filter((n) => !!career.cached(n)),
-        }));
-    }
-
     function hookSaveList(util) {
         if (!util || util.decorateSaveSlotInfo.__swofty)
             return;
@@ -583,7 +559,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             try {
                 const slot = m.DS.getValue(item.context, "slotName");
                 const info = slot ? career.cached(slot) : null;
-                dumpRow(item, slot, info);
                 if (info && !info.stock && info.year) {
                     const day = item.day;
                     const year = day && day[6] >= 1950 ? day[6] : info.year;
