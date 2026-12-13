@@ -1400,15 +1400,21 @@ mod tests {
     }
 
     #[test]
-    fn friends_is_the_right_hand_group_in_every_game_and_the_f1_online_tabs_stay_f1_only() {
-        for game in GameId::ALL {
+    fn friends_ends_the_right_hand_group_in_every_game_and_only_the_f1_games_have_multiplayer() {
+        let group = |game| {
             let tabs = tabs_of(game);
-            assert_eq!(tabs.last(), Some(&Tab::Friends), "{game:?}");
-            let at = group_split(tabs).unwrap_or(tabs.len());
-            assert!(tabs[at..].contains(&Tab::Friends), "{game:?}");
+            &tabs[group_split(tabs).unwrap_or(tabs.len())..]
+        };
+        for game in GameId::ALL {
+            assert_eq!(group(game).last(), Some(&Tab::Friends), "{game:?}");
         }
+        assert_eq!(
+            group(GameId::F1_25),
+            [Tab::TimeTrial, Tab::Multiplayer, Tab::Coop, Tab::Friends]
+        );
+        assert_eq!(group(GameId::F1Manager24), [Tab::Multiplayer, Tab::Friends]);
+        assert_eq!(group(GameId::Overcooked2), [Tab::Friends]);
         let oc2 = tabs_of(GameId::Overcooked2);
-        assert_eq!(group_split(oc2), Some(oc2.len() - 1));
         for tab in [Tab::TimeTrial, Tab::Multiplayer, Tab::Coop] {
             assert!(!oc2.contains(&tab));
         }
