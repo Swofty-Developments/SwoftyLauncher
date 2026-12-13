@@ -61,6 +61,10 @@ pub struct Bridge {
     /// `POST {"url"}` opens a YouTube video in the browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<String>,
+    /// `POST <career>/start` rewrites a fresh career into a season, `GET <career>/of` gives a save's career type
+    /// and `GET`/`POST <career>/pending` hold the New Career flow's state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub career: Option<String>,
 }
 
 impl Bridge {
@@ -70,6 +74,7 @@ impl Bridge {
         Self {
             home: beside("home"),
             open: beside("open"),
+            career: beside("career"),
             options,
         }
     }

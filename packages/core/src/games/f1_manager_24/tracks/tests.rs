@@ -17,7 +17,9 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("swofty-f1m-tracks-{tag}-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-tracks-{tag}-{}-{n}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -343,8 +345,8 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
             (1, 1, 2, 20),
             (2, 2, 2, 57),
             (3, 1, 16, 53),
-            (4, 1, 43, 20),
-            (5, 2, 43, 57)
+            (4, 1, 43, 18),
+            (5, 2, 43, 50)
         ]
     );
     let races: Vec<i64> = c
@@ -1877,9 +1879,22 @@ fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Ve
         let quoted: Vec<String> = columns.iter().map(|n| format!("quote(\"{n}\")")).collect();
         let keyed = columns.iter().any(|n| n == "TrackID");
         let ids: Vec<String> = new.iter().map(u32::to_string).collect();
-        let filter = match keyed && !ids.is_empty() {
-            true => format!(" WHERE \"TrackID\" NOT IN ({})", ids.join(", ")),
-            false => String::new(),
+        let mut parts: Vec<String> = Vec::new();
+        if keyed && !ids.is_empty() {
+            parts.push(format!("\"TrackID\" NOT IN ({})", ids.join(", ")));
+        }
+        if !ids.is_empty() && columns.iter().any(|n| n == "StaffID") {
+            parts.push("\"StaffID\" < 536".to_owned());
+        }
+        if !ids.is_empty() && t != "Races" && columns.iter().any(|n| n == "RaceID") {
+            parts.push(format!(
+                "\"RaceID\" NOT IN (SELECT RaceID FROM Races WHERE TrackID IN ({}))",
+                ids.join(", ")
+            ));
+        }
+        let filter = match parts.is_empty() {
+            true => String::new(),
+            false => format!(" WHERE {}", parts.join(" AND ")),
         };
         let sql = format!(
             "SELECT {} FROM \"{}\"{filter}",
@@ -2046,6 +2061,55 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
     for (table, rows) in &stock_rows {
         assert!(rows == &built_rows[table], "{table}: a stock row changed");
     }
+    let c = Connection::open(dir.0.join("built.db")).unwrap();
+    if ids.contains(&36) {
+        let (time, driver, year, first, kind): (f64, i64, i64, i64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapDriverID, FastestLapYear, FirstRace, TypeOfTrack FROM Races_Tracks \
+                 WHERE TrackID = 36",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((time, driver, year, first, kind), (83.135, 536, 1997, 1986, 0));
+        let name: String = c
+            .query_row(
+                "SELECT LastName FROM Staff_BasicData WHERE StaffID = 536",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(name, "Frentzen");
+        let past: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races WHERE TrackID = 36 AND SeasonID < 2024",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(past, 0, "a track that never hosted a race has no history");
+    }
+    if ids.contains(&38) {
+        let results: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM Races_Results r JOIN Races x ON x.RaceID = r.RaceID WHERE x.TrackID = 38 \
+                 AND x.SeasonID = 2020",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(results, 20);
+    }
+    if ids.contains(&43) {
+        let (time, year): (f64, i64) = c
+            .query_row(
+                "SELECT FastestLap, FastestLapYear FROM Races_Tracks WHERE TrackID = 43",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((time, year), (0.0, 0), "a reverse layout has no lap record");
+    }
 }
 
 #[test]
@@ -2086,4 +2150,163 @@ fn a_career_racing_at_an_own_id_is_at_risk_until_its_addon_is_on() {
         careers::line(&found[0])
     );
     assert!(careers::line(&found[1]).contains("install the addon with that track"));
+}
+
+#[test]
+fn migrate_all_moves_real_careers_to_their_addons_ids_and_backs_each_up() {
+    let Ok(samples) = std::env::var("SWOFTY_F1M_SAMPLES") else {
+        eprintln!("skipped: set SWOFTY_F1M_SAMPLES to a folder with an F1 Manager 2024 career");
+        return;
+    };
+    let Some(sample) = crate::games::f1_manager_24::saves::list(Path::new(&samples))
+        .into_iter()
+        .next()
+    else {
+        eprintln!("skipped: no career in {samples}");
+        return;
+    };
+    let dir = Dir::new("migrate-all");
+    let root = dir.0.join("data");
+    let saves = dir.0.join("SaveGames");
+    std::fs::create_dir_all(&saves).unwrap();
+    let setup = dir.0.join("setup");
+    let mut firsts: Vec<i64> = Vec::new();
+    for (name, slot, nth) in [("save2.sav", 16, 0), ("save3.sav", 8, 1)] {
+        let path = saves.join(name);
+        std::fs::copy(&sample.path, &path).unwrap();
+        let mut career = crate::games::f1_manager_24::career::Career::open(&path).unwrap();
+        let race: i64 = career
+            .db()
+            .conn
+            .query_row(
+                "SELECT RaceID FROM Races WHERE State = 0 ORDER BY Day LIMIT 1 OFFSET ?1",
+                [nth],
+                |r| r.get(0),
+            )
+            .unwrap();
+        career
+            .write(|w| {
+                w.label("test");
+                let was: i64 = w
+                    .db()
+                    .conn
+                    .query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| {
+                        r.get(0)
+                    })
+                    .map_err(|e| crate::Error::Other(e.to_string()))?;
+                w.db()
+                    .conn
+                    .execute("UPDATE Races SET TrackID = ?1 WHERE RaceID = ?2", [slot, race])
+                    .map_err(|e| crate::Error::Other(e.to_string()))?;
+                w.noted(
+                    crate::games::f1_manager_24::career::edit::Edit {
+                        table: "Races".into(),
+                        rowid: race,
+                        column: "TrackID".into(),
+                        value: crate::games::f1_manager_24::career::db::Cell::Int(slot),
+                    },
+                    crate::games::f1_manager_24::career::db::Cell::Int(was),
+                );
+                Ok(())
+            })
+            .unwrap();
+        career.save(&setup).unwrap();
+        firsts.push(race);
+    }
+    let track_of = |name: &str, race: i64| -> i64 {
+        crate::games::f1_manager_24::career::Career::open(&saves.join(name))
+            .unwrap()
+            .db()
+            .conn
+            .query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    };
+    let rows_of = |name: &str, track: i64| -> i64 {
+        crate::games::f1_manager_24::career::Career::open(&saves.join(name))
+            .unwrap()
+            .db()
+            .conn
+            .query_row(
+                "SELECT count(*) FROM Races_Tracks WHERE TrackID = ?1",
+                [track],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        (track_of("save2.sav", firsts[0]), track_of("save3.sav", firsts[1])),
+        (16, 8)
+    );
+    let addon = |id: &str, key: &str, name: &str, at: u32| {
+        let dir_of = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{dir_of}/swofty.json"),
+            json!({ "id": id, "name": name, "version": "0.2.0", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{dir_of}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": key,
+                "data": { "slot": "new", "id": at, "base": "bahrain", "layout": "reverse", "name": name } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    addon(
+        "twilight.f1m-bahrain-reverse",
+        "bahrain-reverse",
+        "Bahrain Reverse",
+        43,
+    );
+    addon("twilight.f1m-saudi-reverse", "saudi-reverse", "Saudi Reverse", 44);
+    addon("pajko.f1m-jerez", "jerez", "Jerez", 36);
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["twilight.f1m-bahrain-reverse", "twilight.f1m-saudi-reverse", "pajko.f1m-jerez"]}"#,
+    );
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    let found = careers::to_migrate_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let key = found[0].key.clone();
+    assert!(found.iter().all(|c| c.key == key));
+
+    let none = careers::migrate_all_with(&root, &saves, &[], &schemas).unwrap();
+    assert_eq!(
+        none.len(),
+        1,
+        "the slot 16 career moves on its own, the slot 8 one waits: {none:?}"
+    );
+    assert_eq!(track_of("save2.sav", firsts[0]), 43);
+    assert_eq!(track_of("save3.sav", firsts[1]), 8);
+    assert!(rows_of("save2.sav", 43) > 0, "the save has the track's own rows");
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 1);
+
+    let lines = careers::migrate_all_with(&root, &saves, &[(key, 8, 44)], &schemas).unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(track_of("save3.sav", firsts[1]), 44);
+    assert!(rows_of("save3.sav", 44) > 0);
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 2);
+    let again = careers::migrate_all_with(&root, &saves, &[], &schemas).unwrap();
+    assert!(again.is_empty(), "{again:?}");
+    assert_eq!(crate::games::f1_manager_24::saves::backups(&root).len(), 2);
+    let before = crate::games::f1_manager_24::career::Career::open(
+        &crate::games::f1_manager_24::saves::backups(&root)[0],
+    )
+    .unwrap();
+    assert!(
+        before
+            .db()
+            .conn
+            .query_row("SELECT count(*) FROM Races WHERE TrackID IN (16, 8)", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap()
+            >= 1
+    );
 }

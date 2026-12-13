@@ -206,6 +206,10 @@ fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
         named.open.as_deref(),
         Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/open")
     );
+    assert_eq!(
+        named.career.as_deref(),
+        Some("http://127.0.0.1:47990/swofty/f1m/0123abcd/career")
+    );
     assert!(bridged(Some(url)).reused);
     let moved = bridged(Some("http://127.0.0.1:47991/swofty/f1m/0123abcd/options"));
     assert!(!moved.reused);
@@ -1314,7 +1318,7 @@ fn element_schema() -> Value {
     json!({
         "type": "object",
         "required": ["mode"],
-        "properties": { "mode": { "enum": ["replace", "hide"] }, "component": { "type": "string" } },
+        "properties": { "mode": { "enum": ["replace", "hide"] }, "component": { "type": "string" }, "when": { "type": "object" } },
         "additionalProperties": false
     })
 }
@@ -2078,6 +2082,10 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
         "data/games/f1_manager_24/addons/s.season/ui/swofty/addons/s.season/career/2021/card.png",
         b"png",
     );
+    t.file(
+        "data/games/f1_manager_24/addons/s.season/career/2020/card.png",
+        b"beside",
+    );
     record_file(
         t,
         "s.season",
@@ -2088,7 +2096,7 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
                 "art": { "card": "career/2021/card.png", "background": "career/2021/missing.png" },
                 "facts": [{ "label": "Races", "value": "22" }],
                 "teams": [{ "team": 3, "name": "Red Bull", "colour": "#1E41FF", "drivers": ["Max"] }] } },
-            { "registry": "career", "key": "2020", "data": { "name": "2020 Season", "year": 2020, "art": { "card": "career/2021/card.png" } } },
+            { "registry": "career", "key": "2020", "data": { "name": "2020 Season", "year": 2020, "art": { "card": "career/2020/card.png" } } },
             { "registry": "db", "key": "laps", "when": { "career": "2021" }, "data": { "set": {
                 "table": "Races_Tracks", "where": { "TrackID": 2 }, "values": { "Laps": 58 } } } },
             { "registry": "db", "key": "any", "when": { "career": ["2020", "2021"] }, "data": { "set": {
@@ -2187,6 +2195,14 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
     assert_eq!(
         (c.year, c.id.as_str(), c.addon_name.as_str()),
         (2020, "s.season/2020", "Addon s.season")
+    );
+    assert_eq!(
+        c.art.as_ref().unwrap().card,
+        "swofty/addons/s.season/career/2020/card.png"
+    );
+    assert_eq!(
+        pak[&ui_path("swofty/addons/s.season/career/2020/card.png")],
+        b"beside"
     );
     let c = &registry.careers[1];
     assert_eq!(c.name, "2021 Season");
@@ -2409,4 +2425,103 @@ fn a_db_record_with_when_track_is_used_only_while_an_addon_registers_that_track(
         Ok(())
     );
     assert!(dbs(&schemas, json!({ "set": set, "when": {} })).is_err());
+}
+
+#[test]
+fn a_legacy_database_file_a_db_record_names_is_not_also_applied_to_the_stock_database() {
+    let t = Tree::new("legacy-named");
+    let stock = volta_stock(&t);
+    t.addon("a.named", "database".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/a.named/database/laps.sql",
+        b"UPDATE Races_Tracks SET Laps = 9 WHERE TrackID = 1;",
+    );
+    t.file(
+        "data/games/f1_manager_24/addons/a.named/database/free.sql",
+        b"UPDATE Races_Tracks SET Laps = 8 WHERE TrackID = 2;",
+    );
+    record_file(
+        &t,
+        "a.named",
+        "career.json",
+        json!([
+            { "registry": "career", "key": "2021", "data": { "name": "2021", "year": 2021, "art": { "card": "c.png" } } },
+            { "registry": "db", "key": "laps", "when": { "career": "2021" }, "data": { "sql": "database/laps.sql" } }
+        ]),
+    );
+    t.enable(&["a.named"]);
+    let built = run(&t, &stock, None);
+    let (rows, _) = container_volta(&built, &t.0);
+    assert_eq!(rows[0].2, 58);
+    assert_eq!(rows[1].2, 8);
+    let career = rows_of(
+        &built.careers[0].path,
+        "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID",
+    );
+    assert_eq!(career[0].1, "9");
+    assert_eq!(career[1].1, "57");
+}
+
+#[test]
+fn records_for_disjoint_career_types_do_not_conflict_but_overlapping_or_unscoped_ones_do() {
+    let tower = |id: &str, careers: Option<Value>| {
+        let mut r = json!({ "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": id } });
+        if let Some(c) = careers {
+            r["when"] = json!({ "career": c });
+        }
+        r
+    };
+    let go = |name: &str, claims: &[(&str, Option<Value>)]| {
+        let t = Tree::new(name);
+        let mut ids = Vec::new();
+        for (id, careers) in claims {
+            t.addon(id, "ui".into(), Value::Null);
+            let year = id.trim_start_matches("s.").to_owned();
+            record_file(
+                &t,
+                id,
+                "r.json",
+                json!([
+                    { "registry": "career", "key": year, "data": { "name": year, "year": year.parse::<i64>().unwrap(), "art": { "card": "c.png" } } },
+                    tower(id, careers.clone())
+                ]),
+            );
+            ids.push(*id);
+        }
+        t.enable(&ids);
+        let mut std_lib = std_of(None);
+        std_lib.schemas.insert("ui.element", element_schema());
+        let built = run_std(&t, &FakeStock::pages(), &std_lib);
+        let pak = read_pak(&built.files[0].src);
+        let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+        let n = registry.records.get("ui.element").map_or(0, Vec::len);
+        assert!(
+            n > 0,
+            "{:?} {:?}",
+            built.warnings,
+            registry.records.keys().collect::<Vec<_>>()
+        );
+        (built, n)
+    };
+    let (built, kept) = go(
+        "career-disjoint",
+        &[("s.2021", Some(json!("2021"))), ("s.2022", Some(json!("2022")))],
+    );
+    assert!(built.conflicts.is_empty(), "{:?}", built.conflicts);
+    assert_eq!(kept, 2);
+
+    let (built, _) = go(
+        "career-overlap",
+        &[
+            ("s.2021", Some(json!("2021"))),
+            ("s.2022", Some(json!(["2022", "s.2022/2022"]))),
+        ],
+    );
+    assert!(built.conflicts.is_empty());
+    let (built, _) = go(
+        "career-unscoped",
+        &[("s.2021", Some(json!("2021"))), ("s.2022", None)],
+    );
+    assert_eq!(built.conflicts.len(), 1);
+    assert_eq!(built.conflicts[0].winner, "s.2022");
 }

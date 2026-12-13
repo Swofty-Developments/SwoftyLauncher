@@ -169,12 +169,14 @@ pub struct Routes {
     pub options: Options,
     pub home: Arc<Mutex<Option<Home>>>,
     pub open: fn(&str) -> std::io::Result<()>,
+    pub career: super::seasons::routes::Career,
     opened: Mutex<Option<Instant>>,
 }
 
 impl Routes {
     pub fn new(options: Options, open: fn(&str) -> std::io::Result<()>) -> Self {
         Self {
+            career: super::seasons::routes::Career::new(&options.root),
             options,
             home: Arc::default(),
             open,
@@ -560,6 +562,14 @@ pub fn answer(routes: &Routes, secret: &str, port: u16, request: &Request) -> An
     };
     let method = request.method.as_str();
     let picture = route.strip_prefix("home/");
+    if let Some(career) = route.strip_prefix("career/") {
+        let query = request.path.split_once('?').map_or("", |(_, q)| q);
+        return match (method, routes.career.handle(career, method, query, &request.body)) {
+            ("OPTIONS", _) => Answer::none(),
+            (_, Some((status, body))) => Answer::json(status, &body),
+            (_, None) => Answer::error(404, "no such path"),
+        };
+    }
     match (route, method) {
         ("options" | "home" | "open", "OPTIONS") => Answer::none(),
         (_, "OPTIONS") if picture.is_some() => Answer::none(),

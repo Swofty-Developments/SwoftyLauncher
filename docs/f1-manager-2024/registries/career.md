@@ -42,13 +42,13 @@ The key is the type's own name, such as `2021`; its id is `<addon id>/<key>`. A 
 |---|---|---|
 | `name` | required | The title on the picker card and in the launcher's save list |
 | `year` | required | The season the career starts in; the picker sorts by it |
-| `art.card` | required | The picker card, a 16:9 image in the addon's folder `ui/swofty/addons/<id>/` |
+| `art.card` | required | The picker card, a 16:9 image in the addon's folder, such as `career/2021/card.png` |
 | `art.background` | optional | A full-screen image behind the picker while the card is selected |
 | `tagline`, `description` | optional | Text on the picker card |
 | `facts` | optional | Up to 4 label and value pairs on the card |
 | `teams` | optional | The picker's team step: the stock slot `team` (1 to 10) the season's team races in, its `name`, `logo`, `colour` and `drivers`. Without it the picker shows the stock teams |
 
-A file that is missing from the addon is a warning, and the card is left out.
+Art and logos are looked up in `ui/swofty/addons/<id>/` first and beside `swofty.json` after it, and the launcher puts them in the generated pak. A file that is missing is a warning, and it is left out.
 
 ## `when.career`
 

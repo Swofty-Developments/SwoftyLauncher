@@ -175,6 +175,27 @@ impl Save {
         out
     }
 
+    /// Copies the description fields of `MetaData` to the first older copy's, after both databases changed together.
+    pub fn mirror_meta(&mut self) {
+        let Some(main) = self.gvas.get(META, 0).cloned() else {
+            return;
+        };
+        for field in [
+            "Day",
+            "Team",
+            "TeamID",
+            "TrackID",
+            "CurrentRace",
+            "RacesInSeason",
+            "FirstName",
+            "LastName",
+        ] {
+            if let (Some(v), Some(p)) = (main.field(field).cloned(), self.gvas.get_mut(OLDER_META, 0)) {
+                p.set_field(field, v);
+            }
+        }
+    }
+
     /// The career's description for the load screen.
     pub fn meta(&self) -> Option<Meta> {
         self.gvas.get(META, 0).and_then(Meta::of)
