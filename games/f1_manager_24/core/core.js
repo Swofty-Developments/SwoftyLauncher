@@ -729,7 +729,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function startNative() {
-        const asking = registry.addons.filter((a) => a.native.length);
+        const asking = registry.addons.filter((a) => native.wantsSocket(a.native));
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
         if (asking.length) {
             const orderer = status.view === "RaceWeekend" ? asking.find((a) => a.native.indexOf("race.control") >= 0) : null;

@@ -169,8 +169,9 @@ Without such a track nothing is read. The view's first render waits up to 2 s fo
 `StageManager` answers, for any track with a `base`), so the Home tile, the circuit cards and the weather icons
 start with the right picture and icons. When the answer comes later (the native core started after the view), the
 log says so and every mounted component of the view is redrawn once it arrives. When an addon in the registry lists
-`native` capabilities, `std.native` connects at boot (the one persistent socket) and the track read takes the hello
-from it instead of opening its own.
+`native` capabilities other than `track.slots`, `std.native` connects at boot (the one persistent socket) and the
+track read takes the hello from it instead of opening its own. A track addon that lists only `track.slots` (the core
+adds its ids at the game's start, nothing calls it) leaves `std.native` idle.
 
 ### Loopback requests, one at a time
 

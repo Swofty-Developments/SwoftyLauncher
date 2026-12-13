@@ -20,6 +20,7 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
     const MAX_MESSAGE = 60 * 1024 * 1024;
     const BUFFERED_LIMIT = 4 * 1024 * 1024;
     const CAPABILITIES = ["game", "career.live", "career.humans", "career.flow", "race.read", "race.control", "race.puppet", "track.slots"];
+    const BOOT_ONLY = ["track.slots"];
     const EVENTS = {
         state_changed: "game", career_loaded: "game", career_unloaded: "game", day_advanced: "game",
         weekend_stage_changed: "game", session_started: "game", session_ended: "game",
@@ -457,7 +458,12 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
         return (discovery || Promise.resolve()).then(copy);
     }
 
+    function wantsSocket(list) {
+        return list.some((n) => BOOT_ONLY.indexOf(n) < 0);
+    }
+
     exports.CAPABILITIES = CAPABILITIES;
+    exports.wantsSocket = wantsSocket;
     exports.EVENTS = EVENTS;
     exports.ORDERS = ORDERS;
     exports.start = start;
