@@ -980,3 +980,115 @@ fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
     assert!(line.track_nodes < 100, "{}", line.track_nodes);
     assert_eq!(line.pit_nodes, 17);
 }
+
+fn career_db(dir: &Dir, sql: &str) -> Vec<u8> {
+    let path = dir.0.join("career.db");
+    std::fs::remove_file(&path).ok();
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Player_State (CurrentSeason INTEGER);
+         INSERT INTO Player_State VALUES (2025);
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, TrackID INTEGER, State INTEGER);
+         CREATE TABLE Races_Templates (TrackID INTEGER, Disabled INTEGER);
+         INSERT INTO Races VALUES (11, 2021, 8, 2), (18, 2021, 16, 0), (94, 2022, 8, 2);",
+    )
+    .unwrap();
+    c.execute_batch(sql).unwrap();
+    drop(c);
+    std::fs::read(&path).unwrap()
+}
+
+#[test]
+fn a_career_races_in_a_free_slot_while_a_race_there_is_to_come_or_its_template_is_on() {
+    let dir = Dir::new("unrun");
+    let open = |bytes: Vec<u8>| {
+        let path = dir.0.join("open.db");
+        std::fs::write(&path, bytes).unwrap();
+        Connection::open(path).unwrap()
+    };
+    let stock = open(career_db(
+        &dir,
+        "INSERT INTO Races_Templates VALUES (2, 0), (16, 1);",
+    ));
+    assert_eq!(careers::unrun(&stock).unwrap(), vec![]);
+    let swapped = open(career_db(
+        &dir,
+        "INSERT INTO Races VALUES (160, 2025, 16, 0), (161, 2025, 16, 2), (162, 2025, 8, 1);
+         INSERT INTO Races_Templates VALUES (2, 1), (16, 0);",
+    ));
+    assert_eq!(
+        careers::unrun(&swapped).unwrap(),
+        vec![
+            careers::Unrun {
+                slot: 8,
+                races: 1,
+                template: false
+            },
+            careers::Unrun {
+                slot: 16,
+                races: 1,
+                template: true
+            },
+        ]
+    );
+}
+
+#[test]
+fn play_names_a_career_left_racing_in_a_free_slot_until_a_track_addon_takes_it() {
+    let dir = Dir::new("stranded");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "INSERT INTO Races VALUES (160, 2025, 16, 0); INSERT INTO Races_Templates VALUES (16, 0);",
+    );
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let addon = |id: &str, slot: &str| {
+        let at = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{at}/swofty.json"),
+            json!({ "id": id, "name": "Bahrain Reverse", "version": "0.1.4", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{at}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": "bahrain-reverse",
+                "data": { "slot": slot, "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse" } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    addon("swofty.f1m-bahrain-reverse", "sochi");
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    let found = careers::stranded_with(&root, &saves, &schemas);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].career, "Test Driver (save2)");
+    assert_eq!(found[0].slot.id, 16);
+    assert_eq!(found[0].addons, vec!["Bahrain Reverse"]);
+    let why = careers::refusal(&found);
+    assert!(
+        why.contains("the career Test Driver (save2) races in the Sochi track slot in a race still to come and next season")
+            && why.ends_with("turn Bahrain Reverse back on"),
+        "{why}"
+    );
+    dir.file(
+        "data/games/f1_manager_24/enabled.json",
+        br#"{"enabled": ["swofty.f1m-bahrain-reverse"]}"#,
+    );
+    assert_eq!(careers::stranded_with(&root, &saves, &schemas), vec![]);
+    assert_eq!(
+        stock_slots(&root.join("games/f1_manager_24/addons/swofty.f1m-bahrain-reverse")),
+        Vec::<String>::new()
+    );
+    addon("swofty.f1m-bahrain-short", "bahrain");
+    assert_eq!(
+        stock_slots(&root.join("games/f1_manager_24/addons/swofty.f1m-bahrain-short")),
+        vec!["bahrain"]
+    );
+}

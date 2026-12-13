@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
-use super::{bridge, build};
+use super::{bridge, build, tracks};
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::games::{Followed, How, Note, Process, Serving, Started};
 use crate::platform::ClientNote;
@@ -159,6 +159,18 @@ pub trait Host {
             poll: client::POLL_INTERVAL,
         }
     }
+    /// The game's saves folder, whose careers Play checks before it starts the game ([`stranded`]); none skips the
+    /// check.
+    fn saves(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// Why Play mustn't start the game: the careers in the saves folder `saves` that race in a free track slot no track
+/// addon on in `root` takes ([`tracks::careers::stranded`]).
+pub fn stranded(root: &Path, saves: &Path) -> Option<String> {
+    let found = tracks::careers::stranded(root, saves);
+    (!found.is_empty()).then(|| tracks::careers::refusal(&found))
 }
 
 /// This computer.
@@ -199,6 +211,10 @@ impl Host for Here {
 
     fn launching(&mut self) -> bool {
         client::running_app() == Some(APP_ID)
+    }
+
+    fn saves(&self) -> Option<PathBuf> {
+        super::saves::folder()
     }
 }
 
@@ -343,6 +359,9 @@ pub fn start_with(
 ) -> Result<Started> {
     if let Some(r) = host.running().first() {
         return Err(already_running(r));
+    }
+    if let Some(why) = host.saves().and_then(|saves| stranded(root, &saves)) {
+        return Err(Error::Other(why));
     }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
@@ -589,6 +608,10 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     if !built.problems.is_empty() {
         let summary = build::build_dir(root).join(build::SAVED_FILE);
         lines.push(format!("refuse: {}", build::refusal(&built.problems, &summary)));
+        return Ok(lines);
+    }
+    if let Some(why) = super::saves::folder().and_then(|saves| stranded(root, &saves)) {
+        lines.push(format!("refuse: {why}"));
         return Ok(lines);
     }
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
