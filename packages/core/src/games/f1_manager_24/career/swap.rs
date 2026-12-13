@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use rusqlite::OptionalExtension;
+
 use super::calendar::{self, current_season};
 use super::db::{Db, sql};
 use super::{art, names};
@@ -259,6 +261,35 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
         prompts,
         unbacked,
     })
+}
+
+/// The stock track that goes back on the race `race`, which is in a slot with no track of its own: of the stock tracks
+/// with a race weekend that the season doesn't race, the one whose weekend falls nearest the race's day. None when the
+/// race isn't one of this season's not started, is at a stock track, or the season races every stock track.
+pub fn back(db: &Db, race: i64) -> Result<Option<(i64, String)>> {
+    let season = current_season(db)?;
+    let found = db
+        .conn
+        .query_row(
+            "SELECT Day, TrackID FROM Races WHERE RaceID = ?1 AND SeasonID = ?2 AND State = 0",
+            [race, season],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .optional()
+        .map_err(sql)?;
+    let Some((day, _)) = found.filter(|(_, track)| !stock(*track)) else {
+        return Ok(None);
+    };
+    let near = |(track, name): &(i64, String)| {
+        calendar::template(db, *track, name)
+            .ok()
+            .and_then(|t| calendar::usual_day(season, &t))
+            .map_or(i64::MAX, |usual| (usual - day).abs())
+    };
+    Ok(calendar::addable(db)?
+        .into_iter()
+        .filter(|(track, _)| stock(*track))
+        .min_by_key(near))
 }
 
 /// The race not started that the custom track `c` fits best: the one at its base track, or else the one nearest the

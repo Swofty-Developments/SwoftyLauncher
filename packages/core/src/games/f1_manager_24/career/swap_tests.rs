@@ -8,6 +8,7 @@ use super::*;
 use crate::games::f1_manager_24::build::addons::Folder;
 use crate::games::f1_manager_24::build::records::Schemas;
 use crate::games::f1_manager_24::saves::tests::{career_file, temp};
+use crate::games::f1_manager_24::tracks::careers;
 
 /// The columns a track slot takes from its base track, and what a save's templates keep, for custom tracks; a past
 /// race in the Paul Ricard slot without results, which a custom track there takes away; Monaco in its country.
@@ -283,6 +284,35 @@ fn the_editor_names_a_custom_tracks_slot_after_its_track_and_the_save_keeps_the_
         )
         .unwrap();
     assert_eq!(named, 0);
+}
+
+#[test]
+fn a_round_on_a_track_that_is_off_goes_back_to_the_stock_track_raced_nearest_its_week() {
+    let path = save_with("swap-back", TRACK_ROWS);
+    let saves = path.parent().unwrap().to_path_buf();
+    let root = saves.join("data");
+    let mut career = Career::open(&path).unwrap();
+    career.swap_track(3, 8, &[monaco_reverse()]).unwrap();
+    assert_eq!(
+        swap::back(&career.db, 3).unwrap(),
+        Some((10, "Silverstone".to_owned()))
+    );
+    assert_eq!(swap::back(&career.db, 1).unwrap(), None, "run");
+    assert_eq!(swap::back(&career.db, 2).unwrap(), None, "at a stock track");
+    career.save(&root).unwrap();
+
+    let found = careers::at_risk_with(&root, &saves, &Schemas::built_in());
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].slot.as_str(), found[0].round, found[0].races.as_slice()),
+        ("paul_ricard", Some(3), [3].as_slice())
+    );
+    assert_eq!(found[0].back.as_deref(), Some("Silverstone"));
+    careers::put_back(&root, &path, &found[0].races).unwrap();
+    let mut after = Career::open(&path).unwrap();
+    assert_eq!(races(&after)[2].1, 10);
+    assert!(careers::at_risk_with(&root, &saves, &Schemas::built_in()).is_empty());
+    assert!(after.put_back(&[3]).is_err(), "Silverstone stays");
 }
 
 #[test]

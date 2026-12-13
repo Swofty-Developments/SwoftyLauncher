@@ -308,6 +308,29 @@ impl Career {
         .map(|(_, made)| made)
     }
 
+    /// Puts the stock track [`swap::back`] picks on each race of `races` that hasn't started this season, for a career
+    /// that races a custom track whose addon is off; each race keeps its day and format.
+    pub fn put_back(&mut self, races: &[i64]) -> Result<Vec<Change>> {
+        self.write(|w| {
+            let mut put = 0;
+            for &race in races {
+                if let Some((track, _)) = swap::back(w.db(), race)? {
+                    calendar::swap(w, race, track, None)?;
+                    put += 1;
+                }
+            }
+            match put {
+                0 => Err(Error::Other(
+                    "no race of this season that hasn't started is on that track, or the season races every stock \
+                     track"
+                        .into(),
+                )),
+                _ => Ok(()),
+            }
+        })
+        .map(|(_, made)| made)
+    }
+
     /// Swaps the seats of `a` and `b`, two people of one kind and one series: each takes the other's team, seat, car
     /// number and race engineer pairing. When one of them has no seat, they take the other's, who becomes a free
     /// agent.
