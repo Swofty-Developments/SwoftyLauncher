@@ -57,6 +57,56 @@ pub fn refit_component(data: &[u8], lap: &[[f64; 3]]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The side of the race view's picture, in its own units.
+const PICTURE: f64 = 340.0;
+/// How far the drawn lap may sit from where the component's square puts it, in picture units.
+const SLACK: f64 = 4.0;
+
+/// Why the race view's `svg` doesn't show `lap` where the level's square puts it, if it doesn't: the car dots are
+/// drawn by the component's square, so a picture fitted to another frame leaves them off the line.
+pub fn picture_problem(svg: &str, lap: &[[f64; 3]]) -> Option<String> {
+    let ([x, y], side) = frame(lap, 90.0)?;
+    let d = svg
+        .split("id=\"track\"")
+        .nth(1)?
+        .split("d=\"")
+        .nth(1)?
+        .split('"')
+        .next()?;
+    let nums: Vec<f64> = d
+        .split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e' | 'E' | '+')))
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    if nums.len() < 4 {
+        return Some("its track path has no points".to_owned());
+    }
+    let (mut u0, mut u1, mut v0, mut v1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for q in nums.chunks_exact(2) {
+        u0 = u0.min(q[0]);
+        u1 = u1.max(q[0]);
+        v0 = v0.min(q[1]);
+        v1 = v1.max(q[1]);
+    }
+    let at = |p: &[f64; 3]| ((p[1] - y) / side * PICTURE, -(p[0] - x) / side * PICTURE);
+    let (mut e0, mut e1, mut f0, mut f1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for p in lap {
+        let (u, v) = at(p);
+        e0 = e0.min(u);
+        e1 = e1.max(u);
+        f0 = f0.min(v);
+        f1 = f1.max(v);
+    }
+    let off = [(u0, e0), (u1, e1), (v0, f0), (v1, f1)]
+        .iter()
+        .any(|(got, want)| (got - want).abs() > SLACK);
+    off.then(|| {
+        format!(
+            "its lap spans x {u0:.0}..{u1:.0}, y {v0:.0}..{v1:.0}, but the level's square puts it at x {e0:.0}..{e1:.0}, \
+             y {f0:.0}..{f1:.0}: redraw the pictures with tools/f1m-ue/minimap.py from this line"
+        )
+    })
+}
+
 /// The level with its `MiniMapComponent` fitted to `lap`; unchanged when it has none laid out as the stock ones.
 pub fn refit_level(level: Vec<u8>, lap: &[[f64; 3]]) -> Result<Vec<u8>> {
     let zen = Zen::parse(&level)?;
@@ -135,6 +185,47 @@ mod tests {
             "{u0} {v1}"
         );
         assert!(u0 >= m - 1e-6 && u1 <= 340.0 - m + 1e-6 && v1 <= 340.0 - m + 1e-6);
+    }
+
+    fn ring(side_cm: f64) -> Vec<[f64; 3]> {
+        (0..200)
+            .map(|i| {
+                let t = i as f64 / 200.0 * std::f64::consts::TAU;
+                [side_cm * t.cos(), 0.6 * side_cm * t.sin(), 0.0]
+            })
+            .collect()
+    }
+
+    fn drawn(lap: &[[f64; 3]], shift: f64) -> String {
+        let ([x, y], side) = frame(lap, 90.0).unwrap();
+        let d: Vec<String> = lap
+            .iter()
+            .map(|p| {
+                format!(
+                    "{:.2},{:.2}",
+                    (p[1] - y) / side * 340.0 + shift,
+                    -(p[0] - x) / side * 340.0
+                )
+            })
+            .collect();
+        format!(
+            "<svg viewBox=\"0 0 340 340\"><path id=\"track\" class=\"c\" d=\"M{}\"/></svg>",
+            d.join(" ")
+        )
+    }
+
+    #[test]
+    fn a_picture_drawn_in_the_levels_square_passes() {
+        let lap = ring(90000.0);
+        assert_eq!(picture_problem(&drawn(&lap, 0.0), &lap), None);
+    }
+
+    #[test]
+    fn a_picture_drawn_in_another_frame_is_refused() {
+        let lap = ring(90000.0);
+        assert!(picture_problem(&drawn(&lap, 30.0), &lap).is_some());
+        let wide: Vec<[f64; 3]> = lap.iter().map(|p| [p[0], p[1] * 0.5, 0.0]).collect();
+        assert!(picture_problem(&drawn(&wide, 0.0), &lap).is_some());
     }
 
     #[test]

@@ -749,6 +749,12 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
         }
     };
     if let Some(lap) = &lap {
+        if let Some(file) = p.track.minimap.get("minimap") {
+            let svg = String::from_utf8_lossy(&addon_file(&p.addon.dir, file)?).into_owned();
+            if let Some(why) = minimap::picture_problem(&svg, lap) {
+                return Err(Error::Other(format!("{file}: {why}")));
+            }
+        }
         bytes = minimap::refit_level(bytes, lap)?;
     }
     if layout != Layout::Base || p.track.cameras.is_some() {
