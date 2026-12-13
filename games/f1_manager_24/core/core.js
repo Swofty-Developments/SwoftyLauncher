@@ -44,6 +44,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     };
     const CAS_MODULE = "project/utils/CASRaceCalendarUtils";
     const STAGE_MANAGER = "project/modules/raceWeekend/utils/StageManager";
+    const CIRCUIT_CARD = "project/modules/cars/CarsPerformanceCircuitSelector";
+    const EARLY_HOLD_MS = 2000;
 
     const bus = events.bus;
     const status = { core: VERSION, std: STD_VERSION, view: null, loaded: [], failed: [], booted: false };
@@ -61,6 +63,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     const early = new Promise((resolve) => { earlyDone = resolve; });
     let lastFrame = 0;
     let slotsKnown = Promise.resolve();
+    let appStarted = false;
+    let redrawTimer = 0;
 
     function viewName() {
         try {
@@ -858,8 +862,13 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 own(rec.addon + "#records", bind(rec, () => tracks.setBase(id, base, rec.addon)));
             }
         }
-        if (anyBase)
-            game.load(STAGE_MANAGER).then((m) => { if (m && !tracks.installStageManager(m)) log.core.warn(STAGE_MANAGER + " has no isNightTimeSession in this game version"); });
+        let stage = null;
+        if (anyBase) {
+            stage = game.load(STAGE_MANAGER).then((m) => {
+                if (m && !tracks.installStageManager(m))
+                    log.core.warn(STAGE_MANAGER + " has no isNightTimeSession in this game version");
+            });
+        }
         race.setTeamImage((id) => teamLogos(id));
         race.setText(strings.display);
         for (const rec of r.font) {
@@ -867,6 +876,89 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             const files = (Array.isArray(d.files) ? d.files : [d]).map((f) => ({ url: fileUrl(rec.addon, f.file), weight: f.weight, style: f.style }));
             own(rec.addon + "#records", bind(rec, () => fonts.register(rec.key, files, rec.addon)));
         }
+        return stage;
+    }
+
+    function customTrackIds() {
+        return registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null);
+    }
+
+    function trackNameFor(token) {
+        const m = /^TRACK_COUNTRY_(\d+)$/.exec(token);
+        if (!m)
+            return null;
+        const id = Number(m[1]);
+        if (customTrackIds().indexOf(id) < 0 || !tracks.allowed(id))
+            return null;
+        const key = "TRACK_NAME_" + id;
+        return strings.lookup(key) !== undefined ? key : null;
+    }
+
+    function nameCircuitCards() {
+        if (status.view !== "TeamManagement" || !customTrackIds().length)
+            return Promise.resolve();
+        return game.load(CIRCUIT_CARD).then((m) => {
+            if (m && !strings.swapDuring(m.CircuitSuitabilityInfoPanel, trackNameFor))
+                log.core.warn(CIRCUIT_CARD + " has no CircuitSuitabilityInfoPanel in this game version: the Race Targets card shows the country");
+        });
+    }
+
+    function redrawStock() {
+        redrawTimer = 0;
+        const seen = new Set();
+        let count = 0;
+        try {
+            for (const el of Array.from(document.querySelectorAll("*"))) {
+                for (let c = el._component, depth = 0; c && depth < 10; c = c._component, ++depth) {
+                    if (seen.has(c))
+                        break;
+                    seen.add(c);
+                    if (typeof c.forceUpdate !== "function")
+                        continue;
+                    try {
+                        c.forceUpdate();
+                        count++;
+                    }
+                    catch (e) { }
+                }
+            }
+        }
+        catch (e) {
+            log.core.warn("redrawing the game's screens failed", e);
+        }
+        log.core.info("track answers arrived after the first render: redrew " + count + " components");
+    }
+
+    function redrawLater() {
+        if (appStarted && !redrawTimer)
+            redrawTimer = setTimeout(redrawStock, 0);
+    }
+
+    function holdEarly(stage) {
+        const gated = customTrackIds().filter((id) => tracks.needsSlots(id));
+        const waits = [];
+        if (stage) {
+            waits.push(stage);
+            stage.then(redrawLater);
+        }
+        if (gated.length) {
+            waits.push(slotsKnown);
+            slotsKnown.then(() => { if (gated.some((id) => tracks.allowed(id))) redrawLater(); });
+        }
+        const start = () => {
+            if (appStarted)
+                return;
+            appStarted = true;
+            earlyDone();
+        };
+        if (!waits.length)
+            return start();
+        const timer = setTimeout(() => {
+            if (!appStarted)
+                log.core.info("track answers not ready after " + EARLY_HOLD_MS / 1000 + " s: the view starts now and redraws when they arrive");
+            start();
+        }, EARLY_HOLD_MS);
+        Promise.all(waits).then(() => { clearTimeout(timer); start(); }, () => { clearTimeout(timer); start(); });
     }
 
     function teamLogos(id) {
@@ -1313,13 +1405,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             slotsKnown = readTrackSlots();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
+            let stage = null;
             try {
-                applyEarlyRecords();
+                stage = applyEarlyRecords();
             }
             catch (e) {
                 log.core.error("applying strings, images and fonts failed", e);
             }
-            earlyDone();
+            holdEarly(stage);
             return requireEntries();
         }).then(() => applyElementRecords().catch((e) => log.core.error("applying ui.element records failed", e))).then(() => {
             const Engine = modules.Engine;
@@ -1344,6 +1437,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             catch (e) {
                 log.core.error("applying menu records failed", e);
             }
+            nameCircuitCards().catch((e) => log.core.error("naming custom tracks on the circuit cards failed", e));
             const tracks = applyTrackRecords().catch((e) => log.core.error("applying track records failed", e));
             if (status.view === "Frontend")
                 return Promise.all([tracks, entry.prepare(modules, menu, baseUrl()).catch((e) => log.core.error("cannot prepare the SWOFTY button", e))]);

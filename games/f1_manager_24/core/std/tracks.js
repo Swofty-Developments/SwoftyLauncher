@@ -1,8 +1,8 @@
 // Track ids without a stock track of their own (the free slots 8 and 16, 27, 28 and 29 up): the game's per-track UI
 // code knows only the stock ids, so the core answers for a track record's `base` there (StageManager's night check,
-// TrackUtil's country token). Ids 27 and 29 up exist in the game only through Swofty Std native's track.slots: the
-// core uses them (here, in Create a Season and for flags and photos) only while track.slots is "ok", and 29 up only
-// for the ids track.slots says it added.
+// which every weather icon goes through, and TrackUtil's country token). Ids 27 and 29 up exist in the game only
+// through Swofty Std native's track.slots: the core uses them (here, in Create a Season and for flags and photos)
+// only while track.slots is "ok", and 29 up only for the ids track.slots says it added.
 define(["require", "exports", "../lib/log"], function (require, exports, log) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });

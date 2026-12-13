@@ -6,6 +6,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     const texts = new Map();
     let System = null;
     let Localisation = null;
+    let swap = null;
 
     const CULTURES = ["en", "ja", "de", "fr", "es", "pt", "ru", "ko", "it", "nl", "fi", "sv", "nb", "da", "pl", "zh-Hans", "zh-Hant", "th", "tr", "hu", "cs"];
     const CODES = { cz: "cs", no: "nb", zh: "zh-Hans" };
@@ -119,8 +120,21 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
             return !!(Localisation && Localisation.translate && Localisation.translate.__swofty);
         const translate = Localisation.translate;
         const wrapped = function (str) {
-            const key = strings.size ? tokenOf(str) : null;
-            if (key !== null) {
+            let key = strings.size || swap ? tokenOf(str) : null;
+            let args = arguments;
+            if (key !== null && swap) {
+                let to = null;
+                try {
+                    to = swap(key);
+                }
+                catch (e) { }
+                if (typeof to === "string" && to) {
+                    key = to;
+                    str = "[" + to + "]";
+                    args = [str];
+                }
+            }
+            if (key !== null && strings.size) {
                 const value = lookup(key);
                 if (value !== undefined)
                     return value;
@@ -128,7 +142,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
                 if (rewritten !== null)
                     return translate.call(this, rewritten);
             }
-            return translate.apply(this, arguments);
+            return translate.apply(this, args);
         };
         wrapped.__swofty = true;
         Localisation.translate = wrapped;
@@ -179,7 +193,30 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         }
     }
 
+    function swapDuring(Component, fn) {
+        const proto = Component && Component.prototype;
+        if (!proto || typeof proto.render !== "function" || typeof fn !== "function")
+            return false;
+        if (proto.render.__swoftySwap)
+            return true;
+        const render = proto.render;
+        const wrapped = function () {
+            const previous = swap;
+            swap = fn;
+            try {
+                return render.apply(this, arguments);
+            }
+            finally {
+                swap = previous;
+            }
+        };
+        wrapped.__swoftySwap = true;
+        proto.render = wrapped;
+        return true;
+    }
+
     exports.install = install;
+    exports.swapDuring = swapDuring;
     exports.set = set;
     exports.text = text;
     exports.removeOwner = removeOwner;
