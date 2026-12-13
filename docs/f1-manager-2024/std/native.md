@@ -41,6 +41,8 @@ native: track.slots armed for the exe 1198feb7b1f3 (yourname.autopolis: track.sl
 native: track.slots adds Swofty31=31
 ```
 
+The launcher ships them in `native/f1_manager_24/` in its [install folder](/guide/installation#the-install-folder), next to `bin/`, on Linux and Windows. An update brings the new ones. `SWOFTY_F1M_NATIVE_DIR` points the launcher at another copy, and a source checkout has them in `native/dist-f1m/` after `native/f1m/build.sh`. Without them, Play warns `addons on ask for native capabilities, but Swofty Std native for F1 Manager 2024 is not installed with this launcher (native/f1_manager_24 is missing; set SWOFTY_F1M_NATIVE_DIR to its folder); they will answer unavailable`.
+
 With no addon asking, Play takes them out again, and so does [**Remove addon files**](/f1-manager-2024/guide/playing#remove-addon-files). The loader loads nothing unless `arm.json` names the exe it runs in, so the files stay harmless between sessions, and the game started from Steam's library has the same capabilities.
 
 - **Steam only.** Swofty Std native knows Steam's F1 Manager 2024, version 1.11.0. On any other exe every capability is unavailable, and Play warns: `the game's exe (…) is not Steam 1.11.0, the one build Swofty Std native knows; every native capability will be unavailable: build`.
@@ -50,7 +52,7 @@ With no addon asking, Play takes them out again, and so does [**Remove addon fil
 
 The loader writes its log in the game's `Saved/Swofty/` folder. Swofty Std native writes `native.log` in the launcher's session folder for a start from Play, and in `Saved/Swofty/` otherwise. [Send Logs](/f1-manager-2024/guide/playing#send-logs) takes them.
 
-<!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Release packaging: nothing builds native/f1m in CI or puts it in the bundle as native/f1_manager_24/ (notes/mp-native.md), so a released launcher warns "Swofty Std native for F1 Manager 2024 is not installed with this launcher" and no capability arms. Check before release. -->
+<!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
 
 ## track.slots
 

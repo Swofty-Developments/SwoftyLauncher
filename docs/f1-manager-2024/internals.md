@@ -100,6 +100,8 @@ cores/f1_manager_24/
 
 Everything but `hook/` and `*.md` goes in the pak under `UIGameface/swofty/`. `SWOFTY_F1M_CORE_DIR` points the launcher at another copy of the folder. Without a core, the build warns `the Swofty Core for F1 Manager 2024 is not installed with this launcher; addons' scripts won't start`, and the build-time records and pak addons still apply.
 
+Swofty Std native, the loader `version.dll` and `swofty/native/swofty_std.dll`, ships next to it in `native/f1_manager_24/`. See [Native capabilities](/f1-manager-2024/std/native#at-play).
+
 ## The registry
 
 The build writes `UIGameface/swofty/registry.json`: the addons that are on, in load order, with their entry modules and option values, the runtime records that won, and the conflicts it settled. With Hello Weekend on:
