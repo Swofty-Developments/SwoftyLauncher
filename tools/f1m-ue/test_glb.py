@@ -32,6 +32,10 @@ class MeshNames(unittest.TestCase):
         self.assertEqual(names[3], 'road')
         self.assertEqual(names[5], 'bin')
 
+    def test_a_cut_name_never_ends_in_an_underscore(self):
+        self.assertEqual(glb.short_name('wall.idf:' + 'a' * 55 + '_b'), 'a' * 55)
+        self.assertEqual(glb.short_name('x.idf:___'), 'Unnamed')
+
     def test_placed_meshes_are_those_on_scene_nodes(self):
         self.assertEqual(glb.placed_meshes(doc()), [0, 2, 3])
 
