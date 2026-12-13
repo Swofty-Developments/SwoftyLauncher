@@ -7,6 +7,8 @@ mod coop;
 mod fix;
 mod manager;
 mod manager_page;
+mod manager_preview;
+mod manager_shown;
 #[cfg(test)]
 mod manager_tests;
 mod model;
