@@ -15,18 +15,7 @@ Next to **Play**, the play bar shows the copy of F1 Manager 2024 it plays: **STE
 
 ## Library
 
-**Library** lists the addons installed for F1 Manager 2024, in the order they load. The **Swofty** card above them holds the settings of Swofty Std itself:
-
-```text
-Swofty
-Settings of the Swofty Core that loads your F1 Manager 2024 addons
-
-Swofty startup intro                                                        On
-Play the 6 second Swofty logo intro in place of F1 Manager 2024's title sequence when the game starts.
-Another addon that replaces the startup movie takes its place. Applies the next time you press Play.
-```
-
-**Reset to defaults** shows once a setting is changed.
+**Library** lists the addons installed for F1 Manager 2024, in the order they load. When the next build can't be made, a **Swofty** card above them says why, under `Play won't start the game until this is fixed`. Swofty Std has no settings of its own: its [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro) always plays.
 
 With no addon installed, the Library says `No F1 Manager 2024 addons yet` and `Find addons for F1 Manager 2024 in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.`, with **Open Discover** and **Install addon…**.
 
@@ -60,7 +49,7 @@ swofty games                                                     # every game, w
 
 **Play** builds the addons that are on, puts the build where the game loads mods from and starts the game:
 
-1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro) while that is on.
+1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro).
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
 3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
 
@@ -203,7 +192,7 @@ restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pa
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
-With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off does the same at the next apply, once the Swofty startup intro is off too. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
+With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off doesn't take the files out: Swofty Std's startup intro stays. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
 <!-- TODO(docs): the contract also restores when the game is removed from the launcher; not in the launch lane's code yet. -->
 

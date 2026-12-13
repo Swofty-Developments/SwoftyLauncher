@@ -839,21 +839,22 @@ fn a_game_that_starts_after_play_gave_up_is_followed_with_that_plays_session() {
 }
 
 #[test]
-fn tidy_applies_when_the_addons_change_and_restores_when_nothing_is_on() {
+fn tidy_applies_when_the_addons_change_and_waits_while_the_game_runs() {
     let t = Tree::new("tidy");
     let data = t.0.join("data");
     let game = game(&t);
     let store = addons::Store::new(&data);
-    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let alone = applied::Applied::read(&store).unwrap();
+    assert!(!alone.files.is_empty());
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
-    assert!(applied::Applied::read(&store).is_none());
     store
         .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
         .unwrap();
     play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let first = applied::Applied::read(&store).unwrap();
     assert_eq!(first.game_dir, game);
-    assert!(!first.inputs.is_empty());
+    assert_ne!(first.inputs, alone.inputs);
     let busy = [play::Running {
         pid: 9,
         inner: true,
@@ -864,21 +865,21 @@ fn tidy_applies_when_the_addons_change_and_restores_when_nothing_is_on() {
     assert_eq!(applied::Applied::read(&store).unwrap(), first);
     play::tidy_with(&data, &idle, Some(&game), Place::Mods);
     let after = applied::Applied::read(&store).unwrap();
-    assert!(after.files.is_empty());
-    assert_ne!(after.inputs, first.inputs);
+    assert_eq!(after.inputs, alone.inputs);
+    let names = |a: &applied::Applied| a.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&after), names(&alone));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 }
 
 #[test]
-fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off() {
+fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_says() {
     let t = Tree::new("core-alone");
     let data = t.0.join("data");
     let game = game(&t);
     let stock = snapshot(&game);
     let store = addons::Store::new(&data);
-    assert_eq!(addons::anything_on(&store), movies::ON_BY_DEFAULT);
-    addons::set_core_option(&store, movies::STARTUP_INTRO, true.into()).unwrap();
-    assert!(store.on().is_empty() && addons::anything_on(&store));
+    addons::set_option(&store, swofty_addon::CORE_ID, "startup_intro", false.into()).unwrap();
+    assert!(store.on().is_empty());
     let mods = applied::mods_dir(&game);
     let dry = play::dry_run(&data, &game, Default::default()).unwrap();
     assert!(dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
@@ -886,56 +887,36 @@ fn the_cores_startup_intro_alone_keeps_the_build_placed_until_it_is_turned_off()
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("movie startup: the Swofty startup intro")),
+            .any(|l| l == "movie startup: the Swofty startup intro"),
         "{lines:?}"
     );
     let placed = applied::Applied::read(&store).unwrap();
     assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 
-    addons::set_core_option(&store, movies::STARTUP_INTRO, false.into()).unwrap();
-    assert!(!addons::anything_on(&store));
-    let dry = play::dry_run(&data, &game, Default::default()).unwrap();
-    assert!(!dry.iter().any(|l| l.starts_with("place ")), "{dry:?}");
-    assert!(dry.iter().any(|l| l.starts_with("take out ")), "{dry:?}");
-    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    applied::restore(&store, "i").unwrap();
     assert!(applied::Applied::read(&store).unwrap().files.is_empty());
     assert_eq!(snapshot(&game), stock);
-    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 }
 
 #[test]
-fn the_cores_options_list_with_their_values_and_refuse_what_they_cant_take() {
+fn the_core_has_no_options_and_refuses_to_set_one() {
     use crate::games::Addons;
     let t = Tree::new("core-options");
     let data = t.0.join("data");
-    let intro = |data: &Path| {
-        SHELF
-            .core_options(data)
-            .into_iter()
-            .find(|o| o.id == movies::STARTUP_INTRO)
-            .unwrap()
-    };
-    let on = intro(&data);
-    assert_eq!(on.label, "Swofty startup intro");
-    let default = serde_json::Value::Bool(movies::ON_BY_DEFAULT);
-    assert_eq!((on.value, on.default), (default.clone(), default));
-    SHELF
-        .set_core_option(&data, movies::STARTUP_INTRO, false.into())
-        .unwrap();
-    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
-    assert!(!addons::anything_on(&addons::Store::new(&data)));
+    addons::set_option(
+        &addons::Store::new(&data),
+        swofty_addon::CORE_ID,
+        "startup_intro",
+        false.into(),
+    )
+    .unwrap();
+    assert!(SHELF.core_options(&data).is_empty());
     let e = SHELF
-        .set_core_option(&data, "nope", true.into())
+        .set_core_option(&data, "startup_intro", true.into())
         .unwrap_err()
         .to_string();
-    assert!(e.contains("no option nope"), "{e}");
-    assert!(
-        SHELF
-            .set_core_option(&data, movies::STARTUP_INTRO, "off".into())
-            .is_err()
-    );
-    assert_eq!(intro(&data).value, serde_json::Value::Bool(false));
+    assert!(e.contains("no option startup_intro"), "{e}");
 }
 
 #[test]

@@ -265,9 +265,8 @@ fn launcher() -> String {
     crate::updates::release::current_version().to_string()
 }
 
-/// Builds the addons on in `root` and applies the build to the copy in `game_dir`, in the folder Play keeps the
-/// files in; with nothing on, no addon and none of the core's own things such as its startup intro, takes every
-/// file the launcher placed back out. Gives a line for what it built and each change.
+/// Builds the addons on in `root` with the core and applies the build to the copy in `game_dir`, in the folder Play
+/// keeps the files in. Gives a line for what it built and each change.
 pub fn apply_now(root: &Path, game_dir: &Path) -> Result<Vec<String>> {
     apply_into(root, game_dir, &super::files_dir(game_dir)?)
 }
@@ -286,13 +285,6 @@ fn apply_unless(
 ) -> Result<Option<Vec<String>>> {
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
-    if !addons::anything_on(&store) {
-        return match Applied::read(&store) {
-            Some(_) if busy() => Ok(None),
-            Some(_) => applied::restore(&store, &inputs).map(Some),
-            None => Ok(Some(Vec::new())),
-        };
-    }
     let built = build::run(root, game_dir)?;
     if !built.problems.is_empty() {
         let summary = build::build_dir(root).join(build::SAVED_FILE);
@@ -524,12 +516,9 @@ pub fn tidy_with(
 }
 
 /// The folder `place` keeps the files of `copy` in when what Play would place there differs from what it placed last,
-/// `None` when nothing changed or nothing was ever placed and nothing is on.
+/// `None` when nothing changed.
 fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
     let before = Applied::read(store);
-    if before.is_none() && !addons::anything_on(store) {
-        return Ok(None);
-    }
     let dir = place.dir(copy)?;
     let inputs = addons::inputs(store, copy, &dir, &launcher());
     Ok((!before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy)).then_some(dir))
@@ -593,8 +582,7 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     }
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
-    let on = addons::anything_on(&store);
-    for p in built.files.iter().filter(|_| on) {
+    for p in &built.files {
         let path = mods.join(&p.name);
         let kept = before.as_ref().is_some_and(|b| {
             b.files_dir() == mods
@@ -612,7 +600,7 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     }
     if let Some(b) = &before {
         for f in &b.files {
-            if !on || b.files_dir() != mods || !built.files.iter().any(|p| p.name == f.name) {
+            if b.files_dir() != mods || !built.files.iter().any(|p| p.name == f.name) {
                 lines.push(format!("take out {}", b.files_dir().join(&f.name).display()));
             }
         }

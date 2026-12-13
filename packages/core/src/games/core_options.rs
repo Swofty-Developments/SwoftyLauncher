@@ -1,5 +1,5 @@
-//! The options of a game's own core, such as F1 Manager 2024's startup intro: written like an addon's options in its
-//! manifest, kept in the data folder, and listed by the launcher in the game's Swofty card.
+//! The options of a game's own core and of its addons: written like an addon's options in its manifest, kept in the
+//! data folder, and listed by the launcher in the game's Library.
 
 use serde_json::Value;
 use swofty_addon::manifest::{Choice, OptionType};
@@ -141,10 +141,10 @@ mod tests {
 
     #[test]
     fn a_manifest_option_reads_with_the_players_value_when_it_fits() {
-        let o = json!({"id": "startup_intro", "type": "toggle", "label": "Swofty startup intro",
-            "description": "Plays the intro.", "default": true, "multiplayer": "cosmetic"});
+        let o = json!({"id": "tower", "type": "toggle", "label": "Timing tower",
+            "description": "Shows the tower.", "default": true, "multiplayer": "cosmetic"});
         let off = CoreOption::from_manifest(&o, Some(&json!(false))).unwrap();
-        assert_eq!(off.label, "Swofty startup intro");
+        assert_eq!(off.label, "Timing tower");
         assert_eq!(off.kind, OptionType::Toggle);
         assert_eq!(
             (off.default.clone(), off.value.clone()),

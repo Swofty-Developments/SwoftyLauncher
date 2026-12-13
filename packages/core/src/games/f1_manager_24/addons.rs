@@ -1,6 +1,5 @@
-//! The F1 Manager 2024 addon store: `<data>/games/f1_manager_24/addons/<id>/`, the ones on in `enabled.json`, each
-//! addon's option values in `addon-data/<id>/options.json` and the core's in `addon-data/swofty.core/options.json`,
-//! through the games' shared [`crate::games::store`].
+//! The F1 Manager 2024 addon store: `<data>/games/f1_manager_24/addons/<id>/`, the ones on in `enabled.json` and
+//! each addon's option values in `addon-data/<id>/options.json`, through the games' shared [`crate::games::store`].
 
 use std::path::Path;
 
@@ -9,7 +8,6 @@ use swofty_addon::game::{F1_MANAGER_24, GameInfo};
 
 use super::build;
 use super::manifest::Manifest;
-use super::movies;
 use crate::Result;
 use crate::games::store::{self, Shelved};
 use crate::games::{Conflict, CoreOption};
@@ -57,32 +55,8 @@ impl Shelved for Manifest {
         conflicts(&dir.join(build::BUILD_DIR).join(build::SAVED_FILE))
     }
 
-    fn core_options(root: &Path) -> Vec<CoreOption> {
-        let values = core_options(&Store::new(root));
-        movies::core_options()
-            .iter()
-            .filter_map(|o| {
-                let id = o.get("id").and_then(Value::as_str);
-                CoreOption::from_manifest(o, id.and_then(|id| values.get(id)))
-            })
-            .collect()
-    }
-
     fn core_problems(root: &Path) -> Vec<String> {
         build::problems(root)
-    }
-
-    fn set_core_option(root: &Path, id: &str, value: Value) -> Result<()> {
-        let Some(option) = <Self as Shelved>::core_options(root)
-            .into_iter()
-            .find(|o| o.id == id)
-        else {
-            return Err(crate::Error::Other(format!(
-                "F1 Manager 2024's core has no option {id}"
-            )));
-        };
-        option.check(&value)?;
-        set_core_option(&Store::new(root), id, value)
     }
 
     fn addon_options(root: &Path, id: &str) -> Vec<CoreOption> {
@@ -131,28 +105,6 @@ pub fn options(store: &Store, a: &Stored) -> Map<String, Value> {
         values.extend(player);
     }
     values
-}
-
-/// Where the core's option values the player set are kept.
-pub fn core_options_path(store: &Store) -> std::path::PathBuf {
-    store.addon_data_dir(movies::CORE_ID).join(OPTIONS_FILE)
-}
-
-/// Every core option's value: the player's where set, the option's default otherwise.
-pub fn core_options(store: &Store) -> Map<String, Value> {
-    let mut values: Map<String, Value> = movies::core_options()
-        .iter()
-        .filter_map(|o| Some((o.get("id")?.as_str()?.to_owned(), o.get("default")?.clone())))
-        .collect();
-    if let Ok(Value::Object(player)) = crate::read_json::<Value>(&core_options_path(store)) {
-        values.extend(player);
-    }
-    values
-}
-
-/// Sets one of the core's options from the next build on.
-pub fn set_core_option(store: &Store, key: &str, value: Value) -> Result<()> {
-    set_option(store, movies::CORE_ID, key, value)
 }
 
 /// The options of the addon `a` as the launcher lists them: its manifest's `options`, then the `option` records of
@@ -209,12 +161,11 @@ fn option_records(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// One option write at a time in this process: the Library, the core card and the in-game options bridge all write
-/// the same files.
+/// One option write at a time in this process: the Library and the in-game options bridge both write the same files.
 static SETTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Writes `key`'s value into the option values the player set for `addon` (the core's under its id), keeping the
-/// others; the value is not checked. The file is replaced whole, so a reader never sees half of it.
+/// Writes `key`'s value into the option values the player set for `addon`, keeping the others; the value is not
+/// checked. The file is replaced whole, so a reader never sees half of it.
 pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result<()> {
     let _held = SETTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let path = store.addon_data_dir(addon).join(OPTIONS_FILE);
@@ -229,14 +180,8 @@ pub fn set_option(store: &Store, addon: &str, key: &str, value: Value) -> Result
     crate::write_json_shared(&path, &Value::Object(set))
 }
 
-/// Whether Play has anything to place: an addon is on, or something of the core's own is, such as its startup
-/// intro.
-pub fn anything_on(store: &Store) -> bool {
-    !store.on().is_empty() || movies::intro_on(&core_options(store))
-}
-
 /// What the files Play places are made from, as one line: the copy and the folder `dir` they go in, the player's
-/// picks and core options, the addons on in load order with their versions, the time their manifests and option
+/// picks, the addons on in load order with their versions, the time their manifests and option
 /// values last changed, and the launcher. Apply compares it with the one it last applied to see whether the addons
 /// changed.
 pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> String {
@@ -251,7 +196,6 @@ pub fn inputs(store: &Store, game_dir: &Path, dir: &Path, launcher: &str) -> Str
         format!("launcher {launcher}"),
         format!("copy {}", game_dir.display()),
         format!("picks {}", changed(&store.picks_path())),
-        format!("core {}", changed(&core_options_path(store))),
         format!("into {}", dir.display()),
     ];
     for a in store.on() {

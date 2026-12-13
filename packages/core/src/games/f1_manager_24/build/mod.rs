@@ -324,7 +324,6 @@ pub fn build(
     let (on, left) = source.on();
     let picks = source.picks();
     let strings = source.strings();
-    let core_options = source.core_options();
     let core = std_lib.core.as_ref();
     let stamp = format!(
         "{} build {} culture {}",
@@ -333,10 +332,9 @@ pub fn build(
         game.culture.as_deref().unwrap_or("-")
     );
     let extra = format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}",
         std_lib.schemas.fingerprint(),
         serde_json::to_string(&picks).unwrap_or_default(),
-        serde_json::Value::Object(core_options.clone()),
         serde_json::to_string(&strings).unwrap_or_default()
     );
     let bridge = source.bridge();
@@ -422,7 +420,6 @@ pub fn build(
         resolved: &resolved,
         work: &work,
         culture: game.culture.as_deref(),
-        core: &core_options,
     };
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);

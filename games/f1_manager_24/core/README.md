@@ -145,7 +145,7 @@ written by the build while Play runs the bridge):
   warning on the addon; the next poll puts the launcher's value back.
 - Every view GETs `{ options: { <addon>: { <key>: value } } }` once a second, one request at a time, and applies any
   key that differs in place with an `option` event, so every `when` binding follows. A reply to a request that
-  started before a newer local change is dropped. Core options use the addon id `swofty.core`.
+  started before a newer local change is dropped.
 - If the bridge stops answering, the core logs it once, retries with backoff up to 10 s, and the menu's Addons page
   shows "Changes here apply in this screen; set them in Swofty Launcher to apply everywhere." until it answers again.
 

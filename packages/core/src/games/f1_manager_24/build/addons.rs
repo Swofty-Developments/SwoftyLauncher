@@ -93,11 +93,6 @@ pub trait Source {
         Vec::new()
     }
 
-    /// The core's option values the player set, such as `startup_intro`.
-    fn core_options(&self) -> Map<String, Value> {
-        Map::new()
-    }
-
     /// The URL of the options bridge the in-game core reads and sets option values through while the game runs.
     fn bridge(&self) -> Option<String> {
         None
@@ -121,10 +116,6 @@ impl Source for Bridged<'_> {
 
     fn strings(&self) -> Vec<super::records::Record> {
         self.source.strings()
-    }
-
-    fn core_options(&self) -> Map<String, Value> {
-        self.source.core_options()
     }
 
     fn bridge(&self) -> Option<String> {
@@ -270,17 +261,5 @@ impl Source for Folder {
 
     fn strings(&self) -> Vec<super::records::Record> {
         crate::games::f1_manager_24::career::strings::records(&self.dir)
-    }
-
-    fn core_options(&self) -> Map<String, Value> {
-        let set = self
-            .dir
-            .join(ADDON_DATA_DIR)
-            .join(crate::games::f1_manager_24::movies::CORE_ID)
-            .join(OPTIONS_FILE);
-        match crate::read_json::<Value>(&set) {
-            Ok(Value::Object(values)) => values,
-            _ => Map::new(),
-        }
     }
 }

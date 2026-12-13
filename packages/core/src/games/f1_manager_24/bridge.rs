@@ -16,10 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::addons::{self, Store};
-use super::manifest::Manifest;
-use super::movies;
 use crate::games::CoreOption;
-use crate::games::store::Shelved;
 
 /// The ports the bridge listens on, the first free one.
 pub const PORTS: RangeInclusive<u16> = 47_990..=47_999;
@@ -182,16 +179,11 @@ impl Options {
         }
     }
 
-    /// Every option value of the addons on and of the core: `{"options": {"<addon>": {"<key>": value}}}`, the
-    /// player's values where set and fitting, the defaults otherwise.
+    /// Every option value of the addons on: `{"options": {"<addon>": {"<key>": value}}}`, the player's values where
+    /// set and fitting, the defaults otherwise.
     pub fn values(&self) -> Value {
         let store = Store::new(&self.root);
         let mut options = Map::new();
-        let core: Map<String, Value> = <Manifest as Shelved>::core_options(&self.root)
-            .into_iter()
-            .map(|o| (o.id, o.value))
-            .collect();
-        options.insert(movies::CORE_ID.to_owned(), Value::Object(core));
         for (id, list) in &self.addons {
             let saved = match crate::read_json::<Value>(&store.addon_data_dir(id).join(addons::OPTIONS_FILE))
             {
@@ -213,11 +205,8 @@ impl Options {
         json!({ "options": options })
     }
 
-    /// Sets the option `key` of `addon` (the core's for [`movies::CORE_ID`]) to `value` once it fits the option.
+    /// Sets the option `key` of `addon` to `value` once it fits the option.
     pub fn set(&self, addon: &str, key: &str, value: Value) -> std::result::Result<(), String> {
-        if addon == movies::CORE_ID {
-            return <Manifest as Shelved>::set_core_option(&self.root, key, value).map_err(|e| e.to_string());
-        }
         let Some((_, list)) = self.addons.iter().find(|(id, _)| id == addon) else {
             return Err(format!("no addon {addon} is on"));
         };
@@ -613,7 +602,7 @@ mod tests {
     }
 
     #[test]
-    fn get_gives_every_option_of_the_addons_on_and_the_core_and_post_sets_one_that_fits() {
+    fn get_gives_every_option_of_the_addons_on_and_post_sets_one_that_fits() {
         let root = data("answer");
         let options = hello(&root);
         let at = path("s3cret");
@@ -624,10 +613,7 @@ mod tests {
             values["options"]["swofty.hello"],
             json!({ "on": true, "corner": "top" })
         );
-        assert_eq!(
-            values["options"][movies::CORE_ID][movies::STARTUP_INTRO],
-            json!(true)
-        );
+        assert_eq!(values["options"].as_object().unwrap().len(), 1, "{values}");
 
         let set = r#"{"addon":"swofty.hello","key":"corner","value":"bottom"}"#;
         let post = answer(&options, "s3cret", 47_990, &request("POST", &at, &[HOST], set));
@@ -650,18 +636,6 @@ mod tests {
             json!({ "on": true, "corner": "bottom" })
         );
 
-        let core = format!(
-            r#"{{"addon":"{}","key":"{}","value":false}}"#,
-            movies::CORE_ID,
-            movies::STARTUP_INTRO
-        );
-        let post = answer(&options, "s3cret", 47_990, &request("POST", &at, &[HOST], &core));
-        assert_eq!(post.status, 200, "{}", post.body);
-        assert_eq!(
-            body(&post)["options"][movies::CORE_ID][movies::STARTUP_INTRO],
-            json!(false)
-        );
-
         for (bad, why) in [
             (
                 r#"{"addon":"swofty.hello","key":"corner","value":"left"}"#,
@@ -677,8 +651,8 @@ mod tests {
             ),
             (r#"{"addon":"swofty.hello","key":"on","value":"yes"}"#, "can't be"),
             (
-                r#"{"addon":"swofty.core","key":"startup_intro","value":3}"#,
-                "can't be",
+                r#"{"addon":"swofty.core","key":"startup_intro","value":false}"#,
+                "no addon swofty.core is on",
             ),
             ("corner=bottom", "isn't"),
         ] {
@@ -781,6 +755,18 @@ mod tests {
     fn the_bridge_answers_over_the_loopback_while_it_lives_and_lets_the_port_go_when_dropped() {
         turn_on_in_test();
         let root = data("live");
+        let addon = Store::new(&root).addons_dir().join("swofty.hello");
+        std::fs::create_dir_all(&addon).unwrap();
+        let manifest = json!({
+            "id": "swofty.hello",
+            "name": "Hello",
+            "version": "1.0.0",
+            "author": "Swofty",
+            "compat": { "game": "f1_manager_24" },
+            "options": [{ "id": "on", "type": "toggle", "default": true }],
+        });
+        std::fs::write(addon.join(crate::manifest::MANIFEST_FILE), manifest.to_string()).unwrap();
+        Store::new(&root).set_enabled("swofty.hello", true).unwrap();
         let bridge = serve(&root).unwrap().unwrap();
         assert!(PORTS.contains(&bridge.port));
         assert_eq!(running(), Some(bridge.port));
@@ -797,19 +783,15 @@ mod tests {
         let host = format!("127.0.0.1:{}", bridge.port);
         let got = ask(format!("GET {} HTTP/1.1\r\nHost: {host}\r\n\r\n", path(&secret)));
         assert!(got.starts_with("HTTP/1.1 200 OK"), "{got}");
-        assert!(got.contains(movies::CORE_ID), "{got}");
-        let set = format!(
-            r#"{{"addon":"{}","key":"{}","value":false}}"#,
-            movies::CORE_ID,
-            movies::STARTUP_INTRO
-        );
+        assert!(got.contains("swofty.hello"), "{got}");
+        let set = r#"{"addon":"swofty.hello","key":"on","value":false}"#;
         let posted = ask(format!(
             "POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{set}",
             path(&secret),
             set.len()
         ));
         assert!(posted.starts_with("HTTP/1.1 200 OK"), "{posted}");
-        assert!(posted.contains(r#""startup_intro":false"#), "{posted}");
+        assert!(posted.contains(r#""on":false"#), "{posted}");
         let big = ask(format!(
             "POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n",
             path(&secret),
