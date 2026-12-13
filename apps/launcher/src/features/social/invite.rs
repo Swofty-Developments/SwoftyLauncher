@@ -16,7 +16,7 @@ use swofty_i18n::{tr, trf};
 use super::profile::presence_line;
 use super::state::shows_online;
 use crate::shell::games::SideState;
-use crate::shell::notices::Notification;
+use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, PlayState, Shell};
 use crate::ui::label;
 use crate::ui::scale::px;
@@ -81,6 +81,50 @@ pub(crate) fn invited_game(n: &swofty_core::social::Notification) -> Option<Game
         .get("game")
         .and_then(serde_json::Value::as_str)
         .and_then(GameId::parse)
+}
+
+/// What a game invite's Play does once its game is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InvitePlay {
+    /// The game came up at once: Play is pressed as the click asked.
+    Play,
+    /// The game came up only once the Addon Browser had finished, maybe minutes later: Play stands out with a notice
+    /// and the player presses it. A game never starts on its own.
+    Prompt,
+}
+
+/// What a game invite's Play does, from whether the change of game had to wait.
+pub(crate) fn invite_play(waited: bool) -> InvitePlay {
+    if waited {
+        InvitePlay::Prompt
+    } else {
+        InvitePlay::Play
+    }
+}
+
+/// The game a game invite's Play starts once its game is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    /// The side game on screen, whose copy is ready.
+    Side,
+    /// F1 25, ready to play.
+    F1_25,
+}
+
+/// What an invite's Play starts once its game is on screen: nothing after a wait ([`InvitePlay::Prompt`]); else the
+/// side game when its copy is ready (`side`), or F1 25 when it is (`f1_25_ready`).
+pub(crate) fn invite_start(step: InvitePlay, side: Option<SideState>, f1_25_ready: bool) -> Option<Start> {
+    match (step, side) {
+        (InvitePlay::Prompt, _) => None,
+        (InvitePlay::Play, Some(SideState::Ready)) => Some(Start::Side),
+        (InvitePlay::Play, Some(_)) => None,
+        (InvitePlay::Play, None) => f1_25_ready.then_some(Start::F1_25),
+    }
+}
+
+/// The notice for an invite whose game came up after a wait.
+pub(crate) fn invite_prompt(name: &str) -> String {
+    trf!("{name} invited you: press Play when you're ready", name = name)
 }
 
 /// What the sender of a game invite reads once it went: how to play together from there.
@@ -260,8 +304,9 @@ impl Shell {
     }
 
     /// Plays the game a game invite is for: shows that game, then presses its Play when its copy is ready. A game
-    /// that isn't on this computer is only shown; its page says how to get it. The invite stays unread while the
-    /// launcher can't switch to the game yet.
+    /// that isn't on this computer is only shown; its page says how to get it. When the change of game waits for the
+    /// Addon Browser, the game is only shown once it can be, with Play standing out and a notice ([`invite_play`]):
+    /// a game never starts on its own after the click. The invite stays unread until its game is on screen.
     pub(crate) fn play_from_invite(
         &mut self,
         n: &swofty_core::social::Notification,
@@ -272,12 +317,22 @@ impl Shell {
             return;
         };
         let id = n.id.clone();
+        let name = n
+            .actor
+            .as_ref()
+            .map_or_else(|| tr("A friend").to_owned(), super::friends::display_name);
+        let step = invite_play(self.switch_waits(game));
         self.show_game_then(game, window, cx, move |shell, window, cx| {
             shell.social.read_notification(&id, cx);
-            match shell.games.side_of(game).map(|s| s.state()) {
-                Some(SideState::Ready) => shell.play_side(window, cx),
-                Some(_) => {}
-                None if matches!(shell.play_state(), PlayState::Ready) => shell.play(window, cx),
+            if step == InvitePlay::Prompt {
+                shell.games.invited = Some(game);
+                window.notify(Notification::info(invite_prompt(&name)), cx);
+                cx.notify();
+            }
+            let side = shell.games.side_of(game).map(|s| s.state());
+            match invite_start(step, side, matches!(shell.play_state(), PlayState::Ready)) {
+                Some(Start::Side) => shell.play_side(window, cx),
+                Some(Start::F1_25) => shell.play(window, cx),
                 None => {}
             }
         });

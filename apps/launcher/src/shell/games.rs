@@ -256,6 +256,9 @@ pub(crate) struct Games {
     /// A change of game asked for while the Addon Browser was working, made once it has finished
     /// ([`Shell::show_game_then`]).
     pending: Option<Pending>,
+    /// The game whose Play stands out for an invite that waited for the Addon Browser: the player presses it, it is
+    /// never pressed for them.
+    pub(crate) invited: Option<GameId>,
 }
 
 /// What follows a change of game: the page it opens, the comment it shows or the room it joins.
@@ -421,6 +424,7 @@ impl Games {
             art,
             checked: HashMap::new(),
             pending: None,
+            invited: None,
         }
     }
 
@@ -585,6 +589,16 @@ impl Shell {
         self.switch_game(game, window, cx);
     }
 
+    /// Whether [`Shell::show_game_then`] for `game` waits for the Addon Browser now.
+    pub(crate) fn switch_waits(&self, game: GameId) -> bool {
+        switch(
+            game,
+            self.games.active,
+            &self.games.offered(),
+            self.browser.busy(),
+        ) == Switch::Wait
+    }
+
     /// Shows `game` and then does `then` there: at once when the Addon Browser is free, else once it has finished,
     /// with a notice saying so. A later change of game, the player's own pick or another one asked for this way,
     /// takes its place. A game the picker doesn't offer is left alone and `then` happens in the game on screen.
@@ -658,6 +672,7 @@ impl Shell {
         if game == self.games.active {
             return;
         }
+        self.games.invited = None;
         if self.browser.busy() {
             window.notify(
                 Notification::info(tr(
@@ -944,6 +959,7 @@ impl Shell {
 
     /// Play for the side game: writes the session and starts the game with its core, off the UI thread.
     pub(crate) fn play_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.games.invited = None;
         self.start_side(Opening::Game, window, cx);
     }
 
