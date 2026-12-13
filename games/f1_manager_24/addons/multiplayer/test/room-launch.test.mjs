@@ -15,6 +15,7 @@ function addon() {
 }
 
 const { createLaunch, seasonsApi } = addon();
+const plain = (x) => JSON.parse(JSON.stringify(x));
 
 function rig(intent, over = {}) {
     const calls = { fetch: 0, posts: [], careers: [], loads: [] };
@@ -48,7 +49,7 @@ test("none does nothing and is asked once", async () => {
     assert.equal(await launch.run(), "none");
     assert.equal(await launch.run(), "skipped");
     assert.equal(calls.fetch, 1);
-    assert.deepEqual(calls.posts, []);
+    assert.deepEqual(plain(calls.posts), []);
 });
 
 test("load loads the given slot once and reports it", async () => {
@@ -57,7 +58,7 @@ test("load loads the given slot once and reports it", async () => {
     assert.equal(await launch.run(), "skipped");
     assert.deepEqual(calls.loads, ["save7"]);
     assert.deepEqual(calls.careers, []);
-    assert.deepEqual(calls.posts, [["/room/loaded", { slot: "save7" }]]);
+    assert.deepEqual(plain(calls.posts), [["/room/loaded", { slot: "save7" }]]);
 });
 
 test("create runs the new career with no picker and reports the new slot", async () => {
@@ -66,7 +67,7 @@ test("create runs the new career with no picker and reports the new slot", async
     assert.equal(calls.careers.length, 1);
     assert.equal(calls.careers[0].team, 3);
     assert.deepEqual(calls.loads, []);
-    assert.deepEqual(calls.posts, [["/room/created", { slot: "save8" }]]);
+    assert.deepEqual(plain(calls.posts), [["/room/created", { slot: "save8" }]]);
 });
 
 test("nothing happens off the main menu, and it waits for it", async () => {
@@ -88,7 +89,7 @@ test("two runs at once act once", async () => {
 test("a bridge that does not answer is not acted on and can be asked again", async () => {
     const { launch, calls, state } = rig(new Error("down"));
     assert.equal(await launch.run(), "unanswered");
-    assert.deepEqual(calls.posts, []);
+    assert.deepEqual(plain(calls.posts), []);
     state.intent = { action: "load", slot: "save7" };
     assert.equal(await launch.run(), "loaded");
 });
@@ -105,7 +106,7 @@ test("a failed load posts failed with the step", async () => {
         api: () => ({ load: () => Promise.reject(new Error("boom")), newCareer: () => Promise.reject(new Error("x")) }),
     });
     assert.equal(await launch.run(), "failed");
-    assert.deepEqual(calls.posts, [["/room/failed", { step: "load", why: "boom" }]]);
+    assert.deepEqual(plain(calls.posts), [["/room/failed", { step: "load", why: "boom" }]]);
 });
 
 test("a career that never opens posts failed, not loaded", async () => {
@@ -144,17 +145,17 @@ test("a game build without the seasons API fails at api and stays at the menu", 
 test("a failing report is itself reported as failed", async () => {
     const posts = [];
     const { launch } = rig({ action: "load", slot: "save7" }, {
-        post: (p, b) => { posts.push([p, b.step]); return p === "/room/loaded" ? Promise.reject(new Error("409")) : Promise.resolve({}); },
+        post: (p, b) => { posts.push([p, b.step ?? null]); return p === "/room/loaded" ? Promise.reject(new Error("409")) : Promise.resolve({}); },
     });
     assert.equal(await launch.run(), "failed");
-    assert.deepEqual(posts, [["/room/loaded", undefined], ["/room/failed", "report"]]);
+    assert.deepEqual(plain(posts), [["/room/loaded", null], ["/room/failed", "report"]]);
 });
 
 test("the seasons adapter maps the launcher's settings onto std.career.newCareer", async () => {
     let seen = null;
     const api = seasonsApi({ career: { newCareer: (o) => { seen = o; return Promise.resolve({ slot: "save1" }); }, load: () => Promise.resolve() } });
     await api.newCareer(create);
-    assert.deepEqual(seen, {
+    assert.deepEqual(plain(seen), {
         team: 3, show: false,
         settings: { firstName: "Ada", lastName: "Lovelace", guidance: false, raceAI: 2, carDevelopment: 1 },
     });
