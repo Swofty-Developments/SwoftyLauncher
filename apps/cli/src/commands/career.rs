@@ -34,9 +34,15 @@ pub(crate) enum CareerCommand {
         about = "Rewrite a fresh career save into a career type's season (needs the launcher's build with that type), after a backup next to the save"
     )]
     Start {
-        #[arg(long, help = "The save slot number, or its name; the newest save when left out")]
+        #[arg(
+            long,
+            help = "The save slot number, or its name; the newest save when left out"
+        )]
         slot: Option<String>,
-        #[arg(long = "type", help = "The career type: its id (<addon>/<key>) or its key, such as 2023")]
+        #[arg(
+            long = "type",
+            help = "The career type: its id (<addon>/<key>) or its key, such as 2023"
+        )]
         kind: String,
         #[arg(long)]
         dir: Option<PathBuf>,

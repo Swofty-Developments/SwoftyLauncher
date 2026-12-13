@@ -31,12 +31,18 @@ pub fn career_of(save: &Save) -> Result<Of> {
     let db = Db::open(&save.db)?;
     let marker = |key: &str| -> Option<String> {
         db.conn
-            .query_row(&format!("SELECT Value FROM {MARKER} WHERE Key = ?1"), [key], |r| r.get(0))
+            .query_row(
+                &format!("SELECT Value FROM {MARKER} WHERE Key = ?1"),
+                [key],
+                |r| r.get(0),
+            )
             .ok()
     };
     let season: i64 = db
         .conn
-        .query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get::<_, Option<i64>>(0))
+        .query_row("SELECT CurrentSeason FROM Player_State", [], |r| {
+            r.get::<_, Option<i64>>(0)
+        })
         .ok()
         .flatten()
         .unwrap_or_default();
@@ -61,7 +67,10 @@ fn temp(tag: &str) -> PathBuf {
 }
 
 pub fn backup_path(save: &Path) -> PathBuf {
-    let name = save.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = save
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     save.with_file_name(format!("{name}.swofty-pre-start"))
 }
 
@@ -86,7 +95,10 @@ pub fn rewrite_save(save: &Save, season: &Path, volta: &[u8], created: &str) -> 
         )
         .map_err(|e| Error::Other(format!("season rewrite: {e}")))?;
     if let Ok(n) = i8::try_from(counted) {
-        out.set_meta("RacesInSeason", crate::games::f1_manager_24::saves::gvas::Value::Int8(n));
+        out.set_meta(
+            "RacesInSeason",
+            crate::games::f1_manager_24::saves::gvas::Value::Int8(n),
+        );
     }
     out.mirror_meta();
     Ok((out, done))
@@ -100,7 +112,10 @@ pub fn rewrite_save(save: &Save, season: &Path, volta: &[u8], created: &str) -> 
 pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<Started> {
     let save = saves::read(path)?;
     if career_of(&save)?.career != "stock" {
-        return Err(Error::Other(format!("{} already has a career type", path.display())));
+        return Err(Error::Other(format!(
+            "{} already has a career type",
+            path.display()
+        )));
     }
     let backup = backup_path(path);
     std::fs::copy(path, &backup).map_err(io_err(&backup))?;
@@ -108,14 +123,19 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         std::fs::copy(&backup, path).ok();
         e
     };
-    let (rewritten, done) = rewrite_save(&save, season, volta, &dates::iso(crate::time::now_secs())).map_err(&restore)?;
+    let (rewritten, done) =
+        rewrite_save(&save, season, volta, &dates::iso(crate::time::now_secs())).map_err(&restore)?;
     saves::write(root, path, &rewritten).map_err(&restore)?;
     let check = || -> Result<()> {
         let back = saves::read(path)?;
         let of = career_of(&back)?;
-        let meta = back.meta().ok_or_else(|| Error::Other("the rewritten save has no description".into()))?;
+        let meta = back
+            .meta()
+            .ok_or_else(|| Error::Other("the rewritten save has no description".into()))?;
         if of.career != done.career || of.year != done.year || meta.day != done.day {
-            return Err(Error::Other("the rewritten save doesn't read back as the season".into()));
+            return Err(Error::Other(
+                "the rewritten save doesn't read back as the season".into(),
+            ));
         }
         Ok(())
     };

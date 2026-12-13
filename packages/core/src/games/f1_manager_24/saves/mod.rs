@@ -180,7 +180,16 @@ impl Save {
         let Some(main) = self.gvas.get(META, 0).cloned() else {
             return;
         };
-        for field in ["Day", "Team", "TeamID", "TrackID", "CurrentRace", "RacesInSeason", "FirstName", "LastName"] {
+        for field in [
+            "Day",
+            "Team",
+            "TeamID",
+            "TrackID",
+            "CurrentRace",
+            "RacesInSeason",
+            "FirstName",
+            "LastName",
+        ] {
             if let (Some(v), Some(p)) = (main.field(field).cloned(), self.gvas.get_mut(OLDER_META, 0)) {
                 p.set_field(field, v);
             }

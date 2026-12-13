@@ -29,7 +29,12 @@ const DAYS: &[(&str, &[&str])] = &[
     ("Player_History", &["StartDay"]),
     (
         "Calendar_LastActivityDates",
-        &["LastScoutDate", "LastEngineerDate", "LastDesignProjectDate", "LastResearchProjectDate"],
+        &[
+            "LastScoutDate",
+            "LastEngineerDate",
+            "LastDesignProjectDate",
+            "LastResearchProjectDate",
+        ],
     ),
     ("Mail_Inbox", &["Day"]),
     ("Mail_EventPool_Cooldown", &["NextTriggerDay"]),
@@ -123,15 +128,22 @@ fn join(names: &[String], prefix: &str) -> String {
 }
 
 pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
-    if NOT_DELTA.contains(&table) || !exists(conn, "main", table)? || !exists(conn, "s", table)? || !exists(conn, "v", table)? {
+    if NOT_DELTA.contains(&table)
+        || !exists(conn, "main", table)?
+        || !exists(conn, "s", table)?
+        || !exists(conn, "v", table)?
+    {
         return Ok(0);
     }
     let q = quote(table);
     let main = columns(conn, "main", table)?;
     let names: Vec<String> = main.iter().map(|c| c.0.clone()).collect();
-    if columns(conn, "s", table)?.iter().map(|c| &c.0).ne(names.iter()) || columns(conn, "v", table)?.iter().map(|c| &c.0).ne(names.iter())
+    if columns(conn, "s", table)?.iter().map(|c| &c.0).ne(names.iter())
+        || columns(conn, "v", table)?.iter().map(|c| &c.0).ne(names.iter())
     {
-        return Err(Error::Other(format!("{table} differs in columns between the career, the season database and the Volta")));
+        return Err(Error::Other(format!(
+            "{table} differs in columns between the career, the season database and the Volta"
+        )));
     }
     let all = join(&names, "");
     let differ = one(
@@ -187,8 +199,12 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
 
 fn season_year(conn: &Connection) -> Result<(String, i64)> {
     let get = |key: &str| -> Result<String> {
-        conn.query_row(&format!("SELECT Value FROM s.{MARKER} WHERE Key = ?1"), [key], |r| r.get(0))
-            .map_err(|_| Error::Other(format!("the season database's {MARKER} has no {key}")))
+        conn.query_row(
+            &format!("SELECT Value FROM s.{MARKER} WHERE Key = ?1"),
+            [key],
+            |r| r.get(0),
+        )
+        .map_err(|_| Error::Other(format!("the season database's {MARKER} has no {key}")))
     };
     Ok((get("career")?, dates::year_of(&get("year")?)?))
 }
@@ -196,7 +212,13 @@ fn season_year(conn: &Connection) -> Result<(String, i64)> {
 fn fk_violations(conn: &Connection) -> Result<(i64, String)> {
     let mut stmt = conn.prepare("PRAGMA main.foreign_key_check").map_err(sql)?;
     let rows: Vec<String> = stmt
-        .query_map([], |r| Ok(format!("{} -> {}", r.get::<_, String>(0)?, r.get::<_, String>(2)?)))
+        .query_map([], |r| {
+            Ok(format!(
+                "{} -> {}",
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(2)?
+            ))
+        })
         .map_err(sql)?
         .flatten()
         .collect();
@@ -207,7 +229,12 @@ fn fk_violations(conn: &Connection) -> Result<(i64, String)> {
             None => kinds.push((r.clone(), 1)),
         }
     }
-    let text = kinds.iter().take(8).map(|(k, n)| format!("{k} x{n}")).collect::<Vec<_>>().join(", ");
+    let text = kinds
+        .iter()
+        .take(8)
+        .map(|(k, n)| format!("{k} x{n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     Ok((rows.len() as i64, text))
 }
 
@@ -220,8 +247,11 @@ pub fn rewrite(db: &Db, season: &Path, volta: &Path, created: &str) -> Result<Do
     if base == 0 {
         return Err(Error::Other("this save has no current season".into()));
     }
-    conn.execute("ATTACH DATABASE ?1 AS s", [text(season)?]).map_err(sql)?;
-    let attached = conn.execute("ATTACH DATABASE ?1 AS v", [text(volta)?]).map_err(sql);
+    conn.execute("ATTACH DATABASE ?1 AS s", [text(season)?])
+        .map_err(sql)?;
+    let attached = conn
+        .execute("ATTACH DATABASE ?1 AS v", [text(volta)?])
+        .map_err(sql);
     let done = attached.and_then(|_| run(conn, base, created));
     conn.execute_batch("DETACH DATABASE s").ok();
     conn.execute_batch("DETACH DATABASE v").ok();
@@ -231,7 +261,9 @@ pub fn rewrite(db: &Db, season: &Path, volta: &Path, created: &str) -> Result<Do
 fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
     let (career, year) = season_year(conn)?;
     if year >= base {
-        return Err(Error::Other(format!("the career starts in {base}; a {year} start is not before it")));
+        return Err(Error::Other(format!(
+            "the career starts in {base}; a {year} start is not before it"
+        )));
     }
     let delta = dates::delta(base, year);
     let yd = base - year;
@@ -246,9 +278,13 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
             return Err(e);
         }
     }
-    let ok: String = conn.query_row("PRAGMA main.integrity_check", [], |r| r.get(0)).map_err(sql)?;
+    let ok: String = conn
+        .query_row("PRAGMA main.integrity_check", [], |r| r.get(0))
+        .map_err(sql)?;
     if ok != "ok" {
-        return Err(Error::Other(format!("the rewritten database fails its integrity check: {ok}")));
+        return Err(Error::Other(format!(
+            "the rewritten database fails its integrity check: {ok}"
+        )));
     }
     let (after, kinds) = fk_violations(conn)?;
     if after > before {
@@ -256,13 +292,20 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
             .prepare("SELECT SeasonID, RaceFormula, count(*) FROM Races_DriverStandings WHERE DriverID NOT IN (SELECT StaffID FROM Staff_DriverData) GROUP BY 1, 2")
             .and_then(|mut s| s.query_map([], |r| Ok(format!("{}/{}:{}", r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.collect())
             .unwrap_or_default();
-        return Err(Error::Other(format!("the rewrite leaves {after} foreign key violations ({before} before): {kinds} [{}]", by.join(" "))));
+        return Err(Error::Other(format!(
+            "the rewrite leaves {after} foreign key violations ({before} before): {kinds} [{}]",
+            by.join(" ")
+        )));
     }
     if one(conn, "PRAGMA main.user_version")? != USER_VERSION {
-        return Err(Error::Other(format!("the rewritten database's user_version is not {USER_VERSION}")));
+        return Err(Error::Other(format!(
+            "the rewritten database's user_version is not {USER_VERSION}"
+        )));
     }
     if one(conn, "SELECT CurrentSeason FROM Player_State")? != year {
-        return Err(Error::Other("the rewritten career is not in the season's year".into()));
+        return Err(Error::Other(
+            "the rewritten career is not in the season's year".into(),
+        ));
     }
     Ok(Done {
         career,
@@ -270,7 +313,10 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
         base,
         delta,
         day: one(conn, "SELECT Day FROM Player_State")?,
-        races: one(conn, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}"))?,
+        races: one(
+            conn,
+            &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}"),
+        )?,
     })
 }
 
@@ -285,13 +331,15 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     for (t, cols) in DAYS {
         for c in *cols {
             let c = quote(c);
-            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {delta}", quote(t))).map_err(sql)?;
+            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {delta}", quote(t)))
+                .map_err(sql)?;
         }
     }
     for (t, cols) in YEARS {
         for c in *cols {
             let c = quote(c);
-            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {yd}", quote(t))).map_err(sql)?;
+            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {yd}", quote(t)))
+                .map_err(sql)?;
         }
     }
     conn.execute_batch(&format!(
@@ -310,8 +358,11 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
     ))
     .map_err(sql)?;
-    conn.execute(&format!("INSERT INTO {MARKER} (Key, Value) VALUES ('created', ?1)"), [created])
-        .map_err(sql)?;
+    conn.execute(
+        &format!("INSERT INTO {MARKER} (Key, Value) VALUES ('created', ?1)"),
+        [created],
+    )
+    .map_err(sql)?;
     Ok(())
 }
 

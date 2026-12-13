@@ -94,7 +94,11 @@ impl Career {
         self.here
             .saves
             .clone()
-            .or_else(|| Self::game_dir().and_then(|g| saved_dir(&g)).map(|s| s.join("SaveGames")))
+            .or_else(|| {
+                Self::game_dir()
+                    .and_then(|g| saved_dir(&g))
+                    .map(|s| s.join("SaveGames"))
+            })
             .or_else(saves::folder)
     }
 
@@ -102,7 +106,8 @@ impl Career {
         match &self.here.volta {
             Some(p) => std::fs::read(p).map_err(crate::io_err(p)),
             None => volta::stock_db(
-                &Self::game_dir().ok_or_else(|| crate::Error::Other("F1 Manager 2024 isn't installed here".into()))?,
+                &Self::game_dir()
+                    .ok_or_else(|| crate::Error::Other("F1 Manager 2024 isn't installed here".into()))?,
             ),
         }
     }
@@ -112,7 +117,9 @@ impl Career {
         let name = match slot {
             None | Some(Value::Null) => None,
             Some(Value::Number(n)) => Some(format!("save{n}")),
-            Some(Value::String(s)) if s.chars().all(|c| c.is_ascii_digit()) && !s.is_empty() => Some(format!("save{s}")),
+            Some(Value::String(s)) if s.chars().all(|c| c.is_ascii_digit()) && !s.is_empty() => {
+                Some(format!("save{s}"))
+            }
             Some(Value::String(s)) => Some(s.clone()),
             Some(other) => return Err(format!("{other} is not a save slot")),
         };
@@ -130,7 +137,8 @@ impl Career {
                     .map(|e| e.path())
                     .find(|p| {
                         p.extension().is_some_and(|x| x.eq_ignore_ascii_case("sav"))
-                            && p.file_stem().is_some_and(|s| s.to_string_lossy().to_ascii_lowercase() == stem)
+                            && p.file_stem()
+                                .is_some_and(|s| s.to_string_lossy().to_ascii_lowercase() == stem)
                     })
                     .ok_or_else(|| format!("no save {name}"))
             }
@@ -153,7 +161,10 @@ impl Career {
                     *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = p.clone();
                     (200, json!(p))
                 }
-                Err(_) => failure(400, "the body isn't {\"career\", \"team\", \"slot\", \"stage\"} JSON"),
+                Err(_) => failure(
+                    400,
+                    "the body isn't {\"career\", \"team\", \"slot\", \"stage\"} JSON",
+                ),
             },
             ("start" | "of" | "pending", _) => failure(405, "the career routes answer GET and POST"),
             _ => return None,
@@ -161,7 +172,9 @@ impl Career {
     }
 
     fn of(&self, slot: Option<&Value>) -> (u16, Value) {
-        let read = self.slot(slot).and_then(|p| saves::read(&p).map_err(|e| e.to_string()));
+        let read = self
+            .slot(slot)
+            .and_then(|p| saves::read(&p).map_err(|e| e.to_string()));
         match read.and_then(|s| start::career_of(&s).map_err(|e| e.to_string())) {
             Ok(Of { career, year }) => (200, json!({ "career": career, "year": year })),
             Err(e) => failure(404, e),
@@ -199,7 +212,10 @@ impl Career {
         let path = self.slot(slot)?;
         let volta = self.volta().map_err(|e| e.to_string())?;
         let started = start::start(&self.root, &path, &db.path, &volta).map_err(|e| e.to_string())?;
-        let slot = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let slot = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         Ok((slot, started))
     }
 }

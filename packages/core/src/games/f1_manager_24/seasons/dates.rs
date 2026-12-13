@@ -56,9 +56,15 @@ pub fn deadline(day: i64, delta: i64, year_delta: i64) -> i64 {
 }
 
 pub fn iso(secs: i64) -> String {
-    let (y, m, d) = civil(secs.div_euclid(86_400) + days_from_civil(1970, 1, 1) - days_from_civil(1899, 12, 30));
+    let (y, m, d) =
+        civil(secs.div_euclid(86_400) + days_from_civil(1970, 1, 1) - days_from_civil(1899, 12, 30));
     let rem = secs.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 pub fn year_of(text: &str) -> Result<i64> {
