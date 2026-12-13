@@ -267,7 +267,7 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
 
     function allows(list, capability) {
         if (capability === "game" || capability.indexOf("plugin:") === 0)
-            return list.length > 0;
+            return wantsSocket(list);
         return list.indexOf(capability) >= 0;
     }
 
@@ -275,7 +275,7 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
         if (event === CONNECTION)
             return true;
         const cap = EVENTS[event];
-        return cap ? allows(list, cap) : list.length > 0;
+        return cap ? allows(list, cap) : wantsSocket(list);
     }
 
     function refusal(addon, capability) {
@@ -313,7 +313,7 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
                 log.scoped(addon).warn("native event " + name + " needs " + (EVENTS[name] || "a native permission") + " in the manifest's native list: it never fires for " + addon);
                 return { remove() { } };
             }
-            if (list.length && name !== CONNECTION && !wanted)
+            if (wantsSocket(list) && name !== CONNECTION && !wanted)
                 want();
             return keep(listen(name, fn, addon));
         };
@@ -326,7 +326,7 @@ define(["require", "exports", "../lib/native", "../lib/log"], function (require,
             get build() { return hello ? hello.build || null : null; },
             get version() { return hello ? hello.version || null : null; },
             get permissions() { return list.slice(); },
-            get ready() { return list.length ? want().then(() => available()) : (wanted ? first : Promise.resolve(false)); },
+            get ready() { return wantsSocket(list) ? want().then(() => available()) : (wanted ? first : Promise.resolve(false)); },
             status(capability) { return capabilityMap(list, addon)[capability] || "unavailable: no capability " + capability; },
             allows(capability) { return allows(list, String(capability || "")); },
             call,

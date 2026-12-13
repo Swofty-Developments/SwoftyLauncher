@@ -358,11 +358,16 @@ in `swofty.json`, and the launcher shows the list on the addon page as a permiss
 { "compat": { "game": "f1_manager_24", "std": "^1.1" }, "native": ["career.flow", "race.read"] }
 ```
 
-The capabilities are `game` (state and events, for any addon that lists one), `career.live`, `career.humans`,
-`career.flow`, `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon reaches only the ones it lists;
-`career.live`, `career.humans`, `race.control` and `race.puppet` also need the session the launcher grants when it
-starts the game for a multiplayer room. Each one can be unavailable on a player's game (another game build, a site the
-core didn't find, no Swofty Std native at all), so read the status before relying on it.
+The capabilities are `game` (state and events, for any addon that lists one besides `track.slots`),
+`career.live`, `career.humans`, `career.flow`, `race.read`, `race.control`, `race.puppet` and `track.slots`. An addon
+reaches only the ones it lists; `career.live`, `career.humans`, `race.control` and `race.puppet` also need the session
+the launcher grants when it starts the game for a multiplayer room. Each one can be unavailable on a player's game
+(another game build, a site the core didn't find, no Swofty Std native at all), so read the status before relying on
+it.
+
+`track.slots` is a boot capability: the native adds the ids at the game's start and the core reads them from the
+hello. An addon whose list is only `track.slots` never opens the std lib's socket: its `ready` resolves to `false`
+(unless another addon opened it), `on()` and plugin calls stay off, and `allows("game")` is `false`.
 
 | Member | What it is |
 |---|---|
