@@ -287,10 +287,14 @@ pub fn add_to_every_season(conn: &Connection, track: i64, week: i64) -> Result<(
         return Err(Error::Other(format!("track {track} already races every season")));
     }
     if !(1..=52).contains(&week) {
-        return Err(Error::Other(format!("week {week} is not a week of the year (1 to 52)")));
+        return Err(Error::Other(format!(
+            "week {week} is not a week of the year (1 to 52)"
+        )));
     }
     if !free_weeks(conn)?.contains(&week) {
-        return Err(Error::Other(format!("another track already races in week {week}")));
+        return Err(Error::Other(format!(
+            "another track already races in week {week}"
+        )));
     }
     conn.execute(
         "UPDATE Races_Templates SET Disabled = 0, WeekOfYear = ?2 WHERE TrackID = ?1",
@@ -306,8 +310,11 @@ pub fn remove_from_every_season(conn: &Connection, track: i64) -> Result<()> {
     if !enabled {
         return Err(Error::Other(format!("track {track} doesn't race every season")));
     }
-    conn.execute("UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = ?1", [track])
-        .map_err(sql)?;
+    conn.execute(
+        "UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = ?1",
+        [track],
+    )
+    .map_err(sql)?;
     Ok(())
 }
 
@@ -328,13 +335,13 @@ pub const KNOWN_MOVES: [SlotMove; 3] = [
     SlotMove {
         from: 16,
         to: 43,
-        addon: "swofty.f1m-bahrain-reverse",
+        addon: "twilight.f1m-bahrain-reverse",
         name: "Bahrain Reverse",
     },
     SlotMove {
         from: 8,
         to: 44,
-        addon: "swofty.f1m-saudi-reverse",
+        addon: "twilight.f1m-saudi-reverse",
         name: "Saudi Arabia Reverse",
     },
     SlotMove {
@@ -349,14 +356,16 @@ pub const KNOWN_MOVES: [SlotMove; 3] = [
 /// the game's own calendars and history before it never race a free slot's track as an addon's, so only rounds from it
 /// on came from an addon.
 fn start_season(conn: &Connection) -> i64 {
-    conn.query_row("SELECT StartSeason FROM Player_Record LIMIT 1", [], |r| r.get::<_, Option<i64>>(0))
-        .ok()
-        .flatten()
-        .or_else(|| {
-            conn.query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get(0))
-                .ok()
-        })
-        .unwrap_or(i64::MAX)
+    conn.query_row("SELECT StartSeason FROM Player_Record LIMIT 1", [], |r| {
+        r.get::<_, Option<i64>>(0)
+    })
+    .ok()
+    .flatten()
+    .or_else(|| {
+        conn.query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get(0))
+            .ok()
+    })
+    .unwrap_or(i64::MAX)
 }
 
 /// The tables whose `*TrackID` columns hold what the career itself did (its records and histories), which follow a
@@ -729,7 +738,10 @@ mod tests {
     }
 
     fn track_of(c: &Connection, race: i64) -> i64 {
-        c.query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| r.get(0)).unwrap()
+        c.query_row("SELECT TrackID FROM Races WHERE RaceID = ?1", [race], |r| {
+            r.get(0)
+        })
+        .unwrap()
     }
 
     #[test]
@@ -741,19 +753,24 @@ mod tests {
         assert_eq!(plan.races, vec![8, 5]);
         assert_eq!(plan.waiting, vec![7]);
         assert!(plan.questions.is_empty());
-        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", []).unwrap();
+        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", [])
+            .unwrap();
         let plan = plan_migration(&c, &[]).unwrap();
         assert_eq!(plan.questions.len(), 1);
         assert_eq!(plan.questions[0].slot, 8);
         assert_eq!(plan.questions[0].races, vec![6, 7]);
-        assert_eq!(plan.questions[0].options.iter().map(|o| o.to).collect::<Vec<_>>(), vec![44, 36]);
+        assert_eq!(
+            plan.questions[0].options.iter().map(|o| o.to).collect::<Vec<_>>(),
+            vec![44, 36]
+        );
     }
 
     #[test]
     fn a_finished_round_and_the_careers_records_follow_the_slot() {
         let c = sample();
         with_slot_rounds(&c);
-        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", []).unwrap();
+        c.execute("UPDATE Races SET State = 0 WHERE RaceID = 7", [])
+            .unwrap();
         let plan = plan_migration(&c, &[(8, 36), (8, 43)]).unwrap();
         assert_eq!(plan.slots, vec![(16, 43), (8, 36)]);
         assert!(plan.questions.is_empty());
@@ -761,7 +778,11 @@ mod tests {
         assert_eq!([5, 6, 7, 8].map(|r| track_of(&c, r)), [43, 36, 36, 43]);
         assert_eq!(track_of(&c, 9), 16, "Sochi 2021 is the game's own history");
         let (a, b): (i64, i64) = c
-            .query_row("SELECT FirstWinTrackID, BestFinishTrackID FROM Player_Record", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT FirstWinTrackID, BestFinishTrackID FROM Player_Record",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!((a, b), (43, 36));
         let since: Vec<i64> = c
@@ -773,7 +794,11 @@ mod tests {
             .unwrap();
         assert_eq!(since, vec![43, 2]);
         let before: i64 = c
-            .query_row("SELECT LastRaceTrackID FROM Staff_Driver_RaceRecordBeforeGameStart", [], |r| r.get(0))
+            .query_row(
+                "SELECT LastRaceTrackID FROM Staff_Driver_RaceRecordBeforeGameStart",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(before, 16);
         assert_eq!(plan_migration(&c, &[]).unwrap(), Migration::default());
@@ -792,23 +817,56 @@ mod tests {
     #[test]
     fn a_custom_tracks_template_goes_on_for_a_free_week_and_off_again() {
         let c = sample();
-        c.execute_batch("ALTER TABLE Races_Templates ADD COLUMN Disabled INTEGER NOT NULL DEFAULT 0;
-            UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = 43;").unwrap();
+        c.execute_batch(
+            "ALTER TABLE Races_Templates ADD COLUMN Disabled INTEGER NOT NULL DEFAULT 0;
+            UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = 43;",
+        )
+        .unwrap();
         assert!(free_weeks(&c).unwrap().contains(&20));
-        assert!(add_to_every_season(&c, 2, 20).unwrap_err().to_string().contains("game's own"));
-        assert!(add_to_every_season(&c, 44, 20).unwrap_err().to_string().contains("no template row"));
+        assert!(
+            add_to_every_season(&c, 2, 20)
+                .unwrap_err()
+                .to_string()
+                .contains("game's own")
+        );
+        assert!(
+            add_to_every_season(&c, 44, 20)
+                .unwrap_err()
+                .to_string()
+                .contains("no template row")
+        );
         assert!(add_to_every_season(&c, 43, 53).is_err());
-        assert!(add_to_every_season(&c, 43, 8).unwrap_err().to_string().contains("week 8"));
+        assert!(
+            add_to_every_season(&c, 43, 8)
+                .unwrap_err()
+                .to_string()
+                .contains("week 8")
+        );
         add_to_every_season(&c, 43, 20).unwrap();
         let (off, week): (i64, i64) = c
-            .query_row("SELECT Disabled, WeekOfYear FROM Races_Templates WHERE TrackID = 43", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT Disabled, WeekOfYear FROM Races_Templates WHERE TrackID = 43",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!((off, week), (0, 20));
         assert!(!free_weeks(&c).unwrap().contains(&20));
-        assert!(add_to_every_season(&c, 43, 21).unwrap_err().to_string().contains("already"));
+        assert!(
+            add_to_every_season(&c, 43, 21)
+                .unwrap_err()
+                .to_string()
+                .contains("already")
+        );
         remove_from_every_season(&c, 43).unwrap();
         assert!(remove_from_every_season(&c, 43).is_err());
-        let stock: i64 = c.query_row("SELECT WeekOfYear FROM Races_Templates WHERE TrackID = 2", [], |r| r.get(0)).unwrap();
+        let stock: i64 = c
+            .query_row(
+                "SELECT WeekOfYear FROM Races_Templates WHERE TrackID = 2",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(stock, 8);
     }
 }

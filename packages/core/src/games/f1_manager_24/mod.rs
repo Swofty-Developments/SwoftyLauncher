@@ -166,6 +166,17 @@ impl Launch for Play {
         play::careers_at_risk(root)
     }
 
+    fn careers_to_migrate(&self, root: &Path) -> Vec<crate::games::CareerMigration> {
+        saves::folder().map_or_else(Vec::new, |saves| tracks::careers::to_migrate(root, &saves))
+    }
+
+    fn migrate_careers(&self, root: &Path, answers: &[(String, i64, i64)]) -> Result<Vec<String>> {
+        match saves::folder() {
+            Some(saves) => tracks::careers::migrate_all(root, &saves, answers),
+            None => Ok(Vec::new()),
+        }
+    }
+
     fn put_back(&self, root: &Path, risk: &crate::games::CareerAtRisk) -> Result<()> {
         tracks::careers::put_back(root, &risk.save, &risk.races)
     }
