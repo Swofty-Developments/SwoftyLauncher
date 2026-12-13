@@ -192,8 +192,8 @@ impl Slot {
     }
 }
 
-/// Why the `track` records of the addon folder `dir` aren't ready to play: a track in a stock track's own slot takes
-/// its place in every career, the ones the player already has too, and a track with an id of its own needs what this
+/// Why the `track` records of the addon folder `dir` aren't ready to play: a track in a stock track's own slot needs
+/// an update, since a track only adds a track of its own id, and a track with an id of its own needs what this
 /// launcher doesn't have yet ([`NEW_SLOTS`]). In slot order, each once.
 pub fn not_ready(dir: &Path) -> Vec<NotReady> {
     let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
@@ -218,9 +218,7 @@ pub fn not_ready(dir: &Path) -> Vec<NotReady> {
                         .unwrap_or(0) as u32;
                     Some((id, NotReady::NewTrackId(id)))
                 }
-                Some(key) => Slot::by_key(key)
-                    .filter(|s| s.raced)
-                    .map(|s| (s.id, NotReady::StockTrack(s.key.to_owned()))),
+                Some(key) => Slot::by_key(key).map(|s| (s.id, NotReady::StockTrack(s.key.to_owned()))),
                 None => None,
             };
             out.extend(why.filter(|w| !out.contains(w)));
@@ -372,9 +370,9 @@ const KEYS: [(&str, Field); 6] = [
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Calendar {
-    /// The stock race whose calendar week the track takes in new careers; that track stays in the game, out of the
-    /// default calendar.
-    pub replaces: String,
+    /// Refused: a track never takes a stock race's place.
+    #[serde(default)]
+    pub replaces: Option<String>,
     #[serde(default)]
     pub sprint: Option<bool>,
 }
@@ -425,7 +423,8 @@ impl Track {
             .collect()
     }
 
-    /// Its slot and its base track, which has to be a stock track with a level.
+    /// Its slot, which is always a track of its own id past the stock tracks, and its base track, which has to be a
+    /// stock track with a level.
     pub fn slots(&self) -> Result<(&'static Slot, &'static Slot)> {
         let slot = match self.slot.as_str() {
             "new" => self.id.and_then(Slot::new_id).ok_or_else(|| {
@@ -434,7 +433,13 @@ impl Track {
                     MAX_ID + 1
                 ))
             })?,
-            key => Slot::by_key(key).ok_or_else(|| Error::Other(format!("no slot \"{key}\"")))?,
+            key if Slot::by_key(key).is_some() => {
+                return Err(Error::Other(format!(
+                    "this track needs an update: it takes the game's own {key} slot, and a track only adds a track of \
+                     its own id now"
+                )));
+            }
+            key => return Err(Error::Other(format!("no slot \"{key}\""))),
         };
         let base = Slot::by_key(&self.base)
             .filter(|b| b.raced)
@@ -483,6 +488,26 @@ impl Applier for Tracks {
                 Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
         }
+        let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
+        let mut clash = Vec::new();
+        for p in &planned {
+            if let Some(first) = claimed.insert(p.slot.id, p.record.id.as_str()) {
+                clash.push((p.slot.id, first.to_owned(), p.record.id.clone()));
+            }
+        }
+        for (id, first, second) in &clash {
+            for p in planned.iter().filter(|p| p.slot.id == *id) {
+                out.left_out(
+                    &p.record.addon,
+                    format!(
+                        "{}: {}: track {} is left out: {first} and {second} both take the track id {id}; turn one of \
+                         them off",
+                        p.record.addon, p.record.file, p.record.key
+                    ),
+                );
+            }
+        }
+        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id));
         let mut built = Vec::new();
         for mut p in planned {
             if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
@@ -643,13 +668,11 @@ fn plan<'a>(r: &'a Record, cx: &'a Ctx) -> Result<Planned<'a>> {
     let track: Track = serde_json::from_value(r.data.clone())
         .map_err(|e| Error::Other(format!("its data doesn't read as a track: {e}")))?;
     let (slot, base) = track.slots()?;
-    if let Some(c) = &track.calendar
-        && !Slot::by_key(&c.replaces).is_some_and(|s| s.raced)
-    {
-        return Err(Error::Other(format!(
-            "calendar.replaces \"{}\" is not a race in the stock calendar",
-            c.replaces
-        )));
+    if track.calendar.as_ref().is_some_and(|c| c.replaces.is_some()) {
+        return Err(Error::Other(
+            "calendar.replaces would take a stock race off the calendar, which a track no longer does"
+                .to_owned(),
+        ));
     }
     let index = cx
         .on
@@ -949,27 +972,14 @@ fn slot_changes(
              Disabled) SELECT {id}, {weather}, WeekOfYear, WeekendType, StartingWeekDay, 1 FROM Races_Templates \
              WHERE TrackID = {from}"
         ));
-    } else if slot != base {
-        templates.push(format!(
-            "UPDATE Races_Templates SET ({weather}) = (SELECT {weather} FROM Races_Templates WHERE TrackID = {from}) \
-             WHERE TrackID = {id}"
-        ));
     }
-    if let (Some(c), Target::Game) = (&track.calendar, target) {
-        let taken = Slot::by_key(&c.replaces).map_or(0, |s| s.id);
-        if taken != id {
-            templates.push(format!(
-                "UPDATE Races_Templates SET (WeekOfYear, WeekendType, StartingWeekDay, Disabled) = \
-                 (SELECT WeekOfYear, WeekendType, StartingWeekDay, 0 FROM Races_Templates WHERE TrackID = {taken}) \
-                 WHERE TrackID = {id}; UPDATE Races_Templates SET Disabled = 1 WHERE TrackID = {taken}"
-            ));
-        }
-        if let Some(sprint) = c.sprint {
-            templates.push(format!(
-                "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {id}",
-                i32::from(sprint)
-            ));
-        }
+    if let (Some(c), Target::Game) = (&track.calendar, target)
+        && let Some(sprint) = c.sprint
+    {
+        templates.push(format!(
+            "UPDATE Races_Templates SET WeekendType = {} WHERE TrackID = {id}",
+            i32::from(sprint)
+        ));
     }
     if !templates.is_empty() {
         out.push(("races_templates".to_owned(), Change::Sql(templates)));
