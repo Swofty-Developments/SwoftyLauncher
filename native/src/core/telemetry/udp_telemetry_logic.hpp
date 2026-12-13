@@ -71,6 +71,7 @@ inline const Spec *specs(size_t &n)
         {2026, 7, 1445, 59, 24, HEADER},
         {2024, 10, 1041, 46, 22, HEADER},
         {2025, 10, 1041, 46, 22, HEADER},
+        {2026, 16, 269, 10, 24, HEADER},
     };
     n = sizeof table / sizeof *table;
     return table;
@@ -296,6 +297,23 @@ inline void event(const uint8_t *p, SwoftyTelemetryFeed &f, std::vector<Event> *
     out->push_back({name, p[33], p[34]});
 }
 
+// 2026 Car Telemetry 2. Offsets 0..3 describe active aero, independent of Overtake.
+inline void car_telemetry_2(const uint8_t *p, const Spec &sp, SwoftyTelemetryFeed &f)
+{
+    for (size_t i = 0; i < sp.cars; ++i) {
+        const uint8_t *e = p + sp.first + i * sp.stride;
+        auto &flags = f.cars[i].flags;
+        flags &= ~(SWOFTY_CAR_FLAG_OVERTAKE_KNOWN | SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE | SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE);
+        if (e[8] != 1)
+            continue;
+        flags |= SWOFTY_CAR_FLAG_OVERTAKE_KNOWN;
+        if (e[4] == 1)
+            flags |= SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE;
+        if (e[5] == 1)
+            flags |= SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE;
+    }
+}
+
 inline const Spec *decode(const uint8_t *p, size_t len, SwoftyTelemetryFeed &f, std::vector<Event> *events)
 {
     const Spec *sp = identify(p, len);
@@ -326,6 +344,9 @@ inline const Spec *decode(const uint8_t *p, size_t len, SwoftyTelemetryFeed &f, 
         break;
     case 10:
         car_damage(p, *sp, f);
+        break;
+    case 16:
+        car_telemetry_2(p, *sp, f);
         break;
     }
     return sp;

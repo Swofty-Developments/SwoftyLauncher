@@ -337,6 +337,35 @@ static void event_packets()
     CHECK(f->session.red_flag == 0 && f->session.flag == SWOFTY_FLAG_NONE);
 }
 
+static void overtake_2026()
+{
+    Bytes p = packet(2026, 16, 269);
+    auto *f = fresh();
+    auto &flags = f->cars[23].flags;
+    flags = SWOFTY_CAR_FLAG_STATUS;
+    uint8_t *e = p.data() + 29 + 23 * 10;
+    e[8] = 1;
+    e[4] = 1;
+    CHECK(!tel::decode(p.data(), p.size() - 1, *f, nullptr));
+    CHECK(flags == SWOFTY_CAR_FLAG_STATUS);
+    CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
+    CHECK(f->session.packets_seen & (1u << 16));
+    CHECK(flags == (SWOFTY_CAR_FLAG_STATUS | SWOFTY_CAR_FLAG_OVERTAKE_KNOWN | SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE));
+    CHECK(f->cars[0].flags == 0);
+    e[4] = 0;
+    e[5] = 1;
+    CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
+    CHECK(flags & SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE);
+    CHECK(!(flags & SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE));
+    e[5] = 0;
+    e[0] = e[1] = 1;
+    CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
+    CHECK(flags == (SWOFTY_CAR_FLAG_STATUS | SWOFTY_CAR_FLAG_OVERTAKE_KNOWN));
+    e[8] = 0;
+    CHECK(tel::decode(p.data(), p.size(), *f, nullptr));
+    CHECK(flags == SWOFTY_CAR_FLAG_STATUS);
+}
+
 static void rejects()
 {
     SwoftyTelemetryFeed *f = fresh();
@@ -376,6 +405,7 @@ int main()
     session_packet(2026, 926);
     participants_packet();
     event_packets();
+    overtake_2026();
     rejects();
     if (failures)
         printf("%d failure(s)\n", failures);
