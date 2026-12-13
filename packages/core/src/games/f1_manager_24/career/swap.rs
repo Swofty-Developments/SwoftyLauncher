@@ -50,6 +50,9 @@ pub fn customs_of(source: &dyn Source, schemas: &records::Schemas) -> Vec<Custom
         .filter_map(|r| {
             let track: Track = serde_json::from_value(r.data.clone()).ok()?;
             let (slot, base) = track.slots().ok()?;
+            if slot.is_new() && !tracks::NEW_SLOTS {
+                return None;
+            }
             let addon = on.iter().find(|a| a.id == r.addon)?;
             let file = |key: &str| {
                 let rel = track.art.get(key)?;
@@ -213,18 +216,24 @@ pub fn offer(db: &Db, customs: &[Custom]) -> Result<Offer> {
             }
         })
         .collect();
+    let rowless = customs
+        .iter()
+        .map(|c| c.slot)
+        .filter(|slot| !tracks.iter().any(|t| t.0 == *slot));
     let mut choices: Vec<Choice> = tracks
         .iter()
         .filter(|(id, _, _, template)| custom_of(*id).is_some() || (stock(*id) && *template))
-        .map(|(id, ..)| {
-            let (name, country, custom, photo) = looks(*id);
+        .map(|t| t.0)
+        .chain(rowless)
+        .map(|id| {
+            let (name, country, custom, photo) = looks(id);
             Choice {
-                track: *id,
+                track: id,
                 name,
                 country,
                 custom,
                 photo,
-                race: rounds.iter().find(|r| r.track == *id).map(|r| r.race),
+                race: rounds.iter().find(|r| r.track == id).map(|r| r.race),
             }
         })
         .collect();

@@ -332,9 +332,20 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
         r#"{ "records": [{ "registry": "track", "key": "off", "data": { "slot": "paul_ricard", "base": "monaco",
              "name": "Off" } }] }"#,
     );
+    let new = game.join("addons/x.new");
+    write(
+        &new.join("swofty.json"),
+        r#"{ "id": "x.new", "name": "New", "version": "1.0.0", "kind": ["track"],
+             "compat": { "game": "f1_manager_24", "std": "^1" } }"#,
+    );
+    write(
+        &new.join("registry/track.json"),
+        r#"{ "records": [{ "registry": "track", "key": "new", "data": { "slot": "new", "id": 29, "base": "bahrain",
+             "name": "New" } }] }"#,
+    );
     write(
         &game.join("enabled.json"),
-        r#"{ "enabled": ["x.bahrain-reverse"] }"#,
+        r#"{ "enabled": ["x.bahrain-reverse", "x.new"] }"#,
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
     let mut schemas = Schemas::built_in();
@@ -342,7 +353,14 @@ fn the_custom_tracks_come_from_the_track_addons_on() {
     schemas.insert("track", crate::read_json(&repo.join("track.json")).unwrap());
 
     let found = customs_of(&Folder::new(&root), &schemas);
-    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found.len(),
+        match crate::games::f1_manager_24::tracks::NEW_SLOTS {
+            true => 2,
+            false => 1,
+        },
+        "a track at an id of its own waits for track slots"
+    );
     let c = &found[0];
     assert_eq!(
         (c.addon.as_str(), c.addon_name.as_str(), c.version.as_str()),
