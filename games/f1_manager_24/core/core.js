@@ -851,7 +851,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         for (const rec of r.track) {
             const d = rec.data || {};
             const id = trackIdOf(d);
-            if (id !== null)
+            if (id !== null && tracks.needsSlots(id))
                 own(rec.addon + "#records", bind(rec, () => images.customTrack(id, rec.addon)));
             const source = id === null ? null : flagSourceOf(d, id);
             if (source !== null)
