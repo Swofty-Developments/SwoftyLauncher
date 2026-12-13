@@ -109,6 +109,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     let cars = [];
     let carsFrom = null;
     let player = [];
+    let fastestOpen = false;
     const drivers = new Map();
     const teams = new Map();
 
@@ -445,6 +446,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         session.inSession = !!session.kind;
         if (session.inSession || !session.inWeekend) {
             session.fastestLap = null;
+            fastestOpen = false;
             drivers.clear();
             teams.clear();
             stints.clear();
@@ -527,10 +529,12 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         const fastestDriver = num(sim.fastestLapDriverID);
         const fastestTime = time(sim.fastestLapTime);
         const prev = session.fastestLap;
-        if (fastestDriver !== null && fastestTime !== null && (!prev || prev.driverId !== fastestDriver || prev.time !== fastestTime)) {
+        if (fastestDriver === null || fastestTime === null)
+            fastestOpen = true;
+        else if (!prev || prev.driverId !== fastestDriver || prev.time !== fastestTime) {
             const car = cars.find((c) => c.driverId === fastestDriver) || null;
             session.fastestLap = Object.freeze({ driverId: fastestDriver, carId: car ? car.carId : null, time: fastestTime, lap: car ? car.lap : null });
-            if (prev)
+            if (prev || fastestOpen)
                 emit("fastest-lap", { driverId: fastestDriver, carId: session.fastestLap.carId, time: fastestTime, lap: session.fastestLap.lap });
         }
     }

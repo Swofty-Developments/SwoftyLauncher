@@ -324,7 +324,7 @@ logged and never stops the others.
 | `pit:in` | `{ carId, driverId, lap }` | A car enters the pit lane |
 | `pit:out` | `{ carId, driverId, lap, tyre, stops }` | A car leaves it |
 | `pit-time` | `{ carId, driverId, seconds, fastest }` | The game shows a pit stop time card; `fastest` is `true` (the game only reports the fastest stop so far) |
-| `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap of the session by any driver (not the session's first lap time) |
+| `fastest-lap` | `{ driverId, carId, time, lap }` | A new fastest lap of the session by any driver, the first lap time included (not one already set when the screen loaded) |
 | `overtake` | `{ carId, driverId, position, passedCarId, passedDriverId }` | A car gains a place on track in the race or the sprint |
 | `retirement` | `{ carId, driverId, lap }` | A car retires |
 | `team-radio` | `{ carId, driverId, lines, needsAnswer, type, dilemma, paused, staffId, duration, voiced }` | The game shows a team radio message, once per car it is for. `lines` are `{ text, textKey, staffId, name, nameKey, driver, seconds, voiced }` in order (`driver` is true when the driver speaks, else the engineer); `needsAnswer` is true for a dilemma the player answers in the game's panel; `staffId`, `duration` and `voiced` sum up the lines |
