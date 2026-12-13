@@ -151,6 +151,8 @@ Saved/Paks/                                   the launcher's files
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
 
+The one exception is an addon that uses a [native capability](/f1-manager-2024/std/native): while it is on, three files of Swofty Std native sit next to the game's exe.
+
 The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away. A change made while the game runs waits for it to close, and the **Library** says so:
 
 ```text
@@ -205,6 +207,8 @@ restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak out
 restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak out
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
+
+It takes the [Swofty Std native files](/f1-manager-2024/std/native#at-play) out of the game's exe folder too.
 
 With nothing placed, it says `restored: nothing of the launcher's is left in …/F1Manager24/Saved/Paks`. Turning every addon off doesn't take the files out: Swofty Std's startup intro stays. Restoring while the game runs stops with `F1 Manager 2024 is running (pid 41234); close it, then restore its files`.
 
