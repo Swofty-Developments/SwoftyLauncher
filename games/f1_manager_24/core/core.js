@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, race, strings, images, fonts, elements) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./lib/native", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, race, strings, images, fonts, elements, tracks) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -41,6 +41,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         yas_marina: 21, miami: 22, zandvoort: 23, imola: 24, vegas: 25, qatar: 26,
     };
     const CAS_MODULE = "project/utils/CASRaceCalendarUtils";
+    const STAGE_MANAGER = "project/modules/raceWeekend/utils/StageManager";
 
     const bus = events.bus;
     const status = { core: VERSION, std: STD_VERSION, view: null, loaded: [], failed: [], booted: false };
@@ -57,6 +58,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     let earlyDone = null;
     const early = new Promise((resolve) => { earlyDone = resolve; });
     let lastFrame = 0;
+    let slotsKnown = Promise.resolve();
 
     function viewName() {
         try {
@@ -701,7 +703,23 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     function trackIdOf(d) {
         if (typeof d.track_id === "number" && d.track_id > 0)
             return d.track_id;
+        if (d.slot === "new")
+            return typeof d.id === "number" && d.id > 0 ? d.id : null;
         return slotId(d.slot);
+    }
+
+    function readTrackSlots() {
+        const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
+        if (!gated.length)
+            return Promise.resolve();
+        return native.hello().then((hello) => {
+            const caps = hello && hello.capabilities && typeof hello.capabilities === "object" ? hello.capabilities : {};
+            const state = !hello ? "unavailable: Swofty Std native is not running" : (typeof caps["track.slots"] === "string" ? caps["track.slots"] : "unavailable: not armed");
+            tracks.setSlots(state, hello && hello.track_slots);
+            const on = gated.filter((id) => tracks.allowed(id));
+            const off = gated.filter((id) => !tracks.allowed(id));
+            log.core.info("track.slots: " + state + (on.length ? "; tracks " + on.join(", ") + " on" : "") + (off.length ? "; tracks " + off.join(", ") + " stay out" : ""));
+        }).catch((e) => log.core.error("reading Swofty Std native's track.slots failed", e));
     }
 
     function flagSourceOf(d, id) {
@@ -729,12 +747,16 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
                 log.core.warn("Create a Season: " + CAS_MODULE + " has no CAS_AVAILABLE_TRACKS in this game version");
                 return;
             }
-            for (const id of ids) {
+            const add = (id) => {
                 if (list.indexOf(id) >= 0)
-                    continue;
+                    return;
                 list.push(id);
                 log.core.info("Create a Season: track " + id + " added to the track picker");
-            }
+            };
+            ids.filter((id) => !tracks.needsSlots(id)).forEach(add);
+            const gated = ids.filter((id) => tracks.needsSlots(id));
+            if (gated.length)
+                slotsKnown.then(() => gated.filter((id) => tracks.allowed(id)).forEach(add));
         });
     }
 
@@ -748,13 +770,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             const d = r.data || {};
             const id = trackIdOf(d);
             const free = id === TRACK_IDS.sochi || id === TRACK_IDS.paul_ricard;
+            const ownId = d.slot === "new";
             const icon = id === null ? null : (images.find("track." + id + ".minimap.small-light") || images.find("track." + id + ".minimap.medium"));
             return {
                 addon: r.addon,
                 addonName: owner ? owner.name : r.addon,
                 name: d.name || r.key,
                 slot: d.slot || "?",
-                place: free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot),
+                place: ownId ? "new track, id " + (id === null ? "?" : id) + (id !== null && tracks.allowed(id) ? "" : " (off: needs Swofty Std native's track.slots)") : (free ? "new track, " + slotLabel(d.slot) + " slot" : "replaces " + slotLabel(d.slot)),
                 country: d.country || "",
                 laps: typeof d.laps === "number" ? d.laps : null,
                 lengthKm: typeof d.length_km === "number" ? d.length_km : null,
@@ -812,9 +835,12 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         for (const rec of r.string)
             own(rec.addon + "#records", bind(rec, () => strings.set(rec.key, rec.data, rec.addon)));
         images.installTracks(modules.TrackUtil);
+        images.setGate((id) => tracks.allowed(id));
+        tracks.installTrackUtil(modules.TrackUtil);
         images.installTeams(modules.TeamLogoConfig);
         for (const rec of r.image)
             own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
+        let anyBase = false;
         for (const rec of r.track) {
             const d = rec.data || {};
             const id = trackIdOf(d);
@@ -824,7 +850,14 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             const photos = id === null ? null : photoSourceOf(d, id);
             if (photos !== null)
                 own(rec.addon + "#records", bind(rec, () => images.photosFrom(id, photos, rec.addon)));
+            const base = id === null ? null : slotId(d.base);
+            if (base !== null && tracks.takesBase(id, base)) {
+                anyBase = true;
+                own(rec.addon + "#records", bind(rec, () => tracks.setBase(id, base, rec.addon)));
+            }
         }
+        if (anyBase)
+            game.load(STAGE_MANAGER).then((m) => { if (m && !tracks.installStageManager(m)) log.core.warn(STAGE_MANAGER + " has no isNightTimeSession in this game version"); });
         race.setTeamImage((id) => teamLogos(id));
         race.setText(strings.display);
         for (const rec of r.font) {
@@ -1265,6 +1298,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
             startBridge();
+            slotsKnown = readTrackSlots();
             if (registry.core && registry.core !== VERSION)
                 log.core.warn("the registry was built for core " + registry.core + " but core " + VERSION + " is running");
             try {
