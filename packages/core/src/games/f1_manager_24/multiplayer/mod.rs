@@ -226,6 +226,85 @@ pub struct Room {
     /// What the last sync did, in words, and when it ran in Unix seconds.
     pub status: String,
     pub at: i64,
+    /// The career's CareerID in its saves, which tells the DB Editor a save of the room's career.
+    pub career_key: Option<String>,
+    /// When the host's DB Editor opened the room's career, in Unix seconds, while it has it open.
+    pub editing: Option<i64>,
+    /// The host's edits this player took, newest last.
+    pub edits: Vec<HostEdit>,
+}
+
+/// A version of the room's career the host made in the DB Editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct HostEdit {
+    pub version: u64,
+    pub at: i64,
+    /// What the host changed, in the DB Editor's words.
+    pub summary: String,
+}
+
+/// What the DB Editor may do with a save, given the room this launcher is in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RoomCareer {
+    /// The save isn't the room's career: the editor works as always.
+    #[default]
+    Not,
+    /// The room's own save on the host's launcher: saving it sends the edit to the players.
+    Host,
+    /// The room's career on a player's launcher: read only, the host edits it.
+    Member,
+    /// Another save of the room's career on the host's launcher: read only, only the room's save reaches the players.
+    Copy,
+}
+
+impl RoomCareer {
+    /// What the editor may do with the save at `path` of the career `key`, while this launcher is in `room`.
+    pub fn of(room: Option<&Room>, key: &str, path: &Path) -> Self {
+        let Some(room) =
+            room.filter(|r| r.career_key.as_deref() == Some(key) || r.slot.as_deref() == Some(path))
+        else {
+            return Self::Not;
+        };
+        match (room.host, room.slot.as_deref() == Some(path)) {
+            (false, _) => Self::Member,
+            (true, true) => Self::Host,
+            (true, false) => Self::Copy,
+        }
+    }
+
+    pub fn read_only(self) -> bool {
+        matches!(self, Self::Member | Self::Copy)
+    }
+}
+
+/// The longest summary of a host's edit the module sends.
+pub const SUMMARY_MAX: usize = 1000;
+/// How many changes a summary names before it counts the rest.
+const SUMMARY_NAMED: usize = 6;
+
+/// What the host changed, for the players: the changes' labels in the order they were made, each once, the first
+/// few named and the rest counted.
+pub fn edit_summary<'a>(labels: impl IntoIterator<Item = &'a str>) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for label in labels.into_iter().map(str::trim).filter(|l| !l.is_empty()) {
+        if !seen.contains(&label) {
+            seen.push(label);
+        }
+    }
+    let mut text = seen
+        .iter()
+        .take(SUMMARY_NAMED)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("; ");
+    if seen.len() > SUMMARY_NAMED {
+        text.push_str(&format!("; and {} more", seen.len() - SUMMARY_NAMED));
+    }
+    match text.chars().count() > SUMMARY_MAX {
+        true => text.chars().take(SUMMARY_MAX - 1).chain(['…']).collect(),
+        false => text,
+    }
 }
 
 /// A team on the team pick: free, or managed by another player.
@@ -494,6 +573,26 @@ impl Client {
     /// What the room's watcher says now.
     pub fn live(&self) -> Live {
         self.read("live.state", Value::Null).unwrap_or_default()
+    }
+
+    /// The host's DB Editor opened (`on`) or closed the room's career: players' copies wait while it is open.
+    pub fn career_editing(&self, on: bool) -> Result<Room, String> {
+        self.read("career.editing", json!({ "on": on }))
+    }
+
+    /// The host's DB Editor saved the room's save at `save`, changing what `summary` says: the module sends it to
+    /// the room as the host's edit, which the players take before their next session.
+    pub fn career_edited(
+        &self,
+        token: &str,
+        here: &Here,
+        save: &Path,
+        summary: &str,
+    ) -> Result<Room, String> {
+        self.read(
+            "career.edited",
+            json!({ "token": token, "here": here, "save": save, "summary": summary }),
+        )
     }
 
     /// Asks the room's watcher for a sync now.
