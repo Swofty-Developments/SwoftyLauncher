@@ -7,7 +7,7 @@ use serde_json::json;
 use super::dates;
 use super::routes::{Career, Place};
 use super::shift::{delta_table, rewrite};
-use super::start::{backup_path, career_of, rewrite_save, start};
+use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::f1_manager_24::build::careers::stamp;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::saves;
@@ -544,12 +544,16 @@ fn a_fresh_career_becomes_the_2023_season() {
 
     let meta = s.started.meta().unwrap();
     assert_eq!(meta.day, 45340 - 364);
+    assert_eq!(races_in_season(&db, Races::Total).unwrap(), 22);
+    assert_eq!(races_in_season(&db, Races::NoSprints).unwrap(), 16);
+    assert_eq!(meta.races_in_season, 22);
     assert_eq!(
         meta.races_in_season,
-        q(
-            c,
-            "SELECT count(*) FROM Races WHERE SeasonID = 2023 AND WeekendType <> 1"
-        )
+        q(c, "SELECT count(*) FROM Races WHERE SeasonID = 2023")
+    );
+    assert_eq!(
+        meta.races_in_season,
+        races_in_season(&db, RACES_IN_SEASON).unwrap()
     );
     assert_eq!(
         meta.track_id,
@@ -745,19 +749,23 @@ fn the_2020_double_gets_its_extra_rounds_in_date_order_with_the_first_races_weat
             "SELECT TrackID FROM Races WHERE SeasonID = 2020 ORDER BY Day LIMIT 1"
         )
     );
+    assert_eq!(
+        meta.races_in_season,
+        q(c, "SELECT count(*) FROM Races WHERE SeasonID = 2020")
+    );
 }
 
 #[test]
-#[ignore = "writes seasons-fixtures/e3b.sav for the box run"]
-fn make_e3b() {
+#[ignore = "writes seasons-fixtures/e3c.sav for the box run"]
+fn make_e3c() {
     let Some(fx) = fixtures() else { return };
-    let d = Dir::new("e3b");
+    let d = Dir::new("e3c");
     let season = season_db(&fx, &d.0, 2023);
     let volta = std::fs::read(fx.join("volta.db")).unwrap();
-    let path = d.0.join("e3b.sav");
+    let path = d.0.join("e3c.sav");
     std::fs::copy(fx.join("fresh.sav"), &path).unwrap();
     let started = start(&d.0, &path, &season, &volta).unwrap();
-    std::fs::copy(&path, fx.join("e3b.sav")).unwrap();
+    std::fs::copy(&path, fx.join("e3c.sav")).unwrap();
     let back = saves::read(&path).unwrap();
     let meta = back.meta().unwrap();
     let older = back.gvas.get("m_metadataBackup", 0).unwrap();
@@ -786,5 +794,5 @@ fn make_e3b() {
         q(&db.conn, "PRAGMA user_version"),
         back.older[0] == back.db,
     );
-    std::fs::write(fx.join("e3b.txt"), report).unwrap();
+    std::fs::write(fx.join("e3c.txt"), report).unwrap();
 }

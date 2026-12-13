@@ -10,6 +10,30 @@ use crate::games::f1_manager_24::career::describe;
 use crate::games::f1_manager_24::saves::{self, Save};
 use crate::{Error, Result, io_err};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Races {
+    Total,
+    NoSprints,
+}
+
+pub const RACES_IN_SEASON: Races = Races::Total;
+
+pub fn races_in_season(db: &Db, rule: Races) -> Result<i64> {
+    let which = match rule {
+        Races::Total => "",
+        Races::NoSprints => " AND WeekendType <> 1",
+    };
+    db.conn
+        .query_row(
+            &format!(
+                "SELECT count(*) FROM Races WHERE SeasonID = (SELECT CurrentSeason FROM Player_State){which}"
+            ),
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| Error::Other(format!("season rewrite: {e}")))
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -86,14 +110,7 @@ pub fn rewrite_save(save: &Save, season: &Path, volta: &[u8], created: &str) -> 
     out.db = bytes.clone();
     out.older[0] = bytes;
     describe(&db, &mut out)?;
-    let counted: i64 = db
-        .conn
-        .query_row(
-            "SELECT count(*) FROM Races WHERE SeasonID = (SELECT CurrentSeason FROM Player_State) AND WeekendType <> 1",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(|e| Error::Other(format!("season rewrite: {e}")))?;
+    let counted = races_in_season(&db, RACES_IN_SEASON)?;
     if let Ok(n) = i8::try_from(counted) {
         out.set_meta(
             "RacesInSeason",
