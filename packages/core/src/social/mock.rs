@@ -730,8 +730,8 @@ pub fn notifications(now: i64) -> Notifications {
                 "addon": "twilight.f1m-bahrain-reverse",
                 "addon_name": "Bahrain Reverse",
                 "game": "f1_manager_24",
-                "comment_id": "k_mock_1",
-                "excerpt": "Turn 1 the other way round is brilliant. Raced a whole season on it.",
+                "comment_id": "k_mock_3",
+                "excerpt": "Wet races with this are something else 🌧️",
             }),
         ),
         n(
