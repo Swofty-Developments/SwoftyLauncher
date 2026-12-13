@@ -1824,3 +1824,107 @@ fn files_an_earlier_play_kept_in_mods_move_to_the_saved_paks_folder_at_the_next_
     ));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::SavedPaks).is_empty());
 }
+
+fn track_slot(name: &str, id: u8) -> native::TrackSlot {
+    native::TrackSlot {
+        name: name.to_owned(),
+        id,
+    }
+}
+
+#[test]
+fn track_slots_take_new_identifiers_at_29_and_up() {
+    assert_eq!(native::track_slots_problem(&[]), None);
+    assert_eq!(
+        native::track_slots_problem(&[track_slot("Autopolis", 29), track_slot("_Jerez2", 254)]),
+        None
+    );
+    for bad in [
+        vec![track_slot("Autopolis", 28)],
+        vec![track_slot("Autopolis", 255)],
+        vec![track_slot("9Lives", 29)],
+        vec![track_slot("Twin Ring", 29)],
+        vec![track_slot("", 29)],
+        vec![track_slot(&"a".repeat(64), 29)],
+        vec![track_slot("count", 29)],
+        vec![track_slot("ERaceTrack_MAX", 29)],
+        vec![track_slot("Autopolis", 29), track_slot("autopolis", 30)],
+        vec![track_slot("Autopolis", 29), track_slot("Jerez", 29)],
+    ] {
+        assert!(native::track_slots_problem(&bad).is_some(), "{bad:?}");
+    }
+}
+
+#[test]
+fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
+    let t = Tree::new("native-track-slots");
+    let game = game(&t);
+    let build_dir = t.0.join("build");
+    let dist = dist(&t);
+    let staged = build_dir.join("native").join(native::ARM_FILE);
+
+    let mut built = build::Built {
+        native: vec![("swofty.tracks".to_owned(), vec!["track.slots".to_owned()])],
+        track_slots: vec![track_slot("Jerez", 30), track_slot("Autopolis", 29)],
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.capabilities, ["track.slots"]);
+    assert_eq!(
+        arm.track_slots,
+        [track_slot("Autopolis", 29), track_slot("Jerez", 30)],
+        "in id order"
+    );
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l == "native: track.slots adds Autopolis=29, Jerez=30"),
+        "{:?}",
+        built.lines
+    );
+
+    let mut check_only = build::Built {
+        native: vec![("swofty.tracks".to_owned(), vec!["track.slots".to_owned()])],
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut check_only).unwrap();
+    let text = std::fs::read_to_string(&staged).unwrap();
+    assert!(
+        text.contains("track.slots") && !text.contains("track_slots"),
+        "the capability with no names: the loader only checks the enum: {text}"
+    );
+
+    let mut unasked = build::Built {
+        native: vec![("swofty.mp".to_owned(), vec!["race.read".to_owned()])],
+        track_slots: vec![track_slot("Autopolis", 29)],
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut unasked).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert!(arm.track_slots.is_empty());
+    assert!(
+        unasked
+            .warnings
+            .iter()
+            .any(|w| w.contains("Autopolis") && w.contains("track.slots")),
+        "{:?}",
+        unasked.warnings
+    );
+
+    let mut bad = build::Built {
+        native: vec![("swofty.tracks".to_owned(), vec!["track.slots".to_owned()])],
+        track_slots: vec![track_slot("Autopolis", 29), track_slot("Jerez", 29)],
+        ..build::Built::default()
+    };
+    native::arm(&build_dir, &game, Some(&dist), &mut bad).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.capabilities, ["track.slots"]);
+    assert!(arm.track_slots.is_empty());
+    assert!(
+        bad.warnings.iter().any(|w| w.contains("left stock")),
+        "{:?}",
+        bad.warnings
+    );
+}

@@ -71,6 +71,10 @@ pub struct Built {
     /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// The names past the game's stock track ids the build's tracks need, which `arm.json` carries for the
+    /// `track.slots` capability ([`super::native::TrackSlot`]).
+    #[serde(default)]
+    pub track_slots: Vec<super::native::TrackSlot>,
     /// The build placed the last one again instead of building.
     #[serde(skip)]
     pub reused: bool,

@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 7] = [
+pub const CAPABILITIES: [&str; 8] = [
     "game",
     "career.live",
     "career.humans",
@@ -29,6 +29,49 @@ pub const CAPABILITIES: [&str; 7] = [
     "race.read",
     "race.control",
     "race.puppet",
+    "track.slots",
+];
+/// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
+pub const TRACK_SLOTS: &str = "track.slots";
+/// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
+/// names of the stock enum.
+pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=254;
+/// The longest name [`TRACK_SLOTS`] takes.
+pub const TRACK_SLOT_NAME_MAX: usize = 63;
+/// The names `ERaceTrack` has already, and the two the game takes for its MAX.
+const STOCK_TRACK_NAMES: [&str; 32] = [
+    "INVALID",
+    "AlbertPark",
+    "Bahrain",
+    "Shanghai",
+    "Baku",
+    "Barcelona",
+    "Monaco",
+    "Montreal",
+    "PaulRicard",
+    "RedBullRing",
+    "Silverstone",
+    "Jeddah",
+    "Hungaroring",
+    "SpaFrancorchamps",
+    "Monza",
+    "MarinaBay",
+    "Sochi",
+    "Suzuka",
+    "HermanosRodriguez",
+    "CircuitOfTheAmericas",
+    "Interlagos",
+    "YasMarina",
+    "Miami",
+    "Zandvoort",
+    "Imola",
+    "Vegas",
+    "Qatar",
+    "FIRST",
+    "LAST",
+    "COUNT",
+    "ERaceTrack_MAX",
+    "MAX",
 ];
 /// The capabilities some methods of which need the session grant.
 pub const SESSION_SCOPED: [&str; 4] = ["career.live", "career.humans", "race.control", "race.puppet"];
@@ -105,6 +148,54 @@ pub fn find_dist() -> Option<PathBuf> {
     find_dist_for(std::env::var_os(ENV).map(PathBuf::from), exe.as_deref())
 }
 
+/// A name [`TRACK_SLOTS`] adds to the game's `ERaceTrack` enum (`ERaceTrack::<name>` = `id`), for a track built
+/// past the stock ids.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackSlot {
+    pub name: String,
+    pub id: u8,
+}
+
+/// Why the loader would refuse `slots` (it then leaves the enum stock): a name that is not an ASCII identifier of at
+/// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, or an id outside
+/// [`TRACK_SLOT_IDS`]. Names compare without case, as the game's names do.
+pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for s in slots {
+        let mut chars = s.name.chars();
+        let ident = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && s.name.len() <= TRACK_SLOT_NAME_MAX;
+        if !ident {
+            return Some(format!(
+                "the track name {:?} is not 1 to {TRACK_SLOT_NAME_MAX} ASCII letters, digits or _ (not starting \
+                 with a digit)",
+                s.name
+            ));
+        }
+        if STOCK_TRACK_NAMES.iter().any(|n| n.eq_ignore_ascii_case(&s.name)) {
+            return Some(format!("{} is a name the game's track enum has already", s.name));
+        }
+        if !TRACK_SLOT_IDS.contains(&s.id) {
+            return Some(format!(
+                "{} has the id {}, outside {}..={}",
+                s.name,
+                s.id,
+                TRACK_SLOT_IDS.start(),
+                TRACK_SLOT_IDS.end()
+            ));
+        }
+        if !names.insert(s.name.to_ascii_lowercase()) {
+            return Some(format!("two tracks are named {}", s.name));
+        }
+        if !ids.insert(s.id) {
+            return Some(format!("two tracks have the id {}", s.id));
+        }
+    }
+    None
+}
+
 /// `arm.json`, as the loader and the core read it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arm {
@@ -114,6 +205,9 @@ pub struct Arm {
     pub capabilities: Vec<String>,
     /// Each addon that asked, with the known capabilities it asked for.
     pub addons: BTreeMap<String, Vec<String>>,
+    /// The names [`TRACK_SLOTS`] adds, in id order; only with that capability armed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track_slots: Vec<TrackSlot>,
 }
 
 /// The `arm.json` for the addons' asks (`(id, names)`) and the exe `exe_sha256`; None when no addon asks for a
@@ -140,6 +234,7 @@ pub fn arm_of(asks: &[(String, Vec<String>)], exe_sha256: &str) -> Option<Arm> {
         exe_sha256: exe_sha256.to_ascii_lowercase(),
         capabilities,
         addons,
+        track_slots: Vec::new(),
     })
 }
 
@@ -232,9 +327,24 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
             return clear();
         }
     };
-    let Some(arm) = arm_of(&built.native, &sha) else {
+    let Some(mut arm) = arm_of(&built.native, &sha) else {
         return clear();
     };
+    if !built.track_slots.is_empty() {
+        let mut slots = built.track_slots.clone();
+        slots.sort_by_key(|s| s.id);
+        if !arm.capabilities.iter().any(|c| c == TRACK_SLOTS) {
+            built.warnings.push(format!(
+                "tracks past the game's stock ids ({}) need the native capability {TRACK_SLOTS}, which no addon on \
+                 asks for; the game won't know them",
+                slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")
+            ));
+        } else if let Some(why) = track_slots_problem(&slots) {
+            built.warnings.push(format!("{TRACK_SLOTS} is left stock: {why}"));
+        } else {
+            arm.track_slots = slots;
+        }
+    }
     if sha != STEAM_1_11_0 {
         built.warnings.push(format!(
             "the game's exe ({}) is not Steam 1.11.0, the one build Swofty Std native knows; every native \
@@ -262,6 +372,16 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
             .collect::<Vec<_>>()
             .join("; ")
     ));
+    if !arm.track_slots.is_empty() {
+        built.lines.push(format!(
+            "native: {TRACK_SLOTS} adds {}",
+            arm.track_slots
+                .iter()
+                .map(|s| format!("{}={}", s.name, s.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     built.files.extend([
         Placed {
             name: win64_name(LOADER),
