@@ -102,8 +102,9 @@ In each view:
 
 0. The core's `RequireConfig.js` sets `skipDataMain`, so RequireJS loads `swofty/core` first and holds back the view's
    app module (the `data-main` of its `require.js` tag). It requires the app once step 2 is done (`core.early`), at
-   once when the core fails to load, and after 4 s whatever happens, with a warning. The app's first render, and what
-   the game caches during it (the hub's next-race flag and city), then already comes from the records.
+   once when the core fails to load, and after 4 s whatever happens, with a warning. With a track that needs
+   `track.slots` or has a `base`, step 2 waits up to 2 s more for those answers (below). The app's first render, and
+   what the game caches during it (the hub's next-race flag and city), then already comes from the records.
 1. The registry and the early stock modules (`preact`, `Engine`, `Localisation`, `System`, `TrackUtil`,
    `TeamLogoConfig`) load together.
 2. `string`, `image` and `font` records are applied (the core's own `SWOFTY_MENU` string first), and `track` records
@@ -143,12 +144,20 @@ free slots 8 and 16, id 28, and `"slot": "new"` with its `id`), the core answers
 `StageManager.isNightTimeSession` (the sun or moon weather icons) and `TrackUtil.getTrackName` (the country token
 on the Home GP Prep tile), so a Bahrain-based track in the Sochi slot gets Bahrain's night sessions.
 
+The circuit card on Race Targets (and the car performance screen), `CircuitSuitabilityInfoPanel`, names the track by
+its country. For a track with a `track` record, it shows the record's name (`TRACK_NAME_<id>`) instead, since the
+country is often the base track's. Only that card's own render is changed (`strings.swapDuring`).
+
 Ids 27 and 29 up exist in the game only through Swofty Std native's `track.slots` (STD-native.md). When the registry
 has such a track, the core reads the native hello once per view (`lib/native.js`: a WebSocket to 127.0.0.1, ports
 47830-47839, `/swofty/std/hello`) and uses the track (Create a Season, the flag and photo fallbacks, the `base`
 answers) only while `track.slots` is `"ok"`, and an id from 29 up only when the hello's `track_slots` lists it. The
 log says `track.slots: <status>; tracks <ids> on` or `stay out`, and the Tracks page marks a track that stays out.
-Without such a track nothing is read. Once `std.native` is in the core, it takes the status from there.
+Without such a track nothing is read. The view's first render waits up to 2 s for the hello (and for the
+`StageManager` answers, for any track with a `base`), so the Home tile, the circuit cards and the weather icons
+start with the right picture and icons. When the answer comes later (the native core started after the view), the
+log says so and every mounted component of the view is redrawn once it arrives. Once `std.native` is in the core, it
+takes the status from there.
 
 ### Loopback requests, one at a time
 
