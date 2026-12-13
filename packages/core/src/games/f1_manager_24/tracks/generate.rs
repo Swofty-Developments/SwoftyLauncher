@@ -55,6 +55,16 @@ const REACH: f64 = 45.0;
 /// A flat out stretch of an AI line is a bend where its radius is under this, in metres, and a straight where it is
 /// wider: about where the stock lines' corner types turn from one to the other.
 const STRAIGHT_RADIUS: f64 = 150.0;
+/// A dynamic line offset worked out from the shape moves the line this share of the way to the middle of the track
+/// in a bend at least as tight as [`OFFSET_BEND`], and less in wider ones, as the stock lines' offsets do.
+const OFFSET_SHARE: f64 = 0.25;
+/// See [`OFFSET_SHARE`], in metres.
+const OFFSET_BEND: f64 = 200.0;
+/// A worked out dynamic line offset is at most this, in metres; the stock lines' stay within about 3.
+const MAX_OFFSET: f64 = 3.0;
+/// A worked out high risk kerb is a corner stretch's point nearest an edge, where the line runs this close to it in
+/// metres in a bend tighter than twice [`CORNER`].
+const KERB_EDGE: f32 = 2.0;
 
 /// A point of a draft line.
 #[derive(Debug, Clone, Default)]
@@ -200,6 +210,10 @@ pub struct AiLine {
     /// wall, 0 for a wall at the edge, at most 20; left out, the stock tracks' usual away from the streets.
     #[serde(default)]
     pub runoff: Vec<[f32; 2]>,
+    /// Works out the dynamic line offsets and high risk kerbs the line doesn't carry from its own shape and widths
+    /// instead of taking the host's by share of the lap.
+    #[serde(default)]
+    pub from_shape: bool,
 }
 
 /// A line file of an addon: an AI line, or cuts in the base track's own line.
@@ -1357,7 +1371,7 @@ fn simplify(pos: &[[f64; 3]], anchors: &[usize], closed: bool, tol: f64, gap: f6
 
 /// The race line of another game's AI line, on the host track whose line is `host`: widths, marks left out, the pit
 /// limiter, and the dynamic line offsets and high risk kerbs the AI line doesn't carry take after the host's (the
-/// offsets kept inside the track's narrower side).
+/// offsets kept inside the track's narrower side), or with `from_shape` are worked out from the line's own shape.
 /// Runoff the line doesn't carry is the stock tracks' usual, and the host's barriers are left out, since they stand
 /// where the host's roads run. Corner speeds and braking are worked out on every point of the AI line; a line with
 /// more nodes than [`THIN_TO`] is then thinned to about that, keeping the start, finish, pit ends, apexes and braking
@@ -1455,6 +1469,9 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
     }
     let (shaped, starts) = shape(&dense, ends[1]);
     let bend = bends(&dense);
+    if ai.from_shape {
+        from_shape(&mut pts, &shaped, &bend);
+    }
     let mut anchors = ends.to_vec();
     anchors.extend(
         (0..dt).filter(|&k| starts[k] || (shaped[k].max_speed < FLAT_OUT && shaped[k].node_type == 0)),
@@ -1548,7 +1565,7 @@ pub fn from_ai(ai: &AiLine, host: &Component) -> Result<Component> {
                 .offset
                 .unwrap_or_else(|| host_offset(lo))
                 .clamp(-narrower, narrower);
-            node.high_risk_kerb = match ai.kerbs.is_empty() {
+            node.high_risk_kerb = match ai.kerbs.is_empty() && !ai.from_shape {
                 false => (k..end).filter_map(|j| pts[j % dt].kerb).max().unwrap_or(0),
                 true => host_kerbs
                     .iter()
@@ -1759,6 +1776,35 @@ fn bends(pos: &[[f64; 3]]) -> Vec<f64> {
             )
         })
         .collect()
+}
+
+/// Dynamic line offsets and high risk kerbs, where the lap's points carry none, from its shape and widths. An offset
+/// moves the line towards the middle of the track in bends, as the stock lines' do; each corner stretch's kerb is its
+/// point nearest an edge where the line runs within [`KERB_EDGE`] of it in a bend.
+fn from_shape(pts: &mut [Dense], shaped: &[Node], bend: &[f64]) {
+    let mut nearest: BTreeMap<u8, (f32, usize)> = BTreeMap::new();
+    for (k, x) in pts.iter_mut().enumerate() {
+        let [inside, outside] = x.width;
+        let middle = f64::from(inside - outside) / 2.0;
+        let offset = OFFSET_SHARE * middle * (OFFSET_BEND / bend[k]).min(1.0);
+        x.offset
+            .get_or_insert(offset.clamp(-MAX_OFFSET, MAX_OFFSET) as f32);
+        let edge = inside.min(outside);
+        if edge <= KERB_EDGE && bend[k] < CORNER * 2.0 {
+            let at = nearest.entry(shaped[k].corner_number).or_insert((edge, k));
+            if edge < at.0 {
+                *at = (edge, k);
+            }
+        }
+    }
+    if pts.iter().all(|x| x.kerb.is_none()) {
+        for x in pts.iter_mut() {
+            x.kerb = Some(0);
+        }
+        for (_, k) in nearest.into_values() {
+            pts[k].kerb = Some(1);
+        }
+    }
 }
 
 #[cfg(test)]

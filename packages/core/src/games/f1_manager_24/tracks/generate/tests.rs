@@ -537,6 +537,39 @@ fn an_ai_line_takes_its_hosts_line_offsets_and_kerbs_by_share_unless_it_has_its_
     assert!(from_ai(&ai, &host).is_err());
 }
 
+#[test]
+fn an_ai_line_from_its_own_shape_moves_towards_the_middle_in_bends_with_a_kerb_each_corner() {
+    let mut host = oval();
+    let t = host.track_nodes as usize;
+    for k in 0..t {
+        host.nodes[k].dynamic_line_offset = 2.5;
+    }
+    host.nodes[3].high_risk_kerb = 1;
+    let mut ai = dense_oval();
+    ai.widths = vec![[2.0, 10.0]; ai.lap.len()];
+    ai.from_shape = true;
+    let made = from_ai(&ai, &host).unwrap();
+    let lap = &made.nodes[..made.track_nodes as usize];
+    assert!(
+        lap.iter()
+            .all(|n| (-1.0 - 1e-4..=0.0).contains(&n.dynamic_line_offset)),
+        "{:?}",
+        lap.iter().map(|n| n.dynamic_line_offset).collect::<Vec<_>>()
+    );
+    assert!(lap.iter().any(|n| n.dynamic_line_offset < -0.99));
+    let straight = |n: &&Node| (10000.0..=20000.0).contains(&n.pos[0]) && n.pos[1] % 10000.0 == 0.0;
+    assert!(lap.iter().filter(straight).count() >= 2);
+    assert!(
+        lap.iter()
+            .filter(straight)
+            .all(|n| n.dynamic_line_offset == 0.0 && n.corner_type == 3)
+    );
+    assert_eq!(
+        lap.iter().filter(|n| n.high_risk_kerb != 0).count(),
+        made.corners as usize
+    );
+}
+
 /// The port of a circuit's AI line from `F1M_AI_LINES_DIR/<name>.line.json`, a line file as an addon has it; `None`
 /// without it.
 fn port_line(name: &str) -> Option<AiLine> {
@@ -583,6 +616,16 @@ fn the_dense_jerez_line_on_bahrain_is_thinned_under_the_budget_with_speeds_falli
     );
     assert_eq!(made.tail_properties, [27, 33]);
     assert_eq!(made.tail, [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    let mut ai = port_line("jerez").unwrap();
+    ai.from_shape = true;
+    let made = build(&Source::Ai(Box::new(ai)), &base).unwrap();
+    valid(&made);
+    let lap = &made.nodes[..made.track_nodes as usize];
+    let kerbs = lap.iter().filter(|n| n.high_risk_kerb != 0).count();
+    assert!((3..=made.corners as usize).contains(&kerbs), "{kerbs} kerbs");
+    assert!(lap.iter().all(|n| n.dynamic_line_offset.abs() <= 3.0));
+    assert!(lap.iter().filter(|n| n.dynamic_line_offset.abs() > 0.5).count() >= 10);
 }
 
 /// A stock level's race line: from `F1M_LINES_DIR/<level name>.bin` (the level's RaceTrackSpline export) when set,
