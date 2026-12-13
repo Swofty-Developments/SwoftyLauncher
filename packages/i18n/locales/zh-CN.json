@@ -1707,5 +1707,10 @@
   "Add to the inbox": "添加到收件箱",
   "Leave": "离开",
   "Race {round} of {races}": "第 {round}/{races} 场比赛",
-  "Season {season} · Race {round} of {races}": "第 {season} 赛季 · 第 {round}/{races} 场比赛"
+  "Season {season} · Race {round} of {races}": "第 {season} 赛季 · 第 {round}/{races} 场比赛",
+  "Your {career} career in {save} needs {addon}.": "{save} 中的 {career} 生涯需要 {addon}。",
+  "Your {career} career in {save} needs {addon}, which isn't installed.": "{save} 中的 {career} 生涯需要 {addon}，但它尚未安装。",
+  "Turn it on": "打开",
+  "{count} save": ["{count} 个存档"],
+  "No saves of this type yet": "还没有此类型的存档"
 }

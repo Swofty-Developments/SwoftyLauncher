@@ -1782,5 +1782,10 @@
   "Add to the inbox": "Zum Posteingang hinzufügen",
   "Leave": "Verlassen",
   "Race {round} of {races}": "Rennen {round} von {races}",
-  "Season {season} · Race {round} of {races}": "Saison {season} · Rennen {round} von {races}"
+  "Season {season} · Race {round} of {races}": "Saison {season} · Rennen {round} von {races}",
+  "Your {career} career in {save} needs {addon}.": "Deine {career}-Karriere in {save} braucht {addon}.",
+  "Your {career} career in {save} needs {addon}, which isn't installed.": "Deine {career}-Karriere in {save} braucht {addon}, das nicht installiert ist.",
+  "Turn it on": "Einschalten",
+  "{count} save": ["{count} Spielstand", "{count} Spielstände"],
+  "No saves of this type yet": "Noch keine Spielstände dieses Typs"
 }

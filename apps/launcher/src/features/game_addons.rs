@@ -5,7 +5,7 @@
 
 use crate::shell::Shell;
 use crate::shell::games::Side;
-use crate::ui::scale::px;
+use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{Callout, Toggle};
@@ -19,7 +19,7 @@ use gpui_kit::*;
 use swofty_core::addons::builtin::CORE_ID;
 use swofty_core::games::{Conflict, CoreOption, NotReady, Won};
 use swofty_core::manifest::OptionType;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
     pub(crate) fn side_install_button(
@@ -56,7 +56,7 @@ impl Shell {
 
     /// What shows over the list: that changes apply once the game closes while it runs, and why Play would refuse
     /// the next build.
-    pub(crate) fn side_library_notes(&self) -> Vec<AnyElement> {
+    pub(crate) fn side_library_notes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
@@ -82,8 +82,93 @@ impl Shell {
             .into_iter()
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
+            .chain(self.side_career_warnings(cx))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
+    }
+
+    /// A warning for each save whose career type comes from an addon that is off or not installed, with Turn it on
+    /// for one that is installed.
+    fn side_career_warnings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        side.careers
+            .warnings
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let text = match w.installed {
+                    true => trf!(
+                        "Your {career} career in {save} needs {addon}.",
+                        career = w.career,
+                        save = w.save,
+                        addon = w.addon_name
+                    ),
+                    false => trf!(
+                        "Your {career} career in {save} needs {addon}, which isn't installed.",
+                        career = w.career,
+                        save = w.save,
+                        addon = w.addon_name
+                    ),
+                };
+                let id = w.addon.clone();
+                let on =
+                    w.installed.then(|| {
+                        Button::new(SharedString::from(format!("career-addon-on-{i}")))
+                            .outline()
+                            .tap_sm()
+                            .label(tr("Turn it on"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_side_addon(&id, true, window, cx)
+                            }))
+                    });
+                h_flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Callout::warning(text).icon(IconName::TriangleAlert)),
+                    )
+                    .children(on)
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// The career types the addon `id` adds with how many saves each has, under its settings; the shared career card
+    /// goes in place of each line once it is in feat.
+    pub(crate) fn side_careers_block(&self, id: &str, p: Palette) -> Option<AnyElement> {
+        let types = self.games.side()?.careers.of_addon.get(id)?;
+        let lines = types.iter().map(|t| {
+            let saves = match t.saves.len() {
+                0 => tr("No saves of this type yet").to_owned(),
+                n => format!(
+                    "{} · {}",
+                    trn(n, "{count} save", "{count} saves"),
+                    t.saves.join(", ")
+                ),
+            };
+            v_flex()
+                .gap(px(2.))
+                .child(div().text_size(px(13.)).child(t.name.clone()))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.text_muted)
+                        .truncate()
+                        .child(saves),
+                )
+        });
+        Some(
+            v_flex()
+                .gap(px(8.))
+                .child(crate::ui::label(tr("CAREERS"), p))
+                .children(lines)
+                .into_any_element(),
+        )
     }
 
     /// The folder the addons are in, under the list.

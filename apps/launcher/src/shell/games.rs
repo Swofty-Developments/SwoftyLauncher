@@ -99,6 +99,8 @@ pub(crate) struct Side {
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
     pub(crate) core_problems: Vec<String>,
+    /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
+    pub(crate) careers: swofty_core::games::Careers,
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
@@ -130,6 +132,7 @@ impl Side {
             armed: Vec::new(),
             core_options: Vec::new(),
             core_problems: Vec::new(),
+            careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
             gave_up: None,
             following: false,
@@ -147,6 +150,7 @@ impl Side {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
         self.core_problems = self.shelf.core_problems(root);
+        self.careers = self.shelf.careers(root);
         self.addon_options = self
             .listing
             .addons
