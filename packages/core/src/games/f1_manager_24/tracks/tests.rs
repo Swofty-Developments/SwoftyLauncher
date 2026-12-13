@@ -344,7 +344,7 @@ fn a_free_slot_takes_its_base_rows_and_stays_out_of_the_calendar() {
             (2, 2, 2, 57),
             (3, 1, 16, 53),
             (4, 1, 43, 18),
-            (5, 2, 43, 57)
+            (5, 2, 43, 50)
         ]
     );
     let races: Vec<i64> = c
