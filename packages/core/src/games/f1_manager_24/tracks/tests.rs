@@ -1347,6 +1347,36 @@ fn the_real_bahrain_keeps_its_scenery_when_an_added_level_is_missing() {
 }
 
 #[test]
+fn a_new_slot_names_its_stock_base_for_the_native_loader() {
+    let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let paks = Paks::new(&game_dir);
+    let dir = Dir::new("slot-base");
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "new", "id": 29, "base": "jeddah", "name": "Slot 29 Test" }),
+    );
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert_eq!(
+        out.track_slots,
+        [("Swofty29".to_owned(), 29, 11)],
+        "{:?}",
+        out.warnings
+    );
+}
+
+#[test]
 fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
     let Some(game_dir) = std::env::var_os("F1M_GAME_DIR").map(PathBuf::from) else {
         return;

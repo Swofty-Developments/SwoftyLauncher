@@ -37,6 +37,9 @@ pub const TRACK_SLOTS: &str = "track.slots";
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
 pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=127;
+/// The stock tracks a slot can take its AI data from: `ERaceTrack` 1 (Albert Park) to 26 (Qatar), the ids the game's
+/// own AI tables have entries for.
+pub const TRACK_SLOT_BASES: std::ops::RangeInclusive<u8> = 1..=26;
 /// The longest name [`TRACK_SLOTS`] takes.
 pub const TRACK_SLOT_NAME_MAX: usize = 63;
 /// The names `ERaceTrack` has already, and the two the game takes for its MAX.
@@ -155,11 +158,14 @@ pub fn find_dist() -> Option<PathBuf> {
 pub struct TrackSlot {
     pub name: String,
     pub id: u8,
+    /// The stock track (`ERaceTrack` id, [`TRACK_SLOT_BASES`]) the slot is built from. The game's AI tables stop at
+    /// the stock ids, so the loader reads them at this id for the slot's.
+    pub base: u8,
 }
 
 /// Why the loader would refuse `slots` (it then leaves the enum stock): a name that is not an ASCII identifier of at
-/// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, or an id outside
-/// [`TRACK_SLOT_IDS`]. Names compare without case, as the game's names do.
+/// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, an id outside
+/// [`TRACK_SLOT_IDS`], or a base outside [`TRACK_SLOT_BASES`]. Names compare without case, as the game's names do.
 pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
     let mut names = std::collections::BTreeSet::new();
     let mut ids = std::collections::BTreeSet::new();
@@ -185,6 +191,15 @@ pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
                 s.id,
                 TRACK_SLOT_IDS.start(),
                 TRACK_SLOT_IDS.end()
+            ));
+        }
+        if !TRACK_SLOT_BASES.contains(&s.base) {
+            return Some(format!(
+                "{} has the base track {}, outside {}..={}",
+                s.name,
+                s.base,
+                TRACK_SLOT_BASES.start(),
+                TRACK_SLOT_BASES.end()
             ));
         }
         if !names.insert(s.name.to_ascii_lowercase()) {

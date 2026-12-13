@@ -567,7 +567,8 @@ impl Applier for Tracks {
             pictures(p, out);
             names(p, out);
             if p.slot.native() {
-                out.track_slots.push((p.slot.name.to_owned(), p.slot.id));
+                out.track_slots
+                    .push((p.slot.name.to_owned(), p.slot.id, p.base.id));
             }
             out.lines.push(format!(
                 "track: {} \"{}\" in the {} slot, built from {} ({})",

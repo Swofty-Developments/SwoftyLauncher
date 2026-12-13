@@ -1942,6 +1942,7 @@ fn track_slot(name: &str, id: u8) -> native::TrackSlot {
     native::TrackSlot {
         name: name.to_owned(),
         id,
+        base: 2,
     }
 }
 
@@ -1964,6 +1965,14 @@ fn track_slots_take_new_identifiers_at_29_and_up() {
         vec![track_slot("ERaceTrack_MAX", 29)],
         vec![track_slot("Autopolis", 29), track_slot("autopolis", 30)],
         vec![track_slot("Autopolis", 29), track_slot("Jerez", 29)],
+        vec![native::TrackSlot {
+            base: 0,
+            ..track_slot("Autopolis", 29)
+        }],
+        vec![native::TrackSlot {
+            base: 27,
+            ..track_slot("Autopolis", 29)
+        }],
     ] {
         assert!(native::track_slots_problem(&bad).is_some(), "{bad:?}");
     }
