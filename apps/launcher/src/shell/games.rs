@@ -601,8 +601,8 @@ impl Shell {
     /// Shows `game`, as the player picks it ([`Shell::switch_game`]): a change of game still waiting from a
     /// notification or an invite is dropped.
     pub(crate) fn pick_game(&mut self, game: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        self.games.pending = None;
-        self.switch_game(game, window, cx);
+        // One click also during an install. A later pick replaces the pending destination.
+        self.show_game_then(game, window, cx, |_, _, _| {});
     }
 
     /// Whether [`Shell::show_game_then`] for `game` waits for the Addon Browser now.
@@ -682,22 +682,10 @@ impl Shell {
         .detach();
     }
 
-    /// Shows `game`: its tabs, its Addon Browser and its play bar. Picking F1 25 gives back the F1 25 launcher. While
-    /// the Addon Browser is working the game on screen stays, with a notice to pick the game again.
+    /// Activates a game once any install that owns the current library has finished.
     fn switch_game(&mut self, game: GameId, window: &mut Window, cx: &mut Context<Self>) {
-        if game == self.games.active {
-            return;
-        }
         self.games.invited = None;
-        if self.browser.busy() {
-            window.notify(
-                Notification::info(tr(
-                    "The Addon Browser is still working; pick the game again when it has finished.",
-                )),
-                cx,
-            );
-            return;
-        }
+        self.browser.leave_game();
         let root = self.store.root.clone();
         let next = match self.games.parked.take() {
             Some(b) if b.game == game => b,
@@ -1768,7 +1756,7 @@ mod tests {
         assert_eq!(
             switch(F1Manager24, F1_25, &offered, true),
             Switch::Wait,
-            "a catalog still loading or a download holds the switch, not the jump"
+            "an install holds the switch until its library is updated"
         );
         assert_eq!(
             switch(F1_25, F1_25, &offered, true),
