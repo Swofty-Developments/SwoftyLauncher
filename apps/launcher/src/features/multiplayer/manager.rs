@@ -712,15 +712,17 @@ impl Shell {
         }
     }
 
-    pub(crate) fn manager_join(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Dialog::Join(Join {
-            look: Some(look),
-            team: Some(team),
-        })) = self.manager.dialog.as_ref()
-        else {
+    /// Joins the room in the join dialog, on a team or, with `spectate`, to watch it without one.
+    pub(crate) fn manager_join(&mut self, spectate: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::Join(Join { look: Some(look), team })) = self.manager.dialog.as_ref() else {
             return;
         };
-        let (code, team) = (look.code.clone(), *team);
+        let team = match (spectate, team) {
+            (true, _) => None,
+            (false, Some(team)) => Some(*team),
+            (false, None) => return,
+        };
+        let code = look.code.clone();
         let handle = window.window_handle();
         self.manager_run(
             Work::Join,

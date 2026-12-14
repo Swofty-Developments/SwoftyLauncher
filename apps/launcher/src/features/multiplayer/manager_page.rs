@@ -734,7 +734,15 @@ impl Shell {
             .label(tr("Join room"))
             .loading(working == Some(Work::Join))
             .disabled(j.team.is_none() || blocked || working.is_some())
-            .on_click(cx.listener(|this, _, window, cx| this.manager_join(window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.manager_join(false, window, cx)));
+        let spectate = Button::new("f1m-mp-spectate")
+            .outline()
+            .h(px(38.))
+            .px(px(18.))
+            .icon(IconName::Eye)
+            .label(tr("Spectate"))
+            .disabled(blocked || working.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.manager_join(true, window, cx)));
         let logos = &self.manager.shown.logos;
         let teams =
             div()
@@ -810,6 +818,7 @@ impl Shell {
                     ))
             )
             .children(self.manager.error.clone().map(Callout::error))
+            .child(h_flex().child(spectate))
             .child(self.dialog_foot(join, cx))
     }
 

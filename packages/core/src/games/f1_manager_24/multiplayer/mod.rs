@@ -794,11 +794,12 @@ impl Client {
         display: &str,
         here: &Here,
         code: &str,
-        team: i64,
+        team: Option<i64>,
     ) -> Result<Room, String> {
         self.read(
             "join",
-            json!({ "token": token, "user": user, "display": display, "here": here, "code": code, "team": team }),
+            json!({ "token": token, "user": user, "display": display, "here": here, "code": code,
+                    "team": team.unwrap_or(-1), "spectator": team.is_none() }),
         )
     }
 
