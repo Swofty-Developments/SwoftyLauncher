@@ -313,7 +313,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 const o = props.state;
                 return h("div", { className: "SwoftyBuild_root" },
                     o.error ? null : h(m.FadeToBlack.FadeToBlack, { showFadeToBlack: true, focusable: false }),
-                    h(m.Layer.Layer, { layerPriority: m.LayerPriority.VoltaLayerPriority.SavingNotification, blockPointerEvents: true },
+                    h(m.Layer.Layer, { layerPriority: m.LayerPriority.VoltaLayerPriority.SavingNotification, blockPointerEvents: !!o.error },
                         o.error ? h("div", { className: "SwoftyBuild_black" }) : null,
                         h("div", { className: "SwoftyBuild_text" },
                             h("div", { className: classNames("SwoftyBuild_title", { failed: !!o.error }) }, o.title ? o.title : o.error ? "Could not build your " + o.year + " season" : "Building your " + o.year + " season"),

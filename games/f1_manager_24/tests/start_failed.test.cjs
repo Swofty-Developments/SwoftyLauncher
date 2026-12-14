@@ -177,3 +177,45 @@ test("since is sent to /start and a slot_older_than_request refusal reads as cou
     assert.match(t.ui.notices[0].reason, /save3/);
     assert.deepStrictEqual(t.sent, []);
 });
+
+async function tick(mock, ms) {
+    for (let t = 0; t < ms; t += 500) {
+        mock.timers.tick(500);
+        for (let i = 0; i < 20; i++)
+            await Promise.resolve();
+    }
+}
+
+test("a created career never gets the error overlay back over the hub when the page outlives the 120 s wait", async (c) => {
+    c.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const t = load({});
+    const type = t.career.find("a/2023");
+    t.career.newCareer({ type, team: 3 }).catch(() => {});
+    await tick(c.mock, 1000);
+    assert.ok(t.sent.includes("NewCareer"), "NewCareer was sent");
+    t.career.resumeCreated();
+    await tick(c.mock, 130000);
+    assert.ok(!t.ui.overlays.some((o) => o && o.error), "no error overlay, ever");
+    assert.strictEqual(t.ui.overlays[t.ui.overlays.length - 1], null, "the last overlay call hides it");
+    assert.ok(!t.lines.some((l) => /did not switch/.test(l)));
+});
+
+test("a flow that ends clears the 120 s wait, so no error overlay comes 120 s later", async (c) => {
+    c.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const t = load({});
+    const type = t.career.find("a/2023");
+    t.career.newCareer({ type, team: 3 }).catch(() => {});
+    await tick(c.mock, 1000);
+    await t.career.runStart(type, { team: 3, slot: "save2", from: 1 }).catch(() => {});
+    await tick(c.mock, 130000);
+    assert.ok(!t.ui.overlays.some((o) => o && o.error), "no error overlay after the flow ended");
+});
+
+test("an error overlay is refused once the hub is reached and no flow runs", async () => {
+    const t = load({});
+    t.career.resumeCreated();
+    await Promise.resolve();
+    const before = t.ui.overlays.length;
+    assert.ok(t.ui.overlays[before - 1] === null);
+    assert.ok(!t.ui.overlays.some((o) => o && o.error));
+});
