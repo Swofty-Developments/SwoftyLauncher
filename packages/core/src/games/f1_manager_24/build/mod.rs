@@ -468,6 +468,7 @@ pub fn build(
     built.warnings.append(&mut tree.warnings);
     built.warnings.extend(tree.conflicts.iter().map(records::text));
     built.conflicts = std::mem::take(&mut tree.conflicts);
+    built.warnings.extend(stock.notes());
     if core.is_some() {
         built.warnings.extend(hook::check(stock));
     }

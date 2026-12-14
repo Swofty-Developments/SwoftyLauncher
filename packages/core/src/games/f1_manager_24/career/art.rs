@@ -319,6 +319,10 @@ impl Art {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc")))
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| crate::games::f1_manager_24::applied::stock_pak(&n.to_string_lossy()))
+            })
             .collect();
         utocs.sort();
         let mut art = Art {

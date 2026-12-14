@@ -436,7 +436,7 @@ pub fn restore(store: &Store, inputs: &str) -> Result<Vec<String>> {
 }
 
 /// Whether `name` is one of the game's own pak files: `global.*` or `pakchunk*-Windows.*`.
-fn stock_pak(name: &str) -> bool {
+pub(crate) fn stock_pak(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.starts_with("global.") || (lower.starts_with("pakchunk") && lower.contains("-windows."))
 }
