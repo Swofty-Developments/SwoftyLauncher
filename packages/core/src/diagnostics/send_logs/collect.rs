@@ -405,6 +405,12 @@ impl Bundle {
         );
         let addons = serde_json::to_string_pretty(&from.addons_json()).unwrap_or_default();
         c.push("addons.json".into(), addons.into_bytes(), None);
+        // A player who last played F1 Manager 2024 sends its crash report and minidump before the F1 25 logs can
+        // use up the budget.
+        let f1_manager_24_first = from.f1_manager_24.played_last(&from.sessions);
+        if f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
+        }
         let crashes = from.crashes(CRASHES_SENT);
         let crash = crashes.first().cloned();
         let mut crash_report = None;
@@ -605,7 +611,9 @@ impl Bundle {
         if !overcooked_2_first {
             c.overcooked_2(&from.overcooked_2);
         }
-        c.f1_manager_24(&from.f1_manager_24);
+        if !f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
+        }
         c.entries.extend(crash_entries);
         let found = match (crash_report.as_deref(), crash.is_none()) {
             (Some(text), _) => CrashFound::Report(text),
