@@ -82,9 +82,77 @@ impl Shell {
             .into_iter()
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
+            .chain(self.side_unloadable_career(cx))
             .chain(self.side_career_warnings(cx))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
+    }
+
+    /// The notice for the newest career save that names tracks this copy can't load, with Move this career aside, and
+    /// a line with Put it back for each career moved aside. Not a dialog: Play never waits on it.
+    fn side_unloadable_career(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(c) = side.unloadable.clone() {
+            let text = trf!(
+                "Your newest career, {career}, has races at {tracks}, which this copy of the game can't load, and the game crashes at start with it. Moving it aside keeps it in the launcher's backups; you can put it back.",
+                career = c.career,
+                tracks = c.tracks.join(", ")
+            );
+            let save = c.save.clone();
+            out.push(
+                h_flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Callout::warning(text).icon(IconName::TriangleAlert)),
+                    )
+                    .child(
+                        Button::new("career-move-aside")
+                            .outline()
+                            .tap_sm()
+                            .label(tr("Move this career aside"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.move_career_aside(save.clone(), window, cx)
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        for (i, a) in side.asides.iter().enumerate().take(3) {
+            let text = trf!(
+                "{career} was moved aside to the launcher's backups, out of the game's saves.",
+                career = a.career
+            );
+            let aside = a.clone();
+            out.push(
+                h_flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Callout::info(text).icon(IconName::Info)),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("career-put-back-{i}")))
+                            .outline()
+                            .tap_sm()
+                            .label(tr("Put it back"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.restore_career_aside(aside.clone(), window, cx)
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+        out
     }
 
     /// A warning for each save whose career type comes from an addon that is off or not installed, with Turn it on
@@ -495,10 +563,20 @@ impl Shell {
 
     /// Why the side game's addon `id` isn't ready to play, though it is whole, a line each, for its row.
     pub(crate) fn side_not_ready(&self, id: &str) -> Vec<String> {
-        self.games
-            .side()
-            .and_then(|side| side.listing.addons.iter().find(|a| a.manifest.id == id))
-            .map(|a| a.not_ready.iter().map(not_ready_text).collect())
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        side.listing
+            .addons
+            .iter()
+            .find(|a| a.manifest.id == id)
+            .map(|a| {
+                let mut why: Vec<String> = a.not_ready.iter().map(not_ready_text).collect();
+                if side.needs_steam.iter().any(|n| n == id) {
+                    why.insert(0, tr("Needs the Steam copy").to_string());
+                }
+                why
+            })
             .unwrap_or_default()
     }
 

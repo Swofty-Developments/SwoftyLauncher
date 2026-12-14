@@ -307,6 +307,125 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
     out
 }
 
+/// The newest career save in `saves_dir` when it still races, or has a template for, tracks with an id of their own
+/// (past the game's own), which a copy without `track.slots` can't load.
+pub fn unloadable(root: &Path, saves_dir: &Path) -> Option<crate::games::UnloadableCareer> {
+    let save = saves::list(saves_dir).into_iter().next()?;
+    let found = read(&save, &build::build_dir(root)).ok()?;
+    let tracks: Vec<String> = found
+        .iter()
+        .map(|u| u.slot)
+        .filter(|id| *id > super::MAX_ID)
+        .map(|id| match known_track(id) {
+            Some((_, name)) => format!("{name} ({id})"),
+            None => format!("track {id}"),
+        })
+        .collect();
+    (!tracks.is_empty()).then(|| crate::games::UnloadableCareer {
+        career: career_name(&save),
+        save: save.path,
+        tracks,
+    })
+}
+
+/// What a career moved aside remembers, next to its backup as `<backup>.aside.json`.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct AsideNote {
+    original: PathBuf,
+    career: String,
+}
+
+fn aside_note(backup: &Path) -> PathBuf {
+    let mut name = backup.as_os_str().to_owned();
+    name.push(".aside.json");
+    PathBuf::from(name)
+}
+
+/// Moves the career save `save` into the data folder `root`'s career backups and out of the saves folder, so the game
+/// no longer sees it. The backup is made and checked first; nothing is deleted but the original once its copy is
+/// there, and [`restore_aside`] puts it back.
+pub fn move_aside(root: &Path, save: &Path) -> Result<crate::games::AsideCareer> {
+    if saves::game_running() {
+        return Err(Error::Other(
+            "F1 Manager 2024 is running: close it to move a career".into(),
+        ));
+    }
+    let listed = saves::list(save.parent().unwrap_or(save))
+        .into_iter()
+        .find(|s| s.path == save);
+    let career = listed.as_ref().map_or_else(
+        || {
+            save.file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        },
+        career_name,
+    );
+    let backup = saves::backup(root, save)?;
+    let (a, b) = (
+        std::fs::metadata(save).map_err(crate::io_err(save))?,
+        std::fs::metadata(&backup).map_err(crate::io_err(&backup))?,
+    );
+    if a.len() != b.len() {
+        return Err(Error::Other(format!(
+            "the copy of {} in the backups is not whole; the save is left where it is",
+            save.display()
+        )));
+    }
+    crate::write_json(
+        &aside_note(&backup),
+        &AsideNote {
+            original: save.to_path_buf(),
+            career: career.clone(),
+        },
+    )?;
+    std::fs::remove_file(save).map_err(crate::io_err(save))?;
+    READ.lock().unwrap_or_else(PoisonError::into_inner).remove(save);
+    Ok(crate::games::AsideCareer {
+        backup,
+        original: save.to_path_buf(),
+        career,
+    })
+}
+
+/// The careers [`move_aside`] kept in the backups of `root` that are still to put back, newest first.
+pub fn asides(root: &Path) -> Vec<crate::games::AsideCareer> {
+    saves::backups(root)
+        .into_iter()
+        .filter_map(|backup| {
+            let note: AsideNote = crate::read_json(&aside_note(&backup)).ok()?;
+            backup.is_file().then_some(crate::games::AsideCareer {
+                backup,
+                original: note.original,
+                career: note.career,
+            })
+        })
+        .collect()
+}
+
+/// Puts the career `aside` back where it was, once no game runs and nothing else is there. The backup stays in the
+/// backups. Says what it did.
+pub fn restore_aside(aside: &crate::games::AsideCareer) -> Result<String> {
+    if saves::game_running() {
+        return Err(Error::Other(
+            "F1 Manager 2024 is running: close it to put a career back".into(),
+        ));
+    }
+    if aside.original.exists() {
+        return Err(Error::Other(format!(
+            "{} is already in the saves folder; move it aside first",
+            aside.original.display()
+        )));
+    }
+    saves::restore(&aside.backup, &aside.original)?;
+    std::fs::remove_file(aside_note(&aside.backup)).ok();
+    Ok(format!(
+        "{} is back in the saves folder ({}); its copy stays in the backups",
+        aside.career,
+        aside.original.display()
+    ))
+}
+
 /// The addon and track name that own a track id past the stock tracks, from the table of ids the lanes keep.
 fn known_track(id: u32) -> Option<(&'static str, &'static str)> {
     TRACK_IDS.iter().find(|t| t.0 == id).map(|t| (t.1, t.2))

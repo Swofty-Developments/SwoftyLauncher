@@ -1047,6 +1047,58 @@ fn pak_addons_keep_their_sets_under_load_order_names() {
     assert_eq!(built.files[1].src, one.join("paks/Track_P.pak"));
 }
 
+#[test]
+fn an_addon_with_a_track_of_its_own_id_is_treated_as_off_where_the_game_has_no_track_slots() {
+    let t = Tree::new("own-id-off");
+    t.addon("x_track.one", "track".into(), serde_json::Value::Null);
+    for ext in ["pak", "utoc", "ucas"] {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/x_track.one/paks/Track_P.{ext}"),
+            b"x",
+        );
+    }
+    t.file(
+        "data/games/f1_manager_24/addons/x_track.one/registry/track.json",
+        serde_json::json!({ "records": [{ "registry": "track", "key": "hanoi",
+            "data": { "slot": "new", "id": 34, "base": "bahrain", "name": "Hanoi" } }] })
+        .to_string()
+        .as_bytes(),
+    );
+    t.addon("y.two", "pak".into(), serde_json::Value::Null);
+    t.file("data/games/f1_manager_24/addons/y.two/paks/A.pak", b"a");
+    t.enable(&["x_track.one", "y.two"]);
+    let stock = FakeStock::pages();
+
+    let with = run_std(&t, &stock, &std_of(None));
+    assert!(
+        with.files.iter().any(|f| f.name.contains("x-track.one")),
+        "with track.slots its pak is placed"
+    );
+
+    let mut off = std_of(None);
+    off.own_ids_off = Some("track.slots isn't available on this game build".into());
+    let without = run_std(&t, &stock, &off);
+    let names: Vec<_> = without.files.iter().map(|f| f.name.as_str()).collect();
+    assert!(
+        !names.iter().any(|n| n.contains("x-track.one")),
+        "no track pak is placed: {names:?}"
+    );
+    assert!(names.iter().any(|n| n.contains("y.two")), "{names:?}");
+    assert!(
+        without
+            .lines
+            .iter()
+            .any(|l| l.starts_with("x_track.one: treated as off") && l.contains("Steam copy")),
+        "{:?}",
+        without.lines
+    );
+    assert!(
+        without.problems.is_empty(),
+        "never a refusal at Play: {:?}",
+        without.problems
+    );
+}
+
 fn fixture_db(t: &Tree) -> Vec<u8> {
     let path = t.0.join("fixture.db");
     let conn = rusqlite::Connection::open(&path).unwrap();

@@ -268,6 +268,12 @@ fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
+fn arm_known(build_dir: &Path, game: &Path, dist: Option<&Path>, built: &mut build::Built) -> Result<()> {
+    native::arm_with(build_dir, game, dist, built, |_| {
+        build_support::by_identity(553_445_376, 1_739_474_423)
+    })
+}
+
 fn idle() -> Vec<play::Running> {
     Vec::new()
 }
@@ -1372,7 +1378,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         native: asks.clone(),
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut built).unwrap();
     let names: Vec<&str> = built.files.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(
         names,
@@ -1393,12 +1399,35 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         built.warnings
     );
     assert!(
-        built
+        !built
             .warnings
             .iter()
             .any(|w| w.contains("not a build Swofty Std native knows")),
         "{:?}",
         built.warnings
+    );
+    let mut unknown = build::Built {
+        native: asks.clone(),
+        ..build::Built::default()
+    };
+    let other = t.0.join("build-unknown");
+    native::arm(&other, &game, Some(&dist), &mut unknown).unwrap();
+    assert!(
+        unknown.files.is_empty(),
+        "an exe the loader doesn't know gets neither version.dll nor swofty/native"
+    );
+    assert!(
+        !other.join("native").join(native::ARM_FILE).exists(),
+        "and no arm.json is left staged"
+    );
+    assert!(
+        unknown
+            .warnings
+            .iter()
+            .any(|w| w.contains("not a build Swofty Std native knows")
+                && w.contains("not placed in this copy")),
+        "{:?}",
+        unknown.warnings
     );
     assert!(
         built
@@ -1410,7 +1439,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
     );
 
     let mut none = build::Built::default();
-    native::arm(&build_dir, &game, Some(&dist), &mut none).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut none).unwrap();
     assert!(none.files.is_empty() && none.warnings.is_empty());
     assert!(
         !staged.exists(),
@@ -1421,7 +1450,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         native: asks.clone(),
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&t.0.join("nowhere")), &mut missing).unwrap();
+    arm_known(&build_dir, &game, Some(&t.0.join("nowhere")), &mut missing).unwrap();
     assert!(missing.files.is_empty());
     assert!(
         missing.warnings.iter().any(|w| w.contains("not installed")),
@@ -1435,7 +1464,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         native: asks,
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut clash).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut clash).unwrap();
     assert_eq!(clash.files.len(), 3);
     assert!(
         clash
@@ -1590,7 +1619,10 @@ fn play_places_native_writes_the_session_file_and_keeps_a_fresh_grant() {
         )
         .unwrap();
     // SAFETY: this test is the only one that sets the native folder variable.
-    unsafe { std::env::set_var(native::ENV, &dist) };
+    unsafe {
+        std::env::set_var(native::ENV, &dist);
+        std::env::set_var("SWOFTY_TEST_ANY_BUILD", "1");
+    }
     let host = |pid| FakeHost {
         asked: Vec::new(),
         running: Vec::new(),
@@ -2009,7 +2041,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         track_slots: vec![track_slot("Jerez", 30), track_slot("Autopolis", 29)],
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut built).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
     assert_eq!(arm.capabilities, ["track.slots", "track.ai_base"]);
     assert_eq!(
@@ -2030,7 +2062,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         native: vec![("swofty.tracks".to_owned(), vec!["track.slots".to_owned()])],
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut check_only).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut check_only).unwrap();
     let text = std::fs::read_to_string(&staged).unwrap();
     assert!(
         text.contains("track.slots") && !text.contains("track_slots"),
@@ -2042,7 +2074,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         track_slots: vec![track_slot("Autopolis", 29)],
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut unasked).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut unasked).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
     assert_eq!(
         arm.track_slots,
@@ -2055,7 +2087,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         track_slots: vec![track_slot("Autopolis", 29)],
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut alone).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut alone).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
     assert_eq!(arm.capabilities, ["track.slots", "track.ai_base"]);
     assert_eq!(arm.track_slots, [track_slot("Autopolis", 29)]);
@@ -2065,7 +2097,7 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         track_slots: vec![track_slot("Autopolis", 29), track_slot("Jerez", 29)],
         ..build::Built::default()
     };
-    native::arm(&build_dir, &game, Some(&dist), &mut bad).unwrap();
+    arm_known(&build_dir, &game, Some(&dist), &mut bad).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
     assert_eq!(arm.capabilities, ["track.slots"]);
     assert!(arm.track_slots.is_empty());
@@ -2527,7 +2559,7 @@ fn arm_no_longer_refuses_a_build_it_cannot_arm_the_tracks_for() {
         native: vec![("swofty.mp".to_owned(), vec!["race.read".to_owned()])],
         ..build::Built::default()
     };
-    native::arm(&t.0.join("build"), &game, Some(&dist(&t)), &mut built).unwrap();
+    arm_known(&t.0.join("build"), &game, Some(&dist(&t)), &mut built).unwrap();
     assert!(built.problems.is_empty());
 }
 
@@ -2633,4 +2665,77 @@ fn a_folder_without_the_game_exe_is_refused_naming_the_exe() {
     let err = crate::games::detect::add_folder(&mut config, DEF.info, &dir).unwrap_err();
     assert!(err.contains("F1Manager24.exe"), "{err}");
     assert!(config.game_folders.is_empty() && config.game_copies.is_empty());
+}
+
+fn epic_copy(t: &Tree) -> PathBuf {
+    let game = game(t);
+    let exe = native::exe(&game);
+    let mut pe = vec![0u8; 0x200];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe[0x88..0x8c].copy_from_slice(&1_700_000_000u32.to_le_bytes());
+    std::fs::write(&exe, pe).unwrap();
+    game
+}
+
+#[test]
+fn an_epic_copy_the_native_loader_does_not_know_can_not_take_tracks_of_their_own() {
+    let t = Tree::new("epic-no-slots");
+    let game = epic_copy(&t);
+    assert!(
+        native::own_ids_unavailable(&game),
+        "an unknown build has no track.slots"
+    );
+    assert_eq!(
+        build_support::check(&native::exe(&game)),
+        build_support::Support::Unsupported
+    );
+    let play = Play;
+    assert!(Launch::own_ids_unavailable(&play, &game));
+    assert!(
+        Launch::native_note(&play, &game).is_some_and(|n| n.contains("custom tracks need the Steam copy")
+            || n.contains("Custom tracks need the Steam copy"))
+    );
+    assert!(
+        !native::own_ids_unavailable(&t.0.join("nowhere")),
+        "an exe that can't be read says nothing"
+    );
+}
+
+#[test]
+fn the_launchers_native_files_and_the_empty_swofty_folder_come_out_on_remove_addon_files() {
+    let t = Tree::new("epic-restore");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = epic_copy(&t);
+    let win64 = native::win64_dir(&game);
+    let saved = t.0.join("saved/Paks");
+    let want = vec![
+        wanted(&t, "zzzz_swofty_P.pak", b"pak"),
+        wanted(&t, "@win64/version.dll", b"MZ loader"),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{}"),
+    ];
+    applied::apply(&store, &game, &saved, &want, "i").unwrap();
+    assert!(win64.join("swofty/native").is_dir());
+    applied::restore(&store, "i").unwrap();
+    assert!(!win64.join("version.dll").exists());
+    assert!(!win64.join("swofty/native").exists());
+    assert!(!win64.join("swofty").exists(), "the empty swofty folder goes too");
+    assert!(win64.join("F1Manager24.exe").is_file());
+}
+
+#[test]
+fn restore_leaves_a_swofty_folder_that_holds_a_file_the_launcher_did_not_place() {
+    let t = Tree::new("epic-restore-foreign");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = epic_copy(&t);
+    let win64 = native::win64_dir(&game);
+    let saved = t.0.join("saved/Paks");
+    let want = vec![wanted(&t, "@win64/swofty/native/arm.json", b"{}")];
+    applied::apply(&store, &game, &saved, &want, "i").unwrap();
+    std::fs::write(win64.join("swofty/notes.txt"), b"mine").unwrap();
+    applied::restore(&store, "i").unwrap();
+    assert!(!win64.join("swofty/native").exists());
+    assert_eq!(std::fs::read(win64.join("swofty/notes.txt")).unwrap(), b"mine");
 }

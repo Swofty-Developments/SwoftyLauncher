@@ -266,8 +266,20 @@ impl Shell {
                 .when(self.level_content(a), |d| {
                     d.child(crate::features::levels::level_content_tag(p))
                 })
-                .when(native, |d| d.child(native_badge(id, p))),
+                .when(native, |d| d.child(native_badge(id.clone(), p)))
+                .when(self.track_needs_steam(a), |d| {
+                    d.child(
+                        tag(tr("Needs the Steam copy"), p)
+                            .text_color(p.warning)
+                            .border_color(p.warning.opacity(0.5)),
+                    )
+                }),
         )
+    }
+
+    /// A track addon of the side game on show when its copy can't take tracks of an id of their own.
+    fn track_needs_steam(&self, a: &Addon) -> bool {
+        self.games.side().is_some_and(|s| s.no_own_ids) && a.kind.iter().any(|k| k == "track")
     }
 
     pub(super) fn browser_card(

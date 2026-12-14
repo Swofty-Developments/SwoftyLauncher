@@ -2675,3 +2675,58 @@ fn a_stand_in_is_made_only_for_an_id_a_save_races_and_only_then_is_native_asked(
         Some(&empty)
     ));
 }
+
+#[test]
+fn the_newest_career_naming_tracks_without_track_slots_is_found_moved_aside_and_put_back() {
+    let dir = Dir::new("unloadable");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "UPDATE Races SET TrackID = 34 WHERE RaceID = 151; UPDATE Races SET TrackID = 35 WHERE RaceID = 152;
+         INSERT INTO Races VALUES (153, 2025, 45742, 39, 0);",
+    );
+    let file = crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]);
+    dir.file("SaveGames/Autosave.sav", &file);
+    let root = dir.0.join("data");
+    let found = careers::unloadable(&root, &saves).expect("the career races at Hanoi, Hockenheim and Sepang");
+    assert_eq!(found.tracks, ["Hanoi (34)", "Hockenheim (35)", "Sepang (39)"]);
+    assert_eq!(found.save, saves.join("Autosave.sav"));
+
+    let aside = careers::move_aside(&root, &found.save).unwrap();
+    assert!(!found.save.exists(), "the game no longer sees the save");
+    assert_eq!(
+        std::fs::read(&aside.backup).unwrap(),
+        file,
+        "its whole copy is in the backups"
+    );
+    assert!(
+        aside
+            .backup
+            .starts_with(root.join(crate::games::f1_manager_24::saves::BACKUPS))
+    );
+    assert_eq!(careers::asides(&root), vec![aside.clone()]);
+    assert!(careers::unloadable(&root, &saves).is_none());
+
+    std::fs::write(&found.save, b"another save").unwrap();
+    assert!(
+        careers::restore_aside(&aside).is_err(),
+        "never over a save that is there"
+    );
+    std::fs::remove_file(&found.save).unwrap();
+    let said = careers::restore_aside(&aside).unwrap();
+    assert!(said.contains("is back in the saves folder"), "{said}");
+    assert_eq!(std::fs::read(&found.save).unwrap(), file);
+    assert!(aside.backup.is_file(), "the backup stays");
+    assert!(careers::asides(&root).is_empty());
+}
+
+#[test]
+fn a_career_that_races_only_the_games_own_tracks_is_not_offered_to_move_aside() {
+    let dir = Dir::new("unloadable-stock");
+    let db = career_db(&dir, "UPDATE Races SET TrackID = 16 WHERE RaceID = 151;");
+    dir.file(
+        "SaveGames/Autosave.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    assert!(careers::unloadable(&dir.0.join("data"), &dir.0.join("SaveGames")).is_none());
+}

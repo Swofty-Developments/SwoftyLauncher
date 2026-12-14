@@ -65,6 +65,7 @@ impl Shell {
             .maybe(start);
         std::iter::once(starting)
             .chain(self.settings_side_launch_option(side, cx))
+            .chain(self.settings_side_native_note(side))
             .chain(self.settings_side_kept_files(side, cx))
             .collect()
     }
@@ -122,6 +123,12 @@ impl Shell {
             SharedString::from(format!("settings-copy-{}", side.def.info.id)),
             choices,
         ))
+    }
+
+    /// Why the launcher places no native files in this copy, when it doesn't.
+    fn settings_side_native_note(&self, side: &Side) -> Option<Group> {
+        let why = side.native_note.clone()?;
+        Some(Group::new(tr("Native code")).row(SettingRow::new(tr("Not placed in this copy")).description(why)))
     }
 
     /// The Steam launch option Play sets for a Steam copy, with a way to take it back once set.
