@@ -908,10 +908,14 @@ define([], function () {
     }
 
     function playerState(live, m) {
+        if (m.spectator)
+            return { text: "SPECTATING", badge: "f1m-mp-badge-off" };
         if (!m.connected)
             return { text: "AWAY", badge: "f1m-mp-badge-off" };
         if (m.blocked)
             return { text: "BLOCKED", badge: "f1m-mp-badge-blocked" };
+        if (m.live && Array.isArray(m.live.missing) && m.live.missing.length)
+            return { text: "GAME NOT READY", badge: "f1m-mp-badge-blocked" };
         if (live.day && live.day.advancing)
             return { text: "SYNCING", badge: "f1m-mp-badge-sync" };
         if (m.ready)
@@ -1066,6 +1070,8 @@ define([], function () {
                     button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy }));
             }));
         var cars = c.myCars();
+        if (c.me() && c.me().spectator)
+            return h("div", { className: "f1m-mp-race" }, status);
         return h("div", { className: "f1m-mp-race" }, status,
             h("div", { className: "f1m-mp-row" },
                 RATES.map(function (r) {
@@ -1082,6 +1088,9 @@ define([], function () {
         if (!day || !me || day.advancing || (live.race && live.race.gate))
             return null;
         var host = !!me.host;
+        if (me.spectator)
+            return h("div", { className: "f1m-mp-banner" }, h("div", { className: "f1m-mp-status" },
+                "You are spectating: you see the days and the race. Your team plays on the host's side."));
         var others = c.waitingFor().filter(function (m) { return m.id !== me.id; });
         var names_ = names(others.map(function (m) { return m.name; }));
         var text;
@@ -1129,9 +1138,17 @@ define([], function () {
         if (live.phase !== 2)
             return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, "Starting the room's live game..."));
         var me = c.me();
+        var paused = live.paused ? h("div", { className: "f1m-mp-banner f1m-mp-banner-wait" },
+            h("div", { className: "f1m-mp-status" }, "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
+                String(live.paused.capability || "a capability") + ". The room waits for it."),
+            me && me.host && live.paused.member !== (me && me.id)
+                ? h("div", { className: "f1m-mp-row" }, button(h, "ADVANCE WITHOUT " + String(live.paused.name || "THEM").toUpperCase(),
+                    function () { c.act("advance", { without: [live.paused.member] }); }, { off: !!c.busy, light: true }))
+                : null) : null;
         return h("div", { className: "f1m-mp-live" },
             live.host_left ? h("div", { className: "f1m-mp-error" }, "The host left the room. It waits for them; their game picks up where it was when they come back.") : null,
             dayMoment(h, c, live),
+            paused,
             playersPanel(h, c, room, live),
             waitBanner(h, c, live),
             racePanel(h, c, live),
@@ -1219,6 +1236,91 @@ define([], function () {
         return null;
     }
 
+    function towerRows() {
+        if (typeof document === "undefined" || !document.querySelectorAll)
+            return [];
+        var out = [];
+        var rows = document.querySelectorAll(".RaceStandingsRow_root");
+        for (var i = 0; i < rows.length; i++) {
+            var el = rows[i];
+            var m = /(?:^|\s)team(\d+)(?=\s|$)/.exec(String(el.className || ""));
+            var pos = el.querySelector(".RaceStandingsRow_positionLabel, .RaceStandingsRow_position");
+            var name = el.querySelector(".RaceStandingsRow_name");
+            out.push({ el: el, team: m ? Number(m[1]) : null, pos: pos ? String(pos.textContent || "").trim() : "", code: name ? String(name.textContent || "").trim() : "", name: name });
+        }
+        return out;
+    }
+
+    function tagLayer() {
+        var el = document.getElementById("f1m-mp-tags");
+        if (!el) {
+            el = document.createElement("div");
+            el.id = "f1m-mp-tags";
+            el.className = "f1m-mp-tags";
+            document.body.appendChild(el);
+        }
+        return el;
+    }
+
+    function paintTags(c) {
+        var layer = tagLayer();
+        layer.textContent = "";
+        var live = c.live();
+        if (!live)
+            return;
+        var byTeam = {};
+        (live.members || []).forEach(function (m) {
+            if (typeof m.team === "number" && !m.spectator)
+                byTeam[m.team] = m;
+        });
+        towerRows().forEach(function (r) {
+            var m = r.team !== null ? byTeam[r.team] : null;
+            if (!m || !r.el.getBoundingClientRect)
+                return;
+            var box = (r.name || r.el).getBoundingClientRect();
+            if (!box.height)
+                return;
+            var tag = document.createElement("div");
+            tag.className = "f1m-mp-tag" + (m.connected ? "" : " f1m-mp-tag-off");
+            tag.textContent = m.name;
+            tag.style.left = Math.round(box.right + 6) + "px";
+            tag.style.top = Math.round(box.top + (box.height - 14) / 2) + "px";
+            layer.appendChild(tag);
+        });
+    }
+
+    Client.prototype.tick = function () {
+        var live = this.live();
+        var session = live && live.race && typeof live.race.session === "string" ? live.race.session : null;
+        if (session) {
+            this.sessionOn = session;
+            var rows = towerRows().map(function (r) { return { pos: r.pos, code: r.code, team: r.team }; });
+            if (rows.length)
+                this.snap = rows;
+        } else if (this.sessionOn && this.snap) {
+            this.recap = { session: this.sessionOn, rows: this.snap, at: Date.now(), dismissed: false };
+            this.sessionOn = null;
+            this.snap = null;
+        }
+        if (live)
+            paintTags(this);
+    };
+
+    function recapCards(h, c) {
+        var r = c.recap;
+        var live = c.live();
+        if (!r || r.dismissed || !live)
+            return null;
+        return (live.members || []).filter(function (m) { return !m.spectator && typeof m.team === "number"; }).map(function (m) {
+            var best = r.rows.filter(function (x) { return x.team === m.team; })[0];
+            return h("div", { key: "recap-" + m.id, className: "f1m-mp-recap" },
+                h("div", { className: "f1m-mp-toast-kind" }, "RESULTS · " + String(r.session).toUpperCase()),
+                h("div", { className: "f1m-mp-toast-title" }, m.name + " · " + teamName(c.doc.room, m.team)),
+                h("div", { className: "f1m-mp-toast-text" }, best ? "Best finish P" + best.pos.replace(/^P/i, "") + " with " + best.code : "No car in the standings."),
+                h("div", { className: "f1m-mp-row" }, button(h, "DISMISS", function () { r.dismissed = true; }, { light: true })));
+        }).filter(Boolean);
+    }
+
     function Strip(props) {
         var std = props.std;
         var h = std.h;
@@ -1246,7 +1348,7 @@ define([], function () {
     }
 
     var KIND_LABEL = { fia: "FIA", offer: "OFFER", chat: "CHAT", info: "NOTICE", warn: "WARNING", ready: "READY" };
-    var NOTICE_KIND = { deadline: "info", host_edit: "info", member: "info", host: "warn", fallback: "warn", order_refused: "warn", parts: "warn", stuck: "warn" };
+    var NOTICE_KIND = { deadline: "info", host_edit: "info", member: "info", host: "warn", order_refused: "warn", parts: "warn", stuck: "warn", paused: "warn" };
 
     function createToasts(clock) {
         var tick = typeof clock === "function" ? clock : function () { return Date.now(); };
@@ -1306,9 +1408,10 @@ define([], function () {
         var h = props.std.h;
         var c = client;
         var list = TOASTS.list();
-        if (!list.length)
+        var recaps = c ? recapCards(h, c) : null;
+        if (!list.length && !(recaps && recaps.length))
             return null;
-        return h("div", { className: "f1m-mp-toasts" }, list.map(function (t) {
+        return h("div", { className: "f1m-mp-toasts" }, (recaps || []).concat(list.map(function (t) {
             var member = t.team !== null && c && c.teamModule ? h(c.teamModule.TeamLogoSmall, { team: t.team, rootClassName: "f1m-mp-logo" }) : null;
             return h("div", { key: t.id, className: "f1m-mp-toast f1m-mp-toast-" + t.kind + (t.team !== null ? " f1m-mp-toast-team" : ""),
                 style: t.team !== null ? { borderLeftColor: "var(--team" + t.team + ")" } : null },
@@ -1322,7 +1425,7 @@ define([], function () {
                         return button(h, a.label, function () { TOASTS.act(t.id, a.id); }, {});
                     }),
                     button(h, "DISMISS", function () { TOASTS.dismiss(t.id); }, { light: true })));
-        }));
+        })));
     }
 
     return {
@@ -1346,6 +1449,7 @@ define([], function () {
                 }, function () { return null; });
             std.ui.mount("hub.top", Strip, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
+            std.every(REDRAW_MS, function () { if (client) client.tick(); });
             std.ui.mount("hub.top", Toasts, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
