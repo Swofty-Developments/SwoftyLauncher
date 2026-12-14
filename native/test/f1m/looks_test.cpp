@@ -504,19 +504,157 @@ void busy_with_a_live_car()
     std::string out;
     uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
     Status st = l.apply(set_json(), &out);
-    expect(st.code == Code::busy && has(st.reason, "BP_BaseCar2022_Actor_C_0") && s.stock() && !l.applied(),
-           "a live car blocks the apply and nothing is written: " + text(st));
+    expect(st.ok() && l.pending() && !l.applied() && s.stock() && has(out, "\"pending\":true"),
+           "a live car makes the set pending and nothing is written: " + text(st));
     s.w.item_flags(car, 1u << 21);
     st = l.apply(set_json(), &out);
-    expect(st.code == Code::busy && s.stock(), "no item flag makes a car invisible to the guard (garbage bit): " + text(st));
+    expect(st.ok() && l.pending() && s.stock(), "no item flag makes a car invisible to the guard (garbage bit): " + text(st));
     s.w.item_flags(car, 1u << 23);
     st = l.apply(set_json(), &out);
-    expect(st.code == Code::busy && s.stock(), "nor the clustered-reachable bit 23 a live car can carry: " + text(st));
+    expect(st.ok() && l.pending() && s.stock(), "nor the clustered-reachable bit 23 a live car can carry: " + text(st));
     s.w.item_flags(car, 0);
     uintptr_t comp = s.w.object(s.controller_bp, "BP_CarMaterialController_C_3");
     st = l.apply(set_json(), &out);
-    expect(st.code == Code::busy && has(st.reason, "BP_CarMaterialController_C_3") && s.stock(), "a live material controller blocks it too");
+    expect(st.ok() && l.pending() && s.stock(), "a live material controller blocks it too");
     (void)comp;
+}
+
+struct Logged {
+    std::vector<std::string> lines;
+    size_t count(const std::string &what) const
+    {
+        size_t n = 0;
+        for (const auto &l : lines)
+            n += l.find(what) != std::string::npos;
+        return n;
+    }
+};
+
+void pending_applies_at_zero()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    uintptr_t comp = s.w.object(s.controller_bp, "BP_CarMaterialController_C_3");
+    Status st = l.apply(set_json(), &out);
+    expect(st.ok() && l.pending() && has(out, "\"pending\":true") && s.stock() && s.w.calls == 0, "set with cars alive loads nothing, writes nothing and is pending: " + out);
+    expect(has(l.status_json(), "\"state\":\"pending\""), "status says pending");
+    for (int64_t t = 1000; t < 4000; t += 100)
+        l.tick(t);
+    expect(l.pending() && s.stock() && s.w.calls == 0, "ticks with cars alive change nothing");
+    expect(log.count("census") == 3, "one census line per second while pending (" + std::to_string(log.count("census")) + ")");
+    s.w.free_object(car);
+    l.tick(4100);
+    expect(l.pending() && s.stock(), "one car left: still pending");
+    s.w.free_object(comp);
+    l.tick(4150);
+    expect(l.pending() && s.stock(), "a tick inside the check interval does not count");
+    l.tick(4300);
+    expect(!l.pending() && l.applied() && !s.stock() && has(l.status_json(), "\"state\":\"applied\""), "the first tick with zero alive applies the set");
+    expect(log.count("pending: applied") == 1, "one line says it applied");
+    l.tick(9000);
+    expect(log.count("pending: applied") == 1, "nothing more once applied");
+    l.restore(&out);
+    expect(s.stock() && has(l.status_json(), "\"state\":\"none\""), "restore puts stock back");
+}
+
+void pending_expires()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    expect(l.apply(set_json(), &out).ok() && l.pending(), "pending");
+    for (int64_t t = 0; t < looks::PENDING_TIMEOUT_MS - 200; t += 100)
+        l.tick(t);
+    expect(l.pending(), "still pending before the timeout");
+    l.tick(looks::PENDING_TIMEOUT_MS + 100);
+    std::string status = l.status_json();
+    expect(!l.pending() && !l.applied() && s.stock() && s.w.calls == 0, "expired: no writes, no game calls");
+    expect(has(status, "\"state\":\"expired\"") && has(status, "cars never reached zero (min 2)"), "status says why: " + status);
+    expect(log.count("pending: expired") == 1, "exactly one line says why it expired (" + std::to_string(log.count("pending: expired")) + ")");
+    size_t lines = log.lines.size();
+    l.tick(looks::PENDING_TIMEOUT_MS + 5000);
+    expect(log.lines.size() == lines && s.stock(), "nothing more after it expired");
+}
+
+void pending_count_min_tracks()
+{
+    Scene s;
+    Looks l = s.make();
+    std::string out;
+    uintptr_t a = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    l.apply(set_json(), &out);
+    s.w.free_object(a);
+    l.tick(100);
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_2");
+    s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_3");
+    l.tick(300);
+    l.tick(looks::PENDING_TIMEOUT_MS + 300);
+    expect(has(l.status_json(), "(min 1)") && s.stock(), "the minimum alive count seen is reported: " + l.status_json());
+}
+
+void restore_clears_pending()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    l.apply(set_json(), &out);
+    Status st = l.restore(&out);
+    expect(st.ok() && !l.pending() && s.stock() && has(l.status_json(), "\"state\":\"cancelled\""), "restore (what the menu and unload call) drops the pending set");
+    expect(log.count("pending: dropped") == 1, "exactly one line says why");
+    s.w.free_object(car);
+    l.tick(1000);
+    l.tick(2000);
+    expect(!l.applied() && s.stock() && s.w.calls == 0, "a dropped set never applies, even at zero cars");
+    expect(log.count("pending:") == log.count("pending: set") + 1, "and logs nothing more");
+}
+
+void second_set_replaces_pending()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    l.apply(set_json(), &out);
+    std::string second = set_json();
+    second.replace(second.find("\"2021\""), 6, "\"2022\"");
+    expect(l.apply(second, &out).ok() && l.pending() && has(l.status_json(), "\"pending_set\":\"2022\""), "the second set is the pending one");
+    expect(log.count("pending: dropped set 2021") == 1 && has(log.lines.size() > 1 ? log.lines[1] : "", "replaced by set 2022"), "the first one is logged as replaced, once");
+    s.w.free_object(car);
+    l.tick(1000);
+    std::string status = l.status_json();
+    expect(l.applied() && has(status, "\"set\":\"2022\"") && log.count("pending: applied") == 1, "only the second applies, once: " + status);
+    expect(log.count("pending: applied set 2021") == 0, "the first never applies");
+}
+
+void menu_return_drops_pending()
+{
+    Scene s;
+    Looks l = s.make();
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    l.apply(set_json(), &out);
+    expect(l.pending(), "pending before the menu");
+    s.w.free_object(car);
+    Status st = l.restore(&out);
+    l.tick(1000);
+    expect(st.ok() && !l.pending() && !l.applied() && s.stock() && s.w.calls == 0, "the menu's restore drops the pending set and a later zero count writes nothing");
+    expect(has(l.status_json(), "cancelled by restore"), "status says why");
+    l.apply(set_json(), &out);
+    expect(l.applied() && !l.pending(), "with no cars alive a set applies at once");
 }
 
 void failures_leave_stock()
@@ -640,6 +778,12 @@ int main()
     second_set_restores_first();
     refusals();
     busy_with_a_live_car();
+    pending_applies_at_zero();
+    pending_expires();
+    pending_count_min_tracks();
+    restore_clears_pending();
+    second_set_replaces_pending();
+    menu_return_drops_pending();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

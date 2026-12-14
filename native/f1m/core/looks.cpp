@@ -7,6 +7,8 @@
 
 #include <swofty/json.hpp>
 
+#include "status.hpp"
+
 namespace f1m {
 
 namespace {
@@ -127,16 +129,12 @@ std::string soft_text(const Reflection &r, const uint8_t *names)
 
 } // namespace
 
-Status Looks::apply(std::string_view json, std::string *result)
+Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out)
 {
-    swofty::json::Error err;
-    const swofty::json::Value in = swofty::json::parse(json, &err);
     const auto *list = in["writes"].if_array();
     if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES || !in["set"].is_string())
-        return Status::refused(
-            "a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
-            std::to_string(looks::MAX_WRITES) + " writes");
-    std::vector<Write> writes;
+        return Status::refused("a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
+                               std::to_string(looks::MAX_WRITES) + " writes");
     for (const auto &w : *list) {
         Write x{std::string(w["class"].as_string()), std::string(w["property"].as_string()), std::string(w["asset"].as_string()),
                 std::string(w["class_asset"].as_string()), w["exact"].as_bool()};
@@ -145,9 +143,142 @@ Status Looks::apply(std::string_view json, std::string *result)
             (!x.class_asset.empty() && !path_ok(x.class_asset, "/Game/")))
             return Status::refused("a write is {\"class\": \"<name>\", \"property\": \"<name>\", \"asset\": \"" +
                                    std::string(looks::ASSET_ROOT) + "<year>/...\"}: " + x.cls + "." + x.property);
-        writes.push_back(std::move(x));
+        out->push_back(std::move(x));
     }
+    return Status::good();
+}
 
+size_t Looks::count_alive(const std::vector<Write> &writes, std::string *names) const
+{
+    std::map<uintptr_t, bool> match;
+    std::set<std::string> found;
+    int32_t n = r_.count();
+    for (int32_t i = 0; i < n; i++) {
+        uintptr_t obj = r_.object(i);
+        uintptr_t cls = r_.class_of(obj);
+        if (!obj || !cls || (r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)))
+            continue;
+        auto it = match.find(cls);
+        if (it == match.end()) {
+            bool m = false;
+            for (const auto &w : writes)
+                m = m || (w.exact ? r_.object_name(cls) == w.cls : r_.derives_from(cls, w.cls));
+            it = match.emplace(cls, m).first;
+        }
+        if (it->second)
+            found.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
+    }
+    if (names) {
+        int shown = 0;
+        for (const auto &a : found)
+            if (shown++ < 4)
+                *names += (names->empty() ? "" : ", ") + a;
+    }
+    return found.size();
+}
+
+void Looks::note(const std::string &line) const
+{
+    if (log_)
+        log_("career.looks pending: " + line);
+}
+
+Status Looks::apply(std::string_view json, std::string *result)
+{
+    swofty::json::Error err;
+    const swofty::json::Value in = swofty::json::parse(json, &err);
+    std::vector<Write> writes;
+    Status st = parse(in, &writes);
+    if (!st.ok())
+        return st;
+    std::string names;
+    size_t alive = count_alive(writes, &names);
+    if (alive == 0) {
+        if (pending_)
+            drop("replaced by an immediate set");
+        return apply_now(in, std::move(writes), result);
+    }
+    if (pending_)
+        drop("replaced by set " + std::string(in["set"].as_string()));
+    pending_ = true;
+    pending_json_ = std::string(json);
+    pending_set_ = std::string(in["set"].as_string());
+    pending_writes_ = std::move(writes);
+    pending_at_ms_ = 0;
+    last_check_ms_ = last_census_ms_ = 0;
+    min_alive_ = alive;
+    state_ = "pending";
+    reason_.clear();
+    swofty::json::Object o;
+    o["pending"] = true;
+    o["set"] = pending_set_;
+    o["alive"] = static_cast<int64_t>(alive);
+    *result = swofty::json::dump(swofty::json::Value(std::move(o)));
+    note("set " + pending_set_ + " waits for no cars (" + std::to_string(alive) + " alive: " + names + ")");
+    return Status::good();
+}
+
+void Looks::drop(const std::string &why)
+{
+    if (!pending_)
+        return;
+    note("dropped set " + pending_set_ + ": " + why);
+    state_ = "cancelled";
+    reason_ = why;
+    pending_ = false;
+    pending_json_.clear();
+    pending_writes_.clear();
+}
+
+void Looks::tick(int64_t now_ms)
+{
+    if (!pending_)
+        return;
+    if (!pending_at_ms_)
+        pending_at_ms_ = now_ms;
+    if (last_check_ms_ && now_ms - last_check_ms_ < looks::CHECK_MS)
+        return;
+    last_check_ms_ = now_ms;
+    std::string names;
+    size_t alive = count_alive(pending_writes_, &names);
+    min_alive_ = std::min(min_alive_, alive);
+    if (alive == 0) {
+        std::string result;
+        swofty::json::Error err;
+        const swofty::json::Value in = swofty::json::parse(pending_json_, &err);
+        std::vector<Write> writes = std::move(pending_writes_);
+        std::string set = pending_set_;
+        pending_ = false;
+        pending_json_.clear();
+        Status st = apply_now(in, std::move(writes), &result);
+        if (st.ok()) {
+            state_ = "applied";
+            reason_.clear();
+            note("applied set " + set + " at no cars " + result);
+        } else {
+            state_ = "expired";
+            reason_ = "apply at no cars " + text(st);
+            note("expired set " + set + ": " + reason_);
+        }
+        return;
+    }
+    if (!last_census_ms_ || now_ms - last_census_ms_ >= 1000) {
+        last_census_ms_ = now_ms;
+        note("census: " + std::to_string(alive) + " alive (min " + std::to_string(min_alive_) + "): " + names);
+    }
+    if (now_ms - pending_at_ms_ >= looks::PENDING_TIMEOUT_MS) {
+        std::string set = pending_set_;
+        state_ = "expired";
+        reason_ = "cars never reached zero (min " + std::to_string(min_alive_) + ")";
+        pending_ = false;
+        pending_json_.clear();
+        pending_writes_.clear();
+        note("expired set " + set + ": " + reason_);
+    }
+}
+
+Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, std::string *result)
+{
     conv_ = r_.find_function("KismetStringLibrary", "Conv_StringToName");
     conv_cdo_ = r_.find_object("KismetStringLibrary", "Default__KismetStringLibrary");
     load_ = r_.find_function("KismetSystemLibrary", "LoadAsset_Blocking");
@@ -318,6 +449,8 @@ Status Looks::apply(std::string_view json, std::string *result)
         return Status::failed("a write did not read back; the " + std::to_string(done) + " before it are put back");
     }
     applied_ = true;
+    state_ = "applied";
+    reason_.clear();
     set_ = std::string(in["set"].as_string());
     writes_ = std::move(writes);
     targets_ = std::move(targets);
@@ -434,6 +567,9 @@ void Looks::put_back(std::string *drift, std::vector<std::string> *failed)
 Status Looks::restore(std::string *result)
 {
     bool was = applied_;
+    if (state_ == "applied")
+        state_.clear();
+    drop("cancelled by restore");
     std::string drift;
     std::vector<std::string> failed;
     put_back(&drift, &failed);
@@ -537,6 +673,13 @@ std::string Looks::status_json()
     swofty::json::Object o;
     o["applied"] = applied_;
     o["set"] = set_;
+    o["state"] = pending_ ? std::string("pending") : state_.empty() ? std::string("none") : state_;
+    o["pending"] = pending_;
+    if (pending_) {
+        o["pending_set"] = pending_set_;
+        o["min_alive"] = static_cast<int64_t>(min_alive_);
+    }
+    o["reason"] = reason_;
     swofty::json::Array arr;
     for (size_t w = 0; w < writes_.size(); w++) {
         int64_t count = 0;

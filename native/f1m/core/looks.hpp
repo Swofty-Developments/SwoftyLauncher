@@ -1,9 +1,12 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <swofty/json.hpp>
 
 #include "platform.hpp"
 #include "status.hpp"
@@ -28,6 +31,7 @@ inline constexpr size_t MAX_WRITES = 64;
 // FSoftObjectPath: FTopLevelAssetPath (package FName, asset FName), then the sub path FString. A TSoftObjectPtr puts a
 // weak pointer (8 bytes) before it.
 inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
+inline constexpr int64_t CHECK_MS = 100, PENDING_TIMEOUT_MS = 120000;
 } // namespace looks
 
 class Looks {
@@ -38,6 +42,11 @@ public:
     // failed (nothing written, anything written put back) when a class, property or asset is missing or a read-back
     // differs.
     Status apply(std::string_view json, std::string *result);
+    // Called on every engine tick: while a set is pending, counts the live instances (every CHECK_MS), applies on the
+    // first count of zero, expires after PENDING_TIMEOUT_MS. now_ms is any steady clock.
+    void tick(int64_t now_ms);
+    bool pending() const { return pending_; }
+    void on_log(std::function<void(const std::string &)> f) { log_ = std::move(f); }
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
     // only changes what the next spawn reads.
     Status restore(std::string *result);
@@ -69,6 +78,11 @@ private:
         std::string stock_name, stock_class, stock_path;
     };
 
+    static Status parse(const swofty::json::Value &in, std::vector<Write> *out);
+    size_t count_alive(const std::vector<Write> &writes, std::string *names) const;
+    Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, std::string *result);
+    void drop(const std::string &why);
+    void note(const std::string &line) const;
     bool call(uintptr_t object, uintptr_t function, std::vector<uint8_t> &params);
     bool fname(const std::string &text, uint64_t *out);
     uintptr_t load(const std::string &path, std::string *why, bool ours = true);
@@ -92,6 +106,12 @@ private:
     std::string set_;
     std::vector<Write> writes_;
     std::vector<Target> targets_;
+    bool pending_ = false;
+    std::string pending_json_, pending_set_, state_, reason_;
+    std::vector<Write> pending_writes_;
+    int64_t pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
+    size_t min_alive_ = 0;
+    std::function<void(const std::string &)> log_;
 };
 
 } // namespace f1m
