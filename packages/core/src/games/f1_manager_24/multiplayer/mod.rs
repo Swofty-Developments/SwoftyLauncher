@@ -956,7 +956,8 @@ impl Client {
 
     /// Reports this computer's live-ready check for the room, the launcher's `live.report`.
     pub fn live_report(&self, here: &Here, report: &report::Report) -> Result<(), String> {
-        self.call("live.report", json!({ "here": here, "live": report })).map(drop)
+        self.call("live.report", json!({ "here": here, "live": report }))
+            .map(drop)
     }
 
     /// The host's advance without `member`: the days, or the session start, go on without them.

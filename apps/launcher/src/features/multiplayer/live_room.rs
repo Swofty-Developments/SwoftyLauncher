@@ -423,6 +423,33 @@ impl Shell {
             .into_any_element()
     }
 
+    /// The pre-launch check: each seated player's game passes the live check, or the lines of what it lacks. The
+    /// host's Launch stays off until nothing is refused; the same lines are the session start's refusal.
+    pub(super) fn manager_live_ready(&self, page: Option<&LivePage>, p: Palette) -> Option<AnyElement> {
+        let page = page.filter(|g| g.race.is_none())?;
+        let refusals = page.launch_refusals();
+        let card = rail_card(tr("READY TO LAUNCH"), p);
+        let card = match refusals.is_empty() {
+            true => card.child(hint(
+                tr("Every player's game passes the live check. Launch is on."),
+                p,
+            )),
+            false => card
+                .children(refusals.into_iter().map(|line| {
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(17.))
+                        .text_color(p.warning)
+                        .child(line)
+                }))
+                .child(hint(
+                    tr("Launch stays off until every player passes the live check."),
+                    p,
+                )),
+        };
+        Some(card.into_any_element())
+    }
+
     /// The host's controls over the players: advance without a player the days or the session wait for.
     pub(super) fn manager_live_host(
         &self,

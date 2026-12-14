@@ -924,6 +924,20 @@ pub(crate) fn before_start(
     token: Option<&str>,
 ) -> Result<(), String> {
     let client = mp::loaded();
+    if let Some(c) = client.as_ref().filter(|c| c.room().is_some_and(|r| r.host)) {
+        let refusals = c
+            .live()
+            .live
+            .map(|page| page.launch_refusals())
+            .unwrap_or_default();
+        if !refusals.is_empty() {
+            return Err(format!(
+                "{}: {}",
+                tr("The room can't start yet"),
+                refusals.join("; ")
+            ));
+        }
+    }
     let set: Vec<AddonAt> = client
         .as_ref()
         .and_then(|c| c.room())

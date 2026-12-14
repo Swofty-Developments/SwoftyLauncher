@@ -119,6 +119,26 @@ impl LivePage {
         self.members.iter().find(|m| m.id == id)
     }
 
+    /// Why the host's session start is refused, one line per player whose live-ready check doesn't pass, in the
+    /// engine's words (`Ari: race.control (unavailable)`, `Ari: no live report yet`). Empty when everyone is ready.
+    pub fn launch_refusals(&self) -> Vec<String> {
+        self.members
+            .iter()
+            .filter(|m| !m.spectator)
+            .filter_map(|m| {
+                let why = match (&m.live, &m.blocked) {
+                    (_, Some(reason)) => reason.clone(),
+                    (None, None) => "no live report yet".to_owned(),
+                    (Some(check), None) if !check.missing.is_empty() => {
+                        format!("{} (unavailable)", check.missing.join(", "))
+                    }
+                    _ => return None,
+                };
+                Some(format!("{}: {why}", m.name))
+            })
+            .collect()
+    }
+
     /// The state of the seat of `member`.
     pub fn seat(&self, member: &PageMember) -> Seat {
         let gate = self.race.as_ref().and_then(|r| r.gate.as_ref());
@@ -152,6 +172,30 @@ impl LivePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launch_is_refused_for_each_player_whose_check_does_not_pass() {
+        let mut ready = member("u-ari");
+        ready.live = Some(Check { missing: vec![] });
+        let mut lacking = member("u-bo");
+        lacking.live = Some(Check {
+            missing: vec!["race.control".into(), "race.puppet".into()],
+        });
+        let silent = member("u-cy");
+        let mut spectating = member("u-di");
+        spectating.spectator = true;
+        let page = LivePage {
+            members: vec![ready, lacking, silent, spectating],
+            ..LivePage::default()
+        };
+        assert_eq!(
+            page.launch_refusals(),
+            vec![
+                "U-BO: race.control, race.puppet (unavailable)",
+                "U-CY: no live report yet"
+            ]
+        );
+    }
 
     fn member(id: &str) -> PageMember {
         PageMember {

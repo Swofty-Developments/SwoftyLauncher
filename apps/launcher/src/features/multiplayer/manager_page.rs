@@ -557,6 +557,7 @@ impl Shell {
         v_flex()
             .gap(px(16.))
             .child(self.manager_live_card(room, page, p, cx))
+            .children(self.manager_live_ready(page, p))
             .children(reopen)
             .children(missing)
             .children(editing)
