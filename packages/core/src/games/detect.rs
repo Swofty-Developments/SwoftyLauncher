@@ -55,6 +55,13 @@ impl Detect for ByStores {
     fn find(&self, info: &'static GameInfo, probe: &Probe<'_>) -> Vec<Found> {
         let mut out: Vec<Found> = Vec::new();
         let has_exe = |dir: &Path| info.exes.iter().any(|e| dir.join(e).is_file());
+        let mut folders = probe
+            .config
+            .game_folders
+            .get(info.id)
+            .cloned()
+            .unwrap_or_default();
+        folders.retain(|d| holds_exe(info, d));
         for store in info.stores {
             match *store {
                 StoreId::Steam { app_id } => {
@@ -62,31 +69,65 @@ impl Detect for ByStores {
                         if let Some(g) = steam::find_app_in(root, app_id)
                             && has_exe(&g.dir)
                         {
-                            push(&mut out, info.game, g.dir, *store, g.build_id);
+                            push(&mut out, info.game, g.dir, Some(*store), g.build_id);
                         }
                     }
                 }
                 StoreId::Epic { exe } => {
                     for dir in epic_installs(&probe.epic_manifests, exe) {
-                        push(&mut out, info.game, dir, *store, None);
+                        push(&mut out, info.game, dir, Some(*store), None);
                     }
                     for app in super::heroic::apps(&probe.legendary_installs, exe) {
-                        push(&mut out, info.game, app.dir, *store, None);
+                        push(&mut out, info.game, app.dir, Some(*store), None);
                     }
                 }
                 StoreId::EaApp { .. } => {}
             }
         }
+        for dir in folders {
+            push(&mut out, info.game, dir, None, None);
+        }
         out
     }
 }
 
-fn push(out: &mut Vec<Found>, game: GameId, dir: PathBuf, store: StoreId, build_id: Option<u64>) {
+/// Where a game's exe can be under an install folder: at its root, or in the game's `Binaries/Win64`, bare or in the
+/// folder named for the game.
+const EXE_PLACES: [&str; 3] = ["", "Binaries/Win64", "F1Manager24/Binaries/Win64"];
+
+/// Whether `dir` holds one of the game's exes at its root or under `Binaries/Win64`.
+pub fn holds_exe(info: &GameInfo, dir: &Path) -> bool {
+    info.exes.iter().any(|e| holds_named(dir, e))
+}
+
+fn holds_named(dir: &Path, exe: &str) -> bool {
+    EXE_PLACES.iter().any(|p| dir.join(p).join(exe).is_file())
+}
+
+/// Adds `dir` to the folders of `info`'s game the player added by hand and makes it the copy Play uses, when it holds
+/// the game's exe; the error names the file expected.
+pub fn add_folder(config: &mut Config, info: &GameInfo, dir: &Path) -> Result<(), String> {
+    if !holds_exe(info, dir) {
+        return Err(format!(
+            "{} is not in {}",
+            info.exes.first().copied().unwrap_or("the game's exe"),
+            dir.display()
+        ));
+    }
+    let list = config.game_folders.entry(info.id.to_owned()).or_default();
+    if !list.iter().any(|d| same_dir(d, dir)) {
+        list.push(dir.to_path_buf());
+    }
+    config.game_copies.insert(info.id.to_owned(), dir.to_path_buf());
+    Ok(())
+}
+
+fn push(out: &mut Vec<Found>, game: GameId, dir: PathBuf, store: Option<StoreId>, build_id: Option<u64>) {
     if !out.iter().any(|f| same_dir(&f.dir, &dir)) {
         out.push(Found {
             game,
             dir,
-            store: Some(store),
+            store,
             build_id,
         });
     }
@@ -182,7 +223,8 @@ fn epic_item(path: &Path, exe: &str) -> Option<EpicApp> {
     let item: Item = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     let launch = PathBuf::from(item.launch_executable.replace('\\', "/"));
     let named = launch.file_name()?.to_str()?.eq_ignore_ascii_case(exe);
-    (named && item.install_location.join(&launch).is_file()).then_some(EpicApp {
+    let launched = named && item.install_location.join(&launch).is_file();
+    (launched || holds_named(&item.install_location, exe)).then_some(EpicApp {
         dir: item.install_location,
         namespace: item.catalog_namespace,
         item: item.catalog_item_id,

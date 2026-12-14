@@ -2552,3 +2552,85 @@ fn stand_ins_are_left_out_with_a_log_line_when_own_ids_are_off() {
     );
     assert_eq!(build::standins_to_build(&[], Some("why")), (Vec::new(), None));
 }
+
+fn epic_item(t: &Tree, dir: &Path, launch: &str) {
+    let item = serde_json::json!({ "InstallLocation": dir, "LaunchExecutable": launch });
+    t.file("Manifests/f1m.item", item.to_string().as_bytes());
+}
+
+#[test]
+fn an_epic_item_naming_another_exe_falls_back_to_the_exe_in_the_install_folder() {
+    let t = Tree::new("epic-fallback");
+    let dir = t.0.join("Epic/F1Manager2024");
+    t.file(
+        "Epic/F1Manager2024/F1Manager24/Binaries/Win64/F1Manager24.exe",
+        b"MZ",
+    );
+    epic_item(
+        &t,
+        &dir,
+        "F1Manager24/Binaries/Win64/F1Manager24-Win64-Shipping.exe",
+    );
+    let config = Config::default();
+    let found = DEF.find(&probe(&config, &[], &[t.0.join("Manifests")]));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].dir, dir);
+}
+
+#[test]
+fn an_epic_item_with_no_game_exe_in_its_folder_is_not_a_copy() {
+    let t = Tree::new("epic-empty");
+    let dir = t.0.join("Epic/F1Manager2024");
+    t.file("Epic/F1Manager2024/readme.txt", b"x");
+    epic_item(&t, &dir, "F1Manager24.exe");
+    let config = Config::default();
+    assert!(
+        DEF.find(&probe(&config, &[], &[t.0.join("Manifests")]))
+            .is_empty()
+    );
+}
+
+#[test]
+fn settings_and_play_find_the_same_epic_only_copy() {
+    let t = Tree::new("epic-same");
+    let dir = t.0.join("Epic/F1Manager2024");
+    t.file("Epic/F1Manager2024/F1Manager24.exe", b"MZ");
+    epic_item(&t, &dir, "F1Manager24.exe");
+    let config = Config::default();
+    let p = probe(&config, &[], &[t.0.join("Manifests")]);
+    let settings_copies = DEF.find(&p);
+    let settings_copy = crate::games::detect::play_copy(&settings_copies, None).cloned();
+    assert_eq!(settings_copy.as_ref().map(|f| &f.dir), Some(&dir));
+    assert_eq!(DEF.play_copy_in(&p), settings_copy);
+}
+
+#[test]
+fn a_folder_added_by_hand_is_a_copy_when_it_holds_the_game_exe() {
+    let t = Tree::new("added");
+    let dir = t.0.join("Mine/F1 Manager 2024");
+    t.file("Mine/F1 Manager 2024/Binaries/Win64/F1Manager24.exe", b"MZ");
+    let mut config = Config::default();
+    crate::games::detect::add_folder(&mut config, DEF.info, &dir).unwrap();
+    assert_eq!(config.game_copies.get("f1_manager_24"), Some(&dir));
+    let found = DEF.find(&probe(&config, &[], &[]));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].dir, dir);
+    assert_eq!(found[0].store, None);
+    assert_eq!(
+        DEF.play_copy_in(&probe(&config, &[], &[])).map(|f| f.dir),
+        Some(dir.clone())
+    );
+    crate::games::detect::add_folder(&mut config, DEF.info, &dir).unwrap();
+    assert_eq!(config.game_folders["f1_manager_24"].len(), 1);
+}
+
+#[test]
+fn a_folder_without_the_game_exe_is_refused_naming_the_exe() {
+    let t = Tree::new("added-bad");
+    let dir = t.0.join("Mine/Other");
+    t.file("Mine/Other/F1_25.exe", b"MZ");
+    let mut config = Config::default();
+    let err = crate::games::detect::add_folder(&mut config, DEF.info, &dir).unwrap_err();
+    assert!(err.contains("F1Manager24.exe"), "{err}");
+    assert!(config.game_folders.is_empty() && config.game_copies.is_empty());
+}

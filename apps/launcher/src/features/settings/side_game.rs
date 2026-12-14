@@ -61,11 +61,32 @@ impl Shell {
         });
         let starting = Group::new(tr("Starting the game"))
             .row(self.settings_side_copy(side, cx))
+            .row(self.settings_side_add_folder(side, cx))
             .maybe(start);
         std::iter::once(starting)
             .chain(self.settings_side_launch_option(side, cx))
             .chain(self.settings_side_kept_files(side, cx))
             .collect()
+    }
+
+    /// A way to point the launcher at a copy it didn't find, by the folder that holds the game's exe.
+    fn settings_side_add_folder(&self, side: &Side, cx: &mut Context<Self>) -> SettingRow {
+        let game = side.game();
+        SettingRow::new(tr("Add another folder"))
+            .description(trf!(
+                "A copy of {game} the launcher didn't find, from the folder that holds {exe}.",
+                game = side.def.info.name,
+                exe = side.def.info.exes.first().copied().unwrap_or_default()
+            ))
+            .control(
+                Button::new(SharedString::from(format!(
+                    "settings-add-folder-{}",
+                    side.def.info.id
+                )))
+                .outline()
+                .label(tr("Add folder…"))
+                .on_click(cx.listener(move |this, _, window, cx| this.add_game_folder(game, window, cx))),
+            )
     }
 
     /// The copy Play uses, picked from the copies found while there are more than one and the game isn't running.
