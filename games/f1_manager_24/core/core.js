@@ -1441,7 +1441,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         career.resolveLoaded(null);
         career.resumeCreated();
         if (status.view === "TeamManagement")
-            return weekendStop.install({ modules, registry, tracks, trackIdOf }).catch((e) => log.core.error("the weekend stop failed to install", e));
+            return weekendStop.install({ modules, registry, tracks, trackIdOf, data }).catch((e) => log.core.error("the weekend stop failed to install", e));
         return null;
     }
 

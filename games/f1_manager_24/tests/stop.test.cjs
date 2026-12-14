@@ -20,7 +20,7 @@ function available() {
 
 test("a weekend advance to an own id the game does not have is blocked", () => {
     tracks.setSlots("unavailable: not armed", []);
-    for (const advance of [17, 22, 41, 42])
+    for (const advance of [5, 17, 22, 39, 40, 41, 42])
         assert.strictEqual(stop.blocks(advance, { race: 127, id: 29 }, available()), true, "advance " + advance);
 });
 
@@ -39,7 +39,7 @@ test("an own id the game loaded passes", () => {
 
 test("an advance that is not into a weekend never blocks", () => {
     tracks.setSlots("unavailable: not armed", []);
-    for (const advance of [3, 5, 6, 12, 15, null])
+    for (const advance of [0, 3, 6, 12, 15, null])
         assert.strictEqual(stop.blocks(advance, { race: 1, id: 29 }, available()), false, "advance " + advance);
 });
 

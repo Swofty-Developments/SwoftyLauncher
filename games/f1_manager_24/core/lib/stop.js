@@ -9,12 +9,15 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     const DIALOG_TYPES = "project/modules/dialogsModule/data/DialogTypes";
     const LAYER_PRIORITY = "project/utils/VoltaLayerPriority";
     const FOCUS_PRIORITY = "project/utils/VoltaModuleFocusPriority";
-    const WEEKEND_ADVANCES = [17, 18, 19, 20, 21, 22, 41, 42];
+    const WEEKEND_ADVANCES = [5, 17, 18, 19, 20, 21, 22, 39, 40, 41, 42];
+    const WEEKEND_EVENTS = ["AdvanceToNextEvent", "ConfirmSponsorRaceBonuses", "GenerateRaceBonusOptions"];
 
     let m = null;
     let ctx = null;
     let root = null;
     let shown = null;
+    let latched = null;
+    let watching = null;
 
     function read(path, prop) {
         try {
@@ -90,11 +93,40 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         return !!next && !available(next.id);
     }
 
+    function unavailable(id) {
+        const listed = ctx.registry.off_tracks.some((t) => t.id === id);
+        return listed || !ctx.tracks.available(id);
+    }
+
     function stopFor() {
         const advance = read(["Calendar", "NextEvent"], "advanceType");
         const next = nextTrack();
-        const listed = (id) => ctx.registry.off_tracks.some((t) => t.id === id);
-        return blocks(advance, next, (id) => !listed(id) && ctx.tracks.available(id)) ? next : null;
+        if (blocks(advance, next, (id) => !unavailable(id)))
+            return next;
+        if (latched !== null && next && next.race === latched && unavailable(next.id))
+            return next;
+        return null;
+    }
+
+    function show(next, why) {
+        const text = message(next.id);
+        log.core.warn("stopped before the weekend (" + why + "): race " + next.race + " is at track " + next.id + "; " + text);
+        latched = next.race;
+        shown = text;
+        render();
+    }
+
+    function onAdvance(advance) {
+        try {
+            if (WEEKEND_ADVANCES.indexOf(advance) < 0)
+                return;
+            const next = nextTrack();
+            if (next && unavailable(next.id) && shown === null)
+                show(next, "weekend preparation, advance type " + advance);
+        }
+        catch (e) {
+            log.core.error("the weekend stop failed on an advance type change", e);
+        }
     }
 
     function hook() {
@@ -104,13 +136,11 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
             return;
         Engine.sendEvent = function (name) {
             try {
-                if (name === "AdvanceToNextEvent") {
+                log.core.info("sendEvent " + name);
+                if (WEEKEND_EVENTS.indexOf(name) >= 0) {
                     const next = stopFor();
                     if (next) {
-                        const text = message(next.id);
-                        log.core.warn("stopped before the weekend: race " + next.race + " is at track " + next.id + "; " + text);
-                        shown = text;
-                        render();
+                        show(next, "event " + name);
                         return undefined;
                     }
                 }
@@ -139,6 +169,8 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
             root.className = "swofty-stop-root";
             document.body.appendChild(root);
             hook();
+            if (ctx.data && ctx.data.watch)
+                watching = ctx.data.watch(["Calendar", "NextEvent"], "advanceType", onAdvance);
             log.core.info("the weekend stop is on");
             return true;
         });
