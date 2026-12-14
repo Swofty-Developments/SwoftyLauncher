@@ -47,7 +47,7 @@ struct PassDecl {
     std::string name, dxil, output;
     std::vector<std::string> inputs;
     uint32_t threads[2] = {8, 8};
-    bool raw = false;
+    bool raw = false, requires_data = false;
     double budget_ms = 1.5;
 };
 
@@ -101,6 +101,7 @@ inline std::vector<EffectDecl> parse_effects(const std::string &text)
                 x.threads[1] = uint32_t(th[1].n);
             }
             x.raw = p["raw"].type == json::Value::Bool && p["raw"].b;
+            x.requires_data = p["requires_data"].type == json::Value::Bool && p["requires_data"].b;
             if (p["budget_ms"].type == json::Value::Num && p["budget_ms"].n > 0)
                 x.budget_ms = p["budget_ms"].n;
             d.passes.push_back(std::move(x));

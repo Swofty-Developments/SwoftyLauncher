@@ -178,6 +178,7 @@ impl Social {
         self.pump = None;
         self.token = None;
         self.data = Default::default();
+        self.dismissed_notifications.clear();
         self.load = Load::Off;
         self.selected = None;
         self.set_away = false;

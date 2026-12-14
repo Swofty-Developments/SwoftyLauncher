@@ -118,6 +118,22 @@ impl Shell {
             .child(div().ml_auto().child(self.type_pill(query, compact, p, cx)))
             .child(self.source_pill(query, compact, p, cx))
             .child(self.sort_pill(compact, p, cx))
+            .when(
+                self.addons.panel_hidden && self.layout.content_width >= super::SPLIT_AT,
+                |d| {
+                    d.child(
+                        Button::new("open-addon-panel")
+                            .ghost()
+                            .h(px(CHIP_H))
+                            .icon(IconName::PanelRightClose)
+                            .tooltip(tr("Show addon details"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.addons.panel_hidden = false;
+                                cx.notify();
+                            })),
+                    )
+                },
+            )
             .when(!vanilla, |d| {
                 d.child(
                     Button::new("new-folder")

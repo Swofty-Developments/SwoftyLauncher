@@ -123,11 +123,15 @@ std::vector<int> ShaderConfig::live_passes(const frontend::view::State &v, unsig
             if (!p.pso)
                 drop_instance(p);
         }
+        const char *view_why = postfx::ineligible(p.when, v.kind, v.flags, v.valid);
+        const bool missing_data = p.requires_data && !pipeline.recorder.pass_data.find(DataStore::key(p.addon_id, p.name));
         const char *why = p.off                   ? "off"
                           : p.ruled_off           ? "a rule turned it off"
                           : !p.on                 ? "its option turns it off"
                           : addon_off(p.addon_id) ? "its addon's key turned it off"
-                                                  : postfx::ineligible(p.when, v.kind, v.flags, v.valid);
+                          : view_why              ? view_why
+                          : missing_data          ? "waiting for addon data"
+                                                  : nullptr;
         if (!why) {
             live.push_back(int(i));
             return;
@@ -137,7 +141,8 @@ std::vector<int> ShaderConfig::live_passes(const frontend::view::State &v, unsig
                             : p.ruled_off           ? postfx::IDLE_RULE
                             : !p.on                 ? postfx::IDLE_OPTION
                             : addon_off(p.addon_id) ? postfx::IDLE_ADDON_KEY
-                                                    : postfx::IDLE_VIEW);
+                            : view_why              ? postfx::IDLE_VIEW
+                                                    : postfx::IDLE_DATA);
         if (!p.off && pipeline.report.tracing())
             pipeline.report.trace.skipped += (pipeline.report.trace.skipped.empty() ? "" : ", ") + p.name + " (" + why + ")";
     };
@@ -219,6 +224,7 @@ void ShaderConfig::install_plan(postfx::Plan next)
         p.name = pp.decl->name;
         p.shader = pp.decl->dxil;
         p.budget_ms = pp.decl->budget_ms;
+        p.requires_data = pp.decl->requires_data;
         p.threads[0] = pp.decl->threads[0];
         p.threads[1] = pp.decl->threads[1];
         memcpy(p.options, pi.options, sizeof p.options);
@@ -343,6 +349,7 @@ bool ShaderConfig::load_passes()
         p.name = e["name"].str("pass");
         p.shader = e["shader"].str();
         p.enabled = e["enabled"].str();
+        p.requires_data = e["requires_data"].type == json::Value::Bool && e["requires_data"].b;
         const json::Value &b = e["budget_ms"];
         if (b.type == json::Value::Num && b.n > 0)
             p.budget_ms = b.n;

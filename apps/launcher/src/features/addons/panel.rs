@@ -118,14 +118,22 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(self.panel_switch(m, p, cx))
-                    .child(self.panel_menu(m, p, cx)),
+                    .child(self.panel_menu(m, p, cx))
+                    .child(
+                        Button::new("close-addon-panel")
+                            .ghost()
+                            .tap_xs()
+                            .icon(IconName::X)
+                            .tooltip(tr("Close addon details"))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_addon_panel(cx))),
+                    ),
             )
     }
 
     /// On a wide page the side panel always shows an addon: the one open, else the one last picked,
     /// else SwoftyMod, else the first the search and filters show.
     pub(super) fn keep_panel_addon(&mut self, query: &str) {
-        if self.layout.content_width < SPLIT_AT {
+        if self.addons.panel_hidden || self.layout.content_width < SPLIT_AT {
             return;
         }
         let shown: Vec<&str> = self
