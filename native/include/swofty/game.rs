@@ -25365,17 +25365,17 @@ pub mod bindings {
     };
     pub const site_Game_PitLane_ProjectTeamBoxDistance: Binding = Binding {
         id: "site_Game_PitLane_ProjectTeamBoxDistance",
-        kind: "site",
+        kind: "call",
         status: Status::Experimental,
     };
     pub const site_Game_PitLane_ProjectTeamBoxPose: Binding = Binding {
         id: "site_Game_PitLane_ProjectTeamBoxPose",
-        kind: "site",
+        kind: "call",
         status: Status::Experimental,
     };
     pub const site_Game_PitLane_SeedTeamBoxPose: Binding = Binding {
         id: "site_Game_PitLane_SeedTeamBoxPose",
-        kind: "site",
+        kind: "call",
         status: Status::Experimental,
     };
     pub const site_Game_PitLane_SerializeStateToStream: Binding = Binding {
