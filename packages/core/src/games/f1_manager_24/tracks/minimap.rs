@@ -62,6 +62,14 @@ const PICTURE: f64 = 340.0;
 /// How far the drawn lap may sit from where the component's square puts it, in picture units.
 const SLACK: f64 = 4.0;
 
+/// The one log line for a picture `picture_problem` finds wrong: the track is kept with its picture as drawn, the build
+/// is not refused.
+pub fn picture_note(track: &str, file: &str, svg: &str, lap: &[[f64; 3]]) -> Option<String> {
+    picture_problem(svg, lap).map(|why| {
+        format!("{track}: {file}: {why}; the track stays and its race view picture is as the addon draws it")
+    })
+}
+
 /// Why the race view's `svg` doesn't show `lap` where the level's square puts it, if it doesn't: the car dots are
 /// drawn by the component's square, so a picture fitted to another frame leaves them off the line.
 pub fn picture_problem(svg: &str, lap: &[[f64; 3]]) -> Option<String> {
@@ -226,6 +234,28 @@ mod tests {
         assert!(picture_problem(&drawn(&lap, 30.0), &lap).is_some());
         let wide: Vec<[f64; 3]> = lap.iter().map(|p| [p[0], p[1] * 0.5, 0.0]).collect();
         assert!(picture_problem(&drawn(&wide, 0.0), &lap).is_some());
+    }
+
+    #[test]
+    fn a_picture_in_another_frame_is_one_log_line_that_keeps_the_track() {
+        let lap = ring(90000.0);
+        let note = picture_note(
+            "a.f1m: track.json: track t",
+            "minimap/minimap.svg",
+            &drawn(&lap, 30.0),
+            &lap,
+        )
+        .unwrap();
+        assert!(
+            note.starts_with("a.f1m: track.json: track t: minimap/minimap.svg: "),
+            "{note}"
+        );
+        assert!(
+            note.ends_with("the track stays and its race view picture is as the addon draws it"),
+            "{note}"
+        );
+        assert!(!note.contains('\n'));
+        assert_eq!(picture_note("t", "f", &drawn(&lap, 0.0), &lap), None);
     }
 
     #[test]

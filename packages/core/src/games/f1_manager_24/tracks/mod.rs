@@ -532,7 +532,7 @@ impl Applier for Tracks {
                 ));
                 p.track.levels = None;
             }
-            match level(&p, cx) {
+            match level(&p, cx, &mut out.warnings) {
                 Ok(package) => {
                     out.packages.extend(package);
                     built.push(p);
@@ -740,7 +740,7 @@ fn cameras_file(dir: &Path, file: &str) -> Result<cameras::Cameras> {
 
 /// The slot's level: the base's level, its race line per the layout, under the slot's name. `None` when the slot
 /// keeps its own level as it is.
-fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
+fn level(p: &Planned, cx: &Ctx, notes: &mut Vec<String>) -> Result<Option<Package>> {
     let layout = p.track.layout();
     if p.slot == p.base && layout == Layout::Base && p.track.levels.is_none() && p.track.cameras.is_none() {
         return Ok(None);
@@ -761,9 +761,12 @@ fn level(p: &Planned, cx: &Ctx) -> Result<Option<Package>> {
     if let Some(lap) = &lap {
         if let Some(file) = p.track.minimap.get("minimap") {
             let svg = String::from_utf8_lossy(&addon_file(&p.addon.dir, file)?).into_owned();
-            if let Some(why) = minimap::picture_problem(&svg, lap) {
-                return Err(Error::Other(format!("{file}: {why}")));
-            }
+            notes.extend(minimap::picture_note(
+                &format!("{}: {}: track {}", p.record.addon, p.record.file, p.record.key),
+                file,
+                &svg,
+                lap,
+            ));
         }
         bytes = minimap::refit_level(bytes, lap)?;
     }
