@@ -1525,7 +1525,7 @@ fn native_files_go_beside_the_exe_and_restore_leaves_only_the_games_own_files() 
         "swofty/native/swofty_std.dll",
         "swofty/native/arm.json",
     ] {
-        let path = win64.join(rel);
+        let path = rel.split('/').fold(win64.clone(), |p, c| p.join(c));
         assert!(
             lines.contains(&format!("took {} out", path.display())),
             "restore names {rel} by its path: {lines:?}"
