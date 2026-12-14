@@ -1,6 +1,6 @@
 //! The MANAGER TOOLS card under a live room: each tool is an expander that opens its body in the card. A lane adds a
 //! tool by implementing [`ManagerTool`] in its own module and pointing [`TOOLS`] at it; the page renders every tool the
-//! same way, so no lane edits the room page. Deals and Race Control are placeholders until their lanes land.
+//! same way, so no lane edits the room page. Race Control is a placeholder until its lane lands.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -9,11 +9,12 @@ use gpui_kit::*;
 use swofty_core::games::f1_manager_24::multiplayer::{LivePage, Room};
 use swofty_i18n::tr;
 
+use super::deal_cards::DealsTool;
 use super::manager::ManagerRooms;
 use crate::shell::Shell;
+use crate::ui::rail_card;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::rail_card;
 
 /// One manager tool on the live room page.
 pub(crate) trait ManagerTool: Sync {
@@ -24,32 +25,18 @@ pub(crate) trait ManagerTool: Sync {
     /// Why the tool can't open now, or `None` when it can.
     fn closed_because(&self, room: &Room, page: Option<&LivePage>) -> Option<&'static str>;
     /// The tool's body, rendered under its expander while it is open and can open.
-    fn body(&self, shell: &Shell, room: &Room, page: Option<&LivePage>, p: Palette, cx: &mut Context<Shell>) -> AnyElement;
+    fn body(
+        &self,
+        shell: &Shell,
+        room: &Room,
+        page: Option<&LivePage>,
+        p: Palette,
+        cx: &mut Context<Shell>,
+    ) -> AnyElement;
 }
 
 /// The tools in the order the card lists them.
-pub(crate) const TOOLS: &[&dyn ManagerTool] = &[&Deals, &RaceControl];
-
-/// Placeholder until the deals lane's tool replaces it in [`TOOLS`].
-pub(crate) struct Deals;
-
-impl ManagerTool for Deals {
-    fn key(&self) -> &'static str {
-        "deals"
-    }
-    fn label(&self) -> &'static str {
-        tr("Deals")
-    }
-    fn icon(&self) -> IconName {
-        IconName::Handshake
-    }
-    fn closed_because(&self, _: &Room, page: Option<&LivePage>) -> Option<&'static str> {
-        placeholder_closed(page)
-    }
-    fn body(&self, _: &Shell, _: &Room, _: Option<&LivePage>, _: Palette, _: &mut Context<Shell>) -> AnyElement {
-        div().into_any_element()
-    }
-}
+pub(crate) const TOOLS: &[&dyn ManagerTool] = &[&DealsTool, &RaceControl];
 
 /// Placeholder until the racecontrol lane's tool replaces it in [`TOOLS`].
 pub(crate) struct RaceControl;
@@ -67,7 +54,14 @@ impl ManagerTool for RaceControl {
     fn closed_because(&self, _: &Room, page: Option<&LivePage>) -> Option<&'static str> {
         placeholder_closed(page)
     }
-    fn body(&self, _: &Shell, _: &Room, _: Option<&LivePage>, _: Palette, _: &mut Context<Shell>) -> AnyElement {
+    fn body(
+        &self,
+        _: &Shell,
+        _: &Room,
+        _: Option<&LivePage>,
+        _: Palette,
+        _: &mut Context<Shell>,
+    ) -> AnyElement {
         div().into_any_element()
     }
 }
@@ -101,28 +95,30 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Div {
         let open = &self.manager.tools_open;
-        rail_card(tr("MANAGER TOOLS"), p).gap(px(10.)).children(TOOLS.iter().map(|tool| {
-            let key = tool.key();
-            let is_open = open.contains(&key) && tool.closed_because(room, page).is_none();
-            let closed = tool.closed_because(room, page);
-            let button = Button::new(SharedString::from(format!("f1m-tool-{key}")))
-                .outline()
-                .tap_sm()
-                .icon(tool.icon())
-                .label(tool.label())
-                .disabled(closed.is_some());
-            let button = match closed {
-                Some(why) => button.tooltip(why),
-                None => button.on_click(cx.listener(move |this, _, _, cx| {
-                    this.manager.toggle_tool(key);
-                    cx.notify();
-                })),
-            };
-            v_flex()
-                .gap(px(8.))
-                .child(button)
-                .children(is_open.then(|| tool.body(self, room, page, p, cx)))
-        }))
+        rail_card(tr("MANAGER TOOLS"), p)
+            .gap(px(10.))
+            .children(TOOLS.iter().map(|tool| {
+                let key = tool.key();
+                let is_open = open.contains(&key) && tool.closed_because(room, page).is_none();
+                let closed = tool.closed_because(room, page);
+                let button = Button::new(SharedString::from(format!("f1m-tool-{key}")))
+                    .outline()
+                    .tap_sm()
+                    .icon(tool.icon())
+                    .label(tool.label())
+                    .disabled(closed.is_some());
+                let button = match closed {
+                    Some(why) => button.tooltip(why),
+                    None => button.on_click(cx.listener(move |this, _, _, cx| {
+                        this.manager.toggle_tool(key);
+                        cx.notify();
+                    })),
+                };
+                v_flex()
+                    .gap(px(8.))
+                    .child(button)
+                    .children(is_open.then(|| tool.body(self, room, page, p, cx)))
+            }))
     }
 }
 

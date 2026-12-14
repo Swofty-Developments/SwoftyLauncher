@@ -1,4 +1,4 @@
-define(["./racecontrol"], function (RC) {
+define(["./deals", "./racecontrol"], function (Deals, RC) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -748,6 +748,8 @@ define(["./racecontrol"], function (RC) {
         if (!t || t.id === undefined || !this.topicIds || this.topicIds[t.id])
             return;
         this.topicIds[t.id] = true;
+        if (String(t.topic).indexOf("deals.") === 0)
+            this.dealTopics = (this.dealTopics || []).concat([t]).slice(-50);
         if (this.rc)
             this.rc.receive(t.topic, t.body || {}, t.from || "");
     };
@@ -1416,6 +1418,22 @@ define(["./racecontrol"], function (RC) {
 
     var TOASTS = createToasts();
 
+    var OFFERS = null;
+
+    function Offers(props) {
+        var live = client ? client.live() : null;
+        if (!OFFERS || !live)
+            return null;
+        var items = Deals.incoming((client.dealTopics || []).concat(live.topics || []), live.me);
+        OFFERS.sync(items);
+        var topics = (client.dealTopics || []).concat(live.topics || []);
+        OFFERS.expired(topics, live.me);
+        var names = {};
+        (live.members || []).forEach(function (m) { names[m.id] = m.name; });
+        OFFERS.progress(Deals.progress(topics, live.me, names));
+        return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
+    }
+
     function Toasts(props) {
         var h = props.std.h;
         var c = client;
@@ -1452,6 +1470,10 @@ define(["./racecontrol"], function (RC) {
                 }),
             }));
             client = new Client(std);
+            OFFERS = Deals && Deals.createOffers ? Deals.createOffers({
+                notify: root.swoftyMp.notify,
+                send: function (m) { if (client && client.socket) client.socket.call("topic", m); },
+            }) : null;
             Page = build(std);
             wire(std);
             client.topicIds = {};
@@ -1465,6 +1487,8 @@ define(["./racecontrol"], function (RC) {
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             std.ui.mount("hub.top", Toasts, {}, { every: 500 });
+            std.ui.mount("hub.top", Offers, {}, { every: 500 });
+            std.ui.mount("raceweekend.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
                 (std.native ? "; std.native " + std.native.state : ""));

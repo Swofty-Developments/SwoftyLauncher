@@ -714,7 +714,11 @@ impl Shell {
 
     /// Joins the room in the join dialog, on a team or, with `spectate`, to watch it without one.
     pub(crate) fn manager_join(&mut self, spectate: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Dialog::Join(Join { look: Some(look), team })) = self.manager.dialog.as_ref() else {
+        let Some(Dialog::Join(Join {
+            look: Some(look),
+            team,
+        })) = self.manager.dialog.as_ref()
+        else {
             return;
         };
         let team = match (spectate, team) {

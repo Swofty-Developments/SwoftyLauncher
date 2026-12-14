@@ -4,6 +4,7 @@ mod career_dialog;
 mod career_edits;
 mod career_set;
 mod coop;
+mod deal_cards;
 mod fix;
 mod live_room;
 mod manager;
@@ -11,9 +12,9 @@ mod manager_born;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
-mod manager_tools;
 #[cfg(test)]
 mod manager_tests;
+mod manager_tools;
 mod manager_trade;
 mod model;
 mod page;
