@@ -2634,3 +2634,30 @@ fn a_folder_without_the_game_exe_is_refused_naming_the_exe() {
     assert!(err.contains("F1Manager24.exe"), "{err}");
     assert!(config.game_folders.is_empty() && config.game_copies.is_empty());
 }
+
+#[test]
+fn heroic_saved_follows_the_configured_wine_or_proton_prefix() {
+    for sub in ["drive_c/users/player", "pfx/drive_c/users/steamuser"] {
+        let t = Tree::new("heroic-saved");
+        let app = crate::games::heroic::HeroicApp {
+            app_name: "manager".into(),
+            dir: t.0.join("moved/game"),
+            config_root: Some(t.0.join("heroic")),
+        };
+        let prefix = t.0.join("Prefixes/F1 Manager");
+        let cfg = serde_json::json!({"manager": {"winePrefix": prefix}});
+        t.file("heroic/GamesConfig/manager.json", cfg.to_string().as_bytes());
+        assert_eq!(heroic_saved(&app), None);
+        let users = prefix.join(sub).parent().unwrap().to_owned();
+        let local = prefix.join(sub).join("AppData/Local");
+        std::fs::create_dir_all(&local).unwrap();
+        let saved = local.canonicalize().unwrap().join(SAVED_DIR);
+        assert_eq!(heroic_saved(&app).as_ref(), Some(&saved));
+        assert!(!saved.exists());
+        std::fs::create_dir_all(saved.join("SaveGames")).unwrap();
+        std::fs::create_dir_all(users.join("Public/AppData/Local")).unwrap();
+        assert_eq!(heroic_saved(&app), Some(saved));
+        std::fs::create_dir_all(users.join("another/AppData/Local/F1Manager24/Saved")).unwrap();
+        assert_eq!(heroic_saved(&app), None);
+    }
+}

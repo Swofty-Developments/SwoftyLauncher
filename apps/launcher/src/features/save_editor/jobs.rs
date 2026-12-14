@@ -34,12 +34,13 @@ impl Shell {
             return;
         }
         self.save_editor.listing = true;
+        let game_dir = self.game.install.as_ref().map(|i| i.dir.clone());
         let root = self.store.root.clone();
         cx.spawn(async move |this, cx| {
             let (folder, listed) = cx
                 .background_executor()
                 .spawn(async move {
-                    let folder = saves::folder();
+                    let folder = saves::folder_for(game_dir.as_deref());
                     let listed = folder
                         .as_deref()
                         .map(|f| saves::career_type::typed(&root, saves::list(f)))
