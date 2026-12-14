@@ -19,7 +19,13 @@ define([], function () {
 
     function latestById(topics) {
         var last = {};
-        (Array.isArray(topics) ? topics : []).forEach(function (t) {
+        var ordered = (Array.isArray(topics) ? topics : []).map(function (t, i) { return { t: t, i: i }; });
+        ordered.sort(function (a, b) {
+            var x = a.t && typeof a.t.at === "number" ? a.t.at : 0;
+            var y = b.t && typeof b.t.at === "number" ? b.t.at : 0;
+            return x === y ? a.i - b.i : x - y;
+        });
+        ordered.map(function (o) { return o.t; }).forEach(function (t) {
             if (!t || typeof t.topic !== "string" || t.topic.indexOf("deals.") !== 0) return;
             if (!t.body || t.body.id === undefined || t.body.id === null) return;
             last[String(t.body.id)] = t;

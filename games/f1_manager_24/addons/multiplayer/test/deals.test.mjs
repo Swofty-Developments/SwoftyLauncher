@@ -30,7 +30,7 @@ test("an open offer is shown to the other side only", () => {
 });
 
 test("a deal that was answered, agreed or applied drops off the offers", () => {
-    const answered = [offer(1), { topic: "deals.accept", body: { id: 1, status: "ready", from: "a", to: "b", by: "a" } }];
+    const answered = [offer(1), { topic: "deals.accept", at: 2, body: { id: 1, status: "ready", from: "a", to: "b", by: "a" } }];
     assert.equal(d.incoming(answered, "b").length, 0);
     const counter = [offer(1), offer(1, { by: "b", status: "offered" })];
     assert.equal(d.incoming(counter, "a").length, 1, "the counter is an offer to the first side");
