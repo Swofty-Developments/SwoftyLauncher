@@ -74,6 +74,36 @@ define(["require", "exports", "./http"], function (require, exports, http) {
         http.request("POST", sink, sent.join("\n") + "\n").then(() => done(null), done);
     }
 
+    function flushNow(limitMs) {
+        const end = Date.now() + (limitMs || 1500);
+        return new Promise((resolve) => {
+            const again = () => {
+                if (flushTimer) {
+                    clearTimeout(flushTimer);
+                    flushTimer = 0;
+                }
+                if (!sink || (!pending.length && !flushing) || Date.now() > end) {
+                    resolve();
+                    return;
+                }
+                if (flushing) {
+                    setTimeout(again, 50);
+                    return;
+                }
+                const sent = pending;
+                pending = [];
+                flushing = true;
+                http.request("POST", sink, sent.join("\n") + "\n").then(() => null, (err) => err).then((err) => {
+                    flushing = false;
+                    if (err && err.dropped)
+                        pending = sent.concat(pending);
+                    again();
+                });
+            };
+            again();
+        });
+    }
+
     function scoped(tag) {
         return {
             info() { write("info", tag, arguments); },
@@ -83,6 +113,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
         };
     }
 
+    exports.flush = flushNow;
     exports.scoped = scoped;
     exports.core = scoped("core");
     exports.lines = () => lines.slice();

@@ -518,6 +518,90 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         return attempt(1);
     }
 
+    const QUIET_SAVE_MS = 3000;
+    const QUIET_HUB_MS = 2000;
+    const QUIET_CAP_MS = 30000;
+    const DRAIN_CAP_MS = 5000;
+    const QUIET_TICK_MS = 250;
+    const QUIT_DELAY_MS = 400;
+
+    function slotPrint(slot) {
+        const v = data.getMany(["Save", "Saves", slot], ["modificationTime", "dataSize"]);
+        return JSON.stringify([v.modificationTime === undefined ? null : v.modificationTime, v.dataSize === undefined ? null : v.dataSize]);
+    }
+
+    function savePrint() {
+        const v = data.getMany(["Save"], ["savingState", "isBusy"]);
+        return JSON.stringify([v.savingState === undefined ? null : v.savingState, v.isBusy === undefined ? null : v.isBusy]);
+    }
+
+    function hubPrint(slot) {
+        return JSON.stringify([savePrint(), slotPrint(slot), data.get(["Teams"], "playerTeamID", 0)]);
+    }
+
+    function stable(read, quietMs, capMs, idle) {
+        const started = Date.now();
+        let last = read();
+        let since = Date.now();
+        const look = () => {
+            const now = Date.now();
+            const seen = read();
+            if (seen !== last) {
+                last = seen;
+                since = now;
+            }
+            if (now - since >= quietMs && (!idle || idle()))
+                return Promise.resolve({ ok: true, ms: now - started });
+            if (now - started >= capMs)
+                return Promise.resolve({ ok: false, ms: now - started });
+            return pause(QUIET_TICK_MS).then(look);
+        };
+        return look();
+    }
+
+    function drainLoopback() {
+        const started = Date.now();
+        const look = () => {
+            const s = http.stats();
+            if (!s.waiting && !s.active)
+                return Promise.resolve({ ok: true, ms: Date.now() - started });
+            if (Date.now() - started >= DRAIN_CAP_MS)
+                return Promise.resolve({ ok: false, ms: Date.now() - started, waiting: s.waiting, active: s.active });
+            return pause(100).then(look);
+        };
+        return look();
+    }
+
+    function settleThenQuit(M, slot) {
+        const step = (what) => { log.core.info("career quit: " + what); };
+        step("save " + slot + " written, waiting for it to stay unchanged for " + QUIET_SAVE_MS + " ms (cap " + QUIET_CAP_MS + " ms)");
+        const idle = () => data.get(["Save"], "isBusy", false) !== true;
+        return stable(() => slotPrint(slot) + savePrint(), QUIET_SAVE_MS, QUIET_CAP_MS, idle).then((r) => {
+            step(r.ok ? "save settled after " + r.ms + " ms" : "save did not settle in " + r.ms + " ms, quitting anyway");
+            step("draining the loopback queue");
+            return drainLoopback();
+        }).then((r) => {
+            step(r.ok ? "loopback idle after " + r.ms + " ms" : "loopback still busy after " + r.ms + " ms (" + r.waiting + " waiting, " + r.active + " active), continuing");
+            step("waiting for " + QUIET_HUB_MS + " ms without hub model changes");
+            return stable(() => hubPrint(slot), QUIET_HUB_MS, QUIET_CAP_MS);
+        }).then((r) => {
+            step(r.ok ? "hub quiet after " + r.ms + " ms" : "hub never went quiet in " + r.ms + " ms, quitting anyway");
+        }).catch((e) => {
+            log.core.warn("career quit: the settle failed, quitting anyway", e);
+        }).then(() => {
+            step("sending QuitGame from a fresh timer in " + QUIT_DELAY_MS + " ms");
+            return log.flush ? log.flush() : null;
+        }).then(() => new Promise((resolve) => setTimeout(() => {
+            try {
+                sendRaw(M, "QuitGame");
+            }
+            catch (e) {
+                log.core.error("career quit: QuitGame threw", e);
+            }
+            resolve();
+        }, QUIT_DELAY_MS)));
+    }
+
     function resumeCreated(opts) {
         const o = opts || {};
         if (!bridge) {
@@ -549,7 +633,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
                 }
                 return pendingPut({ career: type.id, team, slot, stage: "quit" }).then(() => {
                     finishCreated({ slot });
-                    sendRaw(M, "QuitGame");
+                    settleThenQuit(M, slot);
                     return { slot };
                 });
             }));
@@ -706,6 +790,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     exports.runStart = runStart;
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
+    exports.settleThenQuit = settleThenQuit;
     exports.created = created;
     exports.newCareer = newCareer;
     exports.load = load;
