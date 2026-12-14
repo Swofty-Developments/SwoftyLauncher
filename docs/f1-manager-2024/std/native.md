@@ -70,7 +70,7 @@ Swofty Std native writes `native.log` in the launcher's session folder for a sta
 
 ## track.slots
 
-The game's track ids end at 28: the 26 stock tracks, then 27 and 28. A track with `"slot": "new"` and an id from 29 to 127 exists in the game only through `track.slots`: Swofty Std's native files add extra track slots, each named `Swofty<id>`. See [Slots](/f1-manager-2024/registries/track#slots).
+The game's track ids end at 28: the 26 stock tracks, then 27 and 28. A track with `"slot": "new"` and an id from 29 to 127 exists in the game only through `track.slots`: Swofty Std's native files add extra track slots, each named `Swofty<id>`. See [Ids](/f1-manager-2024/registries/track#ids).
 
 ```json [registry/track.json]
 {

@@ -43,6 +43,6 @@ goes to the game as
 
   The nested text loses any `|`, `[` and `]`.
 
-The track keys are `TRACK_NAME_<id>`, `RACE_NAME_<id>`, `TRACK_COUNTRY_<id>` and `TRACK_CITY_<id>`, by [TrackID](/f1-manager-2024/registries/track#slots). A [`track`](/f1-manager-2024/registries/track) record sets its own name and country, and needs no `string` record for them.
+The track keys are `TRACK_NAME_<id>`, `RACE_NAME_<id>`, `TRACK_COUNTRY_<id>` and `TRACK_CITY_<id>`, by [TrackID](/f1-manager-2024/registries/track#ids). A [`track`](/f1-manager-2024/registries/track) record sets its own name and country, and needs no `string` record for them.
 
 <!-- TODO(docs): from the uicore lane's schema (std/schemas/string.json, committed) and games/f1_manager_24/core/std/strings.js (51356a712, the language from System.LanguageCode; nested keys fa8892ce4, not proven in game yet). A track record writes the track keys itself, as string records and into the game's Volta.locres (track 647ef6404). Culture names, parent and es-MX from uicore 1c81a5ecd, e92c9ab13 (the cz/zh mismatch reported 00:30 is fixed). -->
