@@ -71,6 +71,7 @@ export default {
             { text: "movie", link: "/f1-manager-2024/registries/movie", icon: "file" },
             { text: "string", link: "/f1-manager-2024/registries/string", icon: "file" },
             { text: "image", link: "/f1-manager-2024/registries/image", icon: "file" },
+            { text: "colour", link: "/f1-manager-2024/registries/colour", icon: "file" },
             { text: "font", link: "/f1-manager-2024/registries/font", icon: "file" },
             { text: "ui.element", link: "/f1-manager-2024/registries/ui-element", icon: "file" },
             { text: "menu.page", link: "/f1-manager-2024/registries/menu-page", icon: "file" },

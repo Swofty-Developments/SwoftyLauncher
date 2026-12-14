@@ -458,7 +458,7 @@ pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
         None => match r.registry.as_str() {
             "track" => ("slot".to_owned(), None),
             "ui.element" => ("$key".to_owned(), Some(json!({ "mode": ["replace", "overlay"] }))),
-            "string" | "image" | "font" => ("$key".to_owned(), None),
+            "string" | "image" | "font" | "colour" => ("$key".to_owned(), None),
             _ => return None,
         },
     };

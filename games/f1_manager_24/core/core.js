@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
-// js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, fonts,
+// js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks, career, picker, optionRows) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, fonts, elements, tracks, career, picker, optionRows) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -21,6 +21,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         System: "common/core/System",
         TrackUtil: "project/utils/TrackUtil",
         TeamLogoConfig: "project/utils/TeamLogoConfig",
+        Color: "common/lib/color",
     };
     const LATE_MODULES = {
         DataStore: "common/core/DataStore",
@@ -34,7 +35,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         RaceWeekendNavigation: "project/utils/RaceWeekendNavigation",
         RaceWeekendScreens: "project/data/RaceWeekendScreens",
     };
-    const RUNTIME_REGISTRIES = ["string", "image", "font", "ui.element", "menu.page", "menu.entry", "option", "track", "car.look"];
+    const RUNTIME_REGISTRIES = ["string", "image", "font", "colour", "ui.element", "menu.page", "menu.entry", "option", "track", "car.look"];
     const OPTIONS_STORE = "swofty.f1m.options";
     const TRACK_IDS = {
         albert_park: 1, bahrain: 2, shanghai: 3, baku: 4, barcelona: 5, monaco: 6, montreal: 7, paul_ricard: 8,
@@ -884,6 +885,9 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         for (const rec of r.image)
             own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
         let anyBase = false;
+        colours.install(modules.Color && modules.Color.Color, document.body);
+        for (const rec of r.colour)
+            own(rec.addon + "#records", bind(rec, () => colours.set(rec.key, rec.data, rec.addon)));
         for (const rec of r.track) {
             const d = rec.data || {};
             const id = trackIdOf(d);

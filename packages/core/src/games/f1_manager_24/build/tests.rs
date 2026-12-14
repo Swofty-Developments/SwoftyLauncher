@@ -2891,3 +2891,38 @@ fn runtime_record_files_beside_the_manifest_are_packed_like_ui_files() {
         built.warnings
     );
 }
+
+#[test]
+fn the_colour_schema_takes_hex_colours_and_a_career_condition_only() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24");
+    let (schemas, warnings) = Schemas::built_in().with_dir(&repo.join("std/schemas"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let s = schemas.get("colour").expect("the std lib has a colour schema");
+    let ok = json!({ "primary": "#F596C8", "fanfare1": "#F596C8", "fanfare2": "#FFFFFF", "when": { "career": "2020" } });
+    assert_eq!(schema::check(s, &ok), Ok(()));
+    assert_eq!(schema::check(s, &json!({ "primary": "#F596C8" })), Ok(()));
+    for bad in [
+        json!({}),
+        json!({ "primary": "F596C8" }),
+        json!({ "primary": "#F596C" }),
+        json!({ "primary": "#F596C8", "fanfare2": "red" }),
+        json!({ "primary": "#F596C8", "extra": 1 }),
+    ] {
+        assert!(schema::check(s, &bad).is_err(), "{bad}");
+    }
+    let target = |career: &str| Record {
+        registry: "colour".into(),
+        key: "team.5".into(),
+        id: format!("a/{career}"),
+        addon: "a".into(),
+        data: json!({ "primary": "#F596C8", "when": { "career": career } }),
+        priority: 0,
+        file: "r.json".into(),
+        layers: Vec::new(),
+        order: (0, 0),
+    };
+    assert_eq!(
+        records::target(Some(s), &target("2020")),
+        Some("team.5".to_owned())
+    );
+}
