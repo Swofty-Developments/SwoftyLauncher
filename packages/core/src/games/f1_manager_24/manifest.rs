@@ -175,14 +175,8 @@ impl Manifest {
             if p.set.trim().is_empty() || p.set.contains(['/', '\\']) {
                 return refuse(format!("{:?} is not the name of a set in paks/", p.set));
             }
-            if self.paks[..n]
-                .iter()
-                .any(|q| q.set == p.set || (!p.when.is_empty() && q.when == p.when))
-            {
-                return refuse(format!(
-                    "{} repeats a set or the values of one before it, so two sets would be mounted for them",
-                    p.set
-                ));
+            if self.paks[..n].iter().any(|q| q.set == p.set) {
+                return refuse(format!("{} is listed twice", p.set));
             }
             for (id, value) in &p.when {
                 let Some(option) = self.options.iter().find(|o| &o.id == id) else {
@@ -265,17 +259,24 @@ impl Manifest {
             .collect()
     }
 
-    /// Every set `paks` lists is in `dir`'s `paks/` folder with its `.pak`, `.utoc` and `.ucas`.
+    /// Every set `paks` lists is in `dir`'s `paks/` folder with its `.pak`, and with its `.utoc` and `.ucas` together
+    /// when it has an IoStore container: a legacy set is a lone `.pak`.
     fn check_sets(&self, dir: &Path) -> Result<()> {
+        let has = |set: &str, ext: &str| dir.join("paks").join(format!("{set}.{ext}")).is_file();
         for p in &self.paks {
-            for ext in super::build::paks::EXTENSIONS {
-                let file = format!("{}.{ext}", p.set);
-                if !dir.join("paks").join(&file).is_file() {
-                    return Err(Error::Manifest(format!(
-                        "{}: paks lists {}, but paks/{file} is not in the addon",
-                        self.id, p.set
-                    )));
-                }
+            let missing = |ext: &str| {
+                Err(Error::Manifest(format!(
+                    "{}: paks lists {}, but paks/{}.{ext} is not in the addon",
+                    self.id, p.set, p.set
+                )))
+            };
+            if !has(&p.set, "pak") {
+                return missing("pak");
+            }
+            match (has(&p.set, "utoc"), has(&p.set, "ucas")) {
+                (true, false) => return missing("ucas"),
+                (false, true) => return missing("utoc"),
+                _ => {}
             }
         }
         Ok(())
@@ -434,14 +435,25 @@ mod tests {
         );
         assert!(refused(serde_json::json!([{ "set": "a/b" }])).contains("not the name of a set"));
         assert!(refused(serde_json::json!([{ "set": "" }])).contains("not the name of a set"));
+        assert!(refused(serde_json::json!([{ "set": "A" }, { "set": "A" }])).contains("is listed twice"));
         assert!(
             refused(serde_json::json!([
                 { "set": "A", "when": { "intensity": "spicy" } },
-                { "set": "B", "when": { "intensity": "spicy" } }
+                { "set": "A", "when": { "intensity": "realistic" } }
             ]))
-            .contains("repeats")
+            .contains("is listed twice")
         );
-        assert!(refused(serde_json::json!([{ "set": "A" }, { "set": "A" }])).contains("repeats"));
+    }
+
+    #[test]
+    fn several_sets_may_share_the_values_they_are_mounted_for() {
+        let m = more_action(serde_json::json!([
+            { "set": "Cars", "when": { "intensity": "realistic" } },
+            { "set": "Teams", "when": { "intensity": "realistic" } },
+            { "set": "Hot", "when": { "intensity": "spicy" } }
+        ]));
+        m.check().unwrap();
+        assert_eq!(m.warnings().len(), 2, "the edition values have no set of their own");
     }
 
     #[test]
@@ -491,9 +503,9 @@ mod tests {
                 .to_string()
                 .contains("paks/RS.pak is not in the addon")
         );
-        for ext in ["pak", "utoc"] {
-            std::fs::write(dir.join(format!("paks/RS.{ext}")), b"x").unwrap();
-        }
+        std::fs::write(dir.join("paks/RS.pak"), b"x").unwrap();
+        m.check_sets(&dir).unwrap();
+        std::fs::write(dir.join("paks/RS.utoc"), b"x").unwrap();
         assert!(
             m.check_sets(&dir)
                 .unwrap_err()

@@ -1040,8 +1040,8 @@ fn pak_addons_keep_their_sets_under_load_order_names() {
             "zzzz_swofty_2_x-track.one_P.pak",
             "zzzz_swofty_2_x-track.one_P.ucas",
             "zzzz_swofty_2_x-track.one_P.utoc",
-            "zzzz_swofty_3_y.two_1_P.pak",
-            "zzzz_swofty_3_y.two_2_P.pak",
+            "zzzz_swofty_3_y.two_001_P.pak",
+            "zzzz_swofty_3_y.two_002_P.pak",
         ]
     );
     assert_eq!(built.files[1].src, one.join("paks/Track_P.pak"));
@@ -3197,4 +3197,27 @@ fn a_tampered_stock_container_is_still_refused() {
         "{err:?}"
     );
     std::fs::remove_dir_all(&game).ok();
+}
+
+#[test]
+fn twelve_sets_of_one_addon_keep_their_order_in_their_names_and_a_lone_pak_is_a_set() {
+    let t = Tree::new("twelve-sets");
+    t.addon("y.many", "pak".into(), serde_json::Value::Null);
+    for i in 0..12 {
+        t.file(&format!("data/games/f1_manager_24/addons/y.many/paks/S{i:02}.pak"), b"p");
+    }
+    t.enable(&["y.many"]);
+    let built = run(&t, &FakeStock::pages(), None);
+    let names: Vec<String> = built
+        .files
+        .iter()
+        .map(|f| f.name.clone())
+        .filter(|n| n.starts_with("zzzz_swofty_1_"))
+        .collect();
+    assert_eq!(names.len(), 12, "each lone .pak is placed: {names:?}");
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted, "the order of the names is the order of the sets");
+    assert_eq!(names[0], "zzzz_swofty_1_y.many_001_P.pak");
+    assert_eq!(names[11], "zzzz_swofty_1_y.many_012_P.pak");
 }
