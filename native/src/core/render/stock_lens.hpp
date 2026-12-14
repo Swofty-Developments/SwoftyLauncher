@@ -29,5 +29,6 @@ private:
 };
 
 bool suppress_stock_lens(StockEffect target);
-void drop_stock_lens_requests(const void *module);
+void revoke_stock_lens_requests(const void *module);
+void retry_stock_lens_init(const void *module);
 }

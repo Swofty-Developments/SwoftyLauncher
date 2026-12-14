@@ -527,13 +527,19 @@ bool suppress_stock_lens(StockEffect target)
     return pipeline.stock_lens_snapshot.suppresses(target, view.kind, view.flags, view.valid);
 }
 
-void drop_stock_lens_requests(const void *module)
+void revoke_stock_lens_requests(const void *module)
 {
     if (!module)
         return;
     const std::lock_guard lock(pipeline.lock);
-    if (pipeline.stock_lens.drop_module(module))
+    if (pipeline.stock_lens.revoke_module(module))
         pipeline.publish_stock_lens();
+}
+
+void retry_stock_lens_init(const void *module)
+{
+    const std::lock_guard lock(pipeline.lock);
+    pipeline.stock_lens.retry_module(module);
 }
 
 static int replace_stock_effect(const char *addon_id, const char *pass, StockEffect target, bool enabled, void *caller)
@@ -544,6 +550,7 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
     HMODULE module = nullptr;
     if (addon_at(caller, &module) != owner)
         return -3;
+    const HMODULE caller_module = module;
     if (const auto *initializer = StockLensInitScope::initializer()) {
         HMODULE initializing_module = nullptr;
         if (addon_at(initializer, &initializing_module) == owner)
@@ -553,7 +560,8 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
     if (enabled && !render::d3d12::arm_stock_lens())
         return 1;
     const std::lock_guard lock(pipeline.lock);
-    pipeline.stock_lens.set(owner, pass, enabled, target, module);
+    if (pipeline.stock_lens.is_revoked(caller_module) || !pipeline.stock_lens.set(owner, pass, enabled, target, module))
+        return -3;
     pipeline.publish_stock_lens();
     return 0;
 }
@@ -570,7 +578,7 @@ extern "C" __declspec(dllexport) int SwoftyCorePostfxInitLegacy(SwoftyAddonInitF
         HMODULE module = nullptr;
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            static_cast<LPCWSTR>(initializer), &module);
-        render::postfx::drop_stock_lens_requests(module);
+        render::postfx::revoke_stock_lens_requests(module);
     }
     return result;
 }

@@ -61,14 +61,25 @@ int main()
     requests.set("first", "lens", true, water, &failed);
     requests.set("second", "lens", true, water, &failed);
     publish();
-    assert(requests.drop_module(&failed));
-    assert(!requests.drop_module(&failed));
+    assert(requests.revoke_module(&failed));
+    assert(!requests.revoke_module(&failed));
+    assert(!requests.set("second", "lens", true, water, &failed));
+    assert(!requests.set("first", "lens", false, water, &failed));
     publish();
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
     publish(false);
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
     publish();
     assert(snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
+
+    int rejected_before_request = 0;
+    assert(!requests.revoke_module(&rejected_before_request));
+    assert(!requests.set("second", "lens", true, water, &rejected_before_request));
+    requests.retry_module(&rejected_before_request);
+    assert(requests.set("second", "lens", true, water, &rejected_before_request));
+    publish(false);
+    assert(snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(requests.revoke_module(&rejected_before_request));
 
     StockLensSnapshot::Masks masks{};
     requests.add_views(masks, "first", "other", When{1u << TRACKSIDE, 0});

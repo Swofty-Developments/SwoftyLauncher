@@ -57,10 +57,10 @@ bool same_dll(const std::string &decl, const std::string &dll)
 
 void drop_module(HMODULE m)
 {
+    render::postfx::revoke_stock_lens_requests(m);
     runtime::events_drop_module(m);
     runtime::career_start_drop_module(m);
     swofty_core::hooks::drop_module(m);
-    render::postfx::drop_stock_lens_requests(m);
 }
 
 }
@@ -126,7 +126,7 @@ void MixinManager::drop(size_t i, const char *fmt, const char *a, const char *b,
     char why[512];
     snprintf(why, sizeof why, fmt, a, b, c);
     addons_[i].active = false;
-    render::postfx::drop_stock_lens_requests(addons_[i].module);
+    render::postfx::revoke_stock_lens_requests(addons_[i].module);
     api->log("[core] addon %s dropped: %s; none of its mixins install", addons_[i].name.c_str(), why);
 }
 
@@ -219,6 +219,7 @@ void MixinManager::reinit_deferred(bool final)
         addons_[i].hit_deferred = false;
         addons_[i].mixins.clear();
         current_ = &addons_[i];
+        render::postfx::retry_stock_lens_init(addons_[i].module);
         int r = timed_init(addons_[i].reinit, addons_[i].name, " (again, its code decrypted)");
         current_ = nullptr;
         auto &a = addons_[i];

@@ -62,24 +62,33 @@ class StockLensRequests {
 public:
     bool empty() const { return requests.empty(); }
 
-    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target, const void *module)
+    bool set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target, const void *module)
     {
+        if (is_revoked(module))
+            return false;
         auto matches = [&](const Request &request) {
             return request.addon == addon && request.pass == pass && request.target == target;
         };
         if (!enabled) {
             std::erase_if(requests, matches);
-            return;
+            return true;
         }
         if (std::none_of(requests.begin(), requests.end(),
                          [&](const Request &request) { return matches(request) && request.module == module; }))
             requests.push_back({addon, pass, target, module});
+        return true;
     }
 
-    bool drop_module(const void *module)
+    bool is_revoked(const void *module) const { return std::find(revoked.begin(), revoked.end(), module) != revoked.end(); }
+
+    bool revoke_module(const void *module)
     {
+        if (!is_revoked(module))
+            revoked.push_back(module);
         return std::erase_if(requests, [module](const Request &request) { return request.module == module; }) != 0;
     }
+
+    void retry_module(const void *module) { std::erase(revoked, module); }
 
     void add_views(StockLensSnapshot::Masks &masks, const std::string &addon, const std::string &pass, const When &when) const
     {
@@ -91,6 +100,7 @@ public:
 
 private:
     std::vector<Request> requests;
+    std::vector<const void *> revoked;
 };
 
 }
