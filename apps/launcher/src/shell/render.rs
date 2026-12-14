@@ -106,7 +106,7 @@ impl Render for Shell {
             Page::Shaders => self.shaders.clone().into_any_element(),
             Page::Database => self.db_page(p, cx),
             Page::Careers => self.careers_page(p, wide, cx),
-            Page::Multiplayer if self.games.active == GameId::F1Manager24 => self.manager_page(p, cx),
+            Page::Multiplayer if self.games.active == GameId::F1Manager24 => self.manager_page(p, window, cx),
             Page::Multiplayer => self.multiplayer_page(p, window, cx),
             Page::Coop => self.coop_page(p, window, cx),
             Page::Online => self.online_page(p, window, cx),

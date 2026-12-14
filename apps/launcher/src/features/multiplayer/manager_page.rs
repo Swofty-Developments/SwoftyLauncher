@@ -74,7 +74,13 @@ fn hint(text: &'static str, p: Palette) -> Div {
 
 impl Shell {
     /// F1 Manager 2024's Multiplayer page: the room this launcher is in, or the open rooms and the ways into one.
-    pub(crate) fn manager_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn manager_page(
+        &mut self,
+        p: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.room_chat_prepare(window, cx);
         let access = match manager_preview::active() {
             true => Access::Open,
             false => self.manager_access(),
@@ -101,6 +107,24 @@ impl Shell {
                 .into_any_element(),
             Access::Open => self.manager_body(room.as_ref(), p, cx),
         };
+        let chat = self.room_chat_rail(p, cx).map(|(panel, drawer)| match drawer {
+            false => panel.into_any_element(),
+            true => div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .shadow_lg()
+                .child(panel)
+                .into_any_element(),
+        });
+        let body = h_flex()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .items_start()
+            .child(div().flex_1().min_w_0().h_full().child(body))
+            .children(chat);
         v_flex().size_full().child(header).child(body).into_any_element()
     }
 
@@ -167,6 +191,7 @@ impl Shell {
             .items_center()
             .child(code_chip("f1m-mp-copy-code", room.code.clone(), p))
             .children(invite)
+            .children(self.room_chat_toggle(cx))
             .child(
                 Button::new("f1m-mp-leave")
                     .outline()
@@ -194,8 +219,9 @@ impl Shell {
         };
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
-        let wide = fits_rail(self.layout.content_width);
-        let width = self.layout.content_width - 2. * GUTTER - if wide { RAIL_WIDTH + RAIL_GAP } else { 0. };
+        let content = self.layout.content_width - self.room_chat_column_width();
+        let wide = fits_rail(content);
+        let width = content - 2. * GUTTER - if wide { RAIL_WIDTH + RAIL_GAP } else { 0. };
         let (main, rail) = match room {
             Some(room) => (
                 self.manager_room(room, width, p, cx),
