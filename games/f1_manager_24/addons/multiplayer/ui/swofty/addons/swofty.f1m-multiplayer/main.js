@@ -1,4 +1,4 @@
-define([], function () {
+define(["./deals"], function (Deals) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -1404,6 +1404,17 @@ define([], function () {
 
     var TOASTS = createToasts();
 
+    var OFFERS = null;
+
+    function Offers(props) {
+        var live = client ? client.live() : null;
+        if (!OFFERS || !live)
+            return null;
+        var items = Deals.incoming(live.topics, live.me);
+        OFFERS.sync(items);
+        return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
+    }
+
     function Toasts(props) {
         var h = props.std.h;
         var c = client;
@@ -1440,6 +1451,10 @@ define([], function () {
                 }),
             }));
             client = new Client(std);
+            OFFERS = Deals && Deals.createOffers ? Deals.createOffers({
+                notify: root.swoftyMp.notify,
+                send: function (m) { if (client && client.socket) client.socket.call("topic", m); },
+            }) : null;
             Page = build(std);
             wire(std);
             if (std.game && typeof std.game.require === "function")
@@ -1451,6 +1466,8 @@ define([], function () {
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             std.ui.mount("hub.top", Toasts, {}, { every: 500 });
+            std.ui.mount("hub.top", Offers, {}, { every: 500 });
+            std.ui.mount("raceweekend.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
                 (std.native ? "; std.native " + std.native.state : ""));

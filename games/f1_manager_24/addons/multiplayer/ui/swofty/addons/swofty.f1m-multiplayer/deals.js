@@ -1,0 +1,117 @@
+define([], function () {
+    "use strict";
+
+    var OFFER = "deals.offer";
+    var KINDS = {
+        loan: "Driver loan",
+        reserve_loan: "Reserve loan",
+        swap: "Driver swap",
+        design: "Design copy",
+        engine_supply: "Engine supply",
+        hire: "Hire"
+    };
+    var ANSWERS = { accept: "deals.accept", decline: "deals.decline" };
+    var PREFIX = "deal-";
+
+    function kindLabel(kind) {
+        return KINDS[kind] || String(kind || "Deal");
+    }
+
+    function latestById(topics) {
+        var last = {};
+        (Array.isArray(topics) ? topics : []).forEach(function (t) {
+            if (!t || typeof t.topic !== "string" || t.topic.indexOf("deals.") !== 0) return;
+            if (!t.body || t.body.id === undefined || t.body.id === null) return;
+            last[String(t.body.id)] = t;
+        });
+        return last;
+    }
+
+    function incoming(topics, me) {
+        var last = latestById(topics);
+        return Object.keys(last).map(function (k) { return last[k]; }).filter(function (t) {
+            var b = t.body;
+            return t.topic === OFFER && b.status === "offered" && b.by !== me && (b.from === me || b.to === me);
+        }).map(function (t) {
+            var b = t.body;
+            return { id: b.id, kind: b.kind, from: b.from, to: b.to, by: b.by, note: b.note || "" };
+        });
+    }
+
+    function answer(act, id) {
+        var topic = ANSWERS[act];
+        if (!topic) return null;
+        return { topic: topic, body: { id: id } };
+    }
+
+    function notice(item) {
+        return {
+            id: PREFIX + item.id,
+            kind: "offer",
+            title: kindLabel(item.kind) + " offer",
+            body: item.note,
+            ttl_ms: 0,
+            actions: [{ id: "accept", label: "Accept" }, { id: "decline", label: "Decline" }]
+        };
+    }
+
+    function createOffers(options) {
+        var notify = options.notify;
+        var send = options.send;
+        var shown = {};
+
+        function dealId(id) {
+            return typeof id === "string" && id.indexOf(PREFIX) === 0 ? id.slice(PREFIX.length) : null;
+        }
+
+        if (notify && typeof notify.onAction === "function") {
+            notify.onAction(function (id, actionId) {
+                var deal = dealId(id);
+                if (deal === null) return;
+                var m = answer(actionId, Number(deal));
+                if (m) send(m);
+                if (notify.dismiss) notify.dismiss(id);
+            });
+        }
+
+        return {
+            sync: function (items) {
+                var now = {};
+                items.forEach(function (item) {
+                    var key = String(item.id);
+                    now[key] = true;
+                    if (!shown[key] && notify && typeof notify.show === "function") notify.show(notice(item));
+                });
+                Object.keys(shown).forEach(function (key) {
+                    if (!now[key] && notify && typeof notify.dismiss === "function") notify.dismiss(PREFIX + key);
+                });
+                shown = now;
+            },
+            answer: function (act, id) {
+                var m = answer(act, id);
+                if (m) send(m);
+            }
+        };
+    }
+
+    function panel(h, button, items, onAnswer) {
+        if (!items.length) return null;
+        return h("div", { className: "f1m-mp-offers" }, items.map(function (item) {
+            return h("div", { key: "deal-" + item.id, className: "f1m-mp-offer" },
+                h("div", { className: "f1m-mp-offer-title" }, kindLabel(item.kind).toUpperCase() + " OFFER"),
+                item.note ? h("div", { className: "f1m-mp-offer-text" }, item.note) : null,
+                h("div", { className: "f1m-mp-row" },
+                    button(h, "ACCEPT", function () { onAnswer("accept", item.id); }, {}),
+                    button(h, "DECLINE", function () { onAnswer("decline", item.id); }, { light: true })));
+        }));
+    }
+
+    return {
+        kindLabel: kindLabel,
+        incoming: incoming,
+        answer: answer,
+        notice: notice,
+        createOffers: createOffers,
+        panel: panel
+    };
+});
