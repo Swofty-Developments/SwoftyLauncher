@@ -14,6 +14,7 @@ use swofty_core::games::f1_manager_24::career::{Career, strings};
 use super::{locate, write};
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum NewsCommand {
     #[command(
         about = "Write a mail or news article into a save (from --story <file.json>, or the flags) and write the save back after a backup"
