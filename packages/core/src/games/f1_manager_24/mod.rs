@@ -222,7 +222,7 @@ impl Launch for Play {
         if !native::own_ids_unavailable(game_dir) {
             return None;
         }
-        tracks::careers::unloadable(root, &saves::folder()?)
+        tracks::careers::unloadable(root, &saves::folder_for(Some(game_dir))?)
     }
 
     fn needs_steam_copy(&self, root: &Path, game_dir: &Path) -> Vec<String> {
