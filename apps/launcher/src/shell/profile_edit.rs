@@ -47,6 +47,17 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if on && self.games.side().is_some_and(|s| s.needs_steam.iter().any(|a| a == id)) {
+            window.notify(
+                Notification::error(tr(
+                    "Its tracks need the Steam copy of the game; this copy can't load them.",
+                ))
+                .title(tr("Needs the Steam copy")),
+                cx,
+            );
+            cx.notify();
+            return;
+        }
         let registry = self.lib().registry.clone();
         let warning = (!on).then(|| self.turn_off_warning(id)).flatten();
         let Some(warning) = warning else {
