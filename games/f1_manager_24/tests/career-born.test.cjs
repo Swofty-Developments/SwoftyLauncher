@@ -32,6 +32,7 @@ function rig(over) {
             return reply(404, null);
         },
         failure: (r) => new Error("bridge " + r.status),
+        stats: () => ({ waiting: 0, active: 0 }),
     };
     const Engine = {
         sendEvent: (name, arg) => {
@@ -49,6 +50,7 @@ function rig(over) {
             const slot = state.saves[p[2]];
             return slot && prop in slot ? slot[prop] : dflt;
         },
+        getMany: (ctx, props) => Object.fromEntries(props.map((prop) => [prop, undefined])),
         raw: () => null,
     };
     const log = { core: { info() {}, warn() {}, error() {} } };
@@ -67,6 +69,8 @@ test("a season career saved at the first hub reports the slot as not yet seasone
     assert.deepStrictEqual(await career.created(), { slot: "save9", career: TYPE.id, seasoned: false });
     assert.strictEqual(state.pending.stage, career.BORN.QUIT);
     assert.strictEqual(state.pending.slot, "save9");
+    for (let i = 0; i < 120 && !state.events.includes("QuitGame"); i++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
     assert.ok(state.events.includes("QuitGame"));
 });
 
