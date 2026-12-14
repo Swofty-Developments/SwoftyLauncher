@@ -55,7 +55,12 @@ impl Detect for ByStores {
     fn find(&self, info: &'static GameInfo, probe: &Probe<'_>) -> Vec<Found> {
         let mut out: Vec<Found> = Vec::new();
         let has_exe = |dir: &Path| info.exes.iter().any(|e| dir.join(e).is_file());
-        let mut folders = probe.config.game_folders.get(info.id).cloned().unwrap_or_default();
+        let mut folders = probe
+            .config
+            .game_folders
+            .get(info.id)
+            .cloned()
+            .unwrap_or_default();
         folders.retain(|d| holds_exe(info, d));
         for store in info.stores {
             match *store {

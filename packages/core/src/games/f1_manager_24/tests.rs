@@ -2562,8 +2562,15 @@ fn epic_item(t: &Tree, dir: &Path, launch: &str) {
 fn an_epic_item_naming_another_exe_falls_back_to_the_exe_in_the_install_folder() {
     let t = Tree::new("epic-fallback");
     let dir = t.0.join("Epic/F1Manager2024");
-    t.file("Epic/F1Manager2024/F1Manager24/Binaries/Win64/F1Manager24.exe", b"MZ");
-    epic_item(&t, &dir, "F1Manager24/Binaries/Win64/F1Manager24-Win64-Shipping.exe");
+    t.file(
+        "Epic/F1Manager2024/F1Manager24/Binaries/Win64/F1Manager24.exe",
+        b"MZ",
+    );
+    epic_item(
+        &t,
+        &dir,
+        "F1Manager24/Binaries/Win64/F1Manager24-Win64-Shipping.exe",
+    );
     let config = Config::default();
     let found = DEF.find(&probe(&config, &[], &[t.0.join("Manifests")]));
     assert_eq!(found.len(), 1);
@@ -2577,7 +2584,10 @@ fn an_epic_item_with_no_game_exe_in_its_folder_is_not_a_copy() {
     t.file("Epic/F1Manager2024/readme.txt", b"x");
     epic_item(&t, &dir, "F1Manager24.exe");
     let config = Config::default();
-    assert!(DEF.find(&probe(&config, &[], &[t.0.join("Manifests")])).is_empty());
+    assert!(
+        DEF.find(&probe(&config, &[], &[t.0.join("Manifests")]))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -2606,7 +2616,10 @@ fn a_folder_added_by_hand_is_a_copy_when_it_holds_the_game_exe() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].dir, dir);
     assert_eq!(found[0].store, None);
-    assert_eq!(DEF.play_copy_in(&probe(&config, &[], &[])).map(|f| f.dir), Some(dir.clone()));
+    assert_eq!(
+        DEF.play_copy_in(&probe(&config, &[], &[])).map(|f| f.dir),
+        Some(dir.clone())
+    );
     crate::games::detect::add_folder(&mut config, DEF.info, &dir).unwrap();
     assert_eq!(config.game_folders["f1_manager_24"].len(), 1);
 }
