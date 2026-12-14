@@ -99,6 +99,9 @@ impl Where {
     /// The platforms `game`'s addons are tested on, then not tested.
     pub(super) fn offered(game: GameId) -> Vec<Where> {
         let platforms = swofty_core::games::def(game).discover.platforms;
+        if platforms.is_empty() {
+            return Vec::new();
+        }
         Self::ALL
             .into_iter()
             .filter(|w| *w == Self::NotTested || platforms.iter().any(|p| Self::of(*p) == *w))

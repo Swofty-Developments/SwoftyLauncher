@@ -263,7 +263,8 @@ impl Shell {
         KEYS.iter()
             .map(|k| k.name)
             .filter(|k| match *k {
-                "category" | "tag" | "platform" => typed,
+                "category" | "tag" => typed,
+                "platform" => typed && self.browser.has_platforms(),
                 "game" => games,
                 _ => true,
             })

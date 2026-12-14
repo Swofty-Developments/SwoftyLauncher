@@ -198,6 +198,10 @@ impl Browser {
         !swofty_core::games::def(self.game).discover.categories.is_empty()
     }
 
+    pub(super) fn has_platforms(&self) -> bool {
+        !swofty_core::games::def(self.game).discover.platforms.is_empty()
+    }
+
     pub(super) fn runs_code(&self) -> bool {
         swofty_core::games::def(self.game).discover.code
     }

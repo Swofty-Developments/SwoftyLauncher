@@ -30,7 +30,7 @@ use super::detect::ByStores;
 use super::store::Shelf;
 use super::{Build, GameDef, How, Launch, Loader, Note, Setup, Started};
 use crate::Result;
-use crate::manifest::{Category, Platform};
+use crate::manifest::Category;
 
 pub static DEF: GameDef = GameDef {
     info: &swofty_addon::game::F1_MANAGER_24,
@@ -44,7 +44,7 @@ pub static DEF: GameDef = GameDef {
             Category::Career,
             Category::Utility,
         ],
-        platforms: &[Platform::Steam],
+        platforms: &[],
         code: false,
     },
     online: false,

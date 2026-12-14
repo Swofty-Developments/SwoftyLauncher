@@ -808,7 +808,8 @@ fn f1_manager_discover_is_typed_with_its_own_categories_and_platforms() {
             "Seasons", "Tracks", "Cars", "Helmets", "Career", "Utility", "Other"
         ]
     );
-    assert_eq!(Where::offered(F1Manager24), [Where::Steam, Where::NotTested]);
+    assert!(Where::offered(F1Manager24).is_empty());
+    assert!(discover(F1Manager24).platforms.is_empty());
     assert!(!discover(F1Manager24).code);
 }
 
