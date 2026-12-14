@@ -45,6 +45,25 @@ pub struct Out {
     /// The tracks built past the game's stock ids that only Swofty Std native's `track.slots` makes known, as their
     /// `ERaceTrack` name (without the `ERaceTrack::`), id and the stock track they are built from.
     pub track_slots: Vec<(String, u32, u32)>,
+    /// Own ids the game must be able to read without the track: set by the build before the appliers run, as
+    /// [`Source::standins`](super::addons::Source::standins) found them.
+    pub standins: Vec<StandIn>,
+    /// The stand-ins the tracks applier gave entries to, as `track_slots` lists its names: name, id, base.
+    pub standin_slots: Vec<(String, u32, u32)>,
+}
+
+/// An own track id the game has to know although no addon on builds it: an installed addon's track while the addon is
+/// off, or a track a save races that no installed addon has. Its data entries are its base track's copies, with no
+/// level of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandIn {
+    pub id: u32,
+    /// The track's name, or `<id> (not installed)`.
+    pub name: String,
+    /// The stock track (`ERaceTrack` id) its entries copy.
+    pub base: u32,
+    /// The installed addon that has the track, by id and name; none for a track no addon has.
+    pub addon: Option<(String, String)>,
 }
 
 impl Out {

@@ -155,8 +155,8 @@ pub trait Source {
         None
     }
 
-    /// The own-id tracks of the addons installed and off: id, track, addon id and name.
-    fn off_tracks(&self, _schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
+    /// The own ids that have to be readable without a track built for them: see [`super::apply::StandIn`].
+    fn standins(&self, _schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
         Vec::new()
     }
 }
@@ -227,8 +227,8 @@ impl Source for Bridged<'_> {
         self.home.clone()
     }
 
-    fn off_tracks(&self, schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
-        self.source.off_tracks(schemas)
+    fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        self.source.standins(schemas)
     }
 }
 
@@ -392,7 +392,7 @@ impl Source for Folder {
         crate::games::f1_manager_24::career::strings::records(&self.dir)
     }
 
-    fn off_tracks(&self, schemas: &super::records::Schemas) -> Vec<(u32, String, String, String)> {
-        crate::games::f1_manager_24::tracks::careers::off_tracks(self, schemas)
+    fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        crate::games::f1_manager_24::tracks::careers::standins(self, schemas)
     }
 }

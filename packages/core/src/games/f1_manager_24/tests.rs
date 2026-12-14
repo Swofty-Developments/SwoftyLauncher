@@ -1960,6 +1960,7 @@ fn track_slot(name: &str, id: u8) -> native::TrackSlot {
         name: name.to_owned(),
         id,
         base: 2,
+        content: true,
     }
 }
 

@@ -36,8 +36,10 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
 
     function describe(id) {
         const off = ctx.registry.off_tracks.find((t) => t.id === id);
-        if (off)
+        if (off && off.addon_name)
             return { track: off.name, addon: off.addon_name, why: "off" };
+        if (off)
+            return { track: off.name.replace(/ \(not installed\)$/, ""), addon: null, why: "not installed" };
         const on = ctx.registry.records.track.find((r) => ctx.trackIdOf(r.data || {}) === id);
         if (on) {
             const owner = ctx.registry.addons.find((a) => a.id === on.addon);
@@ -91,7 +93,8 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     function stopFor() {
         const advance = read(["Calendar", "NextEvent"], "advanceType");
         const next = nextTrack();
-        return blocks(advance, next, (id) => ctx.tracks.available(id)) ? next : null;
+        const listed = (id) => ctx.registry.off_tracks.some((t) => t.id === id);
+        return blocks(advance, next, (id) => !listed(id) && ctx.tracks.available(id)) ? next : null;
     }
 
     function hook() {

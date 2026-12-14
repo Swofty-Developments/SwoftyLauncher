@@ -386,8 +386,8 @@ pub fn build(
         serde_json::to_string(&picks).unwrap_or_default(),
         serde_json::to_string(&strings).unwrap_or_default()
     );
-    let off_tracks = source.off_tracks(&std_lib.schemas);
-    let extra = format!("{extra}\noff {off_tracks:?}");
+    let standins = source.standins(&std_lib.schemas);
+    let extra = format!("{extra}\nstandins {standins:?}");
     let bridge = source.bridge();
     let extra = match &bridge {
         Some(url) => format!("{extra}\nbridge {url}"),
@@ -473,7 +473,10 @@ pub fn build(
     }
 
     let work = dir.join("work");
-    let mut out = apply::Out::default();
+    let mut out = apply::Out {
+        standins: standins.clone(),
+        ..apply::Out::default()
+    };
     let cx = apply::Ctx {
         stock,
         on: &on,
@@ -512,6 +515,17 @@ pub fn build(
                 name,
                 id: u8::try_from(id).ok()?,
                 base: u8::try_from(base).ok()?,
+                content: true,
+            })
+        }));
+    built
+        .track_slots
+        .extend(out.standin_slots.drain(..).filter_map(|(name, id, base)| {
+            Some(super::native::TrackSlot {
+                name,
+                id: u8::try_from(id).ok()?,
+                base: u8::try_from(base).ok()?,
+                content: false,
             })
         }));
     built
@@ -547,13 +561,13 @@ pub fn build(
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
-        off_tracks: off_tracks
+        off_tracks: standins
             .iter()
-            .map(|(id, name, addon, addon_name)| registry::OffTrack {
-                id: *id,
-                name: name.clone(),
-                addon: addon.clone(),
-                addon_name: addon_name.clone(),
+            .map(|s| registry::OffTrack {
+                id: s.id,
+                name: s.name.clone(),
+                addon: s.addon.as_ref().map(|a| a.0.clone()),
+                addon_name: s.addon.as_ref().map(|a| a.1.clone()),
             })
             .collect(),
         ..registry

@@ -166,6 +166,18 @@ pub struct TrackSlot {
     /// The stock track (`ERaceTrack` id, [`TRACK_SLOT_BASES`]) the slot is built from. The game's AI tables stop at
     /// the stock ids, so the loader reads them at this id for the slot's.
     pub base: u8,
+    /// A level and the track's own data come with the slot. False for a stand-in: the id is only named so the game
+    /// can read it, and no level is mounted for it.
+    #[serde(default = "content_default", skip_serializing_if = "is_true")]
+    pub content: bool,
+}
+
+fn content_default() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// Why the loader would refuse `slots` (it then leaves the enum stock): a name that is not an ASCII identifier of at

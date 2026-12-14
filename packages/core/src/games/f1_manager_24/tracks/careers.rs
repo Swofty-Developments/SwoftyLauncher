@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use rusqlite::{Connection, OpenFlags};
 
 use super::super::build::addons::{Folder, OnAddon, Source};
+use super::super::build::apply::StandIn;
 use super::super::build::records::{self, Picks, Schemas};
 use super::super::build::{self, Std};
 use super::super::career::db::{Cell, Db};
@@ -140,22 +141,81 @@ fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
         .collect()
 }
 
-/// The own-id tracks of the addons installed in `folder` that are off: id, track, addon id and name.
-pub fn off_tracks(folder: &Folder, schemas: &Schemas) -> Vec<(u32, String, String, String)> {
+/// The stock track a placeholder copies: Bahrain.
+const PLACEHOLDER_BASE: u32 = 2;
+
+/// The own ids the game has to read although no addon on builds a track there: each installed addon's tracks while it
+/// is off (named, with their own base), then each id a save in the saves folder races that no installed addon has
+/// (`<id> (not installed)`, a copy of [`PLACEHOLDER_BASE`]). An id two installed addons both claim has no stand-in.
+pub fn standins(folder: &Folder, schemas: &Schemas) -> Vec<StandIn> {
+    standins_with(folder, saves::folder().as_deref(), schemas)
+}
+
+/// [`standins`] with the saves folder `saves_dir`, when there is one.
+pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schemas) -> Vec<StandIn> {
     let (on, _) = folder.on();
-    let mut out = Vec::new();
+    let taken_now: Vec<u32> = taken(&on, schemas, &folder.picks())
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
+    let mut out: Vec<StandIn> = Vec::new();
+    let mut clashed: Vec<u32> = Vec::new();
     for a in folder
         .installed()
         .into_iter()
         .filter(|a| !on.iter().any(|o| o.id == a.id))
     {
-        for (id, name) in taken(std::slice::from_ref(&a), schemas, &Picks::default()) {
-            if id >= 27 {
-                out.push((id, name, a.id.clone(), a.name.clone()));
+        let records = records::resolve(std::slice::from_ref(&a), schemas, &Picks::default());
+        for t in records
+            .of("track")
+            .iter()
+            .filter_map(|r| serde_json::from_value::<Track>(r.data.clone()).ok())
+        {
+            let Ok((slot, base)) = t.slots() else {
+                continue;
+            };
+            if !slot.native() || taken_now.contains(&slot.id) {
+                continue;
+            }
+            match out.iter().find(|s| s.id == slot.id) {
+                Some(_) => clashed.push(slot.id),
+                None => out.push(StandIn {
+                    id: slot.id,
+                    name: t.name.clone(),
+                    base: base.id,
+                    addon: Some((a.id.clone(), a.name.clone())),
+                }),
             }
         }
     }
-    out.sort();
+    out.retain(|s| !clashed.contains(&s.id));
+    let root = folder.dir.ancestors().nth(2).map(Path::to_path_buf);
+    if let (Some(root), Some(saves)) = (root, saves_dir) {
+        for risk in at_risk_with(&root, saves, schemas) {
+            let Some(id) = risk.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) else {
+                continue;
+            };
+            let installed = out.iter().any(|s| s.id == id) || clashed.contains(&id);
+            if risk.addon.is_none()
+                && !installed
+                && !taken_now.contains(&id)
+                && Slot::new_id(id).is_some_and(Slot::native)
+            {
+                let known = risk
+                    .track
+                    .as_deref()
+                    .and_then(|t| t.split(" (").next())
+                    .map_or_else(|| id.to_string(), str::to_owned);
+                out.push(StandIn {
+                    id,
+                    name: format!("{known} (not installed)"),
+                    base: PLACEHOLDER_BASE,
+                    addon: None,
+                });
+            }
+        }
+    }
+    out.sort_by_key(|s| s.id);
     out
 }
 
