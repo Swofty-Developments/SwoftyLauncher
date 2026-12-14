@@ -130,6 +130,10 @@ pub trait Stock {
     /// The stock package's store entry: the export counts and imported packages the loader reads from its
     /// container's header. A package that replaces it, or a copy of it under another name, keeps that entry.
     fn store_entry(&self, rel: &str) -> Result<StoreEntry>;
+    /// Notes for the build's warnings about what sits beside the game's own files, such as other mods' containers.
+    fn notes(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The base paks and containers of the copy in `game_dir`, never the mod folders.
@@ -145,8 +149,7 @@ impl Paks {
         }
     }
 
-    /// The base containers, by name: `.pak` and `.utoc` files right in the pak folder.
-    pub fn containers(&self, ext: &str) -> Vec<PathBuf> {
+    fn listed(&self, ext: &str) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = std::fs::read_dir(&self.dir)
             .into_iter()
             .flatten()
@@ -155,6 +158,33 @@ impl Paks {
             .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)))
             .collect();
         found.sort();
+        found
+    }
+
+    /// The game's own containers, by name: its `global.*` and `pakchunk*-Windows.*` `.pak` and `.utoc` files right
+    /// in the pak folder. Other mods' containers in the same folder are never read as stock.
+    pub fn containers(&self, ext: &str) -> Vec<PathBuf> {
+        let mut found = self.listed(ext);
+        found.retain(|p| {
+            p.file_name()
+                .is_some_and(|n| super::super::applied::stock_pak(&n.to_string_lossy()))
+        });
+        found
+    }
+
+    /// The `.pak` and `.utoc` files in the pak folder that aren't the game's own.
+    pub fn foreign(&self) -> Vec<PathBuf> {
+        let stock = self
+            .containers("pak")
+            .into_iter()
+            .chain(self.containers("utoc"))
+            .collect::<Vec<_>>();
+        let mut found: Vec<PathBuf> = self
+            .listed("pak")
+            .into_iter()
+            .chain(self.listed("utoc"))
+            .collect();
+        found.retain(|p| !stock.contains(p));
         found
     }
 
@@ -175,6 +205,19 @@ impl Paks {
     }
 }
 
+/// The refusal of a game container that doesn't read, naming the file: the game's own containers are never
+/// skipped, so a broken or modified one fails the build.
+fn refused(path: &Path) -> impl FnOnce(swofty_formats::Error) -> Error + '_ {
+    move |e| match formats_at(path)(e) {
+        Error::Formats(e @ swofty_formats::Error::IoAt { .. }) => Error::Formats(e),
+        Error::Formats(e) => Error::Formats(swofty_formats::Error::Format(format!(
+            "the game's own container {} is broken or has been changed: {e}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ))),
+        e => e,
+    }
+}
+
 impl Paks {
     /// The base container holding the package at `rel`. The global container holds no packages.
     fn container_of(&self, rel: &str) -> Result<Container> {
@@ -184,7 +227,7 @@ impl Paks {
             if global {
                 continue;
             }
-            let c = Container::open(&utoc, Some(&key)).map_err(formats_at(&utoc))?;
+            let c = Container::open(&utoc, Some(&key)).map_err(refused(&utoc))?;
             if c.file(rel).is_some() {
                 return Ok(c);
             }
@@ -200,7 +243,7 @@ impl Paks {
     fn pak_of(&self, rel: &str) -> Result<PakReader> {
         let key = key();
         for pak in self.containers("pak") {
-            let reader = PakReader::open(&pak, Some(&key)).map_err(formats_at(&pak))?;
+            let reader = PakReader::open(&pak, Some(&key)).map_err(refused(&pak))?;
             if reader.entry(rel).is_some() {
                 return Ok(reader);
             }
@@ -213,6 +256,53 @@ impl Paks {
 }
 
 impl Stock for Paks {
+    fn notes(&self) -> Vec<String> {
+        let foreign = self.foreign();
+        if foreign.is_empty() {
+            return Vec::new();
+        }
+        let names = |paths: &[PathBuf]| {
+            paths
+                .iter()
+                .filter_map(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut notes = vec![format!(
+            "{} other container(s) in {} are not the game's and are left alone: {}",
+            foreign.len(),
+            self.dir.display(),
+            names(&foreign)
+        )];
+        let key = key();
+        let stock: Vec<Container> = self
+            .containers("utoc")
+            .iter()
+            .filter_map(|u| Container::open(u, Some(&key)).ok())
+            .collect();
+        for utoc in foreign
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc")))
+        {
+            let Ok(c) = Container::open(utoc, Some(&key)) else {
+                continue;
+            };
+            let over = c
+                .files()
+                .iter()
+                .filter(|f| stock.iter().any(|s| s.file(&f.path).is_some()))
+                .count();
+            if over > 0 {
+                notes.push(format!(
+                    "{} replaces {over} of the game's packages; builds read the game's own",
+                    utoc.file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
+        }
+        notes
+    }
+
     fn size(&self, rel: &str) -> Result<u64> {
         let reader = self.pak_of(rel)?;
         Ok(reader.entry(rel).map_or(0, |e| e.uncompressed_size))
@@ -274,6 +364,10 @@ impl<'a> Layered<'a> {
 }
 
 impl Stock for Layered<'_> {
+    fn notes(&self) -> Vec<String> {
+        self.base.notes()
+    }
+
     fn size(&self, rel: &str) -> Result<u64> {
         self.base.size(rel)
     }
