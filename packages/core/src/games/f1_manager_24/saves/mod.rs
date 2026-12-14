@@ -223,14 +223,29 @@ pub fn game_running() -> bool {
     !super::play::running().is_empty()
 }
 
-/// The game's saves folder on this computer: `%LOCALAPPDATA%` on Windows, the Steam copy's Proton prefix elsewhere.
-pub fn folder() -> Option<PathBuf> {
-    match cfg!(windows) {
-        true => std::env::var_os("LOCALAPPDATA").map(|d| in_local(Path::new(&d))),
-        false => crate::platform::steam::find_app(swofty_addon::game::F1_MANAGER_24.steam_app_id()?)?
-            .prefix()
-            .map(|p| in_prefix(&p)),
+/// Use the selected copy when the editor opens, even when Steam owns a second copy.
+pub fn folder_for(game_dir: Option<&Path>) -> Option<PathBuf> {
+    match game_dir {
+        Some(dir) => super::saved_dir(dir).map(|p| p.join("SaveGames")),
+        None => folder(),
     }
+}
+
+/// Callers without a selected install keep the Steam preference. Only use an unambiguous Heroic copy.
+pub fn folder() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|d| in_local(Path::new(&d)));
+    }
+    let id = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
+    if let Some(prefix) = crate::platform::steam::find_app(id).and_then(|app| app.prefix()) {
+        return Some(in_prefix(&prefix));
+    }
+    use crate::games::heroic;
+    let apps = heroic::apps(&heroic::installed_files(), super::play::EXE);
+    let [app] = apps.as_slice() else {
+        return None;
+    };
+    super::heroic_saved(app).map(|p| p.join("SaveGames"))
 }
 
 /// The saves folder inside a Proton prefix (the folder with `drive_c`).
