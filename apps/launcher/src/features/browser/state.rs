@@ -192,10 +192,18 @@ impl Browser {
             && !self.hide_code
     }
 
-    /// Whether the game's addons have kinds, categories and tested platforms, which the landing, the filters and
-    /// the cards show; a game whose every addon is code has none of them.
+    /// Whether the game's addons have categories and tested platforms, which the landing, the filters and the cards
+    /// show; a game whose every addon is code has none of them.
     pub(super) fn typed(&self) -> bool {
-        !swofty_core::games::def(self.game).addon_kinds.is_empty()
+        !swofty_core::games::def(self.game).discover.categories.is_empty()
+    }
+
+    pub(super) fn runs_code(&self) -> bool {
+        swofty_core::games::def(self.game).discover.code
+    }
+
+    pub(super) fn shelves(&self) -> Vec<Tab> {
+        super::filters::shelves(self.game, &self.addons)
     }
 
     /// Whether a fetch, a star sync, a detail load or an install is running, whose answer comes back here.

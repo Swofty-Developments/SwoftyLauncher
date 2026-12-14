@@ -755,9 +755,27 @@ pub trait Addons: Sync {
     }
 }
 
+/// What Discover offers for a game's addons: the categories its addons can have, the platforms they are tested on,
+/// and whether any of them runs code. A game with no categories has a flat list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Discover {
+    pub categories: &'static [crate::manifest::Category],
+    pub platforms: &'static [crate::manifest::Platform],
+    pub code: bool,
+}
+
+impl Discover {
+    pub const NONE: Discover = Discover {
+        categories: &[],
+        platforms: &[],
+        code: false,
+    };
+}
+
 pub struct GameDef {
     pub info: &'static GameInfo,
     pub addon_kinds: &'static [Kind],
+    pub discover: Discover,
     pub online: bool,
     pub time_trial: bool,
     /// Custom levels the launcher lists, shares and plays, made in the game's own editor.

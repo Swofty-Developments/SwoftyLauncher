@@ -32,6 +32,7 @@ use crate::{Error, Result};
 pub static DEF: GameDef = GameDef {
     info: &swofty_addon::game::OVERCOOKED_2,
     addon_kinds: &[],
+    discover: super::Discover::NONE,
     online: false,
     time_trial: false,
     levels: true,

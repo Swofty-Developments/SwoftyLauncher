@@ -785,3 +785,74 @@ fn only_a_game_that_plays_its_addons_from_the_store_holds_their_updates_while_it
         "Close Overcooked 2 before updating addons."
     );
 }
+
+fn in_category(id: &str, category: serde_json::Value) -> Addon {
+    serde_json::from_value(serde_json::json!({ "id": id, "name": id, "category": category })).unwrap()
+}
+
+fn tab_names(tabs: &[super::filters::Tab]) -> Vec<&'static str> {
+    tabs.iter().copied().map(super::filters::tab_label).collect()
+}
+
+#[test]
+fn f1_manager_discover_is_typed_with_its_own_categories_and_platforms() {
+    use super::filters::{Where, shelves};
+    use swofty_core::game::GameId::{F1_25, F1Manager24, Overcooked2};
+    let discover = |g| swofty_core::games::def(g).discover;
+    assert!(!discover(F1Manager24).categories.is_empty());
+    assert!(!discover(F1_25).categories.is_empty());
+    assert!(discover(Overcooked2).categories.is_empty());
+    assert_eq!(
+        tab_names(&shelves(F1Manager24, &[])),
+        [
+            "Seasons", "Tracks", "Cars", "Helmets", "Career", "Utility", "Other"
+        ]
+    );
+    assert_eq!(Where::offered(F1Manager24), [Where::Steam, Where::NotTested]);
+    assert!(!discover(F1Manager24).code);
+}
+
+#[test]
+fn a_loaded_catalog_shows_only_the_categories_it_has_addons_in() {
+    use super::filters::shelves;
+    use swofty_core::game::GameId::F1Manager24;
+    let catalog = [
+        in_category("a", serde_json::json!("tracks")),
+        in_category("b", serde_json::json!("tracks")),
+        in_category("c", serde_json::json!("utility")),
+        in_category("d", serde_json::json!("gameplay")),
+    ];
+    assert_eq!(
+        tab_names(&shelves(F1Manager24, &catalog)),
+        ["Tracks", "Utility", "Other"]
+    );
+    let tracks = [in_category("a", serde_json::json!("tracks"))];
+    assert_eq!(tab_names(&shelves(F1Manager24, &tracks)), ["Tracks"]);
+}
+
+#[test]
+fn f1_25_discover_keeps_every_category_and_platform() {
+    use super::filters::{Where, shelves};
+    use swofty_core::game::GameId::F1_25;
+    let all = [
+        "Seasons",
+        "Tracks",
+        "Cars",
+        "Helmets",
+        "Shaders",
+        "Career",
+        "AI",
+        "Performance",
+        "Utility",
+        "Other",
+    ];
+    assert_eq!(tab_names(&shelves(F1_25, &[])), all);
+    let catalog: Vec<Addon> = swofty_core::manifest::Category::ALL
+        .iter()
+        .map(|c| in_category(c.label(), serde_json::json!(c.label().to_lowercase())))
+        .chain([in_category("none", serde_json::Value::Null)])
+        .collect();
+    assert_eq!(tab_names(&shelves(F1_25, &catalog)), all);
+    assert_eq!(Where::offered(F1_25), Where::ALL);
+    assert!(swofty_core::games::def(F1_25).discover.code);
+}
