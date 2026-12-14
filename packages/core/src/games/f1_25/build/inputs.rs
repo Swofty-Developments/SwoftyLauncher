@@ -229,6 +229,7 @@ impl Inputs {
             .extend(handling_notes.iter().map(|n| format!("handling: {n}")));
         if !handling_maps.is_empty() {
             let sources = handling::sources(&handling_maps, &resolve, &addon_dir);
+            hash.update("handling before archive composition v1");
             hash.update(handling::stamp(&handling_maps, &sources)?);
         }
         let ui_maps: Vec<MapUi> = fitted.ui_maps();
