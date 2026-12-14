@@ -1005,3 +1005,42 @@ fn a_shift_to_2021_keeps_the_2020_race_and_its_results() {
     assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 20);
     assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults"), 2);
 }
+
+#[test]
+fn historical_lineup_pairs_the_new_drivers_without_losing_engineer_history() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY, StaffType INTEGER);
+         CREATE TABLE Staff_Contracts (StaffID INTEGER, TeamID INTEGER, PosInTeam INTEGER, ContractType INTEGER);
+         CREATE TABLE Staff_RaceEngineerDriverAssignments (
+           DriverID INTEGER, RaceEngineerID INTEGER, DaysTogether INTEGER, RelationshipLevel INTEGER,
+           IsCurrentAssignment INTEGER, PRIMARY KEY (DriverID, RaceEngineerID));
+         INSERT INTO Staff_GameData VALUES (1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(11,2),(12,2),(13,2);
+         INSERT INTO Staff_Contracts VALUES (1,6,1,0),(2,6,2,0),(3,6,1,3),(5,6,3,0),
+                                           (11,6,1,0),(12,6,2,0),(6,15,1,0),(13,15,1,0);
+         INSERT INTO Staff_RaceEngineerDriverAssignments VALUES
+           (3,11,400,80,1),(4,12,300,70,1),(1,11,70,40,0),(6,13,20,10,1);",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        super::shift::race_engineers(&c).unwrap();
+        let mut rows = c
+            .prepare("SELECT * FROM Staff_RaceEngineerDriverAssignments ORDER BY DriverID")
+            .unwrap();
+        let pairs: Vec<[i64; 5]> = rows
+            .query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            pairs,
+            [
+                [1, 11, 70, 40, 1],
+                [2, 12, 0, 0, 1],
+                [3, 11, 400, 80, 0],
+                [4, 12, 300, 70, 0],
+                [6, 13, 20, 10, 1],
+            ]
+        );
+    }
+}
