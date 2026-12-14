@@ -13,5 +13,17 @@
  "sections": {},
  "overrides": {},
  "hints": {},
- "unresolvable": {}
+ "unresolvable": {},
+ "layout": {
+  ".udata": {
+   "characteristics": "0x60000020",
+   "rank": 1,
+   "rva": "0x1000"
+  },
+  ".xtext": {
+   "characteristics": "0xe0000020",
+   "rank": 1,
+   "rva": "0x808d000"
+  }
+ }
 }
