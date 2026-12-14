@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, weekendStop) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -1441,7 +1441,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         career.resolveLoaded(null);
         career.resumeCreated();
         if (status.view === "TeamManagement")
-            return weekendStop.install({ modules, registry, tracks, trackIdOf, data }).catch((e) => log.core.error("the weekend stop failed to install", e));
+            return stop.install({ modules, registry, tracks, trackIdOf, data }).catch((e) => log.core.error("the weekend stop failed to install", e));
         return null;
     }
 
