@@ -5,7 +5,7 @@ description: Edit an F1 Manager 2024 career save in the launcher. Drivers, staff
 
 # DB Editor
 
-The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Changes stay in the editor until **Save** writes the save, after a backup.
+The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers: drivers, staff, teams, cars and the calendar, and every other table of a career's database. Every edit is written to the save by itself, after a backup. See [Autosave and undo](#autosave-and-undo).
 
 <!-- TODO(docs): from the career lane's launcher page (apps/launcher/src/features/save_editor/, ef6475acf) and career core. Screenshots are the career lane's docs-f set on the sample career (proof/career/docs-f-*, 04:10 2026-12-13), the bottom bar cropped (the docs sandbox had no core). They predate career 958611970 (feat b9fa06c26), so they show the old team names (Red Bull Racing, Mercedes AMG Petronas F1, AlphaTauri, Alfa Romeo Racing) where the launcher now shows the game's (Red Bull, Mercedes, RB, Kick Sauber, Frontier Racing for an unnamed custom team): the news-desk, inbox and pit-crew shots are retaken on feat adb9919be (proof/preview/adb9919be/a-03, a-04, a-05; the pit crew table without the duplicate column), and the saves, teams and take-seat shots too (b-01, b-03, b-10). Other docs-f shots may still show an old team name. Every section is proven in game (career runs 20261212-143149 and 163206, editor-race 142832). -->
 
@@ -15,7 +15,7 @@ The **DB Editor** tab, right of **Library**, edits your F1 Manager 2024 careers:
 
 ![CAREER SAVES with one card: Team Principal, Red Bull, 18 Feb, 2024, Race 1 of 24, autosave.sav](/screenshots/f1-manager-2024/db-editor-saves.png)
 
-Each card has the manager, the team, the career's date and race, a bar for how far the season has gone, the file, when it was saved and its size.
+Each card has the manager, the team, the career's date and race, the career's type, a bar for how far the season has gone, the file, when it was saved and its size. The type is `F1 Manager 2024` for the game's own career, or such as `2021 Season · SWOFTY 2021` for a [career type](/f1-manager-2024/registries/career) a season addon adds.
 
 ```text
 Windows   %LOCALAPPDATA%\F1Manager24\Saved\SaveGames\
@@ -44,7 +44,7 @@ The sidebar groups the sections:
   - **Car performance**: each part on each team's car: the figure and score of every stat the game uses. Figure is the stat in the game's own unit and Score its value out of 1000; changing the figure moves the score with it. The bars compare every team's score out of 100.
   - **Parts in stock**: each built part: its condition.
 - **SEASON**
-  - **Calendar**: the races of this season: race day, track, weekend type, and rain, temperature and weather for practice, qualifying and the race. Finished races can't be changed. Dates, tracks and formats move before the season's first race; the weather changes any time. [Swap tracks](#swap-tracks), at the top, puts another track on a round that hasn't started.
+  - **Calendar**: the season as a card for each round: its date, track, weekend format and weather. Finished rounds can't be changed. **Table view** shows every field of the races as a table. See [Calendar](#calendar), [Swap tracks](#swap-tracks) and [Add a round](#add-a-round).
   - **Weather director**: the sky and temperature of each weekend. See [Weather director](#weather-director).
   - **Race results**: this season's Formula 1 drivers in championship order: position, team, points, wins, and their finish in every race run, or `DNF`.
   - **Constructors**: this season's teams in championship order: position, points, wins, podiums, poles and retirements.
@@ -110,7 +110,7 @@ With a person without a team and one with a seat in **Compare**, **Take the seat
 
 ![Side by side: New Driver and Sergio Pérez, with Take the seat](/screenshots/f1-manager-2024/db-editor-compare.png)
 
-![New Driver in Red Bull's seat 2 with number 8, Sergio Pérez without a team, Save 2 changes](/screenshots/f1-manager-2024/db-editor-take-seat.png)
+![New Driver in Red Bull's seat 2 with number 8, Sergio Pérez without a team](/screenshots/f1-manager-2024/db-editor-take-seat.png)
 
 A driver's **Number** takes 1 to 99. The number they had goes free. Number 1 is the champion's and stays theirs beside their own:
 
@@ -134,26 +134,49 @@ The sky is **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or
 
 <!-- TODO(docs): the Weather director is the editor-race lane's sections/race.rs (c685ef6e7, 73fcaa2a6), proven in run 20261212-142832-editor-race (Bahrain: Friday heavy rain, Saturday moderate rain, race 16.0 °C in the Strategy Prep mail). The docs-f shots were taken before it was offered and don't show it in the sidebar: add a shot of it. -->
 
+## Calendar
+
+**Calendar** shows the season as a card for each round: `R3 · 8 Mar`, its track and flag, **Sprint** or **Normal**, **Pending**, **In progress** or **Finished**, **Custom** for a [custom track](/f1-manager-2024/guide/tracks), and its weather. **Season** and **Table view** switch between the cards and the table of every field.
+
+A round that has been run is locked, and says why. Click any other round to open its panel:
+
+- **Weekend format**: **Sprint** or **Normal**. `Formats are fixed once the season's first race starts.`
+- **Weather**: **Practice**, **Qualifying** and **Race**, each with a sky to pick: **Sunny**, **Partly cloudy**, **Cloudy**, **Light rain**, **Rain** or **Heavy rain**, and the temperature.
+- **Track**: the tracks the round can take. See [Swap tracks](#swap-tracks).
+
+Click the round again, or the close button, to close the panel.
+
 ## Swap tracks
 
-**Swap tracks**, at the top of **Calendar**, puts another track on a round of this season: a stock track, or a custom track of a [track addon](/f1-manager-2024/guide/tracks) that is on. Each round keeps its date and format. Only this season changes: the next season's calendar is the game's own again.
+A round's **Track** lists **Your custom tracks** (the tracks of the [track addons](/f1-manager-2024/guide/tracks) that are on), **On this calendar** and **Other tracks**, each with the game's photo, filtered by **Search tracks or countries**. A track says `R3` when it is on the calendar, and `Not on the calendar` when it is a custom track the career doesn't race yet. Pick one to see the round before and after:
 
-1. **Pick a round**: one that hasn't started.
-2. **Pick its new track**: each with the game's photo of it. A custom track the career doesn't race yet says `Custom`, and a track on the calendar its round, such as `R3`.
+- A stock track replaces the round's track. **Replace**: `Round 1 keeps its date and format and takes the weather Bahrain usually has.`
+- A track already on the calendar trades rounds with the round you picked. **Swap**: `Rounds 2 and 3 trade tracks, each with its weather. Both keep their dates and formats.`
+- A custom track the career doesn't race yet is put into the career, then on the round. **Put in**: `Puts Bahrain Reverse into this career, then on round 1, which keeps its date and format. No round is added.`
 
-The round shows as it is and as it will be. **Swap tracks** does it: `Round 1 keeps its date and format and takes the weather Bahrain Reverse usually has.` **Save** writes it into the career, and **Undo** takes it back.
+The round keeps its date and format. **Undo** takes the change back.
 
 ![Swap tracks: Bahrain Reverse not in this career yet, round 1 Bahrain picked and Bahrain Reverse as its new track](/screenshots/f1-manager-2024/db-editor-swap.png)
 
-A custom track the career doesn't race yet is named above the rounds, `A custom track from Bahrain Reverse 0.1.4, not in this career yet.`, with the round it fits: `Goes on round 1, Bahrain, on 2 Mar, 2024`. **Put Bahrain Reverse into this career** swaps it onto that round. **Pick the round** picks it as the new track, to choose the round yourself.
-
-A track already on the calendar trades rounds with the round you pick: `Rounds 2 and 3 trade tracks, each with its weather. Both keep their dates and formats.`
-
 ![Rounds 2 and 3 trading tracks: Jeddah to Albert Park and Albert Park to Jeddah, with round 1 already Bahrain Reverse](/screenshots/f1-manager-2024/db-editor-swap-trade.png)
 
-A round in a free slot that no track addon on fills, such as one whose addon you turned off, says so: `Round 1 is at the Sochi slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.`
+With a custom track ready and no round picked, the page says `Custom tracks ready: Bahrain Reverse. Pick a round to put one in its place, or choose Add a round.` Without a track addon on, **Your custom tracks** says **No custom tracks yet** and **Open Library** goes to the addons.
 
-<!-- TODO(docs): the career lane's core career/swap.rs and calendar.rs swap (bb1b01f59), the launcher's save_editor/swap.rs (67b88300d, on since b18c03ed9), the CLI's career tracks and swap-track (037b1d0ea), and the track names in every list (0a1dde3c3). Proven in run 20261213-033211-career: Bahrain Reverse swapped into round 1 of the sample career, raced live to lap 9 of 33. Shots: proof/career/docs-swap-03 and 05 (sample career, Bahrain Reverse on), cropped to the card. The unfilled-slot line is not in a shot. -->
+A round whose track the game has no level for, such as one left at the Sochi or Paul Ricard slot by an older track addon, says so: `Round 1 is at the Sochi slot, which no track addon on fills, so the game has no track to race there. Turn the track's addon on in Library, or swap the round to another track.` A round that can't change says `Its track is fixed:` and why.
+
+<!-- TODO(docs): the career lane's core career/swap.rs and calendar.rs swap, the launcher's save_editor/swap.rs (the Season view and round panel are 594d82312, Put in on a picked round cd482ad41), the CLI's career tracks and swap-track. Proven in run 20261213-033211-career: Bahrain Reverse swapped into round 1 of the sample career, raced live to lap 9 of 33. The two shots are proof/career/docs-swap-03 and 05 from the earlier swap page (sample career): they show the old Swap tracks layout and name Bahrain Reverse 0.1.4; retake against the round cards when a box run has room. The unfilled-slot line is not in a shot. -->
+
+## Add a round
+
+**Add a round**, at the top of **Calendar**, adds a track to this season as a new round, and no round is replaced. Pick the track, then the day under **Pick the day**: the free Saturdays and Sundays, at least a week from today. A custom track the career doesn't race yet is put into the career first.
+
+`Adds Bahrain Reverse as round 4 on 23 Mar, 2025. No round is replaced.`
+
+A custom track at an id of its own also offers **This season only** and **Every season**: `It comes back every season in week 12.` **Add round** adds it. A stock track already on the calendar can't be added again: `Already on this calendar`. When the season can't take a round, the tracks say `No round can be added:` and why, such as `the 2025 season has started: races are added and taken off before its first race`.
+
+A round goes on a Saturday or Sunday, at least 6 days from another round and a week before the season's end. A season takes up to 40 rounds.
+
+<!-- TODO(docs): from career/rounds.rs (add_round, MAX_ROUNDS 40, LEAD_DAYS 7, END_DAYS 7, free_days, free_weeks, add_to_every_season) and swap.rs career_add_preview. The sample strings are the code's templates with example values: the round number, date and week are illustrative. Not shown in a shot. Taking a round off is the CLI's remove-round only. -->
 
 ## Inbox and News desk
 
@@ -162,7 +185,7 @@ A round in a free slot that no track addon on fills, such as one whose addon you
 ![The inbox: 1 mail, 1 unread, First Day from Bernadette Arnaud on 18 Feb, 2024](/screenshots/f1-manager-2024/db-editor-inbox.png)
 
 - **Mark read** and **Mark unread**, and **Delete**, on each mail. Mail the game still waits on, such as a question it waits for an answer to or a mail it waits for you to read, says **Waits for an answer** or **Waits to be read**, and can't be deleted: `The game still needs this mail`.
-- **Deleted (2)** lists the mail you deleted. **Restore** puts one back, also after a save.
+- **Deleted (2)** lists the mail you deleted. **Restore** puts one back, also after it has been written.
 - **Clear read mail:** deletes the read mail of a category in one go, except mail the game waits on or keeps pinned.
 - **Deleted careers' texts** lists the careers whose saves are all gone but whose texts or deleted mail the launcher still keeps. **Move 2 careers aside** puts their files in a dated folder. Nothing is deleted.
 
@@ -183,7 +206,7 @@ PICTURE       No picture · Team principal · Starting grid · Headquarters · F
 
 ![The News desk: News article or Mail, the sender, headline, story, picture and Important](/screenshots/f1-manager-2024/db-editor-news-desk.png)
 
-A driver's face or a team's logo shows on the mail in the game. **Add to the inbox** puts the story in the career, `Added to the inbox. Save to write it into the career.`, and **Save** writes it into the save.
+A driver's face or a team's logo shows on the mail in the game. **Add to the inbox** puts the story in the career, and the editor writes it into the save with the other edits.
 
 ![The game's inbox with stories from Swofty News, the board, the FIA and Max Verstappen](/screenshots/f1-manager-2024/news-inbox.png)
 
@@ -257,13 +280,16 @@ A person with seats in two series, such as an F1 reserve who races in F2, keeps 
 
 <!-- TODO(docs): presets from the career lane's core career/presets.rs (131bd7d70, offered in 102033e4a), grids from career/grid.rs (PROVEN, 102033e4a) and the launcher's jobs.rs career_preset, career_grid_export and career_grid_import (40c83aa5b); bulk edit from save_editor/grid.rs and Career::set_rows (a17cb48b5, BULK_PROVEN in 53116c5e9); undo from Career::undo (ccf92c94e) with the Undo button (624cf71ad) and Ctrl+Z (8078f91f5); search counts from 88fb556ad; Team history and AI priorities from sections/history.rs and ai.rs (d0f18019e), with the notes in grid.rs. All proven in career run 20261212-200015-career (max facilities, equal cars, underdog, grid import with Hamilton and Sainz swapped, pit crew bulk Jacks 95; history and AI by read-back after a day). Shots are proof/career/docs-t-02, 04, 08, 10, 11, 12 on the sample career (docs-t-02 and 04 cropped to the toolbar), bottom bar cropped. The grid lines are grid.rs's own texts (left out, numbers through transfer::number, two series); the examples' names are illustrative. Team colour and team name stay hidden (not shown in game). -->
 
-## Save and discard
+## Autosave and undo
 
-- **Save 3 changes**, one for each edit you made, copies the save into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`, then writes the save: `save1 saved. The save it replaced is kept in the backups.` The game's load screen shows the new date, team, manager name and next race.
-- **Undo**, before **Discard**, takes back the last change, and says which: `Undo Preset: Equal cars`. **Ctrl+Z** does the same when no field has focus: `Undone: Preset: Equal cars`. It goes back up to 30 changes, until a save, a discard or an import.
-- **Discard** throws away every change since the save was opened or last saved.
+The editor writes every edit to the save a moment after the last one, and at once before the game starts, when you leave the page and when the launcher closes. The header says **Saving…** and then **Saved**, or `Not saved:` or `Couldn't save:` with the reason.
 
-![Undo Preset: Equal cars, over the Undo button, with Save 1 change](/screenshots/f1-manager-2024/db-editor-undo.png)
+The first write of a session copies the save it replaces into `$DATA/games/f1_manager_24/career-backups/` as `<date>-<time>-<file>`, such as `20261212-214500-save1.sav`. The writes after it don't make a backup, so the backup is the save as it was when you opened it. The game's load screen shows the new date, team, manager name and next race.
+
+- **Undo** takes back the last change, and says which: `Undo Preset: Equal cars`. **Ctrl+Z** does the same when no field has focus: `Undone: Preset: Equal cars`. It goes back up to 30 changes, until the editor writes them, or a discard or an import.
+- **Undo changes since you opened it** puts the save back as the backup holds it, after a question: `Undo the changes made since you opened it?`, with **Keep my changes** and **Undo changes**. Every edit made since is lost.
+
+![Undo Preset: Equal cars, over the Undo button](/screenshots/f1-manager-2024/db-editor-undo.png)
 
 - **All saves** goes back to the list.
 
@@ -287,7 +313,7 @@ The game's saves are in Steam Cloud. Steam uploads a saved change at its next sy
 
 ## Export and import
 
-**Export database** writes the career's database as a plain SQLite file, for another tool. **Import database** takes a SQLite file back as the whole database: `/home/you/save1.db is loaded in place of the career's database. Save to write it into the save.` It must be an F1 Manager 2024 career database:
+**Export database** writes the career's database as a plain SQLite file, for another tool. **Import database** takes a SQLite file back as the whole database: `/home/you/save1.db is loaded in place of the career's database. It is written into the save in a moment.` It must be an F1 Manager 2024 career database:
 
 ```text
 career.db is not an F1 Manager 2024 career database (it has no Staff_BasicData table)
@@ -298,7 +324,8 @@ An import replaces every change made before it.
 ## Command line
 
 ```sh
-swofty --game f1_manager_24 career list                                   # the career saves, newest first
+swofty --game f1_manager_24 career list                                   # the career saves, newest first, with their career type
+swofty --game f1_manager_24 career start --type 2021                      # rewrite a fresh save into a career type's season
 swofty --game f1_manager_24 career show save1                             # the career and its sections
 swofty --game f1_manager_24 career show save1 --section drivers --search Norris
 swofty --game f1_manager_24 career show save1 --table Staff_BasicData --offset 200 --json
@@ -311,6 +338,10 @@ swofty --game f1_manager_24 career remove-row save1 drivers 412          # someo
 swofty --game f1_manager_24 career remove-race save1 6                    # a race off this season's calendar, by the row id show prints
 swofty --game f1_manager_24 career add-race save1 Monaco                  # a track on it, on the free weekend nearest its usual one
 swofty --game f1_manager_24 career add-race save1 Jeddah --date 2025-03-29
+swofty --game f1_manager_24 career add-round save1 "Bahrain Reverse" --date 2025-03-23   # a round at a track, a custom track's included
+swofty --game f1_manager_24 career remove-round save1 127                 # a round that hasn't started, by the race id tracks prints
+swofty --game f1_manager_24 career every-season save1 "Bahrain Reverse" --week 12   # a custom track back every season; --remove stops it
+swofty --game f1_manager_24 career migrate-slots save1                    # rounds an older track addon left at Sochi or Paul Ricard move to its own id; --pick 8=44 answers a slot more than one addon had
 swofty --game f1_manager_24 career prepare-track save1 --addon twilight.f1m-bahrain-reverse   # a track addon's slot readied, as a new career has it
 swofty --game f1_manager_24 career tracks save1                           # the rounds and the tracks each can take, custom tracks included
 swofty --game f1_manager_24 career swap-track save1 127 "Bahrain Reverse"  # a track on a round, by the race id tracks prints
@@ -328,7 +359,7 @@ swofty --game f1_manager_24 career import save1 career.db
 swofty --game f1_manager_24 career backups
 ```
 
-A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `prepare-track`, `swap-track`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `prepare-track` gives the save the rows a track addon's slot needs, the ones a career started with that addon on has, and keeps the career's own; the addon may be off. It doesn't put the track on the calendar. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
+A save is its name in the saves folder, such as `save1` or `autosave.sav`, or a path. `--dir` names another saves folder. `edit`, `set`, `swap`, `add-row`, `remove-row`, `add-race`, `remove-race`, `add-round`, `remove-round`, `every-season`, `migrate-slots`, `start`, `prepare-track`, `swap-track`, `weather`, `preset`, `grid-import` and `import` back the save up and write it at once. `prepare-track` gives the save the rows a track addon's slot needs, the ones a career started with that addon on has, and keeps the career's own; the addon may be off. It doesn't put the track on the calendar. `weather --race` takes the row id `show --section calendar` prints, and `--races 3,4` limits a preset.
 
 `swap` takes two people of one kind. A free agent takes the other's seat.
 
@@ -345,7 +376,7 @@ The command line also makes edits no test run has shown the game takes yet, whic
 note: no box run has shown F1 Manager 2024 takes a change of Colour yet
 ```
 
-Adding and removing races is in that group.
+`add-race` and `remove-race` are older commands. Use `add-round` and `remove-round`, which the tab's **Add a round** also does.
 
 `add-race` and `remove-race` change the current season's calendar before its first race. A season has at most 24 races, at least 6 days apart. A track goes on when the game has a race weekend for it, with that weekend's weather:
 
@@ -355,7 +386,7 @@ the 2025 calendar has 24 races, the most the game runs: take one off first
 the game has no race weekend for Paul Ricard
 ```
 
-<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1, the game's stat names and the engineers' note b4b222a85. Race adds and removes stay CLI-only (calendar rows_proven unset). Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
+<!-- TODO(docs): add-race and remove-race from the career lane's apps/cli/src/commands/career.rs (a4b38ce16) and core career/calendar.rs (a4fd99430); add-row, remove-row, the */? marks and the proof gate from ff669c12e, e05d336e7 and e4b1f2b60; dates as the game's top bar writes them 8aac3458e, edits counted on Save 1d22d2834, accent-free search and the game's name spellings a7baae470, decimals a1077ada4; the race number's setter 8ee15e6f7, offered in 6c014ca3c; New person, copy, remove and Take the seat offered in 20d15a067 (rows_proven on people), standings lines 471ba3af6, pit crew month start 95de5d2f6; Figure/Score from eb7e67028 and e35d7555b, the Career sheet from 75e309cb1, the game's stat names and the engineers' note b4b222a85. The Calendar's Add a round (not add-race) is the tab's way to add a round. Rewrite history (editor-race, CLI rewrite) is proven but has no UI: left out, with `standing`. The weather and results commands are editor-race's apps/cli career.rs. -->
 
 The section ids are `career`, `drivers`, `chiefs`, `engineers`, `aero`, `directors`, `teams`, `facilities`, `pitcrew`, `history`, `ai`, `car`, `parts`, `calendar`, `weather`, `results`, `constructors`, `records` and `regulations`.
 
