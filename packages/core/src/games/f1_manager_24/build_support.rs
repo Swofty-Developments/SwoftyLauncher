@@ -140,7 +140,12 @@ mod tests {
         assert!(steam.has("track.slots") && steam.has("race.control") && !steam.has("career.humans"));
         let epic = by_identity(486_163_456, 1_732_564_587).unwrap();
         assert_eq!(epic.label(), "Epic 1.10.0");
-        assert!(epic.has("game") && epic.has("track.ai_base") && !epic.has("track.slots") && !epic.has("career.live"));
+        assert!(
+            epic.has("game")
+                && epic.has("track.ai_base")
+                && !epic.has("track.slots")
+                && !epic.has("career.live")
+        );
         assert!(by_sha("00").is_none() && by_identity(553_445_376, 1).is_none());
     }
 
@@ -151,7 +156,11 @@ mod tests {
                 assert_ne!(a.sha256, b.sha256);
                 assert_ne!((a.size, a.pe_timestamp), (b.size, b.pe_timestamp));
             }
-            assert!(a.capabilities.iter().all(|c| super::super::native::CAPABILITIES.contains(c)));
+            assert!(
+                a.capabilities
+                    .iter()
+                    .all(|c| super::super::native::CAPABILITIES.contains(c))
+            );
         }
     }
 
