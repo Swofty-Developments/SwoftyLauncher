@@ -1339,7 +1339,7 @@ define(["./racecontrol"], function (RC) {
             client = new Client(std);
             Page = build(std);
             wire(std);
-            RC.mount(std, { host: false, send: function (topic, body, to) { return client && client.socket ? client.socket.call("topic", { topic: topic, to: to, body: body }) : Promise.resolve(null); } });
+            RC.mount(std, { host: false, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
             if (std.game && typeof std.game.require === "function")
                 std.game.require(TEAM_LOGO_MODULE).then(function (m) {
                     if (client && m && m.TeamLogoSmall)
