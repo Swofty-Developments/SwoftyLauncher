@@ -1393,7 +1393,10 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         built.warnings
     );
     assert!(
-        built.warnings.iter().any(|w| w.contains("not Steam 1.11.0")),
+        built
+            .warnings
+            .iter()
+            .any(|w| w.contains("not a build Swofty Std native knows")),
         "{:?}",
         built.warnings
     );
