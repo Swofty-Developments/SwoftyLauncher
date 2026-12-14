@@ -53,6 +53,8 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
     let teamPick = 0;
     let host = null;
     let overlayRoot = null;
+    let noticeHost = null;
+    let noticeRoot = null;
     let overlay = null;
     let dropPlay = false;
     let flowTeam = null;
@@ -352,7 +354,25 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
             }
         }
 
-        return { Picker, Teams, OverlayHost };
+        class Notice extends preact.Component {
+            constructor(props) {
+                super(props);
+                this.state = { n: null };
+                noticeHost = this;
+            }
+            render(props, state) {
+                const n = state.n;
+                if (!n)
+                    return null;
+                const button = (label, onSelect) => h(m.SimpleButton.SimpleButton, { rootClassName: "SwoftyNotice_button", modifiers: "border", label: text(label), onSelect, alwaysShowInputIcon: true, inputName: m.InputTypes.InputName.Select });
+                return h("div", { className: "SwoftyNotice_root" },
+                    h("div", { className: "SwoftyNotice_title" }, n.title),
+                    h("div", { className: "SwoftyNotice_text" }, n.message),
+                    n.busy ? null : h("div", { className: "SwoftyNotice_buttons" }, (n.actions || []).map((a) => h("div", { key: a.id }, button(a.label, a.run)))));
+            }
+        }
+
+        return { Picker, Teams, OverlayHost, Notice };
 
     }
 
@@ -363,6 +383,41 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         overlayRoot.className = "swofty-build-root";
         document.body.appendChild(overlayRoot);
         m.preact.render(h(overlay.OverlayHost, null), overlayRoot);
+    }
+
+    function ensureNotice() {
+        if (noticeHost && noticeRoot && noticeRoot.parentNode)
+            return;
+        noticeRoot = document.createElement("div");
+        noticeRoot.className = "swofty-notice-root";
+        document.body.appendChild(noticeRoot);
+        m.preact.render(h(overlay.Notice, null), noticeRoot);
+    }
+
+    function setNotice(state) {
+        if (!state && !noticeHost)
+            return;
+        ensureNotice();
+        noticeHost.setState({ n: state ? Object.assign({}, state) : null });
+    }
+
+    function startFailedNotice(info) {
+        const stock = info.slot ? "the stock save " + info.slot : "the stock save the game just made";
+        const act = (id, label, run) => ({ id, label, run });
+        const busy = (message) => setNotice({ title: "Could not build your " + info.year + " season", message, busy: true });
+        setNotice({
+            title: "Could not build your " + info.year + " season",
+            message: "You are on " + stock + ", not your " + info.year + " season. " + info.reason,
+            actions: [
+                act("retry", "Retry", () => { busy("Trying again."); career.retryStart().catch(() => null); }),
+                act("resume", "Resume the stage", () => { busy("Resuming from the saved stage."); career.resumeStage().catch(() => null); }),
+                act("discard", "Remove the stock save", () => {
+                    busy("Backing up and removing " + stock + ".");
+                    career.discardStock().then((r) => setNotice({ title: "Stock save removed", message: "Removed " + (r.slot || "the stock save") + ". A backup of it is at " + r.backup + "." }),
+                        (e) => startFailedNotice(Object.assign({}, info, { reason: info.reason + " Removing " + stock + " failed, nothing was removed: " + String((e && e.message) || e) + "." })));
+                }),
+            ],
+        });
     }
 
     function setOverlay(state) {
@@ -692,7 +747,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 log.core.error("cannot load the picker's stylesheet", e);
             }
             addScreens();
-            career.registerUi({ overlay: setOverlay, blocked });
+            career.registerUi({ overlay: setOverlay, blocked, notice: (info) => (info ? startFailedNotice(info) : setNotice(null)) });
             hookNavigation();
             hookEngine();
             game.load("project/modules/loadSave/LoadSaveUtil").then(hookSaveList);

@@ -662,6 +662,17 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         });
     }
 
+    let lastFailure = null;
+
+    function startFailed(type, o, flow, e) {
+        lastFailure = { type, team: o.team === undefined ? null : o.team, slot: flow.slot };
+        ui.notice({
+            year: type.year,
+            slot: typeof flow.slot === "string" ? flow.slot : null,
+            reason: String((e && e.message) || e) + ".",
+        });
+    }
+
     function runStart(type, opts) {
         const o = opts || {};
         const show = o.show !== false;
@@ -675,6 +686,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             }],
         ];
         const first = o.from || 0;
+        let failedAt = -1;
         flowing = true;
         set(type.id, true);
         overlay(show, { year: type.year, step: steps[first][0], error: null });
@@ -685,19 +697,63 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             chain = chain.then((M) => {
                 overlay(show, { step: s[0] });
                 log.core.info("career start: " + s[0]);
-                return pendingPut({ career: type.id, team: o.team === undefined ? null : o.team, slot: flow.slot, stage: STEPS[i] }).then(() => s[1](M)).then(() => M);
+                return pendingPut({ career: type.id, team: o.team === undefined ? null : o.team, slot: flow.slot, stage: STEPS[i] }).then(() => s[1](M)).then(() => M, (e) => {
+                    failedAt = i;
+                    throw e;
+                });
             });
         });
         return chain.then(() => {
             set(type.id, false);
             flowing = false;
+            lastFailure = null;
             overlay(show, null);
             return pendingPut(null).then(() => ({ slot: flow.slot }));
         }, (e) => {
             log.core.error("career start failed", e);
             flowing = false;
+            if (failedAt === 1 && show && ui && ui.notice) {
+                overlay(show, null);
+                log.core.warn("career start: /start failed, the stage stays saved and the player is offered retry, resume or removing the stock save");
+                startFailed(type, o, flow, e);
+                throw e;
+            }
             overlay(show, { error: String((e && e.message) || e) });
             return pendingPut(null).then(() => { throw e; });
+        });
+    }
+
+    function retryStart() {
+        if (!lastFailure)
+            return Promise.reject(new Error("no failed start to retry"));
+        const f = lastFailure;
+        if (ui && ui.notice)
+            ui.notice(null);
+        return runStart(f.type, { team: f.team === null ? undefined : f.team, slot: f.slot, from: 1 });
+    }
+
+    function resumeStage() {
+        return pendingGet().then((p) => {
+            const type = p && p.career ? find(p.career) : null;
+            if (!type || type.stock || !p.stage)
+                throw new Error("no saved stage to resume");
+            if (ui && ui.notice)
+                ui.notice(null);
+            return runStart(type, { team: typeof p.team === "number" ? p.team : undefined, slot: typeof p.slot === "string" ? p.slot : null, from: p.stage === "load" ? 2 : 1 });
+        });
+    }
+
+    function discardStock() {
+        if (!bridge)
+            return Promise.reject(new Error("the launcher's career bridge is not available"));
+        const slot = lastFailure && typeof lastFailure.slot === "string" ? lastFailure.slot : null;
+        return http.request("POST", bridge + "/discard", JSON.stringify({ slot }), LOOKUP_TIMEOUT_MS).then((reply) => {
+            if (reply.status !== 200)
+                throw http.failure(reply);
+            log.core.info("career start: removed the stock save " + reply.json.slot + " after a backup at " + reply.json.backup);
+            lastFailure = null;
+            set("stock", false);
+            return pendingPut(null).then(() => reply.json);
         });
     }
 
@@ -805,6 +861,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.isFlowing = isFlowing;
     exports.isBypassing = isBypassing;
     exports.runStart = runStart;
+    exports.retryStart = retryStart;
+    exports.resumeStage = resumeStage;
+    exports.discardStock = discardStock;
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
     exports.settleThenQuit = settleThenQuit;

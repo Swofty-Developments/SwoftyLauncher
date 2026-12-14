@@ -1,4 +1,4 @@
-//! The launcher's career routes, `<bridge>/career/{start,of,pending}`, which the in-game std calls while a career of
+//! The launcher's career routes, `<bridge>/career/{start,of,pending,discard}`, which the in-game std calls while a career of
 //! a season type is made and loaded.
 
 use std::path::{Path, PathBuf};
@@ -173,7 +173,10 @@ impl Career {
                     "the body isn't {\"career\", \"team\", \"slot\", \"stage\"} JSON",
                 ),
             },
-            ("start" | "of" | "pending", _) => failure(405, "the career routes answer GET and POST"),
+            ("discard", "POST") => self.discard(body),
+            ("start" | "of" | "pending" | "discard", _) => {
+                failure(405, "the career routes answer GET and POST")
+            }
             _ => return None,
         })
     }
@@ -197,6 +200,40 @@ impl Career {
                 (200, out)
             }
             Err(e) => failure(404, e),
+        }
+    }
+
+    fn discard(&self, body: &[u8]) -> (u16, Value) {
+        #[derive(Deserialize)]
+        struct Ask {
+            #[serde(default)]
+            slot: Option<Value>,
+        }
+        let Ok(ask) = serde_json::from_slice::<Ask>(body) else {
+            return failure(400, "the body isn't {\"slot\"} JSON");
+        };
+        let removed = || -> Result<(String, PathBuf), String> {
+            let path = self.slot(ask.slot.as_ref())?;
+            let save = saves::read(&path).map_err(|e| e.to_string())?;
+            let of = start::career_of(&save).map_err(|e| e.to_string())?;
+            if of.career != "stock" {
+                return Err(format!(
+                    "{} is a {} career, only a stock save is removed here",
+                    path.display(),
+                    of.career
+                ));
+            }
+            let backup = saves::backup(&self.root, &path).map_err(|e| e.to_string())?;
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            Ok((name, backup))
+        };
+        match removed() {
+            Ok((slot, backup)) => (200, json!({ "ok": true, "slot": slot, "backup": backup })),
+            Err(e) => failure(500, e),
         }
     }
 

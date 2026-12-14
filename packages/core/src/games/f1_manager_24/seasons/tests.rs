@@ -719,6 +719,62 @@ fn a_rewrite_that_fails_leaves_the_database_as_it_was() {
 }
 
 #[test]
+fn a_failed_start_writes_nothing_to_the_slot_and_discard_removes_a_stock_slot_after_a_backup() {
+    let Some(fx) = fixtures() else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/fresh.sav is missing, so the failed /start and discard checks did not run"
+        );
+        return;
+    };
+    let d = Dir::new("routes-discard");
+    let slot = d.0.join("save1.sav");
+    std::fs::copy(fx.join("fresh.sav"), &slot).unwrap();
+    let before = std::fs::read(&slot).unwrap();
+    let routes = Career::at(
+        &d.0,
+        Place {
+            saves: Some(d.0.clone()),
+            volta: None,
+        },
+    );
+    let (status, body) = routes
+        .handle("start", "POST", "", br#"{"career":"a/2023","slot":"save1"}"#)
+        .unwrap();
+    assert_eq!((status, body["ok"].as_bool()), (500, Some(false)));
+    assert!(body["error"].as_str().is_some_and(|e| !e.is_empty()), "{body}");
+    assert_eq!(
+        std::fs::read(&slot).unwrap(),
+        before,
+        "a failed /start leaves the slot as it was"
+    );
+    assert_eq!(routes.handle("discard", "GET", "", b"").unwrap().0, 405);
+    assert_eq!(routes.handle("discard", "POST", "", b"nope").unwrap().0, 400);
+    assert_eq!(
+        routes
+            .handle("discard", "POST", "", br#"{"slot":"save9"}"#)
+            .unwrap()
+            .0,
+        500
+    );
+    assert!(slot.exists());
+    let (status, body) = routes
+        .handle("discard", "POST", "", br#"{"slot":"save1"}"#)
+        .unwrap();
+    assert_eq!(
+        (status, body["ok"].as_bool(), body["slot"].as_str()),
+        (200, Some(true), Some("save1"))
+    );
+    assert!(!slot.exists(), "the slot is gone");
+    let backup = std::path::PathBuf::from(body["backup"].as_str().unwrap());
+    assert_eq!(
+        std::fs::read(&backup).unwrap(),
+        before,
+        "the backup is the slot as it was"
+    );
+    assert!(backup.starts_with(d.0.join(saves::BACKUPS)));
+}
+
+#[test]
 fn the_career_routes_answer_of_and_pending() {
     let Some(fx) = fixtures() else { return };
     let d = Dir::new("routes");
