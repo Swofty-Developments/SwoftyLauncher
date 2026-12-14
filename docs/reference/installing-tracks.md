@@ -144,6 +144,29 @@ Some sub-table names in `F1_25.exe` exist only as strings built on the stack. To
 - The three track-select scenes and the session picture go into `invitational_image_2`. They're named in `ui_dynamic_texture_loading.uidta`.
 - Your `ui/minimap.json` becomes an entry in `minimap.uidb`, in both `databases.erp` and `flow_race.erp`. Its textures load from the track's main group, or from its slot on the slot route.
 
+## TrackInfo height tiles
+
+F1 25 keeps the ground height under a track for wet effects, puddles, rubber and skid marks as tiles of 128 x 128 m. They come from the track's `tod/trackinfo_<code>.trackinfobin`, and the game holds at most 100 of them, tile 0 included. A file with more tiles writes past that block, and the game ends the session with `Ne heap error 0x16 in heap TRACK_INFO`. A long track, such as a 25 km Nordschleife, covers only about half its lap with the tiles that fit.
+
+The in-game core can make the block larger. At each build the launcher counts the tiles of every `.trackinfobin` in your track's archive. When a track has more than 100, the build writes `trackinfo_tiles` to `swofty/assets.json`, and the core makes the block that many tiles for the whole session:
+
+```text
+nordschleife: its trackinfobin holds 210 height tiles, more than the game's 100; the core makes the height-tile block 256 tiles
+```
+
+```text [loader.log]
+[trackinfo] height tiles: SWOFTY_TRACKINFO_TILES is not set; trackinfo_tiles in swofty/assets.json asks for 256 tiles (a track in this profile needs more than the game's 100)
+[trackinfo] height tiles: block of 256 tiles (8.0 MiB) instead of the game's 100 (3.1 MiB); a trackinfobin with up to 256 tiles loads whole and the game adds tiles up to 256
+```
+
+- The block is 256 tiles, or 512 for a file with more than 256. With more than 512, the tiles past 512 are left out and the build warns.
+- A track that ships fewer tiles can still ask for room, because the game adds a tile at run time for each part of the lap the file has none for. Set `"trackinfo_tiles"` in its `manifest.json` to `"on"` (256 tiles) or to a number of tiles above 100 and at most 512. Any other value fails the build and names the track.
+- A profile whose tracks fit the game's block gets no `trackinfo_tiles`, and its sessions keep the game's 100 tiles.
+- The block holds the same size for every session of that profile, whatever track is raced. 256 tiles take 8 MiB of the 52 MiB TRACK_INFO heap instead of 3.1 MiB, and 512 take 16 MiB.
+- `SWOFTY_TRACKINFO_TILES` under `env` in `launch` in `$DATA/config.json` still wins: `0` or `off` keeps the game's block, and a number sets another size.
+- Without the in-game core nothing can make room, so the build warns about a track with more than 100 tiles instead.
+- The file's layout as the launcher reads it: big-endian, a version, a count of time-of-day records, a count of cell keys and the keys (8 bytes each), seven floats, then the tile count and the tiles of 0x8000 bytes. A file whose count doesn't fit that layout is counted by its size.
+
 ## ERS
 
 You won't find your manifest's `ers` values in the database. They go into per-track `TrackSettings` entries in the car handling files: every 2026 handling file gets an entry for your code, cloned from the base track's and given your manifest's values. Without an entry, the track still loads, but the cars use their default ERS settings.

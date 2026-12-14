@@ -360,7 +360,10 @@ impl Pipeline<'_, '_> {
         let (run, planner, built, caches) = (self.run, &mut self.planner, &mut self.built, &mut self.caches);
         let (store, game) = (run.store, run.game);
         let packer = &run.eager_packer();
+        let core = loader_dir().is_some();
+        let mut height_tiles = None;
         for ((dir, pkg, origin), slot) in tracks.kept.iter().zip(&tracks.slots) {
+            height_tiles = height_tiles.max(track_height_tiles(dir, pkg, core, built)?);
             let slot_original = slot.map(|s| run.original(&slot_file(s)));
             let track_worlds = missing_worlds(worlds, &pkg.track_code, |group| {
                 planner.last_writer(&[Target::Group(group.to_owned())]).is_some()
@@ -466,6 +469,9 @@ impl Pipeline<'_, '_> {
                 }
             }
         }
+        if core {
+            self.runtime.assets.trackinfo_tiles = height_tiles;
+        }
         for v in &tracks.videos {
             for p in &v.placed {
                 if built
@@ -493,6 +499,50 @@ impl Pipeline<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// The TrackInformationSystem height-tile block a track needs ([`crate::activation::trackinfo`]), with a build line
+/// saying why. Without the in-game core nothing can make room, so a track past the game's block gets a warning instead.
+fn track_height_tiles(dir: &Path, pkg: &TrackPackage, core: bool, built: &mut Built) -> Result<Option<u32>> {
+    use crate::activation::trackinfo::{self, MANIFEST_KEY, MAX_TILES, STOCK_TILES};
+    let code = &pkg.track_code;
+    let asked = trackinfo::asked(code, pkg.extra.get(MANIFEST_KEY))?;
+    let file = match trackinfo::archive_tiles(&dir.join(&pkg.erp)) {
+        Ok(n) => n,
+        Err(e) => {
+            built.warnings.push(format!(
+                "{code}: its trackinfobin could not be read ({e}); its height tiles keep the game's block"
+            ));
+            None
+        }
+    };
+    let over = file.filter(|n| *n > STOCK_TILES);
+    if !core {
+        if let Some(n) = over {
+            built.warnings.push(format!(
+                "{code}: its trackinfobin holds {n} height tiles, more than the game's {STOCK_TILES}; without the in-game core \
+                 the game ends a session there with 'Ne heap error 0x16 in heap TRACK_INFO'"
+            ));
+        }
+        return Ok(None);
+    }
+    let Some(block) = trackinfo::needed(file, asked) else {
+        return Ok(None);
+    };
+    built.lines.push(match over {
+        Some(n) => format!(
+            "{code}: its trackinfobin holds {n} height tiles, more than the game's {STOCK_TILES}; the core makes the \
+             height-tile block {block} tiles"
+        ),
+        None => format!("{code}: {MANIFEST_KEY} asks for {block} height tiles; the core makes the height-tile block that size"),
+    });
+    if let Some(n) = over.filter(|n| *n > MAX_TILES) {
+        built.warnings.push(format!(
+            "{code}: its trackinfobin holds {n} height tiles and the core's block holds at most {MAX_TILES}; the tiles past \
+             {MAX_TILES} are left out and their cells read wrong heights"
+        ));
+    }
+    Ok(Some(block))
 }
 
 /// The menu UI lists the build makes a track record's pictures for: its rows come from the core

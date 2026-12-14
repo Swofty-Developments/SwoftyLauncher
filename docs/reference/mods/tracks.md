@@ -39,6 +39,7 @@ testring.zip
   },
   "career_only": false,                // true: no Grand Prix or Time Trial box offers the track
   "ers": { "HotLapDeployFactor": 0.7 }, // per-track ERS values written into every 2026 car handling file
+  "trackinfo_tiles": "on",             // long tracks only: room for 256 height tiles instead of the game's 100
   "copy_directories": [                // source folders in the package and their destination in the game
     { "source": "mipmaps/", "destination": "asset_groups/environment_package/tracks/testring/mipmaps/" }
   ],
