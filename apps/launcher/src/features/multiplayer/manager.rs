@@ -128,6 +128,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) shown: super::manager_shown::Shown,
     pub(crate) trading: super::manager_trade::Trading,
+    /// The MANAGER TOOLS expanders that are open, by tool key.
+    pub(crate) tools_open: Vec<&'static str>,
     /// The live-ready check this launcher last reported to the room.
     pub(crate) reported: Option<mp::report::Report>,
 }
@@ -159,6 +161,7 @@ impl ManagerRooms {
             smooth: Default::default(),
             shown: Default::default(),
             trading: Default::default(),
+            tools_open: Vec::new(),
             reported: None,
         }
     }

@@ -578,7 +578,7 @@ impl Shell {
                     .child(self.manager_live_seats(room, page, width, p, cx)),
             )
             .children(host)
-            .child(self.manager_live_entries(p))
+            .child(self.manager_live_entries(room, page, p, cx))
             .into_any_element()
     }
 

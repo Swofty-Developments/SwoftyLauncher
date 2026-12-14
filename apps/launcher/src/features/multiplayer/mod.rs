@@ -11,6 +11,7 @@ mod manager_born;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
+mod manager_tools;
 #[cfg(test)]
 mod manager_tests;
 mod manager_trade;

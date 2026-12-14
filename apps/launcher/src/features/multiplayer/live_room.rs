@@ -20,29 +20,6 @@ use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, SeatCard, fit_columns, rail_card, rail_note, team_mark};
 
-/// The manager tools a player opens from the room; each lane that ships one turns its button on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LiveEntry {
-    Deals,
-    RaceControl,
-}
-
-impl LiveEntry {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Deals => tr("Deals"),
-            Self::RaceControl => tr("Race Control"),
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            Self::Deals => IconName::Handshake,
-            Self::RaceControl => IconName::Flag,
-        }
-    }
-}
-
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -509,20 +486,6 @@ impl Shell {
     }
 
     /// The manager tools a player opens from the room. A lane turns each on when its tool ships.
-    pub(super) fn manager_live_entries(&self, p: Palette) -> Div {
-        rail_card(tr("MANAGER TOOLS"), p).gap(px(10.)).children(
-            [LiveEntry::Deals, LiveEntry::RaceControl].map(|entry| {
-                Button::new(SharedString::from(format!("f1m-live-entry-{entry:?}")))
-                    .outline()
-                    .tap_sm()
-                    .icon(entry.icon())
-                    .label(entry.label())
-                    .disabled(true)
-                    .tooltip(tr("Opens in the room once it is live."))
-            }),
-        )
-    }
-
     /// The room's log from the live document's notices, newest first.
     pub(super) fn manager_live_log(&self, page: Option<&LivePage>, p: Palette) -> Div {
         let now = (now_ms() / 1000) as i64;
