@@ -60,6 +60,28 @@ define([], function () {
         return out;
     }
 
+    function progress(topics, me, names) {
+        var last = latestById(topics);
+        var rows = [];
+        Object.keys(last).forEach(function (k) {
+            var b = last[k].body;
+            if (b.from !== me && b.to !== me) return;
+            var other = b.from === me ? b.to : b.from;
+            var name = (names && names[other]) || other;
+            if (b.status === "offered" && b.by === me) rows.push({
+                key: "sent-" + k,
+                title: "Offer sent",
+                body: "Waiting for " + name + " to answer: " + kindLabel(b.kind)
+            });
+            if (b.status === "ready") rows.push({
+                key: "agreed-" + k,
+                title: "Agreed",
+                body: kindLabel(b.kind) + " with " + name + ", waiting for the host to apply it"
+            });
+        });
+        return rows;
+    }
+
     function answer(act, id) {
         var topic = ANSWERS[act];
         if (!topic) return null;
@@ -82,6 +104,7 @@ define([], function () {
         var send = options.send;
         var shown = {};
         var expiredShown = {};
+        var progressShown = {};
 
         function dealId(id) {
             return typeof id === "string" && id.indexOf(PREFIX) === 0 ? id.slice(PREFIX.length) : null;
@@ -124,6 +147,19 @@ define([], function () {
                     });
                 });
             },
+            progress: function (rows) {
+                rows.forEach(function (row) {
+                    if (progressShown[row.key]) return;
+                    progressShown[row.key] = true;
+                    if (notify && typeof notify.show === "function") notify.show({
+                        id: "progress-" + row.key,
+                        kind: "offer",
+                        title: row.title,
+                        body: row.body,
+                        ttl_ms: 9000
+                    });
+                });
+            },
             answer: function (act, id) {
                 var m = answer(act, id);
                 if (m) send(m);
@@ -147,6 +183,7 @@ define([], function () {
         kindLabel: kindLabel,
         incoming: incoming,
         expiries: expiries,
+        progress: progress,
         answer: answer,
         notice: notice,
         createOffers: createOffers,

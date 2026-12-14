@@ -1426,7 +1426,11 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return null;
         var items = Deals.incoming((client.dealTopics || []).concat(live.topics || []), live.me);
         OFFERS.sync(items);
-        OFFERS.expired((client.dealTopics || []).concat(live.topics || []), live.me);
+        var topics = (client.dealTopics || []).concat(live.topics || []);
+        OFFERS.expired(topics, live.me);
+        var names = {};
+        (live.members || []).forEach(function (m) { names[m.id] = m.name; });
+        OFFERS.progress(Deals.progress(topics, live.me, names));
         return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
     }
 

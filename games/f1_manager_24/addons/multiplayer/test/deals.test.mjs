@@ -88,3 +88,16 @@ test("an expired offer is named once to each side, never to a bystander", () => 
     assert.equal(d.expiries([expired], "z").length, 0);
     assert.equal(d.incoming([offer(1), expired], "b").length, 0, "an expired offer is no longer offered");
 });
+
+test("the proposer sees its offer as sent and both sides see an agreed deal", () => {
+    const names = { jo: "Jo", ari: "Ari" };
+    const sent = d.progress([offer(1, { by: "jo", from: "jo", to: "ari" })], "jo", names);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].title, "Offer sent");
+    assert.equal(sent[0].body, "Waiting for Ari to answer: Driver loan");
+    assert.equal(d.progress([offer(1, { by: "jo", from: "jo", to: "ari" })], "ari", names).length, 0, "the receiver is asked, not told");
+    const agreed = [offer(1, { by: "jo", from: "jo", to: "ari" }), { topic: "deals.agreed", at: 2, body: { id: 1, kind: "loan", from: "jo", to: "ari", by: "jo", status: "ready" } }];
+    assert.equal(d.progress(agreed, "ari", names)[0].body, "Driver loan with Jo, waiting for the host to apply it");
+    assert.equal(d.progress(agreed, "jo", names)[0].body, "Driver loan with Ari, waiting for the host to apply it");
+    assert.equal(d.progress([offer(1, { by: "jo", from: "jo", to: "ari" })], "z", names).length, 0);
+});
