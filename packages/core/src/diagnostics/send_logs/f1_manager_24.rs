@@ -28,6 +28,11 @@ pub(super) const UE_LOG_CAP: u64 = 2 << 20;
 const UE_LOGS: usize = 2;
 /// A Swofty Std native log is cut to this.
 const NATIVE_LOG_CAP: u64 = 1 << 20;
+/// The folder of the multiplayer module's state, in the data folder, that keeps the uploads the host refused.
+const REJECTED: &str = "mp/rejected";
+/// How many of the refused uploads' notes are sent, and how much of each.
+const REJECTED_NOTES: usize = 5;
+const REJECTED_CAP: u64 = 16 << 10;
 /// A text file of the newest crash report is cut to this.
 const CRASH_CAP: u64 = 256 << 10;
 /// The newest crash report's minidump is sent when it is smaller than this, and left out otherwise.
@@ -354,6 +359,23 @@ impl Collector {
             for (rel, file) in files_under(dir, 2) {
                 self.file(format!("{DIR}/sessions/{name}/{rel}"), &file, None);
             }
+        }
+        let mut notes: Vec<PathBuf> = std::fs::read_dir(f1m.store.dir.join(REJECTED))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        notes.sort();
+        let from = notes.len().saturating_sub(REJECTED_NOTES);
+        for note in &notes[from..] {
+            self.file_capped(
+                format!("{DIR}/rejected/{}", file_name(note)),
+                note,
+                None,
+                REJECTED_CAP,
+            );
         }
         for log in f1m.ue_logs() {
             self.file_with_head(

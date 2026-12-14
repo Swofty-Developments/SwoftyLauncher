@@ -3664,6 +3664,32 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
 }
 
 #[test]
+fn bundles_the_notes_of_refused_multiplayer_uploads_and_never_their_saves() {
+    let root = tmp("f1m-rejected");
+    let (store, game) = fake_data(&root);
+    let rejected = store.root.join("games/f1_manager_24/mp/rejected");
+    for i in 0..7 {
+        put(
+            &rejected.join(format!("100{i}-000001-user-stale.json")),
+            format!(r#"{{"user":"u{i}","at":{i},"code":"stale","why":"old"}}"#),
+        );
+        put(&rejected.join(format!("100{i}-000001-user-stale.sav")), "SAVE");
+    }
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let listing: Vec<String> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.clone())
+        .filter(|p| p.starts_with("f1_manager_24/rejected/"))
+        .collect();
+    assert_eq!(listing.len(), 5, "{listing:?}");
+    assert!(listing.iter().all(|p| p.ends_with(".json")), "{listing:?}");
+    assert!(listing.iter().any(|p| p.contains("1006-")));
+    assert!(!listing.iter().any(|p| p.contains("1001-")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
     let root = tmp("f1m-none");
     let (store, game) = fake_data(&root);
