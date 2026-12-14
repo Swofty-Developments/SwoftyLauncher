@@ -12,7 +12,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{
-    self as mp, AddonAt, Client, GAME, Here, Link, Listed, Look, MissingAddon, Plays, Refusal, Room, Standing,
+    self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal, Room,
 };
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
@@ -63,8 +63,8 @@ pub(crate) struct View {
     pub(crate) link: Option<Link>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub(crate) online: BTreeMap<String, bool>,
-    /// A sync is running or asked for.
-    pub(crate) busy: bool,
+    /// The live room's state for this player, while a live session runs.
+    pub(crate) live: Option<LivePage>,
 }
 
 /// What the page is doing off the UI thread.
@@ -78,6 +78,7 @@ pub(crate) enum Work {
     Rejoin,
     GetAddons,
     UpdateAddons,
+    Advance,
 }
 
 /// The popup over the page.
@@ -127,7 +128,10 @@ pub(crate) struct ManagerRooms {
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) shown: super::manager_shown::Shown,
     pub(crate) trading: super::manager_trade::Trading,
-    pub(crate) deals: super::deal_cards::Deals,
+    /// The MANAGER TOOLS expanders that are open, by tool key.
+    pub(crate) tools_open: Vec<&'static str>,
+    /// The live-ready check this launcher last reported to the room.
+    pub(crate) reported: Option<mp::report::Report>,
 }
 
 impl ManagerRooms {
@@ -157,7 +161,8 @@ impl ManagerRooms {
             smooth: Default::default(),
             shown: Default::default(),
             trading: Default::default(),
-            deals: Default::default(),
+            tools_open: Vec::new(),
+            reported: None,
         }
     }
 }
@@ -181,7 +186,7 @@ impl Ask {
 
     /// Runs `f` with where the launcher works now: the saves folder, what this computer brings to a room, and
     /// whether the game runs.
-    fn with<T>(&self, f: impl FnOnce(&Here) -> Result<T, String>) -> Result<T, String> {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&Here) -> Result<T, String>) -> Result<T, String> {
         let saves = saves_folder()?;
         let here = Here::read(&self.root, &saves, self.copy.as_deref());
         f(&here).map_err(|e| sentence(&e))
@@ -290,29 +295,6 @@ pub(crate) fn link_line(link: &Link) -> Option<(String, Mood)> {
         )),
         Link::Closed(why) => Some((sentence(why), Mood::Waiting)),
     }
-}
-
-/// How far a player is with the career, in words.
-pub(crate) fn standing_word(standing: Standing) -> (&'static str, Mood) {
-    match standing {
-        Standing::Host => (tr("Runs the career"), Mood::Good),
-        Standing::Current => (tr("Up to date"), Mood::Good),
-        Standing::Waiting => (tr("Changes waiting for the host"), Mood::Waiting),
-        Standing::Behind => (tr("Played an older day"), Mood::Waiting),
-        Standing::Nothing => (tr("Nothing sent yet"), Mood::Muted),
-    }
-}
-
-/// When the room last synced and what it did: "Took version 4 (day 45740) · 2 min ago".
-pub(crate) fn synced_line(room: &Room, now: i64) -> String {
-    if room.status.is_empty() || room.at <= 0 {
-        return tr("Not synced yet.").to_owned();
-    }
-    format!(
-        "{} · {}",
-        sentence(&room.status).trim_end_matches('.'),
-        ago(room.at, now)
-    )
 }
 
 /// How long ago `at` was at `now`, both in Unix seconds: "just now", "4 min ago", "2 h ago".
@@ -431,8 +413,18 @@ impl Shell {
             room,
             link: live.link,
             online: live.online,
-            busy: live.busy,
+            live: live.live,
         };
+        match (
+            view.room.is_some(),
+            mp::report::of(self.manager_copy().as_deref()),
+        ) {
+            (true, Some(report)) if self.manager.reported.as_ref() != Some(&report) => {
+                self.manager_report_live(report, cx);
+            }
+            (false, _) => self.manager.reported = None,
+            _ => {}
+        }
         if view != self.manager.view {
             let was = self.manager.view.room.as_ref();
             for text in [
@@ -457,7 +449,6 @@ impl Shell {
         }
         self.career_lease(cx);
         self.manager_trades_poll(cx);
-        self.deal_poll(cx);
         self.manager_born_tick(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown {
@@ -593,7 +584,7 @@ impl Shell {
     }
 
     /// Runs `job` off the UI thread for `work` with what an action needs, then `done` with its result.
-    fn manager_run<T: Send + 'static>(
+    pub(super) fn manager_run<T: Send + 'static>(
         &mut self,
         work: Work,
         job: impl FnOnce(&Ask, &Client) -> Result<T, String> + Send + 'static,
@@ -721,15 +712,21 @@ impl Shell {
         }
     }
 
-    pub(crate) fn manager_join(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Joins the room in the join dialog, on a team or, with `spectate`, to watch it without one.
+    pub(crate) fn manager_join(&mut self, spectate: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Join(Join {
             look: Some(look),
-            team: Some(team),
+            team,
         })) = self.manager.dialog.as_ref()
         else {
             return;
         };
-        let (code, team) = (look.code.clone(), *team);
+        let team = match (spectate, team) {
+            (true, _) => None,
+            (false, Some(team)) => Some(*team),
+            (false, None) => return,
+        };
+        let code = look.code.clone();
         let handle = window.window_handle();
         self.manager_run(
             Work::Join,
@@ -791,17 +788,6 @@ impl Shell {
             },
             cx,
         );
-    }
-
-    pub(crate) fn manager_sync_now(&mut self, cx: &mut Context<Self>) {
-        let wanted = self.manager.watching.is_some() && mp::loaded().is_some_and(|c| c.want().is_ok());
-        if !wanted {
-            self.manager.error = Some(match self.manager_token() {
-                Some(_) => tr("The room isn't connected yet. Try again in a moment.").to_owned(),
-                None => tr("Sign in to play multiplayer.").to_owned(),
-            });
-        }
-        cx.notify();
     }
 
     /// Opens the room again for its career after it closed, as its host.
@@ -947,6 +933,20 @@ pub(crate) fn before_start(
     token: Option<&str>,
 ) -> Result<(), String> {
     let client = mp::loaded();
+    if let Some(c) = client.as_ref().filter(|c| c.room().is_some_and(|r| r.host)) {
+        let refusals = c
+            .live()
+            .live
+            .map(|page| page.launch_refusals())
+            .unwrap_or_default();
+        if !refusals.is_empty() {
+            return Err(format!(
+                "{}: {}",
+                tr("The room can't start yet"),
+                refusals.join("; ")
+            ));
+        }
+    }
     let set: Vec<AddonAt> = client
         .as_ref()
         .and_then(|c| c.room())
