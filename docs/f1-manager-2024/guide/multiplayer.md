@@ -5,6 +5,8 @@ description: A Multiplayer Career is one F1 Manager 2024 career that up to ten p
 
 # Multiplayer Career
 
+A Multiplayer Career needs the Multiplayer Access role on the Swofty Developments Discord.
+
 A Multiplayer Career is one career that up to ten players share. Each player manages one Formula 1 team and the launcher keeps everyone's save in step. It is a room on the launcher's **Multiplayer** page for F1 Manager 2024.
 
 ## Host a room
