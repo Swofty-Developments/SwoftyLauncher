@@ -149,6 +149,7 @@ impl TrackPackage {
             )));
         }
         self.base_track()?;
+        crate::activation::grid::Plan::of(&self.extra)?;
         let paths = std::iter::once(&self.erp).chain(self.copy_directories.iter().map(|c| &c.source));
         let ui = self
             .ui
@@ -511,6 +512,26 @@ pub(crate) mod tests {
             "its track is left out; it has no manifest.json. Import a fixed version, or ask its author for one"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn checks_a_grid_extension_key() {
+        let with = |plan: &str| {
+            OKAYAMA_LIKE.replace(r#""ers": {"#, &format!(r#""grid_extension": {plan}, "ers": {{"#))
+        };
+        let good = TrackPackage::parse(
+            with(r#"{ "garage_step": [15, 0, 0], "positions": { "PitBox13": [1, 2, 3] } }"#).as_bytes(),
+        )
+        .unwrap();
+        assert!(good.extra.contains_key("grid_extension"));
+        for bad in [
+            r#"{ "garage_step": [15, 0] }"#,
+            r#"{ "positions": { "Box13": [1, 2, 3] } }"#,
+            r#"{ "pit": [0, 0, 0] }"#,
+        ] {
+            let err = TrackPackage::parse(with(bad).as_bytes()).unwrap_err().to_string();
+            assert!(err.contains("grid_extension"), "{bad}: {err}");
+        }
     }
 
     #[test]
