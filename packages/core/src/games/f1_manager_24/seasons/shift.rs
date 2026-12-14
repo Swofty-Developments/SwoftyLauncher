@@ -549,10 +549,12 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
 
 const CALENDAR_DAYS: &str = "Staff_PitCrew_DevelopmentPlan";
 
-fn day_expr(col: &str, delta: i64, yd: i64) -> String {
+pub(super) const NEVER_DAY: i64 = 90000;
+
+pub(super) fn day_expr(col: &str, delta: i64, yd: i64) -> String {
     let date = format!("date('1899-12-30', '+' || {col} || ' days')");
     format!(
-        "CASE WHEN {col} < 40000 THEN {col} \
+        "CASE WHEN {col} < 40000 OR {col} >= {NEVER_DAY} THEN {col} \
          WHEN strftime('%d', {date}) = '01' OR strftime('%m-%d', {date}) = '12-31' THEN {} \
          ELSE {col} - {delta} END",
         same_date(col, yd)
