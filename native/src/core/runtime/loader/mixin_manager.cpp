@@ -27,11 +27,13 @@ namespace {
 
 constinit MixinManager manager;
 
-int timed_init(SwoftyAddonInitFn init, std::string dll, const char *pass)
+int timed_init(SwoftyAddonInitFn init, HMODULE module, std::string dll, const char *pass)
 {
     perf::Stopwatch watch;
+    render::postfx::begin_stock_lens_init(module);
     render::postfx::StockLensInitScope stock_lens_init(reinterpret_cast<const void *>(init));
     int r = init(api);
+    render::postfx::finish_stock_lens_init(module, r != 0);
     double ms = watch.total_ms();
     api->log(perf::STEP_LINE, ms, ("addon init " + dll + pass).c_str());
     if (ms > perf::SLOW_ADDON_INIT_MS) {
@@ -57,7 +59,6 @@ bool same_dll(const std::string &decl, const std::string &dll)
 
 void drop_module(HMODULE m)
 {
-    render::postfx::revoke_stock_lens_requests(m);
     runtime::events_drop_module(m);
     runtime::career_start_drop_module(m);
     swofty_core::hooks::drop_module(m);
@@ -219,8 +220,7 @@ void MixinManager::reinit_deferred(bool final)
         addons_[i].hit_deferred = false;
         addons_[i].mixins.clear();
         current_ = &addons_[i];
-        render::postfx::retry_stock_lens_init(addons_[i].module);
-        int r = timed_init(addons_[i].reinit, addons_[i].name, " (again, its code decrypted)");
+        int r = timed_init(addons_[i].reinit, addons_[i].module, addons_[i].name, " (again, its code decrypted)");
         current_ = nullptr;
         auto &a = addons_[i];
         if (r) {
@@ -295,7 +295,7 @@ int MixinManager::init_addon(const wchar_t *name, SwoftyAddonInitFn init)
     current_ = &addons_.back();
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(init), &current_->module);
-    int r = timed_init(init, current_->name, "");
+    int r = timed_init(init, current_->module, current_->name, "");
     if (!r) {
         current_->mixins.clear();
         drop_module(current_->module);

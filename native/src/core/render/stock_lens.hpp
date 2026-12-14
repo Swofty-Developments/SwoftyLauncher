@@ -30,5 +30,6 @@ private:
 
 bool suppress_stock_lens(StockEffect target);
 void revoke_stock_lens_requests(const void *module);
-void retry_stock_lens_init(const void *module);
+void begin_stock_lens_init(const void *module);
+void finish_stock_lens_init(const void *module, bool success);
 }

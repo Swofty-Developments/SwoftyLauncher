@@ -500,7 +500,8 @@ suppresses the stock screen-waterdrop draw in the pass's eligible views. Suppres
 when the replacement pass skips a frame or has no data. Addons should release their request with
 `replace_stock_lens(addon_id, pass, false)` when they want the stock effect back. Stock resumes
 when the last eligible request is released or its pass or addon is disabled. The core also
-releases requests made during initialization if the loader rejects that native addon.
+releases requests if the loader rejects their native module. After a module is rejected,
+new requests need to come from an initialized module in that addon or its synchronous initializer.
 
 The initial recognizer covers the verified Steam 1.0.145 stock lens pipeline and the forward onboard
 views: cockpit, T-cam, offset T-cam, wing and both nose views. Unknown pipelines, unrecognized views,

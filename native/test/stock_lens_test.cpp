@@ -57,29 +57,39 @@ int main()
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
     assert(snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
 
-    requests.set("first", "lens", true, water, &first);
-    requests.set("first", "lens", true, water, &failed);
-    requests.set("second", "lens", true, water, &failed);
+    int helper = 0;
+    requests.begin_module("first", &first);
+    requests.activate_module(&first);
+    requests.begin_module("first", &failed);
+    assert(requests.set("first", "lens", true, water, &failed, true));
     publish();
-    assert(requests.revoke_module(&failed));
-    assert(!requests.revoke_module(&failed));
-    assert(!requests.set("second", "lens", true, water, &failed));
-    assert(!requests.set("first", "lens", false, water, &failed));
+    assert(!snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(requests.set("first", "lens", true, water, &helper));
+    assert(requests.revoke_module("first", &failed));
+    assert(!requests.revoke_module("first", &failed));
+    assert(!requests.set("first", "lens", true, water, &helper));
+    assert(!requests.set("first", "lens", true, water, &failed));
+
+    assert(requests.set("first", "lens", true, water, &first));
+    assert(requests.set("second", "lens", true, water, &second));
+    publish(false);
+    assert(snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(requests.set("second", "lens", false, water, &second));
     publish();
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
-    publish(false);
-    assert(!snapshot.suppresses(water, COCKPIT, 0, true));
-    publish();
+    assert(requests.set("first", "lens", false, water, &first));
     assert(snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
 
-    int rejected_before_request = 0;
-    assert(!requests.revoke_module(&rejected_before_request));
-    assert(!requests.set("second", "lens", true, water, &rejected_before_request));
-    requests.retry_module(&rejected_before_request);
-    assert(requests.set("second", "lens", true, water, &rejected_before_request));
-    publish(false);
+    requests.begin_module("first", &failed);
+    assert(!requests.set("first", "lens", true, water, &failed));
+    assert(!requests.set("first", "lens", true, water, &helper));
+    assert(requests.set("first", "lens", true, water, &failed, true));
+    publish();
+    assert(!snapshot.suppresses(water, COCKPIT, 0, true));
+    requests.activate_module(&failed);
+    publish();
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
-    assert(requests.revoke_module(&rejected_before_request));
+    assert(requests.set("first", "lens", true, water, &helper));
 
     StockLensSnapshot::Masks masks{};
     requests.add_views(masks, "first", "other", When{1u << TRACKSIDE, 0});

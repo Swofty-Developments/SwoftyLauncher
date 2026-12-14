@@ -59,12 +59,37 @@ class StockLensRequests {
         const void *module;
     };
 
+    enum class Activation { initializing, ready, rejected, retrying };
+    struct Module {
+        std::string addon;
+        const void *handle;
+        Activation state;
+    };
+
+    static auto find_module(auto &modules, const void *handle)
+    {
+        return std::find_if(modules.begin(), modules.end(), [handle](const Module &m) { return m.handle == handle; });
+    }
+
+    bool eligible_module(const std::string &addon, const void *handle, bool initializing = false) const
+    {
+        const auto it = find_module(modules, handle);
+        if (it != modules.end())
+            return it->state == Activation::ready || (initializing && it->state != Activation::rejected);
+        // Once a DLL in an addon fails, a call from an unattributed helper could come from that
+        // DLL's surviving callbacks. Independent initialized DLLs keep their own authority.
+        return std::none_of(modules.begin(), modules.end(), [&](const Module &m) {
+            return m.addon == addon && (m.state == Activation::rejected || m.state == Activation::retrying);
+        });
+    }
+
 public:
     bool empty() const { return requests.empty(); }
 
-    bool set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target, const void *module)
+    bool set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target, const void *module,
+             bool initializing = false)
     {
-        if (is_revoked(module))
+        if (!eligible_module(addon, module, initializing))
             return false;
         auto matches = [&](const Request &request) {
             return request.addon == addon && request.pass == pass && request.target == target;
@@ -79,28 +104,51 @@ public:
         return true;
     }
 
-    bool is_revoked(const void *module) const { return std::find(revoked.begin(), revoked.end(), module) != revoked.end(); }
-
-    bool revoke_module(const void *module)
+    void begin_module(const std::string &addon, const void *handle)
     {
-        if (!is_revoked(module))
-            revoked.push_back(module);
-        return std::erase_if(requests, [module](const Request &request) { return request.module == module; }) != 0;
+        const auto it = find_module(modules, handle);
+        if (it == modules.end())
+            modules.push_back({addon, handle, Activation::initializing});
+        else
+            it->state = it->state == Activation::rejected ? Activation::retrying : Activation::initializing;
     }
 
-    void retry_module(const void *module) { std::erase(revoked, module); }
+    void activate_module(const void *handle)
+    {
+        const auto it = find_module(modules, handle);
+        if (it != modules.end())
+            it->state = Activation::ready;
+    }
+
+    bool is_revoked(const void *handle) const
+    {
+        const auto it = find_module(modules, handle);
+        return it != modules.end() && (it->state == Activation::rejected || it->state == Activation::retrying);
+    }
+
+    bool revoke_module(const std::string &addon, const void *handle)
+    {
+        const auto it = find_module(modules, handle);
+        if (it == modules.end())
+            modules.push_back({addon, handle, Activation::rejected});
+        else
+            it->state = Activation::rejected;
+        return std::erase_if(requests, [&](const Request &r) {
+                   return r.module == handle || (r.addon == addon && find_module(modules, r.module) == modules.end());
+               }) != 0;
+    }
 
     void add_views(StockLensSnapshot::Masks &masks, const std::string &addon, const std::string &pass, const When &when) const
     {
         const uint64_t views = StockLensSnapshot::view_mask(when);
         for (const auto &request : requests)
-            if (request.addon == addon && request.pass == pass)
+            if (request.addon == addon && request.pass == pass && eligible_module(addon, request.module))
                 masks[static_cast<size_t>(request.target)] |= views;
     }
 
 private:
     std::vector<Request> requests;
-    std::vector<const void *> revoked;
+    std::vector<Module> modules;
 };
 
 }
