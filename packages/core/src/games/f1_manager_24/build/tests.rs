@@ -2926,3 +2926,98 @@ fn the_colour_schema_takes_hex_colours_and_a_career_condition_only() {
         Some("team.5".to_owned())
     );
 }
+
+fn amd_signature(source: &str) -> (Vec<String>, Vec<String>) {
+    let open = source.find("define([").expect("an AMD define");
+    let after = &source[open + "define([".len()..];
+    let close = after.find(']').expect("the dependency list ends");
+    let deps = after[..close]
+        .split(',')
+        .map(|d| d.trim().trim_matches('"').to_owned())
+        .filter(|d| !d.is_empty())
+        .collect();
+    let rest = &after[close..];
+    let params_open = rest.find("function (").expect("the factory") + "function (".len();
+    let params_len = rest[params_open..].find(')').expect("the factory parameters end");
+    let params = rest[params_open..params_open + params_len]
+        .split(',')
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect();
+    (deps, params)
+}
+
+fn amd_problems(name: &str, source: &str, aliases: Option<&[(&str, &str)]>) -> Vec<String> {
+    let (deps, params) = amd_signature(source);
+    if deps.len() != params.len() {
+        return vec![format!(
+            "{name}: {} dependencies but {} factory parameters",
+            deps.len(),
+            params.len()
+        )];
+    }
+    let Some(aliases) = aliases else {
+        return Vec::new();
+    };
+    let mut problems = Vec::new();
+    for (dep, param) in deps.iter().zip(&params) {
+        let segment = dep.rsplit('/').next().unwrap_or(dep);
+        let expected = aliases
+            .iter()
+            .find(|(from, _)| *from == segment)
+            .map_or(segment, |(_, to)| *to);
+        if expected != param {
+            problems.push(format!(
+                "{name}: dependency {dep} is bound to {param}, expected {expected}"
+            ));
+        }
+    }
+    problems
+}
+
+const CORE_ALIASES: &[(&str, &str)] = &[("options", "optionRows")];
+
+fn core_modules() -> Vec<(String, String)> {
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/core");
+    let mut found = Vec::new();
+    for dir in ["", "std", "lib"] {
+        for entry in std::fs::read_dir(core.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "js") && path.file_name().is_some_and(|n| n != "std.js")
+            {
+                let name = format!("{dir}/{}", path.file_name().unwrap().to_string_lossy());
+                found.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_core_amd_module_takes_as_many_parameters_as_it_has_dependencies() {
+    let modules = core_modules();
+    assert!(modules.len() > 20);
+    let mut problems = Vec::new();
+    for (name, source) in &modules {
+        if !source.contains("define([") {
+            continue;
+        }
+        let aliases = (name == "/core.js").then_some(CORE_ALIASES);
+        problems.extend(amd_problems(name, source, aliases));
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn a_core_define_list_with_a_parameter_missing_is_caught() {
+    let core = core_modules()
+        .into_iter()
+        .find(|(name, _)| name == "/core.js")
+        .unwrap()
+        .1;
+    assert!(core.contains("images, colours, fonts, elements"));
+    let broken = core.replacen("images, colours, fonts, elements", "images, fonts, elements", 1);
+    let problems = amd_problems("/core.js", &broken, Some(CORE_ALIASES));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("factory parameters"));
+}
