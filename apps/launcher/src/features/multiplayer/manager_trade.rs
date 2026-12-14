@@ -123,7 +123,6 @@ impl Shell {
         if room.team.is_none() || others.is_empty() {
             return None;
         }
-        let running = self.manager_running();
         let has_career = room.career.is_some();
         let waiting = self.manager.trading.waiting;
         let card = rail_card(tr("TRADE DRIVERS"), p).when(waiting > 0, |d| {
@@ -141,8 +140,9 @@ impl Shell {
                 p,
             )),
         };
+        let card = card.child(rail_note(tr("Trades take effect at the next day."), p));
         let rows = others.into_iter().enumerate().map(|(i, m)| {
-            let block = blocked(&m, running, has_career);
+            let block = blocked(&m, has_career);
             let who = Person {
                 id: m.user.clone(),
                 name: m.name.clone(),
@@ -152,8 +152,7 @@ impl Shell {
                 me: false,
             };
             let line = match block {
-                Some(Block::NoTeam) => trf!("Trades open after {name}'s first sync", name = m.name),
-                Some(Block::Running) => tr("Close the game to trade").to_owned(),
+                Some(Block::NoTeam) => tr("No team yet").to_owned(),
                 _ => m
                     .team_name
                     .clone()
@@ -197,15 +196,11 @@ impl Shell {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Block {
-    Running,
     NoCareer,
     NoTeam,
 }
 
-pub(crate) fn blocked(member: &Member, running: bool, has_career: bool) -> Option<Block> {
-    if running {
-        return Some(Block::Running);
-    }
+pub(crate) fn blocked(member: &Member, has_career: bool) -> Option<Block> {
     if !has_career {
         return Some(Block::NoCareer);
     }

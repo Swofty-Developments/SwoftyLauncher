@@ -180,9 +180,8 @@ fn a_member_can_be_traded_with_once_they_have_a_team_and_nothing_else_stops_it()
         ..Member::default()
     };
     let fresh = Member::default();
-    assert_eq!(blocked(&synced, false, true), None);
-    assert_eq!(blocked(&fresh, false, true), Some(Block::NoTeam));
-    assert_eq!(blocked(&synced, true, true), Some(Block::Running));
-    assert_eq!(blocked(&synced, false, false), Some(Block::NoCareer));
-    assert_eq!(blocked(&fresh, true, false), Some(Block::Running));
+    assert_eq!(blocked(&synced, true), None);
+    assert_eq!(blocked(&fresh, true), Some(Block::NoTeam));
+    assert_eq!(blocked(&synced, false), Some(Block::NoCareer));
+    assert_eq!(blocked(&fresh, false), Some(Block::NoCareer));
 }
