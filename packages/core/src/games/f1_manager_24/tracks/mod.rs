@@ -230,6 +230,29 @@ pub fn not_ready(dir: &Path) -> Vec<NotReady> {
     out.into_iter().map(|w| w.1).collect()
 }
 
+/// Whether the `track` records of the addon folder `dir` include one with an id of its own (`slot: "new"`), which the
+/// game can load only through Swofty Std native's `track.slots`.
+pub fn own_id_tracks(dir: &Path) -> bool {
+    let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
+        return false;
+    };
+    files
+        .flatten()
+        .map(|f| f.path())
+        .filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+        .filter_map(|f| crate::read_json::<Value>(&f).ok())
+        .any(|doc| {
+            doc.get("records")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|r| {
+                    r.get("registry").and_then(Value::as_str) == Some("track")
+                        && r.get("data").and_then(|d| d.get("slot")).and_then(Value::as_str) == Some("new")
+                })
+        })
+}
+
 /// The picture variants of `TrackUtil.getTrackImage`, in its `TrackImage` order: the record's field, the runtime's
 /// image key part, the stock file's suffix.
 pub const MINIMAPS: [(&str, &str, &str); 9] = [

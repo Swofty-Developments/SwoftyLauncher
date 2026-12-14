@@ -391,7 +391,20 @@ pub fn build(
     game: &Game,
     std_lib: &Std,
 ) -> Result<Built> {
-    let (on, left) = source.on();
+    let (mut on, left) = source.on();
+    let mut off_lines = Vec::new();
+    if let Some(why) = std_lib.own_ids_off.as_deref() {
+        on.retain(|a| {
+            let own = super::tracks::own_id_tracks(&a.dir);
+            if own {
+                off_lines.push(format!(
+                    "{}: treated as off, its tracks have an id of their own and need the Steam copy: {why}",
+                    a.id
+                ));
+            }
+            !own
+        });
+    }
     let layered = stock::Layered::new(stock, &paks::containers(&on));
     let stock: &dyn Stock = &layered;
     let picks = source.picks();
@@ -447,6 +460,7 @@ pub fn build(
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
+    built.lines.extend(off_lines);
 
     let mut tree = Tree::default();
     let versions = core.map(CoreDir::versions).unwrap_or_default();

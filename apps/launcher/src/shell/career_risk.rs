@@ -149,4 +149,92 @@ impl Shell {
         })
         .detach();
     }
+
+    /// Moves the career save `save` into the launcher's backups, off the UI thread, and says what it did.
+    pub(crate) fn move_career_aside(
+        &mut self,
+        save: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(launch) = self.games.side().and_then(|s| s.def.launch) else {
+            return;
+        };
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move { launch.move_career_aside(&root, &save) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                match done {
+                    Ok(a) => {
+                        crate::app::app_log::note(&format!(
+                            "play: moved {} aside to {}",
+                            a.career,
+                            a.backup.display()
+                        ));
+                        window.notify(
+                            Notification::success(trf!(
+                                "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.",
+                                career = a.career
+                            ))
+                            .title(tr("Career moved aside")),
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("move a career aside").failed(&e);
+                        window.notify(
+                            Notification::error(e.to_string()).title(tr("Couldn't move the career")),
+                            cx,
+                        );
+                    }
+                }
+                if let Some(side) = this.games.side_mut() {
+                    side.unloadable = None;
+                }
+                this.reload_side(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Puts a career moved aside back in the saves folder, off the UI thread.
+    pub(crate) fn restore_career_aside(
+        &mut self,
+        aside: swofty_core::games::AsideCareer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(launch) = self.games.side().and_then(|s| s.def.launch) else {
+            return;
+        };
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move { launch.restore_career_aside(&root, &aside) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                match done {
+                    Ok(line) => {
+                        crate::app::app_log::note(&format!("play: {line}"));
+                        window.notify(Notification::success(line).title(tr("Career put back")), cx);
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("put a career back").failed(&e);
+                        window.notify(
+                            Notification::error(e.to_string()).title(tr("Couldn't put the career back")),
+                            cx,
+                        );
+                    }
+                }
+                this.reload_side(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
 }

@@ -104,6 +104,14 @@ pub(crate) struct Side {
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
+    /// The installed addons whose tracks the copy can't take.
+    pub(crate) needs_steam: Vec<String>,
+    /// The newest career save, when it names tracks the copy can't load.
+    pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
+    /// The careers moved aside, which can be put back.
+    pub(crate) asides: Vec<swofty_core::games::AsideCareer>,
+    /// Why no native files are placed in the copy, for Settings.
+    pub(crate) native_note: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -134,6 +142,10 @@ impl Side {
             core_problems: Vec::new(),
             careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
+            needs_steam: Vec::new(),
+            unloadable: None,
+            asides: Vec::new(),
+            native_note: None,
             gave_up: None,
             following: false,
         };
@@ -164,6 +176,24 @@ impl Side {
             .filter(|(_, options)| !options.is_empty())
             .collect();
         self.library = Library::of_side(self.shelf, root, &self.listing, self.core_manifest());
+        self.refresh_copy(root);
+    }
+
+    /// What depends on the copy Play uses: whether it takes tracks of an id of their own and which addons need the
+    /// Steam copy, the careers moved aside and the Settings line about native.
+    pub(crate) fn refresh_copy(&mut self, root: &Path) {
+        let (launch, dir) = (self.def.launch, self.copy().map(|c| c.dir.clone()));
+        self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
+        match (launch, dir) {
+            (Some(l), Some(dir)) => {
+                self.needs_steam = l.needs_steam_copy(root, &dir);
+                self.native_note = l.native_note(&dir);
+            }
+            _ => {
+                self.needs_steam.clear();
+                self.native_note = None;
+            }
+        }
     }
 
     /// The copy Play uses: the one the player picked while it is there, else the first one found.
@@ -750,18 +780,28 @@ impl Shell {
                                 .filter(|p| copies.iter().any(|c| &c.dir == *p))
                                 .or_else(|| copies.first().map(|c| &c.dir));
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
-                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
+                            let unloadable = copy.and_then(|dir| d.launch?.career_unloadable(&root, dir));
+                            (
+                                d.info.game,
+                                copies,
+                                d.loader.and_then(|l| l.core_dir()),
+                                made,
+                                unloadable,
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
-                for (game, copies, core, made) in found {
+                let root = this.store.root.clone();
+                for (game, copies, core, made, unloadable) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
+                        side.unloadable = unloadable;
+                        side.refresh_copy(&root);
                     }
                 }
                 cx.notify();
@@ -1313,6 +1353,17 @@ impl Shell {
             return;
         };
         let launch = side.def.launch;
+        if on && side.needs_steam.iter().any(|a| a == id) {
+            window.notify(
+                Notification::error(tr(
+                    "Its tracks need the Steam copy of the game; this copy can't load them.",
+                ))
+                .title(tr("Needs the Steam copy")),
+                cx,
+            );
+            self.reload_side(cx);
+            return;
+        }
         match side.shelf.set_enabled(&root, id, on) {
             Err(e) => window.notify(Notification::error(e.to_string()), cx),
             Ok(()) => {

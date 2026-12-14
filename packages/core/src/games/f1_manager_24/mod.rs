@@ -218,6 +218,53 @@ impl Launch for Play {
         play::careers_at_risk(root)
     }
 
+    fn career_unloadable(&self, root: &Path, game_dir: &Path) -> Option<crate::games::UnloadableCareer> {
+        if !native::own_ids_unavailable(game_dir) {
+            return None;
+        }
+        tracks::careers::unloadable(root, &saves::folder_for(Some(game_dir))?)
+    }
+
+    fn needs_steam_copy(&self, root: &Path, game_dir: &Path) -> Vec<String> {
+        use build::addons::Folder;
+        if !native::own_ids_unavailable(game_dir) {
+            return Vec::new();
+        }
+        Folder::new(root)
+            .installed()
+            .into_iter()
+            .filter(|a| tracks::own_id_tracks(&a.dir))
+            .map(|a| a.id)
+            .collect()
+    }
+
+    fn own_ids_unavailable(&self, game_dir: &Path) -> bool {
+        native::own_ids_unavailable(game_dir)
+    }
+
+    fn native_note(&self, game_dir: &Path) -> Option<String> {
+        match build_support::check(&native::exe(game_dir)) {
+            build_support::Support::Unsupported => Some(
+                "Swofty Std native isn't placed in this copy: its game build isn't one the native loader knows, so it \
+                 would load and hook nothing. Custom tracks need the Steam copy."
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn move_career_aside(&self, root: &Path, save: &Path) -> Result<crate::games::AsideCareer> {
+        tracks::careers::move_aside(root, save)
+    }
+
+    fn careers_aside(&self, root: &Path) -> Vec<crate::games::AsideCareer> {
+        tracks::careers::asides(root)
+    }
+
+    fn restore_career_aside(&self, _root: &Path, aside: &crate::games::AsideCareer) -> Result<String> {
+        tracks::careers::restore_aside(aside)
+    }
+
     fn careers_to_migrate(&self, root: &Path) -> Vec<crate::games::CareerMigration> {
         saves::folder().map_or_else(Vec::new, |saves| tracks::careers::to_migrate(root, &saves))
     }
